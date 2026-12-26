@@ -659,7 +659,7 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $t->check("$label uploadsnapinfiles: a file no snapin names is uploaded (204) [" . $r['status'] . ']', 204 === $r['status']);
     $t->check(
         "$label uploadsnapinfiles: it replaces the old bytes and leaves the snapin's file",
-        ['/opt/fog/snapin/' . $owned => 'OWNER-BYTES', '/opt/fog/snapin/' . $free => 'NEW-FREE'] === $getFiles()
+        ['/opt/fog/snapin/' . $owned => 'OWNER-BYTES', '/opt/fog/snapin/' . $free => 'NEW-FREE'] == $getFiles()
     );
 
     // Another group at the same place (same node address and snapin path):
@@ -733,8 +733,7 @@ foreach ([
 ] as $route => list($send, $done, $isBatch)) {
     $file = 'deleted.bin';
     $at = '/opt/fog/snapin/' . $file;
-    $free = ['/opt/fog/snapin/first.bin' => 'OLD-FIRST'];
-    $start = [$at => 'DELETED-BYTES'] + $free;
+    $start = [$at => 'DELETED-BYTES', '/opt/fog/snapin/first.bin' => 'OLD-FIRST'];
     $reset = static function ($binned) use ($pdo, $setFiles, $start, $binSql, $file) {
         foreach (['snapins', 'snapinGroupAssoc', 'deletedObjects'] as $table) {
             $pdo->exec('DELETE FROM `' . $table . '`');
@@ -786,10 +785,25 @@ foreach ([
     $reset(false);
     $r = $send($isBatch ? ['first.bin' => 'NEW-FIRST', $file => 'NEW'] : [$file => 'NEW'], ['SNAP_PUT_SQL' => $binSql($file)]);
     $t->check(
-        "$route: a delete during the transfer answers 409 and the deleted snapin's file stays [" . $r['status'] . ' ' . json_encode($getFiles()) . ']',
-        409 === $r['status'] && 0 === $count('snapins')
-            && [$at => 'DELETED-BYTES'] + ($isBatch ? ['/opt/fog/snapin/first.bin' => 'NEW-FIRST'] : $free) == $getFiles()
+        "$route: a delete during the transfer answers 409 and changes no file [" . $r['status'] . ' ' . json_encode($getFiles()) . ']',
+        409 === $r['status'] && 'request.conflict' === (json_decode($r['body'], true)['code'] ?? '')
+            && 0 === $count('snapins') && $start == $getFiles()
     );
+    if ($isBatch) {
+        // The files wait under temporary names, so a failed move loses none.
+        $reset(false);
+        $r = $send(['first.bin' => 'NEW-FIRST', $file => 'NEW'], ['SNAP_SSH_FAIL_RENAME' => '1']);
+        $t->check(
+            "$route: a failed move answers 500, changes no file and leaves none over [" . $r['status'] . ' ' . json_encode($getFiles()) . ']',
+            500 === $r['status'] && $start == $getFiles()
+        );
+        $reset(false);
+        $r = $send(['first.bin' => 'NEW-FIRST', $file => 'NEW']);
+        $t->check(
+            "$route: a batch replaces every file that no snapin needs [" . $r['status'] . ' ' . json_encode($getFiles()) . ']',
+            204 === $r['status'] && ['/opt/fog/snapin/first.bin' => 'NEW-FIRST', $at => 'NEW'] == $getFiles()
+        );
+    }
 
     // The entry is gone for good, and another file name is free.
     foreach (['an entry that is gone' => false, 'another file name' => true] as $what => $binned) {

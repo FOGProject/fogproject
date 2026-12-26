@@ -261,6 +261,8 @@ foreach ($cases as $what => list($page, $file, $done)) {
     // 3. No entry needs the file, and FOG cannot know that.
     $seed();
     $before = [$files(), $rows()];
+    // Each case must write its own line: two cases use the same file name.
+    array_map('unlink', glob($faultDir . '/*') ?: []);
     $pdo->exec('RENAME TABLE `deletedObjects` TO `deletedObjectsGone`');
     $got = $upload($page, $file);
     $pdo->exec('RENAME TABLE `deletedObjectsGone` TO `deletedObjects`');

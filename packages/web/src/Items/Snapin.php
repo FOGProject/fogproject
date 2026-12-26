@@ -957,34 +957,53 @@ class Snapin extends FOGController
      */
     private static function _moveIntoPlace($StorageNode, $tmp, $dest)
     {
-        $failure = new \RuntimeException(
-            sprintf(
-                _('Failed to move the uploaded snapin file into place: %s'),
-                basename($dest)
-            )
-        );
         if (!self::_connectSftp($StorageNode)) {
-            throw $failure;
+            throw self::_notInPlace($dest);
         }
+        try {
+            self::_replaceFile($tmp, $dest);
+        } finally {
+            self::$FOGSSH->disconnect();
+        }
+    }
+    /**
+     * The renames of _moveIntoPlace(), on the open connection.
+     *
+     * @param string $tmp  the remote temporary path
+     * @param string $dest the remote final path
+     *
+     * @throws \RuntimeException when the file cannot be put in place
+     *
+     * @return void
+     */
+    private static function _replaceFile(string $tmp, string $dest): void
+    {
         $aside = null;
         if (self::$FOGSSH->exists($dest)) {
             $aside = $dest . '.fogold-' . bin2hex(random_bytes(6));
             if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
-                self::$FOGSSH->disconnect();
-                throw $failure;
+                throw self::_notInPlace($dest);
             }
         }
         if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
             if (null !== $aside) {
                 self::$FOGSSH->sftp_rename($aside, $dest);
             }
-            self::$FOGSSH->disconnect();
-            throw $failure;
+            throw self::_notInPlace($dest);
         }
         if (null !== $aside) {
             self::$FOGSSH->unlinkFile($aside);
         }
-        self::$FOGSSH->disconnect();
+    }
+    /** The error for an upload that cannot take its final name. */
+    private static function _notInPlace(string $dest): \RuntimeException
+    {
+        return new \RuntimeException(
+            sprintf(
+                _('Failed to move the uploaded snapin file into place: %s'),
+                basename($dest)
+            )
+        );
     }
     /**
      * Opens the SSH connection to a node and starts SFTP on it. The one
@@ -1124,12 +1143,12 @@ class Snapin extends FOGController
      *
      * Collision policy (scorecard row 62): a file that a snapin row names
      * at this place is refused with DuplicateKey, by the same rule as
-     * uploadAndCreate() (row 22, fileNamedAtLocation()). Every name is
-     * checked before the node is called, so one refused file means nothing
-     * is written. A file that a snapin in Recently Deleted needs is refused
-     * in the same way (#3910). Each file is checked again right before it is
-     * written; the files before it then stay. A file at that name that no
-     * snapin needs is overwritten.
+     * uploadAndCreate() (row 22, fileNamedAtLocation()). A file that a snapin
+     * in Recently Deleted needs is refused in the same way (#3910). Every
+     * name is checked before the node is called. The files then go to
+     * temporary names, and every name is checked again before the first one
+     * takes its place, so one refused file means no file is changed. A file
+     * at that name that no snapin needs is overwritten.
      *
      * @param StorageNode $StorageNode The destination node
      * @param array       $filesArray  $_FILES['snapinfiles']
@@ -1146,8 +1165,8 @@ class Snapin extends FOGController
      *                                   files at this place
      * @throws SnapinFileProtected       a snapin in Recently Deleted needs
      *                                   one of the files
-     * @throws \RuntimeException         SSH connect / mkdir / delete /
-     *                                   put failure
+     * @throws \RuntimeException         SSH connect / mkdir / put / rename
+     *                                   failure
      */
     public static function uploadFilesToNode(
         StorageNode $StorageNode,
@@ -1190,9 +1209,12 @@ class Snapin extends FOGController
         if ($storagegroup < 1) {
             $storagegroup = (int)$StorageNode->get('storagegroupID');
         }
-        foreach ($transfers as $t) {
-            self::assertFileFree($t['basename'], $storagegroup, $StorageNode, 'snapinfiles');
-        }
+        $assertAllFree = static function () use ($transfers, $storagegroup, $StorageNode): void {
+            foreach ($transfers as $t) {
+                self::assertFileFree($t['basename'], $storagegroup, $StorageNode, 'snapinfiles');
+            }
+        };
+        $assertAllFree();
         set_time_limit(0);
         self::$FOGSSH->username = $StorageNode->get('user');
         self::$FOGSSH->password = $StorageNode->get('pass');
@@ -1208,6 +1230,8 @@ class Snapin extends FOGController
                 )
             );
         }
+        // Temporary path => final path of each file that is not in place yet.
+        $staged = [];
         try {
             self::$FOGSSH->sftp();
             $rdir = $StorageNode->get('snapinpath');
@@ -1220,29 +1244,29 @@ class Snapin extends FOGController
                 }
             }
             foreach ($transfers as $t) {
-                // The files before this one can take minutes, so ask again.
-                self::assertFileFree($t['basename'], $storagegroup, $StorageNode, 'snapinfiles');
                 $dest = sprintf(
                     '/%s/%s',
                     trim($rdir, '/'),
                     $t['basename']
                 );
-                if (self::$FOGSSH->exists($dest)) {
-                    // See uploadAndCreate above -- non-recursive
-                    // removal only (035 / 2.3.1).
-                    if (!self::$FOGSSH->unlinkFile($dest)) {
-                        throw new \RuntimeException(
-                            sprintf(
-                                '%s: %s',
-                                _('Failed to delete existing snapin file'),
-                                $dest
-                            )
-                        );
-                    }
-                }
-                self::$FOGSSH->put($t['src'], $dest);
+                $tmp = $dest . '.fogupload-' . bin2hex(random_bytes(6));
+                $staged[$tmp] = $dest;
+                self::$FOGSSH->put($t['src'], $tmp);
+            }
+            // The transfers can take minutes, so ask again.
+            $assertAllFree();
+            foreach ($staged as $tmp => $dest) {
+                self::_replaceFile($tmp, $dest);
+                unset($staged[$tmp]);
             }
         } finally {
+            foreach (array_keys($staged) as $tmp) {
+                try {
+                    self::$FOGSSH->unlinkFile($tmp);
+                } catch (\Throwable $ignored) {
+                    // Best effort: the error that stopped the upload is the answer.
+                }
+            }
             self::$FOGSSH->disconnect();
         }
     }

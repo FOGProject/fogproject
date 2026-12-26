@@ -10783,9 +10783,8 @@ class OpenAPI extends FOGBase
                 . 'names in the same place is refused before any transfer '
                 . '(409 `resource.duplicate`, field `snapinfiles`), and so is '
                 . 'one that a snapin in Recently Deleted needs (409 '
-                . '`request.conflict`). Then no file is written. Each file is '
-                . 'checked again right before it is written. A file that no '
-                . 'snapin needs is replaced.'),
+                . '`request.conflict`). Then no file is written. A file that '
+                . 'no snapin needs is replaced.'),
             [
                 '204' => ['description' => _('Every file was uploaded.')],
                 '409' => [
@@ -10797,9 +10796,7 @@ class OpenAPI extends FOGBase
                         . 'that snapin first. `request.conflict`: a snapin in '
                         . 'Recently Deleted needs one of the files, or FOG '
                         . 'could not check that. `detail` names the file and '
-                        . 'says what to do. No file was written, unless '
-                        . 'another change took a file during the transfer: '
-                        . 'then the files before it were.'),
+                        . 'says what to do. No file was written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
