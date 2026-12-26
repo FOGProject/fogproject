@@ -2596,10 +2596,10 @@ $.registerListPage = function(opts) {
       if (opts.reloadAfterDelete) {
         table.ajax.reload(null, false);
       }
-      // if we couldn't delete the items, re-enable the buttons
-      // as the rows still exist and are selected.
+      // if we couldn't delete the items, re-enable the buttons for the rows
+      // that are still selected. A search can have taken them away meanwhile.
       if (err) {
-        disableButtons(false);
+        disableButtons(!table.rows({selected: true}).count());
       }
       // The page's other selection buttons follow too: after a delete the
       // rows are gone and nothing is selected; after a refusal the same rows
@@ -2607,6 +2607,7 @@ $.registerListPage = function(opts) {
       if (typeof opts.onSelect === 'function') {
         opts.onSelect(err ? table.rows({selected: true}) : table.rows([]), table);
       }
+      fogSyncActionBox(table);
     }, $.isEmptyObject(deleteOpts) ? undefined : deleteOpts);
   });
 
@@ -5240,21 +5241,24 @@ function fogSyncActionBox(table) {
     }
     btn.data('fogHint', !!hint).attr('title', hint || null);
   });
+  return box;
 }
 // Runs fogSyncActionBox() after the page's own handlers of the same event, in any
 // order, and once now: a list that never gets an answer draws nothing. A search or
 // a delete can take the ticked rows away with a draw and no deselect event, so a
-// draw that changes their number calls the page's onSelect() too.
+// draw that changes their number calls the page's onSelect() too. So does a dialog
+// that closes and turns the buttons on again: the rows can be gone by then.
 function fogWatchActionBox(table, onSelect) {
   var ticked = 0;
   function sync(e) {
     setTimeout(function() {
       var selected = table.rows({selected: true}), count = selected.count();
-      if (e && e.type === 'draw' && count !== ticked && typeof onSelect === 'function') {
+      if (e && (e.type === 'fogreenabled' || e.type === 'draw' && count !== ticked)
+        && typeof onSelect === 'function') {
         onSelect(selected);
       }
       ticked = count;
-      fogSyncActionBox(table);
+      fogSyncActionBox(table).off('fogreenabled').on('fogreenabled', sync);
     }, 0);
   }
   // preInit: the table is built only when its saved state is here.
@@ -6279,7 +6283,9 @@ $.fn.registerModal = function(onOpen, onClose, opts) {
 
   $(document).on('hidden.bs.modal', '.modal', function() {
     var list = $.data(this, 'fogReenableOnHide') || [];
-    $(list).prop('disabled', false).removeClass('disabled');
+    $(list).prop('disabled', false).removeClass('disabled')
+      // A list decides again for its ticked rows (fogWatchActionBox()).
+      .closest('.btn-actionbox').trigger('fogreenabled');
     $.removeData(this, 'fogReenableOnHide');
   });
 }());

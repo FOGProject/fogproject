@@ -296,6 +296,15 @@ check('a draw that drops the ticked row turns the buttons and the arrow off',
   seen.join() + ' ' + titles());
 sync({type: 'draw'});
 check('a draw that changes no tick does not ask the page', seen.length === 1);
+// A dialog that closes turns the buttons on that its opening turned off.
+$('body').append('<div class="modal" id="ask"></div>');
+$('#main, #any').prop('disabled', false);
+$('#ask').data('fogReenableOnHide', $('#main').get()).trigger('hidden.bs.modal');
+check('a dialog that closes with no row ticked leaves the buttons off',
+  $('#main').prop('disabled') && $('#any').prop('disabled') && $('#arrow').prop('disabled'), titles());
+ticked = ['7'];
+$('#ask').data('fogReenableOnHide', $('#main').get()).trigger('hidden.bs.modal');
+check('a dialog that closes with a row ticked turns them on', !$('#main').prop('disabled') && !$('#arrow').prop('disabled'));
 w.setTimeout = later;
 
 if (failures) {
