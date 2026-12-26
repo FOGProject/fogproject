@@ -215,7 +215,7 @@
             if (err) {
                 return;
             }
-            window.location.reload();
+            $.reloadKeepingToasts();
         });
     }
     addressForm.on('submit', function(e) {
@@ -255,7 +255,7 @@
                 return;
             }
             history.replaceState(history.state, '', sharesHash);
-            window.location.reload();
+            $.reloadKeepingToasts();
         });
     });
 })(jQuery);

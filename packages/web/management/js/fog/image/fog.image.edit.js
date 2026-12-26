@@ -794,7 +794,7 @@
             function() {
                 // Also when the modal is closed by now: the engine is changed
                 // or its job runs, so this page shows the old state.
-                window.location.reload();
+                $.reloadKeepingToasts();
             }
         );
     }
