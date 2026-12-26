@@ -1517,7 +1517,7 @@ return [
             ],
         ],
         'nodeIdentities' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `nodeIdentities` ( `niID` int(10) unsigned NOT NULL AUTO_INCREMENT, `niNodeID` int(11) NOT NULL, `niPublicKey` text NOT NULL, `niFingerprint` char(64) NOT NULL, `niPendingKey` text DEFAULT NULL, `niPendingFingerprint` char(64) DEFAULT NULL, `niEnrolledAt` datetime NOT NULL DEFAULT current_timestamp(), `niApprovedAt` datetime DEFAULT NULL, PRIMARY KEY (`niID`), UNIQUE KEY `niNodeID` (`niNodeID`), KEY `niFingerprint` (`niFingerprint`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `nodeIdentities` ( `niID` int(10) unsigned NOT NULL AUTO_INCREMENT, `niNodeID` int(11) NOT NULL, `niPublicKey` text NOT NULL, `niFingerprint` char(64) NOT NULL, `niPendingKey` text DEFAULT NULL, `niPendingFingerprint` char(64) DEFAULT NULL, `niEnrolledAt` datetime NOT NULL DEFAULT current_timestamp(), `niApprovedAt` datetime DEFAULT NULL, `niSshHostKeys` text DEFAULT NULL, PRIMARY KEY (`niID`), UNIQUE KEY `niNodeID` (`niNodeID`), KEY `niFingerprint` (`niFingerprint`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'niID' => 'int(10) unsigned NOT NULL',
                 'niNodeID' => 'int(11) NOT NULL',
@@ -1527,6 +1527,7 @@ return [
                 'niPendingFingerprint' => 'char(64) DEFAULT NULL',
                 'niEnrolledAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'niApprovedAt' => 'datetime DEFAULT NULL',
+                'niSshHostKeys' => 'text DEFAULT NULL',
             ],
         ],
         'nodeReportNonces' => [

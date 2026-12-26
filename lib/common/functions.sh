@@ -4110,7 +4110,9 @@ listPackages() {
     [[ $(_ipxeRebuildBeforeModeApplied) == yes ]] && FOG_packages="${FOG_packages} $(_ipxeBuildPackages)"
     case ${FOG_os_id} in
         1)
-            FOG_packages="${FOG_packages} php-bcmath bc"
+            # The main server reads the storage folders with ssh (#3995). Here
+            # for the reason sudo is: an upgrade reuses the recorded list.
+            FOG_packages="${FOG_packages} php-bcmath bc openssh-clients"
             if [[ ${FOG_install_lang} == yes ]]; then
                 FOG_packages="${FOG_packages} php-intl"
                 for i in fr de eu es pt zh en ja; do
@@ -7272,7 +7274,9 @@ installPackages() {
     dots "Adjusting repository (can take a long time for cleanup)"
     case ${FOG_os_id} in
         1)
-            FOG_packages="${FOG_packages} php-bcmath bc"
+            # The main server reads the storage folders with ssh (#3995). Here
+            # for the reason sudo is: an upgrade reuses the recorded list.
+            FOG_packages="${FOG_packages} php-bcmath bc openssh-clients"
             if [[ ${FOG_install_lang} == yes ]]; then
                 FOG_packages="${FOG_packages} php-intl"
                 for i in fr de eu es pt zh en ja; do
@@ -10326,6 +10330,173 @@ _setupFogSshKey() {
     fi
     return 0
 }
+# Is $1 the one form of a pool read key that is written to authorized_keys: one
+# line, the type and base64? So nothing in it can add an option or a line.
+_poolReadKeyValid() {
+    [[ $1 =~ ^ecdsa-sha2-nistp256\ [A-Za-z0-9+/]+={0,2}$ ]]
+}
+# Make $2 the only line for fog-pool-read in the authorized_keys of the storage
+# account, or remove that line when $2 is empty. $1 is the home of the account.
+#
+# As the storage account and not as root: that account owns the folder, and can
+# put a link there (see _asSvc). The new file is complete before it takes the
+# place of the old one, so a full disk costs no line.
+#
+# A line is ours when it starts the script, has its name as the comment, or
+# holds the same key: sshd uses the first line that has the key.
+_writePoolReadLine() {
+    local home="$1" line="$2" key
+    key="${line% fog-pool-read}"
+    key="${key##* }"
+    _asSvc /bin/sh -s -- "$home/.ssh" "$line" "$key" >>$error_log 2>&1 <<'EOF'
+umask 077
+if [ ! -d "$1" ]; then
+    [ -n "$2" ] || exit 0
+    mkdir "$1" || exit 1
+fi
+file=$(readlink -f "$1/authorized_keys") || exit 1
+if [ ! -e "$file" ]; then
+    [ -n "$2" ] || exit 0
+    : >"$file" || exit 1
+fi
+tmp=$(mktemp "$file.XXXXXX") || exit 1
+trap 'rm -f "$tmp"' EXIT
+awk -v key="$3" '
+    /^[ \t]*#/ { print; next }
+    index($0, "/bin/fog-pool-read\"") || $NF == "fog-pool-read" { next }
+    key != "" && index($0, key) { next }
+    { print }
+' "$file" >"$tmp" || exit 1
+if [ -n "$2" ]; then
+    printf '%s\n' "$2" >>"$tmp" || exit 1
+fi
+cmp -s "$tmp" "$file" && exit 0
+mv -f "$tmp" "$file" || exit 1
+if command -v restorecon >/dev/null 2>&1; then restorecon "$file"; fi
+exit 0
+EOF
+}
+# Let pool read key $1 start fog-pool-read on this machine, and nothing else
+# (#3995). `restrict` stops a terminal and every kind of forwarding. An sshd
+# that does not know it refuses the key. On a failure, prints one warning.
+#
+# A ForceCommand in sshd_config wins over the command of the line. With
+# `ForceCommand internal-sftp` this key would read and write files, so the line
+# goes.
+_authorizePoolReadKey() {
+    local home sshd cfg="" cmd="${fogprogramdir%/}/bin/fog-pool-read" why=""
+    home=$(getent passwd "${SVC_user}" | cut -d: -f6)
+    home="${home%/}"
+    sshd=$(PATH="$PATH:${sshdSearchDirs:-/usr/sbin:/usr/local/sbin:/sbin}" command -v sshd 2>/dev/null)
+    [[ -n $sshd ]] && cfg=$("$sshd" -T -C "user=${SVC_user},host=localhost,addr=${ipaddress:-127.0.0.1}" 2>>$error_log)
+    if grep -i '^forcecommand ' <<<"$cfg" | grep -vix 'forcecommand none' >/dev/null; then
+        [[ -z $home ]] || _writePoolReadLine "$home" ""
+        why="sshd has a ForceCommand for ${SVC_user}, which the key would start"
+    elif ! _poolReadKeyValid "$1"; then
+        why="there is no usable key"
+    # The login shell of the account reads this path, so only a space needs
+    # a backslash in it, and nothing can end the quoted text of the line.
+    elif [[ ! $cmd =~ ^/[A-Za-z0-9._/\ -]+$ ]]; then
+        why="the path of the FOG folder has a character that is not supported"
+    elif [[ -z $home ]] || ! _writePoolReadLine "$home" \
+        "restrict,command=\"${cmd// /\\ }\" $1 fog-pool-read"; then
+        why="the key was not added for ${SVC_user}, see ${error_log}"
+    else
+        why=$(_poolReadSshdProblem "$home" "$cfg")
+    fi
+    [[ -z $why ]] || _warnPoolRead "$why"
+    return 0
+}
+# One warning for each run of the installer. A second reason goes to the log.
+_warnPoolRead() {
+    local text="The main server cannot read the state of the storage folders here: $1."
+    if [[ -n ${poolReadWarned:-} ]]; then
+        echo "$text" >>$error_log
+        return 0
+    fi
+    poolReadWarned=1
+    echo " * $text"
+}
+# Print why sshd, with settings $2 from sshd -T, does not use the
+# authorized_keys in home $1; nothing when it does. _warnSshPasswordAuth asks
+# only while the password sign-in is off.
+_poolReadSshdProblem() {
+    local cfg="$2" entry files
+    if [[ -z $cfg ]]; then
+        echo "the settings of sshd cannot be read"
+        return 0
+    fi
+    if grep -qix 'pubkeyauthentication no' <<<"$cfg"; then
+        echo "sshd does not allow a sign-in with a key for ${SVC_user}"
+        return 0
+    fi
+    files=$(awk 'tolower($1) == "authorizedkeysfile" { $1 = ""; print }' <<<"$cfg")
+    for entry in $files; do
+        entry="${entry//%h/$1}"
+        entry="${entry//%u/$SVC_user}"
+        [[ $entry == /* ]] || entry="$1/$entry"
+        [[ $entry == "$1/.ssh/authorized_keys" ]] && return 0
+    done
+    echo "AuthorizedKeysFile of sshd does not name ~/.ssh/authorized_keys"
+}
+# Create the pool read key pair on the main server, and trust it here
+# (#3995, ADR 0070).
+#
+# With this key the main server can only start fog-pool-read on a node. The
+# private key belongs to the web user, mode 0600. It is not root 0640 like
+# fog_ssh_key: ssh refuses a key that it owns and that a group can read, so a
+# service of root could not use it. root reads the key of the web user.
+#
+# A key that is there is never made again, because each node trusts it. ECDSA
+# P-256 also works where only FIPS algorithms are allowed.
+_setupPoolReadKey() {
+    local dir="/etc/fog/ssh" key st=0
+    key="${dir}/fog_pool_read_key"
+    dots "Setting up the storage folder read key"
+    mkdir -p "$dir" >>$error_log 2>&1 || st=1
+    if [[ $st -eq 0 && ! -f $key ]]; then
+        # A half-made key must not stay: the next run would keep it.
+        ssh-keygen -q -t ecdsa -b 256 -N '' -C fog-pool-read -f "$key" >>$error_log 2>&1 \
+            || { rm -f "$key" "${key}.pub" >>$error_log 2>&1; st=1; }
+    fi
+    if [[ $st -eq 0 && ! -s ${key}.pub ]]; then
+        ssh-keygen -y -f "$key" >"${key}.pub" 2>>$error_log || st=1
+    fi
+    if [[ $st -eq 0 ]]; then
+        chown "root:${apacheuser}" "$dir" >>$error_log 2>&1 || st=1
+        chmod 0750 "$dir" >>$error_log 2>&1 || st=1
+        chown "${apacheuser}:${apacheuser}" "$key" >>$error_log 2>&1 || st=1
+        chmod 0600 "$key" >>$error_log 2>&1 || st=1
+        chown "root:${apacheuser}" "${key}.pub" >>$error_log 2>&1 || st=1
+        chmod 0644 "${key}.pub" >>$error_log 2>&1 || st=1
+    fi
+    if [[ $st -ne 0 ]]; then
+        echo "Failed"
+        _warnPoolRead "the key was not made, see ${error_log}"
+        return 0
+    fi
+    echo "Done"
+    # The main server is a storage node of itself.
+    _authorizePoolReadKey "$(awk 'NR == 1 { print $1 " " $2 }' "${key}.pub")"
+}
+# Trust the pool read key of the main server, as a storage node. $1 is the nonce
+# of the request to nodesshkey.php and $2 its answer. The signed text starts with
+# "poolkey", so nobody can pass the other key of the answer off as this one.
+_installPoolReadKey() {
+    local nonce="$1" key mac want
+    key=$(echo "$2" | jq -r '.poolKey // empty' 2>/dev/null)
+    mac=$(echo "$2" | jq -r '.poolHmac // empty' 2>/dev/null)
+    if [[ -z $key || -z $mac ]]; then
+        _warnPoolRead "it sent no key for that. Update it, then run the installer here again"
+        return 0
+    fi
+    want=$(_fogHmacHex "${DB_password}" "poolkey"$'\n'"${nonce}"$'\n'"${key}")
+    if [[ -z $want || $want != "$mac" ]]; then
+        _warnPoolRead "the key was not signed by the main server"
+        return 0
+    fi
+    _authorizePoolReadKey "$key"
+}
 # Fetch the master's public SSH key, as a storage node, and trust it.
 #
 # Any failure leaves the node on password authentication and returns 0: a node
@@ -10392,6 +10563,8 @@ _fetchFogSshKey() {
         echo " * FOG keeps using the password for this node. Update the master"
         echo "   and re-run the installer here to switch to the SSH key."
     fi
+    # No key at all: the reason is above.
+    [[ -z $key ]] || _installPoolReadKey "$nonce" "$resp"
     return 0
 }
 # Where this host keeps admin-supplied trust anchors, and what re-reads them.
@@ -11741,6 +11914,12 @@ installUtilities() {
     chmod a+x "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
     install -o root -g root -m 0755 "$workingdir/../bin/fog-share.sh" \
         "$fogprogramdir/bin/fog-share" >>$error_log 2>&1 || st=1
+    # The one command of the pool read key (#3995). The storage account runs it,
+    # so that account must not be able to change it or its folder.
+    chown root:root "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
+    chmod go-w "$fogprogramdir/bin" >>$error_log 2>&1 || st=1
+    install -o root -g root -m 0755 "$workingdir/../bin/fog-pool-read.sh" \
+        "$fogprogramdir/bin/fog-pool-read" >>$error_log 2>&1 || st=1
     errorStat $st
 }
 linkOptFogDir() {

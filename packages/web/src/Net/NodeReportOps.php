@@ -125,6 +125,9 @@ use FOG\Util\SyncNow;
  *    node is in N, and the target rule holds for its node and item.
  *    due(nodes): the sync items that `nodes`, all of N, must hash in full
  *    now. The answer carries `folders`: the item and its folder, no more.
+ *  - sshHostKeys(keys): the public SSH host keys of the machine of the key
+ *    (#3995, ADR 0070). It names no node: they go to the records of N.
+ *    NodeSshHostKeys::parse() checks the list.
  *
  * Each operation checks its fields. A field it does not know is refused.
  *
@@ -219,6 +222,10 @@ class NodeReportOps extends FOGBase
                 return self::_shares($op, $nodes);
             case 'syncNow':
                 return self::_syncNow($op, $nodes);
+            case 'sshHostKeys':
+                return self::_only($op, ['op', 'keys']) && NodeSshHostKeys::store($nodes, $op['keys'] ?? null)
+                    ? self::yes(true)
+                    : self::no();
         }
         return null;
     }

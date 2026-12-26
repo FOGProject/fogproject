@@ -440,6 +440,7 @@ return array(
     'FOG\\Net\\NodeReportEndpoint' => $baseDir . '/src/Net/NodeReportEndpoint.php',
     'FOG\\Net\\NodeReportOps' => $baseDir . '/src/Net/NodeReportOps.php',
     'FOG\\Net\\NodeShares' => $baseDir . '/src/Net/NodeShares.php',
+    'FOG\\Net\\NodeSshHostKeys' => $baseDir . '/src/Net/NodeSshHostKeys.php',
     'FOG\\Net\\Ping' => $baseDir . '/src/Net/Ping.php',
     'FOG\\Net\\PxeHealth' => $baseDir . '/src/Net/PxeHealth.php',
     'FOG\\Net\\RelayDiagnostics' => $baseDir . '/src/Net/RelayDiagnostics.php',

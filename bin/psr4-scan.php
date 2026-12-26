@@ -534,6 +534,8 @@ const TABLE = [
     'NodeRegisterEndpoint' => 'Net',
     'NodeReportEndpoint' => 'Net',
     'NodeReportOps' => 'Net',
+    // The SSH host keys of a node (#3995), stored by NodeReportOps.
+    'NodeSshHostKeys' => 'Net',
     // The marked shares of the nodes (#3818): the store that the operation
     // and the page use, beside NodeReportOps, and the worker of FOGScheduler,
     // beside NodeReportClient. No RULES ancestry rule places either.

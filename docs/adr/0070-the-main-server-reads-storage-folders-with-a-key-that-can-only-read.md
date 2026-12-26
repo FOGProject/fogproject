@@ -1,0 +1,94 @@
+# The main server reads the storage folders of a node with a key that can only read
+
+## Status
+
+accepted, 2026-12-26 (#3995). The maintainer chose a key that is dedicated to
+reading. It builds on ADR 0059 (the key of a node) and ADR 0037 (keys are in
+`/etc`). Nothing uses the key before the next step of #3995.
+
+## Context
+
+A user who adds a storage pool must not type a UUID. So the main server has to
+ask the node: is the folder there, on which disk, how much space is free, does it
+belong to the storage account, and is it exported?
+
+FOG has two ways to sign in to a node: `/etc/fog/ssh/fog_ssh_key`, and the stored
+password. Both give a full shell, and `FOGSSH` does not check which machine
+answers. That is too much for a page that only reads.
+
+## Decision
+
+- **D1. A second key pair, `/etc/fog/ssh/fog_pool_read_key`.** The installer makes
+  it on the main server, once. It is ECDSA P-256, which FIPS mode allows too. The
+  web user owns the private key, mode 0600. `ssh` refuses a key that it owns and
+  that a group can read, so with the mode of the other key a service of root could
+  not use it. The private key is never in the database, an export, an API answer
+  or a log. `FOGSSH` never offers it.
+- **D2. On a node the key starts one script and nothing else.** The line in
+  `authorized_keys` of the storage account is
+  `restrict,command="/opt/fog/bin/fog-pool-read" <key> fog-pool-read`. `restrict`
+  stops a terminal, the agent, X11 and every tunnel, and an sshd that does not know
+  the word refuses the key. The script and its folder belong to root.
+- **D3. `fog-pool-read` answers one request, `pool-facts 1`.** It reads at most 32
+  folders from its input, checks each against the pattern of the installer, and
+  prints facts: the real path, the mount, the size, the owner, `dev`, the mount
+  check files and the NFS export. It writes no file. Each folder has its own
+  process and 5 seconds, because a dead disk can block a process for good. The next
+  request sees the blocked process and starts no second one.
+- **D4. A node trusts the key only with a signature.** It comes in the answer of
+  `service/nodesshkey.php`, which the node asks today, as `poolKey` and `poolHmac`.
+  The signed text starts with `poolkey`, so nobody can swap the two keys: the node
+  gives a shell to the other one.
+- **D5. The main server knows the SSH host keys of a node from the node itself.**
+  The installer on the node sends them in a report that is signed with the approved
+  node key (operation `sshHostKeys`, column `nodeIdentities.niSshHostKeys`). FOG
+  never learns a host key from the network. The approval of another node key empties
+  the column. With no host key there, the main server does not sign in.
+- **D6. No fallback.** When the key does not work, the state is unknown. FOG does
+  not use the password or the other key in its place.
+- **D7. No line under a `ForceCommand`.** A `ForceCommand` in `sshd_config` wins
+  over the command of a line. With `internal-sftp` there, this key would read and
+  write files. So the installer removes the line, and says why.
+
+## What a stolen private key gives
+
+For a folder that the thief names, on a node: whether it exists, its real path, its
+size, its disk, its owner and its NFS export, and the home folder of the account. No
+list of files, no file, no write, no other command and no tunnel. The node has no
+list of allowed folders, because it does not know a pool that is about to be added.
+
+## What this does not protect
+
+- **The other key and the stored password still give a shell**, without a check of
+  the host key. This decision does not change them.
+- **The first node key of a record is accepted** with the shared storage password
+  and the right source address (ADR 0059). The host keys are as good as that.
+- **An sshd with `AcceptEnv *`** (not a default) lets the holder of the key set
+  variables such as `BASH_ENV` or `LD_PRELOAD`. The login shell of the account gets
+  them before the script starts, and the script cannot stop that. What they do
+  depends on the shell: bash 5 on Fedora ignored `BASH_ENV` in a test.
+- **A `ForceCommand` that an administrator adds later** wins until the installer
+  runs again.
+- **The storage account can edit its own `authorized_keys`.** Who can do that has a
+  shell as the account already.
+- **Many requests for different folders of one dead disk** leave one blocked process
+  for each folder, until the disk answers or the machine starts again.
+
+## Consequences
+
+- After an update, run the installer on the main server and then on each node. Until
+  then the state of a node is unknown.
+- A new key: delete the pair, run the installer on the main server, then on each
+  node. The same after `/etc/fog` is lost.
+- A node with new SSH host keys is unknown until its installer runs. A node that was
+  rebuilt also needs the approval of its new node key first.
+- A second web server has no key. FOG copies no private key.
+- The uninstaller removes the line and the script. A node that is only deleted in
+  FOG keeps the line until its own uninstall.
+
+## Rejected
+
+- **The stored password or `fog_ssh_key`.** A page that only reads would hold a full
+  shell on each node.
+- **`ssh-keyscan`, or trust in the first answer.** Whoever answers at the address of
+  the node on that day would be the node from then on.
