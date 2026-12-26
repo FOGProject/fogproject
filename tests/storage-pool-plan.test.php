@@ -21,7 +21,8 @@
  * is never printed.
  *
  * The last part runs the whole script in a child, with a stand-in for
- * commons/base.inc.php, for the exit status and the exact output.
+ * commons/base.inc.php, for the exit status and the exact output. Then the
+ * real pool step of the installer reads that output.
  *
  * Usage: php tests/storage-pool-plan.test.php
  * Exit status 0 = pass, 1 = fail. Needs no database.
@@ -152,6 +153,9 @@ $dead = "$base/dead/images";
 // A disk that is mounted, without the folder of the pool.
 mkdir("$base/empty", 0700);
 $nofolder = "$base/empty/images";
+// A link to another disk, which is mounted.
+$otherlink = "$base/otherlink";
+symlink($nodev, $otherlink);
 $otherdev = "$base/otherdev";
 mkdir("$otherdev/dev", 0700, true);
 
@@ -223,6 +227,7 @@ StoragePaths::$mounted = [
     $real => 'u-1', "$real/dev" => 'u-1',
     $link => 'u-1', "$link/dev" => 'u-1',
     $nodev => 'u-1',
+    $otherlink => 'u-other',
     $legacy => 'u-1', "$legacy/dev" => 'u-1',
     $nouuid => 'u-1', "$nouuid/dev" => 'u-1',
     "$base/dead" => 'u-root',
@@ -247,6 +252,7 @@ check('auto: an address this machine does not hold is refused', null !== $err &&
 // its code, and the good pool keeps its line.
 $notReady = [
     'a root that is a symlink' => [poolRow(8, $link), "skip\t8\tfolder\t$link\n"],
+    'a root that is a symlink to another disk' => [poolRow(8, $otherlink), "skip\t8\tfolder\t$otherlink\n"],
     'a pool with no dev directory' => [poolRow(9, $nodev), "skip\t9\tfolder\t$nodev\n"],
     'a missing folder on a disk that is mounted' => [poolRow(9, $nofolder), "skip\t9\tfolder\t$nofolder\n"],
     'a dev directory on another disk' => [poolRow(9, $otherdev), "skip\t9\tfolder\t$otherdev\n"],
@@ -333,21 +339,22 @@ file_put_contents(
     . ' public static function installerPools(string $ip): array {'
     . ' if ("fault" === getenv("PLAN_ROWS")) { throw new \PDOException("database fault"); }'
     . ' return json_decode((string) getenv("PLAN_ROWS"), true); }'
-    . ' public static function filesystemUuid(string $path): ?string { return "u-1"; } } }'
+    . ' public static function filesystemUuid(string $path): ?string {'
+    . ' return "/dead" === substr($path, -5) ? "u-root" : "u-1"; } } }'
 );
 
 /**
- * Runs the real script with the stand-in for its boot.
+ * Runs a command that reads the plan of the real script.
  *
- * @param string $rows The rows as JSON, or "fault" for a database error.
+ * @param string[] $command The command.
+ * @param string   $rows    The rows as JSON, or "fault" for a database error.
  *
  * @return array{0: string, 1: int} Its stdout and its exit status.
  */
-function runPlanScript(string $rows): array
+function runPlanChild(array $command, string $rows): array
 {
-    global $base;
     $proc = proc_open(
-        [PHP_BINARY, "$base/web/maintenance/create_update_node.php", 'poolPlan', '--ip=127.0.0.1', '--mode=auto'],
+        $command,
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,
@@ -363,14 +370,60 @@ function runPlanScript(string $rows): array
 
 $twoSpaces = "$base/two  spaces";
 mkdir("$twoSpaces/dev", 0700, true);
-[$out, $status] = runPlanScript((string) json_encode([poolRow(6, "/x\n5\t/etc"), poolRow(8, $link), poolRow(7, $twoSpaces)]));
+$script = [PHP_BINARY, "$base/web/maintenance/create_update_node.php", 'poolPlan', '--ip=127.0.0.1', '--mode=auto'];
+[$out, $status] = runPlanChild($script, (string) json_encode([poolRow(6, "/x\n5\t/etc"), poolRow(8, $link), poolRow(7, $twoSpaces)]));
 check('script: a pool that is not ready leaves the exit status 0', 0 === $status);
 check(
     'script: the plan reaches the installer byte for byte, also two spaces in a path',
     "skip\t6\tpath\t\nskip\t8\tfolder\t$link\n7\t$twoSpaces\n" === $out
 );
-[$out, $status] = runPlanScript('fault');
+[$out, $status] = runPlanChild($script, 'fault');
 check('script: a database error exits with 1 and prints no plan line', 1 === $status && 'database fault' === $out);
+
+// The round trip: the real script writes the plan, and the real pool step of
+// the installer reads it. Each code is in it once, with one pool that is ready.
+mkdir("$base/etc/exports.d", 0700, true);
+$step = <<<'BASH'
+. "$1" >/dev/null 2>&1
+T="$2"
+php="$3"
+nfsconfig="$T/exports"
+nfsfogexports="$T/exports.d/fog.exports"
+error_log="$T/error.log"
+STORAGE_rebuild_nfs_exports=yes
+NET_fog_server_ip=127.0.0.1
+WEB_server_engine=nginx
+novhost=no
+SVC_user=$(id -un)
+eval "_real$(declare -f configureStoragePools)"
+configureStoragePools() { _realconfigureStoragePools "$1" "$T"; }
+_runMaintenanceScript() { "$php" "$T/../web/maintenance/$1" "${@:2}"; }
+_asSvc() { "$@"; }
+exportfs() { return 0; }
+nginx() { return 0; }
+_reloadStoragePoolWeb() { return 0; }
+configureAdditionalStoragePools
+BASH;
+[$out, $status] = runPlanChild(
+    ['bash', '-c', $step, 'bash', dirname(__DIR__) . '/lib/common/functions.sh', "$base/etc", PHP_BINARY],
+    (string) json_encode([
+        poolRow(6, "/x\n5\t/etc"), poolRow(7, $twoSpaces), poolRow(8, $link), poolRow(9, $dead), poolRow(10, $nouuid, null)
+    ])
+);
+preg_match_all('~^Warning: Storage pool (.*) is not exported: .* The other pools are unaffected\.$~m', $out, $named);
+check(
+    'round trip: the installer has a sentence for each code, and the install goes on',
+    0 === $status && 4 === substr_count($out, "\n") && ['with ID 6', $link, $dead, $nouuid] === $named[1]
+);
+$exports = (string) @file_get_contents("$base/etc/exports.d/fog-pools.exports");
+preg_match_all('~^([^#\s]\S*) ~m', $exports, $named);
+$escaped = str_replace(' ', '\\040', $twoSpaces);
+check('round trip: only the pool that is ready is exported', [$escaped, "$escaped/dev"] === $named[1]);
+check(
+    'round trip: only the pool that is ready has a web server entry',
+    'fastcgi_param FOG_SEND_POOLS 7:' . base64_encode($twoSpaces) . ";\n"
+        === (string) @file_get_contents("$base/etc/fog-pools-nginx-php.conf")
+);
 
 [$passed, $failed] = check(null);
 printf("\n%d passed, %d failed\n", $passed, $failed);

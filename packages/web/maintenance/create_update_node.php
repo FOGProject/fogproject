@@ -473,13 +473,15 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
                     // folder with it, and the disk is what needs the repair.
                     // So ask the nearest folder that is still there.
                     $there = $path;
-                    while (!is_dir($there)) {
+                    while ('/' !== $there && !is_dir($there)) {
                         $there = dirname($there);
                     }
                     $code = '';
                     if ('' === $uuid) {
                         $code = 'uuid';
-                    } elseif (StoragePaths::filesystemUuid($there) !== $uuid) {
+                    } elseif (realpath($there) === $there && StoragePaths::filesystemUuid($there) !== $uuid) {
+                        // Through a symbolic link this is another disk, and
+                        // the link is what needs the repair.
                         $code = 'mount';
                     } elseif (realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev'
                         || !is_dir($path . '/dev') || StoragePaths::filesystemUuid($path . '/dev') !== $uuid

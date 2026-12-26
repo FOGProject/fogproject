@@ -9310,7 +9310,7 @@ _skipStoragePoolLine() {
             return
             ;;
         folder) why='its folder or its dev folder is missing, is a symbolic link, is on another disk or is closed to the web server. Correct the folder' ;;
-        uuid) why='no filesystem UUID is on record for its disk. Record the UUID' ;;
+        uuid) why='no filesystem UUID is on record for its disk. Remove the pool, add it again' ;;
         mount) why='its disk is not mounted. Mount it' ;;
         *) return 1 ;;
     esac
@@ -9354,11 +9354,11 @@ renderStoragePoolExports() {
     if [[ -f $old ]]; then
         while IFS=$'\t' read -r path fsid; do
             previous[$path]=$fsid
-        done < <(awk '!/^#/ && match($0, /fsid=[0-9]+/) { printf "%s\t%s\n", $1, substr($0,RSTART+5,RLENGTH-5)+0 }' "$old")
+        done < <(awk '{ sub(/^# Reserved: /, "") } !/^#/ && match($0, /fsid=[0-9]+/) { printf "%s\t%s\n", $1, substr($0,RSTART+5,RLENGTH-5)+0 }' "$old")
     fi
     # Reserve existing IDs before allocating new ones, even if a new path
     # happens to come first in the database order.
-    local -A kept=()
+    local -A kept=() written=()
     for path in "${!previous[@]}"; do
         fsid=${previous[$path]}
         if [[ ! ${used[$fsid]+set} ]]; then
@@ -9396,8 +9396,18 @@ renderStoragePoolExports() {
                 used[$fsid]=1
             fi
             printf '%s *(%s,anonuid=%s,anongid=%s,fsid=%s)\n' "$exportpath" "$opts" "$uid" "$gid" "$fsid"
+            written[$exportpath]=1
         done
     done <<< "$plan"
+    # A skipped pool gets its IDs again when it is back, and no other pool gets
+    # them until then: a client that still has it mounted would reach the other
+    # pool. The next run reads these comments. The paths come from the previous
+    # file of the installer, never from the plan.
+    if [[ ${#storagePoolSkips[@]} -gt 0 ]]; then
+        for path in "${!kept[@]}"; do
+            [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}"
+        done
+    fi
 }
 
 # These fragments are included by the regular installer-generated vhost.
@@ -9573,7 +9583,8 @@ configureAdditionalStoragePools() {
         return 0
     fi
     # The plan runs as the web user, so check each line. One that does not parse
-    # refuses the whole plan. Only the lines of ready pools go on.
+    # refuses the whole plan. The manual mode exports nothing, so there it is
+    # only left out of the list. Only the lines of ready pools go on.
     while IFS=$'\t' read -r id path; do
         [[ -n $id ]] || continue
         if [[ $id == skip ]]; then

@@ -543,7 +543,7 @@ is "$(grep -c "^${B// /\\\\040}" "$POOLS") $(grep "^$G" "$POOLS")" "2 $goodLines
 poolStep "skip"$'\t'"6"$'\t'"folder"$'\t'"$B"$'\n'"7"$'\t'"$G"
 onlyGood 'a missing folder' "Storage pool ${B// /\\ } is not exported: its folder or its dev folder is missing, is a symbolic link, is on another disk or is closed to the web server. Correct the folder and $rest"
 poolStep "7"$'\t'"$G"$'\n'"skip"$'\t'"6"$'\t'"uuid"$'\t'"$B"
-onlyGood 'no UUID' "Storage pool ${B// /\\ } is not exported: no filesystem UUID is on record for its disk. Record the UUID and $rest"
+onlyGood 'no UUID' "Storage pool ${B// /\\ } is not exported: no filesystem UUID is on record for its disk. Remove the pool, add it again and $rest"
 # What the plan prints for a stored path with a line break and "5<TAB>/etc".
 poolStep "skip"$'\t'"6"$'\t'"path"$'\t'$'\n'"7"$'\t'"$G"
 onlyGood 'a path that the installer does not accept' "Storage pool with ID 6 is not exported: its path has characters that the installer does not accept. Correct the path and $rest"
@@ -570,10 +570,25 @@ onlyGood 'an admin export of a pool' "Storage pool ${B// /\\ } is not exported: 
 
 poolServer none-ready
 poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"skip"$'\t'"7"$'\t'"mount"$'\t'"$G"
-is "$(cat "$POOLS")" '# Written by the FOG installer for additional storage pools.' 'no pool ready: no pool export'
+is "$(grep -v '^#' "$POOLS")" '' 'no pool ready: no pool export'
 is "$(cat "$T"/web/fog-pools-*)" '' 'no pool ready: no web server entry'
 is "$(cat "$nfsfogexports")" '/images *(ro,fsid=0)' 'no pool ready: the /images export is not changed'
 is "$(grep -c 'its disk is not mounted' "$T/screen")" 2 'no pool ready: one warning for each'
+# A pool that sat out a run gets its IDs again, and no other pool gets them.
+# A client that still has it mounted would reach the files of the other one.
+poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"7"$'\t'"$G"
+is "$(grep -v '^#' "$POOLS")" "$goodLines" 'one pool is back: it has the same IDs as before'
+mkdir -p "$T/new/dev"
+poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"7"$'\t'"$G"$'\n'"8"$'\t'"$T/new"
+is "$(grep "^$G" "$POOLS")" "$goodLines" 'a pool is added while another is dead: the good one keeps its IDs'
+is "$(grep "^$T/new" "$POOLS" | grep -o 'fsid=[0-9]*' | tr '\n' ' ')" 'fsid=6 fsid=7 ' 'the added pool does not get the IDs of the dead one'
+poolStep "6"$'\t'"$B"$'\n'"7"$'\t'"$G"$'\n'"8"$'\t'"$T/new"
+is "$(grep -o 'fsid=[0-9]*' "$POOLS" | tr '\n' ' ')" 'fsid=2 fsid=3 fsid=4 fsid=5 fsid=6 fsid=7 ' 'the dead pool is back: each pool has its own IDs'
+poolStep "7"$'\t'"$G"
+is "$(cat "$POOLS")" '# Written by the FOG installer for additional storage pools.'$'\n'"$goodLines" \
+    'two pools are removed and none is skipped: no ID stays reserved'
+poolStep ''
+is "$(cat "$POOLS")" '# Written by the FOG installer for additional storage pools.' 'the last pool is removed: the file as before'
 rm -f "$POOLS" "$T"/web/*
 poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"
 is "$(ls "$T/web" "$T/etc/exports.d" | grep pools)" '' 'no pool ready, and none before: no file is written'
