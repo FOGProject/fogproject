@@ -341,6 +341,29 @@ const isList = function(r) { return /sub=savedprefs/.test(r.url); };
     !Object.keys(page.server.prefs).some(function(key) { return /^dt\./.test(key); }), Object.keys(page.server.prefs).join('|'));
   check('and nothing but layouts goes', 'a b' in page.server.prefs && 'display.theme' in page.server.prefs);
 
+  // --------------------------- a second reset before the list is back
+  page = await open({prefs: full(), groups: GROUPS});
+  page.server.hold = function(request) {
+    return isList(request) && page.writes('DELETE').length > 0;
+  };
+  page.button('a b').trigger('click');
+  await until(function() { return page.sent.filter(isList).length === 3; });
+  page.$('#savedPrefsList button').filter(function() {
+    return 'Reset all table layouts' === page.$(this).text();
+  }).trigger('click');
+  await until(function() { return page.sent.filter(isList).length === 4; });
+  page.respond(page.sent.filter(isList)[2]);
+  await pause(40);
+  check('an older list does not turn the buttons on while a reset runs',
+    0 === page.$('#savedPrefs button:enabled').length && page.$('#tzSave').prop('disabled'),
+    page.$('#savedPrefs button:enabled').length);
+  page.server.hold = null;
+  page.server.fail = isList;
+  page.respond(page.sent.filter(isList)[3]);
+  await page.settle();
+  check('a reset that cannot read the list does not leave the old rows',
+    !/a b/.test(page.names()) && /cannot be read/.test(page.text()), page.text());
+
   // ------------------------------------------------------------- odd keys
   page = await open({prefs: full(), groups: GROUPS});
   for (const key of odd) {

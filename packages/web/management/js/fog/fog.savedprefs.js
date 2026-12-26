@@ -121,6 +121,10 @@
 
   function setBusy(on) {
     busy = on;
+    if (on) {
+      // A list still on its way would draw buttons that work.
+      newest++;
+    }
     // Save loads the page again, and that would drop the deletes that wait.
     $('#savedPrefs button, #tzSave').prop('disabled', on);
   }
@@ -215,7 +219,9 @@
         $.notifyFromAPI(xhr.responseJSON, xhr);
         if (!$(MODAL).hasClass('show')) {
           closed();
+          return;
         }
+        load();
       });
     });
   }
