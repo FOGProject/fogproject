@@ -392,6 +392,10 @@ try {
     $refused = $e->getMessage();
 }
 $t->check('a host that still has an active task gets no second one', '' !== $refused && [] === $queued($id));
+$t->check(
+    "the refusal names that task: $refused",
+    0 === strpos($refused, 'This host already has an active task: Deploy (')
+);
 
 // ------------------------------------------------------------------ not at all
 
