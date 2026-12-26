@@ -826,19 +826,23 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * Installer input from the native records at this machine's address.
+     * Installer input from the native records of this machine: one with this
+     * address, and one with a name or another address that is proven to be the
+     * same machine (StorageNode::sameMachine()). "Nobody can tell" is no proof.
      * The caller verifies the address belongs to a local interface.
      *
      * @return array<int, array<string, mixed>>
      */
     public static function installerPools(string $address): array
     {
-        return self::statement(
-            'SELECT p.snpID, p.snpPath, p.snpFilesystemUUID, n.ngmRootPath '
+        $pools = self::statement(
+            'SELECT p.snpID, p.snpPath, p.snpFilesystemUUID, n.ngmRootPath, n.ngmHostname '
             . 'FROM nfsGroupMembers n JOIN storageNodePaths p ON p.snpNodeID = n.ngmID '
-            . 'WHERE n.ngmHostname = ? AND n.ngmIsExternal = 0 AND p.snpEnabled = 1 ORDER BY p.snpID',
-            [$address]
+            . 'WHERE n.ngmIsExternal = 0 AND p.snpEnabled = 1 ORDER BY p.snpID'
         )->fetchAll(\PDO::FETCH_ASSOC);
+        return array_values(array_filter($pools, static function (array $pool) use ($address): bool {
+            return true === self::sameMachine($address, (string)$pool['ngmHostname'], true);
+        }));
     }
 
     /**

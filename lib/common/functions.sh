@@ -9286,8 +9286,42 @@ _storagePoolPlanLineValid() {
     [[ $path =~ ^(/[A-Za-z0-9._\ -]+)+$ ]] || return 1
     [[ /$path/ != */./* && /$path/ != */../* ]]
 }
+# One pool gets no export and no web server entry. The other pools go on.
+# configureAdditionalStoragePools prints the warning when it knows the result.
+#
+# $1 the pool ID, checked by the caller. $2 its path, empty when the installer
+# does not accept it: then the ID names the pool. $3 the reason, and what to do
+# about it. The path is stored text, so it is only printed with %q.
+_skipStoragePool() {
+    local name="with ID $1"
+    [[ -z $2 ]] || printf -v name '%q' "$2"
+    storagePoolSkips[$1]="Storage pool $name is not exported: $3 and run the installer again."
+}
+# One pool that create_update_node.php poolPlan says is not ready. $1 is its
+# plan line without the word skip: "<id><TAB><code><TAB><path>". Fails when the
+# line does not parse.
+_skipStoragePoolLine() {
+    local id code path why
+    IFS=$'\t' read -r id code path <<< "$1"
+    case $code in
+        path)
+            [[ -z $path && $id =~ ^[1-9][0-9]*$ ]] || return 1
+            _skipStoragePool "$id" '' 'its path has characters that the installer does not accept. Correct the path'
+            return
+            ;;
+        folder) why='its folder or its dev folder is missing, is a symbolic link, is on another disk or is closed to the web server. Correct the folder' ;;
+        uuid) why='no filesystem UUID is on record for its disk. Record the UUID' ;;
+        mount) why='its disk is not mounted. Mount it' ;;
+        *) return 1 ;;
+    esac
+    _storagePoolPlanLineValid "$id" "$path" || return 1
+    _skipStoragePool "$id" "$path" "$why"
+}
 # Render extra pools separately from the legacy export pair. Keep the IDs in
-# the previous managed file and reserve IDs named by the administrator.
+# the previous managed file and reserve IDs named by the administrator. A pool
+# that an export of the administrator already names is skipped.
+#
+# Not in a subshell: _skipStoragePool sets a variable of the caller.
 renderStoragePoolExports() {
     local plan="$1" old="$2" id path escaped offset fsid
     shift 2
@@ -9341,10 +9375,11 @@ renderStoragePoolExports() {
             printf 'Refused storage pool plan line: %q %q\n' "$id" "$path" >&2
             return 1
         fi
+        [[ ! ${storagePoolSkips[$id]+set} ]] || continue
         escaped=${path// /\\040}
         if [[ ${adminPaths[$path]+set} || ${adminPaths[$path/dev]+set} ]]; then
-            printf 'An existing NFS export already uses storage pool %s\n' "$path" >&2
-            return 1
+            _skipStoragePool "$id" "$path" 'another NFS export already names it, and that export stays. Remove the export or the pool'
+            continue
         fi
         for offset in root dev; do
             local opts='ro,sync,no_wdelay,subtree_check,insecure_locks,all_squash'
@@ -9373,6 +9408,7 @@ renderStoragePoolSend() {
     while IFS=$'\t' read -r id path; do
         [[ -n $id ]] || continue
         _storagePoolPlanLineValid "$id" "$path" || return 1
+        [[ ! ${storagePoolSkips[$id]+set} ]] || continue
         encoded=$(printf '%s' "$path" | base64 | tr -d '\n') || return 1
         entries+="${entries:+,}$id:$encoded"
         printf 'location ^~ /fog-internal-images-%s/ {\n    internal;\n    alias "%s/";\n}\n' "$id" "$path" >> "$nginxLocations" || return 1
@@ -9387,12 +9423,15 @@ renderStoragePoolSend() {
 # FOS checks the same marker after mounting a read-only pool root or a
 # writable dev export. Create missing markers as the storage account, just
 # as for the legacy share. Only the UUID-validated automatic plan calls this.
+# A pool where the storage account cannot write is skipped.
+#
+# Not in a subshell: _skipStoragePool sets a variable of the caller.
 _prepareStoragePoolMountChecks() {
     local plan="$1" id path
     while IFS=$'\t' read -r id path; do
         [[ -n $id ]] || continue
         _storagePoolPlanLineValid "$id" "$path" || return 1
-        _asSvc /bin/sh -s -- "$path" "$path/dev" <<'EOF' || return 1
+        _asSvc /bin/sh -s -- "$path" "$path/dev" <<'EOF' ||
 for dir do
     marker="$dir/.mntcheck"
     # The caller's warning points at the log, so name the path and the reason.
@@ -9401,7 +9440,11 @@ for dir do
     [ ! -e "$marker" ] || { printf 'Refused storage pool mount marker %s: it is not a regular file\n' "$marker" >&2; exit 1; }
     (umask 022; set -C; : > "$marker") || { printf 'Could not create storage pool mount marker %s\n' "$marker" >&2; exit 1; }
 done
+# The markers of an earlier run do not show that the disk is read-only now.
+# touch asks the disk itself, also when the disk is full.
+touch "$2" || { printf 'Storage pool folder %s is not writable\n' "$2" >&2; exit 1; }
 EOF
+            _skipStoragePool "$id" "$path" "the storage account cannot write its .mntcheck marker or its dev folder (see $error_log). Correct that"
     done <<< "$plan"
 }
 
@@ -9411,7 +9454,9 @@ configureStoragePools() {
     local plan="$1" dir="${2:-/etc/fog}"
     local exports="${nfsfogexports%.exports}-pools.exports"
     local oldExports="$exports"
-    _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"
+    # A live file is there when it could not be set aside. It is the one to
+    # replace, so its pools are not exports of the administrator.
+    [[ ! -e $exports ]] && _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"
     local -a files=("$exports" "$dir/fog-pools-nginx-location.conf" "$dir/fog-pools-nginx-php.conf" "$dir/fog-pools-apache.conf")
     [[ -n $plan || -e $oldExports ]] || return 0
     if [[ -e $exports ]] && ! _installerOwnsPoolExports "$exports"; then
@@ -9439,9 +9484,10 @@ configureStoragePools() {
         fi
     done
     if [[ $rc -eq 0 ]]; then
-        renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
-            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" &&
-            _prepareStoragePoolMountChecks "$plan" >> "$error_log" 2>&1 || rc=1
+        # The two writers leave out each pool that an earlier step skipped.
+        _prepareStoragePoolMountChecks "$plan" >> "$error_log" 2>&1 &&
+            renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
+            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" || rc=1
     fi
     if [[ $rc -eq 0 ]]; then
         for i in "${!files[@]}"; do
@@ -9513,7 +9559,8 @@ _storagePoolExportsWithdrawn() {
 }
 
 configureAdditionalStoragePools() {
-    local plan id path paths='' mode=auto
+    local plan id path paths='' mode=auto ready='' refused='' line others=' The other pools are unaffected.'
+    local -a storagePoolSkips=()
     [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || mode=manual
     if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="${NET_fog_server_ip}" --mode="$mode"); then
         if _storagePoolExportsWithdrawn; then
@@ -9525,24 +9572,36 @@ configureAdditionalStoragePools() {
         printf 'Additional storage pool provisioning skipped. %s\n' "$plan" >> "$error_log"
         return 0
     fi
-    if [[ $mode == manual ]]; then
-        while IFS=$'\t' read -r id path; do
-            [[ -n $id ]] || continue
-            _storagePoolPlanLineValid "$id" "$path" || continue
+    # The plan runs as the web user, so check each line. One that does not parse
+    # refuses the whole plan. Only the lines of ready pools go on.
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        if [[ $id == skip ]]; then
+            _skipStoragePoolLine "$path" && continue
+        elif _storagePoolPlanLineValid "$id" "$path"; then
+            ready+="$id"$'\t'"$path"$'\n'
             printf -v paths '%s %q' "$paths" "$path"
-        done <<< "$plan"
+            continue
+        fi
+        printf 'Refused storage pool plan line: %q %q\n' "$id" "$path" >> "$error_log"
+        refused=1
+    done <<< "$plan"
+    if [[ $mode == manual ]]; then
         if [[ -n $paths ]]; then
             printf 'Manually export the root and dev directory for these additional pools:%s\n' "$paths"
         fi
-        return 0
-    fi
-    if ! configureStoragePools "$plan"; then
+    elif [[ -n $refused ]] || ! configureStoragePools "$ready"; then
+        others=''
         if _storagePoolExportsWithdrawn; then
             printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. See %s.\n' "$error_log"
         else
             printf 'Warning: additional storage pool provisioning failed. See %s.\n' "$error_log"
         fi
     fi
+    for line in "${storagePoolSkips[@]}"; do
+        printf 'Warning: %s\n' "$line$others"
+        printf '%s\n' "$line$others" >> "$error_log"
+    done
     return 0
 }
 

@@ -12,13 +12,16 @@
  *
  *   - lists a valid local pool, and checks the UUID of its root and of dev;
  *   - refuses an address this machine does not hold;
- *   - refuses a root that is a symlink, a pool with no dev directory, a pool
- *     with no recorded UUID, and a pool whose UUID does not match;
- *   - skips the legacy default root and lists a repeated root once.
+ *   - prints a skip line with a code for each pool that is not ready, and
+ *     goes on with the others (#3997);
+ *   - leaves out the legacy default root and lists a repeated root once.
  *
- * Manual mode prints the pool roots and skips the realpath and UUID checks,
- * but still refuses a root that fails the path pattern. That refusal also
- * holds in auto mode.
+ * Manual mode prints the pool roots without the realpath and UUID checks. A
+ * root that fails the path pattern is a skip line in both modes, and its text
+ * is never printed.
+ *
+ * The last part runs the whole script in a child, with a stand-in for
+ * commons/base.inc.php, for the exit status and the exact output.
  *
  * Usage: php tests/storage-pool-plan.test.php
  * Exit status 0 = pass, 1 = fail. Needs no database.
@@ -82,7 +85,7 @@ class StoragePaths
 {
     public static $pools = [];
     public static $mounted = [];
-    public static $asserted = [];
+    public static $asked = [];
 
     /**
      * @param string $address The address.
@@ -95,19 +98,17 @@ class StoragePaths
     }
 
     /**
-     * Same contract as the real method, with the mount UUIDs in $mounted.
+     * The UUID of the filesystem at a path, from $mounted. Null is what the
+     * real method gives without findmnt.
      *
-     * @param string      $path         The path.
-     * @param string|null $expectedUuid The recorded UUID.
+     * @param string $path The path.
      *
-     * @return void
+     * @return string|null
      */
-    public static function assertFilesystem(string $path, ?string $expectedUuid): void
+    public static function filesystemUuid(string $path): ?string
     {
-        self::$asserted[] = $path;
-        if (null !== $expectedUuid && (self::$mounted[$path] ?? null) !== $expectedUuid) {
-            throw new \RuntimeException('Filesystem UUID does not match storage path ' . $path);
-        }
+        self::$asked[] = $path;
+        return self::$mounted[$path] ?? null;
     }
 }
 
@@ -145,6 +146,14 @@ $bad = "$base/bad;rm";
 mkdir("$bad/dev", 0700, true);
 $legacy = "$base/legacy";
 mkdir("$legacy/dev", 0700, true);
+// The mount point of a dead disk: the folder of the pool went with the disk.
+mkdir("$base/dead", 0700);
+$dead = "$base/dead/images";
+// A disk that is mounted, without the folder of the pool.
+mkdir("$base/empty", 0700);
+$nofolder = "$base/empty/images";
+$otherdev = "$base/otherdev";
+mkdir("$otherdev/dev", 0700, true);
 
 /**
  * One pool row as installerPools() returns it.
@@ -179,7 +188,7 @@ function runPlan(array $pools, $mode, $ip = '10.0.0.1')
 {
     global $plan;
     StoragePaths::$pools = $pools;
-    StoragePaths::$asserted = [];
+    StoragePaths::$asked = [];
     $GLOBALS['heldChecked'] = [];
     ob_start();
     $error = null;
@@ -212,8 +221,13 @@ function check(?string $label, bool $cond = true)
 StoragePaths::$mounted = [
     $good => 'u-1', "$good/dev" => 'u-1',
     $real => 'u-1', "$real/dev" => 'u-1',
+    $link => 'u-1', "$link/dev" => 'u-1',
+    $nodev => 'u-1',
     $legacy => 'u-1', "$legacy/dev" => 'u-1',
     $nouuid => 'u-1', "$nouuid/dev" => 'u-1',
+    "$base/dead" => 'u-root',
+    "$base/empty" => 'u-1',
+    $otherdev => 'u-1', "$otherdev/dev" => 'u-2',
 ];
 
 // Auto mode.
@@ -222,41 +236,141 @@ check('auto: a valid local pool is listed with its id', null === $err && "7\t$go
 check('auto: the address check receives the configured address', ['10.0.0.1'] === $GLOBALS['heldChecked']);
 check(
     'auto: the UUID of the root and of dev are both checked',
-    [$good, "$good/dev"] === StoragePaths::$asserted
+    [$good, "$good/dev"] === StoragePaths::$asked
 );
 [$out, $err] = runPlan([poolRow(7, $good . '/')], 'auto');
 check('auto: a trailing slash is dropped from the listed root', null === $err && "7\t$good\n" === $out);
 [$out, $err] = runPlan([poolRow(7, $good)], 'auto', '192.0.2.9');
 check('auto: an address this machine does not hold is refused', null !== $err && '' === $out && false !== strpos($err, 'not local'));
-[$out, $err] = runPlan([poolRow(8, $link)], 'auto');
-check('auto: a root that is a symlink is refused', null !== $err && '' === $out && false !== strpos($err, 'not ready'));
-[$out, $err] = runPlan([poolRow(9, $nodev)], 'auto');
-check('auto: a pool with no dev directory is refused', null !== $err && '' === $out && false !== strpos($err, 'not ready'));
-[$out, $err] = runPlan([poolRow(10, $nouuid, null)], 'auto');
-check('auto: a pool with no recorded UUID is refused', null !== $err && '' === $out && false !== strpos($err, 'not ready'));
-[$out, $err] = runPlan([poolRow(7, $good, 'u-other')], 'auto');
-check('auto: a UUID that does not match the mount is refused', null !== $err && '' === $out && false !== strpos($err, 'UUID does not match'));
+
+// One pool that is not ready, before and after one that is. Each reason has
+// its code, and the good pool keeps its line.
+$notReady = [
+    'a root that is a symlink' => [poolRow(8, $link), "skip\t8\tfolder\t$link\n"],
+    'a pool with no dev directory' => [poolRow(9, $nodev), "skip\t9\tfolder\t$nodev\n"],
+    'a missing folder on a disk that is mounted' => [poolRow(9, $nofolder), "skip\t9\tfolder\t$nofolder\n"],
+    'a dev directory on another disk' => [poolRow(9, $otherdev), "skip\t9\tfolder\t$otherdev\n"],
+    'a pool with no recorded UUID' => [poolRow(10, $nouuid, null), "skip\t10\tuuid\t$nouuid\n"],
+    'a pool with an empty UUID' => [poolRow(10, $nouuid, ''), "skip\t10\tuuid\t$nouuid\n"],
+    'a UUID that is not the one of the mount' => [poolRow(10, $real, 'u-other'), "skip\t10\tmount\t$real\n"],
+    'a dead disk, whose folder is gone too' => [poolRow(6, $dead), "skip\t6\tmount\t$dead\n"],
+    'a root that fails the path pattern' => [poolRow(13, $bad), "skip\t13\tpath\t\n"],
+    'a path with a line break and a second plan line' => [poolRow(13, "$good\n5\t/etc"), "skip\t13\tpath\t\n"],
+    'a path that ends with a line break' => [poolRow(13, "$good\n"), "skip\t13\tpath\t\n"],
+    'a path with a tab' => [poolRow(13, "/pool\t/etc"), "skip\t13\tpath\t\n"],
+    'a path with a %' => [poolRow(13, '/pool%s'), "skip\t13\tpath\t\n"],
+    'a path with .. in it' => [poolRow(13, "$good/../real"), "skip\t13\tpath\t\n"],
+    'a relative path' => [poolRow(13, 'relative/pool'), "skip\t13\tpath\t\n"],
+    'an empty path' => [poolRow(13, ''), "skip\t13\tpath\t\n"],
+];
+foreach ($notReady as $what => [$row, $skip]) {
+    [$out, $err] = runPlan([$row, poolRow(7, $good)], 'auto');
+    [$last, $lastErr] = runPlan([poolRow(7, $good), $row], 'auto');
+    check(
+        "auto: $what is skipped, and the good pool stays",
+        null === $err && $skip . "7\t$good\n" === $out && null === $lastErr && $last === $out
+    );
+}
+[$out, $err] = runPlan([poolRow(8, $link), poolRow(6, $dead)], 'auto');
+check(
+    'auto: with no pool ready there are only skip lines, and no refusal',
+    null === $err && "skip\t8\tfolder\t$link\nskip\t6\tmount\t$dead\n" === $out
+);
+$mounted = StoragePaths::$mounted;
+StoragePaths::$mounted = [];
+[$out, $err] = runPlan([poolRow(7, $good), poolRow(8, $real)], 'auto');
+check(
+    'auto: without findmnt each pool is skipped with the code mount',
+    null === $err && "skip\t7\tmount\t$good\nskip\t8\tmount\t$real\n" === $out
+);
+StoragePaths::$mounted = $mounted;
+
 [$out, $err] = runPlan([poolRow(11, $legacy, null, $legacy)], 'auto');
-check('auto: the legacy default root is skipped, with no UUID needed', null === $err && '' === $out && [] === StoragePaths::$asserted);
+check('auto: the legacy default root is left out, with no UUID needed', null === $err && '' === $out && [] === StoragePaths::$asked);
 [$out, $err] = runPlan([poolRow(7, $good), poolRow(12, $good)], 'auto');
 check('auto: a root listed twice is printed once, with the first id', null === $err && "7\t$good\n" === $out);
-[$out, $err] = runPlan([poolRow(13, $bad)], 'auto');
-check('auto: a root that fails the path pattern is refused', null !== $err && '' === $out && false !== strpos($err, 'not ready'));
+foreach ([[poolRow(7, $good), poolRow(12, $good, 'u-old')], [poolRow(12, $good, 'u-old'), poolRow(7, $good)]] as $rows) {
+    [$out, $err] = runPlan($rows, 'auto');
+    check('auto: a root that another record exports has no skip line', null === $err && "7\t$good\n" === $out);
+}
 
 // Manual mode.
 [$out, $err] = runPlan([poolRow(7, $good), poolRow(8, $link), poolRow(9, $nodev), poolRow(10, $nouuid, null)], 'manual');
 check(
     'manual: the roots are printed, with no realpath, dev or UUID check',
-    null === $err && "7\t$good\n8\t$link\n9\t$nodev\n10\t$nouuid\n" === $out && [] === StoragePaths::$asserted
+    null === $err && "7\t$good\n8\t$link\n9\t$nodev\n10\t$nouuid\n" === $out && [] === StoragePaths::$asked
 );
-[$out, $err] = runPlan([poolRow(7, $good), poolRow(13, $bad)], 'manual');
-check('manual: a root that fails the path pattern is still refused', null !== $err && '' === $out && false !== strpos($err, 'not ready'));
-[$out, $err] = runPlan([poolRow(14, 'relative/pool')], 'manual');
-check('manual: a relative root is still refused', null !== $err && false !== strpos($err, 'not ready'));
+foreach ([$bad, "$good\n5\t/etc", 'relative/pool'] as $path) {
+    [$out, $err] = runPlan([poolRow(13, $path), poolRow(7, $good)], 'manual');
+    check(
+        'manual: a root that fails the path pattern is skipped, and its text is not printed: ' . json_encode($path),
+        null === $err && "skip\t13\tpath\t\n7\t$good\n" === $out
+    );
+}
 [$out, $err] = runPlan([poolRow(7, $good)], 'manual', '192.0.2.9');
 check('manual: an address this machine does not hold is still refused', null !== $err && '' === $out);
 [$out, $err] = runPlan([poolRow(11, $legacy, null, $legacy)], 'manual');
-check('manual: the legacy default root is skipped', null === $err && '' === $out);
+check('manual: the legacy default root is left out', null === $err && '' === $out);
+
+// The whole script in a child: the exit status, and what reaches stdout. The
+// stand-in opens the buffer that base.inc.php opens.
+$init = (string) file_get_contents(dirname(__DIR__) . '/packages/web/commons/init.php');
+$from = strpos($init, '    public static function sanitizeOutput(');
+$to = false === $from ? false : strpos($init, "\n    }\n", $from);
+if (false === $from || false === $to) {
+    fwrite(STDERR, "sanitizeOutput() was not found in init.php\n");
+    exit(1);
+}
+$sanitize = substr($init, $from, $to + 7 - $from);
+mkdir("$base/web/maintenance", 0700, true);
+mkdir("$base/web/commons", 0700);
+copy($src, "$base/web/maintenance/create_update_node.php");
+file_put_contents(
+    "$base/web/commons/base.inc.php",
+    '<?php namespace { class Initiator { ' . $sanitize . '} ob_start(["Initiator", "sanitizeOutput"]);'
+    . ' if (!function_exists("_")) { function _($s) { return $s; } } }'
+    . ' namespace FOG\Util { class StoragePaths {'
+    . ' public static function installerPools(string $ip): array {'
+    . ' if ("fault" === getenv("PLAN_ROWS")) { throw new \PDOException("database fault"); }'
+    . ' return json_decode((string) getenv("PLAN_ROWS"), true); }'
+    . ' public static function filesystemUuid(string $path): ?string { return "u-1"; } } }'
+);
+
+/**
+ * Runs the real script with the stand-in for its boot.
+ *
+ * @param string $rows The rows as JSON, or "fault" for a database error.
+ *
+ * @return array{0: string, 1: int} Its stdout and its exit status.
+ */
+function runPlanScript(string $rows): array
+{
+    global $base;
+    $proc = proc_open(
+        [PHP_BINARY, "$base/web/maintenance/create_update_node.php", 'poolPlan', '--ip=127.0.0.1', '--mode=auto'],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+        null,
+        ['PLAN_ROWS' => $rows, 'PATH' => (string) getenv('PATH')]
+    );
+    if (!is_resource($proc)) {
+        return ['', -1];
+    }
+    $out = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return [$out, proc_close($proc)];
+}
+
+$twoSpaces = "$base/two  spaces";
+mkdir("$twoSpaces/dev", 0700, true);
+[$out, $status] = runPlanScript((string) json_encode([poolRow(6, "/x\n5\t/etc"), poolRow(8, $link), poolRow(7, $twoSpaces)]));
+check('script: a pool that is not ready leaves the exit status 0', 0 === $status);
+check(
+    'script: the plan reaches the installer byte for byte, also two spaces in a path',
+    "skip\t6\tpath\t\nskip\t8\tfolder\t$link\n7\t$twoSpaces\n" === $out
+);
+[$out, $status] = runPlanScript('fault');
+check('script: a database error exits with 1 and prints no plan line', 1 === $status && 'database fault' === $out);
 
 [$passed, $failed] = check(null);
 printf("\n%d passed, %d failed\n", $passed, $failed);
