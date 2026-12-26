@@ -28,6 +28,7 @@ use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
+use FOG\Util\SyncNow;
 use FOG\Util\SyncPathRules;
 use FOG\Util\Timer;
 use FOG\Util\WimImport;
@@ -994,10 +995,13 @@ class ImageVerify extends FOGService
         // The wait released the database connection; the look needs it.
         $this->waitDbReady();
         try {
-            $this->_checkDeployments($this->_myNodes());
+            $nodes = $this->_myNodes();
+            $this->_checkDeployments($nodes);
             // First the schedule, so a minute that came due is served by this
             // same look.
             $this->_markSchedule();
+            // Before the images: one of them can take hours to read.
+            $this->_hashSyncNow($nodes);
             $this->_serveRequests();
             $this->serveReplicaHashes();
         } catch (\Throwable $e) {
@@ -3744,7 +3748,9 @@ class ImageVerify extends FOGService
      * The snapins are the enabled ones the node's group is associated with.
      * The sync items are every enabled one that replicates: the replicator
      * copies each of them to every node (nodesInEveryGroup), associated or
-     * not.
+     * not. An item with a Sync now for this node counts too, also when it
+     * does not replicate by itself (#3848). On a storage node that is only one
+     * that waits for its full hash: see _syncNowFolders().
      *
      * @param object $StorageNode The node this machine is.
      *
@@ -3780,16 +3786,20 @@ class ImageVerify extends FOGService
             'syncpath',
             ['isEnabled' => [1], 'toReplicate' => [1]]
         );
+        $paths = [];
         foreach ($syncIDs as $syncID) {
             $path = (array)Route::getIds(
                 'syncpath',
                 ['id' => (int)$syncID],
                 'path'
             );
+            $paths[(int)$syncID] = (string)array_shift($path);
+        }
+        foreach ($paths + self::_syncNowFolders($nodeID, false) as $path) {
             $syncFiles += self::hashSyncItem(
                 $nodeID,
                 (string)$StorageNode->ftppath,
-                (string)array_shift($path)
+                $path
             );
         }
         self::outall(
@@ -3801,6 +3811,56 @@ class ImageVerify extends FOGService
                 $syncFiles
             )
         );
+    }
+    /**
+     * The sync items that have a Sync now for one node of this machine
+     * (#3848).
+     *
+     * A storage node cannot read the requests. The main server names only
+     * those that wait for a full hash, so there $due makes no difference.
+     *
+     * @param int  $nodeID The node.
+     * @param bool $due    True for the items that wait for a full hash only.
+     *
+     * @return array [itemID => folder]; empty without an answer
+     */
+    private static function _syncNowFolders(int $nodeID, bool $due): array
+    {
+        try {
+            if (NodeWrites::active()) {
+                NodeWrites::route(['op' => 'syncNow', 'kind' => 'due', 'nodes' => [$nodeID]], $result);
+                $folders = NodeWrites::accepted($result) ? (array)($result['folders'] ?? []) : [];
+            } else {
+                $folders = $due ? SyncNow::due([$nodeID]) : SyncNow::folders([$nodeID]);
+            }
+        } catch (\Throwable $e) {
+            self::outall(' * ' . sprintf(_('Sync now: %s'), addcslashes($e->getMessage(), "\0..\37\177")));
+            return [];
+        }
+        return array_map('strval', array_column($folders, 'path', 'item'));
+    }
+    /**
+     * Hashes the files of each sync item that a Sync now waits for (#3848).
+     * It is done only when these hashes are stored. The full pass is an hour
+     * apart by default, so the 60 second look does it too. A file that did not
+     * change since its last hash is not read again.
+     *
+     * @param array $StorageNodes The nodes this machine is.
+     *
+     * @return void
+     */
+    private function _hashSyncNow(array $StorageNodes): void
+    {
+        if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1) {
+            return;
+        }
+        foreach ($StorageNodes as $StorageNode) {
+            foreach (self::_syncNowFolders((int)$StorageNode->id, true) as $path) {
+                self::hashSyncItem((int)$StorageNode->id, (string)$StorageNode->ftppath, $path);
+                // A storage node holds the rows back until this.
+                FileHashCache::flush();
+            }
+        }
     }
     /**
      * Verifies one image on one node and records the result. Protected so a

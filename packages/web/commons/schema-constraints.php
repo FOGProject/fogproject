@@ -727,4 +727,12 @@ return [
     // must not bring back an old wish. The table is new, so there is nothing
     // to sweep.
     ['child' => 'nodeShares', 'column' => 'nshNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 37],
+    // The last Sync now of a sync item on a storage node (gh3848-sync-now,
+    // #3848). `work`, so Recently Deleted does not keep them: a restored item
+    // or node must not start an old copy. A row with no source node does
+    // nothing, so SET NULL there. The table is new, so there is nothing to
+    // sweep.
+    ['child' => 'syncNow', 'column' => 'snItemID', 'parent' => 'syncPaths', 'pcolumn' => 'spID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 38],
+    ['child' => 'syncNow', 'column' => 'snNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 38],
+    ['child' => 'syncNow', 'column' => 'snSourceID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 38],
 ];

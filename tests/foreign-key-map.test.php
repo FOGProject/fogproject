@@ -593,6 +593,11 @@ $expected = [
     'nodeAddresses.naStorageNodeID',
     // The marked shares of a node (gh3818-node-shares). `work` and CASCADE.
     'nodeShares.nshNodeID',
+    // The last Sync now of an item on a node (gh3848-sync-now). `work`. The
+    // row goes with the item and the node, and it loses a deleted source.
+    'syncNow.snItemID',
+    'syncNow.snNodeID',
+    'syncNow.snSourceID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its
     // manager's schema(); see fog-plugins tests/foreign-keys.test.php,

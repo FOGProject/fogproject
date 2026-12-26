@@ -442,22 +442,14 @@ abstract class FOGReplicator extends FOGService
             // The first pass's exception is logged here so it does not
             // end the cycle for the pass after it.
             foreach ($this->descriptors() as $desc) {
-                // A kind switch turns one pass off and leaves the item
-                // flags alone. A missing row (null) is on, so an install
-                // that has no row yet keeps copying. getSetting()
-                // re-reads on the daemon's settings TTL, like the service
-                // switch above.
-                if (!empty($desc['enabledSetting'])) {
-                    $kindOn = self::getSetting($desc['enabledSetting']);
-                    if (null !== $kindOn && (int) $kindOn < 1) {
-                        self::outall(
-                            sprintf(
-                                ' * %s',
-                                $desc['msg']['kindOff']
-                            )
-                        );
-                        continue;
-                    }
+                if (!$this->kindOn($desc)) {
+                    self::outall(
+                        sprintf(
+                            ' * %s',
+                            $desc['msg']['kindOff']
+                        )
+                    );
+                    continue;
                 }
                 $this->_current = $desc;
                 $this->transferLogPath = empty($desc['transferLog']) ?
@@ -492,6 +484,26 @@ abstract class FOGReplicator extends FOGService
             }
             $this->_stampCycle($StorageNodes, 'ngmSyncCycleEnd');
         }
+    }
+    /**
+     * Is a pass turned on?
+     *
+     * A kind switch (enabledSetting) turns one pass off and leaves the item
+     * flags alone. A missing row (null) is on, so an install that has no row
+     * yet keeps copying. getSetting() re-reads on the daemon's settings TTL,
+     * like the service switch.
+     *
+     * @param array $desc The descriptor of the pass.
+     *
+     * @return bool
+     */
+    protected function kindOn(array $desc): bool
+    {
+        if (empty($desc['enabledSetting'])) {
+            return true;
+        }
+        $on = self::getSetting($desc['enabledSetting']);
+        return null === $on || (int)$on > 0;
     }
     /**
      * Writes the start or the end of a cycle on the nodes this daemon masters.
@@ -717,6 +729,39 @@ abstract class FOGReplicator extends FOGService
                 // (ADR 0046, step 2).
                 $this->pullingNodeIDs($myStorageGroupID, $Obj)
             );
+        }
+    }
+    /**
+     * Replicates one item of the service's own kind (descriptor()) to chosen
+     * nodes, outside its turn (#3848). It can run between two items of a pass
+     * of another kind, so it puts the state of that pass back.
+     *
+     * @param int   $itemID  The item.
+     * @param int   $groupID The group of the source node.
+     * @param int   $nodeID  The source node, a master of this machine.
+     * @param bool  $master  True to copy to the masters of other groups.
+     * @param array $only    The last argument of replicateItems().
+     *
+     * @return void
+     */
+    protected function replicateChosen(int $itemID, int $groupID, int $nodeID, bool $master, array $only)
+    {
+        $pass = [$this->_current, $this->transferLogPath];
+        $this->_current = null;
+        $this->transferLogPath = '';
+        try {
+            $Obj = $this->_newItem($itemID);
+            $this->replicateItems(
+                $groupID,
+                $nodeID,
+                $Obj,
+                $master,
+                $this->_deleteTargetOnlyFiles($Obj),
+                [],
+                $only
+            );
+        } finally {
+            list($this->_current, $this->transferLogPath) = $pass;
         }
     }
     /**

@@ -41,6 +41,7 @@ use FOG\Service\ImageVerify;
 use FOG\Service\MulticastSessionWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\SyncNow;
 
 /**
  * The operations of NodeReportEndpoint that replace a storage node's own
@@ -115,6 +116,14 @@ use FOG\Util\ImageIntegrity;
  *    those of the records that the key is bound to. NodeShares::parse()
  *    checks the list, of at most 100 shares. The answer carries `wishes`,
  *    what an administrator asked for: name, on or off, and the rev.
+ *  - syncNow{take,report,due}: the requests to copy a sync item now (#3848).
+ *    A node cannot read their table. SyncNow does the work.
+ *    take(nodes): the active requests whose source node is one of `nodes`,
+ *    all of N. The answer carries `rows`.
+ *    report(row, state, message): the new state of one request. Its source
+ *    node is in N, and the target rule holds for its node and item.
+ *    due(nodes): the sync items that `nodes`, all of N, must hash in full
+ *    now. The answer carries `folders`: the item and its folder, no more.
  *
  * Each operation checks its fields. A field it does not know is refused.
  *
@@ -207,8 +216,63 @@ class NodeReportOps extends FOGBase
                 return self::_bootToken($op, $nodes);
             case 'shares':
                 return self::_shares($op, $nodes);
+            case 'syncNow':
+                return self::_syncNow($op, $nodes);
         }
         return null;
+    }
+
+    /**
+     * Operation syncNow: the Sync now requests of the machine of the key.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _syncNow(array $op, array $nodes): array
+    {
+        $kind = $op['kind'] ?? null;
+        if ('report' === $kind) {
+            return self::_syncNowReport($op, $nodes);
+        }
+        $asked = self::_nodeIDs($op['nodes'] ?? null);
+        if (!in_array($kind, ['take', 'due'], true) || !self::_only($op, ['op', 'kind', 'nodes'])
+            || !$asked || count(array_diff($asked, $nodes)) > 0
+        ) {
+            return self::no();
+        }
+        return 'take' === $kind
+            ? self::yes(false, ['rows' => SyncNow::take($asked)])
+            : self::yes(false, ['folders' => SyncNow::due($asked)]);
+    }
+
+    /**
+     * Operation syncNow, kind report.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _syncNowReport(array $op, array $nodes): array
+    {
+        $id = self::int($op['row'] ?? null, 1);
+        $state = $op['state'] ?? null;
+        $message = $op['message'] ?? null;
+        if (!self::_only($op, ['op', 'kind', 'row', 'state', 'message']) || null === $id
+            || !is_string($state) || !is_string($message) || strlen($message) > 4096
+        ) {
+            return self::no();
+        }
+        $row = SyncNow::row($id);
+        if (null === $row || !in_array($row['source'], $nodes, true)
+            || !self::_mayTarget($nodes, $row['node'], 'syncpath', $row['item'])
+            || !SyncNow::report($id, $nodes, $state, $message)
+        ) {
+            return self::no();
+        }
+        return self::yes(true);
     }
 
     /**

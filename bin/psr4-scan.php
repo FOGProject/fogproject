@@ -146,6 +146,10 @@ const TABLE = [
     // no RULES ancestry rule places it. Service: the image verification
     // service is its only caller.
     'VerifySlots' => 'Service',
+    // The locks that keep a scheduled and a requested copy of one sync item
+    // apart (#3848): like VerifySlots, static, and it extends FOGBase only for
+    // the database handle. Service: the sync replicator is its only caller.
+    'SyncItemLock' => 'Service',
     // The replicator's side of an HTTPS image pull (#2497), and the master's
     // write of its own TLS pin. Static, no parent, so no RULES ancestry rule
     // places them. Service: the replicator is their only caller.
@@ -190,6 +194,10 @@ const TABLE = [
     // database handle, so no RULES ancestry rule places it. Util, beside
     // ImageIntegrity, whose capture-state set it reuses.
     'ImageSource' => 'Util',
+    // The requests to copy a sync item now, and the rule that says which node
+    // gets it from which (#3848). Static, and it extends FOGBase only for the
+    // database handle. Util: a page, two services and the node report share it.
+    'SyncNow' => 'Util',
     'StoragePaths' => 'Util',
     'ImagingEngine' => 'Util',           // image and task compatibility policy
     // The image deploy policy (#2429): off, warn or require verified. Static,

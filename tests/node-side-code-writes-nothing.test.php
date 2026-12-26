@@ -101,6 +101,7 @@ const WIDENED = [
     'web/src/Boot/FosTlsPin.php' => [1, false, 'nodecert.php, main server: saves the pin of a node'],
     'web/src/Agent/Snapins.php' => [9, false, 'the agent API, main server; markInProgress() runs through ContentEndpoint snapinStart on a node'],
     // The rules that the services, the pages and the endpoints share.
+    'web/src/Util/SyncNow.php' => [5, false, 'main server: nodereport.php; the replicator and the verify service of a node send the signed operation syncNow (#3848)'],
     'web/src/Util/ImageSource.php' => [8, false, 'handBack() and handBackVerified(): the replicator of the main server (checked below); promote(), landed(), revert(): the FOS check-out and the pull, main server; confirmLanding(), usePrimaryCopy(): the web UI'],
     'web/src/Util/DeployPolicy.php' => [1, false, 'warnIfUnverified(): the task log line of a FOS check-in, main server; the multicast daemon passes no task'],
     'web/src/Util/ImageIntegrity.php' => [2, false, 'request(): the web UI and the REST API, main server'],

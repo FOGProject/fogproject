@@ -283,6 +283,13 @@ $storageRequired = [
         'nshpath' => true, 'nshwho' => true, 'nshstate' => true,
         'nshrev' => true, 'nshreported' => true, 'nshmachine' => true
     ],
+    // Another raw-SQL store, not a model: SyncNow::request() writes it with
+    // one INSERT that always names these columns (#3848). A request without
+    // its path could copy another folder than the user saw, and without its
+    // times it would have no order and no end. So they stay bare on purpose.
+    'syncnow' => [
+        'snpath' => true, 'snstate' => true, 'sntime' => true, 'snseen' => true
+    ],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [

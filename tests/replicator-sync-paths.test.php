@@ -515,6 +515,7 @@ class RemoteSnapinPickFixture
     }
 }
 class_alias(RemoteSnapinPickFixture::class, 'FOG\\Service\\RemoteSnapinPick');
+require_once __DIR__ . '/lib/no-sync-now.php';
 FOGService::$DB = new StampDb();
 
 $svc = dirname(__DIR__) . '/packages/web/src/Service';
