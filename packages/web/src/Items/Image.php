@@ -1715,9 +1715,6 @@ class Image extends FOGController
      *                              them
      * @param int    $exceptImageID an image that does not count, 0 for none.
      *                              Every other image still does
-     * @param callable|null $isHere gets the ID of an image with this path. It
-     *                              answers false for one that does not count,
-     *                              for its files are in another store
      *
      * @throws \Exception when the read fails, so the caller refuses
      *
@@ -1730,8 +1727,7 @@ class Image extends FOGController
         string $ip,
         string $path,
         bool $kept = true,
-        int $exceptImageID = 0,
-        ?callable $isHere = null
+        int $exceptImageID = 0
     ): ?array {
         $folder = StorageNode::plainPath($folder);
         $copy = $kept ? self::keptName($folder, (string)substr($folder, 0, (int)strripos($folder, self::ASIDE))) : null;
@@ -1748,9 +1744,8 @@ class Image extends FOGController
             if ($row['id'] === $exceptImageID) {
                 continue;
             }
-            if ((0 === strpos($row['path'] . '/', $folder . '/')
-                || ($copy && $copy['image'] < 1 && null !== self::keptName($folder, $row['path'])))
-                && (null === $isHere || $isHere($row['id']))
+            if (0 === strpos($row['path'] . '/', $folder . '/')
+                || ($copy && $copy['image'] < 1 && null !== self::keptName($folder, $row['path']))
             ) {
                 return ['id' => $row['id'], 'name' => $row['name']];
             }

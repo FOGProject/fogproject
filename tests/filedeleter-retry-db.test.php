@@ -819,15 +819,38 @@ fdrRun($ssh, $log);
 $t->check('a node that moved: with nothing in its new group the folder goes',
     ['10.9.0.1 /sftp/a/img1'] === $ssh->deleted && '4' === fdrState($pdo));
 
+// The same with an image that has another pool there, or none of its own on a
+// default that changed: nothing proves that its files are not in this folder.
+foreach ([1003, null] as $pool) {
+    $bound();
+    $pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (2, 'g2')");
+    $pdo->exec('UPDATE nfsGroupMembers SET ngmGroupID = 2 WHERE ngmID = 1');
+    $image(12, 'twin', 2, $pool);
+    $pdo->exec('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = 1001');
+    $pdo->exec('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = 1003');
+    $text = fdrRun($ssh, $log);
+    $t->check("a node that moved: an image of its new group in another pool keeps the folder, and the row waits ($text)",
+        ['10.9.0.2 /sftp/b/img1'] === $ssh->deleted && '1' === fdrState($pdo)
+        && false !== strpos($text, 'Not deleting image folder img1 on n1: image twin (id 12) still uses it.'));
+    $pdo->exec('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = 1003');
+    $pdo->exec('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = 1001');
+}
+
 // A new image has the same path in another pool of node 1. On node 2 it has
 // the same pool as the deleted one.
 $bound();
 $image(13, 'again', 1, 1003);
 $ssh->names = ['10.9.0.1' => ['img1.movetmp']];
 $text = fdrRun($ssh, $log);
-$t->check("an image in another pool: the folder and its copy in the old pool go, its own one stays ($text)",
-    ['10.9.0.1 /sftp/a/img1', '10.9.0.1 /sftp/a/img1.movetmp'] === $ssh->deleted && '4' === fdrState($pdo)
+$t->check("an image in another pool: its path stays in the old pool, and the row waits ($text)",
+    [] === $ssh->deleted && '1' === fdrState($pdo)
+    && false !== strpos($text, 'Not deleting image folder img1 on n1: image again (id 13) still uses it.')
     && false !== strpos($text, 'Not deleting image folder img1 on n2: image again (id 13) still uses it.'));
+$pdo->exec('DELETE FROM images');
+fdrRun($ssh, $log);
+$t->check('the folder and its copy in the old pool go when that image is gone',
+    in_array('10.9.0.1 /sftp/a/img1', $ssh->deleted, true)
+    && in_array('10.9.0.1 /sftp/a/img1.movetmp', $ssh->deleted, true) && '4' === fdrState($pdo));
 $ssh->names = [];
 $bound();
 $image(13, 'again', 1, 1003);
@@ -843,7 +866,7 @@ $pdo->exec('UPDATE imageOnNode SET ionMoving = 1 WHERE ionImageID = 14');
 $text = fdrRun($ssh, $log);
 $t->check("a second image whose pool is not known keeps the folder, and the row waits ($text)",
     [] === $ssh->deleted && '1' === fdrState($pdo)
-    && false !== strpos($text, 'Not deleting image folder img1 on n1: image behind (id 14) still uses it.'));
+    && false !== strpos($text, 'Not deleting image folder img1 on n1: image again (id 13) still uses it.'));
 // Not proven to be elsewhere: an image with no pool of its own, for the
 // default can change after its capture, and a pool on the same filesystem,
 // which can be the same folder by another name.

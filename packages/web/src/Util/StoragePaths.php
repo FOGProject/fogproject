@@ -188,28 +188,41 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * Where an image has its files, for a queued delete in a pool of a node.
-     * A deleted folder cannot come back, so "elsewhere" needs proof: a pool
-     * that is set for the image itself, on another filesystem. The default
-     * pool of the node proves nothing, for it can change after a capture. Two
-     * names on one filesystem can be one folder.
+     * The image that keeps a folder in a pool from a queued delete: one with
+     * the path, in the group of the queued row, in the group that the node has
+     * now, or placed on the node. It counts wherever its pool is, for a
+     * deleted folder cannot come back and the settings cannot prove that its
+     * files are elsewhere: a default can change after a capture, and two names
+     * can be one folder.
      *
-     * @param string[] $names The names of the pool: its path and FTP path.
-     * @param string   $uuid  The filesystem UUID of the pool.
+     * @param object   $node          The node record: id, ip, storagegroupID, ftppath.
+     * @param string   $path          The image path of the folder.
+     * @param string[] $names         The names of the pool: its path and FTP path.
+     * @param int      $exceptImageID An image that does not count, 0 for none.
      *
-     * @return bool|null true for this pool, false for elsewhere, null when
-     *                   nobody knows
+     * @return array{id: int, name: string, retry: bool}|null retry is true when
+     *         the image is not known to be in this pool, so its use can end
      */
-    public static function isInPool(int $imageID, int $nodeID, array $names, string $uuid): ?bool
+    public static function poolFolderUser(object $node, string $path, array $names, int $exceptImageID): ?array
     {
-        $roots = self::configuredRoots($imageID, $nodeID);
-        if ($roots && self::shareRoot($roots, $names)) {
-            return true;
+        $folder = StorageNode::plainPath($path);
+        $images = self::placedImages((int)$node->id);
+        $now = (int)self::records($node)[(int)$node->id]['group'];
+        foreach (array_unique([(int)$node->storagegroupID, $now]) as $groupID) {
+            $images = array_merge($images, StorageNode::itemsAt('image', $groupID, (string)$node->ip, (string)$node->ftppath, false));
         }
-        $row = self::selection($imageID, $nodeID);
-        $isElsewhere = $roots && $row && 'pool' === self::selectedPool($row) && !(int)$row['moving']
-            && '' !== $uuid && '' !== (string)$row['poolUuid'] && $uuid !== (string)$row['poolUuid'];
-        return $isElsewhere ? false : null;
+        $unsure = null;
+        foreach ($images as $image) {
+            if ($image['id'] === $exceptImageID || 0 !== strpos($image['path'] . '/', $folder . '/')) {
+                continue;
+            }
+            $user = ['id' => $image['id'], 'name' => $image['name'], 'retry' => false];
+            if (self::shareRoot(self::configuredRoots($image['id'], (int)$node->id), $names)) {
+                return $user;
+            }
+            $unsure = $unsure ?? ['retry' => true] + $user;
+        }
+        return $unsure;
     }
 
     /** Does this node have a pool chosen for this image, usable or not? */
