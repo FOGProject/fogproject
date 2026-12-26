@@ -2833,7 +2833,7 @@ class RemoteServerManagement extends FOGPage
                 $token = self::_readyToken($row);
                 $records = RemoteHostSnapinApply::fetch(self::_applyReader($row, $token), $server);
                 if ($host === 0) {
-                    $withheld = count($records) - count(array_filter($records));
+                    $withheld = RemoteHostSnapinApply::withheld($records, $server);
                     return [
                         'hosts' => RemoteHostSnapinApply::hosts($records),
                         'withheld' => $withheld < 1 ? '' : sprintf(

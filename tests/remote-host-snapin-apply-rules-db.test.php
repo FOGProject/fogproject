@@ -109,6 +109,14 @@ $hooks->register('OBJECT_SCOPE_CHECK', static function ($a) use ($state) {
 });
 $records = [500 => ['origin' => ['serverId' => $L, 'type' => 'host', 'id' => 13], 'assignments' => []],
     501 => ['origin' => ['serverId' => $L, 'type' => 'host', 'id' => 12], 'assignments' => []], 502 => null];
+$db->exec("INSERT INTO hosts (hostID,hostName,hostExportOrigin) VALUES (15,'h15','imported'),(16,'h16','imported')");
+$db->exec("INSERT INTO remoteApplyObjects (raoServerID,raoType,raoSourceID,raoLocalID,raoSeen,raoApplied)
+    VALUES ('$A','host',515,15,'{}','{}'),('$A','host',516,16,'{}','{}')");
+$held = [515 => null, 516 => null, 517 => null, 500 => $records[500]];
+$c->check('the withheld count has the bound hosts only', 2 === RemoteHostSnapinApply::withheld($held, $A) && 0 === RemoteHostSnapinApply::withheld($held, $B));
+$state['refused'] = 'host16';
+$c->check('and leaves out a host outside the scope', 1 === RemoteHostSnapinApply::withheld($held, $A));
+$state['asked'] = [];
 $state['refused'] = 'host12';
 $c->check('the list has only hosts in scope', [['id' => 500, 'name' => 'h13']] === RemoteHostSnapinApply::hosts($records));
 $c->check('and asks only about the hosts of the export', ['host12', 'host13'] === $state['asked']);

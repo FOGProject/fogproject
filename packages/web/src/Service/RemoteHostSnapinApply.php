@@ -166,6 +166,21 @@ final class RemoteHostSnapinApply extends FOGBase
         return $hosts;
     }
 
+    /**
+     * How many hosts that are bound to $server here, and that this user may
+     * see, came without their Snapin list.
+     */
+    public static function withheld(array $records, string $server): int
+    {
+        $held = [];
+        foreach ($records as $id => $record) {
+            if ($record === null) {
+                $held[$id] = ['origin' => ['serverId' => $server, 'type' => 'host', 'id' => $id], 'assignments' => []];
+            }
+        }
+        return $held ? count(self::hosts($held)) : 0;
+    }
+
     /** Only entries still visible in the verified catalog can be added. */
     public static function catalog(RemoteSnapinSource $source, array $assignments): array
     {
@@ -386,8 +401,9 @@ final class RemoteHostSnapinApply extends FOGBase
                 );
             }
         }
+        // FOR UPDATE reads the newest rows, as the read of $local does.
         $after = array_map('intval', array_column(RemotePull::rows(
-            'SELECT saSnapinID FROM snapinAssoc WHERE saHostID=? ORDER BY saSequence,saID',
+            'SELECT saSnapinID FROM snapinAssoc WHERE saHostID=? ORDER BY saSequence,saID FOR UPDATE',
             [$host]
         ), 'saSnapinID'));
         $audit = Audit::recordAside([

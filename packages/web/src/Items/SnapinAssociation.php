@@ -66,15 +66,20 @@ class SnapinAssociation extends FOGController
         $made = (int)$this->get('id') < 1
             || (int)$this->get('hostID') !== (int)($this->original['hostID'] ?? 0)
             || (int)$this->get('snapinID') !== (int)($this->original['snapinID'] ?? 0);
-        $saved = parent::save();
-        if ($saved && $made && RemoteHostSnapinApply::supported()) {
-            $clear = self::$DB->link()->prepare(
-                "UPDATE `snapinAssoc` SET `saRemoteOrigin` = '', `saRemoteSnapin` = 0
-                WHERE `saHostID` = ? AND `saSnapinID` = ? AND `saRemoteOrigin` <> ''"
-            );
-            $clear->execute([(int)$this->get('hostID'), (int)$this->get('snapinID')]);
+        if (!$made || !RemoteHostSnapinApply::supported()) {
+            return parent::save();
         }
-        return $saved;
+        return self::$DB->transaction(function () {
+            $saved = parent::save();
+            if ($saved) {
+                $clear = self::$DB->link()->prepare(
+                    "UPDATE `snapinAssoc` SET `saRemoteOrigin` = '', `saRemoteSnapin` = 0
+                    WHERE `saHostID` = ? AND `saSnapinID` = ? AND `saRemoteOrigin` <> ''"
+                );
+                $clear->execute([(int)$this->get('hostID'), (int)$this->get('snapinID')]);
+            }
+            return $saved;
+        });
     }
     /**
      * Get's the host object.
