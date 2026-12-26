@@ -208,7 +208,10 @@ $sweeps = static function (PlacementVerifier $worker): array {
     if (PHP_VERSION_ID < 80100) {
         $due->setAccessible(true);
     }
-    return array_keys($due->getValue($worker));
+    // Pool 0 is the legacy root. Each pool of the node has a sweep of its own.
+    return array_keys(array_filter($due->getValue($worker), static function (array $stores): bool {
+        return isset($stores[0]);
+    }));
 };
 
 $worker = $pooled();

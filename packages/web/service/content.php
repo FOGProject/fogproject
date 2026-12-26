@@ -48,7 +48,9 @@ define('FOG_MACHINE_REQUEST', true);
 
 try {
     require '../commons/base.inc.php';
+    // For the main server: what this node can do with a storage pool.
     header('X-FOG-Capture-Pool: 1');
+    header('X-FOG-Archive-Pool: 1');
     // A storage node that pulls an image of its group sends no Bearer token,
     // but nodeid and the X-FOG-Node-* headers (ADR 0046, step 2). handle()
     // reads no server variable itself.

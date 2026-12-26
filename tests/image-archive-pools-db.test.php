@@ -3,16 +3,14 @@
  * The older generations of an image in a storage pool (#3999).
  *
  * The image service claims the archive folder of a pool, stores the waiting
- * copies there and records their checksums. It deletes nothing in a pool. A
- * pool is used only while its recorded disk is mounted: a disk that went away
- * must never look like "the files are gone".
+ * copies there and records their checksums. A pool is used only while its
+ * recorded disk is mounted: a disk that went away must never look like "the
+ * files are gone". What the sweep deletes is in
+ * image-archive-pool-sweep-db.test.php.
  *
  * This drives the real _archivePass() and _deploymentPass() of ImageVerify,
- * with the real chunk-index.php child, on real folders and a real database.
- * Three things are doubles: setpriv (it logs the pool UUID and the arguments of
- * each child, and runs it as the caller), findmnt (the UUID of a folder is in
- * the file <folder>.uuid beside it) and the HTTPS transport to the main
- * server (the report goes to the real NodeReportEndpoint in this process).
+ * with the doubles of tests/lib/pool-pass-rig.php. The transport to the main
+ * server gives each report to the real NodeReportEndpoint in this process.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its database is per run: nodeReportRigOpen() names it with getmypid().
@@ -25,382 +23,20 @@ use FOG\Managers\ImageManifestFileManager;
 use FOG\Net\NodeIdentity;
 use FOG\Net\NodeReportEndpoint;
 use FOG\Service\ApiArchiveWrites;
-use FOG\Service\DbArchiveWrites;
-use FOG\Service\ImageVerify;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\StoragePaths;
 
-if (!getenv('FOG_TEST_DSN')) {
-    echo "SKIP image archive pools: FOG_TEST_DSN not set\n";
-    exit(0);
-}
-if (8 !== PHP_INT_SIZE || !is_executable('/bin/sh')) {
-    echo "SKIP the chunker needs 64-bit PHP, and the test needs /bin/sh\n";
-    exit(0);
-}
-require __DIR__ . '/lib/node-report-rig.php';
-
-const POOLS_UUID = 'archive-pools';
-const POOLS_SERVER = 'fog-archive-pools';
-const POOLS_DISK = 'abcd-1234';
-
-$pdo = nodeReportRigOpen('archive_pools');
-$t = new FogChecks();
-
-/**
- * ImageVerify with the doubles, and a hook between the check of a pool and
- * the work on its rows.
- */
-class PoolPassWorker extends ImageVerify
-{
-    /** @var bool whether the main server answers a storage node */
-    public static $isMainUp = true;
-    /** @var string the folder of the setpriv and findmnt doubles */
-    public static $stubs = '';
-    /** @var callable|null makes the writer of a storage node; null for the main server */
-    public static $node = null;
-    /** @var callable|null runs once, after the pass checked a pool */
-    public static $between = null;
-
-    public function __construct()
-    {
-    }
-
-    protected static function _setprivPath($candidates = null)
-    {
-        return self::$stubs . '/setpriv';
-    }
-
-    protected static function _runAsAccount()
-    {
-        return ['uid' => 4242, 'gid' => 4343, 'name' => 'fogstore', 'dir' => '/'];
-    }
-
-    protected static function _chunkIndexScript()
-    {
-        return dirname(__DIR__) . '/packages/service/lib/chunk-index.php';
-    }
-
-    protected static function isStorageNodeInstall()
-    {
-        return null !== self::$node;
-    }
-
-    protected static function archiveWrites(array $nodeIDs)
-    {
-        // The pass asked findmnt about the pool: its turn has begun.
-        if (null !== self::$between && is_file(self::$stubs . '/asked')) {
-            $between = self::$between;
-            self::$between = null;
-            $between();
-        }
-        return null === self::$node ? new DbArchiveWrites() : (self::$node)($nodeIDs);
-    }
-
-    /**
-     * Runs one step of the service, and its child to the end.
-     */
-    public function step(string $method, array $nodes): void
-    {
-        @unlink(self::$stubs . '/asked');
-        $step = new \ReflectionMethod(ImageVerify::class, $method);
-        if (PHP_VERSION_ID < 80100) {
-            $step->setAccessible(true);
-        }
-        $step->invoke($this, $nodes);
-        for ($until = microtime(true) + 60; null !== $this->chunkIndexProc && microtime(true) < $until; usleep(4000)) {
-            $this->reapChunkIndex();
-        }
-        clearstatcache();
-    }
-
-    public function anHourLater(): void
-    {
-        $this->archivePoolLogged = array_map(static function (int $at): int {
-            return $at - ImageArchiveStore::CLAIM_RETRY;
-        }, $this->archivePoolLogged);
-    }
-
-    /** @return string[] the waiting copies of a root that must go */
-    public function toDelete(string $root): array
-    {
-        return array_map('strval', array_keys($this->archiveDeletePending[$root] ?? []));
-    }
-
-    /** @return array<int, array{0: string, 1: int[]}> the root and the pool IDs of each store */
-    public function stores(array $nodes): array
-    {
-        $paths = [];
-        foreach ($nodes as $node) {
-            $paths[$node->ftppath][] = $node->id;
-        }
-        $list = new \ReflectionMethod(ImageVerify::class, '_archiveStores');
-        if (PHP_VERSION_ID < 80100) {
-            $list->setAccessible(true);
-        }
-        $stores = $list->invoke($this, $paths);
-        ksort($stores, SORT_STRING);
-        return array_map(static function (array $store): array {
-            return [$store['root'], $store['pools'] ? array_keys($store['pools']) : $store['poolIDs']];
-        }, array_values($stores));
-    }
-}
-
-/**
- * The nodes, pools and generations of one case, in folders of its own. The
- * generation of a row of image 10 is also its ID.
- */
-final class PoolWorld
-{
-    /** @var PoolPassWorker */
-    public $worker;
-    /** @var string */
-    public $dir;
-    /** @var object[] */
-    public $nodes = [];
-    /** @var int the most children that one pass started */
-    public $most = 0;
-    /** @var string the log of the service */
-    private static $log = '';
-    /** @var \PDO */
-    private $pdo;
-
-    public function __construct(\PDO $pdo, string $work)
-    {
-        foreach (['imageRestore', 'imageDeploySources', 'imageManifestFiles', 'imageArchive', 'imageArchiveStats',
-            'imageOnNode', 'storageNodePaths', 'nodeIdentities', 'nfsGroupMembers'] as $table) {
-            $pdo->exec("DELETE FROM `$table`");
-        }
-        $this->pdo = $pdo;
-        $this->dir = $work . '/' . uniqid('case', false);
-        mkdir($this->dir);
-        $this->worker = new PoolPassWorker();
-        PoolPassWorker::$node = null;
-        PoolPassWorker::$between = null;
-        self::$log = $this->dir . '.log';
-        FogTestHarness::setStatic('ImageVerify', 'log', self::$log);
-    }
-
-    /** @return string[] */
-    public static function lines(): array
-    {
-        return array_values(array_filter(explode("\n", (string)@file_get_contents(self::$log))));
-    }
-
-    public function claim(string $root, string $machine = ''): void
-    {
-        $folder = $root . '/.chunks/' . POOLS_SERVER;
-        is_dir($folder) || mkdir($folder, 0755, true);
-        file_put_contents($folder . '/owner', ImageArchiveStore::ownerLine(
-            POOLS_UUID,
-            '' === $machine ? ImageArchiveStore::localMachineId() : $machine,
-            'host'
-        ));
-    }
-
-    /** @return string the node's own folder; nothing gives it a UUID */
-    public function node(int $id, string $name, bool $isClaimed = true, bool $isNas = false): string
-    {
-        $root = $this->dir . '/' . $name;
-        mkdir($root);
-        touch($root . '/.mntcheck');
-        $isClaimed && $this->claim($root);
-        nodeReportRigNode($this->pdo, $id, 1, 1 === $id);
-        $this->pdo->prepare('UPDATE nfsGroupMembers SET ngmRootPath = ?, ngmFTPPath = ?, ngmIsExternal = ? WHERE ngmID = ?')
-            ->execute([$root, $root, (int)$isNas, $id]);
-        $this->nodes[] = (object)['id' => $id, 'ftppath' => $root, 'name' => 'node' . $id];
-        return $root;
-    }
-
-    /** @return string the root of the pool */
-    public function pool(int $id, int $nodeID, string $name, bool $isClaimed = true, bool $isEnabled = true): string
-    {
-        $root = $this->dir . '/' . $name;
-        if (!is_dir($root)) {
-            mkdir($root);
-            touch($root . '/.mntcheck');
-            file_put_contents($root . '.uuid', POOLS_DISK . "\n");
-            $isClaimed && $this->claim($root);
-        }
-        $this->record($id, $nodeID, $root, $root, $isEnabled, POOLS_DISK);
-        return $root;
-    }
-
-    public function record(int $id, int $nodeID, string $path, string $ftp, bool $isEnabled, ?string $uuid): void
-    {
-        $this->pdo->prepare(
-            'INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)'
-            . ' VALUES (?, ?, ?, ?, ?, ?)'
-        )->execute([$id, $nodeID, $path, $ftp, (int)$isEnabled, $uuid]);
-    }
-
-    /** Puts a waiting copy in a root. */
-    public function copy(int $id, string $root): string
-    {
-        $folder = $root . '/' . self::waiting($id);
-        mkdir($folder, 0755, true);
-        file_put_contents($folder . '/d1.mbr', "mbr $id");
-        file_put_contents($folder . '/d1p1.img', str_repeat(hash('sha256', "generation $id", true), 3000));
-        return $folder;
-    }
-
-    public static function waiting(int $id): string
-    {
-        return ImageArchiveStore::pendingPrefix(POOLS_SERVER) . "path10.img10.gen$id";
-    }
-
-    /** One row; with $root also its waiting copy there. */
-    public function row(int $id, int $nodeID, ?int $poolID, string $state, string $root = ''): void
-    {
-        '' === $root || $this->copy($id, $root);
-        $this->pdo->prepare(
-            'INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaPathID, iaState, iaPendingPath)'
-            . ' VALUES (?, 10, ?, ?, ?, ?, ?)'
-        )->execute([$id, $id, $nodeID, $poolID, $state, 'archived' === $state ? '' : self::waiting($id)]);
-    }
-
-    /** One row whose copy is stored already. */
-    public function stored(int $id, int $nodeID, ?int $poolID, string $state, string $root): void
-    {
-        $this->copy($id, $root);
-        (new ImageArchiveStore($root, POOLS_SERVER, static function ($line): void {
-        }))->ingest(self::waiting($id), 10, $id);
-        $this->row($id, $nodeID, $poolID, $state);
-        $this->pdo->exec("UPDATE imageArchive SET iaPendingPath = '' WHERE iaID = $id");
-    }
-
-    /** The next steps; returns the children: [pool UUID or 'none', root, argument, ...]. */
-    public function passes(int $count = 1, string $method = '_archivePass'): array
-    {
-        $all = [];
-        while ($count-- > 0) {
-            @unlink(PoolPassWorker::$stubs . '/launches');
-            $this->worker->step($method, $this->nodes);
-            $lines = array_filter(explode("\n", (string)@file_get_contents(PoolPassWorker::$stubs . '/launches')));
-            $this->most = max($this->most, count($lines));
-            foreach ($lines as $line) {
-                $all[] = explode('|', $line);
-            }
-        }
-        return $all;
-    }
-
-    /** @return array<int, string> generation => state */
-    public function states(): array
-    {
-        return $this->pdo->query('SELECT iaID, iaState FROM imageArchive ORDER BY iaID')->fetchAll(\PDO::FETCH_KEY_PAIR);
-    }
-
-    /** Every column of every row that the pass can write. */
-    public function database(): array
-    {
-        $all = [];
-        foreach (['imageArchive', 'imageManifestFiles', 'imageArchiveStats'] as $table) {
-            $all[] = $this->pdo->query("SELECT * FROM `$table`")->fetchAll(\PDO::FETCH_ASSOC);
-        }
-        return $all;
-    }
-
-    /**
-     * Everything below a folder: the inode, size and time of each file, and the
-     * name of each folder. Not stats.json: a sweep writes the time in it.
-     */
-    public static function tree(string $dir): array
-    {
-        $tree = [];
-        foreach (is_dir($dir) ? new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
-        ) : [] as $path => $entry) {
-            $stat = lstat((string)$path);
-            if (POOLS_SERVER . '/stats.json' !== basename(dirname((string)$path)) . '/' . basename((string)$path)) {
-                $tree[substr((string)$path, strlen($dir))] = $entry->isDir() && !$entry->isLink()
-                    ? 'folder'
-                    : [$stat['mode'], $stat['ino'], $stat['size'], $stat['mtime']];
-            }
-        }
-        ksort($tree);
-        return $tree;
-    }
-
-    /** Whether a generation is stored whole in a root, and its copy is gone. */
-    public static function isStored(string $root, int $id): bool
-    {
-        return null !== ImageArchiveStore::readDone($root, POOLS_SERVER, 10, $id)
-            && count((array)glob(str_replace(['[', ' '], ['\[', '\ '], $root) . '/.chunks/' . POOLS_SERVER . '/store/*/*/*')) > 0
-            && !file_exists($root . '/' . self::waiting($id));
-    }
-
-    /** How many log lines have each of some texts. */
-    public static function logged(string ...$texts): int
-    {
-        return count(array_filter(self::lines(), static function (string $line) use ($texts): bool {
-            foreach ($texts as $text) {
-                if (false === strpos($line, $text)) {
-                    return false;
-                }
-            }
-            return true;
-        }));
-    }
-}
-
-if ('' === ImageArchiveStore::localMachineId()) {
-    $t->skip('this machine has no id');
-}
-$work = (string)tempnam(sys_get_temp_dir(), 'fogpools');
-unlink($work);
-mkdir($work);
-$work = (string)realpath($work);
-register_shutdown_function(static function () use ($work) {
-    exec('rm -rf ' . escapeshellarg($work));
-});
-$stubs = PoolPassWorker::$stubs = $work . '/stubs';
-mkdir($stubs);
-file_put_contents($stubs . '/findmnt', "#!/bin/sh\nfor root; do :; done\n: > '$stubs/asked'\ncat \"\$root.uuid\" 2>/dev/null\n");
-// 'before' is the disk or the machine that fails as the child starts.
-file_put_contents($stubs . '/setpriv', <<<SH
-#!/bin/sh
-while [ "\$1" != '--' ]; do shift; done
-shift
-{
-    printf '%s' "\${FOG_POOL_UUID-none}"
-    n=0
-    for arg; do n=\$((n + 1)); [ \$n -le 3 ] || printf '|%s' "\$arg"; done
-    printf '\\n'
-} >> '$stubs/launches'
-PATH='$stubs':\$PATH
-[ ! -f '$stubs/before' ] || . '$stubs/before'
-exec "\$@"
-
-SH);
-chmod($stubs . '/findmnt', 0755);
-chmod($stubs . '/setpriv', 0755);
-putenv('PATH=' . $stubs . ':' . getenv('PATH'));
-$before = static function (string $script) use ($stubs): void {
-    file_put_contents($stubs . '/before', "rm '$stubs/before'\n$script\n");
-};
-
-ImageVerify::$auditSink = static function (array $row): void {
-};
-$pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'default')");
-$pdo->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_UUID', '" . POOLS_UUID . "'), ('IMAGEARCHIVEGENERATIONS', '50')");
-$pdo->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (1, 'Deploy', 'arrow-down')");
-foreach ([10 => 1, 20 => 0, 21 => 0] as $image => $isEnabled) {
-    nodeReportRigImage($pdo, $image, 90, $isEnabled);
-    $pdo->exec("INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES ($image, 1, 1)");
-}
-$pdo->exec('UPDATE images SET imageOSID = 9');
-$pdo->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (1, 'Single Disk', 'n')");
+[$pdo, $t, $work, $before] = require __DIR__ . '/lib/pool-pass-rig.php';
+$stubs = PoolPassWorker::$stubs;
 $manifest = static function (int $id): array {
     return array_keys((new ImageManifestFileManager())->forGeneration(10, $id));
 };
-// The own folder keeps the generations of every store of its nodes, so a new
-// one anywhere gives it one more sweep, as before.
+// Each store keeps the generations of every store of its nodes, so a new one
+// anywhere gives each of them one more sweep.
 $ofPools = static function (array $children): array {
     return array_values(array_filter($children, static function (array $child): bool {
-        return ['none', 'own', 'archive-sweep'] !== [$child[0], basename($child[1]), $child[2]];
+        return 'archive-sweep' !== $child[2];
     }));
 };
 $modes = static function (array $children): array {
@@ -420,20 +56,25 @@ $trees = [PoolWorld::tree($own), PoolWorld::tree($other)];
 $pool = $w->pool(5, 1, 'pool five', false);
 $w->row(7, 1, 5, 'pending', $pool);
 $children = $w->passes(6);
-$t->check('a pool is claimed and its copy ingested, each with the UUID of the pool, and then it gets no sweep; got '
-    . json_encode($children), [
-        [POOLS_DISK, $pool, 'archive-claim', POOLS_SERVER, POOLS_UUID],
-        [POOLS_DISK, $pool, 'archive-ingest', POOLS_SERVER, POOLS_UUID, PoolWorld::waiting(7), '10', '7']
-    ] === $ofPools($children));
+$t->check('a pool is claimed and its copy ingested, each with the UUID of the pool; got ' . json_encode($children), [
+    [POOLS_DISK, $pool, 'archive-claim', POOLS_SERVER, POOLS_UUID],
+    [POOLS_DISK, $pool, 'archive-ingest', POOLS_SERVER, POOLS_UUID, PoolWorld::waiting(7), '10', '7']
+] === $ofPools($children));
+$t->check('and then it gets one sweep, that keeps every generation of the node', [
+    [POOLS_DISK, $pool, 'archive-sweep', POOLS_SERVER, POOLS_UUID, '--keep', '10/1', '10/2', '10/7', '--delete-pending']
+] === array_values(array_filter($children, static function (array $child) use ($pool): bool {
+    return [$pool, 'archive-sweep'] === [$child[1], $child[2]];
+})));
 $t->check('the row is archived, with its size', 'archived' === $w->states()[7]
     && (int)$pdo->query('SELECT iaBytes FROM imageArchive WHERE iaID = 7')->fetchColumn() > 0);
 $t->check('its chunks and its recipe are in the pool, whose path has a space', PoolWorld::isStored($pool, 7));
 $t->check('no other store changed', $trees === [PoolWorld::tree($own), PoolWorld::tree($other)]);
 $t->check('its checksums are recorded', ['d1.mbr', 'd1p1.img'] === $manifest(7));
 $t->check('the log names the generation and the pool', 1 === PoolWorld::logged('Archived generation 7 of image ID 10 on ' . $pool));
-$t->check('the statistics of a pool come with its sweep, not now', !file_exists($pool . '/.chunks/' . POOLS_SERVER . '/stats.json'));
+$t->check('the statistics of each store come with its sweep, in the row of its pool',
+    [0, 5, 6] === array_map('intval', $pdo->query('SELECT iasStoreID FROM imageArchiveStats ORDER BY iasStoreID')->fetchAll(\PDO::FETCH_COLUMN)));
 
-// ---- 2. No file of a pool is deleted. --------------------------------------
+// ---- 2. The rows that must go, and the copies of the rows that stay. -------
 $pdo->exec("UPDATE imageArchive SET iaState = 'deleting' WHERE iaID = 7");
 $w->row(8, 1, 5, 'deleting', $pool);
 // The sweep of a node folder leaves this copy alone and drops its row.
@@ -445,18 +86,21 @@ $w->row(11, 1, 5, 'deleting');
 $w->stored(12, 1, 5, 'pending', $pool);
 $pdo->exec("UPDATE imageArchive SET iaPendingPath = '" . PoolWorld::waiting(12) . "' WHERE iaID = 12");
 $w->copy(12, $pool);
-$tree = PoolWorld::tree($pool);
-$t->check('a deleting row and a copy that must go start no child in a pool', [] === $ofPools($w->passes(4)));
-$t->check('and every file stays', $tree === PoolWorld::tree($pool));
-$states = $w->states();
-$t->check('a deleting row with files stays: a recipe, a copy, and a copy with a kept copy of another image; got ' . json_encode($states),
-    ['deleting', 'deleting', 'deleting'] === [$states[7] ?? '', $states[8] ?? '', $states[9] ?? '']);
-$t->check('a deleting row with no files goes, with its checksums', !isset($states[11]) && [] === $manifest(11));
-$t->check('a stored copy that could not be deleted is archived', 'archived' === $states[12]);
+$w->passes(1);
+$t->check('a deleting row with no files goes at once, with its checksums', !isset($w->states()[11]) && [] === $manifest(11));
 $listed = $w->worker->toDelete($pool);
 sort($listed);
-$waiting = array_map([PoolWorld::class, 'waiting'], [12, 8, 9]);
+$waiting = array_map([PoolWorld::class, 'waiting'], [12, 8]);
 $t->check('the copies that must go are listed for the sweep; got ' . json_encode($listed), $waiting === $listed);
+$w->passes(4);
+$t->check('a deleting row goes after its files: a recipe and a copy. The row of a copy that must stay goes too; got '
+    . json_encode($w->states()), [1 => 'archived', 2 => 'archived', 12 => 'archived'] === $w->states());
+$t->check('the copy with a kept copy of another image stays, and the others go', [false, true, false] === array_map(
+    static function (int $id) use ($pool): bool {
+        return is_dir($pool . '/' . PoolWorld::waiting($id));
+    },
+    [8, 9, 12]
+));
 
 // ---- 3. A pool that cannot be used: no file and no row changes. ------------
 $swap = static function (string $root): void {
@@ -554,7 +198,7 @@ $t->check('the pending row is not broken, the deleting row is not dropped, and n
 $return($pool);
 $w->passes(3);
 $t->check('with the disk back the copy is archived and the checksums are recorded; got ' . json_encode($w->states()),
-    [1 => 'archived', 2 => 'deleting', 3 => 'archived'] === $w->states() && [] !== $manifest(3));
+    [1 => 'archived', 3 => 'archived'] === $w->states() && [] !== $manifest(3));
 
 $w->row(4, 1, 5, 'pending', $pool);
 PoolPassWorker::$between = static function () use ($pdo, $pool): void {
@@ -588,7 +232,7 @@ $chunks = static function () use ($pool): int {
     return count((array)glob($pool . '/.chunks/' . POOLS_SERVER . '/store/*/*/*'));
 };
 $stored = $chunks();
-$before('ulimit -c 0; ulimit -f 20');
+$before('ulimit -c 0; ulimit -f 20', 'archive-ingest');
 $w->passes(2);
 $t->check('a child that dies half way leaves the row and the copy; got ' . ($chunks() - $stored) . ' new chunks',
     $chunks() > $stored && null === ImageArchiveStore::readDone($pool, POOLS_SERVER, 10, 5)
@@ -732,8 +376,9 @@ unlink($pool . '/.mntcheck');
 $t->check('and nothing is logged about it, also with no mount marker', [] === $w->passes(2) && [] === PoolWorld::lines());
 touch($pool . '/.mntcheck');
 $w->row(1, 1, 5, 'pending', $pool);
-$t->check('a copy that waits in it is stored', [[POOLS_DISK, 'pool', 'archive-claim'], [POOLS_DISK, 'pool', 'archive-ingest']]
-    === $modes($w->passes(4)) && [1 => 'archived'] === $w->states());
+$t->check('a copy that waits in it is stored, and the pool is swept', [
+    [POOLS_DISK, 'pool', 'archive-claim'], [POOLS_DISK, 'pool', 'archive-ingest'], [POOLS_DISK, 'pool', 'archive-sweep']
+] === $modes($w->passes(4)) && [1 => 'archived'] === $w->states());
 $pool = $w->pool(6, 1, 'enabled', false);
 $t->check('an enabled pool with no work is claimed', [[POOLS_DISK, 'enabled', 'archive-claim']] === $modes($w->passes(2)));
 unlink($pool . '/.mntcheck');
@@ -845,6 +490,22 @@ $t->check('each report has the pool of its row; got ' . json_encode($reported),
 $t->check('a storage node records no checksums of an old generation', [] === $manifest(1));
 $t->check('a storage node keeps the copy of a broken row, and logs it',
     is_dir($pool . '/' . PoolWorld::waiting(5)) && 1 === PoolWorld::logged('Waiting copy kept, its history entry is marked broken: ' . $pool));
+
+$w->passes(3);
+$chunksOf = static function () use ($pdo): array {
+    return array_map('intval', $pdo->query('SELECT iasStoreID, iasChunks FROM imageArchiveStats ORDER BY iasStoreID')->fetchAll(\PDO::FETCH_KEY_PAIR));
+};
+$t->check('the main server saves the numbers of the folder and of the pool; got ' . json_encode($chunksOf()),
+    [0, 5] === array_keys($chunksOf()) && min($chunksOf()) > 0);
+$pdo->exec('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = 5');
+$pdo->exec("UPDATE imageArchive SET iaState = 'deleting' WHERE iaID = 1");
+// The time of a sweep is in seconds, and only a new time is reported.
+for ($now = time(); $now === time(); usleep(20000)) {
+    continue;
+}
+$w->passes(4);
+$t->check('and those of a pool that is disabled when its last generation goes; got ' . json_encode($chunksOf()),
+    0 === $chunksOf()[5] && $chunksOf()[0] > 0 && !isset($w->states()[1]));
 
 // ---- 11. A restore and a deployment from a pool. ---------------------------
 foreach (['a pool' => [5, POOLS_DISK], "the pool record of the node's own folder" => [4, 'none']] as $label => [$poolID, $uuid]) {
