@@ -881,6 +881,11 @@ class RemoteServerManagement extends FOGPage
         }
     }
 
+    public function pickSnapin()
+    {
+        $this->_postOnlyRefusal();
+    }
+
     public function pickSnapinPost()
     {
         self::checkAuthAndCSRF();
