@@ -27,6 +27,8 @@ Use separate draft PRs with English checklists and full applicable CI. LAB runs 
 - [x] Migrate statistics to a node and store key and aggregate node totals.
 - [x] Publish [schema and resolver draft #3969](https://github.com/FOGProject/fogproject/pull/3969).
 - [x] Record the [passing full schema PR CI on `c25e66e90`](https://github.com/FOGProject/fogproject/actions/runs/51946593415).
+- [x] Check compatibility with the current `working-1.9`, move the schema PR to Ready for review and post the [English qualification handoff](https://github.com/FOGProject/fogproject/pull/3969#issuecomment-8093086628).
+- [ ] Confirm the schema merge and publish the historical deployment draft on the resulting upstream base.
 
 On `085867f7d`, the storage-path regression suite passed 76 checks on each of MariaDB 11.8.10 and MySQL 8.0.13. It exercised the application Node deletion route and confirmed that another node's archive survived.
 
@@ -44,6 +46,7 @@ On `085867f7d`, the storage-path regression suite passed 76 checks on each of Ma
 - [ ] Scope ingest, settle and rebuild to one store per pass.
 - [ ] Refuse old worker results for managed archives and check reported store identity.
 - [ ] Restore and follow on the archive store and update Current placement.
+- [x] Exercise the restore publication transaction under MariaDB and MySQL. Cover missing and wrong pool reports, a disabled archive pool, a conflicting Current assignment, and publication with the historical placement.
 - [ ] Update takeover and Move references atomically with the owning node or store.
 - [ ] Record store-specific statistics, retain sweep protection and allow authorized deletion of mounted disabled archives.
 - [ ] Remove the temporary archive-enabled capture guard after integration, then publish the worker draft with CI and LAB evidence.

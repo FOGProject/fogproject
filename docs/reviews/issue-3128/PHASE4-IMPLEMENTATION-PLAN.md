@@ -120,8 +120,9 @@ The [historical archive design and regression matrix](HISTORICAL-ARCHIVE-POOL-BI
 - [x] Pool-aware sweep merged as `65b660051`. [#3915](https://github.com/FOGProject/fogproject/pull/3915) · [CI](https://github.com/FOGProject/fogproject/actions/runs/51871847338)
 - [x] Capture pool binding merged as `9e284f41e`. [#3918](https://github.com/FOGProject/fogproject/pull/3918) · [Capture qualification](CAPTURE-POOL-PREREQUISITE.md#capture-qualification) · [Final CI](https://github.com/FOGProject/fogproject/actions/runs/51885872681)
 - [x] Confirm Beta.5627 on both LAB hosts and that its [installed Core contains #3918](https://github.com/FOGProject/fogproject/commit/7e6e70143b929d2e2855bb41ebb6d4389564e438).
-- [ ] Confirm the dedicated writable NFSv3 test pool on LAB-MASTER and capture the FOS build from the physical boot.
-- [ ] Prepare the dedicated test image and optional PXE entry without changing existing defaults, the queued hardware task, or existing exports.
+- [x] Provision the dedicated writable pool on LAB-MASTER. Confirm NFSv3 write, read and probe-file cleanup from LAB-NODE.
+- [x] Prepare the dedicated image and PXE entry. Verify the native debug capture task pins the same pool as the image assignment. Compare existing menu entries and PXE boot scripts.
+- [ ] Record the FOS build and the physical client's actual NFS mount.
 - [ ] Record the physical NFS capture task pin, transfer, checkout and image integrity.
 
 ### Phase 4.4
