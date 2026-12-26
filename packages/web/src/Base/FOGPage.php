@@ -145,7 +145,8 @@ abstract class FOGPage extends FOGBase
      * The sub that this page's "Delete selected" posts to.
      *
      * process() draws the button for a user whom that post accepts. A page
-     * whose list script posts somewhere else names that sub here.
+     * whose list script posts somewhere else names that sub here. Empty: the
+     * page has no "Delete selected".
      *
      * @var string
      */
@@ -2952,6 +2953,47 @@ abstract class FOGPage extends FOGBase
             . '</div>';
     }
     /**
+     * The dialog with the create form of the page, addModal().
+     *
+     * process() draws it behind Add. A page that offers the create somewhere
+     * else as well (Storage Sync -> Overview) draws the same one.
+     *
+     * @return string Empty for a page with no create form.
+     */
+    protected function renderCreateModal()
+    {
+        global $node;
+        if (!method_exists($this, 'addModal')) {
+            return '';
+        }
+        ob_start();
+        $this->addModal();
+        $add = ob_get_clean();
+        return self::makeModal(
+            'createnewModal',
+            // A page whose node reads badly capitalized
+            // ("Hardwaremanufacturer") says the whole title itself.
+            method_exists($this, 'createModalTitle') ?
+            $this->createModalTitle() :
+            _('Create New') . ' ' . ucfirst(_($node)),
+            $add,
+            self::makeButton(
+                'closecreateModal',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'send',
+                _('Create'),
+                'btn btn-primary float-end'
+            ),
+            '',
+            'primary',
+            'modal-lg'
+        );
+    }
+    /**
      * Process the information
      *
      * @param int    $colsize    Column Size.
@@ -3004,7 +3046,8 @@ abstract class FOGPage extends FOGBase
                             )
                         );
                     };
-                    $canDelete = $may($this->deleteSub);
+                    $canDelete = '' !== $this->deleteSub
+                        && $may($this->deleteSub);
                     // A page that passes its own #deleteSelected in $buttons
                     // (API tokens, Boot PINs, Webhooks) gets one button, not
                     // two: the second had no handler, so it never disabled
@@ -3107,33 +3150,7 @@ abstract class FOGPage extends FOGBase
                             _('Add'),
                             'btn btn-primary float-end'
                         );
-                        ob_start();
-                        $this->addModal();
-                        $add = ob_get_clean();
-                        $modals .= self::makeModal(
-                            'createnewModal',
-                            // A page whose node reads badly capitalized
-                            // ("Hardwaremanufacturer") says the whole title
-                            // itself.
-                            method_exists($this, 'createModalTitle') ?
-                            $this->createModalTitle() :
-                            _('Create New') . ' ' . ucfirst(_($node)),
-                            $add,
-                            self::makeButton(
-                                'closecreateModal',
-                                _('Cancel'),
-                                'btn btn-outline-secondary float-start',
-                                'data-bs-dismiss="modal"'
-                            )
-                            . self::makeButton(
-                                'send',
-                                _('Create'),
-                                'btn btn-primary float-end'
-                            ),
-                            '',
-                            'primary',
-                            'modal-lg'
-                        );
+                        $modals .= $this->renderCreateModal();
                     }
                     if ($editGroups) {
                         $modals .= self::makeModal(

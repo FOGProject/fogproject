@@ -2,8 +2,9 @@
 /**
  * The Storage Sync page lists the images the service copies (#2336 step 5).
  *
- * The page shows the images in a read-only Images card, under the Snapins
- * card. The card and its endpoint, getImageList(), answer only to a user who
+ * The page shows the images in an Images card, under the Snapins card. The
+ * switches of the card are in tests/syncpath-overview-actions.test.php (#3844).
+ * The card and its endpoint, getImageList(), answer only to a user who
  * holds image.view, the permission of the image list. Each case runs in its
  * own process because the endpoint ends the request with exit. This pins:
  *
@@ -325,14 +326,11 @@ $t->check(
     && false !== strpos($out, 'id="syncpath-snapins"')
 );
 $t->check(
-    'the Images card carries its help line and its columns',
-    (false !== strpos(
+    'the Images card carries its help line, which does not call it read-only, and its columns',
+    false !== strpos(
         $out,
-        'Images are set up on each image&#039;s own page.'
-    ) || false !== strpos(
-        $out,
-        'Images are set up on each image\'s own page.'
-    ))
+        'The Storage Sync service copies these images. A user who may edit images can change Enabled and Replicate here.'
+    )
     && 1 === preg_match('/<th[^>]*>\s*Path\s*<\/th>/', $out)
 );
 list($out) = runImageCase('imageonly:page');

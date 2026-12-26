@@ -3326,10 +3326,13 @@ trait FOGPageRender
      * @param string     $offText More text for the question before Disable.
      * @param array|null $current null for a list, or field => current value.
      *                            A field that is not in it gets no button.
+     * @param string     $node    The page that the buttons post to, for a page
+     *                            that shows the items of several pages. Each
+     *                            node gets its own IDs. Empty: this page.
      *
      * @return string
      */
-    protected static function itemSwitchButtons($offText = '', $current = null)
+    protected static function itemSwitchButtons($offText = '', $current = null, $node = '')
     {
         $question = _('No new copy starts. A copy that runs now can continue to its end. The files on the storage nodes stay.');
         $html = '';
@@ -3346,10 +3349,11 @@ trait FOGPageRender
             }
             $hidden = null !== $current && $value === (int)$current[$field];
             $html .= self::makeButton(
-                'itemswitch-' . $field . '-' . $value,
+                ('' === $node ? '' : $node . '-') . 'itemswitch-' . $field . '-' . $value,
                 $label,
                 'btn btn-secondary float-start item-switch' . ($hidden ? ' d-none' : ''),
                 'type="button" data-field="' . $field . '" data-value="' . $value . '"'
+                . ('' === $node ? '' : ' data-node="' . $node . '"')
                 . ('' === $confirm ? '' : ' data-confirm="' . \Initiator::e($confirm) . '"')
                 . (null === $current ? ' disabled' : '')
             );

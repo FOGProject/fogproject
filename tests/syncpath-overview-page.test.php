@@ -2,7 +2,7 @@
 /**
  * Storage Sync -> Overview: the page, the list, the targets and the pane.
  *
- * SyncPathManagement::overview() renders the shared shell with two filters,
+ * SyncPathManagement::overview() renders the shared shell with its filters,
  * overviewItems() builds the list, overviewTargets() says which nodes the
  * service copies an item to, and overviewPaneData() is what the 10 minute poll
  * reads. The rules pinned:
@@ -11,9 +11,10 @@
  *     syncpath.view on all four subs.
  *   - The selected item travels as item= with kind=, never id=. The node
  *     filter is named storagenode, never node (the routing parameter).
- *   - A kind that is not syncpath or snapin answers 404.
+ *   - A kind that is not syncpath, snapin or image answers 404.
  *   - Snapins are listed only to a user who holds snapin.view, and kind=snapin
- *     takes the snapin list permission.
+ *     takes the snapin list permission. The images and the buttons of the page
+ *     are in tests/syncpath-overview-actions.test.php (#3844).
  *   - A sync item goes to every enabled member of every group that has an
  *     enabled master (nodesInEveryGroup), associated or not, and from the
  *     primary group's master to the master of each other associated group. A
@@ -46,7 +47,7 @@ $root = dirname(__DIR__) . '/packages/web';
 //   group 1 "Default": master A(1), members B(2), C(3). Primary.
 //   group 2 "Branch":  master D(4), member E(5).
 //   group 3 "Extra":   master F(6), member G(7). Not associated.
-//   sync item 2 "Post-init scripts", snapin 2 "Agent", both in groups 1 and 2.
+//   sync item 2 "Drivers", snapin 2 "Agent", both in groups 1 and 2.
 //   sync item 3 "Off" is disabled.
 $world = new class {
     /** @var string[] */
@@ -106,8 +107,8 @@ $db->responder = function ($sql, $binds) use ($world) {
     }
     if (false !== strpos($sql, 'FROM `syncPaths`')) {
         $rows = [
-            ['id' => '2', 'name' => 'Post-init scripts', 'en' => '1', 'rep' => '1'],
-            ['id' => '3', 'name' => 'Off', 'en' => '0', 'rep' => '1']
+            ['id' => '2', 'name' => 'Drivers', 'en' => '1', 'rep' => '1', 'path' => 'drivers'],
+            ['id' => '3', 'name' => 'Off', 'en' => '0', 'rep' => '1', 'path' => 'off']
         ];
         if (isset($binds[':item'])) {
             $rows = array_values(array_filter($rows, function ($r) use ($binds) {
@@ -259,7 +260,8 @@ $t->check(
 );
 
 // 3. The list: the Example's badge, the filters, the kind label.
-$list = SyncPathManagement::overviewItems('', true, 0, 0);
+$kinds = ['syncpath', 'snapin'];
+$list = SyncPathManagement::overviewItems('', $kinds, 0, 0);
 $byKey = [];
 foreach ($list['items'] as $i) {
     $byKey[$i['kind'] . ':' . $i['id']] = $i;
@@ -269,8 +271,8 @@ $t->check(
     ['syncpath:2', 'syncpath:3', 'snapin:2'] === array_keys($byKey)
 );
 $t->check(
-    'the row reads "Sync item: Post-init scripts"',
-    'Sync item: Post-init scripts' === $byKey['syncpath:2']['name']
+    'the row reads "Sync item: Drivers"',
+    'Sync item: Drivers' === $byKey['syncpath:2']['name']
         && 'Snapin: Agent' === $byKey['snapin:2']['name']
 );
 $t->check(
@@ -286,7 +288,7 @@ $t->check(
     'a snapin with no recorded state has no problem',
     0 === $byKey['snapin:2']['problems']
 );
-$branch = SyncPathManagement::overviewItems('', true, 2, 0);
+$branch = SyncPathManagement::overviewItems('', $kinds, 2, 0);
 $bk = [];
 foreach ($branch['items'] as $i) {
     $bk[$i['kind'] . ':' . $i['id']] = $i;
@@ -299,7 +301,7 @@ $t->check(
     'a group filter drops the item that has no target in the group',
     !isset($bk['syncpath:3'])
 );
-$nodeOnly = SyncPathManagement::overviewItems('', true, 0, 3);
+$nodeOnly = SyncPathManagement::overviewItems('', $kinds, 0, 3);
 $t->check(
     'a node filter keeps the items that target the node, with the badge of that node',
     ['syncpath:2', 'snapin:2'] === array_map(
@@ -311,15 +313,15 @@ $t->check(
         && 1 === $nodeOnly['items'][0]['problems']
         && 'text-bg-warning' === $nodeOnly['items'][0]['badgeClass']
 );
-$noSnap = SyncPathManagement::overviewItems('', false, 0, 0);
+$noSnap = SyncPathManagement::overviewItems('', ['syncpath'], 0, 0);
 $t->check(
-    'without snapin.view the list holds no snapin',
+    'without the kind snapin the list holds no snapin',
     [] === array_filter($noSnap['items'], function ($i) {
         return 'snapin' === $i['kind'];
     })
 );
 $world->reset();
-SyncPathManagement::overviewItems('50%_a!', true, 0, 0);
+SyncPathManagement::overviewItems('50%_a!', $kinds, 0, 0);
 $t->check(
     'the search is a bound, escaped LIKE on both kinds',
     2 === $world->likeCount() && 2 === $world->escapedLikeCount()
@@ -364,7 +366,7 @@ $page->run('getOverviewSyncItems');
 $body = json_decode((string)$page::$body, true);
 $t->check(
     'the list sub reads group= from the request',
-    ['Sync item: Post-init scripts'] === array_column($body['items'], 'name')
+    ['Sync item: Drivers'] === array_column($body['items'], 'name')
 );
 
 // 5. The kind: unknown is 404, a snapin needs snapin.view.
@@ -379,16 +381,10 @@ $t->check(
     'the snapin kind takes the permission of the snapin list',
     'snapin.view' === Authorization::resolvePagePermission('snapin', 'list', false)
 );
+// The 403 itself is in tests/syncpath-overview-actions.test.php, through the dispatch.
 $src = file_get_contents($root . '/src/Pages/SyncPathManagement.php');
-$t->check(
-    'kind=snapin calls requirePagePermission(snapin, list) before any read',
-    1 === preg_match(
-        "/'snapin' === \\\$kind\) \{\s*Authorization::requirePagePermission\('snapin', 'list'\);/",
-        $src
-    )
-);
 
-// 6. The shell: item=, the two filters, no other change.
+// 6. The shell: item= and the filters.
 $_GET = ['item' => '2', 'kind' => 'syncpath'];
 setPerms(['syncpath.view', 'snapin.view']);
 $html = $page->run('overview');
@@ -430,7 +426,7 @@ $t->check(
 );
 $t->check(
     'the pane title links to the sync item\'s edit page, escaped',
-    false !== strpos($pane, '<a href="?node=syncpath&sub=edit&id=2">Sync item: Post-init scripts</a>')
+    false !== strpos($pane, '<a href="?node=syncpath&sub=edit&id=2">Sync item: Drivers</a>')
 );
 $_GET = ['item' => '3', 'kind' => 'syncpath'];
 $off = $page->run('overviewPane');
