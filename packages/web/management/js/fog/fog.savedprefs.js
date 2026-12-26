@@ -85,8 +85,8 @@
         if (notice) {
           remove(entry.keys, $.fogLoadNotices);
         } else {
-          reset(function(other, at) {
-            return other.id === group.id && at.id === entry.id;
+          reset(function(aGroup, aRow) {
+            return aGroup.id === group.id && aRow.id === entry.id;
           });
         }
       })
@@ -106,8 +106,8 @@
           .append($('<div class="flex-grow-1 fw-semibold"></div>').text(group.title));
       if (group.id === 'tables') {
         title.append(button(text('all'), function() {
-          reset(function(other) {
-            return other.id === group.id;
+          reset(function(aGroup) {
+            return aGroup.id === group.id;
           }, true);
         }).addClass('btn-warning'));
       }
