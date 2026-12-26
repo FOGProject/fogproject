@@ -670,6 +670,19 @@ if ($showNoRoleBanner):
                 })();
                 </script>
                 <?php endif; ?>
+                <?php
+                // The notices (#3974). Empty: fog.notices.js fills it from
+                // ?node=home&sub=notices. Outside #ajaxPageWrapper, so a link
+                // that opens another page leaves it in place.
+                ?>
+                <div id="fog-notices" class="container-fluid" role="region"
+                     aria-label="<?= Initiator::e(_('Notices')); ?>"
+                     data-close="<?= Initiator::e(_('Hide this notice')); ?>"
+                     data-week="<?= Initiator::e(_('Hide for a week')); ?>"
+                     data-forever="<?= Initiator::e(_('Hide permanently')); ?>"
+                     data-more="<?= Initiator::e(_('%d more')); ?>"
+                     data-hidden="<?= Initiator::e(_('Notice hidden')); ?>"
+                     data-again="<?= Initiator::e(_('You can show it again under Preferences.')); ?>"></div>
                 <div id="ajaxPageWrapper">
                     <div class="app-content-header">
                         <div class="container-fluid">

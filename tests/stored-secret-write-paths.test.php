@@ -190,13 +190,13 @@ $t->check(
         "CANARY_SETTING = 'FOG_STORED_SECRET_CHECK'"
     )
 );
-// The Dashboard banner rests on the canary, so a server whose only sealed
+// The notice (#3974) rests on the canary, so a server whose only sealed
 // values are a plugin's still warns, and it scans no column.
-$dash = $read($web . '/Pages/DashboardPage.php');
+$notices = $read($web . '/Util/Notices.php');
 $t->check(
-    'the Dashboard warning rests on the canary row',
-    false !== strpos($dash, 'StoredSecret::hasCanary()')
-    && false === strpos($dash, 'StoredSecret::COLUMNS')
+    'the stored key notice rests on the canary row',
+    false !== strpos($notices, 'StoredSecret::hasCanary()')
+    && false === strpos($notices, 'StoredSecret::COLUMNS')
 );
 // A sweep, a deploy and a plugin install seal quietly; none repeats the
 // try/catch of its own.

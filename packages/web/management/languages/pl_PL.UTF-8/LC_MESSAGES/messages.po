@@ -27955,11 +27955,12 @@ msgstr "na komputer"
 msgid "please see the hosts service settings section."
 msgstr "zobacz sekcję ustawień usługi komputerów."
 
-msgid "plugin needs a database update"
-msgstr "wtyczka wymaga aktualizacji bazy danych"
-
-msgid "plugins need a database update"
-msgstr "wtyczki wymagają aktualizacji bazy danych"
+#, php-format
+msgid "%d plugin needs a database update"
+msgid_plural "%d plugins need a database update"
+msgstr[0] "%d wtyczka wymaga aktualizacji bazy danych"
+msgstr[1] "%d wtyczki wymagają aktualizacji bazy danych"
+msgstr[2] "%d wtyczek wymaga aktualizacji bazy danych"
 
 msgid "present"
 msgstr "obecny"
