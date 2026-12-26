@@ -139,6 +139,7 @@ class NodeReadSchema
         'oui' => 'The MAC vendor names a host record load looks up',
         'regProfiles' => 'The registration profiles a network scope names (the boot menu hides the entry of one)',
         'hardwareModelImageAssoc' => 'The boot menu offers Deploy by Hardware Model only while a model has an enabled image',
+        'hardwareModelFirmwareMinimums' => 'The boot menu refuses a WIM deploy to a model with a firmware minimum',
     ];
     /**
      * The columns returned as '', by table. SECRET_PATTERN adds to these.
@@ -157,6 +158,8 @@ class NodeReadSchema
             'hostADPass', 'hostADPassLegacy', 'hostProductKey', 'hostPubKey',
             'hostSecToken', 'hostSecTokenPrev', 'hostInfoKey'
         ],
+        // The main server evaluates the report and its bound credential.
+        'tasks' => ['taskFirmwareVerification'],
         // Not doFilePath and doFileGroups: a copy to a node asks where the
         // files of an entry are (#3834). Without the groups, an entry reads
         // as one of the lowest storage group, and its files are replaced.

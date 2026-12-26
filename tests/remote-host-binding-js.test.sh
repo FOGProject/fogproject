@@ -72,6 +72,9 @@ const conflict = (local, imageAssignments = false, fields = ['mac']) => {
     if (/remoteserver-review-host/.test(seen.html)) { seen.click['.remoteserver-review-host'].call('link'); }
     return seen;
 };
+const card = summary => new Function('$', 't', 'e', cut('  function scheduleSection(s) {', '\n  }\n')
+    + '; return scheduleSection;')(page().$, key => key === 'apply-sites' ? '[]' : key, String)(
+    {schedule: {status: 'success', ready: true, groupIds: [], summary: summary}});
 const pair = compare(false), bound = compare(true), known = conflict(11, true), hidden = conflict(0);
 Object.assign(checks, {
     'an unbound pair can be bound': /remoteserver-bind-host/.test(pair.html) && !pair.text.includes('hosts-bound'),
@@ -85,6 +88,9 @@ Object.assign(checks, {
         && !hidden.text.some(text => /local-host-id/.test(text)),
     'an image assignment conflict has no Compare hosts link': /remoteserver-review-host/.test(known.html)
         && !/remoteserver-review-host/.test(conflict(0, false, ['imageAssignment']).html),
+    'the schedule card says when the source cannot share image assignments':
+        /schedule-images-unsupported/.test(card({imageAssignmentsUnsupported: true}))
+        && !/schedule-images-unsupported/.test(card({imageAssignmentsUnsupported: false})),
     'manual Apply sends image assignments only when selected': known.apply.imageAssignments === '1' && hidden.apply.imageAssignments === '',
 });
 const failed = Object.keys(checks).filter(name => !checks[name]);

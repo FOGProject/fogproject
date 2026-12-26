@@ -14,9 +14,13 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\HostFirmware;
+use FOG\Items\Task;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Service\NodeWrites;
 
 /**
  * Applies the same minimums to manually assigned and automatically matched
@@ -45,6 +49,103 @@ class FirmwareCompliance extends FOGBase
         'intel-me2' => 4,
         'intel-csme19' => 4,
     ];
+
+    /** @return string[] Version formats accepted for a minimum. */
+    public static function versionFormats(): array
+    {
+        return array_merge(['plain', 'hex'], array_keys(self::DECIMAL_SECTIONS));
+    }
+
+    /**
+     * Set or remove one model's minimum and record the change atomically.
+     * The web and REST settings should call this after deployment admission
+     * enforces minimums on every path.
+     *
+     * @param int         $modelID hardware model being edited
+     * @param string      $guid    fwupd device GUID
+     * @param string|null $version required version, or null to remove it
+     * @param string      $format  fwupd format of the required version
+     *
+     * @return void
+     */
+    public static function setMinimum(int $modelID, string $guid, ?string $version, string $format = ''): void
+    {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Edit firmware minimums on the main server.'), HTTPResponseCodes::HTTP_FORBIDDEN);
+        }
+        Authorization::assertPermission('hardwaremodel.edit');
+        Authorization::assertPermission('firmware.approve');
+        if (!self::isGuid($guid)) {
+            throw new \InvalidArgumentException(
+                _('Enter a valid firmware device GUID.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if (null !== $version && null === self::compareVersions($version, $version, $format)) {
+            throw new \InvalidArgumentException(
+                _('Enter a firmware version that matches the selected format.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $guid = strtolower($guid);
+        $after = null === $version ? null : ['version' => $version, 'versionFormat' => $format];
+        self::$DB->retryTransaction(static function () use ($modelID, $guid, $after) {
+            $pdo = self::$DB->link();
+            // Lock the parent even when this particular GUID has no row yet.
+            $model = $pdo->prepare('SELECT `hwmName` FROM `hardwareModels` WHERE `hwmID` = ? FOR UPDATE');
+            if (false === $model || !$model->execute([$modelID])) {
+                throw new \RuntimeException(_('Could not read the hardware model.'));
+            }
+            $name = $model->fetchColumn();
+            $model->closeCursor();
+            if (false === $name) {
+                throw new \InvalidArgumentException(_('Hardware model not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+            }
+            $current = $pdo->prepare(
+                'SELECT `hfmVersion` AS version, `hfmVersionFormat` AS versionFormat '
+                . 'FROM `hardwareModelFirmwareMinimums` WHERE `hfmModelID` = ? AND `hfmGuid` = ? FOR UPDATE'
+            );
+            if (false === $current || !$current->execute([$modelID, $guid])) {
+                throw new \RuntimeException(_('Could not read the firmware minimum.'));
+            }
+            $before = $current->fetch(\PDO::FETCH_ASSOC) ?: null;
+            $current->closeCursor();
+            if ($before === $after) {
+                return;
+            }
+            if (null === $after) {
+                $write = $pdo->prepare('DELETE FROM `hardwareModelFirmwareMinimums` WHERE `hfmModelID` = ? AND `hfmGuid` = ?');
+                $binds = [$modelID, $guid];
+            } elseif (null === $before) {
+                $write = $pdo->prepare(
+                    'INSERT INTO `hardwareModelFirmwareMinimums` '
+                    . '(`hfmModelID`, `hfmGuid`, `hfmVersion`, `hfmVersionFormat`) VALUES (?, ?, ?, ?)'
+                );
+                $binds = [$modelID, $guid, $after['version'], $after['versionFormat']];
+            } else {
+                $write = $pdo->prepare(
+                    'UPDATE `hardwareModelFirmwareMinimums` SET `hfmVersion` = ?, `hfmVersionFormat` = ? '
+                    . 'WHERE `hfmModelID` = ? AND `hfmGuid` = ?'
+                );
+                $binds = [$after['version'], $after['versionFormat'], $modelID, $guid];
+            }
+            if (false === $write || !$write->execute($binds)) {
+                throw new \RuntimeException(_('Could not save the firmware minimum.'));
+            }
+            if (!Audit::recordAside([
+                'type' => 'hardwaremodel.firmwareminimum',
+                'subjectType' => 'hardwaremodel',
+                'subjectID' => $modelID,
+                'subjectLabel' => (string)$name,
+                'permission' => 'hardwaremodel.edit,firmware.approve',
+                'affectedCount' => 1,
+                'renderable' => 1,
+                'text' => json_encode(['guid' => $guid, 'before' => $before, 'after' => $after], JSON_THROW_ON_ERROR),
+            ])) {
+                throw new \RuntimeException(_('Could not record the firmware minimum change in the audit log.'));
+            }
+        });
+    }
 
     /**
      * Explain why a model with minimums cannot be deleted. Its minimums
@@ -87,18 +188,89 @@ class FirmwareCompliance extends FOGBase
      */
     public static function forModel(?int $modelID, ?array $devices, bool $pending = false): array
     {
-        if (null === $modelID) {
-            return self::evaluate([], $devices, $pending);
+        return self::evaluate(self::minimums($modelID ?? 0), $devices, $pending);
+    }
+
+    /** @return array Minimum versions, ordered by device GUID. */
+    public static function minimums(int $modelID): array
+    {
+        if ($modelID < 1) {
+            return [];
         }
-        $query = self::$DB->link()->prepare(
-            'SELECT `hfmGuid` AS guid, `hfmVersion` AS version, '
-            . '`hfmVersionFormat` AS versionFormat FROM `hardwareModelFirmwareMinimums` '
-            . 'WHERE `hfmModelID` = ? ORDER BY `hfmGuid`'
-        );
-        if (false === $query || !$query->execute([$modelID])) {
-            throw new \RuntimeException('Could not read the firmware minimums.');
+        try {
+            $query = self::$DB->link()->prepare(
+                'SELECT `hfmGuid` AS guid, `hfmVersion` AS version, '
+                . '`hfmVersionFormat` AS versionFormat FROM `hardwareModelFirmwareMinimums` '
+                . 'WHERE `hfmModelID` = ? ORDER BY `hfmGuid`'
+            );
+            if (false === $query || !$query->execute([$modelID])) {
+                throw new \PDOException('the query failed');
+            }
+            return $query->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\PDOException $e) {
+            // The code runs before the schema step: nobody could set a minimum.
+            if (1146 === (int)($e->errorInfo[1] ?? 0)) {
+                return [];
+            }
+            // Any other error can hide a minimum, so the caller must stop. The
+            // detail stays on the server: this text can reach a client.
+            self::logFault('The firmware minimums could not be read: ' . $e->getMessage());
+            throw new \RuntimeException(_('The firmware minimums could not be read. Try again.'), 0, $e);
         }
-        return self::evaluate($query->fetchAll(\PDO::FETCH_ASSOC), $devices, $pending);
+    }
+
+    /** @return array Minimums for this registered deployment. */
+    public static function deploymentMinimums(Task $task): array
+    {
+        if ($task->isHostless() || !$task->isImagingTask() || $task->isCapture()) {
+            return [];
+        }
+        return self::minimums((int)$task->getHost()->get('hardwareModelID'));
+    }
+
+    /** @return string An explanation of the first device with the decisive status. */
+    public static function refusal(array $result): string
+    {
+        if (self::PENDING === $result['status']) {
+            return _('Final firmware verification is pending for this deployment.');
+        }
+        foreach ($result['devices'] as $device) {
+            if ($device['status'] !== $result['status']) {
+                continue;
+            }
+            if (self::BELOW === $device['status']) {
+                return sprintf(
+                    _('Firmware for %s is %s. This deployment requires at least %s.'),
+                    $device['name'] ?: $device['guid'],
+                    $device['installed'],
+                    $device['minimum']
+                );
+            }
+            if (self::UNKNOWN === $device['status']) {
+                return sprintf(_('No comparable final firmware observation for %s in this deployment.'), $device['guid']);
+            }
+        }
+        return '';
+    }
+
+    /**
+     * The task log message for an attempt. Keep the decisive reason with the
+     * status so later changes to the model cannot change the recorded result.
+     * A deploy with no minimum has none, so its log reads as it always did.
+     */
+    public static function reportMessage(string $status, string $reason = ''): string
+    {
+        if (self::NO_REQUIREMENT === $status) {
+            return '';
+        }
+        $labels = [
+            self::COMPLIANT => _('Firmware verification: Compliant'),
+            self::BELOW => _('Firmware verification: Below required minimum'),
+            self::UNKNOWN => _('Firmware verification: Unknown or outdated inventory'),
+            self::PENDING => _('Firmware verification: Verification pending'),
+        ];
+        $message = $labels[$status];
+        return '' === $reason ? $message : $message . '. ' . $reason;
     }
 
     /**

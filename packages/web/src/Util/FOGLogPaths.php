@@ -70,10 +70,11 @@ class FOGLogPaths
      * root's daemons.
      *
      * 'faults' is FOGBase::logFault()'s -- every database write FOG could not
-     * complete. It is the one entry here written by BOTH tiers, which is why
-     * that method splits its output into faults-web.log and
-     * faults-service.log rather than sharing a file whose owner would be
-     * whichever wrote first.
+     * complete. The web user owns it, and the web tier and the daemons that
+     * run as the web user write there. 'root-faults' is the same record from
+     * the daemons that run as root, in a folder of root (#3924). root-web/,
+     * root's copy of the web logs, is not here for the reason web/ is not:
+     * see FOGBase::WEB_LOG_SUBDIR.
      *
      * @var array
      */
@@ -85,6 +86,7 @@ class FOGLogPaths
         'webhooksender',
         'fos',
         'faults',
+        'root-faults',
     ];
     /**
      * The path FOG's logs are reached by in the enumeration views.

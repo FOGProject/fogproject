@@ -31,6 +31,7 @@
 use FOG\Items\BootPin;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/winpe-media-row.php';
 
 FogTestHarness::boot('boot-pin-store');
 $db = FogTestHarness::fakeDb();
@@ -588,6 +589,108 @@ foreach (['issueForSession', 'issueForImage'] as $fn) {
         );
     }
 }
+
+// issueForImage() of a WIM image and of an edition of its file (#3576): image
+// 40 has the file, image 41 uses it, and image 42 chose from an older file. The
+// PIN names the picked image. Image 43 uses the file of image 44, which a site
+// hides, so its maker may not give it.
+$pinImages = [];
+foreach ([[40, 'wim', null, 1, 4], [41, 'wim', 40, 3, 4], [42, 'wim', 40, 2, 3], [43, 'wim', 44, 2, 4], [44, 'wim', null, 1, 4]] as $i) {
+    $pinImages[$i[0]] = [
+        'imageID' => $i[0], 'imageName' => "image$i[0]", 'imagePath' => "image$i[0]", 'imageOSID' => 9, 'imageTypeID' => 1,
+        'imagePartitionTypeID' => 1, 'imageEnabled' => 1, 'imageEngine' => $i[1], 'imageWimSourceID' => $i[2], 'imageWimIndex' => $i[3],
+        'imageWimAppliedBytes' => 1000, 'imageGeneration' => $i[4], 'imageDataState' => 0
+    ];
+}
+$plainPdo = $db->pdo;
+$db->pdo = new class($pinImages) extends FogFakePdo {
+    private $images;
+
+    public function __construct(array $images)
+    {
+        $this->images = $images;
+    }
+
+    public function prepare($sql)
+    {
+        // WimEdition::scopeImageIDs(), whose one bound value is the image.
+        if (false !== strpos($sql, '`imageWimSourceID` IS NOT NULL')) {
+            return new class($this->images) extends FogFakeStatement {
+                private $images;
+                private $found = [];
+
+                public function __construct(array $images)
+                {
+                    parent::__construct([]);
+                    $this->images = $images;
+                }
+
+                public function execute($params = null)
+                {
+                    foreach ((array)$params as $id) {
+                        $owner = $this->images[$id]['imageWimSourceID'] ?? null;
+                        if (null !== $owner) {
+                            $this->found[] = [$id, $owner];
+                        }
+                    }
+                    return true;
+                }
+
+                public function fetchAll($mode = null, ...$args)
+                {
+                    return $this->found;
+                }
+            };
+        }
+        return winpeMediaList($sql) ?? parent::prepare($sql);
+    }
+};
+$db->responder = function ($sql, $params) use ($respond, $pinImages) {
+    // The model by its ID, and Route::getIds() as a list.
+    if (preg_match('/^SELECT .* FROM `images`.* WHERE .*`imageID` ?= ?:(id|where_0)\b/s', $sql, $m)) {
+        $row = $pinImages[(int)($params[":$m[1]"] ?? $params[$m[1]] ?? 0)] ?? [];
+        return 'id' === $m[1] ? $row : [$row];
+    }
+    if (false !== strpos($sql, 'FROM `winpeMedia`')) {
+        return winpeMediaRow();
+    }
+    return $respond($sql, $params);
+};
+$maker = (new \FOG\Items\User())->set('id', 3)->set('name', 'maker');
+foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $maker);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [3 => ['task.task', 'tasktype.1', 'image.view']]);
+FogTestHarness::setStatic('Authorization', '_taskTypes', [1 => 'Deploy']);
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
+    if ('image' === $arguments['node'] && 44 === (int)$arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+pinSettings(6, 60);
+foreach ([
+    'a WIM image' => [40, ''],
+    'an edition' => [41, ''],
+    'an edition of an older file' => [42, '400 The WIM file changed after image42 chose its edition.'],
+    'an edition that its maker may not give' => [43, '404 No such image.'],
+] as $what => list($imageID, $want)) {
+    $over = $world->inserts;
+    try {
+        $made = BootPin::issueForImage($imageID, 3, 60);
+        $got = '';
+    } catch (\Exception $e) {
+        $made = [];
+        $got = $e->getCode() . ' ' . $e->getMessage();
+    }
+    if ('' === $want) {
+        $row = $world->pins[$made['id'] ?? 0] ?? [];
+        $t->check("issueForImage() of $what makes a PIN that names it (got '$got')", $imageID === ($row['bpTargetID'] ?? 0) && 'image' === $row['bpScope']);
+    } else {
+        $t->check("issueForImage() of $what is refused with no row (got '$got')", 0 === strpos($got, $want) && $over === $world->inserts);
+    }
+}
+$db->pdo = $plainPdo;
+$db->responder = $respond;
 
 // The image scope (#2213): the same table, the same hash, the same expiry.
 $world->setField('audit', []);

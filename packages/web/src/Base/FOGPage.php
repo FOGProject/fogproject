@@ -33,6 +33,7 @@ use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
@@ -145,7 +146,8 @@ abstract class FOGPage extends FOGBase
      * The sub that this page's "Delete selected" posts to.
      *
      * process() draws the button for a user whom that post accepts. A page
-     * whose list script posts somewhere else names that sub here.
+     * whose list script posts somewhere else names that sub here. Empty: the
+     * page has no "Delete selected".
      *
      * @var string
      */
@@ -506,6 +508,10 @@ abstract class FOGPage extends FOGBase
      * by a test against the sub names that actually exist, rather than
      * grepped for. `sub=edit` is the only object sub in the tree -- 27 URLs
      * spell it, and nothing else containing "edit" is an object page.
+     * A request can also name its handler (sub=editPost). With no id that
+     * would create an object, with only the permission to edit.
+     *
+     * FOGPageManager decodes the sub once more, after the page is made.
      *
      * @param mixed $sub the sub from the request
      *
@@ -513,7 +519,7 @@ abstract class FOGPage extends FOGBase
      */
     protected static function subNeedsObjectID($sub)
     {
-        return 'edit' === strtolower(trim((string)$sub));
+        return 1 === preg_match('/^edit(?:ajax|post)*$/iD', trim(urldecode((string)$sub)));
     }
     /**
      * Initializes the page class
@@ -657,25 +663,14 @@ abstract class FOGPage extends FOGBase
         $this->formAction = $formstr;
     }
     /**
-     * Creates the main menu items.
+     * The entries of the main menu, before the ones that this user may not
+     * open are dropped.
      *
-     * @param array $main      Items to set.
-     * @param array $hookMain  Hook items to set.
-     * @param string $resources Set to the core entries for the Resources
-     *                          section.
-     *
-     * @return string
+     * @return array [the core entries, the plugin entries], each as
+     *               node => [title, icon]
      */
-    public static function buildMainMenuItems(
-        &$main = '',
-        &$hookMain = '',
-        &$resources = ''
-    ) {
-        global $node;
-        global $sub;
-        if (!self::$FOGUser->isValid() || strtolower($node) == 'schema') {
-            return '';
-        }
+    private static function _mainMenuEntries(): array
+    {
         $menu = [
             'home' => [
                 _('Dashboard'),
@@ -913,8 +908,7 @@ abstract class FOGPage extends FOGBase
                 'fas fa-trash-restore'
             ]
         ];
-        $pluginSysOn = (bool)self::getSetting('FOG_PLUGINSYS_ENABLED');
-        if ($pluginSysOn) {
+        if (self::getSetting('FOG_PLUGINSYS_ENABLED')) {
             self::arrayInsertAfter(
                 'client',
                 $menu,
@@ -949,6 +943,47 @@ abstract class FOGPage extends FOGBase
                 'hook_main' => &$hookMenu
             ]
         );
+
+        return [(array)$menu, (array)$hookMenu];
+    }
+    /**
+     * The title the menu gives each page, also a page this user may not open.
+     *
+     * @return array node => title
+     */
+    public static function menuTitles(): array
+    {
+        list($menu, $hookMenu) = self::_mainMenuEntries();
+        $titles = [];
+        foreach ($menu + $hookMenu as $node => $entry) {
+            $title = (string)(((array)$entry)[0] ?? '');
+            if ('' !== $title) {
+                $titles[$node] = $title;
+            }
+        }
+        return $titles;
+    }
+    /**
+     * Creates the main menu items.
+     *
+     * @param array $main      Items to set.
+     * @param array $hookMain  Hook items to set.
+     * @param string $resources Set to the core entries for the Resources
+     *                          section.
+     *
+     * @return string
+     */
+    public static function buildMainMenuItems(
+        &$main = '',
+        &$hookMain = '',
+        &$resources = ''
+    ) {
+        global $node;
+        global $sub;
+        if (!self::$FOGUser->isValid() || strtolower($node) == 'schema') {
+            return '';
+        }
+        list($menu, $hookMenu) = self::_mainMenuEntries();
 
         // Drop main-menu nodes the user lacks view permission for. This is
         // presentation only -- the dispatch gate in FOGPageManager::render()
@@ -988,7 +1023,8 @@ abstract class FOGPage extends FOGBase
         // permission-filtered, so this only ever reveals entries the user may
         // view; the dispatch gate in FOGPageManager::render() remains the
         // enforcement point either way.
-        self::$pluginIsAvailable = $pluginSysOn && count($hookMenu ?: []) > 0;
+        self::$pluginIsAvailable = self::getSetting('FOG_PLUGINSYS_ENABLED')
+            && count($hookMenu ?: []) > 0;
 
         /*
          * NO KNOWN-NODE GUARD HERE. Dispatch owns the unknown-node case --
@@ -1553,7 +1589,9 @@ abstract class FOGPage extends FOGBase
                 return ['list' => _('List All Ipxe Menus'),
                         'add' => _('Create New Ipxe Menu')];
             case 'winpe':
-                return ['list' => _('List All WinPE Boot Media'),
+                // Overview first, as for images and snapins (#3842). winpe.view.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All WinPE Boot Media'),
                         'add' => _('Create New WinPE Boot Media')];
             case 'module':
                 return ['list' => _('List All Modules'),
@@ -2946,6 +2984,47 @@ abstract class FOGPage extends FOGBase
             . '</div>';
     }
     /**
+     * The dialog with the create form of the page, addModal().
+     *
+     * process() draws it behind Add. A page that offers the create somewhere
+     * else as well (Storage Sync -> Overview) draws the same one.
+     *
+     * @return string Empty for a page with no create form.
+     */
+    protected function renderCreateModal()
+    {
+        global $node;
+        if (!method_exists($this, 'addModal')) {
+            return '';
+        }
+        ob_start();
+        $this->addModal();
+        $add = ob_get_clean();
+        return self::makeModal(
+            'createnewModal',
+            // A page whose node reads badly capitalized
+            // ("Hardwaremanufacturer") says the whole title itself.
+            method_exists($this, 'createModalTitle') ?
+            $this->createModalTitle() :
+            _('Create New') . ' ' . ucfirst(_($node)),
+            $add,
+            self::makeButton(
+                'closecreateModal',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'send',
+                _('Create'),
+                'btn btn-primary float-end'
+            ),
+            '',
+            'primary',
+            'modal-lg'
+        );
+    }
+    /**
      * Process the information
      *
      * @param int    $colsize    Column Size.
@@ -2998,7 +3077,8 @@ abstract class FOGPage extends FOGBase
                             )
                         );
                     };
-                    $canDelete = $may($this->deleteSub);
+                    $canDelete = '' !== $this->deleteSub
+                        && $may($this->deleteSub);
                     // A page that passes its own #deleteSelected in $buttons
                     // (API tokens, Boot PINs, Webhooks) gets one button, not
                     // two: the second had no handler, so it never disabled
@@ -3032,6 +3112,15 @@ abstract class FOGPage extends FOGBase
                         $mass = $this->massEditActions();
                         $actionbox .= $mass['button'];
                         $modals .= $mass['modal'];
+                    }
+                    // Enable, Disable, Replicate on and Replicate off
+                    // (#3843): the same seam and the same side.
+                    if (method_exists($this, 'itemSwitchActions')
+                        && $may('itemswitch')
+                    ) {
+                        $switch = $this->itemSwitchActions();
+                        $actionbox .= $switch['button'];
+                        $modals .= $switch['modal'];
                     }
                     // Set hardware model (#3205): the same seam. It acts on
                     // the ticked rows, so it sits left beside Mass edit.
@@ -3092,33 +3181,7 @@ abstract class FOGPage extends FOGBase
                             _('Add'),
                             'btn btn-primary float-end'
                         );
-                        ob_start();
-                        $this->addModal();
-                        $add = ob_get_clean();
-                        $modals .= self::makeModal(
-                            'createnewModal',
-                            // A page whose node reads badly capitalized
-                            // ("Hardwaremanufacturer") says the whole title
-                            // itself.
-                            method_exists($this, 'createModalTitle') ?
-                            $this->createModalTitle() :
-                            _('Create New') . ' ' . ucfirst(_($node)),
-                            $add,
-                            self::makeButton(
-                                'closecreateModal',
-                                _('Cancel'),
-                                'btn btn-outline-secondary float-start',
-                                'data-bs-dismiss="modal"'
-                            )
-                            . self::makeButton(
-                                'send',
-                                _('Create'),
-                                'btn btn-primary float-end'
-                            ),
-                            '',
-                            'primary',
-                            'modal-lg'
-                        );
+                        $modals .= $this->renderCreateModal();
                     }
                     if ($editGroups) {
                         $modals .= self::makeModal(
@@ -3922,10 +3985,15 @@ abstract class FOGPage extends FOGBase
     /**
      * Fetches the kernels
      *
+     * The dispatcher checks CSRF only for *Post, *Ajax and delete subs, so
+     * this method checks it itself (#3904).
+     *
      * @return mixed
      */
     public function kernelfetch()
     {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
             $msg = filter_input(INPUT_POST, 'msg');
@@ -4291,7 +4359,13 @@ abstract class FOGPage extends FOGBase
                     sprintf(
                         '%s: %s',
                         _('Error: Failed to sign the kernel for Secure Boot'),
-                        implode(' ', $output)
+                        str_replace(
+                            "\n",
+                            ' ',
+                            NodeCertIssuer::withoutSudoWarning(
+                                implode("\n", $output)
+                            )
+                        )
                     )
                 );
             }
@@ -4312,10 +4386,14 @@ abstract class FOGPage extends FOGBase
     /**
      * Fetches the initrds
      *
+     * Checks the method and CSRF itself, as kernelfetch() does (#3904).
+     *
      * @return mixed
      */
     public function initrdfetch()
     {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
             $msg = filter_input(INPUT_POST, 'msg');
@@ -4465,6 +4543,63 @@ abstract class FOGPage extends FOGBase
         }
     }
     /**
+     * The question of the delete dialog, with the name the page uses for the
+     * thing: "hardware model", not the node name "hardwaremodel" (#3901).
+     *
+     * Whole phrases, as _nodeMenuStrings() has them. A node that is not listed
+     * is a plugin's, and keeps its node name.
+     *
+     * @param string $node the node of the page
+     *
+     * @return string
+     */
+    private static function _deleteQuestion($node)
+    {
+        switch (strtolower($node)) {
+            case 'bundle':
+                return _('Confirm you would like to delete this bundle');
+            case 'group':
+                return _('Confirm you would like to delete this group');
+            case 'hardwaremanufacturer':
+                return _('Confirm you would like to delete this hardware manufacturer');
+            case 'hardwaremodel':
+                return _('Confirm you would like to delete this hardware model');
+            case 'host':
+                return _('Confirm you would like to delete this host');
+            case 'image':
+                return _('Confirm you would like to delete this image');
+            case 'ipxe':
+                return _('Confirm you would like to delete this iPXE menu item');
+            case 'module':
+                return _('Confirm you would like to delete this module');
+            case 'printer':
+                return _('Confirm you would like to delete this printer');
+            case 'regprofile':
+                return _('Confirm you would like to delete this registration profile');
+            case 'role':
+                return _('Confirm you would like to delete this role');
+            case 'site':
+                return _('Confirm you would like to delete this site');
+            case 'snapin':
+                return _('Confirm you would like to delete this snapin');
+            case 'software':
+                return _('Confirm you would like to delete this software');
+            case 'storagegroup':
+                return _('Confirm you would like to delete this storage group');
+            case 'storagenode':
+                return _('Confirm you would like to delete this storage node');
+            case 'syncpath':
+                return _('Confirm you would like to delete this storage sync item');
+            case 'user':
+                return _('Confirm you would like to delete this user');
+            case 'usergroup':
+                return _('Confirm you would like to delete this user group');
+            case 'winpe':
+                return _('Confirm you would like to delete this WinPE boot media');
+        }
+        return sprintf(_('Confirm you would like to delete this %s'), $node);
+    }
+    /**
      * Presents the delete modal.
      *
      * @return string
@@ -4529,7 +4664,7 @@ abstract class FOGPage extends FOGBase
             _('Delete')
             . ': '
             . \Initiator::e($this->obj->get('name')),
-            sprintf(_('Confirm you would like to delete this %s'), $node)
+            self::_deleteQuestion((string)$node)
             . $extra,
             self::makeButton(
                 'closeDeleteModal',
@@ -5057,7 +5192,13 @@ abstract class FOGPage extends FOGBase
             return;
         }
         if ($groupid < 1) {
-            $hosts = $id;
+            // The dispatcher checks the id against the node of the request,
+            // and every node has this sub. A % in the id would be a wildcard.
+            $hosts = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (false === $hosts) {
+                return;
+            }
+            Authorization::requirePageObjectScope('host', $hosts);
         } else {
             // Only the members the user can reach (#2384).
             $hosts = (new Group($groupid))
@@ -6434,11 +6575,12 @@ abstract class FOGPage extends FOGBase
      * Checks the uploaded import file and opens it, past any BOM.
      *
      * Shared by every importPost(). A file with neither a CSV or JSON mime
-     * type nor extension is refused. An upload error is the server's fault,
-     * so it sets $serverFault, and the caller answers 500 for it and 400 for
+     * type nor extension is refused. An upload error that is the server's
+     * fault sets $serverFault, and the caller answers 500 for it and 400 for
      * every other refusal.
      *
-     * @param bool $serverFault Set true for an upload error.
+     * @param bool $serverFault Set for an upload error; see
+     *                          UploadLimit::isServerFault().
      *
      * @throws \Exception For a file that is not CSV or JSON, an upload
      *                    error, or a missing temp file.
@@ -6447,19 +6589,22 @@ abstract class FOGPage extends FOGBase
      */
     protected function openImportUpload(&$serverFault)
     {
-        $fileinfo = pathinfo($_FILES['file']['name']);
-        $ext = $fileinfo['extension'] ?? '';
-        $mime = $_FILES['file']['type'];
         // Before the type check: PHP gives a refused file no type, and the
-        // bare code told the user nothing (#3662). No file at all is left to
-        // the type check.
-        $error = (int)$_FILES['file']['error'];
-        if (UPLOAD_ERR_OK !== $error && UPLOAD_ERR_NO_FILE !== $error) {
-            $serverFault = true;
+        // bare code told the user nothing (#3662). The code of `file[]` is an
+        // array: it is not the one file this form sends.
+        $error = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
+        if (!is_int($error) || UPLOAD_ERR_NO_FILE === $error) {
+            throw new \Exception(_('No file was uploaded.'));
+        }
+        if (UPLOAD_ERR_OK !== $error) {
+            $serverFault = UploadLimit::isServerFault($error);
             throw new \Exception(
                 UploadLimit::errorMessage($error, _('Import CSV or JSON'))
             );
         }
+        $fileinfo = pathinfo($_FILES['file']['name']);
+        $ext = $fileinfo['extension'] ?? '';
+        $mime = $_FILES['file']['type'];
         // A refusal, not a redirect: the page posts by XHR, and a 308 back to
         // this URL made the browser resend the POST until it gave up, with
         // no message shown.

@@ -965,12 +965,14 @@ class Image extends FOGController
      * too: that folder moves as a whole when the capture lands (#3531).
      * Refuses one into the files of an image in Recently Deleted (#3781).
      * Refuses one of an edition: its file is that of another image (#3571).
+     * Refuses one that another image store needs: assertNoOtherStore().
      *
      * Host::createImagePackage() and Group::createImagePackage() call it,
      * so every way to start a capture has the check. Route calls it when an
      * edit turns a task into one.
      *
      * @throws ImageProtected code 400
+     * @throws \Exception     when a read fails, so nothing starts
      *
      * @return void
      */
@@ -989,12 +991,22 @@ class Image extends FOGController
             );
         }
         $path = (string)$this->get('path');
+        // No such image: the other checks of the caller answer that.
+        if ('' === $path) {
+            return;
+        }
         $inside = self::foldersInside($path, (int)$this->get('id'));
-        // Only the places where a capture of this image can land. A plugin can
-        // still send it to another group, so TaskQueue::checkout() asks again.
-        $places = self::masterPlaces((array)$this->get('storagegroups') ?: [$this->getStorageGroup()->get('id')]);
-        foreach ($inside ? $places : [] as list($group, $ip, $root)) {
-            foreach (StorageNode::itemsAt('image', $group, $ip, $root) as $row) {
+        // Only the places where a capture of this image can land: the site of
+        // the host picks one of them (BootMenuBase::captureSiteMaster()). A
+        // plugin can still send it to another group, so TaskQueue::checkout()
+        // asks again.
+        $places = $this->_capturePlaces((array)$this->get('storagegroups') ?: [$this->getStorageGroup()->get('id')]);
+        foreach ($places as list($group, $ip, $root, $nodeID, $node)) {
+            $this->assertNoOtherStore(
+                (object)['id' => $nodeID, 'name' => $node, 'ip' => $ip, 'storagegroupID' => $group, 'ftppath' => $root]
+            );
+            $here = $inside ? StorageNode::itemsAt('image', $group, $ip, $root) : [];
+            foreach ($here as $row) {
                 if (isset($inside[$row['id']])) {
                     throw new ImageProtected(
                         sprintf(
@@ -1013,6 +1025,26 @@ class Image extends FOGController
         }
     }
     /**
+     * masterPlaces() for a capture of this image, each with the store that it
+     * uses there: a storage pool can have another root than the node (#3128).
+     * A pool that is off counts too. It stops no capture to another node:
+     * StoragePaths::admitCapture() refuses the node that gets this one.
+     *
+     * @param int[] $groups the storage group IDs
+     *
+     * @throws \PDOException when a read fails, so the caller refuses
+     *
+     * @return array as masterPlaces()
+     */
+    private function _capturePlaces(array $groups): array
+    {
+        $places = self::masterPlaces($groups);
+        foreach ($places as $at => list(, , $root, $nodeID)) {
+            $places[$at][2] = StoragePaths::configuredFtpRoot((int)$this->get('id'), $nodeID) ?: $root;
+        }
+        return $places;
+    }
+    /**
      * The places where FOG writes the files of an image in these storage
      * groups: the enabled master nodes.
      *
@@ -1020,17 +1052,18 @@ class Image extends FOGController
      *
      * @throws \PDOException when the read fails, so the caller refuses
      *
-     * @return array each [int group ID, string address, string image path]
+     * @return array each [int group ID, string address, string image path,
+     *               int node ID, string node name]
      */
     public static function masterPlaces(array $groups): array
     {
         $masters = self::$DB->link()->prepare(
-            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath` FROM `nfsGroupMembers`'
+            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath`, `ngmID`, `ngmMemberName` FROM `nfsGroupMembers`'
             . " WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' AND FIND_IN_SET(`ngmGroupID`, ?)"
         );
         $masters->execute([implode(',', $groups)]);
         return array_map(static function (array $row): array {
-            return [(int)$row[0], (string)$row[1], (string)$row[2]];
+            return [(int)$row[0], (string)$row[1], (string)$row[2], (int)$row[3], (string)$row[4]];
         }, $masters->fetchAll(\PDO::FETCH_NUM));
     }
     /**
@@ -1094,13 +1127,7 @@ class Image extends FOGController
                 }
                 $need = RecycleBin::itemNeedingAt('image', $path, $group, $ip, $root, $binNeeds, true);
                 if (null !== $need) {
-                    return $named && self::_mayName($need['id'], true)
-                        ? sprintf(
-                            _('The image "%1$s" in Recently Deleted still has its files in the folder %2$s. Delete it there for good, or change the path of this image. Nothing was moved or deleted.'),
-                            $need['name'],
-                            $shown
-                        )
-                        : self::refusalText('deleted', $shown);
+                    return self::_deletedText($need, $shown, $named);
                 }
                 foreach (array_diff_key($live(), $before) as $id => $name) {
                     return $named && self::_mayName($id, false)
@@ -1116,6 +1143,25 @@ class Image extends FOGController
             return self::refusalText(self::_deletedUnread($shown, $e), $shown);
         }
         return null;
+    }
+    /**
+     * The text for an image in Recently Deleted that has its files in a folder.
+     *
+     * @param array  $need  ['id' => int, 'name' => string] of that image
+     * @param string $shown the folder as the text names it
+     * @param bool   $named as deletedImageRefusal()
+     *
+     * @return string|null
+     */
+    private static function _deletedText(array $need, string $shown, bool $named): ?string
+    {
+        return $named && self::_mayName($need['id'], true)
+            ? sprintf(
+                _('The image "%1$s" in Recently Deleted still has its files in the folder %2$s. Delete it there for good, or change the path of this image. Nothing was moved or deleted.'),
+                $need['name'],
+                $shown
+            )
+            : self::refusalText('deleted', $shown);
     }
     /**
      * deletedImageRefusal() for a copy of an image to another node of this
@@ -1235,25 +1281,26 @@ class Image extends FOGController
         return RecycleBin::OLD_VIEWS === $error->getCode() ? 'views' : 'unread';
     }
     /**
-     * May the user read the name of an image in a refusal?
+     * May the user read the name of an image or a storage node in a refusal?
      *
-     * A client or a service has no user, and its texts name the images.
+     * A client or a service has no user, and its texts have the names.
      *
-     * @param int  $id      the image ID
-     * @param bool $deleted whether it is in Recently Deleted. Then the rule is
-     *                      that of RecycleBin::listObjects()
+     * @param int    $id      the ID
+     * @param bool   $deleted whether it is in Recently Deleted. Then the rule
+     *                        is that of RecycleBin::listObjects()
+     * @param string $type    image or storagenode
      *
      * @return bool
      */
-    private static function _mayName(int $id, bool $deleted): bool
+    private static function _mayName(int $id, bool $deleted, string $type = 'image'): bool
     {
         if (!self::$FOGUser->isValid()) {
             return defined('FOG_MACHINE_REQUEST');
         }
-        return Authorization::can('image.view')
+        return Authorization::can($type . '.view')
             && ($deleted
-                ? Authorization::archivedObjectInScope('image', $id, [])
-                : Authorization::objectInScope('image', $id));
+                ? Authorization::archivedObjectInScope($type, $id, [])
+                : Authorization::objectInScope($type, $id));
     }
     /**
      * Refuses a path in a folder that FOG keeps for itself. save() asks it of
@@ -1314,6 +1361,128 @@ class Image extends FOGController
         }
     }
     /**
+     * Refuses a capture into a folder that the image store of another storage
+     * node record of the same machine needs (#3890): the store itself, a
+     * folder around it, or a folder in it that something there uses. A storage
+     * pool of a record is such a store too.
+     *
+     * The image paths do not show this. Each is relative to its own store, and
+     * one store can be in another. So StoragePaths::folderNeededBy() compares
+     * full folders.
+     *
+     * A record with the same store path can have an image in Recently Deleted
+     * in this folder. That one refuses, and its restore does not end that:
+     * the rule for $since is that of deletedImageRefusal().
+     *
+     * A text names an image or a storage node only to a user who may see it.
+     * Without the name of the storage node, the FOG error log has it.
+     *
+     * @param object $node  the node record that the capture lands on: id, name,
+     *                      ip, storagegroupID, ftppath
+     * @param string $since a stored time, '' for none
+     *
+     * @throws ImageProtected code 400, also when FOG cannot tell whether two
+     *                        records are one machine
+     * @throws \Exception     when a read fails, so the caller refuses
+     *
+     * @return void
+     */
+    public function assertNoOtherStore(object $node, string $since = ''): void
+    {
+        $path = (string)$this->get('path');
+        $binNeeds = [];
+        // The live images with this path that do not count. One that only the
+        // second look finds came in between, such as by a restore.
+        /** @var \ArrayObject<int, true> $shared */
+        $shared = new \ArrayObject();
+        $look = function (bool $isFirst) use ($node, $path, $since, &$binNeeds, $shared): ?array {
+            $isBack = static function (int $id) use ($since, $shared, $isFirst): bool {
+                if ($isFirst) {
+                    $shared[$id] = true;
+                }
+                return !isset($shared[$id]) || ('' !== $since && isset(RecycleBin::restoredSince('image', $since)[$id]));
+            };
+            return StoragePaths::folderNeededBy(
+                $node,
+                (string)$node->ftppath,
+                $path,
+                (int)$this->get('id'),
+                $binNeeds,
+                false,
+                true,
+                $isBack
+            );
+        };
+        try {
+            // Again: a restore between the reads is in none of them.
+            $other = $look(true) ?? $look(false);
+        } catch (\DomainException $e) {
+            // The text has the address of each of the two records.
+            $isNamed = self::_mayName((int)$node->id, false, 'storagenode') && self::_mayName($e->getCode(), false, 'storagenode');
+            if (!$isNamed) {
+                $this->_logStore($e->getMessage());
+            }
+            $text = $isNamed
+                /* translators: %s is the sentence that gives the reason */
+                ? sprintf(_('%s Nothing was moved or deleted.'), $e->getMessage())
+                : _('FOG cannot tell whether another storage node is the same machine as the one that gets this capture, and still needs the folder of this image. The FOG error log names that storage node. Correct its address first, or ask an administrator. Nothing was moved or deleted.');
+            throw new ImageProtected($text, HTTPResponseCodes::HTTP_BAD_REQUEST, $e);
+        } catch (\RuntimeException $e) {
+            if (RecycleBin::OLD_VIEWS !== $e->getCode()) {
+                throw $e;
+            }
+            throw new ImageProtected(
+                (string)self::refusalText(self::_deletedUnread($path, $e), $path),
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                $e
+            );
+        }
+        if (null === $other) {
+            return;
+        }
+        if ($other['deleted']) {
+            $text = (string)self::_deletedText($other, $path, true);
+        } elseif (isset($other['store'])) {
+            $isNamed = self::_mayName($other['id'], false, 'storagenode');
+            if (!$isNamed) {
+                $this->_logStore(sprintf('storage node %s (id %d) needs it', $other['name'], $other['id']));
+            }
+            $text = $isNamed
+                ? sprintf(
+                    _('The folder of image %1$s is, holds or is part of the image store of storage node %2$s, so a capture of %1$s would remove files that this store needs. Change the image path of %1$s to a folder of its own. Nothing was moved or deleted.'),
+                    $this->get('name'),
+                    $other['name']
+                )
+                : sprintf(
+                    _('The folder of image %1$s is, holds or is part of the image store of another storage node record, so a capture of %1$s would remove files that this store needs. The FOG error log names that storage node. Change the image path of %1$s to a folder of its own. Nothing was moved or deleted.'),
+                    $this->get('name')
+                );
+        } else {
+            $text = self::_mayName($other['id'], false)
+                ? sprintf(
+                    _('The folder of image %1$s is, or contains, the folder of image %2$s in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own. Nothing was moved or deleted.'),
+                    $this->get('name'),
+                    $other['name']
+                )
+                : sprintf(
+                    _('The folder of image %1$s is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of that image. Change the image path of %1$s to a folder of its own. Nothing was moved or deleted.'),
+                    $this->get('name')
+                );
+        }
+        throw new ImageProtected($text, HTTPResponseCodes::HTTP_BAD_REQUEST);
+    }
+    /**
+     * Logs which storage node stops a capture of this image.
+     *
+     * @param string $why the reason, with the name of the storage node
+     *
+     * @return void
+     */
+    private function _logStore(string $why): void
+    {
+        self::logFault(sprintf('Capture of image %s into the folder %s: %s', $this->get('name'), $this->get('path'), $why));
+    }
+    /**
      * The images whose folder is inside a folder, on any storage group.
      *
      * @param string $folder  the image path of the outer folder
@@ -1345,6 +1514,44 @@ class Image extends FOGController
                 'name' => (string)$name,
                 'below' => implode('/', array_slice($parts, substr_count($outer, '/') + 1))
             ];
+        }
+        return $inside;
+    }
+    /**
+     * The same for a folder on a node, in every image store and storage pool
+     * around it (#3890): one folder has another image path in each of them.
+     * The machine of a store does not count, so the caller looks on the disk
+     * for the folders.
+     *
+     * @param string $folder  the full path of the folder
+     * @param int    $imageID the image that has that folder
+     *
+     * @throws \Exception when the read fails, so the caller refuses
+     *
+     * @return array a list of what foldersInside() gives for each image
+     */
+    public static function foldersInsideStores(string $folder, int $imageID): array
+    {
+        $full = StorageNode::plainPath($folder);
+        $stores = [];
+        // Two reads: the tables of an old database can have two collations,
+        // and a UNION of those fails.
+        foreach ([
+            'SELECT `ngmFTPPath`, `ngmRootPath` FROM `nfsGroupMembers`',
+            'SELECT `snpFtpPath`, `snpPath` FROM `storageNodePaths`'
+        ] as $sql) {
+            foreach (self::$DB->link()->query($sql)->fetchAll(\PDO::FETCH_NUM) as $names) {
+                foreach ($names as $name) {
+                    $stores[] = StorageNode::plainPath((string)$name);
+                }
+            }
+        }
+        $inside = [];
+        foreach (array_unique($stores) as $store) {
+            if ('' === $store || 0 === strpos($full, $store . '/')) {
+                $below = ltrim(substr($full, strlen($store)), '/');
+                $inside = array_merge($inside, self::foldersInside($below, $imageID));
+            }
         }
         return $inside;
     }

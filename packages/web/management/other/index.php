@@ -561,7 +561,7 @@ $tzList = \DateTimeZone::listIdentifiers();
                 // in place.
 ?>
                 <div class="modal fade" id="prefsModal" tabindex="-1" aria-labelledby="prefsModalLabel" aria-hidden="true">
-                    <div class="modal-dialog">
+                    <div class="modal-dialog modal-dialog-scrollable">
                         <div class="modal-content">
                             <div class="modal-header">
                                 <h5 class="modal-title" id="prefsModalLabel"><?= _('Preferences'); ?></h5>
@@ -628,6 +628,30 @@ $tzList = \DateTimeZone::listIdentifiers();
                                     <option value="<?= Initiator::e($tfKey); ?>"><?= Initiator::e(FOGPage::timeFormatExample($tfKey)); ?></option>
                                     <?php endforeach; ?>
                                 </select>
+                                <?php
+                // What else FOG remembers (#3975). fog.savedprefs.js fills
+                // the list each time the dialog opens, from
+                // ?node=home&sub=savedprefs.
+?>
+                                <div id="savedPrefs" class="clearfix"
+                                     data-loading="<?= Initiator::e(_('Loading...')); ?>"
+                                     data-empty="<?= Initiator::e(_('Nothing is saved.')); ?>"
+                                     data-failed="<?= Initiator::e(_('The saved preferences cannot be read.')); ?>"
+                                     data-all="<?= Initiator::e(_('Reset all table layouts')); ?>">
+                                    <h6 class="mb-1 mt-4" id="savedPrefsTitle" tabindex="-1"><?= _('Saved for you'); ?></h6>
+                                    <p class="text-body-secondary small">
+                                        <?= _('What FOG remembers for you. After a reset, the page loads again when you close this dialog.'); ?>
+                                    </p>
+                                    <div id="savedPrefsList"></div>
+                                    <button type="button" class="btn btn-sm btn-danger float-start d-none" id="savedPrefsReset"><?= _('Reset all preferences'); ?></button>
+                                    <div class="d-none" id="savedPrefsConfirm" role="group" aria-labelledby="savedPrefsQuestion">
+                                        <p id="savedPrefsQuestion">
+                                            <?= _('Reset all preferences? This removes every hidden notice, every table layout, the log viewer options and everything else in this list. Theme, language, time zone and time format also go back to the server default.'); ?>
+                                        </p>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary float-start" id="savedPrefsCancel"><?= _('Cancel'); ?></button>
+                                        <button type="button" class="btn btn-sm btn-danger float-start" id="savedPrefsConfirmed"><?= _('Reset all preferences'); ?></button>
+                                    </div>
+                                </div>
                             </div>
                             <div class="modal-footer">
                                 <button type="button" class="btn btn-outline-secondary float-start" data-bs-dismiss="modal"><?= _('Cancel'); ?></button>
@@ -670,6 +694,19 @@ if ($showNoRoleBanner):
                 })();
                 </script>
                 <?php endif; ?>
+                <?php
+                // The notices (#3974). Empty: fog.notices.js fills it from
+                // ?node=home&sub=notices. Outside #ajaxPageWrapper, so a link
+                // that opens another page leaves it in place.
+?>
+                <div id="fog-notices" class="container-fluid" role="region"
+                     aria-label="<?= Initiator::e(_('Notices')); ?>"
+                     data-close="<?= Initiator::e(_('Hide this notice')); ?>"
+                     data-week="<?= Initiator::e(_('Hide for a week')); ?>"
+                     data-forever="<?= Initiator::e(_('Hide permanently')); ?>"
+                     data-more="<?= Initiator::e(_('%d more')); ?>"
+                     data-hidden="<?= Initiator::e(_('Notice hidden')); ?>"
+                     data-again="<?= Initiator::e(_('You can show it again under Preferences.')); ?>"></div>
                 <div id="ajaxPageWrapper">
                     <div class="app-content-header">
                         <div class="container-fluid">

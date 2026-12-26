@@ -297,6 +297,9 @@ $issueArchive = static function (int $imageID = 30) use ($hostlessMac): string {
         'Archive PXE fixture', 'x86_64', false, false, false
     );
 };
+$db->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)"
+    . " VALUES (91, 3, '/current-hostless', '/current-hostless', 0, 'ffff-0000')");
+$db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (30, 3, 91)');
 $raw = $issueArchive();
 $hostless = BootToken::taskFor([$hostlessMac], $raw);
 $checks->check(

@@ -22,6 +22,8 @@
  *   - The page needs snapin.view, as List All Snapins does, on all four subs.
  *   - Overview is first in the Snapins menu, and the pane polls with a
  *     setInterval that guards on its own element (ADR 0012).
+ *   - The card Storage shows Enabled and Replicate, with one visible button
+ *     each for a user with snapin.edit (#3843).
  *
  * Usage: php tests/snapin-overview-page.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -599,6 +601,79 @@ $t->check(
     false !== strpos($js, "$.escapedColumn('completed')")
         && false !== strpos($js, "$.escapedColumn('code')")
         && false !== strpos($js, '$.escapeHtml(g.name)')
+);
+
+// 9. Enabled and Replicate in the card Storage (#3843).
+$switchObj = static function (array $values) {
+    return new class($values) {
+        private $_values;
+        public function __construct(array $values)
+        {
+            $this->_values = $values + ['id' => 12, 'name' => 'probe'];
+        }
+        public function isValid()
+        {
+            return true;
+        }
+        public function get($key)
+        {
+            return $this->_values[$key] ?? '';
+        }
+    };
+};
+$user = (new \FOG\Items\User())->set('id', 3)->set('name', 'viewer');
+foreach (['FOGBase', 'Authorization'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $user);
+}
+/** The labels of the item switch buttons of a pane: [visible ones, hidden ones]. */
+$switches = static function (array $values, array $perms) use ($page, $switchObj, $t) {
+    FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
+    $page->useObj($switchObj($values));
+    ob_start();
+    $page->overviewPane();
+    $html = (string)ob_get_clean();
+    $t->check('the pane has a place for each setting', false !== strpos($html, 'id="snapin-overview-enabled"') && false !== strpos($html, 'id="snapin-overview-replicate"'));
+    preg_match_all('/<button id="itemswitch-[^>]*class="([^"]*)"[^>]*>([^<]*)/', $html, $m, PREG_SET_ORDER);
+    $out = [[], []];
+    foreach ($m as $button) {
+        $t->check('a switch is secondary and can be clicked: ' . $button[0], 0 === strpos($button[1], 'btn btn-secondary ') && false === strpos($button[0], ' disabled>'));
+        $out[false === strpos($button[1], 'd-none') ? 0 : 1][] = $button[2];
+    }
+    $t->check('the pane has at most one primary button', 1 >= substr_count($html, 'btn-primary'));
+    return $out;
+};
+$edit = ['snapin.view', 'snapin.edit'];
+foreach (
+    [
+        'both on' => [['isEnabled' => '1', 'toReplicate' => '1'], $edit, [['Disable', 'Replicate off'], ['Enable', 'Replicate on']]],
+        'both off' => [['isEnabled' => '0', 'toReplicate' => '0'], $edit, [['Enable', 'Replicate on'], ['Disable', 'Replicate off']]],
+        'view alone' => [['isEnabled' => '1', 'toReplicate' => '1'], ['snapin.view'], [[], []]],
+        'the edit right of another page' => [['isEnabled' => '1', 'toReplicate' => '1'], ['snapin.view', 'syncpath.edit'], [[], []]],
+    ] as $what => list($values, $perms, $want)
+) {
+    $got = $switches($values, $perms);
+    $t->check("the switches of the pane, $what: " . json_encode($got), $want === $got);
+}
+foreach ([['1', '0'], ['0', '1']] as list($enabled, $replicate)) {
+    $page->useObj($switchObj(['isEnabled' => $enabled, 'toReplicate' => $replicate]));
+    $db->reset();
+    try {
+        $page->getOverview();
+    } catch (\RuntimeException $e) {
+        if ('sent' !== $e->getMessage()) {
+            throw $e;
+        }
+    }
+    $body = (array)json_decode((string)$page::$body, true);
+    $t->check(
+        "getOverview answers both settings, $enabled and $replicate",
+        ('1' === $enabled) === ($body['enabled'] ?? null) && ('1' === $replicate) === ($body['replicate'] ?? null)
+    );
+}
+$t->check(
+    'the refresh draws both settings, and the click is delegated',
+    false !== strpos($js, "$.itemSwitchState('#snapin-overview', d, i18n)")
+        && false !== strpos($js, "$(ROOT).on('click', '.item-switch'")
 );
 
 $t->finish();

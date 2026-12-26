@@ -99,7 +99,8 @@
         + '<input type="password" class="form-control remoteserver-token" '
         + 'autocomplete="new-password" spellcheck="false" placeholder="' + e(t('token-placeholder')) + '">';
     } else {
-      html += '<div class="remoteserver-images"></div><div class="remoteserver-groups"></div>';
+      html += '<div class="remoteserver-images"></div><div class="remoteserver-groups"></div>'
+        + '<div class="remoteserver-snapins"></div>';
       if (t('may-apply-export')) {
         var sites = JSON.parse(t('apply-sites') || '[]');
         var siteID = 'remoteserver-apply-site-' + e(s.id);
@@ -137,7 +138,8 @@
         status.push(e(t('schedule-' + key)) + ' ' + e(new Date(config[key] * 1000).toLocaleString()));
       }
     });
-    ['created', 'updated', 'conflicts', 'pending', 'missing', 'unshared'].forEach(function(key) {
+    ['created', 'updated', 'conflicts', 'pending', 'missing', 'unshared',
+      'snapinChanges', 'snapinPending', 'snapinWithheld'].forEach(function(key) {
       if (config.summary && Object.prototype.hasOwnProperty.call(config.summary, key)) {
         status.push(e(t('schedule-' + key)) + ' ' + e(config.summary[key]));
       }
@@ -155,6 +157,10 @@
     });
     return '<details class="remoteserver-schedule-details mt-3"><summary>' + e(t('schedule-title')) + '</summary>'
       + '<p class="text-muted">' + status.join(' &middot; ') + '</p>'
+      + (config.summary && config.summary.imageAssignmentsUnsupported
+        ? '<p>' + e(t('schedule-images-unsupported')) + '</p>' : '')
+      + (config.summary && config.summary.snapinAssignmentsUnsupported
+        ? '<p>' + e(t('schedule-snapins-unsupported')) + '</p>' : '')
       + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
       + '<form class="remoteserver-schedule clearfix">'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" value="1"'
@@ -166,6 +172,8 @@
       + (config.hosts ? ' checked' : '') + '> ' + e(t('schedule-hosts')) + '</label>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="imageAssignments" value="1"'
       + (config.imageAssignments ? ' checked' : '') + '> ' + e(t('apply-image-assignments')) + '</label>'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="snapinAssignments" value="1"'
+      + (config.snapinAssignments ? ' checked' : '') + '> ' + e(t('schedule-snapins')) + '</label>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="groups" value="1"'
       + (config.groups ? ' checked' : '') + '> ' + e(t('schedule-groups')) + '</label>'
       + '<label class="d-block">' + e(t('schedule-group-ids'))
@@ -247,7 +255,11 @@
     return '<button class="btn btn-primary float-end remoteserver-show-images">'
       + e(t('show-images')) + '</button>'
       + '<button class="btn btn-secondary float-end remoteserver-show-groups">'
-      + e(t('show-groups')) + '</button>';
+      + e(t('show-groups')) + '</button>'
+      + (t('may-pick-snapin') ? '<button class="btn btn-secondary float-end remoteserver-show-snapins">'
+        + e(t('show-snapins')) + '</button>' : '')
+      + (t('may-apply-host-snapins') ? '<button type="button" class="btn btn-secondary float-end remoteserver-host-snapins">'
+        + e(t('apply-host-snapins')) + '</button>' : '');
   }
 
   function status(s) {
@@ -467,6 +479,211 @@
       card.find('.remoteserver-show-images').text(t('hide-images'));
     });
   }
+
+  function hostSnapinDialog(card) {
+    var title = 'remote-host-snapin-title';
+    var dialog = $('<div class="modal fade" tabindex="-1" aria-labelledby="' + title
+      + '"><div class="modal-dialog"><div class="modal-content">'
+      + '<div class="modal-header"><h5 class="modal-title" id="' + title + '">' + e(t('apply-host-snapins'))
+      + '</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="'
+      + e(t('snapin-close')) + '"></button></div><div class="modal-body"></div><div class="modal-footer"></div>'
+      + '</div></div></div>').appendTo(document.body);
+    var body = dialog.find('.modal-body'), footer = dialog.find('.modal-footer');
+    var hosts = $('<select class="form-select" id="remote-host-snapin-host" disabled></select>').appendTo(
+      $('<div class="mb-3"></div>').append($('<label for="remote-host-snapin-host">').text(t('host-snapins-choose'))).appendTo(body));
+    $('<option>').val('').text(t('host-snapins-choose')).appendTo(hosts);
+    var report = $('<div aria-live="polite"></div>').appendTo(body);
+    var preview = $('<button type="button" class="btn btn-secondary" disabled>').text(t('host-snapins-preview')).appendTo(footer);
+    var apply = $('<button type="button" class="btn btn-primary" disabled>').text(t('apply-host-snapins')).appendTo(footer);
+    var plan = null;
+    function request(data, callback) {
+      preview.add(apply).add(hosts).prop('disabled', true);
+      $.ajax({
+        type: 'POST',
+        url: base + 'applyhostsnapins',
+        data: $.extend({id: card.data('id')}, data),
+        dataType: 'json'
+      }).done(callback).fail(function(xhr) {
+        plan = null;
+        report.empty().append($('<p class="text-danger">').text(xhr.responseJSON && xhr.responseJSON.error || t('host-snapins-preview')));
+      }).always(function() {
+        hosts.prop('disabled', false);
+        preview.prop('disabled', !hosts.val());
+        updateApply();
+      });
+    }
+    function updateApply() {
+      apply.prop('disabled', !plan || report.find('input:checkbox:not(:checked)').length > 0);
+    }
+    hosts.on('change', function() {
+      plan = null;
+      report.empty();
+      preview.prop('disabled', !hosts.val());
+      updateApply();
+    });
+    preview.on('click', function() {
+      plan = null;
+      report.empty();
+      request({source: hosts.val()}, function(data) {
+        report.append($('<h6>').text(data.host));
+        if (data.pending.length) {
+          report.append($('<p>').text(t('host-snapins-pending')));
+        }
+        var changes = Object.keys(data.changes);
+        if (!changes.length) {
+          report.append($('<p>').text(t('host-snapins-empty')));
+          return;
+        }
+        var list = $('<ul class="list-group"></ul>').appendTo(report);
+        $.each(data.changes, function(id, change) {
+          var row = $('<li class="list-group-item"></li>').appendTo(list);
+          var action = change.type === 'order' ? '' : t('host-snapins-' + change.type) + ' ';
+          if (change.confirm) {
+            var label = $('<label class="form-check"></label>').appendTo(row);
+            $('<input type="checkbox" class="form-check-input">').val(id).on('change', updateApply).appendTo(label);
+            $('<span>').text(action + change.name).appendTo(label);
+            if (change.type === 'add') {
+              $('<small class="d-block">').text(t('host-snapins-enabled')).appendTo(label);
+            }
+          } else {
+            row.text(action + change.name);
+          }
+        });
+        plan = data;
+      });
+    });
+    apply.on('click', function() {
+      var checked = report.find('input:checked').map(function() { return this.value; }).get();
+      request({source: hosts.val(), review: plan.review, confirmed: JSON.stringify(checked)}, function(data, _text, xhr) {
+        $.notifyFromAPI(data, xhr);
+        dialog.modal('hide');
+      });
+    });
+    dialog.one('hidden.bs.modal', function() { dialog.remove(); });
+    dialog.modal('show');
+    request({}, function(data) {
+      $.each(data.hosts, function(_, host) {
+        $('<option>').val(host.id).text(host.name).appendTo(hosts);
+      });
+      if (!data.hosts.length) {
+        report.append($('<p>').text(t('host-snapins-none')));
+      }
+      if (data.withheld) {
+        report.append($('<p>').text(data.withheld));
+      }
+    });
+  }
+
+  root.on('click', '.remoteserver-host-snapins', function() {
+    hostSnapinDialog($(this).closest('.remoteserver-card'));
+  });
+
+  function snapinDialog(card, entry, groups) {
+    var title = 'remote-snapin-pick-title';
+    var dialog = $('<div class="modal fade" tabindex="-1" aria-labelledby="' + title
+      + '"><div class="modal-dialog"><form class="modal-content">'
+      + '<div class="modal-header"><h5 class="modal-title" id="' + title + '">' + e(t('pick-snapin'))
+      + '</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="'
+      + e(t('snapin-close')) + '"></button></div><div class="modal-body"></div><div class="modal-footer">'
+      + '<button type="submit" class="btn btn-primary">' + e(t('pick-snapin')) + '</button>'
+      + '</div></form></div></div>').appendTo(document.body);
+    var form = dialog.find('form'), body = form.find('.modal-body');
+    function field(key, label, value, options, required) {
+      var input = options ? $('<select class="form-select"></select>') : $('<input class="form-control">');
+      input.attr({name: key, id: 'remote-snapin-' + key}).prop('required', required);
+      if (options) {
+        $.each(options, function(index, option) {
+          $('<option>').val(option.id).text(option.name).appendTo(input);
+        });
+      } else {
+        input.val(value);
+        if (key === 'args' || key === 'rwa') {
+          input.attr({type: 'password', autocomplete: 'new-password'});
+        }
+      }
+      $('<div class="mb-2"></div>').append($('<label>').attr('for', input.attr('id')).text(t(label)), input).appendTo(body);
+    }
+    field('name', 'col-name', entry.name, null, true);
+    field('file', 'snapin-file', '', null, true);
+    field('group', 'group', '', [{id: '', name: t('snapin-choose')}].concat(groups), true);
+    field('type', 'snapin-kind', '', [{id: '', name: t('snapin-choose')},
+      {id: '0', name: t('normal-snapin')}, {id: '1', name: t('snapin-pack')}], true);
+    field('run', 'snapin-run-with', '', null, true);
+    field('os', 'snapin-os', '', [{id: '', name: t('snapin-any')},
+      {id: 'windows', name: 'Windows'}, {id: 'linux', name: 'Linux'}, {id: 'darwin', name: 'macOS'}], false);
+    field('args', 'snapin-args', '', null, false);
+    field('rwa', 'snapin-run-with-args', '', null, false);
+    if (entry.hasArguments) {
+      $('<label class="form-check"></label>').append(
+        $('<input type="checkbox" class="form-check-input" name="noArgs" value="1">'),
+        $('<span>').text(t('snapin-no-args'))
+      ).appendTo(body);
+    }
+    form.on('submit', function(event) {
+      event.preventDefault();
+      var fields = {id: card.data('id'), source: entry.id, sourceName: entry.name, sourceHash: entry.sha512};
+      $.each(form.serializeArray(), function(i, item) { fields[item.name] = item.value; });
+      var submit = form.find('[type="submit"]').prop('disabled', true);
+      post('pickSnapin', fields, function(error) {
+        submit.prop('disabled', false);
+        if (!error) {
+          dialog.modal('hide');
+          showSnapins(card, 0);
+        }
+      });
+    });
+    dialog.one('hidden.bs.modal', function() { dialog.remove(); });
+    dialog.modal('show');
+  }
+
+  function showSnapins(card, after) {
+    var box = card.find('.remoteserver-snapins');
+    get('getRemoteSnapins&id=' + encodeURIComponent(card.data('id')) + '&after=' + after, function(err, response) {
+      if (err) {
+        return;
+      }
+      var table = $('<table class="table table-bordered"><thead><tr><th></th><th></th><th>SHA-512</th><th></th><th></th></tr></thead><tbody></tbody></table>');
+      var headings = table.find('th');
+      headings.eq(0).text(t('col-name'));
+      headings.eq(1).text(t('col-size'));
+      headings.eq(3).text(t('col-local'));
+      var picks = {};
+      $.each(response.picks, function(i, pick) { picks[pick.rspSourceID] = pick; });
+      $.each(response.data, function(i, entry) {
+        var pick = picks[entry.id], row = $('<tr>'), done = !!pick && pick.rspState === 'complete',
+          changed = done && (pick.rspSourceName !== entry.name || pick.rspHash !== entry.sha512);
+        $('<td>').text(entry.name).appendTo(row);
+        $('<td>').text(size(entry.size)).appendTo(row);
+        $('<td class="text-break">').text(entry.sha512).appendTo(row);
+        var local = $('<td>').text(pick ? t('snapin-pick-' + (changed ? 'changed' : pick.rspState)) + (pick.rspMessage ? ': ' + pick.rspMessage : '') : '').appendTo(row);
+        // The server sends no name to a user who may not view snapins.
+        if (done && pick.sName) {
+          local.append(' ', $('<a>').attr('href', '../management/index.php?node=snapin&sub=edit&id=' + encodeURIComponent(pick.rspLocalID)).text(pick.sName));
+        }
+        // One local snapin for each remote snapin: only its delete allows
+        // another pick.
+        if (done) {
+          $('<td>').appendTo(row);
+          table.find('tbody').append(row);
+          return;
+        }
+        var action = $('<button type="button" class="btn btn-sm btn-secondary">').text(t('pick-snapin'));
+        action.prop('disabled', !entry.transferable || !response.groups.length || (!!pick && /^(queued|running|cleanup)$/.test(pick.rspState)));
+        action.on('click', function() { snapinDialog(card, entry, response.groups); });
+        $('<td>').append(action).appendTo(row);
+        table.find('tbody').append(row);
+      });
+      box.empty().append(table);
+      if (response.next) {
+        $('<button type="button" class="btn btn-secondary">').text(t('snapin-next'))
+          .on('click', function() { showSnapins(card, response.next); }).appendTo(box);
+      }
+    });
+  }
+
+  root.on('click', '.remoteserver-show-snapins', function() {
+    showSnapins($(this).closest('.remoteserver-card'), 0);
+  });
 
   // A Show button opens its list; on an open list it reads Hide and closes it.
   // Returns true when it closed the list, so the caller loads nothing.

@@ -91,9 +91,12 @@ final class V2OpenAPI extends FOGBase
         'image' => [
             'engine' => 'The imaging engine of the image. It is set when the image is created, and an image '
                 . 'created without it uses partclone. A PUT or a PATCH that names a different engine is '
-                . 'refused with a 400. The action change-engine changes it when the image has no data. A wim '
-                . 'image is captured and deployed through WinPE: only a unicast deploy or capture of a '
-                . 'registered host, with no firmware-first step.',
+                . 'refused with a 400. The action change-engine changes it. An image with data needs '
+                . '`deleteData` in that request, which deletes the data first. A wim '
+                . 'image is captured and deployed through WinPE. A task for it that is made through the '
+                . 'API is only a unicast deploy or capture of a registered host, with no firmware-first '
+                . 'step. An unregistered computer deploys it from the boot menu, with a login or a boot '
+                . 'PIN.',
         ],
         'plugin' => [
             'icon' => 'The icon the plugin declares: Font Awesome classes, such as `fas fa-plug fa-fw`, or the '
@@ -290,8 +293,9 @@ final class V2OpenAPI extends FOGBase
             Authorization::tokenScopeFor($route['route']),
             // V2PeerExport::read() asks for it: a membership names a host.
             'peerExport' === $route['op'] && 'groupassociation' === $route['class'] ? 'host.view' : null,
-            // RouteImages::imageWimEdition() asks for it: it reads the file.
-            'createWimEdition' === $route['op'] ? 'image.edit' : null,
+            // RouteImages asks for it: imageWimEdition() reads the file, and
+            // imageEngineRetry() changes the engine.
+            in_array($route['op'], ['createWimEdition', 'retryEngineChange'], true) ? 'image.edit' : null,
         ];
         $needed = array_values(array_unique(array_filter($needed)));
         $security = [['bearerAuth' => []]];
@@ -356,6 +360,11 @@ final class V2OpenAPI extends FOGBase
         if (isset(V2Routes::ACTIONS[$route['path']])) {
             $operation['description'] = V2Routes::ACTIONS[$route['path']]['why'];
         }
+        // Image::assertNoneChanging() refuses it (#3643).
+        if ('delete' === $op && 'image' === $class) {
+            $operation['description'] = 'While FOG changes the imaging engine of the image (`dataState` is 2), '
+                . 'the answer is a 409 and nothing is deleted.';
+        }
         if ('startTask' === $op
             || (in_array($class, ['task', 'scheduledtask'], true) && in_array($op, ['create', 'replace', 'patch'], true))
         ) {
@@ -382,6 +391,13 @@ final class V2OpenAPI extends FOGBase
                     'description' => 'Request image references on each page after the host export advertises imageAssignments. '
                         . 'The same token must be allowed to pull the image. An unavailable reference is omitted.',
                 ];
+                $parameters[] = [
+                    'name' => 'snapinAssignments', 'in' => 'query',
+                    'schema' => ['$ref' => '#/components/schemas/PeerSnapinAssignmentVersion'],
+                    'description' => 'Request ordered Snapin references after the host export advertises snapinAssignments. '
+                        . 'The same token must be allowed to pull every assigned Snapin: one that it may not pull omits the '
+                        . 'list of that host. The page then also holds the hosts that this server bound to another server.',
+                ];
             }
             if ('inventory' === $class) {
                 $operation['description'] .= ' With observations=1, reads hardware collected by this server'
@@ -405,6 +421,7 @@ final class V2OpenAPI extends FOGBase
             'patch' => $name . 'Patch',
             'startTask' => $name . 'TaskStart',
             'removeAgentSeat' => 'AgentSeatRemoval',
+            'setFirmwareMinimum' => 'FirmwareMinimumChange',
             'importWim' => 'ImageWimImport',
             'createWimEdition' => 'ImageWimEditionCreate',
             'changeEngine' => 'ImageEngineChange',
@@ -414,6 +431,9 @@ final class V2OpenAPI extends FOGBase
                 'required' => true,
                 'content' => self::_json(['$ref' => '#/components/schemas/' . $bodies[$op]]),
             ];
+        }
+        if ('setFirmwareMinimum' === $op) {
+            $operation['description'] = 'Requires hardwaremodel.edit and firmware.approve. A null version removes the minimum for that GUID.';
         }
         if ('uploadSnapinFiles' === $op) {
             $operation['description'] = 'Name the multipart field `snapinFiles[]` to send several files, one part '
@@ -490,12 +510,16 @@ final class V2OpenAPI extends FOGBase
             'importWim' => 'Import one index of the WIM file in the folder of an image.',
             'createWimEdition' => 'Make another image from the WIM file of an image.',
             'previewEngine' => 'Check if the imaging engine of an image can change.',
-            'changeEngine' => 'Change the imaging engine of an image that has no data.',
+            'changeEngine' => 'Change the imaging engine of an image.',
+            'retryEngineChange' => 'Try the stopped imaging engine change of an image again.',
+            'cancelEngineChange' => 'Cancel the imaging engine change of an image.',
             'install' => 'Install a plugin.',
             'rotateSecret' => 'Make a new signing secret for a webhook.',
             'approve' => 'Approve the sign-up of an agent.',
             'deny' => 'Deny the sign-up of an agent.',
             'removeAgentSeat' => 'Remove the agent of one operating system from a host.',
+            'getFirmwareMinimums' => 'List the firmware minimum versions for a hardware model.',
+            'setFirmwareMinimum' => 'Set or remove the minimum version for one device GUID.',
             'uploadSnapinFiles' => 'Put snapin files on the master node of the storage group.',
             'serverInformation' => 'Get the version and the facts of the server that answers.',
         ];
@@ -593,6 +617,14 @@ final class V2OpenAPI extends FOGBase
                 $out = ['204' => ['description' => 'The agent is removed.']];
                 array_push($errors, '400', '404', '409');
                 break;
+            case 'getFirmwareMinimums':
+                $out = ['200' => ['description' => 'The configured minimum versions.', 'content' => $ref('FirmwareMinimumList')]];
+                $errors[] = '404';
+                break;
+            case 'setFirmwareMinimum':
+                $out = ['204' => ['description' => 'The device minimum has been updated.']];
+                array_push($errors, '400', '404', '409');
+                break;
             case 'replace':
             case 'patch':
                 $out = ['200' => ['description' => 'The saved object.', 'headers' => $etag, 'content' => $ref($name)]];
@@ -643,7 +675,15 @@ final class V2OpenAPI extends FOGBase
                 array_push($errors, '400', '404', '409');
                 break;
             case 'changeEngine':
-                $out = ['200' => ['description' => 'The engine is changed.', 'content' => $ref('ImageEngineChanged')]];
+            case 'retryEngineChange':
+                $out = ['202' => ['description' => 'FOG deletes the data later, and then changes the engine. The action preview-engine shows the progress.', 'content' => $ref('ImageEngineJobAnswer')]];
+                if ('changeEngine' === $op) {
+                    $out = ['200' => ['description' => 'The engine is changed.', 'content' => $ref('ImageEngineChanged')]] + $out;
+                }
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'cancelEngineChange':
+                $out = ['200' => ['description' => 'The change is canceled.', 'content' => $ref('ImageEngineCanceled')]];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'install':
@@ -1426,6 +1466,19 @@ final class V2OpenAPI extends FOGBase
                 ],
                 ['tasks']
             ),
+            'FirmwareMinimumChange' => self::_object([
+                'guid' => ['type' => 'string', 'format' => 'uuid'],
+                'version' => ['type' => ['string', 'null']],
+                'versionFormat' => ['type' => 'string', 'description' => 'The fwupd VersionFormat. Required when setting a version.'],
+            ], ['guid', 'version']),
+            'FirmwareMinimumList' => self::_object([
+                'minimums' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/FirmwareMinimum']],
+            ], ['minimums']),
+            'FirmwareMinimum' => self::_object([
+                'guid' => ['type' => 'string', 'format' => 'uuid'],
+                'version' => ['type' => 'string'],
+                'versionFormat' => ['type' => 'string'],
+            ], ['guid', 'version', 'versionFormat']),
             'AgentSeatRemoval' => self::_object(
                 [
                     'os' => [
@@ -1501,14 +1554,50 @@ final class V2OpenAPI extends FOGBase
                 [
                     'from' => $engine + ['description' => 'The engine of the image now.'],
                     'to' => $engine + ['description' => 'The engine after the change.'],
-                    'allowed' => ['type' => 'boolean', 'description' => 'Whether the engine can change now.'],
+                    'allowed' => ['type' => 'boolean', 'description' => 'True when the change can run. When hasData is true, the POST also needs deleteData.'],
                     'token' => $text + ['description' => 'Identifies the state that the preview saw. Send it with the change. Do not parse it. Empty when `allowed` is false.'],
                     'refusals' => ['type' => 'array', 'description' => 'Everything that stops the change.', 'items' => ['$ref' => '#/components/schemas/ImageEngineRefusal']],
                     'warnings' => ['type' => 'array', 'description' => 'What to check before the next capture. A warning stops nothing.', 'items' => $text],
                     'schedules' => ['type' => 'array', 'description' => 'The names of the active schedules that cannot run with the new engine.', 'items' => $text],
                     'notChecked' => ['type' => 'array', 'description' => 'The disabled storage nodes that FOG did not check. Old files can still be there. Delete them before you enable the node again.', 'items' => $text],
+                    'hasData' => ['type' => 'boolean', 'description' => 'True when the image has files or archived generations.'],
+                    'willDelete' => ['type' => 'array', 'description' => 'The folders that a change with `deleteData` deletes. Empty without the delete permission, and while `job` is there.', 'items' => ['$ref' => '#/components/schemas/ImageEngineDelete']],
+                    'generations' => ['type' => 'array', 'description' => 'The archived generations that a change with `deleteData` deletes. Empty without the delete permission, and while `job` is there.', 'items' => ['type' => 'integer', 'minimum' => 1]],
+                    'job' => ['$ref' => '#/components/schemas/ImageEngineJob', 'nullable' => true, 'description' => 'The change that deletes the data of the image now. null when there is none.'],
                 ],
-                ['from', 'to', 'allowed', 'token', 'refusals', 'warnings', 'schedules', 'notChecked']
+                ['from', 'to', 'allowed', 'token', 'refusals', 'warnings', 'schedules', 'notChecked', 'hasData', 'willDelete', 'generations', 'job']
+            ),
+            'ImageEngineDelete' => self::_object(
+                [
+                    'node' => $text + ['description' => 'The name of the storage node.'],
+                    'folder' => $text + ['description' => 'The full path of the folder on it.'],
+                    'outside' => ['type' => 'boolean', 'description' => 'True when the storage node is in no storage group of the image.'],
+                ],
+                ['node', 'folder', 'outside']
+            ),
+            'ImageEngineJob' => self::_object(
+                [
+                    'from' => $engine + ['description' => 'The engine of the image now.'],
+                    'to' => $engine + ['description' => 'The engine after the change.'],
+                    'state' => $text + ['description' => '`queued`, `files`, `archives`, `settling` or `failed`. A client must accept a state it does not know.', 'example' => 'files'],
+                    'started' => ['type' => 'boolean', 'description' => 'True when FOG started to delete, so files can be gone.'],
+                    'message' => $text + ['description' => 'What FOG does now, or why it waits or stopped.'],
+                    'needsHelp' => ['type' => 'boolean', 'description' => 'True when the change stopped. Retry it or cancel it.'],
+                    'createdBy' => $text + ['nullable' => true, 'description' => 'The user who started it. null when FOG has no record of it.'],
+                    'created' => $text + ['format' => 'date-time', 'nullable' => true, 'description' => 'When it started. null when it is not known.'],
+                    'updated' => $text + ['format' => 'date-time', 'nullable' => true, 'description' => 'When FOG last changed it. null when it is not known.'],
+                    'canRetry' => ['type' => 'boolean', 'description' => 'Whether retry-engine-change can run now.'],
+                    'canCancel' => ['type' => 'boolean', 'description' => 'Whether cancel-engine-change can run now.'],
+                ],
+                ['from', 'to', 'state', 'started', 'message', 'needsHelp', 'createdBy', 'created', 'updated', 'canRetry', 'canCancel']
+            ),
+            'ImageEngineJobAnswer' => self::_object(['job' => ['$ref' => '#/components/schemas/ImageEngineJob']], ['job']),
+            'ImageEngineCanceled' => self::_object(
+                [
+                    'state' => ['type' => 'integer', 'description' => 'The new `dataState` of the image.'],
+                    'deleted' => ['type' => 'boolean', 'description' => 'True when files can be gone.'],
+                ],
+                ['state', 'deleted']
             ),
             'ImageEngineRefusal' => self::_object(
                 [
@@ -1521,6 +1610,7 @@ final class V2OpenAPI extends FOGBase
                 [
                     'engine' => $engine + ['description' => 'The new engine.'],
                     'token' => $text + ['minLength' => 1, 'description' => 'The `token` of the preview-engine answer. The change is refused with a 409 when the image or a storage node changed after the preview.'],
+                    'deleteData' => ['type' => 'boolean', 'default' => false, 'description' => 'True deletes the data of the image: its files on every storage node, and its archived generations. Send it only when `hasData` is true.'],
                 ],
                 ['engine', 'token']
             ),
@@ -1654,13 +1744,31 @@ final class V2OpenAPI extends FOGBase
                 'id' => ['type' => 'integer', 'minimum' => 1],
                 'generation' => ['type' => 'integer', 'minimum' => 0],
             ], ['id', 'generation']) + [
-                'nullable' => true,
-                'description' => 'An image ID in the source server namespace and its current generation. '
-                    . 'Null means the host explicitly has no image assignment.',
+                'description' => 'An image ID in the source server namespace and its current generation.',
             ];
+            // The null belongs to the property: an SDK generator makes no type
+            // of a named object that can itself be null.
             $schemas[$record]['properties']['imageAssignment'] = [
                 '$ref' => '#/components/schemas/PeerExportHostImageAssignment',
+                'nullable' => true,
+                'description' => 'null means the host explicitly has no image assignment.',
             ];
+            $schemas['PeerSnapinAssignmentVersion'] = ['type' => 'integer', 'enum' => [1]];
+            $schemas[$record . 'Page']['properties']['snapinAssignments'] = [
+                '$ref' => '#/components/schemas/PeerSnapinAssignmentVersion',
+            ];
+            $schemas[$record]['properties']['snapinAssignmentIds'] = [
+                'type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1],
+                'description' => 'Source Snapin IDs in run order. An empty list means no assignments. '
+                    . 'The list is omitted when it is unavailable or incomplete.',
+            ];
+            $schemas['PeerExportHostSnapinHostType'] = ['type' => 'string', 'enum' => ['host']];
+            $schemas['PeerExportHostSnapinHost'] = self::_object([
+                'serverId' => $page['serverId'],
+                'type' => ['$ref' => '#/components/schemas/PeerExportHostSnapinHostType'],
+                'id' => ['type' => 'integer', 'minimum' => 1],
+            ], ['serverId', 'type', 'id']);
+            $schemas[$record]['properties']['snapinHost'] = ['$ref' => '#/components/schemas/PeerExportHostSnapinHost'];
         }
         if ('inventory' === $class) {
             $hardware = array_intersect_key($fields, V2PeerExport::hardwareFields());
@@ -1728,7 +1836,7 @@ final class V2OpenAPI extends FOGBase
             ],
             'IdempotencyKey' => $header(
                 'Idempotency-Key',
-                'Makes a retry safe: the same key and request answers the first answer again for 24 hours.'
+                'Makes a retry safe: the same key and request answers the first answer again for 24 hours. A token with another scope list gets a 422.'
             ),
             'IfMatch' => $header('If-Match', 'The `etag` field of the version to change, as it is in the body. Another version answers 412, and so does a weak tag. A web server can change the ETag header when it compresses an answer, so do not send that one.'),
             'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),

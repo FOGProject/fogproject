@@ -42,6 +42,8 @@ namespace FOG\Util;
  */
 final class SyncPathRules
 {
+    public const SNAPIN_PICK_STAGE = '.fog-snapin-pick';
+
     /**
      * Whether a FOG file operation names a reserved NFSv4 pool alias.
      *
@@ -362,7 +364,7 @@ final class SyncPathRules
         if ('' === $file) {
             return _('The snapin file name is empty.');
         }
-        if ('.' === $file || '..' === $file) {
+        if ('.' === $file || '..' === $file || self::SNAPIN_PICK_STAGE === $file) {
             return sprintf(
                 _('The snapin file name %s is a folder, not a file.'),
                 $file

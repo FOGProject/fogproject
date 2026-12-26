@@ -82,6 +82,8 @@ const V2W_REFUSED = [
     'POST /images/{id}/actions/import-wim' => 'As read-wim.',
     'POST /images/{id}/actions/create-wim-edition' => 'As read-wim. tests/wim-edition-routes.test.php creates one.',
     'POST /images/{id}/actions/change-engine' => 'No enabled node of this rig can be checked, so the change is a 409.',
+    'POST /images/{id}/actions/retry-engine-change' => 'No job is there in this rig, so the answer is a 409.',
+    'POST /images/{id}/actions/cancel-engine-change' => 'No job is there in this rig, so the answer is a 409.',
     'POST /plugins/{id}/actions/install' =>'A plugin installs its code from disk, and the repo ships no plugin (ADR 0009). The 409 of a plugin with no code is walked.',
 ];
 /**
@@ -550,11 +552,18 @@ $actions = static function () use ($send, $note) {
         'no engine' => ['engine', ['token' => 'x']], 'a number' => ['engine', ['engine' => 7, 'token' => 'x']],
         'upper case' => ['engine', ['engine' => 'WIM', 'token' => 'x']], 'no token' => ['token', ['engine' => 'wim']],
         'an empty token' => ['token', ['engine' => 'wim', 'token' => '']],
-        'an unknown field' => ['deleteData', ['engine' => 'wim', 'token' => 'x', 'deleteData' => true]]
+        'a text for deleteData' => ['deleteData', ['engine' => 'wim', 'token' => 'x', 'deleteData' => 'true']],
+        'an unknown field' => ['confirmName', ['engine' => 'wim', 'token' => 'x', 'confirmName' => 'x']]
     ] as $what => list($field, $body)) {
         $refused = yield from $send('POST', '/images/{id}/actions/change-engine', 1, '', $body);
         if (422 !== $refused['status'] || [$field] !== array_column($refused['array']['errors'] ?? [], 'field')) {
             $note("change-engine with $what answered " . $refused['status'] . ' ' . $refused['body']);
+        }
+    }
+    foreach (['retry-engine-change', 'cancel-engine-change'] as $action) {
+        $refused = yield from $send('POST', "/images/{id}/actions/$action", 1);
+        if (409 !== $refused['status'] || 'request.conflict' !== ($refused['array']['code'] ?? '')) {
+            $note("$action of an image with no job answered " . $refused['status'] . ' ' . $refused['body']);
         }
     }
     $made = yield from $send('POST', '/plugins/{id}/actions/install', 1);
@@ -640,7 +649,24 @@ $bodyless = static function ($method, $template) use ($send, $note) {
 };
 $bodylessCount = 0;
 $readJobs = [];
-$keepJobs = [$tasks(), $actions(), $secrets()];
+$firmwareMinimums = (static function () use ($send, $note) {
+    $path = '/hardware-models/{id}/firmware-minimums';
+    $minimum = [
+        'guid' => '01234567-89ab-cdef-0123-456789abcdef',
+        'version' => '1.2.3',
+        'versionFormat' => 'triplet',
+    ];
+    $save = yield from $send('POST', $path, 1, '', $minimum);
+    $read = yield from $send('GET', $path, 1);
+    $remove = yield from $send('POST', $path, 1, '', ['guid' => $minimum['guid'], 'version' => null]);
+    $empty = yield from $send('GET', $path, 1);
+    if (204 !== $save['status'] || 200 !== $read['status'] || !in_array($minimum, $read['array']['minimums'] ?? [])
+        || 204 !== $remove['status'] || 200 !== $empty['status'] || [] !== ($empty['array']['minimums'] ?? null)
+    ) {
+        $note('firmware minimums did not round-trip through the documented write and read operations');
+    }
+})();
+$keepJobs = [$tasks(), $actions(), $secrets(), $firmwareMinimums];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
     // Before the writes, and beside the reads: none of these changes a row.

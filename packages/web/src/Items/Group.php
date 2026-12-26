@@ -40,6 +40,7 @@ use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimEdition;
 
 /**
@@ -1771,26 +1772,35 @@ class Group extends FOGController
             return;
         }
         $seen = [];
+        $images = [];
         foreach ((array)Route::getIds(
             'host',
             ['id' => $hostIDs],
-            ['id', 'imageID', 'pending']
+            ['id', 'imageID', 'pending', 'hardwareModelID']
         ) as $row) {
             $imageID = $chosenImageID > 0
                 ? $chosenImageID : (int)($row['imageID'] ?? 0);
             $registered = !($row['pending'] ?? 0);
-            $key = $imageID . ':' . (int)$registered;
-            if ($imageID < 1 || isset($seen[$key])) {
+            if ($imageID < 1) {
+                continue;
+            }
+            $Image = $images[$imageID] ??= $imageOf($imageID);
+            $modelID = ImagingEngine::WIM === $Image->get('engine')
+                ? (int)($row['hardwareModelID'] ?? 0) : 0;
+            $key = $imageID . ':' . (int)$registered . ':' . $modelID;
+            if (isset($seen[$key])) {
                 continue;
             }
             $seen[$key] = true;
             ImagingEngine::assertTaskAllowed(
-                $imageOf($imageID),
+                $Image,
                 $typeID,
                 $multicast,
                 $registered,
                 $firmwareFirst,
-                $capture
+                $capture,
+                false,
+                $modelID
             );
         }
     }
@@ -2036,13 +2046,21 @@ class Group extends FOGController
             if (!$Image->get('isEnabled')) {
                 throw new \Exception(_('Image is not enabled'));
             }
-            $StorageGroup = $Image->getStorageGroup();
-            if (!$StorageGroup->isValid()) {
-                throw new \Exception(_('The image storage group assigned is not valid'));
-            }
-            $StorageNode = $StorageGroup->getMasterStorageNode();
-            if (!$StorageNode->isValid()) {
-                throw new \Exception(_('Unable to find master Storage Node'));
+            if ($TaskType->isCapture && 1 === count($hostids)) {
+                // A location decides here as it does for one host, so the
+                // pool that is checked is on the node of the boot (#3128).
+                $type = $TaskType;
+                $StorageNode = (new Host((int)reset($hostids)))
+                    ->resolveStorageTarget($Image, $type, true)['node'];
+            } else {
+                $StorageGroup = $Image->getStorageGroup();
+                if (!$StorageGroup->isValid()) {
+                    throw new \Exception(_('The image storage group assigned is not valid'));
+                }
+                $StorageNode = $StorageGroup->getMasterStorageNode();
+                if (!$StorageNode->isValid()) {
+                    throw new \Exception(_('Unable to find master Storage Node'));
+                }
             }
             if ($TaskType->isMulticast) {
                 // Each host goes to the storage group the single-host path
@@ -2309,6 +2327,9 @@ class Group extends FOGController
                         (int)reset($hostids)
                     );
                 }
+                // The storage pool that the capture goes to, as in
+                // Host::createImagePackage() (#3128).
+                $capturePoolID = $TaskType->isCapture ? StoragePaths::admitCapture($Image, $StorageNode) : null;
                 // Under Require Verified a deploy needs a verified copy in one
                 // of the image's groups (#2429), not only its primary one: a
                 // plugin routes each host to a group at PXE boot. Refused
@@ -2339,6 +2360,11 @@ class Group extends FOGController
                     if ($edition['wimIndex'] > 0) {
                         $rowImages[$rowImageID] = ['imageID' => (int)$edition['image']->get('id')] + $edition;
                     }
+                }
+                // insertBatch() skips Task::save(), so each image of the rows
+                // is checked here, before the cancels below (#3973).
+                foreach (array_filter(array_unique(array_column($rowImages, 'imageID'))) as $rowImageID) {
+                    ImagingEngine::assertWimMedia(new Image($rowImageID));
                 }
                 // Past the one-host check: cancel the leftover snapins of the
                 // hosts being tasked, just before their task rows are written
@@ -2413,6 +2439,11 @@ class Group extends FOGController
                         $row['wimGeneration'],
                         $row['wimEditionID']
                     ];
+                }
+                if (null !== $capturePoolID && $batchTask) {
+                    // A capture has one host, so one row.
+                    $batchFields[] = 'capturePathID';
+                    $batchTask[0][] = $capturePoolID;
                 }
                 if (count($batchTask ?: []) > 0) {
                     $stat = (new TaskManager())

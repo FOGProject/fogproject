@@ -40,7 +40,7 @@ final class V2Handler extends FOGBase
      */
     const QUERY = [
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
-        'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments'],
+        'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments', 'snapinAssignments'],
         'get' => ['fields'],
     ];
     /**
@@ -53,6 +53,7 @@ final class V2Handler extends FOGBase
         'patch',
         'startTask',
         'removeAgentSeat',
+        'setFirmwareMinimum',
         'uploadSnapinFiles',
         'importWim',
         'createWimEdition',
@@ -184,6 +185,14 @@ final class V2Handler extends FOGBase
             case 'peerExport':
                 $observations = self::_text($query, 'observations');
                 $assignments = self::_text($query, 'imageAssignments');
+                $snapins = self::_text($query, 'snapinAssignments');
+                if (array_key_exists('snapinAssignments', $query) && ('host' !== $class || '1' !== $snapins)) {
+                    throw V2Entity::refuse([V2Entity::fieldError(
+                        'snapinAssignments',
+                        'validation.invalid',
+                        _('Snapin assignments must be requested on the host export with snapinAssignments=1.')
+                    )]);
+                }
                 if (array_key_exists('imageAssignments', $query) && ('host' !== $class || '1' !== $assignments)) {
                     throw V2Entity::refuse([V2Entity::fieldError(
                         'imageAssignments',
@@ -206,7 +215,8 @@ final class V2Handler extends FOGBase
                         self::_limit($query),
                         self::_text($query, 'cursor'),
                         '1' === $observations,
-                        '1' === $assignments
+                        '1' === $assignments,
+                        '1' === $snapins
                     ),
                     ['Cache-Control: no-store'],
                 ];

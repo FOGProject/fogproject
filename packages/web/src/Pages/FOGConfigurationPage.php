@@ -29,6 +29,7 @@ use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\RemotePull;
@@ -359,7 +360,8 @@ class FOGConfigurationPage extends FOGPage
      *
      * @param array $args the verb and its arguments, each escaped separately.
      *
-     * @return array{ok:bool,out:string} the helper's combined output.
+     * @return array{ok:bool,out:string} the helper's combined output, without
+     *                                   sudo's host name warning.
      */
     private static function _pkiRun(array $args)
     {
@@ -381,7 +383,10 @@ class FOGConfigurationPage extends FOGPage
         $out = [];
         $ret = 1;
         exec($cmd . ' 2>&1', $out, $ret);
-        return ['ok' => 0 === $ret, 'out' => trim(implode("\n", $out))];
+        return [
+            'ok' => 0 === $ret,
+            'out' => NodeCertIssuer::withoutSudoWarning(implode("\n", $out))
+        ];
     }
     /**
      * This server's PKI as the helper reports it, or null when the helper is
@@ -3877,6 +3882,7 @@ class FOGConfigurationPage extends FOGPage
                     }
                 }
                 Setting::assertRoleSetting($name, $set ?? '', $val);
+                Setting::assertLogFileName($name, (string)($set ?? ''), $val);
                 switch ($name) {
                     case 'FOG_API_TOKEN':
                         // Stored as its hash (#3169). The field renders
@@ -4104,7 +4110,7 @@ class FOGConfigurationPage extends FOGPage
                         }
                         $dest = sprintf(
                             '%s%smanagement%sother%s%s',
-                            BASEPATH,
+                            FOG_WEB_DIR,
                             DS,
                             DS,
                             DS,

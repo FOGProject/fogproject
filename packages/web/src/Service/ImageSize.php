@@ -59,7 +59,6 @@ class ImageSize extends FOGItemScanner
     {
         return [
             'prefix' => 'IMAGESIZE',
-            'log' => 'fogimagesize.log',
             'dev' => '/dev/tty3',
             'zzz' => 3600,
             'route' => 'image',

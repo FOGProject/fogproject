@@ -59,6 +59,19 @@ class TaskScheduler extends FOGService
      */
     private static $_lastPass = null;
     /**
+     * The process of the last pass over the marked shares (#3818).
+     *
+     * @var resource|null
+     */
+    private $_shareWorker = null;
+    /**
+     * Names this service start for that worker. It sends an empty list once
+     * for each service start.
+     *
+     * @var string
+     */
+    private $_shareStart = '';
+    /**
      * Contains the string holding the service's sleep cycle
      *
      * @var string
@@ -88,15 +101,7 @@ class TaskScheduler extends FOGService
             $log,
             $zzz
         ) = self::getSetting($schedulerkeys);
-        static::$log = sprintf(
-            '%s%s',
-            self::$logpath ?
-            self::$logpath :
-            FOG_LOG_DIR . DS,
-            $log ?
-            $log :
-            'fogscheduler.log'
-        );
+        static::$log = self::serviceLogFile('SCHEDULERLOGFILENAME', $log);
         // GH-497: the log used to be deleted here on every start, which threw
         // away the run that led up to a restart -- exactly the one worth
         // reading -- and made `tail -f` useless across a service restart. The
@@ -620,7 +625,41 @@ class TaskScheduler extends FOGService
      */
     public function serviceRun()
     {
+        // Not in _commonOutput(): its switch turns scheduled tasks off, and a
+        // wish to turn a share off must still reach the node.
+        $this->_startShareWorker();
         $this->_commonOutput();
         parent::serviceRun();
+    }
+    /**
+     * Starts the pass over the marked shares in a process of its own (#3818).
+     * No second one starts while it runs.
+     *
+     * @return void
+     */
+    private function _startShareWorker(): void
+    {
+        if (is_resource($this->_shareWorker)) {
+            if (proc_get_status($this->_shareWorker)['running']) {
+                return;
+            }
+            proc_close($this->_shareWorker);
+            $this->_shareWorker = null;
+        }
+        $entry = (string)realpath($_SERVER['SCRIPT_FILENAME'] ?? '');
+        $script = dirname($entry) . '/nodeshares.php';
+        if ('FOGTaskScheduler' !== basename($entry) || !is_file($script) || is_link($script)) {
+            return;
+        }
+        if ('' === $this->_shareStart) {
+            $this->_shareStart = bin2hex(random_bytes(8));
+        }
+        $null = ['file', '/dev/null', 'r+'];
+        $worker = proc_open([PHP_BINARY, $script, $this->_shareStart, static::$log], [$null, $null, $null], $pipes);
+        if (!is_resource($worker)) {
+            self::outall(' * ' . _('Could not start the worker for the shares of this machine.'));
+            return;
+        }
+        $this->_shareWorker = $worker;
     }
 }

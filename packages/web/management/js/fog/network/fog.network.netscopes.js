@@ -125,7 +125,7 @@
       btn.prop('disabled', false);
       if (!err) {
         $.hideModal(delModal);
-        window.location.reload();
+        $.reloadKeepingToasts();
       }
     });
   });
@@ -138,7 +138,7 @@
       enabled: tr.attr('data-enabled') === '1' ? 0 : 1
     }, function(err) {
       if (!err) {
-        window.location.reload();
+        $.reloadKeepingToasts();
       }
     });
   });
@@ -151,7 +151,7 @@
       btn.prop('disabled', false);
       if (!err) {
         $.hideModal(modal);
-        window.location.reload();
+        $.reloadKeepingToasts();
         return;
       }
       // apiCall has already shown the server's message. The fields get theirs.

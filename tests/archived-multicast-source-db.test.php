@@ -41,6 +41,9 @@ $db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, ia
     . "\"imageTypeID\":1,\"imagePartitionTypeID\":1}'), (13, 10, 1, 2, 'archived', NULL)");
 $db->prepare('INSERT INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt)'
     . ' VALUES (10, 0, ?, ?, ?, NOW())')->execute(['d1.partitions', 7, hash('sha256', 'fixture')]);
+$db->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)"
+    . " VALUES (91, 2, '/current-multicast', '/current-multicast', 0, 'ffff-0000')");
+$db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 2, 91)');
 
 $newSession = static function (string $name, int $nodeID, int $port): MulticastSession {
     return (new MulticastSession())
@@ -77,7 +80,8 @@ $first = new MulticastSession($first->get('id'));
 $second = new MulticastSession($second->get('id'));
 $checks->check('generation zero persists with one source per session on the site node',
     0 === $first->archiveGeneration() && 2 === (int)$first->siteNode()->get('id')
-    && 2 === count($archives->deploymentSources([2])) && [] === $archives->deploymentSources([1]));
+    && 2 === count($archives->deploymentSources([2])) && [] === $archives->deploymentSources([1])
+    && '/images' === $db->query('SELECT idsRoot FROM imageDeploySources LIMIT 1')->fetchColumn());
 $refuses('clients wait while the worker is preparing', static function () use ($first): void {
     $first->archivedSource();
 }, ArchivePreparing::class);
@@ -247,6 +251,72 @@ $checks->check("a failed source cancels its session and its task, and says so on
     1 === substr_count($said, 'canceling the session')
     && 5 === (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $secondID")->fetchColumn()
     && 5 === (int)$db->query('SELECT taskStateID FROM tasks WHERE taskID = 303')->fetchColumn());
+$db->exec("UPDATE multicastSessions SET msState = 1 WHERE msID = $secondID");
+
+// An archive on its own storage pool.
+$db->exec('UPDATE imageArchive SET iaPathID = 91 WHERE iaID = 12');
+$refuses('a disabled pool of the archive refuses before creating a session', static function () use ($newSession, $site): void {
+    $newSession('disabled pool', 2, 4014)->saveArchived($site, 0);
+});
+$db->exec('UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = 91');
+$pooled = $newSession('pooled session', 2, 4014);
+$pooled->saveArchived($site, 0);
+$pooledID = (int)$pooled->get('id');
+$db->exec("UPDATE imageDeploySources SET idsState = 'ready' WHERE idsOwnerID = $pooledID");
+$checks->check('the hold and the clients use the pool of the archive, not the folder of the node',
+    '/current-multicast' === $db->query("SELECT idsRoot FROM imageDeploySources WHERE idsOwnerID = $pooledID")->fetchColumn()
+    && '/current-multicast' === (new MulticastSession($pooledID))->archivedSource()['root']);
+// The sender looks at the disk, and this pool is not mounted here.
+$db->exec("UPDATE multicastSessions SET msState = 5 WHERE msID = $secondID");
+$pooledStart = $db->prepare("UPDATE multicastSessions SET msStartDateTime = ? WHERE msID = $pooledID");
+$pooledStart->execute([FOGBase::niceDate()->format('Y-m-d H:i:s')]);
+$said = $listed();
+$checks->check("a session whose pool is not mounted waits; got '$said'",
+    1 === substr_count($said, "Session $pooledID (pooled session) cannot start: ")
+    && 1 === (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $pooledID")->fetchColumn());
+$pooledStart->execute([FOGBase::niceDate('-1 hour')->format('Y-m-d H:i:s')]);
+$pooledState = static function () use ($db, $pooledID): int {
+    return (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $pooledID")->fetchColumn();
+};
+$db->exec("UPDATE multicastSessions SET msSenderPID = 4242 WHERE msID = $pooledID");
+$said = $listed();
+$checks->check("a session that is sending is not canceled; got '$said'",
+    1 === $pooledState() && false === strpos($said, 'canceling'));
+$db->exec("UPDATE multicastSessions SET msSenderPID = 0 WHERE msID = $pooledID");
+$db->exec('RENAME TABLE storageNodePaths TO storageNodePathsAway');
+try {
+    $said = $listed();
+} finally {
+    $db->exec('RENAME TABLE storageNodePathsAway TO storageNodePaths');
+}
+$checks->check("a database fault cancels nothing; got '$said'", 1 === $pooledState() && false === strpos($said, 'canceling'));
+$said = $listed();
+$checks->check("...and is canceled after its max wait; got '$said'",
+    1 === substr_count($said, 'still unavailable after the maximum wait')
+    && 5 === (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $pooledID")->fetchColumn());
+
+// The worker prepares the copy on that pool too.
+$worker = (new \ReflectionClass(\FOG\Service\ImageVerify::class))->newInstanceWithoutConstructor();
+$workerRoot = new \ReflectionMethod(\FOG\Service\ImageVerify::class, '_deploymentRoot');
+$workerRoot->setAccessible(true);
+$prepare = static function (?int $poolID) use ($worker, $workerRoot, $testRoot): string {
+    try {
+        return $workerRoot->invoke($worker, ['iaImageID' => 10, 'iaState' => 'archived', 'iaNodeID' => 2,
+            'iaPathID' => $poolID, 'idsRoot' => $testRoot]);
+    } catch (\RuntimeException $error) {
+        return 'refused: ' . $error->getMessage();
+    }
+};
+$db->prepare('UPDATE nfsGroupMembers SET ngmRootPath = ?, ngmFTPPath = ? WHERE ngmID = 2')->execute([$testRoot, $testRoot]);
+$db->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFtpPath = ? WHERE snpID = 91')->execute([$testRoot, $testRoot . '/.']);
+$got = $prepare(null);
+$checks->check("the worker prepares an older archive in the folder of the node; got '$got'", $testRoot === $got);
+$got = $prepare(91);
+$checks->check("the worker refuses a pool on another filesystem; got '$got'", 0 === strpos($got, 'refused: Filesystem UUID'));
+$db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images', ngmFTPPath = '/images' WHERE ngmID = 2");
+$db->exec("UPDATE storageNodePaths SET snpPath = '/current-multicast', snpFtpPath = '/current-multicast', snpEnabled = 0 WHERE snpID = 91");
+$db->exec('UPDATE imageArchive SET iaPathID = NULL WHERE iaID = 12');
+$db->exec("DELETE FROM imageDeploySources WHERE idsOwnerID = $pooledID");
 $db->exec("UPDATE multicastSessions SET msState = 1 WHERE msID = $secondID");
 
 // The rendezvous address is the group master's.
@@ -608,5 +678,44 @@ $current = $newSession('Current', 1, 4014);
 $checks->check('Current remains the default and does not create an archive source',
     $current->save() && null === (new MulticastSession($current->get('id')))->archiveGeneration()
     && 1 === (int)$db->query('SELECT COUNT(*) FROM imageDeploySources')->fetchColumn());
+
+// The Current image on its own pool: the sender reads the pool that the
+// clients mount, not the folder of the node.
+require_once __DIR__ . '/lib/findmnt-stub.php';
+$bin = $testRoot . '/bin';
+mkdir($bin);
+$uuid = findmntStub($bin);
+putenv('PATH=' . $bin . ':' . getenv('PATH'));
+$poolRoot = $testRoot . '/pool';
+$db->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFtpPath = ?, snpEnabled = 1, snpFilesystemUUID = ? WHERE snpID = 91')
+    ->execute([$poolRoot, $poolRoot, $uuid]);
+$assigned = $newSession('assigned', 2, 4020);
+$assigned->save();
+$assignedID = (int)$assigned->get('id');
+$imagePath = $db->query('SELECT imagePath FROM images WHERE imageID = 10')->fetchColumn();
+$db->prepare("UPDATE multicastSessions SET msState = 1, msLogPath = ?, msStartDateTime = ? WHERE msID = $assignedID")
+    ->execute([$imagePath, FOGBase::niceDate()->format('Y-m-d H:i:s')]);
+mkdir($poolRoot . '/' . $imagePath, 0700, true);
+$sentFrom = static function () use ($testRoot, $assignedID): string {
+    foreach (MulticastTask::getAllMulticastTasks($testRoot, 2, [1]) as $task) {
+        if ($assignedID === (int)$task->getID()) {
+            return $task->getImagePath();
+        }
+    }
+    return 'not listed';
+};
+$got = $sentFrom();
+$checks->check("the sender reads the Current image from its pool; got '$got'", $poolRoot . '/' . $imagePath === $got);
+$db->exec('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = 91');
+$assignedState = static function () use ($db, $assignedID): int {
+    return (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $assignedID")->fetchColumn();
+};
+$checks->check('a disabled pool makes the session wait', 'not listed' === $sentFrom() && 1 === $assignedState());
+$db->prepare("UPDATE multicastSessions SET msStartDateTime = ?, msSenderPID = 4242 WHERE msID = $assignedID")
+    ->execute([FOGBase::niceDate()->format('Y-m-d H:i:s')]);
+$checks->check('...a session that is sending stays listed, so the manager sees its end', '' === $sentFrom() && 1 === $assignedState());
+$db->prepare("UPDATE multicastSessions SET msStartDateTime = ?, msSenderPID = 0 WHERE msID = $assignedID")
+    ->execute([FOGBase::niceDate('-1 hour')->format('Y-m-d H:i:s')]);
+$checks->check('...and after the max wait the manager gets it with no path, and ends it', '' === $sentFrom());
 
 $checks->finish();

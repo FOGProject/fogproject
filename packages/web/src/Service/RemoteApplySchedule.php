@@ -166,6 +166,9 @@ final class RemoteApplySchedule extends FOGBase
         if (!empty($config['imageAssignments']) && !$config['hosts']) {
             throw new \RuntimeException(_('Select hosts to apply image assignments.'), 400);
         }
+        if (!empty($config['snapinAssignments']) && !$config['hosts']) {
+            throw new \RuntimeException(_('Select hosts to apply Snapin assignments.'), 400);
+        }
         foreach ($config['groupIds'] as $group) {
             if (!is_int($group) || $group < 1 || $group > 2147483647) {
                 throw new \RuntimeException(_('Enter valid source group IDs.'), 400);
@@ -236,6 +239,7 @@ final class RemoteApplySchedule extends FOGBase
             'interval' => $config['interval'] ?? self::DEFAULT_MINUTES,
             'hosts' => $config['hosts'] ?? true, 'groups' => $config['groups'] ?? true,
             'imageAssignments' => $config['imageAssignments'] ?? false,
+            'snapinAssignments' => $config['snapinAssignments'] ?? false,
             'groupIds' => $config['groupIds'] ?? [],
             'site' => $config['site'] ?? 0, 'next' => (int)$row['rasEnabled'] ? (int)$row['rasNext'] : 0,
             'attempt' => (int)$row['rasAttempt'], 'success' => (int)$row['rasSuccess'],
@@ -322,6 +326,7 @@ final class RemoteApplySchedule extends FOGBase
                 RemoteApply::FETCH_SECONDS,
                 !empty($config['imageAssignments'])
             );
+            $snapins = !empty($config['snapinAssignments']) ? self::snapins($read, $snapshot, $config) : null;
             RemoteApply::apply(
                 $id,
                 $snapshot,
@@ -355,9 +360,14 @@ final class RemoteApplySchedule extends FOGBase
                 },
                 '',
                 $config,
-                static function (array $result, string $server, int $visibilityChanges) use ($id, $config, $workerHeld, $peerHeld): void {
+                static function (array $result, string $server, int $visibilityChanges) use ($id, $config, $row, $snapins, $workerHeld, $peerHeld): void {
                     $workerHeld();
                     $peerHeld();
+                    if (!empty($config['snapinAssignments'])) {
+                        $result += $snapins === null
+                            ? ['snapinAssignmentsUnsupported' => true]
+                            : self::applySnapins($id, $server, (string)$row['rsPin'], $snapins, $workerHeld, $peerHeld);
+                    }
                     self::finish($result, $id, $config, $visibilityChanges);
                 }
             );
@@ -375,6 +385,93 @@ final class RemoteApplySchedule extends FOGBase
             Authorization::resetCache();
             SiteScope::forgetCaches();
         }
+    }
+
+    /** Read assignments and the catalog before any destination transaction. */
+    private static function snapins(callable $read, array $snapshot, array $config): ?array
+    {
+        $server = $snapshot['serverId'];
+        $records = RemoteHostSnapinApply::fetch($read, $server, true);
+        if ($records === null) {
+            return null;
+        }
+        if ($config['groupIds']) {
+            [$selected] = RemoteApply::select($snapshot['collections'], $snapshot['refused'], $server, ['groups' => true] + $config);
+            $origins = [];
+            foreach ($selected['groupassociation'] as $member) {
+                $host = $member['host'];
+                $origins[$host['serverId']][$host['id']] = true;
+            }
+            $records = array_filter(
+                $records,
+                static fn (?array $record, int $id): bool => $record === null
+                    ? isset($selected['host'][$id])
+                    : isset($origins[$record['origin']['serverId']][$record['origin']['id']]),
+                ARRAY_FILTER_USE_BOTH
+            );
+        }
+        // A schedule can add assignments only on hosts that already have a
+        // canonical match. The metadata Apply below may create other hosts.
+        $visible = array_fill_keys(array_column(RemoteHostSnapinApply::hosts($records), 'id'), true);
+        $apply = array_intersect_key($records, $visible);
+        $ids = [];
+        foreach ($apply as $record) {
+            foreach ($record['assignments'] as $id) {
+                $ids[$id] = true;
+            }
+        }
+        $catalog = RemoteHostSnapinApply::catalog(
+            static function (int $after) use ($read): array {
+                $path = '/api/v1/snapintransfer' . ($after > 0 ? '?after=' . $after : '');
+                $page = json_decode($read($path), true);
+                return RemoteSnapinSource::catalogPage(is_array($page) ? $page : null, $after);
+            },
+            array_keys($ids)
+        );
+        return ['apply' => $apply, 'catalog' => $catalog, 'records' => $records];
+    }
+
+    /** Called under the same peer lock and transaction as the metadata Apply. */
+    private static function applySnapins(
+        int $peer,
+        string $server,
+        string $pin,
+        array $snapins,
+        callable $workerHeld,
+        callable $peerHeld
+    ): array {
+        $lock = static function () use ($pin, $workerHeld, $peerHeld): string {
+            $workerHeld();
+            $peerHeld();
+            return $pin;
+        };
+        $changed = 0;
+        $pending = 0;
+        foreach ($snapins['apply'] as $id => $record) {
+            try {
+                $result = RemoteHostSnapinApply::take(
+                    $peer,
+                    $server,
+                    $id,
+                    $record['origin'],
+                    $record['assignments'],
+                    $snapins['catalog'],
+                    $lock,
+                    '',
+                    [],
+                    true
+                );
+                $changed += $result['applied'];
+                $pending += $result['pending'];
+            } catch (\RuntimeException $error) {
+                if ($error->getCode() !== 404) {
+                    throw $error;
+                }
+                // The host no longer resolves within the executing user's scope.
+            }
+        }
+        return ['snapinChanges' => $changed, 'snapinPending' => $pending,
+            'snapinWithheld' => RemoteHostSnapinApply::withheld($snapins['records'], $server)];
     }
 
     private static function assumeUser(array $config): void
@@ -447,7 +544,9 @@ final class RemoteApplySchedule extends FOGBase
         $counts = ['created' => $result['created'], 'updated' => $result['updated'], 'conflicts' => count($result['conflicts']),
             'pending' => count($result['pending']), 'missing' => count($result['missing']),
             // Stored and shown, but nothing to review here.
-            'unshared' => $result['unshared']];
+            'unshared' => $result['unshared'],
+            'imageAssignmentsUnsupported' => !empty($result['imageAssignmentsUnsupported'])]
+            + array_intersect_key($result, array_flip(['snapinChanges', 'snapinPending', 'snapinWithheld', 'snapinAssignmentsUnsupported']));
         $changed = $counts['created'] + $counts['updated'] + $visibilityChanges;
         if ($changed) {
             self::query('UPDATE auditLog SET alAffectedCount=? WHERE alID=?', [$changed, (int)self::$header->get('id')]);
@@ -459,7 +558,8 @@ final class RemoteApplySchedule extends FOGBase
         self::query(
             'UPDATE remoteApplySchedules SET rasSuccess=?,rasNext=?,rasFailures=0,rasStatus=?,rasSummary=? WHERE rasRemoteID=?',
             [$now,$now + 60 * $config['interval'],
-                $counts['conflicts'] || $counts['pending'] || $counts['missing'] ? 'review' : 'success',
+                $counts['conflicts'] || $counts['pending'] || $counts['missing']
+                    || !empty($counts['snapinPending']) || !empty($counts['snapinWithheld']) ? 'review' : 'success',
                 json_encode($counts, JSON_THROW_ON_ERROR),$id]
         );
     }

@@ -33,6 +33,7 @@ use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimEdition;
 
 /**
@@ -158,6 +159,9 @@ abstract class BootMenuBase extends FOGBase
     /**
      * The renderer for a task-specific WinPE boot, when supported.
      *
+     * Its arguments are bool $verificationPending = false and, for a task
+     * with no host, string $token = '' (IpxeBootMenu, #3576).
+     *
      * @return callable|null
      */
     protected function _winpeTaskRenderer(): ?callable
@@ -190,9 +194,11 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
-     * Why a WIM task cannot boot WinPE, before any node is chosen; '' when
-     * it can (#3029 U2). Only a unicast deploy or capture of a registered
-     * host boots WinPE. The checks that need the node are
+     * Why the WIM task of a host cannot boot WinPE, before any node is
+     * chosen; '' when it can (#3029 U2). Only a unicast deploy or capture of
+     * a registered host passes. The deploy of a computer with no host record
+     * does not come here: IpxeBootMenu::falseTasking() makes and boots it
+     * (#3576). The checks that need the node are
      * ImagingEngine::wimTransportRefusal(), later.
      *
      * @param object $Task     the task
@@ -390,6 +396,24 @@ abstract class BootMenuBase extends FOGBase
                     return;
                 }
             }
+            // Read-only: the node, group, hooks and task saves are above.
+            try {
+                $kernelArgsArray = self::taskKernelArgs(
+                    $Task,
+                    $TaskType,
+                    isset($Image) ? $Image : null,
+                    isset($StorageNode) ? $StorageNode : null,
+                    isset($MulticastSession) ? $MulticastSession : null,
+                    self::_extraArgs()
+                );
+            } catch (DeployRefused $e) {
+                $this->_printDeployRefused($e->getMessage());
+                return;
+            } catch (\PDOException $e) {
+                self::logFault($e->getMessage());
+                $this->_printDeployRefused(_('The server could not resolve the image storage.'));
+                return;
+            }
             // The first IP that boots a task owns its FOS secrets (#2607).
             // After every DeployRefused return above: a refused deploy never
             // boots FOS. This is a new boot of the task, so a boot from the
@@ -405,15 +429,6 @@ abstract class BootMenuBase extends FOGBase
                     (string)self::$Host->get('name')
                 );
             }
-            // Read-only: the node, group, hooks and task saves are above.
-            $kernelArgsArray = self::taskKernelArgs(
-                $Task,
-                $TaskType,
-                isset($Image) ? $Image : null,
-                isset($StorageNode) ? $StorageNode : null,
-                isset($MulticastSession) ? $MulticastSession : null,
-                self::_extraArgs()
-            );
             if ($Task->get('typeID') == 4) {
                 // Memtest is a memdisk image, not a kernel-and-init
                 // chain, so none of the arguments computed above apply to
@@ -481,6 +496,14 @@ abstract class BootMenuBase extends FOGBase
         bool $save,
         array &$refusedNodeIDs = []
     ): array {
+        if ((int)$Task->get('capturePathID') > 0) {
+            try {
+                $node = $Task->pinnedCaptureNode();
+            } catch (\RuntimeException $e) {
+                throw new DeployRefused($e->getMessage(), 0, $e);
+            }
+            return [new StorageGroup($node->get('storagegroupID')), $node, $MulticastSession];
+        }
         // Read before the hooks, which may replace the task type.
         $imagingTasks = $TaskType->isImagingTask();
         $archived = ArchiveUnicast::selected($Task);
@@ -689,6 +712,13 @@ abstract class BootMenuBase extends FOGBase
             if ($Overflow) {
                 $StorageNode = $Overflow;
             }
+        }
+        // The node is final. A capture with a pin came back at the start, so
+        // this one goes to the node's own store. Refused here when its image
+        // is on a pool of this node, such as one assigned after the task was
+        // made, or the checkout would refuse the whole upload (#3128).
+        if ('getMasterStorageNode' === $getter && !$TaskType->isMulticast()) {
+            StoragePaths::assertCaptureStore($Image, $StorageNode, 0);
         }
         // The task records the node the client will actually use,
         // so slot counts and the task list match the real load.
@@ -1000,14 +1030,18 @@ abstract class BootMenuBase extends FOGBase
      * has a set of site nodes. The first of them, lowest id first, that is
      * enabled, a master and online, and whose group is one of the image's
      * groups, takes the capture. A site node that is not a master, a master
-     * that is down, or a master of a group the image lacks is skipped. The
-     * caller falls back to the master of the image's primary group when none
-     * qualifies.
+     * that is down, or a master of a group the image lacks is skipped. So is
+     * a master where the image is on a storage pool, or has no store that can
+     * be used: only the node that was checked when the task was made can have
+     * the pool pinned (#3128). The caller falls back to the master of the
+     * image's primary group when none qualifies.
      *
      * @param Image     $Image the image to capture
      * @param string    $ip    the booting client's address
      * @param Host|null $Host  the booting host when known: the scope it is
      *                         pinned to wins (#2959)
+     *
+     * @throws DeployRefused when the store of the image cannot be read
      *
      * @return array|null [StorageGroup, StorageNode], null when there is no
      *                    site master to use
@@ -1033,6 +1067,17 @@ abstract class BootMenuBase extends FOGBase
             }
             $groupID = (int)$node->get('storagegroupID');
             if (!in_array($groupID, $imageGroups, true)) {
+                continue;
+            }
+            try {
+                if (null !== StoragePaths::capturePlacement($Image, $node)) {
+                    continue;
+                }
+            } catch (\PDOException $e) {
+                self::logFault($e->getMessage());
+                throw new DeployRefused(_('The server could not resolve the image storage.'), 0, $e);
+            } catch (\RuntimeException $e) {
+                // The image moves there, or its store is off.
                 continue;
             }
             return [new StorageGroup($groupID), $node];
@@ -1201,6 +1246,34 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * What the WinPE script needs to apply the WIM file of a task, by the
+     * name it reads. '' is a value that does not apply: the kernel line and
+     * service/hostinfo.php leave it out.
+     *
+     * service/winpe/taskinfo.php sends the same values to a computer with no
+     * host record (#3576).
+     *
+     * @param object $Task  the task
+     * @param object $Image its image, which holds the file
+     *
+     * @return array<string, string>
+     */
+    public static function wimApplyValues($Task, $Image): array
+    {
+        // The task of an edition has its own index and size (#3571). Only an
+        // imported file has a size here. Without it, the script reads the
+        // image.json of a capture.
+        $source = WimEdition::isTask($Task) ? $Task : $Image;
+        $bytes = (int)$source->get('wimAppliedBytes');
+        return [
+            'wimindex' => (string)(int)$source->get('wimIndex'),
+            'wimappliedbytes' => $bytes > 0 ? (string)$bytes : '',
+            'wimrecovery' => 1 === (int)$Image->get('wimRecovery') ? '1' : '',
+            'wimfaststartupoff' => 1 === (int)$Image->get('wimFastStartupOff') ? '1' : '',
+        ];
+    }
+
+    /**
      * Compute the task variables of a tasked host's kernel line.
      *
      * getTasking() chooses the storage node and group, runs the hooks and
@@ -1241,6 +1314,7 @@ abstract class BootMenuBase extends FOGBase
             );
         }
         $archiveArgs = [];
+        $managedArgs = [];
         if (null !== $archive) {
             ArchiveUnicast::assertRunner($runner);
         } elseif ($imagingTasks || $TaskType->isMulticast()) {
@@ -1313,13 +1387,26 @@ abstract class BootMenuBase extends FOGBase
                     ) ? $MulticastSession->get('family') : null
                 );
                 $ftp = $ip;
+                $root = $archive['root'] ?? null;
+                $managedSource = false;
+                if (null === $root && $TaskType->isDeploy()) {
+                    try {
+                        $placement = StoragePaths::placement($Image, $StorageNode, FosTlsPin::ownsHost($ip));
+                    } catch (\PDOException $e) {
+                        throw $e;
+                    } catch (\RuntimeException $e) {
+                        throw new DeployRefused($e->getMessage());
+                    }
+                    $root = $placement['path'];
+                    $managedSource = $placement['managed'];
+                }
                 // The host is bracketed after escapeshellcmd(), which would
                 // put a backslash before each bracket.
                 $storage = self::urlHost(escapeshellcmd($ip))
                     . escapeshellcmd(
                         sprintf(
                             ':/%s/%s',
-                            trim($archive['root'] ?? $StorageNode->get('path'), '/'),
+                            trim($root ?? $StorageNode->get('path'), '/'),
                             (
                                 $TaskType->isCapture() ?
                                 'dev/' :
@@ -1328,6 +1415,10 @@ abstract class BootMenuBase extends FOGBase
                         )
                     );
                 $storageip = $ip;
+                if ($managedSource) {
+                    // Keep the managed source after task and host arguments.
+                    $managedArgs = ["ftp=$ftp", "storage=$storage", "storageip=$storageip"];
+                }
                 $mcastrdv = self::mcastRdvForNode($mcastrdv, $storageip);
                 // A session a site node sends has no rendezvous: the address
                 // is the group master's, and its sender drops the option too
@@ -1366,14 +1457,7 @@ abstract class BootMenuBase extends FOGBase
                 // never gets them: its kernel line is unchanged.
                 if (!$archiveMulticast && ImagingEngine::WIM === $Image->get('engine')) {
                     $wimcompress = (string)$Image->get('wimCompress');
-                    // The task of an edition has its own index and size
-                    // (#3571). Only an imported file has a size here. Without
-                    // the key, the script reads the image.json of a capture.
-                    $wimValues = WimEdition::isTask($Task) ? $Task : $Image;
-                    $wimindex = (int)$wimValues->get('wimIndex');
-                    $wimappliedbytes = (int)$wimValues->get('wimAppliedBytes');
-                    $wimrecovery = 1 === (int)$Image->get('wimRecovery');
-                    $wimfaststartupoff = 1 === (int)$Image->get('wimFastStartupOff');
+                    $wim = self::wimApplyValues($Task, $Image);
                 }
             } else {
                 // These setup so postinit scripts can operate.
@@ -1441,10 +1525,10 @@ abstract class BootMenuBase extends FOGBase
         // Keep TASK_KEYS in step with the keys in this array.
         $args = [
             "mac=$mac",
-            "ftp=" . (isset($ftp) ? $ftp : ''),
-            "storage=" . (isset($storage) ? $storage : ''),
+            $managedArgs ? '' : "ftp=" . (isset($ftp) ? $ftp : ''),
+            $managedArgs ? '' : "storage=" . (isset($storage) ? $storage : ''),
             "fosscripts=" . (isset($fosscripts) ? $fosscripts : 0),
-            "storageip=" . (isset($storageip) ? $storageip : ''),
+            $managedArgs ? '' : "storageip=" . (isset($storageip) ? $storageip : ''),
             "osid=" . (isset($osid) ? $osid : ''),
             "osfamily=" . (isset($osfamily) ? $osfamily : ''),
             "irqpoll",
@@ -1495,20 +1579,20 @@ abstract class BootMenuBase extends FOGBase
                 'active' => isset($wimcompress) && '' !== $wimcompress,
             ],
             [
-                'value' => 'wimindex=' . (isset($wimindex) ? $wimindex : ''),
-                'active' => isset($wimindex),
+                'value' => 'wimindex=' . ($wim['wimindex'] ?? ''),
+                'active' => '' !== ($wim['wimindex'] ?? ''),
             ],
             [
-                'value' => 'wimappliedbytes=' . (isset($wimappliedbytes) ? $wimappliedbytes : ''),
-                'active' => isset($wimappliedbytes) && $wimappliedbytes > 0,
+                'value' => 'wimappliedbytes=' . ($wim['wimappliedbytes'] ?? ''),
+                'active' => '' !== ($wim['wimappliedbytes'] ?? ''),
             ],
             [
-                'value' => 'wimrecovery=1',
-                'active' => isset($wimrecovery) && $wimrecovery,
+                'value' => 'wimrecovery=' . ($wim['wimrecovery'] ?? ''),
+                'active' => '' !== ($wim['wimrecovery'] ?? ''),
             ],
             [
-                'value' => 'wimfaststartupoff=1',
-                'active' => isset($wimfaststartupoff) && $wimfaststartupoff,
+                'value' => 'wimfaststartupoff=' . ($wim['wimfaststartupoff'] ?? ''),
+                'active' => '' !== ($wim['wimfaststartupoff'] ?? ''),
             ],
             [
                 'value' => 'shutdown=1',
@@ -1656,7 +1740,7 @@ abstract class BootMenuBase extends FOGBase
             isset($kargs) ? $kargs : '',
             self::$Host->get('kernelArgs'),
         ];
-        return array_merge($args, $archiveArgs);
+        return array_merge($args, $archiveArgs, $managedArgs);
     }
 
     /**

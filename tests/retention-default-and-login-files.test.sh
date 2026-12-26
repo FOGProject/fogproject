@@ -12,7 +12,7 @@
 # records OR to delete them, and some of them are under a legal obligation to
 # retain them. A privacy control that destroys evidence somebody is required
 # to keep is not a privacy win. So a new install starts bounded, an upgrade
-# stays at 0 and gets a dashboard notice instead.
+# stays at 0 and gets a notice instead (FOG\Util\Notices, #3974).
 #
 # Two conditions guard the write and this pins both, because dropping either
 # one reintroduces silent deletion:
@@ -44,8 +44,9 @@ FUNCS="$REPO/lib/common/functions.sh"
 INSTALLER="$REPO/bin/installfog.sh"
 LOGIN="$REPO/packages/web/src/Pages/ProcessLogin.php"
 DASH="$REPO/packages/web/src/Pages/DashboardPage.php"
+NOTICES="$REPO/packages/web/src/Util/Notices.php"
 
-for f in "$FUNCS" "$INSTALLER" "$LOGIN" "$DASH"; do
+for f in "$FUNCS" "$INSTALLER" "$LOGIN" "$DASH" "$NOTICES"; do
     [[ -f $f ]] || { echo "ERROR: $f not found" >&2; exit 1; }
 done
 
@@ -102,12 +103,14 @@ else
 fi
 
 # --- merge 7: the upgrade notice ---------------------------------------------
-notice="$(sed -n '/private static function _userTrackingRetentionNotice/,/^    }/p' "$DASH")"
+notice="$(sed -n '/private static function _checkLoginRetention/,/^    }/p' "$NOTICES")"
+permitted="$(sed -n '/private static function _permitted/,/^    }/p' "$NOTICES" \
+    | sed -n "/case 'login-retention':/,/;/p")"
 if [[ -z $notice ]]; then
-    bad "the dashboard carries the upgrade notice"
+    bad "the notices carry the upgrade notice"
 else
-    ok "the dashboard carries the upgrade notice"
-    grep -q "can('audit.manage')" <<<"$notice" \
+    ok "the notices carry the upgrade notice"
+    grep -q "can('audit.manage')" <<<"$permitted" \
         && ok "shown only to someone who can set the window" \
         || bad "shown only to someone who can set the window"
     grep -q 'FOG_USERTRACKING_RETENTION_DAYS' <<<"$notice" \
@@ -117,7 +120,8 @@ else
         && ok "shown only when the table holds rows" \
         || bad "shown only when the table holds rows"
 fi
-grep -q '_userTrackingRetentionNotice();' "$DASH" \
+grep -q 'return self::_checkLoginRetention();' "$NOTICES" \
+    && grep -q 'Notices::visible(' "$DASH" \
     && ok "and the dashboard actually calls it" \
     || bad "and the dashboard actually calls it"
 

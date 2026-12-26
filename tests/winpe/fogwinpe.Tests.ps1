@@ -574,6 +574,16 @@ Check 'progress: the numbers' (50 -eq $o.bytes_done -and 200 -eq $o.bytes_total 
 Check 'progress: no partition_bytes on a deploy' ($null -eq $o.PSObject.Properties['partition_bytes'])
 $o = (New-FogProgressBody 'm' 't' 300 200 0 999) | ConvertFrom-Json
 Check 'progress: done is held to total, no rate at 0 s, partition_bytes on a capture' (200 -eq $o.bytes_done -and 0 -eq $o.rate_bps -and 999 -eq $o.partition_bytes)
+$status = '60.00MiB@00:08:32@00:42:40@512.00 MiB@3.00 GiB@16.67'
+Check 'status text: rate in MiB for each minute, times, sizes, percent' ($status -ceq (New-FogProgressStatus 536870912 3221225472 512))
+Check 'status text: hours above 99, and no rate at 0 bytes' ('0.00MiB@100:00:01@00:00:00@0.00 iB@1.00 KiB@0.00' -ceq (New-FogProgressStatus 0 1024 360001))
+$culture = [Threading.Thread]::CurrentThread.CurrentCulture
+try {
+    [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('de-DE')
+    Check 'status text: a point and no comma on a German Windows' ($status -ceq (New-FogProgressStatus 536870912 3221225472 512))
+} finally {
+    [Threading.Thread]::CurrentThread.CurrentCulture = $culture
+}
 Check 'end: X-FOG-Shutdown 1 shuts down' ('shutdown' -eq (Get-FogEndAction '1' ''))
 Check 'end: X-FOG-Shutdown 0 reboots, whatever the task said' ('reboot' -eq (Get-FogEndAction '0' '1'))
 Check 'end: no header follows the task shutdown=1' ('shutdown' -eq (Get-FogEndAction '' '1'))
@@ -613,7 +623,10 @@ function Invoke-Run {
     $out = Join-Path $root 'calls.txt'
     try {
         # The pipe gives the run a stdin that is no console.
-        $null = '' | & $pwsh -NoProfile -NonInteractive -File $File -Out $out -Root $root @Arguments 2>&1
+        $script:RunShown = ('' | & $pwsh -NoProfile -NonInteractive -File $File -Out $out -Root $root @Arguments 2>&1 | Out-String)
+        $script:RunLog = ''
+        $log = Join-Path $root 'fogwinpe.log'
+        if (Test-Path -LiteralPath $log) { $script:RunLog = [IO.File]::ReadAllText($log) }
         if (-not (Test-Path -LiteralPath $out)) { return '' }
         return (@(Get-Content -LiteralPath $out) -join '; ')
     } finally {
@@ -657,6 +670,89 @@ CheckRun 'local boot, failure after the check-in: error, prompt' `
     'post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' @('-Boot', 'local')
 CheckRun 'local boot, capture failure after the check-in: error, prompt' `
     'post service/Pre_Stage1.php taskid=9; capture checkedin=True; report error; cmd.exe' @('-Boot', 'local', '-Type', 'up')
+
+# ----- the same run with a boot token, for a computer with no host (#3576)
+
+# Runs the script with a boot token, and checks also what it shows and logs:
+# a text to find, and never the token.
+function CheckTokenRun {
+    param([string]$Label, [string]$Want, [string[]]$Arguments, [string]$Text, [string]$Token = $bootToken)
+    $got = Invoke-Run (@('-ShowFields', '-BootToken', $Token) + $Arguments)
+    Check "$Label [$got]" ($Want -ceq $got)
+    Check "${Label}: the screen and the log say '$Text'" (
+        $script:RunShown.Contains($Text) -and $script:RunLog.Contains($Text))
+    Check "${Label}: neither the screen nor the log has the token" (
+        '' -ne $script:RunLog -and
+        -not $script:RunShown.Contains($Token) -and -not $script:RunLog.Contains($Token))
+}
+$bootToken = '0123456789abcdef' * 4
+$mac = 'mac=02:00:00:00:00:01'
+$with = 'fogtoken=<boot token>'
+$askInfo = "form service/winpe/taskinfo.php $mac&$with"
+$tokenIn = "form service/Pre_Stage1.php $mac&type=down&engine=wim&winpever=1&$with&taskid=9"
+
+CheckTokenRun 'boot token: each request of a deploy has it, and none asks for a host' (@(
+        $askInfo
+        $tokenIn
+        'deploy checkedin=True'
+        "form service/progress.php $mac&status=rate@time@time@512.00 MiB@1.00 GiB@50.00&$with"
+        "form service/taskerror.php $mac&type=warning&script=fogwinpe&text=a warning&$with"
+        "form service/Post_Stage3.php $mac&type=down&engine=wim&winpever=1&$with"
+        'wpeutil reboot'
+    ) -join '; ') @('-Finish') 'Task: deploy of image i for an unregistered computer'
+CheckTokenRun 'boot token, failure after the check-in: the report has it' (@(
+        $askInfo
+        $tokenIn
+        'deploy checkedin=True'
+        "form service/taskerror.php $mac&type=error&script=fogwinpe&text=stopped in the deploy&$with"
+        'cmd.exe'
+    ) -join '; ') @() 'FAILED: stopped in the deploy'
+CheckTokenRun 'boot token, task gone at the check-in: two answers stop it, with no report' `
+    "$askInfo; $tokenIn; $tokenIn; cmd.exe" @('-CheckIn', 'none,none,go') `
+    'FAILED: This task is no longer active; nothing was written to a disk.'
+CheckTokenRun 'boot token, one no-task answer between others: keeps waiting' `
+    "$askInfo; $tokenIn; $tokenIn; $tokenIn; $tokenIn; deploy checkedin=True; form service/taskerror.php $mac&type=error&script=fogwinpe&text=stopped in the deploy&$with; cmd.exe" `
+    @('-CheckIn', 'none,wait,none,go') 'FAILED: stopped in the deploy'
+CheckTokenRun 'boot token refused: the text of the server, with no report' `
+    "$askInfo; cmd.exe" @('-TaskInfo', 'refuse') 'FAILED: The server refused this task: The refusal of the server.'
+CheckTokenRun 'boot token, an answer with no type: a refusal, with no report' `
+    "$askInfo; cmd.exe" @('-TaskInfo', 'notype') 'FAILED: The server refused this task: No type here.'
+CheckTokenRun 'boot token, a capture: refused before the check-in' `
+    "$askInfo; form service/taskerror.php $mac&type=error&script=fogwinpe&text=This computer can only deploy.&$with; cmd.exe" `
+    @('-Type', 'up') 'FAILED: This computer can only deploy.'
+$badTokens = [ordered]@{
+    '63 characters' = $bootToken.Substring(1)
+    '65 characters' = $bootToken + '0'
+    'uppercase' = $bootToken.ToUpperInvariant()
+    'a letter that is not hex' = $bootToken.Substring(1) + 'g'
+    'a space inside' = $bootToken.Substring(0, 31) + ' ' + $bootToken.Substring(32)
+    'a line end' = $bootToken + "`n"
+    '100,000 characters' = 'a' * 100000
+}
+foreach ($k in $badTokens.Keys) {
+    Check "bad boot token ($k): not a token" ($badTokens[$k] -cnotmatch $script:FogTokenPattern)
+}
+Check 'a boot token as BootToken issues it: a token' ($bootToken -cmatch $script:FogTokenPattern)
+# The whole run for two of them. Only a match that sees the case refuses the first.
+foreach ($k in 'uppercase', '65 characters') {
+    CheckTokenRun "bad boot token ($k): stops before the first request" `
+        'cmd.exe' @('-ShowStart') `
+        'FAILED: fog.ini has a task token that the script cannot read; the disk was not changed.' $badTokens[$k]
+}
+# Without a boot token, the requests are those of a registered host.
+$got = Invoke-Run @('-ShowFields', '-Finish')
+$want = @(
+    "form status/hostgetkey.php $mac"
+    "form service/hostinfo.php $mac&hosttoken=$('a' * 128)&taskinfo=1&report=1&content=1&contentup=1&engine=wim&winpever=1"
+    "form service/Pre_Stage1.php $mac&type=down&engine=wim&winpever=1"
+    'deploy checkedin=True'
+    'json fos/v1/task/progress mac,fogreporttoken,bytes_done,bytes_total,rate_bps,elapsed_s,remaining_s,percent'
+    "form service/taskerror.php $mac&type=warning&script=fogwinpe&text=a warning"
+    "form service/Post_Stage3.php $mac&type=down&engine=wim&winpever=1"
+    'wpeutil reboot'
+) -join '; '
+Check "no boot token: the requests of a registered host [$got]" ($want -ceq $got)
+Check 'no boot token: the log names the host' $script:RunLog.Contains('Task: deploy of image i for host h')
 
 # ----- the real Invoke-FogDeploy up to diskpart, with a target disk menu (#3575)
 

@@ -146,6 +146,10 @@ const TABLE = [
     // no RULES ancestry rule places it. Service: the image verification
     // service is its only caller.
     'VerifySlots' => 'Service',
+    // The locks that keep a scheduled and a requested copy of one sync item
+    // apart (#3848): like VerifySlots, static, and it extends FOGBase only for
+    // the database handle. Service: the sync replicator is its only caller.
+    'SyncItemLock' => 'Service',
     // The replicator's side of an HTTPS image pull (#2497), and the master's
     // write of its own TLS pin. Static, no parent, so no RULES ancestry rule
     // places them. Service: the replicator is their only caller.
@@ -162,7 +166,10 @@ const TABLE = [
     'ImagePullRateLimit' => 'Service',
     'RemoteApply' => 'Service',
     'RemoteApplySchedule' => 'Service',
+    'RemoteHostSnapinApply' => 'Service',
     'RemotePull' => 'Service',
+    'RemoteSnapinPick' => 'Service',
+    'RemoteSnapinSource' => 'Service',
     // Managed replica file confirmations are queued and served by ImageVerify.
     'ReplicaFileHash' => 'Service',
     // The providers read scoped joins without owning model tables.
@@ -171,6 +178,7 @@ const TABLE = [
     'BackgroundOperationProvider' => 'Util',
     'ChunkIndexOverview' => 'Util',
     'ImageArchiveOverview' => 'Util',
+    'ImageReplicationOverview' => 'Util',
     'ImageRestoreOverview' => 'Util',
     'ImageVerificationOverview' => 'Util',
     'RemoteSyncOverview' => 'Util',
@@ -187,6 +195,10 @@ const TABLE = [
     // database handle, so no RULES ancestry rule places it. Util, beside
     // ImageIntegrity, whose capture-state set it reuses.
     'ImageSource' => 'Util',
+    // The requests to copy a sync item now, and the rule that says which node
+    // gets it from which (#3848). Static, and it extends FOGBase only for the
+    // database handle. Util: a page, two services and the node report share it.
+    'SyncNow' => 'Util',
     'StoragePaths' => 'Util',
     'ImagingEngine' => 'Util',           // image and task compatibility policy
     // The image deploy policy (#2429): off, warn or require verified. Static,
@@ -200,6 +212,7 @@ const TABLE = [
     'FirmwareApproval' => 'Util',
     // Firmware minimum comparison and model-level report evaluation.
     'FirmwareCompliance' => 'Util',
+    'FirmwareObservation' => 'Util',
     // The firmware update that follows a deploy (#3147). It sits beside
     // FirmwareApproval, whose setting it reads.
     'FirmwareAfterDeploy' => 'Util',
@@ -266,6 +279,13 @@ const TABLE = [
     // cache in Base and the certificate cache in Net both call it, and
     // neither may depend on the other.
     'OwnedFile' => 'Util',
+    // The notices above every page (#3974). It extends FOGBase only for the
+    // settings, the hooks and the user, so no RULES ancestry rule places it.
+    // Util: it holds no entity and no page.
+    'Notices' => 'Util',
+    // What the Preferences dialog lists (#3975). Placed as Notices is: it
+    // extends FOGBase only for the dates of the viewer.
+    'SavedPrefs' => 'Util',
     // An entity in everything but its parent -- it has a table, an id and a
     // manager, it just does not extend FOGController.
     'MACAddress' => 'Items',
@@ -478,7 +498,7 @@ const TABLE = [
     // (#2900): pure and static, no parent. Net, beside PxeHealth, whose
     // boot file names it shows.
     'DhcpBootOptions' => 'Net',
-    // The served HTTPS certificate's end time and the dashboard banner rules
+    // The served HTTPS certificate's end time and the rules of its notice
     // (#2590): static, no parent, so no RULES ancestry rule can place it.
     // Net, beside PxeHealth, whose threshold it shares.
     'CertExpiry' => 'Net',
@@ -514,6 +534,11 @@ const TABLE = [
     'NodeRegisterEndpoint' => 'Net',
     'NodeReportEndpoint' => 'Net',
     'NodeReportOps' => 'Net',
+    // The marked shares of the nodes (#3818): the store that the operation
+    // and the page use, beside NodeReportOps, and the worker of FOGScheduler,
+    // beside NodeReportClient. No RULES ancestry rule places either.
+    'NodeShares' => 'Net',
+    'NodeShareWorker' => 'Service',
     // The network profile (#2313 phase 7): pure logic, its writer interface,
     // the writer for the database and the audit row builders. None has a
     // parent that a RULES ancestry rule could place. Net, beside
@@ -564,6 +589,9 @@ const TABLE = [
     // fog.ini that iPXE injects into WinPE for a WIM task (#3029), built from
     // FosTlsPin::kernelWeb(), the kernel line's web= and fogpin=.
     'WinpeConfig' => 'Boot',
+    // Extends FOGBase directly, for its settings and source check. Boot, beside
+    // WinpeConfig: the same WinPE script reads both (#3576).
+    'WinpeTaskInfo' => 'Boot',
     // Extends FOGBase directly, like MACAddress: a static store with no ORM
     // row of its own. Items, not Boot: it is the iPXE menu item's password
     // record, and the boot menu and the item page both read it.
@@ -715,6 +743,9 @@ const TABLE = [
     // and the Storage Sync page and SyncPath::save() will. None owns it
     // (#2336).
     'SyncPathRules' => 'Util',
+    // Util for the same reason: every service, service_lib.php, FOGBase's own
+    // logs, the Log Viewer and Setting::save() use it (#3924).
+    'ServiceLog' => 'Util',
     'StorageScriptConflict' => 'Exception',
     // The refusal of a group multicast deploy that spans storage groups
     // (#2313). No class it extends is placed by RULES.
@@ -731,6 +762,7 @@ const TABLE = [
     // placed by RULES.
     'ImageProtected' => 'Exception',
     'SnapinSaveException' => 'Exception',
+    'SnapinFileProtected' => 'Exception',
     'UploadException' => 'Exception',
     // The 409 an edit POST answers when two writers changed one column
     // (#2693). It extends \Exception, which RULES does not place.

@@ -545,25 +545,43 @@ function fogShowKeptDescriptionState(indexes, state) {
   return state;
 }
 
+var fogPrefInFlight = {},
+  fogPrefPending = {},
+  // What runs once no write is in flight. See fogPrefSettled().
+  fogPrefWaiting = [],
+  // True from the first reset in the Preferences dialog until the page loads
+  // again: the tables that are open must not store their old layout (#3975).
+  fogLayoutsReset = false;
+
 /**
- * Stores one preference for the signed-in user.
+ * Where the API reads, stores and deletes one preference.
  *
- * Deliberately not $.apiCall: that raises a toast on every response, and
- * these fire on every column drag and every sort. A failure is not worth
- * interrupting anybody over either -- the state is also written to
- * localStorage, so the worst case is that the layout stops following the
- * user between machines, which is where it already was.
+ * A slash stays a slash: Apache refuses %2F in a path, and the route matches
+ * a slash.
  *
+ * @param {string} key the preference key
+ *
+ * @return {string} the URL
+ */
+function fogPrefUrl(key) {
+  return fogApiBase() + 'system/userpref/' + encodeURIComponent(key).replace(/%2F/g, '/');
+}
+
+/**
+ * Sends one write of a preference, or holds it while another is in flight.
+ *
+ * @param {string}   type  POST to store, DELETE to delete
  * @param {string}   key   the preference key
  * @param {string}   value the value to store
  * @param {function} cb    optional callback, receives an error or null
  *
  * @return {void}
  */
-var fogPrefInFlight = {},
-  fogPrefPending = {};
-
-function fogPrefStore(key, value, cb) {
+function fogPrefSend(type, key, value, cb) {
+  if (fogLayoutsReset && type === 'POST' && key.indexOf('dt.') === 0) {
+    if (cb) { cb(null); }
+    return;
+  }
   // AT MOST ONE WRITE PER KEY IN FLIGHT, and the newest value wins.
   //
   // One user gesture routinely produces SEVERAL saves of the same key: a grid
@@ -588,12 +606,16 @@ function fogPrefStore(key, value, cb) {
   // superseded in between is dropped -- it was never going to be the final
   // answer. Per KEY, not globally: two different preferences have no ordering
   // relationship and must not wait on each other.
+  //
+  // A delete goes through the same queue (#3975): it waits for the write in
+  // flight, or that write would answer last and bring the row back.
   if (fogPrefInFlight[key]) {
     // Callbacks accumulate rather than replace. A caller that passed one is
     // waiting to hear what happened, and dropping its callback with its value
     // would leave it waiting forever; they are all told the outcome of the
     // write that actually lands, which is the one whose value stuck.
     fogPrefPending[key] = {
+      type: type,
       value: value,
       cbs: (fogPrefPending[key] ? fogPrefPending[key].cbs : []).concat(cb ? [cb] : [])
     };
@@ -601,11 +623,14 @@ function fogPrefStore(key, value, cb) {
   }
   fogPrefInFlight[key] = true;
   $.ajax({
-    url: fogApiBase() + 'system/userpref/' + encodeURIComponent(key),
-    type: 'POST',
+    url: fogPrefUrl(key),
+    type: type,
     contentType: 'application/json',
-    data: JSON.stringify({ value: value }),
+    data: type === 'POST' ? JSON.stringify({ value: value }) : undefined,
     global: false,
+    // Its own beforeSend keeps the write out of $.xhrPool, so a click on a
+    // link right after the choice does not abort it.
+    beforeSend: function() {},
     success: function() { if (cb) { cb(null); } },
     error: function(xhr) { if (cb) { cb(xhr); } },
     // complete, not success: a failed write must release the key too, or one
@@ -613,16 +638,70 @@ function fogPrefStore(key, value, cb) {
     complete: function() {
       delete fogPrefInFlight[key];
       var next = fogPrefPending[key];
-      if (!next) {
-        return;
+      if (next) {
+        delete fogPrefPending[key];
+        fogPrefSend(next.type, key, next.value, function(err) {
+          for (var i = 0; i < next.cbs.length; i++) {
+            next.cbs[i](err);
+          }
+        });
       }
-      delete fogPrefPending[key];
-      fogPrefStore(key, next.value, function(err) {
-        for (var i = 0; i < next.cbs.length; i++) {
-          next.cbs[i](err);
-        }
-      });
+      if (!Object.keys(fogPrefInFlight).length) {
+        fogPrefWaiting.splice(0).forEach(function(run) { run(); });
+      }
     }
+  });
+}
+
+/**
+ * Runs a function when no write of a preference is in flight.
+ *
+ * @param {function} cb the function
+ *
+ * @return {void}
+ */
+function fogPrefSettled(cb) {
+  if (Object.keys(fogPrefInFlight).length) {
+    fogPrefWaiting.push(cb);
+    return;
+  }
+  cb();
+}
+
+/**
+ * Stores one preference for the signed-in user.
+ *
+ * Deliberately not $.apiCall: that raises a toast on every response, and
+ * these fire on every column drag and every sort. A failure is not worth
+ * interrupting anybody over either: the worst case is that one change of a
+ * layout is lost at the next load.
+ *
+ * @param {string}   key   the preference key
+ * @param {string}   value the value to store
+ * @param {function} cb    optional callback, receives an error or null
+ *
+ * @return {void}
+ */
+function fogPrefStore(key, value, cb) {
+  fogPrefSend('POST', key, value, cb);
+}
+
+/**
+ * Deletes one preference of the signed-in user, and its copy in this browser.
+ *
+ * @param {string}   key the preference key
+ * @param {function} cb  receives an error or null
+ *
+ * @return {void}
+ */
+function fogPrefDelete(key, cb) {
+  fogPrefSend('DELETE', key, '', function(err) {
+    if (!err) {
+      try {
+        window.localStorage.removeItem(key);
+      } catch (e) {}
+    }
+    cb(err);
   });
 }
 
@@ -636,7 +715,7 @@ function fogPrefStore(key, value, cb) {
  */
 function fogPrefFetch(key, cb) {
   $.ajax({
-    url: fogApiBase() + 'system/userpref/' + encodeURIComponent(key),
+    url: fogPrefUrl(key),
     type: 'GET',
     global: false,
     success: function(data) { cb(null, (data && data.value) || ''); },
@@ -1266,7 +1345,8 @@ $.capitalizeFirstLetter = function(string) {
 // Regex version shared by the task and report pages. (host.edit.js keeps its
 // own DOM-textNode variant, which has different quote/null semantics.)
 $.escapeHtml = function(str) {
-  if (!str) return '';
+  // The number 0 is a value (#3901). null, undefined and '' are empty.
+  if (!str && str !== 0) return '';
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -2357,6 +2437,41 @@ $.deleteSelected = function(table, cb, opts) {
   });
 };
 /**
+ * Wire the create dialog that FOGPage::renderCreateModal() draws: #createnew
+ * opens it, and #send posts its form. After a create the dialog closes. After a
+ * refusal it stays open.
+ *
+ * @param {Function} onCreate onCreate(data), with the answer of the create
+ * @param {String}   input    field selector given to processForm, for a form
+ *                            that must only send its visible inputs
+ */
+$.registerCreateModal = function(onCreate, input) {
+  var modal = $('#createnewModal'),
+    sendBtn = $('#send');
+  modal.registerModal(Common.createModalShow, Common.createModalHide);
+  $('#createnew').on('click', function(e) {
+    e.preventDefault();
+    modal.modal('show');
+  });
+  sendBtn.on('click', function(e) {
+    e.preventDefault();
+    // One request per click; re-enabled when the request completes. Enter in
+    // a field triggers this handler on a disabled button too.
+    if (sendBtn.prop('disabled')) {
+      return;
+    }
+    sendBtn.prop('disabled', true);
+    $('#create-form').processForm(function(err, data) {
+      sendBtn.prop('disabled', false);
+      if (err) {
+        return;
+      }
+      $.hideModal(modal);
+      onCreate(data);
+    }, input);
+  });
+};
+/**
  * Wire a standard management list page.
  *
  * Nearly every top-level list (usergroup, role, group, user, module, and every
@@ -2403,6 +2518,8 @@ $.deleteSelected = function(table, cb, opts) {
  *   reloadAfterDelete {Boolean} re-request the rows after a delete, for a
  *                           grid fed by ajax whose cache would otherwise keep
  *                           the deleted rows; default false
+ *   reloadAfterCreate {Boolean} the same after a create, whose new row that
+ *                           cache does not hold; default false
  *   onSelect     {Function} onSelect(selected, table), called after the
  *                           delete button is toggled, for the page's other
  *                           selection-driven buttons. Also called when a
@@ -2420,11 +2537,7 @@ $.registerListPage = function(opts) {
   opts = opts || {};
   var deleteSelected = $(opts.deleteButton || '#deleteSelected'),
     withCreate = opts.createModal !== false,
-    serverSide = opts.serverSide !== false,
-    createnewBtn = $('#createnew'),
-    createnewModal = $('#createnewModal'),
-    createForm = $('#create-form'),
-    createnewSendBtn = $('#send');
+    serverSide = opts.serverSide !== false;
 
   function disableButtons(disable) {
     deleteSelected.prop('disabled', disable);
@@ -2464,30 +2577,13 @@ $.registerListPage = function(opts) {
   }
 
   if (withCreate) {
-    createnewModal.registerModal(
-      Common.createModalShow,
-      Common.createModalHide
-    );
-    createnewBtn.on('click', function(e) {
-      e.preventDefault();
-      createnewModal.modal('show');
-    });
-    createnewSendBtn.on('click', function(e) {
-      e.preventDefault();
-      // One request per click; re-enabled when the request completes.
-      if (createnewSendBtn.prop('disabled')) {
-        return;
+    $.registerCreateModal(function() {
+      table.draw(false);
+      // A grid fed by ajax holds a cache without the new row.
+      if (opts.reloadAfterCreate) {
+        table.ajax.reload(null, false);
       }
-      createnewSendBtn.prop('disabled', true);
-      createForm.processForm(function(err) {
-        createnewSendBtn.prop('disabled', false);
-        if (err) {
-          return;
-        }
-        table.draw(false);
-        $.hideModal(createnewModal);
-      }, opts.processTarget);
-    });
+    }, opts.processTarget);
   }
   deleteSelected.on('click', function() {
     disableButtons(true);
@@ -2618,10 +2714,9 @@ $.registerGeneralTab = function(opts) {
       if (err) {
         return;
       }
-      setTimeout(function() {
-        window.location = '../management/index.php?node='
-          + Common.node + '&sub=list';
-      }, 2000);
+      $.carryToasts();
+      window.location = '../management/index.php?node='
+        + Common.node + '&sub=list';
     });
   });
 };
@@ -5080,6 +5175,70 @@ $.registerPeerOriginConfirmation = function(table) {
   });
   refresh();
 };
+// $.itemSwitch(btn, ids, done) - one click on a button of
+// FOGPageRender::itemSwitchButtons(): set Enabled or Replicate of the items.
+//
+// A button with a question (data-confirm) asks it first. The post goes to the
+// page that shows the items, or to the page that the button names (data-node).
+// done() runs after each answer, also after a refusal: some of the items can
+// have changed.
+$.itemSwitch = function(btn, ids, done) {
+  function send() {
+    btn.prop('disabled', true);
+    // The items first. PHP drops the fields over max_input_vars, and a request
+    // that lost its last fields is refused, so no item is left out in silence.
+    $.apiCall('post', '../management/index.php?node=' + (btn.attr('data-node') || Common.node) + '&sub=itemswitch', {
+      items: ids,
+      field: btn.attr('data-field'),
+      value: btn.attr('data-value')
+    }, function() {
+      btn.prop('disabled', false);
+      done();
+    });
+  }
+  if (!btn.attr('data-confirm')) {
+    send();
+    return;
+  }
+  bootbox.confirm(btn.attr('data-confirm'), function(ok) {
+    if (ok) {
+      send();
+    }
+  });
+};
+// $.registerItemSwitch(table, buttons) - the item switch buttons of a list. They
+// are off while no row is selected. A page with several lists passes the buttons
+// of each one.
+$.registerItemSwitch = function(table, buttons) {
+  buttons = buttons || $('.btn-actionbox .item-switch');
+  if (!buttons.length) {
+    return;
+  }
+  function refresh() {
+    buttons.prop('disabled', !$.getSelectedIds(table).length);
+  }
+  table.on('select.dt deselect.dt draw.dt', refresh);
+  buttons.on('click', function(e) {
+    e.preventDefault();
+    $.itemSwitch($(this), $.getSelectedIds(table), function() {
+      table.draw(false);
+      refresh();
+    });
+  });
+  refresh();
+};
+// $.itemSwitchState(prefix, d, i18n) - the two settings of an Overview pane,
+// from its getOverview(): the text of each one, and the one button that
+// changes it.
+$.itemSwitchState = function(prefix, d, i18n) {
+  var current = {isEnabled: d.enabled ? '1' : '0', toReplicate: d.replicate ? '1' : '0'};
+  $(prefix + '-enabled').text(d.enabled ? i18n.enabledOn : i18n.enabledOff);
+  $(prefix + '-replicate').text(d.replicate ? i18n.replicateOn : i18n.replicateOff);
+  $(prefix + '-card .item-switch').each(function() {
+    var btn = $(this);
+    btn.toggleClass('d-none', btn.attr('data-value') === current[btn.attr('data-field')]);
+  });
+};
 // $.registerMassEdit(opts) - wire a button to the host mass edit modal.
 //
 // Shared by the host list (the ticked rows) and the group page (the group's
@@ -5384,6 +5543,16 @@ $.notify = function(title, body, type, stay, link) {
   el.appendChild(bodyEl);
   fogToastContainer().appendChild(el);
 
+  // What $.carryToasts() carries to the next page. A closing toast drops it,
+  // so only the toasts still on the screen are carried.
+  el.fogNote = {
+    type: type,
+    title: title || '',
+    text: body || '',
+    stay: !!stay,
+    link: link ? {url: link.url, text: link.text} : null
+  };
+
   // Disposed and removed once it has gone, so neither the DOM nor the de-dupe
   // map grows without bound on a long-lived AJAX-navigated page. This replaces
   // PNotify's leftover-reference sweep: the element tells us when it is done
@@ -5395,6 +5564,7 @@ $.notify = function(title, body, type, stay, link) {
     if (active[key] && active[key].el === el) {
       delete active[key];
     }
+    el.fogNote = null;
   });
   el.addEventListener('hidden.bs.toast', function() {
     if (active[key] && active[key].el === el) {
@@ -5409,6 +5579,62 @@ $.notify = function(title, body, type, stay, link) {
   toast.show();
   return toast;
 };
+
+// A toast lives in the page, so a reload right after a save took its message
+// with it (#3922). The toasts on the screen go to this tab's sessionStorage and
+// the next page shows them again. Call $.carryToasts() before any
+// window.location that follows a message (#3973). An entry older than
+// TOAST_CARRY_MAX_AGE, or one found on the sign-in page, is thrown away: it may
+// belong to the user who has since signed out.
+var TOAST_CARRY_KEY = 'fog.toastsOverReload';
+var TOAST_CARRY_MAX_AGE = 10000;
+
+$.carryToasts = function() {
+  try {
+    var notes = [];
+    $('#fog-toast-container > .fog-toast').each(function() {
+      if (this.fogNote) {
+        notes.push(this.fogNote);
+      }
+    });
+    window.sessionStorage.setItem(
+      TOAST_CARRY_KEY,
+      JSON.stringify({at: Date.now(), notes: notes})
+    );
+  } catch (e) {
+    // Storage is blocked or full: the message is lost, the next page is not.
+  }
+};
+
+$.reloadKeepingToasts = function() {
+  $.carryToasts();
+  window.location.reload();
+};
+
+$(function() {
+  try {
+    var raw = window.sessionStorage.getItem(TOAST_CARRY_KEY);
+    if (raw === null) {
+      return;
+    }
+    // Removed first, so no failure below can show it on a later page.
+    window.sessionStorage.removeItem(TOAST_CARRY_KEY);
+    if (document.body.classList.contains('login-page')) {
+      return;
+    }
+    var entry = JSON.parse(raw),
+      age = Date.now() - entry.at;
+    if (!(age >= 0 && age <= TOAST_CARRY_MAX_AGE)) {
+      return;
+    }
+    entry.notes.forEach(function(note) {
+      $.notify(note.title, note.text, note.type, note.stay, note.link);
+    });
+  } catch (e) {
+    // Blocked storage or an entry that is not ours: show nothing.
+  }
+});
+
 $.notifyFromAPI = function(res, isError) {
   // A body that is not an object cannot carry a message, and the guard used
   // to be `res === undefined` -- which a STRING body walks straight past. A
@@ -7238,13 +7464,12 @@ $.fn.registerTable = function(onSelect, opts) {
       // which can come from the length menu or Scroller's viewport size.
       data.fogPaging = {mode: pagingMode, pageLength: opts.pageLength};
       value = JSON.stringify(fogStripVolatileState(data));
-      if (!key) {
+      if (!key || window.fogLayoutsReset) {
         return;
       }
-      // Written to both. localStorage is what makes the layout survive the
-      // reload you are about to do even if the server call is still in
-      // flight or the session has expired; the preference is what makes it
-      // follow you to another machine. The server wins on load.
+      // Written to both. The preference is what makes the layout follow you
+      // to another machine. localStorage is what a table uses when it cannot
+      // read the preference. The server wins on load.
       try {
         window.localStorage.setItem(key, value);
       } catch (e) {}
@@ -7267,7 +7492,15 @@ $.fn.registerTable = function(onSelect, opts) {
         local = window.localStorage.getItem(key);
       } catch (e) {}
       fogPrefFetch(key, function(err, value) {
-        var raw = (!err && value) ? value : local;
+        // The copy in this browser counts only when the request fails. An
+        // empty answer means "no layout": it was reset, perhaps in another
+        // browser, so the copy goes too (#3975).
+        var raw = err ? local : value;
+        if (!err && !value) {
+          try {
+            window.localStorage.removeItem(key);
+          } catch (e) {}
+        }
         if (!raw) {
           callback(null);
           return;
@@ -8333,7 +8566,7 @@ function reinitialize() {
               // still offer a Delete button. Guessing that here would be a
               // second copy of those rules.
               //
-              // location.reload(), the same way the certificates pane on
+              // A full reload, the same way the certificates pane on
               // this page refreshes after a write. The API token pane calls
               // table.ajax.reload() instead, but that is a DataTable and
               // this pane deliberately is not.
@@ -8343,7 +8576,7 @@ function reinitialize() {
               if (pane) {
                 history.replaceState(history.state, '', '#' + pane);
               }
-              location.reload();
+              $.reloadKeepingToasts();
             }
           }
       );
@@ -8418,10 +8651,11 @@ function reinitialize() {
 
 /**
  * The box "WIM imaging readiness" and its button (#3670), on the WinPE Boot
- * Media and Image edit pages. FOG\Base\WimReadinessPage draws the empty box and
- * answers it.
+ * Media and Image edit pages and the WinPE Boot Media Overview.
+ * FOG\Base\WimReadinessPage draws the empty box and answers it.
  *
- * The box loads when its tab is shown, and again on the event
+ * The box loads when its tab is shown, at once when it is in no tab (the
+ * Overview, #3842), and again on the event
  * fogWimReadinessLoad and after the button's post. The dialog and the plan
  * come from the same answer, so the post holds what the dialog shows. The
  * server refuses a plan that is no longer the same.
@@ -8483,7 +8717,7 @@ function setupWimReadiness() {
       load();
     });
   });
-  if (pane.hasClass('active')) {
+  if (!pane.length || pane.hasClass('active')) {
     load();
     return;
   }
@@ -8758,6 +8992,23 @@ function setupIntegrations() {
         cardinality: 1
       }
     });
+    // A click past the typed text moves the cursor back to its end, and to
+    // the start of an empty field. inputmask does that in a timeout, and a
+    // key that comes first lands in the middle of the mask: a typed MAC then
+    // lost a part (#3901). So do it in the click itself. A numeric mask puts
+    // the cursor at its decimal point, so it is left alone.
+    $(document)
+      .off('click.fogMask')
+      .on('click.fogMask', 'input', function() {
+        var mask = $(this).data('_inputmask');
+        if (!mask || mask.opts.isNumeric) {
+          return;
+        }
+        var end = mask.masksets[mask.activeMasksetIndex].lastValidPosition + 1;
+        if (this.selectionStart === this.selectionEnd && this.selectionStart > end) {
+          this.setSelectionRange(end, end);
+        }
+      });
   }
 }
 
@@ -9990,7 +10241,8 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
   }
   var SEL = '.app-main .card-footer, .app-main .btn-actionbox';
   var watched = new Set();
-  var io = new IntersectionObserver(function(entries) {
+  var io;
+  function mark(entries) {
     entries.forEach(function(entry) {
       var el = entry.target;
       var root = entry.rootBounds;
@@ -10004,7 +10256,22 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
         && 'sticky' === window.getComputedStyle(el).position;
       el.classList.toggle('fog-stuck', stuck);
     });
-  }, {rootMargin: '0px 0px -1px 0px', threshold: [0, 1]});
+  }
+  // raised: how far above the bottom of the window the rows pin. The margin
+  // of an observer is fixed, so a new height needs a new one.
+  function watch(raised) {
+    if (io) {
+      io.disconnect();
+    }
+    io = new IntersectionObserver(mark, {
+      rootMargin: '0px 0px -' + (raised + 1) + 'px 0px',
+      threshold: [0, 1]
+    });
+    watched.forEach(function(el) {
+      io.observe(el);
+    });
+  }
+  watch(0);
   var queued = false;
   function scan() {
     queued = false;
@@ -10029,4 +10296,29 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
   }
   new MutationObserver(queue).observe(document.documentElement, {childList: true, subtree: true});
   queue();
+
+  // A phone lays its keyboard over the page: the window, and with it the
+  // bottom edge that a sticky row pins to, keeps its height behind the
+  // keyboard. Only visualViewport shrinks, and it moves down inside the window
+  // as the page scrolls. --fog-keyboard is the height still covered below it;
+  // the CSS raises the rows by it (#3940).
+  var vv = window.visualViewport;
+  if (!vv) {
+    return;
+  }
+  var last = 0;
+  function raise() {
+    var covered = window.innerHeight - vv.height;
+    // Not a pinch zoom, and not the few pixels of a horizontal scroll bar.
+    var gap = Math.abs(vv.scale - 1) < 0.01 && covered > 40
+      ? Math.max(0, Math.round(covered - vv.offsetTop))
+      : 0;
+    if (gap !== last) {
+      last = gap;
+      document.documentElement.style.setProperty('--fog-keyboard', gap + 'px');
+      watch(gap);
+    }
+  }
+  vv.addEventListener('resize', raise);
+  vv.addEventListener('scroll', raise);
 })();

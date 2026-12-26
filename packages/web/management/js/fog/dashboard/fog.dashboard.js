@@ -930,6 +930,10 @@
 
   // --- boot ------------------------------------------------------------
 
+  // This script runs each time the Dashboard opens, with a full page load or
+  // through a link, so the Dashboard always checks the notices again (#3974).
+  $.fogLoadNotices(true);
+
   $(function () {
     setupActiveTasks();
     setupActivity();

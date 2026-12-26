@@ -325,6 +325,7 @@ class Svc
     public static $out = [];
     private function _transferRunning($t, $n, $i) { return self::$running; }
     public function getPID($p) { return 4242; }
+    protected function mayChangeTarget() { return true; }
 HARNESS;
 
 $harness .= "\n" . $method . "\n}\n";

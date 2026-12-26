@@ -3518,13 +3518,17 @@ class OpenAPI extends FOGBase
                         . 'partclone or wim. It is set when the image is '
                         . 'created. A PUT that names a different engine is '
                         . 'refused with a 400. POST /image/{id}/engine '
-                        . 'changes it when the image has no data. '
+                        . 'changes it. An image with data needs `deleteData` '
+                        . 'in that request, which deletes the data first. '
                         . 'Any other value is refused with a 400. An image '
                         . 'created without it uses partclone. A wim image '
-                        . 'is captured and deployed through WinPE: only a '
+                        . 'is captured and deployed through WinPE. A task '
+                        . 'for it that is made through the API is only a '
                         . 'unicast deploy or capture of a registered host, '
-                        . 'with no firmware-first step; any other task for '
-                        . 'it is refused with a 400.'
+                        . 'with no firmware-first step; any other one is '
+                        . 'refused with a 400. An unregistered computer '
+                        . 'deploys it from the boot menu, with a login or a '
+                        . 'boot PIN.'
                 ],
                 // The same plain varchar (#3384).
                 'wimcompress' => [
@@ -3584,8 +3588,11 @@ class OpenAPI extends FOGBase
                     'description' => 'Whether the image waits for data. '
                         . 'Read-only. 0: normal. 1: the imaging engine was '
                         . 'changed, and no capture, WIM import or remote pull '
-                        . 'is complete since then. A deploy is refused. Any '
-                        . 'other value: the image cannot be used now.'
+                        . 'is complete since then. A deploy is refused. 2: '
+                        . 'FOG deletes the files of this image and then '
+                        . 'changes its engine. No deploy and no capture can '
+                        . 'run. Any other value: the image cannot be used '
+                        . 'now.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
@@ -4117,6 +4124,8 @@ class OpenAPI extends FOGBase
                 . (in_array($class, Authorization::ADMIN_GUARD_CLASSES, true) ? ' ' . _('A delete that would leave no administrator, or none who can sign in to the web interface, '
                     . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : '')
                 . ('user' === $class ? ' ' . _('The same answer protects the last administrator who can sign in without an identity provider.') : '')
+                // Image::assertNoneChanging() refuses it (#3643).
+                . ('image' === $class ? ' ' . _('While FOG changes the imaging engine of the image (`dataState` is 2), the answer is 409 and nothing is deleted.') : '')
                 . self::_takesAwayNote($class),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
@@ -4124,6 +4133,9 @@ class OpenAPI extends FOGBase
                         . 'what is holding it; retry once that is reassigned '
                         . 'or removed.')
                     . (in_array($class, ['image', 'snapin'], true) ? ' ' . _('Also the answer when protected is set on the object. '
+                        . 'Nothing is deleted.') : '')
+                    // StoragePaths::releaseNodePools() refuses it (#3128).
+                    . ('storagenode' === $class ? ' ' . _('Also the answer while an active capture writes to a storage pool of the node. '
                         . 'Nothing is deleted.') : '')
                 ) + self::_preconditionResponses(),
                 [['$ref' => '#/components/parameters/IfMatch']]
@@ -4831,6 +4843,8 @@ class OpenAPI extends FOGBase
             'imagewimedition' => 'CreateWimEdition',
             'imageengine' => 'GetEngineChange',
             'imageenginechange' => 'ChangeEngine',
+            'imageengineretry' => 'RetryEngineChange',
+            'imageenginecancel' => 'CancelEngineChange',
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
@@ -4912,6 +4926,8 @@ class OpenAPI extends FOGBase
             'imagewimedition' => 'Image',
             'imageengine' => 'Image',
             'imageenginechange' => 'Image',
+            'imageengineretry' => 'Image',
+            'imageenginecancel' => 'Image',
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
@@ -6048,7 +6064,11 @@ class OpenAPI extends FOGBase
         if ('task' === $class) {
             return ' ' . _('Also answered when the write makes the task a '
                 . 'capture of a protected image, or makes a finished or '
-                . 'canceled one active again. Nothing is written.');
+                . 'canceled one active again. Nothing is written.')
+                . ' ' . _('Also answered when the write makes the task a '
+                . 'capture on a storage node where its image is on a storage '
+                . 'pool, or moves an active capture to one. Start a new '
+                . 'capture instead. Nothing is written.');
         }
         if ('scheduledtask' === $class) {
             return ' ' . _('Also answered when the write makes it a capture '
@@ -6145,6 +6165,7 @@ class OpenAPI extends FOGBase
                 . 'The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. '
                 . 'An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. '
                 . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. '
+                . 'The answer is also 409 for an edit of the path, pathtype, storagegroupID or stateID of a row that FOG queued with the delete of an image: use /filedeletequeue/{id}/cancel to stop it. '
                 . 'The files stay on a node while an image or a snapin there uses them, and the row is still completed.');
         }
         if ('hardwaremodelimageassociation' === $class) {
@@ -6209,7 +6230,8 @@ class OpenAPI extends FOGBase
      *
      * RouteEntityWrite::_assertUserPassword() refuses a user password that breaks the
      * rules, and Setting::save() refuses a FOG_USER_VALIDPASSCHARS pattern
-     * that no password matches (#2514). Other classes have neither.
+     * that no password matches (#2514). Other classes have neither. A setting
+     * has a second rule: Setting::assertLogFileName() (#3924).
      *
      * @param string $class The class the operation writes.
      *
@@ -6225,6 +6247,10 @@ class OpenAPI extends FOGBase
             case 'setting':
                 return ' ' . _('A FOG_USER_VALIDPASSCHARS value that no '
                     . 'password can match, or that does not compile, is '
+                    . 'refused.')
+                    . ' ' . _('A value of a setting whose name ends in '
+                    . 'LOGFILENAME must be a plain file name, with no slash, '
+                    . 'backslash or control character. Any other value is '
                     . 'refused.');
         }
         return '';
@@ -6733,6 +6759,69 @@ class OpenAPI extends FOGBase
         return [
             'type' => 'string',
             'enum' => [ImagingEngine::PARTCLONE, ImagingEngine::WIM]
+        ];
+    }
+    /**
+     * The schema of the job that deletes the data of an image and then changes
+     * its engine, as ImageEngineJob::view() gives it (#3643).
+     *
+     * @return array
+     */
+    private static function _engineJobSchema()
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'from' => self::_engineSchema(),
+                'to' => self::_engineSchema(),
+                'state' => [
+                    'type' => 'string',
+                    'description' => _('queued, files, archives, settling or failed. A client must accept a state it does not know.')
+                ],
+                'started' => [
+                    'type' => 'boolean',
+                    'description' => _('True when FOG started to delete, so files can be gone.')
+                ],
+                'message' => [
+                    'type' => 'string',
+                    'description' => _('What FOG does now, or why it waits or stopped.')
+                ],
+                'needsHelp' => [
+                    'type' => 'boolean',
+                    'description' => _('True when the change stopped. Retry it or cancel it.')
+                ],
+                'createdBy' => [
+                    'type' => 'string',
+                    'description' => _('The user who started it. Empty when FOG has no record of it.')
+                ],
+                'created' => [
+                    'type' => 'string',
+                    'description' => _('Y-m-d H:i:s, server storage zone. Empty when FOG has no record of it.')
+                ],
+                'updated' => [
+                    'type' => 'string',
+                    'description' => _('Y-m-d H:i:s, server storage zone. Empty when FOG has no record of it.')
+                ],
+                'canRetry' => ['type' => 'boolean'],
+                'canCancel' => ['type' => 'boolean']
+            ]
+        ];
+    }
+    /**
+     * The 202 of a route that starts such a job, or starts it again.
+     *
+     * @return array
+     */
+    private static function _engineJobResponse()
+    {
+        return [
+            '202' => [
+                'description' => _('FOG deletes the data later, and then changes the engine. `GET /image/{id}/engine` shows the progress.'),
+                'content' => ['application/json' => ['schema' => [
+                    'type' => 'object',
+                    'properties' => ['job' => self::_engineJobSchema()]
+                ]]]
+            ]
         ];
     }
     /**
@@ -8071,9 +8160,12 @@ class OpenAPI extends FOGBase
                         . 'the image, and changes nothing. A refused check is '
                         . 'a 200 too: `allowed` is false, `token` is empty '
                         . 'and `refusals` says why. Send the `token` with '
-                        . '`POST /image/{id}/engine`. Needs image.edit, '
-                        . 'because it opens an SSH session to each storage '
-                        . 'node.'),
+                        . '`POST /image/{id}/engine`. While FOG deletes the '
+                        . 'data of the image, `job` has the progress and no '
+                        . 'storage node is asked. Needs image.edit, because '
+                        . 'it opens an SSH session to each storage node. '
+                        . 'With image.delete too, it names what a change '
+                        . 'with `deleteData` deletes.'),
                     [
                         '200' => [
                             'description' => _('The answer of the check.'),
@@ -8082,7 +8174,10 @@ class OpenAPI extends FOGBase
                                 'properties' => [
                                     'from' => self::_engineSchema(),
                                     'to' => self::_engineSchema(),
-                                    'allowed' => ['type' => 'boolean'],
+                                    'allowed' => [
+                                        'type' => 'boolean',
+                                        'description' => _('True when the change can run. When hasData is true, the POST also needs deleteData.')
+                                    ],
                                     'token' => [
                                         'type' => 'string',
                                         'description' => _('Identifies the state that the preview saw. Send it with the change. Do not parse it.')
@@ -8116,7 +8211,35 @@ class OpenAPI extends FOGBase
                                         'description' => _('The disabled storage nodes that FOG did not check. '
                                             . 'Old files can still be there. Delete them before you enable the node again.'),
                                         'items' => ['type' => 'string']
-                                    ]
+                                    ],
+                                    'hasData' => [
+                                        'type' => 'boolean',
+                                        'description' => _('True when the image has files or archived generations.')
+                                    ],
+                                    'willDelete' => [
+                                        'type' => 'array',
+                                        'description' => _('The folders that a change with `deleteData` deletes. Empty without image.delete, and while `job` is there.'),
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'node' => ['type' => 'string'],
+                                                'folder' => ['type' => 'string'],
+                                                'outside' => [
+                                                    'type' => 'boolean',
+                                                    'description' => _('True when the storage node is in no storage group of the image.')
+                                                ]
+                                            ]
+                                        ]
+                                    ],
+                                    'generations' => [
+                                        'type' => 'array',
+                                        'description' => _('The archived generations that a change with `deleteData` deletes. Empty without image.delete, and while `job` is there.'),
+                                        'items' => ['type' => 'integer']
+                                    ],
+                                    'job' => [
+                                        'nullable' => true,
+                                        'description' => _('The change that deletes the data of the image now. null when there is none.')
+                                    ] + self::_engineJobSchema()
                                 ]
                             ]]]
                         ],
@@ -8129,14 +8252,19 @@ class OpenAPI extends FOGBase
                 'post' => self::_op(
                     '',
                     'imageenginechange',
-                    _('Change the imaging engine of an image that has no data'),
+                    _('Change the imaging engine of an image'),
                     _('Stores the new engine, resets the capture settings to '
                         . 'their defaults, revokes the boot PINs of the image, '
                         . 'ends its open transfers and raises its generation. '
                         . 'Then the image waits for data: capture it, or '
                         . 'import a WIM file, before you deploy it. Every '
                         . 'check of `GET /image/{id}/engine` runs again. '
-                        . 'Needs image.edit.'),
+                        . 'An image with data needs `deleteData`: FOG then '
+                        . 'deletes its files on every storage node and its '
+                        . 'archived generations first, and the answer is a '
+                        . '202. Needs image.edit. `deleteData` also needs '
+                        . 'image.delete, and every host that uses the image '
+                        . 'must be in your sites.'),
                     [
                         '200' => [
                             'description' => _('The engine is changed.'),
@@ -8150,9 +8278,10 @@ class OpenAPI extends FOGBase
                             ]]]
                         ],
                         '404' => ['description' => _('No such image.')]
-                    ] + self::_conflictResponse(
-                        _('The image has data or is in use, it already has this engine, or it changed after the preview. '
-                            . '`error` holds every reason.')
+                    ] + self::_engineJobResponse() + self::_conflictResponse(
+                        _('The image has data and `deleteData` is not true, it has no data and `deleteData` is true, it is in use, '
+                            . 'it already has this engine, it changed after the preview, or a host outside your sites uses it. '
+                            . '`error` holds every reason. Nothing changed.')
                     ),
                     [self::_idParameter()],
                     [
@@ -8166,10 +8295,67 @@ class OpenAPI extends FOGBase
                                     'type' => 'string',
                                     'minLength' => 1,
                                     'description' => _('The `token` of the `GET /image/{id}/engine` answer.')
+                                ],
+                                'deleteData' => [
+                                    'type' => 'boolean',
+                                    'default' => false,
+                                    'description' => _('True deletes the data of the image: its files on every storage node, and its archived generations. '
+                                        . 'Send it only when `hasData` is true. Any value other than true or false is refused with 400.')
                                 ]
                             ]
                         ]]]
                     ]
+                )
+            ],
+            '/image/{id}/engine/retry' => [
+                'post' => self::_op(
+                    '',
+                    'imageengineretry',
+                    _('Try the stopped imaging engine change of an image again'),
+                    _('Deletes the files that are still in the folders that '
+                        . 'were confirmed at the start, also files that came '
+                        . 'back, and then changes the engine. Needs '
+                        . 'image.delete and image.edit, and every host that '
+                        . 'uses the image must be in your sites.'),
+                    self::_engineJobResponse() + [
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The change is not stopped or is not there, a host outside your sites uses the image, '
+                            . 'or the image has data on a storage node that you cannot see.')
+                    ),
+                    [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/engine/cancel' => [
+                'post' => self::_op(
+                    '',
+                    'imageenginecancel',
+                    _('Cancel the imaging engine change of an image'),
+                    _('Ends the delete of the files, and the image keeps its '
+                        . 'engine. When files are gone already, the image '
+                        . 'waits for a new capture. Needs image.edit.'),
+                    [
+                        '200' => [
+                            'description' => _('The change is canceled.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'state' => [
+                                        'type' => 'integer',
+                                        'description' => _('The new `dataState` of the image.')
+                                    ],
+                                    'deleted' => [
+                                        'type' => 'boolean',
+                                        'description' => _('True when files can be gone.')
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('A delete runs at this moment, or no change is there.')
+                    ),
+                    [self::_idParameter()]
                 )
             ],
             '/image/{id}/wim' => [
@@ -10447,8 +10633,10 @@ class OpenAPI extends FOGBase
                 . 'propagates it to the rest of the group on its normal '
                 . 'cycle. The file name must not be named by another snapin '
                 . 'stored in the same place (409 `resource.duplicate`, field '
-                . '`file`); a file that no snapin names is replaced. Names '
-                . 'matching /ssl/i are refused -- that path is reserved.'),
+                . '`file`), nor needed by a snapin in Recently Deleted (409 '
+                . '`request.conflict`); a file that no snapin needs is '
+                . 'replaced. Names matching /ssl/i are refused -- that path '
+                . 'is reserved.'),
             [
                 '201' => [
                     'description' => _('Created. The body is the new snapin, '
@@ -10463,7 +10651,11 @@ class OpenAPI extends FOGBase
                 ] : []),
                 '409' => [
                     'description' => ltrim(self::_duplicateResource())
-                        . ' ' . _('The fields are `name` and `file`.'),
+                        . ' ' . _('The fields are `name` and `file`.')
+                        . ' ' . _('`request.conflict`: a snapin in Recently '
+                            . 'Deleted needs the file, or FOG could not check '
+                            . 'that. `detail` says what to do. Nothing is '
+                            . 'written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
@@ -10602,11 +10794,15 @@ class OpenAPI extends FOGBase
                 . 'is created or touched, so this is how a caller pre-stages '
                 . 'files to attach later. The field name must be snapinfiles[] '
                 . 'even for a single file. Every file is validated before any '
-                . 'transfer begins, but a failure part way through a batch '
-                . 'leaves the earlier files in place. A file that a snapin '
+                . 'transfer begins, and a transfer that fails replaces no '
+                . 'file. If a file cannot be moved into place at the end, the '
+                . 'files moved before it stay. A file that a snapin '
                 . 'names in the same place is refused before any transfer '
-                . '(409 `resource.duplicate`, field `snapinfiles`), and then '
-                . 'no file is written; a file that no snapin names is replaced.'),
+                . '(409 `resource.duplicate`, field `snapinfiles`), and so is '
+                . 'one that a snapin in Recently Deleted needs (409 '
+                . '`request.conflict`). A name that a snapin takes during the '
+                . 'upload gets the same 409. Then no file is written. A file '
+                . 'that no snapin needs is replaced.'),
             [
                 '204' => ['description' => _('Every file was uploaded.')],
                 '409' => [
@@ -10614,8 +10810,11 @@ class OpenAPI extends FOGBase
                         . 'one of the files in the same place (the same '
                         . 'storage group, or a group with a node at the same '
                         . 'address and snapin path). The field in `errors` is '
-                        . '`snapinfiles`. No file was written. Upload under '
-                        . 'another name, or change that snapin first.'),
+                        . '`snapinfiles`. Upload under another name, or change '
+                        . 'that snapin first. `request.conflict`: a snapin in '
+                        . 'Recently Deleted needs one of the files, or FOG '
+                        . 'could not check that. `detail` names the file and '
+                        . 'says what to do. No file was written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [

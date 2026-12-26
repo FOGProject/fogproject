@@ -315,12 +315,14 @@ final class RoutePreferences extends FOGBase
      * why the route needs no permission beyond authentication, the same
      * shape as whoami.
      *
-     * The value is stored uninterpreted. It comes from a browser and the
-     * only thing that ever reads it is the same browser code that wrote it,
-     * so parsing it here would buy nothing and would couple the server to a
-     * client library's internals. It is bounded instead: an oversized value
-     * is refused rather than truncated, because a truncated saved state is
-     * indistinguishable from a corrupt one at the point it is read back.
+     * The value is stored uninterpreted; only the language and the date and
+     * time format are checked. Most values are read only by the browser code
+     * that wrote them, so parsing them here would couple the server to a
+     * client library's internals. The server reads "display.*" and "notice.*"
+     * where it uses them, and treats a bad value as no value. The value is
+     * bounded instead: an oversized value is refused rather than truncated,
+     * because a truncated saved state is indistinguishable from a corrupt one
+     * at the point it is read back.
      *
      * @param string $key the preference key
      *
@@ -328,7 +330,16 @@ final class RoutePreferences extends FOGBase
      */
     public static function userpref($key)
     {
-        $key = trim((string)$key);
+        // The router matches the path as it was sent, so the key arrives
+        // percent-encoded. A slash arrives as it is: Apache refuses %2F.
+        $key = trim(rawurldecode((string)$key));
+        if (!preg_match('//u', $key)) {
+            // No stored key holds such a byte, and JSON cannot send it back.
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Preference key or value is not storable')])
+            );
+        }
         $userID = (int)self::$FOGUser->get('id');
         if ($userID < 1) {
             // Belt and braces: the router authenticates before dispatching,
@@ -380,9 +391,8 @@ final class RoutePreferences extends FOGBase
                 );
             }
         }
-        // The language preference is the one key the server acts on, so it
-        // must name a language FOG offers. Any other code would be stored
-        // and then quietly shown as English.
+        // The language preference must name a language FOG offers. Any other
+        // code would be stored and then quietly shown as English.
         $isLanguage = (User::LANGUAGE_PREF === $key);
         if ($isLanguage
             && '' !== $value

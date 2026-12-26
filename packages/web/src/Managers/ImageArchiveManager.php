@@ -20,6 +20,7 @@ use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimImport;
 
 /**
@@ -46,6 +47,20 @@ class ImageArchiveManager extends FOGManagerController
      */
     private const DEPLOY_HOLD = 'EXISTS (SELECT 1 FROM `imageDeploySources`'
         . ' WHERE `idsArchiveID` = `iaID` AND `idsState` IN (\'preparing\', \'ready\'))';
+    /**
+     * How long directoryIdentity() may take for one path, and
+     * nodeIDsWithPath() for all of them, in seconds.
+     *
+     * @var int
+     */
+    const STAT_SECONDS = 5;
+    const STAT_TOTAL_SECONDS = 30;
+    /**
+     * The killed children of directoryIdentity() that did not end, by path.
+     *
+     * @var resource[]
+     */
+    private static $_hungStats = [];
 
     /**
      * Lock archives before checking their sources in the parent delete transaction.
@@ -418,11 +433,11 @@ class ImageArchiveManager extends FOGManagerController
         int $nodeID,
         string $ownerType,
         int $ownerID,
-        string $root,
+        ?string $root,
         array $legacySettings
     ): int {
         if ($imageID < 1 || $generation < 0 || $nodeID < 1 || $ownerID < 1
-            || !in_array($ownerType, ['task', 'session'], true) || '/' !== substr($root, 0, 1)
+            || !in_array($ownerType, ['task', 'session'], true)
         ) {
             throw new \InvalidArgumentException('Invalid archive deployment source');
         }
@@ -431,6 +446,10 @@ class ImageArchiveManager extends FOGManagerController
             throw new \LogicException('Archive deployment source requires a transaction');
         }
         $row = $this->lockDeploymentArchive($imageID, $generation, $nodeID);
+        $root = $root ?? self::deploymentStore($nodeID, $row)['path'];
+        if ('/' !== substr($root, 0, 1)) {
+            throw new DeployRefused(_('Archived deployment storage is unavailable'));
+        }
         $settings = $row['iaCaptureSettings'] ?? json_encode($legacySettings, JSON_THROW_ON_ERROR);
         // A host can join a session later. Pin the architecture it was
         // created with, so a change of the image does not decide that join.
@@ -470,7 +489,7 @@ class ImageArchiveManager extends FOGManagerController
             throw new DeployRefused($refusal);
         }
         $archive = self::$DB->link()->prepare(
-            'SELECT `iaID`, `iaCaptureSettings` FROM `imageArchive`'
+            'SELECT `iaID`, `iaCaptureSettings`, `iaPathID` FROM `imageArchive`'
             . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaNodeID` = ? AND `iaState` = 'archived'"
             . ' FOR UPDATE'
         );
@@ -494,19 +513,19 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return bool Whether the source was changed.
      */
-    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state, ?int $poolID = null): bool
     {
         if ($sourceID < 1 || $nodeID < 1 || !in_array($state, ['ready', 'failed'], true)) {
             return false;
         }
-        return self::$DB->transaction(static function () use ($sourceID, $nodeID, $state) {
+        return self::$DB->transaction(static function () use ($sourceID, $nodeID, $state, $poolID) {
             $db = self::$DB->link();
             $archive = $db->prepare(
-                'SELECT a.`iaID` FROM `imageArchive` a WHERE a.`iaNodeID` = ?'
+                'SELECT a.`iaID` FROM `imageArchive` a WHERE a.`iaNodeID` = ? AND a.`iaPathID` <=> ?'
                 . ' AND a.`iaID` = (SELECT `idsArchiveID` FROM `imageDeploySources` WHERE `idsID` = ?)'
                 . ('ready' === $state ? " AND a.`iaState` = 'archived'" : '') . ' FOR UPDATE'
             );
-            $archive->execute([$nodeID, $sourceID]);
+            $archive->execute([$nodeID, $poolID, $sourceID]);
             $archiveID = $archive->fetchColumn();
             $archive->closeCursor();
             if (false === $archiveID) {
@@ -534,7 +553,7 @@ class ImageArchiveManager extends FOGManagerController
         }
         $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
         $query = self::$DB->link()->prepare(
-            'SELECT s.`idsID`, s.`idsRoot`, s.`idsState`, a.`iaNodeID`, a.`iaImageID`, a.`iaGeneration`, a.`iaState`'
+            'SELECT s.`idsID`, s.`idsRoot`, s.`idsState`, a.`iaNodeID`, a.`iaImageID`, a.`iaGeneration`, a.`iaState`, a.`iaPathID`'
             . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
             . ' WHERE a.`iaNodeID` IN (' . $marks . ')'
             // Only Preparing rows: the worker acts on nothing else, and a
@@ -572,10 +591,16 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return array|null The bound source ID, generation and decoded settings.
      */
-    public function readyDeployment(string $ownerType, int $ownerID, int $nodeID, string $root, ?int $imageID = null): ?array
-    {
+    public function readyDeployment(
+        string $ownerType,
+        int $ownerID,
+        int $nodeID,
+        ?string $root,
+        ?int $imageID = null,
+        bool $checkLocalMount = false
+    ): ?array {
         $query = self::$DB->link()->prepare(
-            'SELECT s.`idsID`, s.`idsRoot`, s.`idsSettings`, a.`iaGeneration`'
+            'SELECT s.`idsID`, s.`idsRoot`, s.`idsSettings`, a.`iaGeneration`, a.`iaPathID`'
             . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
             . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND a.`iaNodeID` = ?"
             . " AND s.`idsState` = 'ready' AND a.`iaState` = 'archived'"
@@ -583,7 +608,12 @@ class ImageArchiveManager extends FOGManagerController
         );
         $query->execute(null === $imageID ? [$ownerType, $ownerID, $nodeID] : [$ownerType, $ownerID, $nodeID, $imageID]);
         $row = $query->fetch(\PDO::FETCH_ASSOC);
-        if (false === $row || $root !== $row['idsRoot']) {
+        $query->closeCursor();
+        if (false === $row) {
+            return null;
+        }
+        $store = null === $root ? self::deploymentStore($nodeID, $row, $checkLocalMount) : null;
+        if (($store['path'] ?? $root) !== $row['idsRoot']) {
             return null;
         }
         $settings = json_decode((string)$row['idsSettings'], true);
@@ -594,7 +624,7 @@ class ImageArchiveManager extends FOGManagerController
             'id' => (int)$row['idsID'],
             'generation' => (int)$row['iaGeneration'],
             'settings' => self::decodeDeploymentSettings($settings),
-        ];
+        ] + (null === $store ? [] : ['root' => $store['path'], 'ftppath' => $store['ftppath']]);
     }
 
     /**
@@ -716,15 +746,45 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return bool
      */
-    public function deploymentPreparing(int $ownerID, int $imageID, int $nodeID, int $generation, string $root, string $ownerType = 'task'): bool
-    {
+    public function deploymentPreparing(
+        int $ownerID,
+        int $imageID,
+        int $nodeID,
+        int $generation,
+        ?string $root,
+        string $ownerType = 'task',
+        bool $checkLocalMount = false
+    ): bool {
         $query = self::$DB->link()->prepare(
-            'SELECT s.`idsRoot` FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
+            'SELECT s.`idsRoot`, a.`iaPathID` FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
             . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
             . " AND a.`iaImageID` = ? AND a.`iaNodeID` = ? AND a.`iaGeneration` = ? AND a.`iaState` = 'archived'"
         );
         $query->execute([$ownerType, $ownerID, $imageID, $nodeID, $generation]);
-        return $root === $query->fetchColumn();
+        $row = $query->fetch(\PDO::FETCH_ASSOC);
+        $query->closeCursor();
+        return false !== $row && ($root ?? self::deploymentStore($nodeID, $row, $checkLocalMount)['path']) === $row['idsRoot'];
+    }
+
+    /**
+     * Resolve the historical store for a deployment. The archive owns the
+     * binding even when Current has moved to another store.
+     *
+     * @return array{path: string, ftppath: string, poolID: ?int}
+     */
+    public static function deploymentStore(int $nodeID, array $archive, bool $checkLocalMount = false): array
+    {
+        try {
+            return StoragePaths::archiveStore(
+                $nodeID,
+                isset($archive['iaPathID']) ? (int)$archive['iaPathID'] : null,
+                $checkLocalMount
+            );
+        } catch (\PDOException $error) {
+            throw $error;
+        } catch (\RuntimeException $error) {
+            throw new DeployRefused($error->getMessage(), 0, $error);
+        }
     }
 
     /**
@@ -841,27 +901,148 @@ class ImageArchiveManager extends FOGManagerController
         return false !== $st && false !== $st->fetchColumn();
     }
     /**
-     * Every node row whose ftppath is this one, enabled or not, on any
-     * machine. The sweep keeps their archives: keeping too much only leaves
-     * an orphan, but keeping too little deletes an archive.
+     * Every node record that can own data on this store. Disabled nodes
+     * still own their archives, and a configured alias can name the same
+     * directory as the node that runs the sweep. A node with a path that
+     * cannot be checked counts too: keeping too much only leaves an orphan.
+     * So does one with another folder that has no .mntcheck: it can be the
+     * mount point of this store.
      *
-     * @param string $ftppath The ftppath.
+     * @param string $ftppath The root the worker is about to sweep.
      *
-     * @return int[] the node ids
+     * @throws \RuntimeException when the root itself cannot be checked: the
+     *                           caller does not sweep (fails closed)
+     *
+     * @return int[] The node IDs.
      */
     public function nodeIDsWithPath($ftppath)
     {
-        $want = rtrim((string)$ftppath, '/');
+        $want = rtrim((string)$ftppath, '/') ?: '/';
+        $end = microtime(true) + static::STAT_TOTAL_SECONDS;
+        list($root) = static::directoryIdentity($want, static::STAT_SECONDS);
+        if (null === $root || '' === $root) {
+            throw new \RuntimeException(sprintf(_('The folder %s cannot be read.'), $want));
+        }
+        $seen = [];
         $ids = [];
         $st = self::$DB->link()->query(
-            'SELECT `ngmID`, `ngmFTPPath` FROM `nfsGroupMembers`'
+            'SELECT n.ngmID, n.ngmRootPath, n.ngmFTPPath, p.snpPath, p.snpFtpPath'
+            . ' FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON p.snpNodeID = n.ngmID'
         );
-        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            if (rtrim((string)$row['ngmFTPPath'], '/') === $want) {
-                $ids[] = (int)$row['ngmID'];
+        foreach ($st->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $id = (int)array_shift($row);
+            foreach ($row as $path) {
+                if (isset($ids[$id])) {
+                    break;
+                }
+                if (null === $path || '' === $path) {
+                    continue;
+                }
+                $path = rtrim((string)$path, '/') ?: '/';
+                if ($path === $want) {
+                    $ids[$id] = $id;
+                    break;
+                }
+                if (!array_key_exists($path, $seen)) {
+                    // Many dead mounts must not hold up the service: past
+                    // the total time the rest counts as not checkable.
+                    $left = min(static::STAT_SECONDS, $end - microtime(true));
+                    $seen[$path] = $left > 0 ? static::directoryIdentity($path, $left) : [null, false];
+                }
+                list($identity, $isMounted) = $seen[$path];
+                if (null === $identity || $root === $identity || ('' !== $identity && !$isMounted)) {
+                    $ids[$id] = $id;
+                }
             }
         }
+        sort($ids, SORT_NUMERIC);
         return $ids;
+    }
+    /**
+     * Which directory a path is, links followed, and whether .mntcheck, the
+     * installer's mount marker, is in it. A child process asks, because a
+     * stat() on a dead hard NFS mount never returns.
+     *
+     * @param string $path    The path.
+     * @param float  $seconds How long the child may take.
+     *
+     * @return array [string|null "<device>:<inode>", '' when nothing is
+     *               there, null when that cannot be told; bool whether the
+     *               marker is there, false when that cannot be told]
+     */
+    protected static function directoryIdentity(string $path, float $seconds): array
+    {
+        // A killed child that still hangs on the mount answers for its path,
+        // so a dead mount does not collect one more child with each pass.
+        if (isset(self::$_hungStats[$path]) && proc_get_status(self::$_hungStats[$path])['running']) {
+            return [null, false];
+        }
+        unset(self::$_hungStats[$path]);
+        if (!function_exists('proc_open')) {
+            return [null, false];
+        }
+        $proc = @proc_open(
+            ['stat', '-L', '-c', '%d:%i:%f', '--', $path, $path . '/.mntcheck'],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            '/',
+            ['PATH' => getenv('PATH') ?: '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL' => 'C']
+        );
+        if (!is_resource($proc)) {
+            return [null, false];
+        }
+        $text = [1 => '', 2 => ''];
+        $end = microtime(true) + $seconds;
+        for ($open = $pipes; $open && ($left = $end - microtime(true)) > 0;) {
+            $read = $open;
+            $write = $except = null;
+            // A signal ends the wait early; the loop then waits again.
+            if (!@stream_select($read, $write, $except, (int)$left, (int)(fmod($left, 1) * 1000000))) {
+                continue;
+            }
+            foreach ($read as $n => $pipe) {
+                $chunk = (string)fread($pipe, 8192);
+                $text[$n] .= $chunk;
+                if ('' === $chunk) {
+                    unset($open[$n]);
+                }
+            }
+        }
+        if ($open) {
+            proc_terminate($proc, 9);
+        }
+        array_map('fclose', $pipes);
+        // Never proc_close(): it waits for ever for a child that a dead mount
+        // holds. The release of $proc does not wait.
+        for ($i = 0; ($running = proc_get_status($proc)['running']) && $i < 100; ++$i) {
+            usleep(10000);
+        }
+        if ($running) {
+            self::$_hungStats[$path] = $proc;
+        }
+        if ($open) {
+            return [null, false];
+        }
+        // The text decides, not the exit status: the service can reap the
+        // child first, and then the status is lost. One line for the path,
+        // which is a directory (mode 4xxx), then one for the marker, which is
+        // a regular file (mode 8xxx). The marker alone is no identity: the
+        // path itself gave an error.
+        if (1 === preg_match('/^(\d+:\d+):4[0-9a-f]{3}(\n\d+:\d+:8[0-9a-f]{3})?$/D', trim($text[1]), $found)) {
+            return [$found[1], isset($found[2])];
+        }
+        // Only stat's own words, for both: a missing stat command says the
+        // same, and the marker is also not there when the path has an error.
+        $gone = 'stat: .*: (?:No such file or directory|Not a directory)';
+        return [1 === preg_match("/^$gone\n$gone\$/sD", trim($text[2])) ? '' : null, false];
+    }
+
+    /** @return array<int, string> Images whose engine-change job still owns their files. */
+    public function changingImagesForSweep(): array
+    {
+        $st = self::$DB->link()->prepare('SELECT imageID, imagePath FROM images WHERE imageDataState = ?');
+        $st->execute([\FOG\Util\ImagingEngine::DATA_CHANGING]);
+        return $st->fetchAll(\PDO::FETCH_KEY_PAIR);
     }
     /**
      * The generations whose recipe folders the sweep keeps: every row of
@@ -1310,7 +1491,8 @@ class ImageArchiveManager extends FOGManagerController
         return $rows;
     }
     /**
-     * The sweep time of the store statistics row of some nodes (S6).
+     * The sweep time of the store statistics row of some nodes (S6). Only the
+     * store of the FTP path, 0: writeStats() writes that row.
      *
      * @param int[] $nodeIDs The nodes.
      *
@@ -1323,7 +1505,7 @@ class ImageArchiveManager extends FOGManagerController
             return [];
         }
         $st = self::$DB->link()->prepare(
-            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasNodeID` IN ('
+            'SELECT `iasNodeID`, `iasAt` FROM `imageArchiveStats` WHERE `iasStoreID` = 0 AND `iasNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
         );
         $st->execute($nodeIDs);
@@ -1372,8 +1554,8 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @param int[] $nodeIDs The nodes.
      *
-     * Each node also gets `store` (S6): what the chunk store on its ftppath
-     * costs, from its imageArchiveStats row, or null when it has none.
+     * Each node also gets `store` (S6): the sum of its store statistics,
+     * or null when it has none.
      *
      * @return array nodeID => ['kept' => archived rows, 'size' => their
      *               iaBytes summed and formatted, 'pending' => pending rows,
@@ -1397,7 +1579,10 @@ class ImageArchiveManager extends FOGManagerController
             . "SUM(`iaState` = 'pending') AS `pending` "
             . 'FROM `imageArchive` WHERE `iaNodeID` IN ('
             . implode(',', $nodeIDs) . ') GROUP BY `iaNodeID`) AS `a` '
-            . 'LEFT JOIN `imageArchiveStats` AS `s` ON `s`.`iasNodeID` = `a`.`node`'
+            . 'LEFT JOIN (SELECT `iasNodeID`, SUM(`iasChunks`) AS `iasChunks`, '
+            . 'SUM(`iasBytes`) AS `iasBytes`, SUM(`iasLogical`) AS `iasLogical` '
+            . 'FROM `imageArchiveStats` WHERE `iasNodeID` IN (' . implode(',', $nodeIDs)
+            . ') GROUP BY `iasNodeID`) AS `s` ON `s`.`iasNodeID` = `a`.`node`'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         // PDODB answers no rows with false.
         $rows = is_array($rows) ? $rows : [];

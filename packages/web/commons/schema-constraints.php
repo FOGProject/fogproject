@@ -226,6 +226,8 @@ return [
     // A stored answer to an Idempotency-Key request. It is kept 24 hours and
     // pruned by age, so it must not hold a deleted user's id hostage.
     ['child' => 'apiIdempotencyKeys', 'column' => 'ikUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'remoteSnapins', 'column' => 'rspUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'remoteSnapins', 'column' => 'rspGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'audit', 'action' => 'none'],
 
     // ---- polymorphic: target table chosen by a sibling column -----------
     ['child' => 'scheduledTasks', 'column' => 'stGroupHostID', 'parent' => '(hosts|groups)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
@@ -242,6 +244,7 @@ return [
     // database, and a missing local row must leave its binding available for review.
     ['child' => 'remoteApplyObjects', 'column' => 'raoSourceID', 'parent' => '(raoServerID,raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'remoteApplyObjects', 'column' => 'raoLocalID', 'parent' => '(raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    ['child' => 'remoteSnapins', 'column' => 'rspSourceID', 'parent' => '(rspServerID)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 
     // ---- plugin tables (fog-plugins repo) -------------------------------
     //
@@ -611,6 +614,9 @@ return [
     ['child' => 'snapinTransfers', 'column' => 'sptSnapinID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
     ['child' => 'snapinTransfers', 'column' => 'sptNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
     ['child' => 'snapinTransfers', 'column' => 'sptAPITokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 34],
+    // A pick belongs to the confirmed pairing and, on completion, its local Snapin.
+    ['child' => 'remoteSnapins', 'column' => 'rspServerID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 35],
+    ['child' => 'remoteSnapins', 'column' => 'rspLocalID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 35],
     // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // means nothing once its server or its local image is gone, so each goes
     // with its parent (`satellite`, CASCADE). The storage group of a server is
@@ -713,4 +719,28 @@ return [
     // Require explicit removal before deleting a model with minimums so the
     // policy removal can be authorized and audited.
     ['child' => 'hardwareModelFirmwareMinimums', 'column' => 'hfmModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 32],
+    // Keep an active capture's store until the capture has finished.
+    ['child' => 'tasks', 'column' => 'taskCapturePathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 36],
+    // The marked shares of a node, and the wish for each one
+    // (gh3818-node-shares, #3818). CASCADE: the rows mean nothing without the
+    // node. `work`, so Recently Deleted does not keep them: a restored node
+    // must not bring back an old wish. The table is new, so there is nothing
+    // to sweep.
+    ['child' => 'nodeShares', 'column' => 'nshNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 37],
+    // The last Sync now of a sync item on a storage node (gh3848-sync-now,
+    // #3848). `work`, so Recently Deleted does not keep them: a restored item
+    // or node must not start an old copy. A row with no source node does
+    // nothing, so SET NULL there. The table is new, so there is nothing to
+    // sweep.
+    ['child' => 'syncNow', 'column' => 'snItemID', 'parent' => 'syncPaths', 'pcolumn' => 'spID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 38],
+    ['child' => 'syncNow', 'column' => 'snNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 38],
+    ['child' => 'syncNow', 'column' => 'snSourceID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 38],
+    // Keep an archive's historical store until the archive is removed.
+    ['child' => 'imageArchive', 'column' => 'iaPathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'satellite', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 39],
+    // Derived statistics use 0 for the legacy store and never keep a pool alive.
+    ['child' => 'imageArchiveStats', 'column' => 'iasStoreID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'audit', 'action' => 'none'],
+    // Targets exist only while this queued deletion still owns work.
+    ['child' => 'fileDeleteTargets', 'column' => 'fdtQueueID', 'parent' => 'fileDeleteQueue', 'pcolumn' => 'fdqID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 40],
+    ['child' => 'fileDeleteTargets', 'column' => 'fdtNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 40],
+    ['child' => 'fileDeleteTargets', 'column' => 'fdtPoolID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 40],
 ];

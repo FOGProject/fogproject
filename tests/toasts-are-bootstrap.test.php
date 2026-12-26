@@ -209,13 +209,14 @@ $t->check(
 $t->check(
     'the create-new send button is guarded and re-enabled on every path (#2723)',
     (bool)preg_match(
-        '~createnewSendBtn\.on\(\'click\',\s*function\(e\)\s*\{\s*e\.preventDefault\(\);\s*'
-        . 'if\s*\(createnewSendBtn\.prop\(\'disabled\'\)\)\s*\{\s*return;\s*\}\s*'
-        . 'createnewSendBtn\.prop\(\'disabled\',\s*true\);\s*'
-        . 'createForm\.processForm\(function\(err\)\s*\{\s*'
-        . 'createnewSendBtn\.prop\(\'disabled\',\s*false\);\s*'
-        . 'if\s*\(err\)\s*\{\s*return;\s*\}\s*table\.draw\(false\);\s*'
-        . '\$\.hideModal\(createnewModal\);~',
+        // $.registerCreateModal(), which $.registerListPage() uses (#3844).
+        '~sendBtn\.on\(\'click\',\s*function\(e\)\s*\{\s*e\.preventDefault\(\);\s*'
+        . 'if\s*\(sendBtn\.prop\(\'disabled\'\)\)\s*\{\s*return;\s*\}\s*'
+        . 'sendBtn\.prop\(\'disabled\',\s*true\);\s*'
+        . '\$\(\'#create-form\'\)\.processForm\(function\(err,\s*data\)\s*\{\s*'
+        . 'sendBtn\.prop\(\'disabled\',\s*false\);\s*'
+        . 'if\s*\(err\)\s*\{\s*return;\s*\}\s*'
+        . '\$\.hideModal\(modal\);\s*onCreate\(data\);~',
         $stripped
     )
 );

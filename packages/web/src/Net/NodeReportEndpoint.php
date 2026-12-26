@@ -60,6 +60,8 @@ use FOG\Util\ImageSource;
  *    mcRelease, mcState, mcStats, mcCancel, mcComplete, snapinStart, taskBind,
  *    bootArm, hostBoot (#2988): see NodeReportOps. They replace the other
  *    database writes of a node.
+ *  - shares (#3818): see NodeReportOps. The marked shares of the node.
+ *  - syncNow (#3848): see NodeReportOps. The requests to copy a sync item now.
  *
  * Every answer is a list with one result per operation: ok, changed (the row
  * moved), and an error text. A repeated operation answers ok with no change.
@@ -480,12 +482,14 @@ class NodeReportEndpoint extends FOGBase
         $sourceID = NodeReportOps::int($op['id'] ?? null, 1);
         $nodeID = NodeReportOps::int($op['nodeID'] ?? null, 1);
         $state = $op['state'] ?? null;
+        $poolID = NodeReportOps::int($op['poolID'] ?? null, 1);
         if (null === $sourceID || null === $nodeID || !self::_owns($nodeID, $nodes)
             || !in_array($state, ['ready', 'failed'], true)
+            || (isset($op['poolID']) && null === $poolID)
         ) {
             return NodeReportOps::no('refused');
         }
-        return $writes->deploymentPrepared($sourceID, $nodeID, $state)
+        return $writes->deploymentPrepared($sourceID, $nodeID, $state, $poolID)
             ? NodeReportOps::yes(true)
             : NodeReportOps::no('refused');
     }

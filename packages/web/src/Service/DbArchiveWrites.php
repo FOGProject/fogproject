@@ -90,9 +90,9 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state, ?int $poolID = null): bool
     {
-        return (new ImageArchiveManager())->deploymentPrepared($sourceID, $nodeID, $state);
+        return (new ImageArchiveManager())->deploymentPrepared($sourceID, $nodeID, $state, $poolID);
     }
 
     /**

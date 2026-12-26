@@ -31,6 +31,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/winpe-media-row.php';
 
 FogTestHarness::boot('task-data-state');
 $db = FogTestHarness::fakeDb();
@@ -183,6 +184,7 @@ $fixture = [
     'hostMAC' => [],
     'images' => [],
     'imageGroupAssoc' => [],
+    'winpeMedia' => [winpeMediaRow()],
     'nfsGroups' => [dsRow('StorageGroup', ['ngID' => 3, 'ngName' => 'default'])],
     'nfsGroupMembers' => [dsRow('StorageNode', ['ngmID' => 5, 'ngmMemberName' => 'master',
         'ngmGroupID' => 3, 'ngmIsMasterNode' => 1, 'ngmIsEnabled' => 1,
@@ -228,6 +230,10 @@ $db->pdo = new class($fixture) extends FogFakePdo {
     }
     public function prepare($sql)
     {
+        $placement = $this->legacyPlacementStatement($sql) ?? winpeMediaList($sql);
+        if (null !== $placement) {
+            return $placement;
+        }
         $this->log[] = $sql;
         preg_match('/FROM `(\w+)`/', $sql, $m);
         $rows = $this->fx[$m[1] ?? ''] ?? [];
@@ -531,21 +537,23 @@ class DataStateSession
         return null;
     }
 }
-foreach ([101 => DS_PC, 102 => DS_OTHER] as $id => $want) {
-    foreach (['deploy' => false, 'multicast' => new DataStateSession($id)] as $how => $mc) {
-        // A deploy that is not refused runs on into parts this rig lacks.
-        // Its error must give a red check, not stop the test.
-        try {
-            $answer = $boot->falseTasking($mc, new Image($id));
-        } catch (\Throwable $e) {
-            $answer = get_class($e) . ' ' . $e->getMessage();
-        }
-        $reason = $boot->takeReason();
-        $t->check(
-            "iPXE hostless $how of image $id is refused (got '$reason')",
-            $want === $reason && false === $answer
-        );
+foreach ([
+    ['deploy', 101, DS_PC], ['multicast', 101, DS_PC], ['deploy', 102, DS_OTHER], ['multicast', 102, DS_OTHER],
+    // A login or a PIN opens a WIM image (#3576), by the same states.
+    ['deploy', 201, DS_WIM], ['deploy', 202, DS_OTHER],
+] as [$how, $id, $want]) {
+    // A deploy that is not refused runs on into parts this rig lacks.
+    // Its error must give a red check, not stop the test.
+    try {
+        $answer = $boot->falseTasking('multicast' === $how ? new DataStateSession($id) : false, new Image($id));
+    } catch (\Throwable $e) {
+        $answer = get_class($e) . ' ' . $e->getMessage();
     }
+    $reason = $boot->takeReason();
+    $t->check(
+        "iPXE hostless $how of image $id is refused (got '$reason')",
+        $want === $reason && false === $answer
+    );
 }
 // The control: a state 0 image passes the rule. The rest of the boot needs
 // more than this rig has, so only the rule's answer is read.
@@ -575,8 +583,8 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 foreach ([
     100 => '', 101 => DS_PC, 102 => DS_OTHER,
-    // A PIN deploy has no registered host, so WIM refuses it in every state.
-    200 => DS_HOST, 201 => DS_HOST, 202 => DS_HOST,
+    // A PIN opens a WIM image too (#3576), by the same states.
+    200 => '', 201 => DS_WIM, 202 => DS_OTHER,
 ] as $id => $want) {
     $got = dsAttempt(function () use ($id) {
         \FOG\Items\BootPin::issueForImage($id, 1, 60);

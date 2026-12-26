@@ -41,6 +41,7 @@ use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageEngineChange;
+use FOG\Util\ImageEngineJob;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
@@ -83,6 +84,7 @@ class ImageManagement extends FOGPage
             _('Sector Size'),
             _('Protected'),
             _('Enabled'),
+            _('Replicate'),
             _('Captured')
         ];
         // Each <th> carries its DataTables data key, the same contract the
@@ -98,6 +100,7 @@ class ImageManagement extends FOGPage
             ['data-col' => 'sectorsize'],
             ['data-col' => 'protected'],
             ['data-col' => 'isEnabled'],
+            ['data-col' => 'toReplicate'],
             ['data-col' => 'deployed']
         ];
     }
@@ -974,7 +977,9 @@ class ImageManagement extends FOGPage
         // loads the page again. So only a WIM image gets these rows (#3384,
         // #3578, #3790).
         $engine = $this->obj->get('engine') ?: ImagingEngine::PARTCLONE;
-        $mayChangeEngine = self::mayPost('image', 'changeengine');
+        // The card of a change that runs has its own buttons (#3643).
+        $engineJob = $this->_engineJob();
+        $mayChangeEngine = null === $engineJob && self::mayPost('image', 'changeengine');
         $wimFields = [];
         if (ImagingEngine::WIM === $engine) {
             $wimFields[
@@ -1368,7 +1373,9 @@ class ImageManagement extends FOGPage
         unset($fields);
 
         $noData = ImagingEngine::dataRefusal($this->obj, false);
-        if ('' !== $noData) {
+        if (null !== $engineJob) {
+            echo self::_engineJobCard($engineJob);
+        } elseif ('' !== $noData) {
             echo '<div class="alert alert-warning" id="image-no-data">'
                 . \Initiator::e($noData)
                 . '</div>';
@@ -1406,10 +1413,30 @@ class ImageManagement extends FOGPage
             . '">'
             . '<p id="image-engine-question"></p>'
             . '<ul id="image-engine-refusals"></ul>'
+            // This and the name are for an image with data (#3643).
+            . '<p id="image-engine-folders-text"></p>'
+            . '<ul id="image-engine-folders"></ul>'
+            . '<p id="image-engine-generations"></p>'
             . '<ul id="image-engine-warnings"></ul>'
             . '<p id="image-engine-schedules-text"></p>'
             . '<ul id="image-engine-schedules"></ul>'
             . '<p id="image-engine-not-checked"></p>'
+            . '<div class="d-none" id="image-engine-confirm">'
+            . self::makeLabel('form-label', 'image-engine-name', _('Type the name of the image'))
+            . self::makeInput(
+                'form-control',
+                'image-engine-name',
+                '',
+                'text',
+                '',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                self::fogNoField()
+            )
+            . '</div>'
             . '<div class="alert alert-danger d-none" id="image-engine-error"></div>'
             . '</div>',
             self::makeButton(
@@ -1424,11 +1451,119 @@ class ImageManagement extends FOGPage
                 'btn btn-primary float-end d-none',
                 'type="button"'
             )
+            // On the right, unlike a red button on a page: float-start is the
+            // place and the style of the dismiss button here.
+            . self::makeButton(
+                'image-engine-delete',
+                _('Delete files and change engine'),
+                'btn btn-danger float-end d-none',
+                'type="button" disabled'
+            )
         );
     }
     /**
-     * The texts of that dialog, translated here and not in JS. {name}, {from}
-     * and {to} are filled in there.
+     * The change of the engine that deletes the files of this image (#3643).
+     *
+     * @throws \Exception when it cannot be read
+     *
+     * @return array|null as ImageEngineJob::view(). null also for an image
+     *                    that was deleted since the page loaded it
+     */
+    private function _engineJob(): ?array
+    {
+        try {
+            return ImageEngineJob::view((int)$this->obj->get('id'));
+        } catch (\Exception $e) {
+            if (HTTPResponseCodes::HTTP_NOT_FOUND !== $e->getCode()) {
+                throw $e;
+            }
+            return null;
+        }
+    }
+    /**
+     * The card of a change that deletes files first (#3643). It is complete
+     * without a script. fog.image.edit.js draws it again from the answers of
+     * enginestatus.
+     *
+     * @param array $job The job, as ImageEngineJob::view() gives it.
+     *
+     * @return string
+     */
+    private static function _engineJobCard(array $job): string
+    {
+        $i18n = self::_engineJobI18n();
+        $body = self::_engineJobBody($job);
+        // In one pass, so a user name with "{time}" in it stays as it is.
+        $fill = static function (string $text, array $values): string {
+            return \Initiator::e(strtr($text, $values));
+        };
+        $buttons = '';
+        if (self::mayPost('image', 'cancelengine')) {
+            $buttons .= self::makeButton(
+                'image-engine-job-cancel',
+                _('Cancel change'),
+                'btn btn-danger float-start',
+                'type="button"'
+            );
+        }
+        // Hidden and not left out: the job can stop while the page is open.
+        if (self::mayPost('image', 'retryengine') && Authorization::can('image.edit')) {
+            $buttons .= self::makeButton(
+                'image-engine-job-retry',
+                _('Retry'),
+                'btn btn-primary float-end' . ($job['canRetry'] ? '' : ' d-none'),
+                'type="button"'
+            );
+        }
+        return '<div class="alert alert-' . ($job['needsHelp'] ? 'danger' : 'warning') . '" id="image-engine-job"'
+            . ' data-started="' . ($job['started'] ? '1' : '0') . '"'
+            . ' data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '">'
+            . '<h4 class="alert-heading" id="image-engine-job-title">'
+            . $fill($i18n['title'], ['{from}' => $body['fromName'], '{to}' => $body['toName']])
+            . '</h4>'
+            . '<p class="mb-1"><strong id="image-engine-job-step">'
+            . \Initiator::e($i18n['steps'][$job['state']] ?? '')
+            . '</strong></p>'
+            . '<p id="image-engine-job-message">' . \Initiator::e($job['message']) . '</p>'
+            // Both are empty for a change that FOG has no record of.
+            . '<p class="mb-1" id="image-engine-job-by">'
+            . ('' === $body['created'] ? '' : $fill(
+                $i18n['by'],
+                ['{user}' => $job['createdBy'], '{time}' => $body['created']]
+            ))
+            . '</p>'
+            . '<p class="mb-1" id="image-engine-job-updated">'
+            . ('' === $body['updated'] ? '' : $fill($i18n['updated'], ['{time}' => $body['updated']]))
+            . '</p>'
+            . ('' === $buttons ? '' : '<div class="clearfix">' . $buttons . '</div>')
+            . '</div>';
+    }
+    /**
+     * The texts of that card, translated here and not in JS.
+     *
+     * @return array
+     */
+    private static function _engineJobI18n(): array
+    {
+        return [
+            'title' => _('Imaging engine change: {from} to {to}'),
+            'by' => _('Started by {user}, {time}'),
+            'updated' => _('Last change: {time}'),
+            'steps' => [
+                ImageEngineJob::QUEUED => _('Waiting to start'),
+                ImageEngineJob::FILES => _('Deleting files'),
+                ImageEngineJob::ARCHIVES => _('Deleting archived generations'),
+                ImageEngineJob::SETTLING => _('Last check'),
+                ImageEngineJob::FAILED => _('Stopped')
+            ],
+            'cancel' => _('Cancel the change? No file is deleted yet, so the image stays as it is.'),
+            'cancelStarted' => _('Cancel the change? FOG deleted files already. The image keeps its engine, and you must capture it again.'),
+            'retry' => _('Retry? FOG deletes the files that are still in the folders confirmed at the start, also files that came back.')
+        ];
+    }
+    /**
+     * The texts of the dialog of _engineModal(), translated here and not in
+     * JS. The words in braces are filled in there.
      *
      * @return array
      */
@@ -1438,6 +1573,17 @@ class ImageManagement extends FOGPage
             'loading' => _('Checking the image and the storage nodes...'),
             'toWim' => _('Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture or import before you can deploy it.'),
             'toPartclone' => _('Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture before you can deploy it.'),
+            'delete' => _('Change the imaging engine of {name} from {from} to {to}? FOG first deletes the files of this image. You cannot undo this.'),
+            'folders' => _('FOG deletes these folders:'),
+            'folder' => _('{folder} on {node}'),
+            'folderOutside' => _('{folder} on {node} (this storage node is not in a storage group of the image)'),
+            'generations' => _('FOG deletes these archived generations: {numbers}'),
+            'deleteNotes' => [
+                _('Boot PINs of this image are revoked now, also when you cancel later. Until the change is done, nobody can deploy or capture this image.'),
+                _('FOG does not find files that are still at an older path of this image. Copies on Remote FOG servers are not changed.'),
+                _('Do not copy files into the folder of this image while the change runs. FOG can delete them.'),
+                _('FOG deletes archived generations on a disabled storage node when that node is enabled again.')
+            ],
             'reset' => _('FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.'),
             'unsaved' => _('Unsaved changes on this page are lost.'),
             'schedules' => _('These schedules cannot run with the new engine. They stay, and FOG refuses them:'),
@@ -2900,7 +3046,15 @@ class ImageManagement extends FOGPage
                 if (session_status() === PHP_SESSION_ACTIVE) {
                     session_write_close();
                 }
-                $body = ImageEngineChange::preview($id);
+                $mayDelete = Authorization::can('image.delete');
+                $body = ImageEngineChange::preview($id, $mayDelete);
+                $stops = array_column($body['refusals'], 'code');
+                if (!$mayDelete && [] !== $stops && [] === array_diff($stops, ['data', 'generations'])) {
+                    $body['refusals'][] = [
+                        'code' => 'permission',
+                        'text' => _('You also need the permission to delete images.')
+                    ];
+                }
                 // No title and no msg: the dialog is the answer, and
                 // fog.image.edit.js shows no toast for it (#3773).
                 return [
@@ -2914,9 +3068,11 @@ class ImageManagement extends FOGPage
         );
     }
     /**
-     * Changes the imaging engine of an image that has no data.
+     * Changes the imaging engine of an image that has no data. With
+     * deletedata it starts the job that deletes the data first (#3643).
      *
-     * The route-level permission is image.edit.
+     * The route-level permission is image.edit. A delete also needs
+     * image.delete, the scope of a delete of the image, and its typed name.
      *
      * @return void
      */
@@ -2928,6 +3084,28 @@ class ImageManagement extends FOGPage
                 // The session stays open, unlike in the preview: the audit
                 // rows of the change and of each revoked boot PIN read from
                 // it how the user signed in.
+                if ($this->_postedDeleteData()) {
+                    Authorization::assertPermission('image.delete');
+                    Image::assertDeleteInScope([$id]);
+                    $name = (string)$Image->get('name');
+                    if (trim($this->_postedConfirmName()) !== trim($name)) {
+                        throw new \Exception(
+                            _('Type the name of the image to confirm the delete.'),
+                            HTTPResponseCodes::HTTP_BAD_REQUEST
+                        );
+                    }
+                    $job = ImageEngineJob::request($id, $this->_postedEngine(), $this->_postedEngineToken());
+                    Audit::record(
+                        ImageEngineJob::auditRow(
+                            Audit::IMAGE_ENGINE_DELETE_REQUESTED,
+                            $id,
+                            $name,
+                            $job['from'],
+                            $job['to']
+                        )
+                    );
+                    return self::_engineJobStarted($job);
+                }
                 $body = ImageEngineChange::change($id, $this->_postedEngine(), $this->_postedEngineToken());
                 Audit::record(
                     ImageEngineChange::auditRow(
@@ -2948,6 +3126,200 @@ class ImageManagement extends FOGPage
                 ];
             }
         );
+    }
+    /**
+     * Dispatch anchor for sub=retryengine, as verifyimage().
+     *
+     * @return void
+     */
+    public function retryengine()
+    {
+        $this->_postOnly(_('Change Imaging Engine Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=cancelengine, as verifyimage().
+     *
+     * @return void
+     */
+    public function cancelengine()
+    {
+        $this->_postOnly(_('Change Imaging Engine Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=enginestatus, as verifyimage().
+     *
+     * @return void
+     */
+    public function enginestatus()
+    {
+        $this->_postOnly(_('Change Imaging Engine Failed'));
+    }
+    /**
+     * Starts a stopped change of the engine again (#3643). It deletes files,
+     * so it asks what the start asked, the name aside.
+     *
+     * The route-level permission is image.delete.
+     *
+     * @return void
+     */
+    public function retryenginePost()
+    {
+        $this->_generationSub(
+            _('Change Imaging Engine Failed'),
+            function ($Image, $id) {
+                // Both here: the route-level permission is one of the two.
+                Authorization::assertPermission('image.edit');
+                Authorization::assertPermission('image.delete');
+                Image::assertDeleteInScope([$id]);
+                $job = ImageEngineJob::retry($id);
+                Audit::record(
+                    ImageEngineJob::auditRow(
+                        Audit::IMAGE_ENGINE_DELETE_RETRIED,
+                        $id,
+                        (string)$Image->get('name'),
+                        $job['from'],
+                        $job['to'],
+                        $job['started']
+                    )
+                );
+                return self::_engineJobStarted($job);
+            }
+        );
+    }
+    /**
+     * Ends a change of the engine that deletes files, and keeps the engine
+     * (#3643).
+     *
+     * The route-level permission is image.edit.
+     *
+     * @return void
+     */
+    public function cancelenginePost()
+    {
+        $this->_generationSub(
+            _('Change Imaging Engine Failed'),
+            function ($Image, $id) {
+                // Read first: the cancel removes the job, and the audit row
+                // names both engines.
+                $job = ImageEngineJob::view($id);
+                if (null === $job) {
+                    throw new \Exception(
+                        _('The imaging engine of this image is not being changed.'),
+                        HTTPResponseCodes::HTTP_CONFLICT
+                    );
+                }
+                $body = ImageEngineJob::cancel($id);
+                Audit::record(
+                    ImageEngineJob::auditRow(
+                        Audit::IMAGE_ENGINE_DELETE_CANCELED,
+                        $id,
+                        (string)$Image->get('name'),
+                        $job['from'],
+                        $job['to'],
+                        $body['deleted']
+                    )
+                );
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    $body + [
+                        'title' => _('Change Imaging Engine'),
+                        'msg' => $body['deleted']
+                            ? _('The change is canceled. Files were deleted already, so capture the image again before you deploy it.')
+                            : _('The change is canceled. The image is as it was. Its boot PINs stay revoked.')
+                    ]
+                ];
+            }
+        );
+    }
+    /**
+     * Answers what a change of the engine that deletes files does now
+     * (#3643). It reads the database only.
+     *
+     * The route-level permission is image.view.
+     *
+     * @return void
+     */
+    public function enginestatusPost()
+    {
+        $this->_generationSub(
+            _('Change Imaging Engine Failed'),
+            function ($Image, $id) {
+                $job = ImageEngineJob::view($id);
+                // No title and no msg, as in the preview.
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    null === $job ? ['job' => null] : self::_engineJobBody($job)
+                ];
+            }
+        );
+    }
+    /**
+     * The answer for a job that starts, or starts again.
+     *
+     * @param array $job The job, as ImageEngineJob::view() gives it.
+     *
+     * @return array [code, body]
+     */
+    private static function _engineJobStarted(array $job): array
+    {
+        return [
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            self::_engineJobBody($job) + [
+                'title' => _('Change Imaging Engine'),
+                'msg' => _('FOG deletes the files of this image now. The page shows the progress.')
+            ]
+        ];
+    }
+    /**
+     * A job, and beside it what a person reads in another form: the names of
+     * the engines, and the times in the zone and format of the reader.
+     *
+     * @param array $job The job, as ImageEngineJob::view() gives it.
+     *
+     * @return array
+     */
+    private static function _engineJobBody(array $job): array
+    {
+        return [
+            'job' => $job,
+            'fromName' => self::_engineName($job['from']),
+            'toName' => self::_engineName($job['to']),
+            'created' => self::_shownTime($job['created']),
+            'updated' => self::_shownTime($job['updated'])
+        ];
+    }
+    /**
+     * A stored time in the zone and format of the reader.
+     *
+     * @param string $stored The time, as the database has it.
+     *
+     * @return string '' for none
+     */
+    private static function _shownTime($stored): string
+    {
+        return self::validDate($stored)
+            ? self::formatTime($stored, self::displayFormat('datetime'))
+            : '';
+    }
+    /**
+     * Did the dialog ask to delete the data of the image? A method of its
+     * own, as _postedWimIndex() is.
+     *
+     * @return bool false for any value that is not 1, and for a list
+     */
+    protected function _postedDeleteData()
+    {
+        return '1' === filter_input(INPUT_POST, 'deletedata');
+    }
+    /**
+     * The name that confirms the delete. A method of its own, as
+     * _postedWimIndex() is.
+     *
+     * @return string '' when it is missing or a list
+     */
+    protected function _postedConfirmName()
+    {
+        return (string)filter_input(INPUT_POST, 'confirmname');
     }
     /**
      * The engine that the dialog posts. A method of its own, as
@@ -3016,6 +3388,46 @@ class ImageManagement extends FOGPage
     protected function _postedWimFileId()
     {
         return (string)filter_input(INPUT_POST, 'fileId');
+    }
+    /**
+     * Dispatch anchor for sub=itemswitch. A GET never does the work.
+     *
+     * @return void
+     */
+    public function itemswitch()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Sets Enabled or Replicate of the posted images. See
+     * FOGPagePost::postItemSwitch().
+     *
+     * @return void
+     */
+    public function itemswitchPost()
+    {
+        $this->postItemSwitch();
+    }
+    /**
+     * The four buttons of the list that set Enabled and Replicate (#3843).
+     *
+     * FOGPage::process() draws them for a user whose post is accepted. Static,
+     * as massEditActions(): a public method that is not static is a sub.
+     *
+     * @return array ['button' => string, 'modal' => string]
+     */
+    public static function itemSwitchActions()
+    {
+        return ['button' => self::itemSwitchButtons(self::_disableText()), 'modal' => ''];
+    }
+    /**
+     * What Disable also does to an image, for the question before it.
+     *
+     * @return string
+     */
+    private static function _disableText()
+    {
+        return _('FOG refuses a deploy of a disabled image.');
     }
     /**
      * Dispatch anchor for sub=verifyimage. A GET never does the work.
@@ -3219,9 +3631,7 @@ class ImageManagement extends FOGPage
                 // sends the stored value.
                 foreach ($lists as &$rows) {
                     foreach ($rows as &$row) {
-                        $row['created'] = self::validDate($row['created'])
-                            ? self::formatTime($row['created'], self::displayFormat('datetime'))
-                            : '';
+                        $row['created'] = self::_shownTime($row['created']);
                     }
                     unset($row);
                 }
@@ -5109,6 +5519,8 @@ class ImageManagement extends FOGPage
             'replica' => _('Replica node'),
             'enabled' => _('Enabled'),
             'disabled' => _('Disabled'),
+            'enabledOn' => _('This image is enabled.'),
+            'enabledOff' => _('This image is disabled. FOG refuses a deploy of it and starts no new copy.'),
             'replicateOn' => _('Replicated to the other nodes of the group.'),
             'replicateOff' => _('Not replicated: Replicate is off for this image.'),
             'primary' => _('Primary')
@@ -5162,6 +5574,7 @@ class ImageManagement extends FOGPage
         echo '<h4 class="card-title">' . _('Storage') . '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
+        echo '<p class="mb-0" id="image-overview-enabled"></p>';
         echo '<p class="mb-2" id="image-overview-replicate"></p>';
         echo '<table id="image-overview-nodes" '
             . 'class="table table-sm table-striped mb-0">';
@@ -5195,6 +5608,15 @@ class ImageManagement extends FOGPage
                 'btn btn-primary float-end',
                 'type="button"'
             );
+            if (self::mayPost('image', 'itemswitch')) {
+                $current = ['isEnabled' => (int)$this->obj->get('isEnabled')];
+                // Image::save() refuses Replicate for an image that uses the WIM
+                // file of another image: it has no files of its own.
+                if (!WimEdition::isEdition($this->obj)) {
+                    $current['toReplicate'] = (int)$this->obj->get('toReplicate');
+                }
+                echo self::itemSwitchButtons(self::_disableText(), $current);
+            }
             echo '</div>';
         }
         echo '</div>';
@@ -5214,7 +5636,8 @@ class ImageManagement extends FOGPage
             json_encode(
                 self::overviewImages(
                     trim((string)self::requestParam('search', '')),
-                    Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
+                    Authorization::scopedObjectWhere('image', '`images`.`imageID`')
                 )
             )
         );
@@ -5222,16 +5645,18 @@ class ImageManagement extends FOGPage
     /**
      * The images, filtered by name.
      *
-     * Images are not site-scoped, so the list has no image scope. One query:
-     * the host count is a correlated COUNT, not an Image object per row, and
+     * One query: the host count is a correlated COUNT, not an Image object per row, and
      * it counts only the hosts the user's sites reach.
      *
-     * @param string      $search    Text the name must contain; '' for all.
-     * @param string|null $hostWhere The host scope fragment, or null for none.
+     * @param string      $search     Text the name must contain; '' for all.
+     * @param string|null $hostWhere  The host scope fragment, or null for none.
+     * @param string|null $imageWhere The image scope fragment, or null for
+     *                                none. Core does not scope images; a
+     *                                plugin may, as it does for the list.
      *
      * @return array ['images' => [id, name, hosts], 'more' => bool]
      */
-    public static function overviewImages($search, $hostWhere = null)
+    public static function overviewImages($search, $hostWhere = null, $imageWhere = null)
     {
         $sql = 'SELECT `images`.`imageID` AS `id`, `images`.`imageName` AS `name`, '
             . '(SELECT COUNT(*) FROM `hosts` '
@@ -5239,6 +5664,9 @@ class ImageManagement extends FOGPage
             . (null === $hostWhere ? '' : ' AND (' . $hostWhere . ')')
             . ') AS `hosts` '
             . 'FROM `images` WHERE 1=1';
+        if (null !== $imageWhere) {
+            $sql .= ' AND (' . $imageWhere . ')';
+        }
         $binds = [];
         if ('' !== $search) {
             // A literal match: % and _ in the search are not wildcards.
@@ -5496,6 +5924,7 @@ class ImageManagement extends FOGPage
                     'lastCapture' => $activity['last']['capture'],
                     'lastDeploy' => $activity['last']['deploy'],
                     'kinds' => $activity['kinds'],
+                    'enabled' => (bool)$this->obj->get('isEnabled'),
                     'replicate' => (bool)$this->obj->get('toReplicate'),
                     'size' => self::formatByteSize($this->obj->get('srvsize')),
                     'groups' => $groups

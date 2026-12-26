@@ -1,0 +1,613 @@
+<?php
+/**
+ * The notices above every page.
+ *
+ * PHP version 7.4+
+ *
+ * @category Notices
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Util;
+
+use FOG\Auth\Authorization;
+use FOG\Auth\Identity;
+use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
+use FOG\Items\UserPref;
+use FOG\Managers\PluginManager;
+use FOG\Managers\UserPrefManager;
+use FOG\Net\CertExpiry;
+use FOG\Net\NetworkServices;
+use FOG\Router\Route;
+
+/**
+ * The notices above every page (#3974).
+ *
+ * Each check answers one of three things: a fact (the problem is there),
+ * false (nothing is wrong), or null (it cannot tell). Only a fact shows a
+ * notice. Only false, from a check that ran now, deletes the choice of the
+ * user to hide it, so a problem that is solved and comes back shows again.
+ *
+ * The answers stay in the session for CACHE_TTL, under the ID of the
+ * effective user. The session holds facts, never the translated text, and
+ * the permission and the preference are read on every request.
+ *
+ * A user hides a notice with the preference PREF_PREFIX and its key. The
+ * value is {"stamp": "...", "until": <unix time or null>}. It decides only
+ * what shows, never access.
+ *
+ * @category Notices
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class Notices extends FOGBase
+{
+    /**
+     * How long the session keeps the answer of a check, in seconds.
+     *
+     * @var int
+     */
+    const CACHE_TTL = 300;
+    /**
+     * The session key of the answers: user ID => notice key => ts and fact.
+     *
+     * @var string
+     */
+    const SESSION_KEY = 'FOG_NOTICES';
+    /**
+     * What the preference that hides a notice starts with.
+     *
+     * @var string
+     */
+    const PREF_PREFIX = 'notice.';
+    /**
+     * The levels, the most serious first.
+     *
+     * @var array
+     */
+    const LEVELS = ['danger', 'warning'];
+    /**
+     * The stamp of a notice that has only one state.
+     *
+     * @var string
+     */
+    const STAMP_FIXED = '1';
+    /**
+     * The keys of the core notices, in the order they show.
+     *
+     * @var array
+     */
+    const KEYS = [
+        'plugin-update',
+        'login-retention',
+        'stored-key',
+        'https-certificate'
+    ];
+
+    /**
+     * The notices the signed-in user sees now, the most serious first.
+     *
+     * @param bool  $fresh   true runs each check again
+     * @param int   $now     the time now, Unix seconds
+     * @param array $session the session, which keeps the answers
+     *
+     * @return array one array per notice: key, stamp, level, title, text and
+     *               link (url and text, or null)
+     */
+    public static function visible(bool $fresh, int $now, array &$session): array
+    {
+        $userID = (int)self::$FOGUser->get('id');
+        if ($userID < 1) {
+            return [];
+        }
+        $prefs = self::_prefs($userID);
+        $notices = [];
+        foreach (self::KEYS as $key) {
+            if (!self::_permitted($key)) {
+                continue;
+            }
+            $kept = $session[self::SESSION_KEY][$userID][$key] ?? null;
+            if ($fresh || !self::_keeps($kept, $now)) {
+                $kept = ['ts' => $now, 'fact' => self::_run($key, $session)];
+                $session[self::SESSION_KEY][$userID][$key] = $kept;
+                if (false === $kept['fact']) {
+                    self::_forget($userID, $key, $prefs);
+                }
+            }
+            if (is_array($kept['fact'])) {
+                $notices[] = ['key' => $key] + self::_describe($key, $kept['fact']);
+            }
+        }
+        $notices = array_merge($notices, self::_fromPlugins());
+
+        return self::_rank(
+            array_filter(
+                $notices,
+                static function (array $notice) use ($prefs, $now): bool {
+                    return !self::_hidden(
+                        $prefs[self::PREF_PREFIX . $notice['key']] ?? '',
+                        $notice['stamp'],
+                        $now
+                    );
+                }
+            )
+        );
+    }
+    /**
+     * The names of notices, for the list of the hidden ones (#3975): the core
+     * notices, and those that plugins raise now.
+     *
+     * @return array notice key => name
+     */
+    public static function names(): array
+    {
+        return self::_coreNames() + array_column(self::_fromPlugins(), 'title', 'key');
+    }
+    /**
+     * The fixed names of the core notices. A title can hold a number that is
+     * known only while the notice is raised.
+     *
+     * @return array notice key => name
+     */
+    private static function _coreNames(): array
+    {
+        return [
+            'plugin-update' => _('Plugins need a database update'),
+            'login-retention' => _('Host login records are kept forever'),
+            'stored-key' => _('Stored secret key missing or wrong'),
+            'https-certificate' => _('HTTPS certificate')
+        ];
+    }
+    /**
+     * Whether the user may see a notice.
+     *
+     * The stored key and the certificate show to every signed-in user, as
+     * they did on the Dashboard.
+     *
+     * @param string $key the notice key
+     *
+     * @return bool
+     */
+    private static function _permitted(string $key): bool
+    {
+        switch ($key) {
+            case 'plugin-update':
+                // The permission that the post of the update needs.
+                return Authorization::can(
+                    Authorization::resolvePagePermission('plugin', 'upgrade', true)
+                );
+            case 'login-retention':
+                // The permission that the retention settings need (ADR 0021
+                // Decision 9): no one else can act on the notice.
+                return Authorization::can('audit.manage');
+            case 'stored-key':
+            case 'https-certificate':
+                return true;
+        }
+        return false;
+    }
+    /**
+     * Runs one check, with every failed read as an exception.
+     *
+     * getSetting() and getCount() answer a failed read with an empty value
+     * or end the request. Here a failed read must be "cannot tell", never
+     * "nothing is wrong".
+     *
+     * @param string $key     the notice key
+     * @param array  $session the session, the second cache of CertExpiry
+     *
+     * @return array|false|null the fact, false for nothing wrong, or null
+     */
+    private static function _run(string $key, array &$session)
+    {
+        $throwing = PDODB::$throwOnQueryError;
+        PDODB::$throwOnQueryError = true;
+        Route::$_rethrowDepth++;
+        try {
+            switch ($key) {
+                case 'plugin-update':
+                    return self::_checkPluginUpdate();
+                case 'login-retention':
+                    return self::_checkLoginRetention();
+                case 'stored-key':
+                    return self::_checkStoredKey();
+                case 'https-certificate':
+                    return self::_checkHttpsCertificate($session);
+            }
+            return null;
+        } catch (\Throwable $e) {
+            self::logFault('Notice ' . $key . ': ' . $e->getMessage());
+            return null;
+        } finally {
+            Route::$_rethrowDepth--;
+            PDODB::$throwOnQueryError = $throwing;
+        }
+    }
+    /**
+     * Whether installed plugins wait for a database update.
+     *
+     * @return array|false
+     */
+    private static function _checkPluginUpdate()
+    {
+        $waiting = [];
+        foreach ((new PluginManager())->getPluginsNeedingUpdate() as $plugin) {
+            $waiting[] = [
+                (string)$plugin->get('name'),
+                (string)$plugin->get('version')
+            ];
+        }
+        if (!count($waiting)) {
+            return false;
+        }
+        sort($waiting);
+        return [
+            'stamp' => hash('sha256', (string)json_encode($waiting)),
+            'level' => 'warning',
+            'count' => count($waiting)
+        ];
+    }
+    /**
+     * Whether host login records are kept forever.
+     *
+     * ADR 0023 Decision 7. A new install gets a bounded window from the
+     * installer. An upgrade does not, because some administrators must keep
+     * the records by law, so this notice asks for the choice instead.
+     *
+     * Nothing is wrong once a window is set, or while the table is empty: a
+     * server that never recorded a login has no question to answer yet.
+     *
+     * @return array|false
+     */
+    private static function _checkLoginRetention()
+    {
+        if ((int)self::getSetting('FOG_USERTRACKING_RETENTION_DAYS') > 0
+            || Route::getCount('usertracking') < 1
+        ) {
+            return false;
+        }
+        return ['stamp' => self::STAMP_FIXED, 'level' => 'warning'];
+    }
+    /**
+     * Whether stored.key is missing, or is another server's key, while
+     * sealed values exist (#3156).
+     *
+     * @return array|false
+     */
+    private static function _checkStoredKey()
+    {
+        // hasCanary() reads a failed query as "no canary", which is "nothing
+        // is wrong" here. This read throws instead, and fills the cache that
+        // hasCanary() reads.
+        self::getSetting(StoredSecret::CANARY_SETTING);
+        // The canary row exists once the sweep sealed anything, in the core
+        // or in a plugin. No scan of the columns that hold sealed values.
+        if (!StoredSecret::hasCanary() || StoredSecret::usable()) {
+            return false;
+        }
+        return ['stamp' => self::STAMP_FIXED, 'level' => 'danger'];
+    }
+    /**
+     * Whether the served HTTPS certificate is near its end or past it (#2590).
+     *
+     * CertExpiry keeps the end time for an hour, so a fresh check opens no
+     * connection to this server. With no HTTPS listener, or a certificate
+     * that cannot be read, the check cannot tell.
+     *
+     * @param array $session the session, the second cache of CertExpiry
+     *
+     * @return array|false|null
+     */
+    private static function _checkHttpsCertificate(array &$session)
+    {
+        $validTo = CertExpiry::cached(
+            static function () {
+                return CertExpiry::servedExpiry(new NetworkServices());
+            },
+            FOG_CACHE_DIR . DS . 'cert-expiry.cache.json',
+            time(),
+            $session
+        );
+        if (null === $validTo) {
+            return null;
+        }
+        $banner = CertExpiry::banner(CertExpiry::daysLeft($validTo, time()));
+        if (null === $banner) {
+            return false;
+        }
+        return [
+            'stamp' => $banner['level'] . ':' . $validTo,
+            'level' => $banner['level'],
+            'days' => $banner['days']
+        ];
+    }
+    /**
+     * The notice of a fact, in the language of this request.
+     *
+     * @param string $key  the notice key
+     * @param array  $fact stamp, level and the numbers of the check
+     *
+     * @return array stamp, level, title, text and link, all plain text
+     */
+    private static function _describe(string $key, array $fact): array
+    {
+        $title = $text = '';
+        $link = null;
+        switch ($key) {
+            case 'plugin-update':
+                $title = sprintf(
+                    ngettext(
+                        '%d plugin needs a database update',
+                        '%d plugins need a database update',
+                        $fact['count']
+                    ),
+                    $fact['count']
+                );
+                $text = _('Apply the update on the Plugins page.');
+                $link = ['url' => '?node=plugin', 'text' => _('Open Plugins')];
+                break;
+            case 'login-retention':
+                $title = self::_coreNames()[$key];
+                $text = _('This server records which person signed in to which '
+                    . 'machine, and when, and no retention window is set.');
+                $link = [
+                    'url' => '?node=about&sub=settings&search=FOG_USERTRACKING_RETENTION_DAYS',
+                    'text' => _('Choose a window')
+                ];
+                break;
+            case 'stored-key':
+                $title = self::_coreNames()[$key];
+                $text = _('AD joins, LDAP binds, storage-node logins fail. Restore /etc/fog/pki/secrets/stored.key.');
+                break;
+            case 'https-certificate':
+                $title = 'danger' === $fact['level']
+                    ? _('The HTTPS certificate has expired')
+                    : sprintf(
+                        ngettext(
+                            'The HTTPS certificate expires in %d day',
+                            'The HTTPS certificate expires in %d days',
+                            $fact['days']
+                        ),
+                        $fact['days']
+                    );
+                $text = _('Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web');
+                break;
+        }
+        return [
+            'stamp' => $fact['stamp'],
+            'level' => $fact['level'],
+            'title' => $title,
+            'text' => $text,
+            'link' => $link
+        ];
+    }
+    /**
+     * The notices that plugins add with the event NOTICES_DATA.
+     *
+     * A listener adds a list of notices under the name of its plugin:
+     *
+     *     $arguments['notices'][$this->node][] = [
+     *         'key' => 'expired', 'stamp' => '2026-12', 'level' => 'warning',
+     *         'title' => _('...'), 'text' => _('...'),
+     *         'link' => ['url' => '?node=...', 'text' => _('...')]
+     *     ];
+     *
+     * The event fires on each request, and nothing here is kept in the
+     * session: the listener tests the permission and keeps its own cost low.
+     *
+     * @return array
+     */
+    private static function _fromPlugins(): array
+    {
+        /** @var array $added */
+        $added = [];
+        try {
+            self::$HookManager->processEvent('NOTICES_DATA', ['notices' => &$added]);
+        } catch (\Throwable $e) {
+            self::logFault('NOTICES_DATA: ' . $e->getMessage());
+        }
+        $notices = [];
+        foreach ((array)$added as $plugin => $list) {
+            foreach ((array)$list as $notice) {
+                $clean = self::_clean((string)$plugin, $notice);
+                if (null === $clean) {
+                    self::logFault('NOTICES_DATA: a notice of "' . $plugin . '" has a bad field');
+                    continue;
+                }
+                $notices[] = $clean;
+            }
+        }
+        return $notices;
+    }
+    /**
+     * The notice of a plugin with its prefixed key, or null for a bad field.
+     *
+     * A link that leaves this server is dropped and logged, and the notice
+     * shows without it: the warning still reaches the user.
+     *
+     * @param string $plugin the name of the plugin
+     * @param mixed  $notice what the listener added
+     *
+     * @return array|null
+     */
+    private static function _clean(string $plugin, $notice): ?array
+    {
+        if (!is_array($notice)
+            || !preg_match('/\A[a-z0-9][a-z0-9_-]*\z/', $plugin)
+            || !in_array($notice['level'] ?? null, self::LEVELS, true)
+        ) {
+            return null;
+        }
+        foreach (['key', 'stamp', 'title', 'text'] as $field) {
+            if (!is_string($notice[$field] ?? null) || '' === trim($notice[$field])) {
+                return null;
+            }
+        }
+        // JSON replaces a bad byte, so the browser would store another stamp
+        // and the notice would never hide.
+        if (!preg_match('//u', $notice['stamp'])) {
+            return null;
+        }
+        // Lowercase, because the column of the preference key ignores case.
+        $key = 'plugin.' . $plugin . '.' . $notice['key'];
+        if (!preg_match('/\A[a-z0-9][a-z0-9._-]*\z/', $notice['key'])
+            || strlen(self::PREF_PREFIX . $key) > UserPref::MAX_KEY_BYTES
+        ) {
+            return null;
+        }
+        $link = $notice['link'] ?? null;
+        if (null !== $link) {
+            if (!is_array($link)
+                || !is_string($link['url'] ?? null)
+                || !is_string($link['text'] ?? null)
+                || '' === trim($link['text'])
+            ) {
+                return null;
+            }
+            if (self::_onThisServer($link['url'])) {
+                $link = ['url' => $link['url'], 'text' => $link['text']];
+            } else {
+                self::logFault('NOTICES_DATA: the link of "' . $key . '" is not a path on this server');
+                $link = null;
+            }
+        }
+        return [
+            'key' => $key,
+            'stamp' => $notice['stamp'],
+            'level' => $notice['level'],
+            'title' => $notice['title'],
+            'text' => $notice['text'],
+            'link' => $link
+        ];
+    }
+    /**
+     * Whether a link is a path on this server.
+     *
+     * A query, an absolute path or a relative one that starts with a dot. A
+     * second slash or a backslash after the first starts a host name in a
+     * browser, and a browser drops a tab or a line break inside a URL, so no
+     * backslash, white space or control character passes.
+     *
+     * @param string $url the link
+     *
+     * @return bool
+     */
+    private static function _onThisServer(string $url): bool
+    {
+        return 1 === preg_match('#\A(?:\?|/(?!/)|\.\.?/)[^\x00-\x20\x7f\\\\]*\z#', $url);
+    }
+    /**
+     * The notices with the most serious level first. The order inside a
+     * level stays.
+     *
+     * @param array $notices the notices
+     *
+     * @return array
+     */
+    private static function _rank(array $notices): array
+    {
+        $ranked = [];
+        foreach (self::LEVELS as $level) {
+            foreach ($notices as $notice) {
+                if ($level === $notice['level']) {
+                    $ranked[] = $notice;
+                }
+            }
+        }
+        return $ranked;
+    }
+    /**
+     * Whether the session still keeps an answer.
+     *
+     * @param mixed $kept ts and fact
+     * @param int   $now  the time now, Unix seconds
+     *
+     * @return bool
+     */
+    private static function _keeps($kept, int $now): bool
+    {
+        return is_array($kept)
+            && $kept['ts'] <= $now
+            && $now - $kept['ts'] < self::CACHE_TTL;
+    }
+    /**
+     * The hide choices of a user. A read that fails answers none, so every
+     * notice shows.
+     *
+     * @param int $userID the user
+     *
+     * @return array preference key => value
+     */
+    private static function _prefs(int $userID): array
+    {
+        try {
+            return (new UserPrefManager())->fetchPrefix($userID, self::PREF_PREFIX);
+        } catch (\Throwable $e) {
+            self::logFault('Notice preferences: ' . $e->getMessage());
+            return [];
+        }
+    }
+    /**
+     * Deletes the hide choice for a problem that is solved.
+     *
+     * Not during an impersonation: that is a view of the user's account, and
+     * the user did not see that the problem was solved.
+     *
+     * @param int    $userID the user
+     * @param string $key    the notice key
+     * @param array  $prefs  the hide choices of the user
+     *
+     * @return void
+     */
+    private static function _forget(int $userID, string $key, array $prefs): void
+    {
+        if (isset($prefs[self::PREF_PREFIX . $key]) && !Identity::isImpersonating()) {
+            (new UserPrefManager())->clear($userID, self::PREF_PREFIX . $key);
+        }
+    }
+    /**
+     * Whether a stored choice hides a notice now.
+     *
+     * Anything but the same stamp with an "until" of null or a future time
+     * does not hide it: a value that is not valid JSON, a text, a negative
+     * number.
+     *
+     * @param string $value the stored preference, '' for none
+     * @param string $stamp the stamp of the notice
+     * @param int    $now   the time now, Unix seconds
+     *
+     * @return bool
+     */
+    private static function _hidden(string $value, string $stamp, int $now): bool
+    {
+        $choice = self::choice($value);
+        return null !== $choice
+            && $choice['stamp'] === $stamp
+            && (null === $choice['until'] || $choice['until'] > $now);
+    }
+    /**
+     * Reads a stored choice to hide a notice.
+     *
+     * @param string $value the stored preference, '' for none
+     *
+     * @return array|null stamp and until (Unix seconds, null for permanently);
+     *                    null for a value that hides nothing
+     */
+    public static function choice(string $value): ?array
+    {
+        $choice = json_decode($value, true);
+        if (!is_array($choice)
+            || !array_key_exists('until', $choice)
+            || (null !== $choice['until'] && !is_int($choice['until']))
+        ) {
+            return null;
+        }
+        return ['stamp' => $choice['stamp'] ?? null, 'until' => $choice['until']];
+    }
+}

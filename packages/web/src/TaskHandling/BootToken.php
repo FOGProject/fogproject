@@ -29,7 +29,7 @@ use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Net\TaskBootArm;
 use FOG\Service\NodeWrites;
-use FOG\Util\StoragePaths;
+use FOG\Util\WimEdition;
 
 /**
  * Issues and finds the single-use boot token of a hostless task.
@@ -39,13 +39,16 @@ use FOG\Util\StoragePaths;
  * carries the MAC the machine booted with and the menu user. FOS has no host
  * row to be found by, so the boot menu hands it a token on the kernel command
  * line (`fogtoken=<raw>`) and FOS sends it back on every report (forum 18086).
+ * The FOG WinPE script reads it in fog.ini, for the deploy of a WIM image
+ * (#3576).
  *
  * The raw token is bin2hex(random_bytes(32)). Only sha256 of it is stored
  * (tasks.taskTokenHash, indexed), so a database read does not give a usable
  * token. The token is single-use in scope, not in count: it finds exactly one
  * active hostless task, and only from a request that also names that task's
- * MAC. When the task leaves the active states the token finds nothing, and a
- * report that still carries it is refused: see resolve() (#3877).
+ * MAC. When the task leaves the active states, or its row is deleted, the
+ * token finds nothing, and a report that still carries it is refused: see
+ * resolve() (#3877, #3898).
  *
  * @category BootToken
  * @package  FOGProject
@@ -56,7 +59,8 @@ use FOG\Util\StoragePaths;
 class BootToken extends FOGBase
 {
     /**
-     * The name of the kernel argument and of the POST/GET field.
+     * The name of the kernel argument, of the POST/GET field and of the key
+     * in fog.ini.
      *
      * @var string
      */
@@ -87,11 +91,18 @@ class BootToken extends FOGBase
      * @param string                $bootIp    the IP that booted it
      *                                         (REMOTE_ADDR), which owns the
      *                                         task's FOS secrets (#2607).
-     * @param bool                  $shutdown  the "Shut down after deploy"
+     * @param bool                  $shutdown  shut down after the deploy: the
      *                                         flag of the hardware model
-     *                                         (#3584). A node does not send it:
-     *                                         a deploy by model always runs on
+     *                                         (#3584), or every source of it
+     *                                         for a WIM task (#3576). A node
+     *                                         does not send it: both start on
      *                                         the main server.
+     * @param array                 $wim       fields of a WIM task (#3576):
+     *                                         diskselect and the keys of
+     *                                         WimEdition::TASK_FIELDS. Any
+     *                                         other key issues nothing. A node
+     *                                         does not send it: a WIM deploy
+     *                                         starts on the main server.
      *
      * @return string|null the raw token, or null if no task was saved.
      */
@@ -103,9 +114,14 @@ class BootToken extends FOGBase
         $createdBy,
         $mc = null,
         $bootIp = '',
-        $shutdown = false
+        $shutdown = false,
+        array $wim = []
     ) {
         try {
+            $unknown = array_diff_key($wim, ['diskselect' => 0] + WimEdition::TASK_FIELDS);
+            if ([] !== $unknown) {
+                throw new \InvalidArgumentException('Not a field of a WIM task: ' . implode(', ', array_keys($unknown)));
+            }
             $mac = strtolower(trim((string)$mac));
             // A storage node writes nothing (#2988, ADR 0062). It sends the
             // type, the image, the node, the MAC, the menu user, the session
@@ -140,6 +156,9 @@ class BootToken extends FOGBase
             // (#2286). A hardware model sets it the same way (#3584).
             if ($shutdown) {
                 $Task->set('shutdown', 1);
+            }
+            foreach ($wim as $field => $value) {
+                $Task->set($field, $value);
             }
             if ($mc && $mc->isValid()) {
                 $Task->set('shutdown', $mc->get('shutdown') ? 1 : 0);
@@ -182,8 +201,10 @@ class BootToken extends FOGBase
             );
             return $raw;
         } catch (\Exception $e) {
-            // Imaging must never be blocked by this: the caller boots the
-            // machine without a token, as it did before this existed.
+            // A FOS deploy must never be blocked by this: its caller boots
+            // the machine without a token, as it did before this existed. A
+            // multicast join, a deploy by hardware model and a WIM deploy
+            // need the token, so their callers refuse.
             self::logFault(
                 sprintf(
                     '%s: %s: %s',
@@ -222,13 +243,6 @@ class BootToken extends FOGBase
         ) {
             throw new DeployRefused(_('Archived deployment source is unavailable'));
         }
-        try {
-            $root = StoragePaths::resolve($image, $node)['path'];
-        } catch (\PDOException $error) {
-            throw $error;
-        } catch (\RuntimeException $error) {
-            throw new DeployRefused($error->getMessage(), 0, $error);
-        }
         $type = new TaskType(TaskType::DEPLOY);
         $raw = bin2hex(random_bytes(32));
         $task = self::_hostlessTask($type, $image, $node, $mac, $createdBy, $raw)
@@ -245,7 +259,6 @@ class BootToken extends FOGBase
             $imageID,
             $generation,
             $nodeID,
-            $root,
             $clientArch,
             $task
         ): void {
@@ -264,7 +277,7 @@ class BootToken extends FOGBase
             if (!$task->save()) {
                 throw new \RuntimeException(_('Failed to save the task'));
             }
-            $archives->holdForDeployment($imageID, $generation, $nodeID, 'task', (int)$task->get('id'), $root, $legacy);
+            $archives->holdForDeployment($imageID, $generation, $nodeID, 'task', (int)$task->get('id'), null, $legacy);
             TaskLog::recordState($task);
         });
         self::_cancelEarlierArchives($mac, (int)$task->get('id'));
@@ -445,9 +458,9 @@ class BootToken extends FOGBase
      * task, or with $hostID the firmware task of that temporary
      * host.
      *
-     * The one place that normalizes the MACs, checks the token is 64 hex
-     * characters, binds the values and builds the SELECT, so taskFor(),
-     * taskForMaintenance(), namesTask() and completedTask() cannot drift.
+     * The one place that normalizes the MACs, binds the values and builds the
+     * SELECT, so taskFor(), taskForMaintenance(), maintenanceReadback() and
+     * completedTask() cannot drift.
      *
      * @param array  $macs        the MACs the request names.
      * @param string $raw         the raw token FOS sent.
@@ -456,8 +469,7 @@ class BootToken extends FOGBase
      * @param int    $hostID      Exact temporary host ID, or zero for hostless.
      * @param bool   $readback    Only the update or verification task of that host.
      *
-     * @return int|null the task id, 0 when nothing matches, null when the
-     *                  query failed.
+     * @return int the task id, 0 when nothing matches or the query failed.
      */
     private static function _findTaskID(
         array $macs,
@@ -475,7 +487,7 @@ class BootToken extends FOGBase
                 $lowered[$mac] = $mac;
             }
         }
-        if (!preg_match('/^[0-9a-f]{64}$/', $raw) || count($lowered) < 1) {
+        if (!self::isToken($raw) || count($lowered) < 1) {
             return 0;
         }
         $params = array_merge(
@@ -511,27 +523,25 @@ class BootToken extends FOGBase
             $params
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (self::$DB->error) {
-            return null;
+            return 0;
         }
         return (int)($rows[0]['taskID'] ?? 0);
     }
     /**
-     * Tells whether a token and a MAC name a hostless task, in any state.
+     * Tells whether a posted value has the form of a boot token.
      *
-     * A caller asks this when taskFor() or completedTask() found nothing, to
-     * tell a token whose deploy ended from one that matches no task (#3877).
-     * The state is not tested. So a task that ends between the two reads, or
-     * an active one whose first read failed, still counts. A failed query
-     * counts too: the caller must not go on to the host on no answer.
+     * Only two kinds of task have one: a hostless deploy, for an unregistered
+     * or a pending host, and the firmware task of a temporary host. So a
+     * request with a token is never about the task of a registered host,
+     * whatever the token finds (#3898).
      *
-     * @param array  $macs the MACs the request names.
-     * @param string $raw  the raw token FOS sent.
+     * @param string $raw the value FOS sent.
      *
      * @return bool
      */
-    public static function namesTask(array $macs, $raw)
+    public static function isToken($raw)
     {
-        return 0 !== self::_findTaskID($macs, $raw, '1 = 1', []);
+        return 1 === preg_match('/^[0-9a-f]{64}$/i', trim((string)$raw));
     }
     /**
      * Resolves the posted token to its hostless task, if there is one.
@@ -540,56 +550,51 @@ class BootToken extends FOGBase
      * and it finds an active task for the MAC that came with it, the normal
      * host lookup is skipped and self::$Host is an EMPTY Host, so no write
      * further down can land on a registered host by accident. When no token
-     * was posted, or it matches no task at all, this returns null and leaves
-     * the request for the normal host flow, untouched.
+     * was posted, or the value is not a token, this returns null and leaves
+     * the request for the normal host flow, untouched. The firmware task of a
+     * temporary host comes next, and that host stays in self::$Host.
      *
-     * A token of a hostless task that has ended throws. The machine can be
-     * registered by now, with a task of its own, and a late report of the old
-     * deploy must not act on that one (#3877).
+     * A token that finds no active task throws: its deploy has ended (#3877),
+     * or its task was deleted and nothing is left to tell that (#3898). The
+     * machine can be registered by now, with a task of its own, and a late
+     * report of the old deploy must not act on that one. A lookup that fails
+     * throws too, so no answer never means the host flow.
      *
      * @throws \Exception
      *
-     * @return Task|null the hostless task, or null to use the host flow.
+     * @return Task|null the token's task, or null to use the host flow.
      */
     public static function resolve()
     {
         $raw = self::posted();
-        if ('' === $raw) {
+        if (!self::isToken($raw)) {
             return null;
         }
-        try {
-            // Parses the MACs into self::$postedMacs and does not throw for
-            // an unregistered machine. The host it may find is discarded
-            // below when the token wins.
-            self::getHostItem(false, false, true);
-        } catch (\Exception $e) {
-            // Not a way around the token: a host lookup that fails ends the
-            // request in Route, and the caller does the same lookup again.
-            return null;
-        }
+        // Parses the MACs into self::$postedMacs and does not throw for an
+        // unregistered machine. The host it may find is discarded below.
+        self::getHostItem(false, false, true);
         // What the machine sent, not requestMacs: the pending filter or an
         // ignore flag can drop the address of the task (#3599). The token and
         // the address of the task must still match.
         $Task = self::taskFor(self::$postedMacs, $raw);
-        if ($Task->isValid()) {
-            self::$Host = new Host();
-            return $Task;
+        if (!$Task->isValid()) {
+            // A temporary host reports its firmware task with a token too, and
+            // keeps its host.
+            $firmware = self::$Host->isMaintenanceOnly()
+                ? self::taskForMaintenance(self::$Host, (string)(self::$requestMacs[0] ?? ''), $raw)
+                : null;
+            if (null !== $firmware) {
+                return $firmware;
+            }
         }
-        // First, so a failed read below does not lose a report of this task.
-        $firmware = self::$Host->isMaintenanceOnly()
-            ? self::taskForMaintenance(self::$Host, (string)(self::$requestMacs[0] ?? ''), $raw)
-            : null;
-        if (null !== $firmware) {
-            return $firmware;
-        }
-        if (self::namesTask(self::$postedMacs, $raw)) {
-            self::$Host = new Host();
+        self::$Host = new Host();
+        if (!$Task->isValid()) {
             throw TaskingElement::noActiveTask(
                 '',
                 implode('|', self::$postedMacs)
             );
         }
-        return null;
+        return $Task;
     }
     /**
      * Finds the token's hostless deploy that already completed.

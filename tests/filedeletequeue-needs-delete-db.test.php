@@ -306,7 +306,10 @@ $pending = $class->getProperty('_pendingSnapinFile');
 $pending->setAccessible(true);
 $pending->setValue(
     $page,
-    ['tmp' => '/t', 'dest' => '/d', 'old' => null, 'nameChanged' => true, 'oldfile' => 'replaced.exe', 'storagegroups' => [1]]
+    [
+        'tmp' => '/t', 'dest' => '/d', 'old' => null, 'nameChanged' => true, 'oldfile' => 'replaced.exe', 'storagegroups' => [1],
+        'file' => 'new.exe', 'group' => 1, 'node' => new \FOG\Items\StorageNode()
+    ]
 );
 $finish = $class->getMethod('_finishSnapinUpload');
 $finish->setAccessible(true);

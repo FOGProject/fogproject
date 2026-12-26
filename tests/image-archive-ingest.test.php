@@ -102,9 +102,10 @@ if ($sqlite) {
         . " `irMessage` varchar(255) NOT NULL DEFAULT '', `irCreated` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     );
     $pdo->exec(
-        'CREATE TABLE `imageArchiveStats` (`iasNodeID` int NOT NULL PRIMARY KEY,'
+        'CREATE TABLE `imageArchiveStats` (`iasNodeID` int NOT NULL, `iasStoreID` int NOT NULL DEFAULT 0,'
         . ' `iasChunks` bigint NOT NULL DEFAULT 0, `iasBytes` bigint NOT NULL DEFAULT 0,'
-        . ' `iasLogical` bigint NOT NULL DEFAULT 0, `iasAt` bigint NOT NULL DEFAULT 0)'
+        . ' `iasLogical` bigint NOT NULL DEFAULT 0, `iasAt` bigint NOT NULL DEFAULT 0,'
+        . ' PRIMARY KEY (`iasNodeID`, `iasStoreID`))'
     );
     $pdo->exec(
         'CREATE TABLE `imageDeploySources` (`idsArchiveID` int NOT NULL, `idsState` varchar(16) NOT NULL)'
@@ -142,6 +143,9 @@ if ($sqlite) {
             }
         }
     }
+    // As the step gh3128-historical-archive-path leaves the statistics table.
+    $pdo->exec('ALTER TABLE `imageArchiveStats` ADD COLUMN `iasStoreID` int(11) NOT NULL DEFAULT 0, '
+        . 'DROP PRIMARY KEY, ADD PRIMARY KEY (`iasNodeID`, `iasStoreID`)');
     // Step 565 adds the policy columns of imageArchive (S5). Its statements
     // are read out of the step text, so a change to the step shows here.
     require_once __DIR__ . '/lib/schema-step-text.php';
@@ -164,7 +168,13 @@ if ($sqlite) {
 // ftppath. Portable SQL, on both drivers.
 $pdo->exec(
     'CREATE TABLE `nfsGroupMembers` (`ngmID` int NOT NULL, `ngmFTPPath` varchar(255) NOT NULL,'
+    . ' `ngmRootPath` varchar(255) DEFAULT NULL,'
     . ' `ngmIsEnabled` int NOT NULL DEFAULT 1, PRIMARY KEY (`ngmID`))'
+);
+
+$pdo->exec(
+    'CREATE TABLE `storageNodePaths` (`snpNodeID` int NOT NULL, `snpPath` varchar(255) NOT NULL,'
+    . ' `snpFtpPath` varchar(255) NOT NULL)'
 );
 
 // Recently Deleted, as far as binnedKeep() reads it (#3158): the type and the
@@ -184,7 +194,7 @@ if ($sqlite) {
     $pdo->exec(
         'CREATE TABLE `images` (`imageID` int NOT NULL, `imageName` varchar(40) NOT NULL DEFAULT \'\','
         . ' `imagePath` varchar(40) NOT NULL DEFAULT \'\', `imageTypeID` int NOT NULL DEFAULT 1,'
-        . ' `imagePartitionTypeID` int NOT NULL DEFAULT 1, `imageArchiveKeep` int DEFAULT NULL, PRIMARY KEY (`imageID`))'
+        . ' `imagePartitionTypeID` int NOT NULL DEFAULT 1, `imageArchiveKeep` int DEFAULT NULL, `imageDataState` int DEFAULT 0, PRIMARY KEY (`imageID`))'
     );
 } else {
     $pdo->exec(portableCreate($pdo, (require $repo . '/packages/web/commons/schema-expected.php')['tables']['images']['create']));
@@ -264,6 +274,9 @@ eval(
     . "}\n"
     // $onBinned runs once, right after a read of Recently Deleted (#3494).
     . "class ImageArchiveManager extends \\FOG\\Managers\\ImageArchiveManager {\n"
+    // Short, so a check that hangs does not hold up this test.
+    . "    const STAT_SECONDS = 3;\n"
+    . "    const STAT_TOTAL_SECONDS = 12;\n"
     . "    public static \$onBinned = null;\n"
     . "    public function binnedKeep(array \$nodeIDs) {\n"
     . "        \$out = parent::binnedKeep(\$nodeIDs); \$run = self::\$onBinned; self::\$onBinned = null;\n"
@@ -330,9 +343,11 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveMounted') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveManifests') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveManifest') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, 'shownName') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, 'pendingOfChangingImage') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
@@ -907,6 +922,7 @@ $gen4 = $gen3;
 $gen4['d1p1.img'] = substr_replace($gen3['d1p1.img'], aivSeeded('fog-archive-y-', 30000), 200000, 30000);
 // The live image, which the recipes must never need.
 putFiles($root . '/img7', $gen4);
+touch($root . '/.mntcheck');
 putFiles($root . '/.chunks/fog-aivA/pending/img7.gen2', $gen2);
 putFiles($root . '/.chunks/fog-aivA/pending/img7.gen3', $gen3);
 // Node rows 3 and 4 are this machine's; 5 shares the ftppath and is
@@ -1280,6 +1296,15 @@ $gen16 = ['d1p1.img' => aivSeeded('fog-archive-h-', 60000)];
 putFiles($root . '/.chunks/fog-aivA/pending/img16.gen1', $gen16);
 aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA','.chunks/fog-aivA/pending/img16.gen1', '16', '1']);
 addRow($pdo, 16, 1, 5, 'archived', '', 1);
+// There is no matching legacy alias for node 5. Its disabled pool still
+// names this store through a symlink.
+$aliasRoot = $root . '-pool-alias';
+symlink($root, $aliasRoot);
+register_shutdown_function(static function () use ($aliasRoot) { @unlink($aliasRoot); });
+$pdo->prepare('UPDATE nfsGroupMembers SET ngmFTPPath = ? WHERE ngmID = 5')->execute([$aliasRoot . '-unused']);
+$pdo->prepare('INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath) VALUES (5, ?, ?)')
+    ->execute([$aliasRoot, '/another-ftp-alias']);
+$t->check('a disabled node record is found by its real pool directory', in_array(5, $archives->nodeIDsWithPath($root), true));
 $only12 = array_diff(chunkShas($gen12['d1p1.img']), chunkShas($gen4['d1p1.img']));
 // #3158 (D5): image 12 goes to Recently Deleted first. Its rows go with it
 // and are in its saved copy, so the sweep keeps its archive.
@@ -1334,13 +1359,18 @@ $t->check(
         && everyListedChunkStored($root) && rebuildsWhole($root, 7, 4, $gen4)
 );
 $t->check(
-    'the sweep keeps the archive of a disabled node row with the same ftppath',
+    'the sweep keeps and rebuilds the disabled node archive through its pool alias',
     rebuildsWhole($root, 16, 1, $gen16)
 );
 $t->check(
     'a pending folder no row names stays while it is under 24 hours old (S1 renames before it inserts)',
     is_dir($root . '/.chunks/fog-aivA/pending/img10.gen1') && is_link($root . '/.chunks/fog-aivA/pending/lnk.gen1')
 );
+$inFlight = '.chunks/fog-aivA/pending/old-name.img116.gen1';
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageDataState)"
+    . " VALUES (116, 'changing', 'new-name', 1, 1, 2)");
+addRow($pdo, 116, 1, 3, 'broken', '');
+putFiles($root . '/' . $inFlight, ['disk.img' => 'engine data']);
 \FOGTestArchive\Svc::$clockShift = 2 * 86400;
 $job = aivCycle($svc);
 // One check per condition, so a failure names the one that broke.
@@ -1352,6 +1382,11 @@ $t->check(
     'once over 24 hours old, the sweep deletes the orphan pending folder',
     !file_exists($root . '/.chunks/fog-aivA/pending/img10.gen1')
 );
+$t->check('the sweep preserves a staged copy that belongs to a changing engine', is_file($root . '/' . $inFlight . '/disk.img'));
+$pdo->exec('UPDATE images SET imageDataState = 0 WHERE imageID = 116');
+aivCycle($svc);
+$t->check('the sweep releases the staging hold when engine work ends', !file_exists($root . '/' . $inFlight));
+
 $t->check(
     'once over 24 hours old, the sweep removes the orphan link',
     !is_link($root . '/.chunks/fog-aivA/pending/lnk.gen1')
@@ -2423,9 +2458,9 @@ $pdo->exec('ALTER TABLE `images` RENAME TO `imagesAway`');
 $job = aivCycle(new \FOGTestArchive\Svc());
 $pdo->exec('ALTER TABLE `imagesAway` RENAME TO `images`');
 $t->check(
-    'the images cannot be read: no sweep starts, nothing is deleted, and the log says the step failed',
+    'the images cannot be read: no sweep starts, nothing is deleted, and the log says the sweep is skipped',
     null === $job && $onlyLeft() && is_dir($onlyPending . '/gone71.gen1')
-        && [] !== preg_grep('/Archive step failed for/', \FOGTestArchive\Svc::$log)
+        && [] !== preg_grep('/Archive sweep skipped: /', \FOGTestArchive\Svc::$log)
 );
 \FOGTestArchive\Svc::$log = [];
 $svc = new \FOGTestArchive\Svc();
@@ -2513,6 +2548,359 @@ chmod($byIdPending . '/shut', 0755);
 \FOGTestArchive\Svc::$clockShift = 0;
 $pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 80');
 $pdo->exec('DELETE FROM `images` WHERE `imageID` IN (80, 81, 83)');
+
+// ---------------------------------------------------------------------------
+// The sweep while the imaging engine of an image changes, one hold at a time.
+// ---------------------------------------------------------------------------
+$eng = $work . '/engine';
+$engPending = $eng . '/.chunks/fog-aivA/pending';
+putFiles($eng . '/.chunks/fog-aivA', ['owner' => $ours]);
+touch($eng . '/.mntcheck');
+$changing = function (int $id, int $state) use ($pdo): void {
+    $pdo->prepare('UPDATE `images` SET `imageDataState` = ? WHERE `imageID` = ?')->execute([$state, $id]);
+};
+$engLeft = function (array $names) use ($engPending): array {
+    clearstatcache();
+    return array_values(array_filter($names,function ($name) use ($engPending) {
+        return is_file($engPending . '/' . $name . '/d1p1.img');
+    }));
+};
+// Every generation is settled, so only the engine change keeps a copy.
+$engNames = [
+    'old/win.img140.gen1', 'plain.gen1', 'dept/win.img143.gen1',
+    'dept/other.img141.gen1', 'dept/win.img144.gen1',
+];
+aivImage($pdo, 140, 'moved/win');
+aivImage($pdo, 141, 'dept/other');
+aivImage($pdo, 142, 'Plain');
+aivImage($pdo, 143, 'dept/win');
+foreach ([140, 141, 142, 143] as $id) {
+    addRow($pdo, $id, 1, 140, 'archived', '');
+    $changing($id, 141 === $id ? 0 : 2);
+}
+foreach ($engNames as $name) {
+    putFiles($engPending . '/' . $name, ['d1p1.img' => $name]);
+}
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 140, 'ftppath' => $eng, 'name' => 'n140']];
+\FOGTestArchive\Svc::$clockShift = 2 * 86400;
+aivCycle(new \FOGTestArchive\Svc());
+$left = $engLeft($engNames);
+$t->check(
+    'the judge alone keeps a folder for the copy of a changing image that is in it',
+    in_array('old/win.img140.gen1', $left, true)
+);
+$t->check('an old name with no ID is kept by the path of the changing image', in_array('plain.gen1', $left, true));
+$t->check(
+    'beside a copy of a changing image, the copy of another image goes, also one with the same path and another ID (left: ' . implode(' ', $left) . ')',
+    in_array('dept/win.img143.gen1', $left, true)
+        && [] === array_intersect(['dept/other.img141.gen1', 'dept/win.img144.gen1'], $left)
+);
+// A failed read of the changing images stops the sweep like the other lists.
+$pdo->exec('ALTER TABLE `images` RENAME COLUMN `imageDataState` TO `imageDataStateAway`');
+\FOGTestArchive\Svc::$log = [];
+$job = aivCycle(new \FOGTestArchive\Svc());
+$pdo->exec('ALTER TABLE `images` RENAME COLUMN `imageDataStateAway` TO `imageDataState`');
+$t->check(
+    'the changing images cannot be read: no sweep, and the log says that the sweep is skipped',
+    null === $job && $left === $engLeft($engNames) && 1 === count(preg_grep('/Archive sweep skipped: /', \FOGTestArchive\Svc::$log))
+);
+foreach ([140, 142, 143] as $id) {
+    $changing($id, 0);
+}
+aivCycle(new \FOGTestArchive\Svc());
+$t->check('the engine changes end: the copies go (left: ' . implode(' ', $engLeft($engNames)) . ')', [] === $engLeft($engNames));
+
+// The delete loop alone: these folders are young, so the judge names none.
+\FOGTestArchive\Svc::$clockShift = 0;
+$changing(140, 2);
+$engNames = ['loop.img140.gen1', 'named.gen1', 'loop.img141.gen1'];
+foreach ($engNames as $name) {
+    putFiles($engPending . '/' . $name, ['d1p1.img' => $name]);
+}
+// Another node's broken row names the second one.
+addRow($pdo, 149, 1, 149, 'broken', '.chunks/fog-aivA/pending/named.gen1');
+$svc = new \FOGTestArchive\Svc();
+foreach ($engNames as $name) {
+    $svc->archiveDeletePending[$eng]['.chunks/fog-aivA/pending/' . $name] = true;
+}
+aivCycle($svc);
+$left = $engLeft($engNames);
+$t->check('the delete loop alone keeps the copy of a changing image', in_array('loop.img140.gen1', $left, true));
+$t->check('the delete loop keeps a copy that a broken row of another node names', in_array('named.gen1', $left, true));
+$t->check('the delete loop deletes a copy that nothing keeps', !in_array('loop.img141.gen1', $left, true));
+
+// The engine job marked these generations `deleting`: they go during the
+// change. The first was broken with its copy still waiting, the second was
+// archived and its folder is a leftover.
+$engNames = ['gone.img140.gen2', 'moved/win.gen4', 'gone.img140.gen5', 'gone.img140.gen3'];
+foreach ($engNames as $name) {
+    putFiles($engPending . '/' . $name, ['d1p1.img' => $name]);
+}
+// A kept copy of another image is in this one, so it cannot go.
+putFiles($engPending . '/gone.img140.gen5/x.movetmp.img141.gen1', ['d1p1.img' => 'of image 141']);
+$rowBroken = addRow($pdo, 140, 2, 140, 'deleting', '.chunks/fog-aivA/pending/gone.img140.gen2');
+$rowOld = addRow($pdo, 140, 4, 140, 'deleting', '.chunks/fog-aivA/pending/moved/win.gen4');
+$rowHeld = addRow($pdo, 140, 5, 140, 'deleting', '.chunks/fog-aivA/pending/gone.img140.gen5');
+$svc = new \FOGTestArchive\Svc();
+$job = aivCycle($svc);
+$left = $engLeft($engNames);
+$t->check(
+    'a deleting generation of a changing image: its waiting copy goes, and its row stays until it is gone',
+    'sweep' === ($job['kind'] ?? '') && !in_array('gone.img140.gen2', $left, true) && 'deleting' === (rowOf($pdo, $rowBroken)[0] ?? '')
+);
+$t->check(
+    '...also with an old name that has no ID',
+    !in_array('moved/win.gen4', $left, true) && 'deleting' === (rowOf($pdo, $rowOld)[0] ?? '')
+);
+$t->check(
+    '...but one with a kept copy of another image in it stays, and its row does not hold up the engine job',
+    in_array('gone.img140.gen5', $left, true) && null === rowOf($pdo, $rowHeld)
+);
+aivCycle($svc);
+$t->check('...then their rows go, so the engine job can go on', null === rowOf($pdo, $rowBroken) && null === rowOf($pdo, $rowOld));
+aivRmTree($engPending . '/gone.img140.gen5');
+addRow($pdo, 140, 3, 140, 'deleting', '');
+putFiles($eng . '/.chunks/fog-aivA/archive/140/3', ['.done' => 'x']);
+\FOGTestArchive\Svc::$clockShift = 2 * 86400;
+aivCycle(new \FOGTestArchive\Svc());
+$t->check(
+    'the leftover folder of a deleting generation goes with its archive during the change, and generation 1 stays',
+    [] === $engLeft($engNames) && !file_exists($eng . '/.chunks/fog-aivA/archive/140/3') && is_dir($engPending . '/loop.img140.gen1')
+);
+\FOGTestArchive\Svc::$clockShift = 0;
+$pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` BETWEEN 140 AND 149');
+$pdo->exec('DELETE FROM `images` WHERE `imageID` BETWEEN 140 AND 149');
+
+// ---------------------------------------------------------------------------
+// A `deleting` row of an image whose engine does not change: its waiting copy
+// goes first, a failed sweep is tried again, and a mount that is gone says
+// nothing.
+// ---------------------------------------------------------------------------
+$del = $work . '/deleting';
+$delRel = '.chunks/fog-aivA/pending/win.img145.gen';
+putFiles($del . '/.chunks/fog-aivA', ['owner' => $ours]);
+touch($del . '/.mntcheck');
+aivImage($pdo, 145, 'win');
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 145, 'ftppath' => $del, 'name' => 'n145']];
+$copyThere = function (int $gen) use ($del, $delRel): bool {
+    clearstatcache();
+    return is_file($del . '/' . $delRel . $gen . '/d1p1.img');
+};
+putFiles($del . '/' . $delRel . '1', ['d1p1.img' => 'copy']);
+$row = addRow($pdo, 145, 1, 145, 'deleting', $delRel . '1');
+$svc = new \FOGTestArchive\Svc();
+aivCycle($svc);
+$t->check(
+    'a deleting generation of an image that does not change: its waiting copy goes first',
+    !$copyThere(1) && 'deleting' === (rowOf($pdo, $row)[0] ?? '')
+);
+aivCycle($svc);
+$t->check('...and its row after it', null === rowOf($pdo, $row));
+
+// The copy cannot be deleted at first. The same service object all the time.
+putFiles($del . '/' . $delRel . '2', ['d1p1.img' => 'copy']);
+$row = addRow($pdo, 145, 2, 145, 'deleting', $delRel . '2');
+chmod($del . '/' . $delRel . '2', 0555);
+$svc = new \FOGTestArchive\Svc();
+$jobs = [];
+foreach ([0, 0, ImageArchiveStore::CLAIM_RETRY - 60, ImageArchiveStore::CLAIM_RETRY + 60, ImageArchiveStore::CLAIM_RETRY + 60] as $shift) {
+    \FOGTestArchive\Svc::$clockShift = $shift;
+    $jobs[] = aivCycle($svc)['kind'] ?? '';
+}
+$t->check(
+    'a sweep that failed runs again only after the retry time, and a second failure waits again (got ' . json_encode($jobs) . ')',
+    ['sweep', '', '', 'sweep', ''] === $jobs && $copyThere(2) && 'deleting' === (rowOf($pdo, $row)[0] ?? '')
+);
+chmod($del . '/' . $delRel . '2', 0755);
+$job = aivCycle($svc);
+$t->check('the copy can be deleted now: still no sweep before the retry time', null === $job && $copyThere(2));
+\FOGTestArchive\Svc::$clockShift = 2 * ImageArchiveStore::CLAIM_RETRY + 120;
+$job = aivCycle($svc);
+$t->check('...and after it the sweep deletes the copy', 'sweep' === ($job['kind'] ?? '') && !$copyThere(2));
+aivCycle($svc);
+$t->check('...and the row goes, with no restart of the service', null === rowOf($pdo, $row));
+\FOGTestArchive\Svc::$clockShift = 0;
+
+// The mount is gone for one pass: the folder is there and it is empty.
+foreach ([0 => 'off', 2 => 'on'] as $keepNumber => $what) {
+    aivGlobalKeep($keepNumber);
+    putFiles($del . '/' . $delRel . '3', ['d1p1.img' => 'copy']);
+    putFiles($del . '/.chunks/fog-aivA/archive/145/4', ['.done' => 'x']);
+    $rowCopy = addRow($pdo, 145, 3, 145, 'deleting', $delRel . '3');
+    $rowRecipe = addRow($pdo, 145, 4, 145, 'deleting', '');
+    $svc = new \FOGTestArchive\Svc();
+    rename($del, $del . '-disk');
+    mkdir($del);
+    \FOGTestArchive\Svc::$log = [];
+    aivCycle($svc);
+    $t->check(
+        "the archive is $what and the mount is gone: the deleting rows stay, and the log says why once",
+        'deleting' === (rowOf($pdo, $rowCopy)[0] ?? '') && 'deleting' === (rowOf($pdo, $rowRecipe)[0] ?? '')
+            && 1 === count(preg_grep('/no \.mntcheck file \(is the storage mounted\?\)/', \FOGTestArchive\Svc::$log))
+    );
+    rmdir($del);
+    rename($del . '-disk', $del);
+    aivCycle($svc);
+    $t->check(
+        "the archive is $what and the mount is back: the copy and the recipe go, and the rows are still there",
+        !$copyThere(3) && !file_exists($del . '/.chunks/fog-aivA/archive/145/4')
+            && null !== rowOf($pdo, $rowCopy) && null !== rowOf($pdo, $rowRecipe)
+    );
+    aivCycle($svc);
+    $t->check("...then the rows go (the archive is $what)", null === rowOf($pdo, $rowCopy) && null === rowOf($pdo, $rowRecipe));
+}
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 145');
+
+// ---------------------------------------------------------------------------
+// The nodes that share the swept folder: an identity, nothing there, or
+// "cannot tell". A `stat` on PATH that hangs, fails and logs plays the mounts.
+// ---------------------------------------------------------------------------
+$pool = $work . '/pool';
+$poolArchive = $pool . '/.chunks/fog-aivA/archive/150/1';
+putFiles($pool . '/.chunks/fog-aivA', ['owner' => $ours]);
+$gen150 = ['d1p1.img' => aivSeeded('fog-archive-pool-', 20000)];
+putFiles($pool . '/.chunks/fog-aivA/pending/img150.gen1', $gen150);
+aivRun($script, [$classFile, $pool, 'archive-ingest', 'fog-aivA', 'aivA', '.chunks/fog-aivA/pending/img150.gen1', '150', '1']);
+symlink($pool, $work . '/pool-alias');
+$nodes = new \FOGTestArchive\ImageArchiveManager();
+$addNode = $pdo->prepare('INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmFTPPath`, `ngmRootPath`) VALUES (?, ?, ?)');
+// 150 has the path itself, 151 an alias of it as its root path, 152 nothing
+// that is here, 153 a file as a parent, 154 another store, 157 a mount point
+// with nothing mounted, 158 a folder whose .mntcheck cannot be read.
+foreach (['other-store', 'mountpoint', 'shut-store'] as $name) {
+    mkdir($work . '/' . $name);
+}
+touch($work . '/other-store/.mntcheck');
+touch($work . '/shut-store/.mntcheck');
+chmod($work . '/shut-store', 0600);
+$addNode->execute([150, $pool . '/', '']);
+$addNode->execute([151, '/nothing-here-ftp', $work . '/pool-alias']);
+$addNode->execute([152, '/nothing-here-ftp', '/nothing-here-root']);
+$addNode->execute([153, $pool . '/.chunks/fog-aivA/owner/x', null]);
+$addNode->execute([154, $work . '/other-store', null]);
+$got = $nodes->nodeIDsWithPath($pool);
+$t->check(
+    'the same path and an alias in ngmRootPath are the store; a path that is not there and another store are not (got ' . json_encode($got) . ')',
+    [150, 151] === array_values(array_intersect($got, range(150, 154)))
+);
+$addNode->execute([157, $work . '/mountpoint', null]);
+$addNode->execute([158, $work . '/shut-store', null]);
+$got = $nodes->nodeIDsWithPath($pool);
+$t->check('an empty mount point can be the store', in_array(157, $got, true));
+$t->check('a folder whose .mntcheck cannot be read can be the store', in_array(158, $got, true));
+chmod($work . '/shut-store', 0700);
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 158');
+$fakeBin = $work . '/fakebin';
+mkdir($fakeBin);
+$path = (string)getenv('PATH');
+file_put_contents(
+    $fakeBin . '/stat',
+    "#!/bin/sh\n"
+    // stat -L -c <format> -- <path> <path>/.mntcheck
+    . "last=\$5\n"
+    . "echo \"\$last\" >> '$fakeBin/asked'\n"
+    . "case \"\$last\" in\n"
+    . "*/dead*) exec sleep 60 ;;\n"
+    . "*/pipe*) sleep 60 & exit 0 ;;\n"
+    . "*/stale*) echo \"stat: cannot statx '\$last': Stale file handle\" >&2; exit 1 ;;\n"
+    . "*/half*) echo 5:7:81fd; echo \"stat: cannot statx '\$last': Stale file handle\" >&2; exit 1 ;;\n"
+    . "*/other*) echo \"env: 'stat': No such file or directory\" >&2; exit 127 ;;\n"
+    . "esac\n"
+    . "PATH='$path'; export PATH\n"
+    . "exec stat \"\$@\"\n"
+);
+chmod($fakeBin . '/stat', 0755);
+putenv('PATH=' . $fakeBin . ':' . $path);
+$asked = function () use ($fakeBin): array {
+    $lines = (array)@file($fakeBin . '/asked', FILE_IGNORE_NEW_LINES);
+    @unlink($fakeBin . '/asked');
+    return array_count_values(array_filter($lines));
+};
+// Node 155 owns the archive, and its only path cannot be checked.
+$addNode->execute([155, '/stale-mount', null]);
+addRow($pdo, 150, 1, 155, 'archived', '');
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 150, 'ftppath' => $pool, 'name' => 'n150']];
+putFiles($pool . '/.chunks/fog-aivA/archive/151/1', ['.done' => 'x']);
+$job = aivCycle(new \FOGTestArchive\Svc());
+$t->check(
+    'an alias that cannot be checked: the sweep runs, and the archive of its node stays',
+    'sweep' === ($job['kind'] ?? '') && !file_exists($pool . '/.chunks/fog-aivA/archive/151') && rebuildsWhole($pool, 150, 1, $gen150)
+);
+// The same for a node whose disk is not mounted.
+$pdo->exec('UPDATE `imageArchive` SET `iaNodeID` = 157 WHERE `iaImageID` = 150');
+putFiles($pool . '/.chunks/fog-aivA/archive/151/1', ['.done' => 'x']);
+$job = aivCycle(new \FOGTestArchive\Svc());
+$t->check(
+    'a node whose path is an empty mount point: the sweep runs, and its archive stays',
+    'sweep' === ($job['kind'] ?? '') && !file_exists($pool . '/.chunks/fog-aivA/archive/151') && rebuildsWhole($pool, 150, 1, $gen150)
+);
+$addNode->execute([156, '/other-program', null]);
+$t->check('a missing stat command is not a missing path', in_array(156, $nodes->nodeIDsWithPath($pool), true));
+// The root itself: not there, not checkable, or a check that hangs.
+putenv('PATH=' . $path);
+$refused = [];
+foreach (['not there' => '/nothing-here-root', 'stale' => '/stale-mount', 'marker only' => '/half-root', 'dead' => '/dead-root'] as $what => $at) {
+    putenv('PATH=' . ('not there' === $what ? '' : $fakeBin . ':') . $path);
+    try {
+        $nodes->nodeIDsWithPath($at);
+    } catch (\RuntimeException $e) {
+        $refused[] = $what;
+    }
+}
+$t->check('a root that gives no identity is refused, got ' . json_encode($refused), ['not there', 'stale', 'marker only', 'dead'] === $refused);
+// And in the pass: the row of the archive is gone, so a sweep would delete it.
+$pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 150');
+$stale = $work . '/stale-pool';
+rename($pool, $stale);
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 150, 'ftppath' => $stale, 'name' => 'n150']];
+\FOGTestArchive\Svc::$log = [];
+$job = aivCycle(new \FOGTestArchive\Svc());
+$t->check(
+    'the swept folder cannot be checked: no sweep starts, nothing is deleted, and the log says so',
+    null === $job && rebuildsWhole($stale, 150, 1, $gen150)
+        && 1 === count(preg_grep('/Archive sweep skipped: /', \FOGTestArchive\Svc::$log))
+);
+putenv('PATH=' . $path);
+$job = aivCycle(new \FOGTestArchive\Svc());
+$t->check(
+    '...and once it can be checked the same sweep deletes the archive',
+    'sweep' === ($job['kind'] ?? '') && !file_exists($stale . '/.chunks/fog-aivA/archive/150')
+);
+rename($stale, $pool);
+// Checks that hang. The bounds are far below the 60 seconds of one hang and
+// far above the limits, so a slow machine does not fail them.
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` > 150');
+putenv('PATH=' . $fakeBin . ':' . $path);
+$addNode->execute([160, '/dead-a', '/dead-a/']);
+$addNode->execute([161, '/dead-a', null]);
+$addNode->execute([162, '/pipe-b', null]);
+$asked();
+$from = microtime(true);
+$got = $nodes->nodeIDsWithPath($pool);
+$took = microtime(true) - $from;
+$t->check(
+    sprintf('a check that hangs ends at its limit and keeps the node (got %s in %.1f s)', json_encode($got), $took),
+    [] === array_diff([150, 160, 161, 162], $got) && $took < 30
+);
+$count = $asked();
+$t->check(
+    'each path is asked once, and one that hangs leaves time for the next (asked ' . json_encode($count) . ')',
+    1 === ($count['/dead-a'] ?? 0) && 1 === ($count['/pipe-b'] ?? 0)
+);
+$t->check('a node with the swept path itself needs no check of its own', 1 === ($count[$pool] ?? 0));
+for ($id = 163; $id < 193; ++$id) {
+    $addNode->execute([$id, '/dead-' . $id, null]);
+}
+$from = microtime(true);
+$got = $nodes->nodeIDsWithPath($pool);
+$took = microtime(true) - $from;
+$count = count(preg_grep('#^/(dead|pipe)#', array_keys($asked())));
+$t->check(
+    sprintf('many checks that hang end at the total limit: %d asked in %.1f s, and every node is kept', $count, $took),
+    $count < 7 && $took < 30 &&[] === array_diff(range(160, 192), $got)
+);
+putenv('PATH=' . $path);
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` >= 150');
 
 // An image in Recently Deleted is not gone (#3494): a restore brings it back.
 // The claim is old, so only the image and its saved rows decide.

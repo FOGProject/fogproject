@@ -50,7 +50,8 @@ run() {
             printf '%s\n' "$@" > "$work/argv"
             echo '{}'
         }
-        command() { return 0; }
+        # Every program is there, and the PHP lookup gets a name.
+        command() { echo php; }
         _requestNodeCert web "$work/k" "$work/p" "$work/c" >/dev/null 2>&1
     )
     cat "$work/argv" 2>/dev/null

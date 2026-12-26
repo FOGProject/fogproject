@@ -244,11 +244,19 @@ final class V2Routes extends FOGBase
         ],
         '/images/{id}/actions/preview-engine' => [
             'class' => 'image', 'route' => 'imageengine', 'op' => 'previewEngine',
-            'why' => 'It asks every enabled storage node if it holds data of the image. The server stores no answer, so it is no object to read. It needs the edit permission.',
+            'why' => 'It asks every enabled storage node if it holds data of the image. The server stores no answer, so it is no object to read. While FOG deletes the data of the image, `job` has the progress and no storage node is asked. It needs the edit permission. With the delete permission too, it names what a change with `deleteData` deletes.',
         ],
         '/images/{id}/actions/change-engine' => [
             'class' => 'image', 'route' => 'imageenginechange', 'op' => 'changeEngine',
-            'why' => 'It resets the capture settings, revokes the boot PINs, ends open transfers and needs an image without data, so a write of the engine field would not do. The answer is a 409 when the image has data, is in use, or changed after the preview.',
+            'why' => 'It resets the capture settings, revokes the boot PINs and ends open transfers, so a write of the engine field would not do. An image with data needs `deleteData`: FOG then deletes its files and its archived generations first, and the answer is a 202. That needs the edit and the delete permission. The answer is a 409 when the image has data and `deleteData` is not true, is in use, or changed after the preview.',
+        ],
+        '/images/{id}/actions/retry-engine-change' => [
+            'class' => 'image', 'route' => 'imageengineretry', 'op' => 'retryEngineChange',
+            'why' => 'It starts a stopped delete of the files again, also of files that came back, so a write of a field would not do. It needs the edit and the delete permission. The answer is a 409 when the change is not stopped.',
+        ],
+        '/images/{id}/actions/cancel-engine-change' => [
+            'class' => 'image', 'route' => 'imageenginecancel', 'op' => 'cancelEngineChange',
+            'why' => 'It ends the delete of the files. When files are gone already, the image keeps its engine and waits for a new capture. The answer is a 409 when a delete runs at this moment, or when no change is there.',
         ],
         '/plugins/{id}/actions/install' => [
             'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',
@@ -495,6 +503,11 @@ final class V2Routes extends FOGBase
                 }
                 if ('storagegroup' === $class) {
                     $routes[] = self::_entry('POST', $one . '/snapin-files', 'uploadSnapinFiles', $class, 'uploadSnapinFiles', $group);
+                }
+                if ('hardwaremodel' === $class) {
+                    $minimums = $one . '/firmware-minimums';
+                    $routes[] = self::_entry('GET', $minimums, 'indiv', $class, 'getFirmwareMinimums', $group);
+                    $routes[] = self::_entry('POST', $minimums, 'update', $class, 'setFirmwareMinimum', $group);
                 }
                 $routes = array_merge($routes, self::_actions($class, $group));
             }

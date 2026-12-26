@@ -113,7 +113,7 @@
                     return;
                 }
                 // The seat list is rendered by PHP, so reload the page.
-                window.location.reload();
+                $.reloadKeepingToasts();
             }
         );
     });

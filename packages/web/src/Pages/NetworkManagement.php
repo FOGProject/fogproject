@@ -565,7 +565,7 @@ class NetworkManagement extends FOGPage
                 $in['cert'] = PxeHealth::NOT_CHECKED;
             } elseif (null !== $ns && is_array($in['services'] ?? null)) {
                 // The served leaf, as a client sees it (also read by the
-                // Dashboard banner).
+                // certificate notice).
                 $validTo = CertExpiry::servedExpiry($ns, $in['services']);
                 if (null !== $validTo) {
                     $in['cert'] = CertExpiry::daysLeft($validTo, time());

@@ -808,6 +808,12 @@ $t->check('and the main server stores only the hash, and arms the task for the a
 $t->check('bootToken for a node of a group of another key is refused', false === wrOne('A', ['node' => 2, 'image' => 11] + $tok)['ok'] && 1 === $tasks());
 $t->check('bootToken for a member of the own group works', true === wrOne('A', ['node' => 3] + $tok)['ok'] && 2 === $tasks());
 $t->check('bootToken of an image that is not in the group of the node is refused', false === wrOne('A', ['image' => 11] + $tok)['ok'] && 2 === $tasks());
+// A node starts no WIM deploy (#3576), and Task::save() lets a new hostless
+// one through.
+$engine = wrVal($pdo, 'SELECT `imageEngine` FROM `images` WHERE `imageID` = 10');
+$pdo->exec("UPDATE `images` SET `imageEngine` = 'wim' WHERE `imageID` = 10");
+$t->check('bootToken of a WIM image is refused, with no task', false === wrOne('A', $tok)['ok'] && 2 === $tasks());
+$pdo->prepare('UPDATE `images` SET `imageEngine` = ? WHERE `imageID` = 10')->execute([$engine]);
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 3");
 $t->check('bootToken for a disabled node is refused', false === wrOne('A', ['node' => 3] + $tok)['ok'] && 2 === $tasks());
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = 3");

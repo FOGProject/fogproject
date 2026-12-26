@@ -229,6 +229,12 @@ class Page extends FOGBase
         // are emitted by the page shell for a signed-in user, so the login
         // page has neither -- and no session to impersonate from.
         'js/fog/fog.impersonate.js',
+        // After fog.common.js: it uses fogPrefStore(). Fills the container
+        // of the page shell, which only a signed-in user has (#3974).
+        'js/fog/fog.notices.js',
+        // After fog.notices.js: Show again calls $.fogLoadNotices(). Fills
+        // "Saved for you" in the Preferences dialog of the page shell (#3975).
+        'js/fog/fog.savedprefs.js',
         'js/fog/theme.js'
     ];
     /**
