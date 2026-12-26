@@ -452,7 +452,7 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
     $t->check('required firmware prepares even when automatic updates are off' . $say($prepared),
         '##@VERIFY nofirmware' === $prepared && $notJoined === $mc($ms)[0]
         && [] === MulticastSession::arrivedTaskIDs([$id]));
-    $pending = $other->prepare("SELECT COUNT(*) FROM taskLog WHERE taskID = ? AND logText = '[firmware] Firmware verification: Verification pending'");
+    $pending = $other->prepare("SELECT COUNT(*) FROM taskLog WHERE taskID = ? AND logText = 'Firmware verification: Verification pending'");
     $checkIn($id, false, $request + ['firmware_verification' => 'prepare']);
     $pending->execute([$id]);
     $t->check('retrying preparation records the pending status only once', 1 === (int)$pending->fetchColumn());
@@ -468,8 +468,7 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
         $t->check('the refusal does what follows every failed deploy, once' . $say([$notices, $removed]),
             1 === count($notices[0]) && false !== strpos($notices[0][0][2], '1.2.2')
             && 1 === $notices[1] && 1 === count($notices[2]) && [$hostID] === array_map('intval', $removed));
-        $t->check('no text for a person has the marker of the log', false === strpos((string)json_encode($notices), '[firmware]')
-            && 0 === strpos($notices[2][0], 'Firmware verification: Below required minimum. '));
+        $t->check('the notice starts with the firmware result', 0 === strpos($notices[2][0], 'Firmware verification: Below required minimum. '));
         $lines = $reports($id);
         $t->check('fosreports.log has one line with the host, the task and the reason' . $say($lines), 1 === count($lines)
             && false !== strpos($lines[0], "FOG: error reported by host mc$hostID (task $id): Firmware verification: Below"));
@@ -490,7 +489,7 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
             }));
         $t->check('retrying the answer in the same boot does not join twice',
             '##@GO' === $checkIn($id, false, $request + ['firmware_verification' => 'admit']) && 1 === $mc($ms)[0]);
-        $t->check('the committed handoff stores the compliant status', '[firmware] Firmware verification: Compliant' ===
+        $t->check('the committed handoff stores the compliant status', 'Firmware verification: Compliant' ===
             $other->query("SELECT logText FROM taskLog WHERE taskID = $id ORDER BY id DESC LIMIT 1")->fetchColumn());
         $renewed = FirmwareObservation::newBoot(new Task($id), true);
         $t->check('a new boot stops the previous image offer', $renewed !== $token

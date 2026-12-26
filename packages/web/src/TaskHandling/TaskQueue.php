@@ -1019,9 +1019,8 @@ class TaskQueue extends TaskingElement
         try {
             UbootTftpSync::remove($this->Task->getHost());
             $label = BootToken::label($this->Task, self::$Host);
-            $text = FirmwareCompliance::reportText($reason);
-            TaskError::logReport($this->Task, TaskLog::TYPE_ERROR, $label, $text);
-            TaskError::afterFailure($this->Task, $label, $text);
+            TaskError::logReport($this->Task, TaskLog::TYPE_ERROR, $label, $reason);
+            TaskError::afterFailure($this->Task, $label, $reason);
         } catch (\Throwable $e) {
             self::logFault('The steps after a firmware refusal did not finish: ' . $e->getMessage());
         }
@@ -3366,7 +3365,7 @@ class TaskQueue extends TaskingElement
         $generation = $deployment['generation'];
         $text = sprintf($archived ? _('Archived generation %d') : _('Current generation %d'), $generation);
         if ('' !== $deployment['message']) {
-            $text .= '. ' . FirmwareCompliance::reportText($deployment['message']);
+            $text .= '. ' . $deployment['message'];
         }
         $history = TaskLog::recordState(
             $this->Task,

@@ -34,11 +34,6 @@ class FirmwareCompliance extends FOGBase
     const UNKNOWN = 'unknown';
     const BELOW = 'below-minimum';
     const COMPLIANT = 'compliant';
-    /**
-     * Marks the firmware text of a state row. Not translated: the row and its
-     * reader can have different languages, and isReport() reads it.
-     */
-    const REPORT_MARKER = '[firmware] ';
 
     private const DECIMAL_SECTIONS = [
         'number' => 1,
@@ -274,20 +269,8 @@ class FirmwareCompliance extends FOGBase
             self::UNKNOWN => _('Firmware verification: Unknown or outdated inventory'),
             self::PENDING => _('Firmware verification: Verification pending'),
         ];
-        $message = self::REPORT_MARKER . $labels[$status];
+        $message = $labels[$status];
         return '' === $reason ? $message : $message . '. ' . $reason;
-    }
-
-    /** @return bool Whether a task log text is one that reportMessage() made. */
-    public static function isReport(string $text): bool
-    {
-        return 0 === strpos($text, self::REPORT_MARKER);
-    }
-
-    /** @return string The text for a person: without the marker, if it has one. */
-    public static function reportText(string $text): string
-    {
-        return self::isReport($text) ? substr($text, strlen(self::REPORT_MARKER)) : $text;
     }
 
     /**

@@ -110,14 +110,11 @@ $t->check("a state row without a text names host, image and state (got $line)",
 foreach ([FirmwareCompliance::COMPLIANT, FirmwareCompliance::PENDING, FirmwareCompliance::BELOW, FirmwareCompliance::UNKNOWN] as $status) {
     $text = FirmwareCompliance::reportMessage($status, 'the reason');
     $shown = $summary($text);
-    $t->check("$status: the same line, then the firmware text without its marker (got $shown)",
-        "$line. " . FirmwareCompliance::reportText($text) === $shown && false === strpos($shown, '[firmware]')
-        && false !== strpos($shown, 'the reason'));
+    $t->check("$status: the same line, then the firmware text (got $shown)",
+        "$line. $text" === $shown && false !== strpos($shown, 'the reason'));
 }
-// The row of a server that ran in another language.
-$t->check('the firmware text is known by its marker, not by its words',
-    "$line. Firmwareprüfung: Konform" === $summary('[firmware] Firmwareprüfung: Konform'));
-$t->check('another text of a state row stands alone', 'Image x on node y is not verified' === $summary('Image x on node y is not verified'));
+$t->check('another text of a state row follows the same line',
+    "$line. Image x on node y is not verified" === $summary('Image x on node y is not verified'));
 $db->exec("INSERT INTO hardwareModels (hwmID, hwmName) VALUES (9, 'New minimum')");
 $db->exec('UPDATE hosts SET hostHardwareModelID = 9 WHERE hostID = 20');
 $db->exec("INSERT INTO hardwareModelFirmwareMinimums VALUES (9, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
@@ -132,11 +129,11 @@ $t->check('a history write failure rolls checkout back for a retry',
     '##' !== $reply && 3 === (int)$db->query('SELECT taskStateID FROM tasks WHERE taskID = 30')->fetchColumn()
     && 0 === (int)$db->query("SELECT COUNT(*) FROM auditLog WHERE alType = 'task.deploy.source' AND alSubjectID = 30")->fetchColumn());
 $db->exec('DROP TRIGGER reject_test_history');
-$db->exec("UPDATE taskLog SET logText = '[firmware] Firmware verification: Compliant' WHERE taskID = 32 AND logDeploySource IS NOT NULL");
+$db->exec("UPDATE taskLog SET logText = 'Firmware verification: Compliant' WHERE taskID = 32 AND logDeploySource IS NOT NULL");
 foreach ([30, 31, 32, 33, 34] as $taskID) {
     $t->check("task $taskID completes", '##' === $request($taskID, 'checkout'));
 }
-$t->check('the completed row carries the firmware text without its marker',
+$t->check('the completed row carries the firmware text',
     'Archived generation 0. Firmware verification: Compliant' === $db->query(
         'SELECT logText FROM taskLog WHERE taskID = 32 AND taskStateID = 4'
     )->fetchColumn());
