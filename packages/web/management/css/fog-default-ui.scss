@@ -884,6 +884,12 @@ dd {
     font-size: 0.875rem;
     padding: 0.3rem 0.625rem;
   }
+  // The arrow of a select is drawn in its right padding, so that side keeps
+  // Bootstrap's width. Else the arrow lies on the text of a select that is as
+  // wide as its longest option.
+  .form-select {
+    padding-right: 2.25rem;
+  }
   // Labels stay vertically centered against the shorter controls.
   .col-form-label {
     padding-top: calc(0.3rem + var(--bs-border-width));
