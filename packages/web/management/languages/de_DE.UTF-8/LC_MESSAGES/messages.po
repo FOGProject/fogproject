@@ -5565,8 +5565,68 @@ msgstr ""
 msgid "Confirm you would like to delete this %s"
 msgstr "Bestätigen Sie, dass Sie Folgendes löschen möchten: %s"
 
+msgid "Confirm you would like to delete this WinPE boot media"
+msgstr "Bestätigen Sie, dass Sie dieses WinPE-Bootmedium löschen möchten"
+
+msgid "Confirm you would like to delete this bundle"
+msgstr "Bestätigen Sie, dass Sie dieses Paket löschen möchten"
+
+msgid "Confirm you would like to delete this group"
+msgstr "Bestätigen Sie, dass Sie diese Gruppe löschen möchten"
+
+msgid "Confirm you would like to delete this hardware manufacturer"
+msgstr "Bestätigen Sie, dass Sie diesen Hardwarehersteller löschen möchten"
+
+msgid "Confirm you would like to delete this hardware model"
+msgstr "Bestätigen Sie, dass Sie dieses Hardwaremodell löschen möchten"
+
+msgid "Confirm you would like to delete this host"
+msgstr "Bestätigen Sie, dass Sie diesen Host löschen möchten"
+
+msgid "Confirm you would like to delete this iPXE menu item"
+msgstr "Bestätigen Sie, dass Sie diesen iPXE-Menüeintrag löschen möchten"
+
 msgid "Confirm you would like to delete this identity provider."
 msgstr "Bestätigen Sie, dass Sie diesen Identitätsanbieter löschen möchten."
+
+msgid "Confirm you would like to delete this image"
+msgstr "Bestätigen Sie, dass Sie dieses Image löschen möchten"
+
+msgid "Confirm you would like to delete this module"
+msgstr "Bestätigen Sie, dass Sie dieses Modul löschen möchten"
+
+msgid "Confirm you would like to delete this printer"
+msgstr "Bestätigen Sie, dass Sie diesen Drucker löschen möchten"
+
+msgid "Confirm you would like to delete this registration profile"
+msgstr "Bestätigen Sie, dass Sie dieses Registrierungsprofil löschen möchten"
+
+msgid "Confirm you would like to delete this role"
+msgstr "Bestätigen Sie, dass Sie diese Rolle löschen möchten"
+
+msgid "Confirm you would like to delete this site"
+msgstr "Bestätigen Sie, dass Sie diese Site löschen möchten"
+
+msgid "Confirm you would like to delete this snapin"
+msgstr "Bestätigen Sie, dass Sie dieses Snapin löschen möchten"
+
+msgid "Confirm you would like to delete this software"
+msgstr "Bestätigen Sie, dass Sie diese Software löschen möchten"
+
+msgid "Confirm you would like to delete this storage group"
+msgstr "Bestätigen Sie, dass Sie diese Speichergruppe löschen möchten"
+
+msgid "Confirm you would like to delete this storage node"
+msgstr "Bestätigen Sie, dass Sie diesen Speicherknoten löschen möchten"
+
+msgid "Confirm you would like to delete this storage sync item"
+msgstr "Bestätigen Sie, dass Sie diesen Synchronisierungseintrag löschen möchten"
+
+msgid "Confirm you would like to delete this user"
+msgstr "Bestätigen Sie, dass Sie diesen Benutzer löschen möchten"
+
+msgid "Confirm you would like to delete this user group"
+msgstr "Bestätigen Sie, dass Sie diese Benutzergruppe löschen möchten"
 
 msgid "Confirm you would like to download a new initrd"
 msgstr "Bestätigen Sie, dass Sie eine neue Initrd herunterladen möchten"

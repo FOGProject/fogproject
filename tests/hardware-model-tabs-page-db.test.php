@@ -234,6 +234,10 @@ $t->check(
 );
 list($status, $body) = $run('addrulePost', 1, ['modelID' => 2] + $anyPost, $full, 'addrule');
 $t->check("rules: the same rule of any on another model is 409 (status $status, " . json_encode($body) . ')', 409 === $status && 5 === count($ids('hardwareModelRules', 'hwrID')));
+$t->check(
+    'rules: the refusal says so in words (#3901), got ' . json_encode($body),
+    'This rule already exists for any manufacturer' === ($body['error'] ?? '')
+);
 list($status, $body) = $run('getRuleList', 1, [], $full);
 $listed = [];
 foreach ((array)($body['data'] ?? []) as $one) {
@@ -373,6 +377,11 @@ foreach (
                 === array_map($rule, $ids('hardwareModelRules', 'hwrID'))
     );
 }
+// The last one is the duplicate.
+$t->check(
+    'editrule: a duplicate is refused in words, and names no field (#3901), got ' . json_encode($body),
+    'This rule already exists for this manufacturer' === ($body['error'] ?? '')
+);
 $pdo->exec(
     'INSERT INTO `hardwareModelRules` (`hwrID`, `hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) '
     . "VALUES (15, 2, NULL, 'sysversion', 'exact', 'ANY')"
