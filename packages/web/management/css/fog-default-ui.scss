@@ -1011,6 +1011,12 @@ dd {
   }
 }
 
+// The name of the signed-in user when it is not a link. A span takes the text
+// color of the page, which is dark on dark in the light theme.
+.app-sidebar span.fog-user {
+  color: var(--bs-body-color);
+}
+
 // Placeholder of an empty multi-select (#3709). select2 measures the width of
 // the box when it builds it. In a dialog that is not open yet that width is 0,
 // so the placeholder did not show. With nothing selected, the search field is
