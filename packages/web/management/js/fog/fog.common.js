@@ -2486,12 +2486,12 @@ $.registerListPage = function(opts) {
         if (err) {
           return;
         }
+        table.draw(false);
+        $.hideModal(createnewModal);
+        // A grid fed by ajax holds a cache without the new row.
         if (opts.reloadAfterCreate) {
           table.ajax.reload(null, false);
-        } else {
-          table.draw(false);
         }
-        $.hideModal(createnewModal);
       }, opts.processTarget);
     });
   }
