@@ -2185,6 +2185,22 @@ return [
                 'osValue' => 'int(10) unsigned NOT NULL DEFAULT 0',
             ],
         ],
+        'syncNow' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `syncNow` ( `snID` int(11) NOT NULL AUTO_INCREMENT, `snItemID` int(11) NOT NULL, `snNodeID` int(11) NOT NULL, `snSourceID` int(11) DEFAULT NULL, `snPath` varchar(250) NOT NULL, `snState` varchar(16) NOT NULL, `snMessage` varchar(1024) NOT NULL DEFAULT \'\', `snBy` varchar(255) NOT NULL DEFAULT \'\', `snTime` datetime NOT NULL, `snSeen` datetime NOT NULL, `snEnded` datetime DEFAULT NULL, PRIMARY KEY (`snID`), UNIQUE KEY `snItemNode` (`snItemID`,`snNodeID`), KEY `snNodeID` (`snNodeID`), KEY `snSourceID` (`snSourceID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'snID' => 'int(11) NOT NULL',
+                'snItemID' => 'int(11) NOT NULL',
+                'snNodeID' => 'int(11) NOT NULL',
+                'snSourceID' => 'int(11) DEFAULT NULL',
+                'snPath' => 'varchar(250) NOT NULL',
+                'snState' => 'varchar(16) NOT NULL',
+                'snMessage' => 'varchar(1024) NOT NULL DEFAULT \'\'',
+                'snBy' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'snTime' => 'datetime NOT NULL',
+                'snSeen' => 'datetime NOT NULL',
+                'snEnded' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'syncPathGroupAssoc' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `syncPathGroupAssoc` ( `spgaID` int(11) NOT NULL AUTO_INCREMENT, `spgaSyncPathID` int(11) NOT NULL, `spgaStorageGroupID` int(11) NOT NULL, `spgaPrimary` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`spgaID`), UNIQUE KEY `spgaPair` (`spgaSyncPathID`,`spgaStorageGroupID`), KEY `spgaStorageGroupID` (`spgaStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

@@ -23,6 +23,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageSource;
 use FOG\Util\BackgroundOperationOverview;
+use FOG\Util\SyncNow;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -1637,17 +1638,7 @@ class SyncPathManagement extends FOGPage
     /**
      * The nodes the Storage Sync service copies an item to.
      *
-     * The same rule as FOGReplicator::_replicateGroup(), read from the
-     * database and never from a node. Only a group with an enabled master
-     * node runs a pass.
-     *
-     *   - Node pass: each such group copies to its enabled members (not its
-     *     master), from its own master. A replicator with nodesInEveryGroup
-     *     (the sync items) does this for every group, associated or not.
-     *     A snapin does it for the groups it is associated with.
-     *   - Group pass: the primary group's master copies to the master of
-     *     each other associated group. No primary group means no group
-     *     pass.
+     * SyncNow::sourceGroups() has the rule. Sync now uses the same one.
      *
      * @param array $nodes      overviewNodes().
      * @param array $assoc      [groupID => isPrimary] of the item.
@@ -1657,35 +1648,16 @@ class SyncPathManagement extends FOGPage
      */
     public static function overviewTargets(array $nodes, array $assoc, $everyGroup)
     {
-        $hasMaster = [];
-        foreach ($nodes as $n) {
-            if ($n['master']) {
-                $hasMaster[$n['group']] = true;
-            }
-        }
-        $primary = 0;
-        foreach ($assoc as $groupID => $isPrimary) {
-            if ($isPrimary) {
-                $primary = (int)$groupID;
-                break;
-            }
-        }
-        $groupPass = $primary > 0 && isset($hasMaster[$primary]);
-        $out = [];
-        foreach ($nodes as $n) {
-            $g = $n['group'];
-            if (!$n['master']) {
-                if (isset($hasMaster[$g]) && ($everyGroup || isset($assoc[$g]))) {
-                    $out[] = $n;
-                }
-                continue;
-            }
-            if ($groupPass && $g !== $primary && isset($assoc[$g])) {
-                $out[] = $n;
-            }
-        }
+        $targets = SyncNow::sourceGroups($nodes, $assoc, (bool)$everyGroup);
 
-        return $out;
+        return array_values(
+            array_filter(
+                $nodes,
+                static function (array $n) use ($targets): bool {
+                    return isset($targets[$n['id']]);
+                }
+            )
+        );
     }
 
     /**

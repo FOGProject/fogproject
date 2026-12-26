@@ -250,6 +250,8 @@ class RemoteSnapinPickTranscript
     }
 }
 class_alias(RemoteSnapinPickTranscript::class, 'FOG\\Service\\RemoteSnapinPick');
+// With no request the transcript is the one from before Sync now (#3848).
+require_once __DIR__ . '/no-sync-now.php';
 
 /**
  * Stands in for the database the cycle times are written to (schema 533).

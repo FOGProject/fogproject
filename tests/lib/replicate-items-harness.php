@@ -96,6 +96,7 @@ final class ReplicateItemsHarness
         $base = $root . '/Base/FOGBase.php';
         $ftp = $root . '/Net/FOGFTP.php';
         $svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
+            . FogTestHarness::liftMethod($service, 'mayChangeTarget')
             // The signed question about a managed copy (ADR 0063, D15): the
             // test answers its HTTP request with serveReplicas().
             . FogTestHarness::liftMethod($service, 'replicaFileInfo')
