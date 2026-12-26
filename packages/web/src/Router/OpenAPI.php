@@ -3522,10 +3522,13 @@ class OpenAPI extends FOGBase
                         . 'in that request, which deletes the data first. '
                         . 'Any other value is refused with a 400. An image '
                         . 'created without it uses partclone. A wim image '
-                        . 'is captured and deployed through WinPE: only a '
+                        . 'is captured and deployed through WinPE. A task '
+                        . 'for it that is made through the API is only a '
                         . 'unicast deploy or capture of a registered host, '
-                        . 'with no firmware-first step; any other task for '
-                        . 'it is refused with a 400.'
+                        . 'with no firmware-first step; any other one is '
+                        . 'refused with a 400. An unregistered computer '
+                        . 'deploys it from the boot menu, with a login or a '
+                        . 'boot PIN.'
                 ],
                 // The same plain varchar (#3384).
                 'wimcompress' => [

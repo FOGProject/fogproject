@@ -93,8 +93,10 @@ final class V2OpenAPI extends FOGBase
                 . 'created without it uses partclone. A PUT or a PATCH that names a different engine is '
                 . 'refused with a 400. The action change-engine changes it. An image with data needs '
                 . '`deleteData` in that request, which deletes the data first. A wim '
-                . 'image is captured and deployed through WinPE: only a unicast deploy or capture of a '
-                . 'registered host, with no firmware-first step.',
+                . 'image is captured and deployed through WinPE. A task for it that is made through the '
+                . 'API is only a unicast deploy or capture of a registered host, with no firmware-first '
+                . 'step. An unregistered computer deploys it from the boot menu, with a login or a boot '
+                . 'PIN.',
         ],
         'plugin' => [
             'icon' => 'The icon the plugin declares: Font Awesome classes, such as `fas fa-plug fa-fw`, or the '

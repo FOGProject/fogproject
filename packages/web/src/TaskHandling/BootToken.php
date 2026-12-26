@@ -30,6 +30,7 @@ use FOG\Managers\ImageManifestFileManager;
 use FOG\Net\TaskBootArm;
 use FOG\Service\NodeWrites;
 use FOG\Util\StoragePaths;
+use FOG\Util\WimEdition;
 
 /**
  * Issues and finds the single-use boot token of a hostless task.
@@ -39,6 +40,8 @@ use FOG\Util\StoragePaths;
  * carries the MAC the machine booted with and the menu user. FOS has no host
  * row to be found by, so the boot menu hands it a token on the kernel command
  * line (`fogtoken=<raw>`) and FOS sends it back on every report (forum 18086).
+ * The FOG WinPE script reads it in fog.ini, for the deploy of a WIM image
+ * (#3576).
  *
  * The raw token is bin2hex(random_bytes(32)). Only sha256 of it is stored
  * (tasks.taskTokenHash, indexed), so a database read does not give a usable
@@ -57,7 +60,8 @@ use FOG\Util\StoragePaths;
 class BootToken extends FOGBase
 {
     /**
-     * The name of the kernel argument and of the POST/GET field.
+     * The name of the kernel argument, of the POST/GET field and of the key
+     * in fog.ini.
      *
      * @var string
      */
@@ -88,11 +92,18 @@ class BootToken extends FOGBase
      * @param string                $bootIp    the IP that booted it
      *                                         (REMOTE_ADDR), which owns the
      *                                         task's FOS secrets (#2607).
-     * @param bool                  $shutdown  the "Shut down after deploy"
+     * @param bool                  $shutdown  shut down after the deploy: the
      *                                         flag of the hardware model
-     *                                         (#3584). A node does not send it:
-     *                                         a deploy by model always runs on
+     *                                         (#3584), or every source of it
+     *                                         for a WIM task (#3576). A node
+     *                                         does not send it: both start on
      *                                         the main server.
+     * @param array                 $wim       fields of a WIM task (#3576):
+     *                                         diskselect and the keys of
+     *                                         WimEdition::TASK_FIELDS. Any
+     *                                         other key issues nothing. A node
+     *                                         does not send it: a WIM deploy
+     *                                         starts on the main server.
      *
      * @return string|null the raw token, or null if no task was saved.
      */
@@ -104,9 +115,14 @@ class BootToken extends FOGBase
         $createdBy,
         $mc = null,
         $bootIp = '',
-        $shutdown = false
+        $shutdown = false,
+        array $wim = []
     ) {
         try {
+            $unknown = array_diff_key($wim, ['diskselect' => 0] + WimEdition::TASK_FIELDS);
+            if ([] !== $unknown) {
+                throw new \InvalidArgumentException('Not a field of a WIM task: ' . implode(', ', array_keys($unknown)));
+            }
             $mac = strtolower(trim((string)$mac));
             // A storage node writes nothing (#2988, ADR 0062). It sends the
             // type, the image, the node, the MAC, the menu user, the session
@@ -141,6 +157,9 @@ class BootToken extends FOGBase
             // (#2286). A hardware model sets it the same way (#3584).
             if ($shutdown) {
                 $Task->set('shutdown', 1);
+            }
+            foreach ($wim as $field => $value) {
+                $Task->set($field, $value);
             }
             if ($mc && $mc->isValid()) {
                 $Task->set('shutdown', $mc->get('shutdown') ? 1 : 0);
@@ -183,8 +202,10 @@ class BootToken extends FOGBase
             );
             return $raw;
         } catch (\Exception $e) {
-            // Imaging must never be blocked by this: the caller boots the
-            // machine without a token, as it did before this existed.
+            // A FOS deploy must never be blocked by this: its caller boots
+            // the machine without a token, as it did before this existed. A
+            // multicast join, a deploy by hardware model and a WIM deploy
+            // need the token, so their callers refuse.
             self::logFault(
                 sprintf(
                     '%s: %s: %s',

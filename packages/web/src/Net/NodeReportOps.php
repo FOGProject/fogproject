@@ -41,6 +41,7 @@ use FOG\Service\ImageVerify;
 use FOG\Service\MulticastSessionWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
 use FOG\Util\SyncNow;
 
 /**
@@ -700,7 +701,8 @@ class NodeReportOps extends FOGBase
      * Operation bootToken: BootToken::issue() for a hostless deploy or join.
      * No task exists yet, so the rule is on what the task would use: the node
      * is enabled and its group holds a node of N, and the image is in that
-     * group. A join names its session, which must be of that group and image.
+     * group. A WIM image is refused (#3576). A join names its session, which
+     * must be of that group and image.
      * The main server mints the token and answers it once; it stores only the
      * hash.
      *
@@ -756,6 +758,11 @@ class NodeReportOps extends FOGBase
         $Image = new Image($image);
         $Node = new StorageNode($node);
         if (!$Image->isValid() || !$Node->isValid() || (null !== $Session && !$Session->isValid())) {
+            return self::no();
+        }
+        // The boot menu of a node starts no WIM deploy, so no node asks for
+        // one. Task::save() lets a new hostless one through (#3576).
+        if (ImagingEngine::WIM === $Image->get('engine')) {
             return self::no();
         }
         $raw = BootToken::issue(new TaskType($type), $Image, $Node, $mac, $who, $Session, $ip);

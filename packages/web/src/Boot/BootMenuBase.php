@@ -159,6 +159,9 @@ abstract class BootMenuBase extends FOGBase
     /**
      * The renderer for a task-specific WinPE boot, when supported.
      *
+     * Its arguments are bool $verificationPending = false and, for a task
+     * with no host, string $token = '' (IpxeBootMenu, #3576).
+     *
      * @return callable|null
      */
     protected function _winpeTaskRenderer(): ?callable
@@ -191,9 +194,11 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
-     * Why a WIM task cannot boot WinPE, before any node is chosen; '' when
-     * it can (#3029 U2). Only a unicast deploy or capture of a registered
-     * host boots WinPE. The checks that need the node are
+     * Why the WIM task of a host cannot boot WinPE, before any node is
+     * chosen; '' when it can (#3029 U2). Only a unicast deploy or capture of
+     * a registered host passes. The deploy of a computer with no host record
+     * does not come here: IpxeBootMenu::falseTasking() makes and boots it
+     * (#3576). The checks that need the node are
      * ImagingEngine::wimTransportRefusal(), later.
      *
      * @param object $Task     the task

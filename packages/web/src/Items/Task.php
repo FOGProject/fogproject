@@ -981,6 +981,51 @@ class Task extends TaskType
         return WimEdition::isTask($this) || (int)($this->original['wimIndex'] ?? 0) > 0;
     }
     /**
+     * Is this a new task of a computer with no host record, which its boot
+     * token authorizes (#3576)?
+     *
+     * Only a new one: an edit of a stored task must not turn a hostless
+     * Partclone task into a WIM task, or a WIM deploy into a capture. The
+     * check-in and the checkout change none of the fields that save() judges.
+     *
+     * @return bool
+     */
+    private function _isNewBootTokenTask(): bool
+    {
+        return (int)$this->get('id') < 1
+            && $this->isHostless()
+            && 1 === preg_match('/\A[0-9a-f]{64}\z/', (string)$this->get('tokenHash'))
+            && !ArchiveUnicast::selected($this);
+    }
+    /**
+     * Refuses another image for the stored WIM deploy of a computer with no
+     * host record (#3576).
+     *
+     * The creation rule has no refusal for a Partclone image, and the read
+     * token that service/winpe/taskinfo.php gave would open the new image.
+     * The stored row decides, so an edit that also sets a host is refused. It
+     * has a boot token, which no task of a registered host has. An image that
+     * cannot be read is refused too.
+     *
+     * @throws \InvalidArgumentException code 400
+     *
+     * @return void
+     */
+    private function _assertHostlessImageKept(): void
+    {
+        $storedID = (int)($this->original['imageID'] ?? 0);
+        if ($storedID < 1 || '' === trim((string)($this->original['tokenHash'] ?? ''))) {
+            return;
+        }
+        $Stored = new Image($storedID);
+        if (!$Stored->wasFound() || ImagingEngine::WIM === $Stored->get('engine')) {
+            throw new \InvalidArgumentException(
+                _('The image of a WIM deploy to an unregistered computer cannot be changed. Cancel the task and start the deploy again.'),
+                400
+            );
+        }
+    }
+    /**
      * Stores the task, refusing one with neither a host nor a boot token.
      *
      * A stored task of an edition stays a unicast deploy, or gets another
@@ -1015,6 +1060,7 @@ class Task extends TaskType
             if (isset($this->dirty['imageID'])
                 && (int)$this->get('imageID') !== (int)($this->original['imageID'] ?? 0)
             ) {
+                $this->_assertHostlessImageKept();
                 $this->clearEdition();
             }
             if (isset($this->dirty['typeID'])) {
@@ -1050,9 +1096,9 @@ class Task extends TaskType
                 ) {
                     $session->assertEngineAllowed();
                 } else {
-                    // A WIM task needs a registered host, not a hostless or
-                    // boot PIN task (#3029 U5), and the WinPE script has no
-                    // firmware-first step.
+                    // A WIM task needs a registered host, or the boot token
+                    // of a new deploy with no host (#3029 U5, #3576), and the
+                    // WinPE script has no firmware-first step.
                     ImagingEngine::assertTaskAllowed(
                         new Image($imageID),
                         (int)$type->get('id'),
@@ -1060,7 +1106,8 @@ class Task extends TaskType
                         $Host && $Host->isValid() && !$Host->get('pending')
                             && '' === trim((string)$this->get('tokenHash')),
                         (bool)$this->get('firmwareFirst'),
-                        (bool)$type->isCapture()
+                        (bool)$type->isCapture(),
+                        $this->_isNewBootTokenTask()
                     );
                 }
             }
