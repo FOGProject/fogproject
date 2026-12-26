@@ -1,5 +1,6 @@
 <?php
 
+use FOG\Service\NodeWrites;
 use FOG\Service\RemoteHostSnapinApply;
 use FOG\Router\V2PeerExport;
 
@@ -59,6 +60,15 @@ $checks->check('preview resolves independent IDs and defers the missing Pick', a
     && $preview['pending'] === [99] && $order() === [11,12]);
 $checks->check('enabled additions require their own confirmation', $refusal(static fn () => $take([32,31,33,99], $preview['review'])) === 409
     && $order() === [11,12]);
+NodeWrites::useForTest(null, true);
+try {
+    $checks->check('storage nodes cannot preview or apply host Snapin assignments',
+        $refusal(static fn () => $take([32,31,33,99])) === 403
+        && $refusal(static fn () => $take([32,31,33,99], $preview['review'], ['add-22'])) === 403
+        && $order() === [11,12]);
+} finally {
+    NodeWrites::useForTest();
+}
 $take([32,31,33,99], $preview['review'], ['add-22']);
 $checks->check('local order and ownership are preserved; remote assignments follow source order', $order() === [11,12,22,21]
     && (int)$db->query("SELECT COUNT(*) FROM snapinAssoc WHERE saRemoteOrigin=''")->fetchColumn() === 2);

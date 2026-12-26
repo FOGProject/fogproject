@@ -21,6 +21,9 @@ final class RemoteHostSnapinApply extends FOGBase
 
     public static function authorize(): void
     {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Apply must run on the main server.'), 403);
+        }
         foreach (['remoteserver.edit', 'host.edit', 'snapin.view'] as $permission) {
             if (Authorization::refuses($permission)) {
                 throw new \RuntimeException(_('You do not have permission to change host Snapin assignments.'), 403);
