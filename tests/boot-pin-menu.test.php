@@ -163,6 +163,8 @@ class MenuPinDeployImage extends Image
     public $imgName = 'win11 base (v2)';
     /** @var string */
     public $osName = 'Windows 11';
+    /** @var string */
+    public $engine = 'partclone';
 
     public function isValid()
     {
@@ -174,6 +176,7 @@ class MenuPinDeployImage extends Image
         $map = [
             'name' => $this->imgName,
             'id' => 21,
+            'engine' => $this->engine,
             'isEnabled' => $this->enabled
         ];
         return $map[$key] ?? '';
@@ -1055,6 +1058,51 @@ foreach (['unregistered', 'pending'] as $state) {
 }
 $deployHost->valid = true;
 $deployHost->pending = false;
+
+// A WIM image (#3576), and one edition of a WIM file (#3571): image 21 uses
+// the file of image 22. The PIN hands on the image that its maker picked.
+// createImagePackage() and falseTasking() find the image with the file. The
+// PIN post of a computer with no host record needs the menu rows, so
+// tests/hostless-wim-deploy-db.test.php has that one.
+$wimHandedOn = static function (string $what) use ($t, $deployHost): void {
+    $deployHost->forget();
+    $menu = newMenu();
+    $menu->image->engine = 'wim';
+    postImagePin(['imagePinConfirm' => 1], $menu, '10.0.1.8');
+    $t->check(
+        "$what: one task of the image of the PIN",
+        [] === $menu->falseCalls && 1 === count($deployHost->calls) && 21 === $deployHost->calls[0][17]
+    );
+};
+$wimHandedOn('a WIM image');
+$plainPdo = $db->pdo;
+$db->pdo = new class extends FogFakePdo {
+    public function prepare($sql)
+    {
+        return false !== strpos($sql, '`imageWimSourceID` IS NOT NULL')
+            ? new FogFakeStatement([[0 => 21, 1 => 22]], $this->bindLog, $sql)
+            : parent::prepare($sql);
+    }
+};
+$wimHandedOn('an edition whose owner the requester may see');
+// A site hides the owner: the maker may not give the edition.
+$world->setField('audit', []);
+$hooks->hidden = [22];
+foreach (['imagePinDeploy', 'imagePinConfirm'] as $flag) {
+    $deployHost->forget();
+    $menu = newMenu();
+    $out = postImagePin([$flag => 1], $menu, '10.0.1.8');
+    $t->check(
+        "an edition that its maker may not give: refused on the $flag post, with no task",
+        false !== strpos($out, 'That image is no longer available.')
+        && 0 === count($deployHost->calls) && 0 === count($menu->falseCalls)
+    );
+}
+$t->check('and each refusal has its audit row', 2 === count(array_filter(auditRows('bootpin.rejected'), function ($r) {
+    return rowHas($r, 'image outside the requester site scope');
+})));
+$hooks->hidden = [];
+$db->pdo = $plainPdo;
 
 // Use-time refusals after the hash matched: plain, and not counted. Each is
 // tried on the PIN post and on the confirm post.

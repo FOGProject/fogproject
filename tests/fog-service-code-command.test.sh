@@ -66,7 +66,7 @@ checkout() {
     cp "$REPO/bin/fog-service-code.sh" "$1/bin/"
     cp -r "$REPO/lib" "$1/lib"
     local f
-    for f in commons/base.inc.php commons/init.php src/Base/System.php vendor/autoload.php maintenance/node_creds.php; do
+    for f in commons/base.inc.php commons/init.php src/Base/System.php vendor/autoload.php maintenance/node_creds.php maintenance/main_node_key.php; do
         echo '<?php' > "$1/packages/web/$f"
     done
     echo "$2" > "$1/packages/web/commons/tag"

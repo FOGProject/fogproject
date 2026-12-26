@@ -3090,7 +3090,8 @@ trait FOGPageRender
     public static function renderStatTiles(array $tiles, $cols = 3)
     {
         ob_start();
-        echo '<div class="row">';
+        // row-gap-3: the tiles that wrap to a second row keep the gap of the cards.
+        echo '<div class="row row-gap-3">';
         foreach ($tiles as $tile) {
             $value = $tile['value'] ?? 0;
             $warn = !empty($tile['warn']) && (float)$value > 0;
@@ -3247,7 +3248,7 @@ trait FOGPageRender
             . ' data-selected="' . (int)$o['selected']
             . '" data-i18n="'
             . \Initiator::e((string)json_encode($o['i18n'])) . '">';
-        echo '<div class="row">';
+        echo '<div class="row row-gap-3">';
         // The list.
         echo '<div class="col-lg-3">';
         echo '<div class="card card-primary card-outline">';

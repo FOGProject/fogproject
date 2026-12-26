@@ -18,8 +18,8 @@
  * Each refusal writes one log line, and no log has the token, its hash or
  * the MAC field.
  *
- * Task::save() refuses a WIM task with no host (#3880), so the tasks are made
- * with SQL.
+ * The tasks are made with SQL, so a case can hold a row that no code writes.
+ * tests/hostless-wim-deploy-db.test.php makes them at the boot menu.
  *
  * Needs a MariaDB or MySQL server, as tests/hostinfo-local-winpe-db.test.php
  * does, and php-cgi. It creates and drops its own database.

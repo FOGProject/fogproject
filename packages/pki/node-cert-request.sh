@@ -214,12 +214,16 @@ _enrollNodeIdentity() {
 # root can change, not the one in the web folder (#3929).
 #
 # Returns non-zero on any failure, and the caller carries on: the first daemon
-# pass asks again.
+# pass or the next installer run asks again.
 _fetchNodeCreds() {
     local errlog="${error_log:-/dev/null}"
-    local script="${fogprogramdir%/}/lib/web/maintenance/node_creds.php"
+    local script
     command -v php >/dev/null 2>&1 || return 1
-    [[ -f $script ]] || return 1
+    # In lib/common/functions.sh. Only the installer calls this function.
+    if ! script=$(_rootCodeScript node_creds.php); then
+        echo " * $script." | tee -a "$errlog"
+        return 1
+    fi
     php "$script" >>"$errlog" 2>&1
 }
 
