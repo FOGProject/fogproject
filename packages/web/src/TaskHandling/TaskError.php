@@ -157,8 +157,8 @@ class TaskError extends FOGBase
             }
             // Token first, then host. A token that finds an active hostless
             // task leaves self::$Host an empty Host; the host flow below is
-            // unchanged when none was posted. A token of a deploy that ended
-            // throws: the report gets a log line and the ack, nothing else.
+            // unchanged when none was posted. A token that finds none throws:
+            // the report gets a log line and the ack, nothing else.
             $Task = BootToken::resolve();
             if (null === $Task) {
                 self::getHostItem(false);
