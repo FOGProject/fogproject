@@ -5394,7 +5394,8 @@ abstract class FOGPage extends FOGBase
                 throw new \Exception(
                     _('Failed to remove')
                     . ': '
-                    . \Initiator::e($this->obj->get('name'))
+                    // Not escaped: the toast writes the message as text.
+                    . $this->obj->get('name')
                 );
             }
             $hook = "{$ucnode}_DELETE_SUCCESS";
@@ -5403,7 +5404,7 @@ abstract class FOGPage extends FOGBase
                 [
                     'msg' => _('Successfully deleted')
                     . ': '
-                    . \Initiator::e($this->obj->get('name')),
+                    . $this->obj->get('name'),
                     'title' => _('Delete Success')
                 ]
             );
