@@ -22,6 +22,12 @@ share that root makes writable for named users with `--writable` (#3831).
   [ADR 0036](0036-the-web-tier-changes-pki-through-a-fixed-verb-set.md): the
   web tier names a fixed verb and an allowlisted token, never a path. This
   helper takes a path, so the web server must never get to run it as it is.
+- **A web page may record a wish for a share that root marked** (#3818,
+  [ADR 0068](0068-the-main-server-asks-a-node-to-switch-a-share-that-root-marked.md)).
+  Root marks a share on the node with `--web`. The storage node page then
+  records "on" or "off" for it, and nothing else. The node's own root service
+  reads the wish and acts on it. The web server still runs nothing, so the
+  point above holds.
 
 ## Context
 

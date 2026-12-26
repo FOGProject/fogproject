@@ -227,4 +227,35 @@
     addressRemove.on('click', function() {
         sendAddresses('remove');
     });
+
+    // ----------------------------------------------------
+    // SHARES TAB (#3818)
+    // Each button posts the rev that the page shows, and the server records
+    // the wish only while the share still has that rev. The page reloads so
+    // the table shows the stored rows. The hash brings it back to this tab,
+    // and the link on another record of the same machine has it too.
+    var shareButtons = $('.node-share-switch'),
+        sharesHash = '#storagenode-shares';
+
+    if (location.hash === sharesHash) {
+        $('a[data-bs-toggle="tab"][href="' + sharesHash + '"]').tab('show');
+        history.replaceState(history.state, '', location.pathname + location.search);
+    }
+
+    shareButtons.on('click', function() {
+        var button = $(this);
+        shareButtons.prop('disabled', true);
+        $.apiCall('POST', pinBase + 'switchshare&id=' + Common.id, {
+            share: button.attr('data-share'),
+            rev: button.attr('data-rev'),
+            want: button.attr('data-want')
+        }, function(err) {
+            shareButtons.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            history.replaceState(history.state, '', sharesHash);
+            window.location.reload();
+        });
+    });
 })(jQuery);

@@ -60,6 +60,7 @@ use FOG\Util\ImageSource;
  *    mcRelease, mcState, mcStats, mcCancel, mcComplete, snapinStart, taskBind,
  *    bootArm, hostBoot (#2988): see NodeReportOps. They replace the other
  *    database writes of a node.
+ *  - shares (#3818): see NodeReportOps. The marked shares of the node.
  *
  * Every answer is a list with one result per operation: ok, changed (the row
  * moved), and an error text. A repeated operation answers ok with no change.

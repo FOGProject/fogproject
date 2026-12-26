@@ -273,6 +273,16 @@ $storageRequired = [
         'iejplaces' => true, 'iejcreatedby' => true, 'iejcreated' => true,
         'iejupdated' => true
     ],
+    // Another raw-SQL store, not a model: NodeShares::_replace() writes it
+    // with one INSERT that always names these columns (#3818). A share without
+    // its access, its rev or its state would show a false state on the page,
+    // and nobody may switch one without its machine. So they stay bare on
+    // purpose.
+    'nodeshares' => [
+        'nshname' => true, 'nshkind' => true, 'nshaccess' => true,
+        'nshpath' => true, 'nshwho' => true, 'nshstate' => true,
+        'nshrev' => true, 'nshreported' => true, 'nshmachine' => true
+    ],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [
