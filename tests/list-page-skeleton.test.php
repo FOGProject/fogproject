@@ -103,6 +103,7 @@ $migrated = [
     'webhooks/fog.webhooks.list.js',
     'host/fog.host.pending.js',
     'host/fog.host.pendingMacs.js',
+    'winpe/fog.winpe.list.js',
 ];
 foreach ($migrated as $rel) {
     $src = js("$jsRoot/$rel");
@@ -156,6 +157,7 @@ $options = [
     'createModal' => 'opts.createModal !== false',
     'deleteButton' => "opts.deleteButton || '#deleteSelected'",
     'deleteOpts' => 'opts.deleteOpts',
+    'reloadAfterCreate' => 'opts.reloadAfterCreate',
     'reloadAfterDelete' => 'opts.reloadAfterDelete',
     'onSelect' => "typeof opts.onSelect === 'function'",
     'processTarget' => 'opts.processTarget',
