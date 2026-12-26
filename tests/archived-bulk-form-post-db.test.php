@@ -403,17 +403,31 @@ $denied('a snapshot without an architecture follows an incompatible current imag
 $reset();
 $currentArch(0);
 
-// A pool that cannot be used is a refusal with its text (#3402).
-$db->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled)
-    VALUES (7, 1, '/pool', '/pool', 0)");
+// An unavailable historical store refuses the deploy. A change to Current
+// does not change the root of a legacy archived generation.
+$db->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)
+    VALUES (7, 1, '/pool', '/pool', 0, 'abcd-7551')");
 $db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID, ionMoving) VALUES (10, 1, 7, 0)');
-$denied('single host: a disabled pool', $single(['archiveGeneration' => 'archive:0']),
-    400, 'Assigned storage path /pool is unavailable');
-$denied('bulk: a disabled pool', $post($archiveForm), 400, 'Assigned storage path /pool is unavailable');
+$db->exec('UPDATE imageArchive SET iaPathID = 7 WHERE iaID = 12');
+$originalArchives = $archives();
+$denied('single host: a disabled archive pool', $single(['archiveGeneration' => 'archive:0']),
+    400, 'Archive storage pool /pool is unavailable');
+$reset();
+$denied('bulk: a disabled archive pool', $post($archiveForm), 400, 'Archive storage pool /pool is unavailable');
+$reset();
+$db->exec('UPDATE imageArchive SET iaPathID = NULL WHERE iaID = 12');
+$originalArchives = $archives();
+$legacyRoot = (string)$db->query('SELECT ngmRootPath FROM nfsGroupMembers WHERE ngmID = 1')->fetchColumn();
+$result = $single(['archiveGeneration' => 'archive:0']);
+$checks->check('single host: a disabled Current pool leaves the archive on its legacy root; got ' . $detail($result),
+    201 === $result['status'] && [$legacyRoot] === array_column($sources(), 'idsRoot'));
+$reset();
 $db->exec('UPDATE storageNodePaths SET snpEnabled = 1');
 $db->exec('UPDATE imageOnNode SET ionMoving = 1');
-$denied('single host: a moving pool', $single(['archiveGeneration' => 'archive:0']), 400, 'is being moved');
-$denied('bulk: a moving pool', $post($archiveForm), 400, 'is being moved');
+$result = $post($archiveForm);
+$checks->check('bulk: a moving Current pool leaves both deployments on the archive root; got ' . $detail($result),
+    201 === $result['status'] && [$legacyRoot, $legacyRoot] === array_column($sources(), 'idsRoot'));
+$reset();
 $db->exec('DELETE FROM imageOnNode');
 $db->exec('RENAME TABLE storageNodePaths TO storageNodePathsAway');
 try {
@@ -422,6 +436,7 @@ try {
 } finally {
     $db->exec('RENAME TABLE storageNodePathsAway TO storageNodePaths');
 }
+$reset();
 
 // The bulk cancel an image delete makes inside its transaction, and a cancel
 // whose plugin listener fails (#3402). In this process, with no web request.

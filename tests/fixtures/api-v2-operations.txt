@@ -95,6 +95,7 @@ GET /hardware-model-rules HardwareModelRule_List
 GET /hardware-model-rules/{id} HardwareModelRule_Get
 GET /hardware-models HardwareModel_List
 GET /hardware-models/{id} HardwareModel_Get
+GET /hardware-models/{id}/firmware-minimums HardwareModel_GetFirmwareMinimums
 GET /history-entries HistoryEntry_List
 GET /history-entries/{id} HistoryEntry_Get
 GET /hook-events HookEvent_List
@@ -318,6 +319,7 @@ POST /hardware-model-bundle-associations HardwareModelBundleAssociation_Create
 POST /hardware-model-image-associations HardwareModelImageAssociation_Create
 POST /hardware-model-rules HardwareModelRule_Create
 POST /hardware-models HardwareModel_Create
+POST /hardware-models/{id}/firmware-minimums HardwareModel_SetFirmwareMinimum
 POST /hook-events HookEvent_Create
 POST /host-auto-logouts HostAutoLogout_Create
 POST /host-fact-states HostFactState_Create

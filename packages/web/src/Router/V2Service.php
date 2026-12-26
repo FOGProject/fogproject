@@ -21,6 +21,7 @@ use FOG\Items\BootPin;
 use FOG\Items\HardwareModelRule;
 use FOG\Items\Plugin;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\FirmwareCompliance;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 use FOG\Webhook\Endpoints;
@@ -687,6 +688,21 @@ final class V2Service extends FOGBase
     {
         $id = (int)$entity->get('id');
         switch ($op) {
+            case 'getFirmwareMinimums':
+                return [HTTPResponseCodes::HTTP_SUCCESS, ['minimums' => FirmwareCompliance::minimums($id)], []];
+            case 'setFirmwareMinimum':
+                $minimum = RouteRequest::_requestObject();
+                $errors = self::_closedBody($minimum, ['guid' => 'string', 'version' => ['string', 'NULL'], 'versionFormat' => 'string']);
+                foreach (['guid', 'version'] as $required) {
+                    if (!property_exists($minimum, $required)) {
+                        $errors[] = V2Entity::fieldError($required, 'validation.required', _('This field is required.'));
+                    }
+                }
+                if ($errors) {
+                    throw V2Entity::refuse($errors);
+                }
+                FirmwareCompliance::setMinimum($id, $minimum->guid, $minimum->version, $minimum->versionFormat ?? '');
+                return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
             case 'test':
                 $delivery = self::_webhook(static function () use ($id) {
                     return Endpoints::testSend($id);

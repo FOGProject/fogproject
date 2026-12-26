@@ -13850,6 +13850,10 @@ msgid "No file was uploaded over HTTPS; the previous image is kept"
 msgstr ""
 
 #, fuzzy
+msgid "No file was uploaded."
+msgstr "Nenhum arquivo foi transferido"
+
+#, fuzzy
 msgid "No files in the boot directory."
 msgstr "Falha ao criar Snapin Job"
 
@@ -21699,6 +21703,10 @@ msgstr "tipo de tarefa não é válido"
 #, fuzzy
 msgid "The alias is longer than 250 characters."
 msgstr "não foi capaz de salvar"
+
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "Não foi possível ler arquivo temporário"
 
 #, php-format
 msgid "The allowed networks list is longer than %d characters."

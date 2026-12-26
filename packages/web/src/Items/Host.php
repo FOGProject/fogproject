@@ -2979,7 +2979,9 @@ class Host extends FOGController
                         (bool)$TaskType->isMulticast,
                         !$this->get('pending'),
                         $firmwareFirst && TaskType::DEPLOY == $TaskType->id,
-                        (bool)$TaskType->isCapture
+                        (bool)$TaskType->isCapture,
+                        false,
+                        (int)$this->get('hardwareModelID')
                     );
                 }
                 if (!$Image->get('isEnabled')) {
@@ -3425,22 +3427,12 @@ class Host extends FOGController
                     $archives = new ImageArchiveManager();
                     $sourceImageID = (int)$Task->get('imageID');
                     $sourceNodeID = (int)$StorageNode->get('id');
-                    try {
-                        $root = StoragePaths::resolve($Image, $StorageNode)['path'];
-                    } catch (\PDOException $e) {
-                        // A database fault, not a refusal: it stays a 500.
-                        throw $e;
-                    } catch (\RuntimeException $e) {
-                        // A pool that is disabled, missing or moving (#3402).
-                        throw new DeployRefused($e->getMessage(), 0, $e);
-                    }
                     self::$DB->transaction(function () use (
                         $archives,
                         $sourceImageID,
                         $archiveGeneration,
                         $sourceNodeID,
                         $StorageNode,
-                        $root,
                         $Task,
                         $Image,
                         $cancelPrior,
@@ -3449,6 +3441,10 @@ class Host extends FOGController
                     ): void {
                         self::lockRows([(int)$this->get('id')]);
                         $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
+                        // Refuses an unavailable store before $cancelPrior(),
+                        // which removes TFTP files that a rollback cannot
+                        // bring back.
+                        ImageArchiveManager::deploymentStore($sourceNodeID, $archive);
                         $legacy = ImageArchiveManager::captureSettings($Image);
                         $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
                         if (null === $settings) {
@@ -3495,7 +3491,7 @@ class Host extends FOGController
                             $sourceNodeID,
                             'task',
                             (int)$Task->get('id'),
-                            $root,
+                            null,
                             $legacy
                         );
                     });

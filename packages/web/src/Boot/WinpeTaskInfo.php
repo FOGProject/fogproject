@@ -348,7 +348,7 @@ final class WinpeTaskInfo extends FOGBase
             StoragePaths::resolve(
                 $Image,
                 $StorageNode,
-                FosTlsPin::isLocalHost((string)$StorageNode->get('ip'))
+                FosTlsPin::ownsHost((string)$StorageNode->get('ip'))
             );
         } catch (\PDOException $e) {
             // A \RuntimeException too, but it is no reason to show.

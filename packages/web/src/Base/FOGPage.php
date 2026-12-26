@@ -33,6 +33,7 @@ use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
@@ -4328,7 +4329,13 @@ abstract class FOGPage extends FOGBase
                     sprintf(
                         '%s: %s',
                         _('Error: Failed to sign the kernel for Secure Boot'),
-                        implode(' ', $output)
+                        str_replace(
+                            "\n",
+                            ' ',
+                            NodeCertIssuer::withoutSudoWarning(
+                                implode("\n", $output)
+                            )
+                        )
                     )
                 );
             }
@@ -6538,11 +6545,12 @@ abstract class FOGPage extends FOGBase
      * Checks the uploaded import file and opens it, past any BOM.
      *
      * Shared by every importPost(). A file with neither a CSV or JSON mime
-     * type nor extension is refused. An upload error is the server's fault,
-     * so it sets $serverFault, and the caller answers 500 for it and 400 for
+     * type nor extension is refused. An upload error that is the server's
+     * fault sets $serverFault, and the caller answers 500 for it and 400 for
      * every other refusal.
      *
-     * @param bool $serverFault Set true for an upload error.
+     * @param bool $serverFault Set for an upload error; see
+     *                          UploadLimit::isServerFault().
      *
      * @throws \Exception For a file that is not CSV or JSON, an upload
      *                    error, or a missing temp file.
@@ -6551,19 +6559,22 @@ abstract class FOGPage extends FOGBase
      */
     protected function openImportUpload(&$serverFault)
     {
-        $fileinfo = pathinfo($_FILES['file']['name']);
-        $ext = $fileinfo['extension'] ?? '';
-        $mime = $_FILES['file']['type'];
         // Before the type check: PHP gives a refused file no type, and the
-        // bare code told the user nothing (#3662). No file at all is left to
-        // the type check.
-        $error = (int)$_FILES['file']['error'];
-        if (UPLOAD_ERR_OK !== $error && UPLOAD_ERR_NO_FILE !== $error) {
-            $serverFault = true;
+        // bare code told the user nothing (#3662). The code of `file[]` is an
+        // array: it is not the one file this form sends.
+        $error = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
+        if (!is_int($error) || UPLOAD_ERR_NO_FILE === $error) {
+            throw new \Exception(_('No file was uploaded.'));
+        }
+        if (UPLOAD_ERR_OK !== $error) {
+            $serverFault = UploadLimit::isServerFault($error);
             throw new \Exception(
                 UploadLimit::errorMessage($error, _('Import CSV or JSON'))
             );
         }
+        $fileinfo = pathinfo($_FILES['file']['name']);
+        $ext = $fileinfo['extension'] ?? '';
+        $mime = $_FILES['file']['type'];
         // A refusal, not a redirect: the page posts by XHR, and a 308 back to
         // this URL made the browser resend the POST until it gave up, with
         // no message shown.

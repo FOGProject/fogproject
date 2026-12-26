@@ -104,7 +104,7 @@ interface ArchiveWrites
      *
      * @return bool Whether the source changed.
      */
-    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool;
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state, ?int $poolID = null): bool;
 
     /**
      * Fails an open restore.
