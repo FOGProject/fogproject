@@ -1662,20 +1662,23 @@ updateStorageNodeCredentials() {
 # The main server's own node key (#3128, ADR 0063 D15). The replicator signs
 # the file check of a copied image with it. A storage node gets its key from
 # _enrollNodeIdentity instead. The script runs as root, because the key is
-# root-only, and it reads the same PKI root (fogpaths.php). It decides by the
-# install type, so a remote database changes nothing.
+# root-only, and it reads the same PKI root (fogpaths.php). So it runs the copy
+# that only root can change, never the one in the web folder (#3930). It decides
+# by the install type, so a remote database changes nothing.
 #
 # Not fatal: without the key, copies stay "not confirmed" until a run that
 # makes it.
 _enrollMainNodeKey() {
-    local line phpbin="php"
+    local line script phpbin="php"
     [[ -n $php_apk ]] && command -v "php${php_apk}" >/dev/null 2>&1 && phpbin="php${php_apk}"
-    if line=$(cd / && "$phpbin" -d display_errors=stderr "${webdirdest%/}/maintenance/main_node_key.php" --ip="${NET_fog_server_ip}" 2>>$error_log); then
+    if ! script=$(_rootCodeScript main_node_key.php); then
+        line="$script"
+    elif line=$(cd / && "$phpbin" -d display_errors=stderr "$script" --ip="${NET_fog_server_ip}" 2>>$error_log); then
         [[ -n $line ]] && echo " * ${line}"
-    else
-        echo "main_node_key.php: ${line}" >>$error_log
-        echo " * The main server's node key is not ready, so the signed file check of copied images does not work yet (${line:-see the error log})."
+        return 0
     fi
+    echo "main_node_key.php: ${line}" >>$error_log
+    echo " * The main server's node key is not ready, so the signed file check of copied images does not work yet (${line:-see the error log})."
     return 0
 }
 # The interface that carries IPv4 address $1, or nothing. `ip -o` prints one
@@ -4469,7 +4472,8 @@ _stageRootCode() {
     # The services read no page and no asset. bindtextdomain() needs the folder
     # of the catalogs, and a service always speaks English, so it stays empty.
     mkdir -p "$rootCodeStage/maintenance" "$rootCodeStage/management/languages" >>$error_log 2>&1 || return 1
-    for item in commons src vendor lib maintenance/node_creds.php; do
+    # Of maintenance/, only the scripts that the installer runs as root.
+    for item in commons src vendor lib maintenance/node_creds.php maintenance/main_node_key.php; do
         rootCodeFault="$src/$item could not be copied to $rootCodeStage"
         cp -RP "$src/$item" "$rootCodeStage/$item" >>$error_log 2>&1 || return 1
     done
@@ -4498,7 +4502,7 @@ _stageRootCode() {
         && chmod 0644 "$rootCodeStage/commons/fogpaths.php" >>$error_log 2>&1 \
         || return 1
     for item in commons/base.inc.php commons/init.php commons/config.class.php commons/fogpaths.php \
-        src/Base/System.php vendor/autoload.php maintenance/node_creds.php; do
+        src/Base/System.php vendor/autoload.php maintenance/node_creds.php maintenance/main_node_key.php; do
         rootCodeFault="The copy of $src has no $item"
         [[ -s $rootCodeStage/$item ]] || return 1
     done
@@ -4516,6 +4520,7 @@ _stageRootCode() {
 # first, also one that somebody started since the installer stopped them.
 installRootCode() {
     local st=0
+    rootCodeInstalled=""
     dots "Installing the code folder of the root services"
     # Only with -X: without it, buildRootCode ended the installer.
     if [[ -z $rootCodeStage ]]; then
@@ -4525,8 +4530,25 @@ installRootCode() {
     stopInitScript >/dev/null 2>&1
     _swapRootCode "$rootCodeStage" "$(_rootCodeDir)" || st=1
     [[ $st -ne 0 ]] && rm -rf "$rootCodeStage" >>$error_log 2>&1
+    [[ $st -eq 0 ]] && rootCodeInstalled=1
     rootCodeStage=""
     errorStat $st
+}
+# For a step of the installer that runs script $1 of maintenance/ as root:
+# prints its path in the copy, or fails and prints why root does not run it
+# (#3930).
+#
+# Only a copy that this run installed. With -X the installer goes on after a
+# failed buildRootCode, and what is in place can then be of an older release, or
+# in a folder that another account can change.
+_rootCodeScript() {
+    local script
+    script="$(_rootCodeDir)/maintenance/$1"
+    if [[ -z $rootCodeInstalled || ! -f $script ]]; then
+        echo "$script was not installed in this run. Run the installer again"
+        return 1
+    fi
+    echo "$script"
 }
 # Moves folder $1 to $2, and what was at $2 away. When that fails, $2 is as
 # before. One installer at a time, and no signal ends it between two renames.
