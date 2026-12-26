@@ -4145,14 +4145,12 @@ _prepareRootCodeParent() {
         echo "$lib could not be made a folder that only root can change"
         return
     fi
-    path=$(readlink -f "$lib")
-    [[ $path == /* ]] || { echo "$lib cannot be resolved"; return; }
-    _notRootOnlyUpward "$path"
+    _notRootOnlyUpward "$(readlink -f "$lib")"
 }
 # Prints why root cannot trust folder $1 or a folder above it, or nothing.
 _notRootOnlyUpward() {
     local path="$1"
-    while :; do
+    while [[ $path == /* ]]; do
         if ! _rootOnlyDir "$path"; then
             echo "$path can be changed by an account other than root. Give it to root (chown root) and close it for others (chmod go-w)"
             return
@@ -4160,6 +4158,7 @@ _notRootOnlyUpward() {
         [[ $path == / ]] && return
         path=$(dirname "$path")
     done
+    echo "The path '$1' cannot be resolved"
 }
 # Stops the install before anything changes, when a folder above $fogprogramdir
 # can be changed by an account other than root. buildRootCode refuses it too, but
@@ -4172,7 +4171,7 @@ checkRootCodeParent() {
         path=$(dirname "$path")
     done
     if ! _rootSafePath "$path"; then
-        fault="$path is reached through a link that an account other than root can change"
+        fault="$path is not a folder, or is reached through a link that an account other than root can change"
     else
         [[ $path == "${fogprogramdir%/}" ]] && path=$(dirname "$(readlink -f "$path")") || path=$(readlink -f "$path")
         fault=$(_notRootOnlyUpward "$path")

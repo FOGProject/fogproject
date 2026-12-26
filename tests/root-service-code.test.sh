@@ -332,6 +332,10 @@ is "$(early /opt/fog)|$(early /opt/new/fog)" "0|0|0|0" "that check accepts folde
 ln -s /opt/fog /opt/link
 is "$(early /opt/link)" "0|0" "...also through a link that only root can change"
 rm /opt/link
+ln -s /opt/gone /opt/link
+is "$(early /opt/link)" "1|1" "...but not a link to a folder that is gone"
+rm /opt/link
+has "$(cd /opt/fog && timeout 5 bash -c "$(declare -f _notRootOnlyUpward _rootOnlyDir)"'; _notRootOnlyUpward .')" "cannot be resolved" "a path that is not absolute is refused, and the search ends"
 chown "$webuid" /opt/fog
 is "$(early /opt/fog)" "0|0" "...and leaves the owner of the program folder to the install, which repairs it"
 chown 0 /opt/fog
