@@ -242,8 +242,7 @@ class ApiArchiveWrites implements ArchiveWrites
         $checked,
         ?int $nodeID = null,
         ?int $poolID = null
-    )
-    {
+    ) {
         $list = [];
         foreach ($files as $path => $info) {
             $list[(string)$path] = ['size' => (int)$info['size'], 'sha256' => (string)$info['sha256']];

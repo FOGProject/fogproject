@@ -115,8 +115,7 @@ class DbArchiveWrites implements ArchiveWrites
         $checked,
         ?int $nodeID = null,
         ?int $poolID = null
-    )
-    {
+    ) {
         (new ImageRestoreManager())->finishPlace($id, $newImageID, $generation, $files, $checked, $nodeID, $poolID);
     }
 
