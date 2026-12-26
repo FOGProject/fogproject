@@ -636,6 +636,7 @@ abstract class FOGReplicator extends FOGService
         // #2961). Everything else keeps the primary group.
         $sourceMethod = ($this->_current ?: $this->descriptor())['isSource'] ?? 'getPrimaryGroup';
         foreach ($Items as $Item) {
+            $this->beforeItem();
             $model = $this->_modelClass();
             if (!$model::{$sourceMethod}($myStorageGroupID, $Item->id)) {
                 self::outall(
@@ -705,6 +706,7 @@ abstract class FOGReplicator extends FOGService
             );
         }
         foreach (array_merge($nodeItemIDs, $disabledCopies) as $itemID) {
+            $this->beforeItem();
             $Obj = $this->_newItem($itemID);
             $this->replicateItems(
                 $myStorageGroupID,
@@ -717,6 +719,15 @@ abstract class FOGReplicator extends FOGService
                 $this->pullingNodeIDs($myStorageGroupID, $Obj)
             );
         }
+    }
+    /**
+     * Runs between two items of a pass, before the next one is loaded. What
+     * runs here can take hours, and the copy must use the settings of now.
+     *
+     * @return void
+     */
+    protected function beforeItem()
+    {
     }
     /**
      * Replicates one item of the service's own kind (descriptor()) to chosen

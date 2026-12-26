@@ -436,6 +436,11 @@ abstract class FOGService
     {
     }
 
+    protected static function serviceLogFile($setting, $value, $dir = '')
+    {
+        return self::$logpath . 'fogsyncreplicator.log';
+    }
+
     protected function checkIfNodeMaster(): array
     {
         if (!World::$mine) {
@@ -611,6 +616,8 @@ class Client extends \FOG\Service\NodeReportClient
     public static $code = 200;
     /** @var array The operations that arrived. */
     public static $ops = [];
+    /** @var int How many operations syncNow were sent, answered or not. */
+    public static $tries = 0;
 
     public function lastCode(): int
     {
@@ -625,8 +632,15 @@ class Client extends \FOG\Service\NodeReportClient
         }));
     }
 
+    /** How many operations syncNow were sent, read through a call. */
+    public static function tries(): int
+    {
+        return self::$tries;
+    }
+
     public function send(array $ops, array $ok = []): ?array
     {
+        self::$tries += count(array_keys(array_column($ops, 'op'), 'syncNow', true));
         if (200 !== self::$code) {
             return null;
         }
@@ -685,6 +699,14 @@ class Service extends \FOG\Service\SyncReplicator
     public function age(int $seconds): void
     {
         self::_property('_syncNowLooked')->setValue($this, time() - $seconds);
+    }
+
+    /** Moves the last check of the request of this compare back. */
+    public function ageCompare(int $seconds): void
+    {
+        $now = self::_property('_syncNowNow')->getValue($this);
+        $now['at'] = time() - $seconds;
+        self::_property('_syncNowNow')->setValue($this, $now);
     }
 
     /** What the service knows of a request. */
@@ -1532,6 +1554,19 @@ $t->check(
     ['done', 'Copied. 1 large file was compared only in part, because image verification is off.'] === last(3)
 );
 
+foreach ([0, 1] as $on) {
+    foreach ([new \FOGTest\UrlRequests(), new HashUrl()] as $urls) {
+        World::$settings['IMAGEVERIFYGLOBALENABLED'] = $on;
+        \FOGTest\Svc::$FOGURLRequests = $urls;
+        ask(3, 7, ['external' => true]);
+        $service->look();
+        $t->check(
+            "an external target makes no hash: done at once, and it says so (verification $on, " . get_class($urls) . ')',
+            ['done', 'Copied. 1 large file was not compared in full, because node3 runs no FOG service.'] === last(3)
+        );
+    }
+}
+
 World::$settings['IMAGEVERIFYGLOBALENABLED'] = 1;
 ask(3);
 $service->look();
@@ -1609,5 +1644,74 @@ $t->check(
     'the pass state is the same before and after it',
     [[20, true, 'fogreplicator.log'], [21, true, 'fogreplicator.log']] === World::now('images') && false === strpos((string)$run['log'], 'fogreplicator')
 );
+
+// A look can take hours. The next item of the pass is loaded after it.
+$service = world();
+\FOGTest\Svc::$FOGURLRequests = new HashUrl();
+World::$items[9] = ['name' => 'Later', 'path' => 'later'] + World::$items[7];
+put(1, 'later/l.txt', 'later');
+foreach ([2, 3, 4, 5] as $node) {
+    put($node, 'later/extra.txt', 'only here');
+}
+put(5, 'tools/a.txt', 'old');
+put(3, 'manual/m.txt', 'MANUAL');
+World::$onHash = static function () use ($service): void {
+    if ('checking' === (World::$requests[3]['state'] ?? '')) {
+        World::$items[9]['deleteOnTarget'] = 0;
+    } elseif (!isset(World::$requests[3])) {
+        ask(3, 8);
+        $service->age(6);
+    }
+};
+$service->pass();
+$t->check('the look ran between two items of the pass', 0 === World::now('items')[9]['deleteOnTarget']);
+$t->check(
+    'the next item is copied with the delete setting of now',
+    [] === preg_grep('#/later/extra#', World::now('deleted')) && ['extra.txt' => 'only here'] === files(2, 'later')
+);
+
+// A main server that gives no answer delays a pass once, not at each item.
+$service = world();
+World::$settings['SYNCREPLICATORIMAGESENABLED'] = 1;
+World::$onImage = static function () use ($service): void {
+    $service->age(6);
+};
+NodeWrites::useForTest(new Client([]), true);
+Client::$code = 0;
+Client::$tries = 0;
+$service->pass();
+$t->check('no answer: the pass asks once', 1 === Client::tries() && 2 === count(World::now('images')));
+Client::$code = 200;
+World::$images = [];
+Client::$tries = 0;
+$service->pass();
+$t->check('an answer: it asks between the items again', Client::tries() > 1 && 2 === count(World::now('images')));
+NodeWrites::useForTest(null, false);
+
+// A request that ended while another node, or its own, was compared.
+$service = world();
+\FOGTest\Svc::$FOGURLRequests = new HashUrl();
+put(2, 'tools/a.txt', 'old');
+put(3, 'tools/a.txt', 'old');
+ask(2);
+ask(3);
+World::$onHash = static function (): void {
+    drop(3);
+};
+$service->look();
+$t->check(
+    'a request that ended during the compare of another node: nothing is changed on its node',
+    [2] === World::running() && ['a.txt' => 'old'] === files(3) && [3] !== recorded()
+);
+$service = world();
+\FOGTest\Svc::$FOGURLRequests = new HashUrl();
+put(3, 'tools/a.txt', 'old');
+ask(3);
+World::$onHash = static function () use ($service): void {
+    drop(3);
+    $service->ageCompare(61);
+};
+$service->look();
+$t->check('and during its own compare: the same', [] === World::now('runs') && ['a.txt' => 'old'] === files(3));
 
 $t->finish();

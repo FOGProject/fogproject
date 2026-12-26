@@ -120,8 +120,24 @@ class SyncReplicator extends FOGReplicator
      */
     const SYNC_NOW_HASH_WAIT = 86400;
 
-    /** @var int When this service last looked for a Sync now. */
+    /** @var int When the last look for a Sync now ended. */
     private $_syncNowLooked = 0;
+
+    /**
+     * Did the main server give no answer at all in the last look? Then this
+     * pass does not look again: each try can take two minutes.
+     *
+     * @var bool
+     */
+    private $_syncNowSilent = false;
+
+    /**
+     * The request that a compare works on, by node ID, and when it was checked
+     * the last time. Empty outside a compare for a Sync now.
+     *
+     * @var array
+     */
+    private $_syncNowNow = [];
 
     /**
      * The master records of this machine at its last pass. Without one, the
@@ -216,10 +232,20 @@ class SyncReplicator extends FOGReplicator
     }
 
     /**
-     * Copies one item, in its turn of a pass or for a Sync now.
+     * Looks for a Sync now between two items, so that a request does not wait
+     * for the whole pass (#3848).
      *
-     * In a pass, the service first looks for a Sync now, so that a request does
-     * not wait for the whole pass. A sync item is copied only under its lock: a
+     * @return void
+     */
+    protected function beforeItem()
+    {
+        if (!$this->_syncNowSilent && time() - $this->_syncNowLooked >= self::SYNC_NOW_GAP) {
+            $this->_syncNowLook();
+        }
+    }
+
+    /**
+     * Copies one item, in its turn of a pass or for a Sync now. A sync item is copied only under its lock: a
      * scheduled copy never runs together with a Sync now of the item, on any
      * master (#3848).
      *
@@ -243,9 +269,6 @@ class SyncReplicator extends FOGReplicator
         array $pullNodeIDs = [],
         ?array $only = null
     ) {
-        if (null === $only && time() - $this->_syncNowLooked >= self::SYNC_NOW_GAP) {
-            $this->_syncNowLook();
-        }
         $name = addcslashes((string)$Obj->get('name'), "\0..\37\177");
         // A Sync now took its lock already, for all its nodes.
         $lock = null;
@@ -289,7 +312,8 @@ class SyncReplicator extends FOGReplicator
     /**
      * A sync item is changed on a target only while its lock is held. A long
      * compare can lose the connection, and the lock with it. Then the other
-     * side could have begun (#3848).
+     * side could have begun (#3848). A Sync now also asks each minute whether
+     * its request still counts.
      *
      * @return bool
      */
@@ -297,6 +321,12 @@ class SyncReplicator extends FOGReplicator
     {
         if (null === $this->_copyLock) {
             return true;
+        }
+        if ($this->_syncNowNow && time() - $this->_syncNowNow['at'] >= self::SYNC_NOW_TICK) {
+            if (!$this->_syncNowStillWanted($this->_syncNowNow['row'])) {
+                return false;
+            }
+            $this->_syncNowNow['at'] = time();
         }
         list($lock, $name) = $this->_copyLock;
         try {
@@ -447,7 +477,6 @@ class SyncReplicator extends FOGReplicator
      */
     private function _syncNowLook(): void
     {
-        $this->_syncNowLooked = time();
         foreach ($this->_syncNow as $rowID => $known) {
             if (!$this->isRunning($known['proc'])) {
                 $this->_syncNow[$rowID]['proc'] = null;
@@ -469,6 +498,7 @@ class SyncReplicator extends FOGReplicator
             }
             // One by one: a refusal for one record says nothing of the others.
             $sources = array_merge($this->_syncNowMasters, array_column($this->_syncNow, 'source'));
+            $this->_syncNowSilent = count($sources) > 0;
             foreach (array_unique($sources) as $source) {
                 $this->_syncNowSource($source);
             }
@@ -476,6 +506,8 @@ class SyncReplicator extends FOGReplicator
             self::outall(' * ' . sprintf(_('Sync now: %s'), addcslashes($e->getMessage(), "\0..\37\177")));
         } finally {
             $this->_freeItemLocks();
+            // The end, not the start: a look can take longer than the gap.
+            $this->_syncNowLooked = time();
         }
     }
 
@@ -503,6 +535,7 @@ class SyncReplicator extends FOGReplicator
             }
             return;
         }
+        $this->_syncNowSilent = false;
         $rows = array_column($rows, null, 'id');
         foreach ($this->_syncNow as $rowID => $known) {
             // The time differs when the row has a new request.
@@ -658,9 +691,7 @@ class SyncReplicator extends FOGReplicator
         if (null === $locked) {
             return;
         }
-        // By the kind of the pass (to nodes, to masters), and then by whether
-        // the compare may still copy.
-        $passes = [];
+        $wanted = [];
         foreach ($check as $row) {
             if (!$locked) {
                 $this->_syncNowReport(
@@ -670,16 +701,19 @@ class SyncReplicator extends FOGReplicator
                 );
                 continue;
             }
-            $checkOnly = $this->_syncNow[$row['id']]['copies'] >= self::SYNC_NOW_COPIES;
             // Without this answer the request may be gone: no copy starts.
             if ($this->_syncNowReport($row, SyncNow::CHECKING, $this->_syncNowCheckText($row))) {
-                $passes[(int)$row['master']][(int)$checkOnly][$row['node']] = $row;
+                $wanted[] = $row;
             }
         }
-        foreach ($passes as $pass) {
-            foreach ($pass as $checkOnly => $byNode) {
-                $this->_syncNowCompare($lock, $byNode, (bool)$checkOnly);
-            }
+        // One node at a time: a compare can take hours, and the request of the
+        // next node is checked again before its own.
+        foreach ($wanted as $row) {
+            $this->_syncNowCompare(
+                $lock,
+                [$row['node'] => $row],
+                $this->_syncNow[$row['id']]['copies'] >= self::SYNC_NOW_COPIES
+            );
         }
         // The next item can take hours, and a pass can have this one now.
         $this->_freeItemLock($lock);
@@ -733,11 +767,10 @@ class SyncReplicator extends FOGReplicator
     }
 
     /**
-     * Compares one item on some nodes, and starts the copies that it needs.
+     * Compares one item on one node, and starts the copy that it needs.
      *
      * @param array $lock      The item lock that is held.
-     * @param array $rows      [nodeID => row of SyncNow::take()]. All get the
-     *                         files from one master, in one kind of pass.
+     * @param array $rows      [nodeID => row of SyncNow::take()], one row.
      * @param bool  $checkOnly True after the last copy: nothing is changed.
      *
      * @return void
@@ -751,6 +784,7 @@ class SyncReplicator extends FOGReplicator
         $open = $rows;
         $why = _('The service did not compare this node. Its log has the reason.');
         $first = reset($rows);
+        $this->_syncNowNow = ['row' => $rows, 'at' => time()];
         try {
             $this->replicateChosen(
                 $first['item'],
@@ -771,6 +805,8 @@ class SyncReplicator extends FOGReplicator
             );
         } catch (\Throwable $e) {
             $why = $e->getMessage();
+        } finally {
+            $this->_syncNowNow = [];
         }
         foreach ($open as $row) {
             $this->_syncNowReport($row, SyncNow::FAILED, $why);
@@ -832,6 +868,9 @@ class SyncReplicator extends FOGReplicator
      * FOGImageVerify makes one at its next look, so this waits for it. That
      * look decides also about a file that gave no hash at all.
      *
+     * An external node, such as a NAS, runs no FOG service. It never makes a
+     * hash, so the request ends at once and says so.
+     *
      * @param array $row    A row of SyncNow::take().
      * @param int   $count  How many files.
      * @param int   $unread How many of them gave no hash.
@@ -840,6 +879,22 @@ class SyncReplicator extends FOGReplicator
      */
     private function _syncNowPartial(array $row, int $count, int $unread): void
     {
+        if (!empty($row['external'])) {
+            $this->_syncNowReport(
+                $row,
+                SyncNow::DONE,
+                sprintf(
+                    ngettext(
+                        'Copied. %1$d large file was not compared in full, because %2$s runs no FOG service.',
+                        'Copied. %1$d large files were not compared in full, because %2$s runs no FOG service.',
+                        $count
+                    ),
+                    $count,
+                    $row['name']
+                )
+            );
+            return;
+        }
         if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1) {
             if ($unread > 0) {
                 $this->_syncNowReport(

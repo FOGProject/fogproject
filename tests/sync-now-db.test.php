@@ -315,9 +315,12 @@ $t->check(
     'a row says what to copy, from where and to whom',
     [
         'item' => 5, 'itemName' => 'tools', 'node' => 2, 'name' => 'node2', 'source' => 1, 'group' => 1,
-        'master' => false, 'state' => 'waiting', 'message' => '', 'enabled' => true, 'hold' => false
+        'master' => false, 'state' => 'waiting', 'message' => '', 'enabled' => true, 'external' => false, 'hold' => false
     ] === array_diff_key($rows[0], ['id' => 1, 'time' => 1, 'age' => 1])
 );
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmIsExternal` = 1 WHERE `ngmID` = 2');
+$t->check('it says that the target is external', [true, false] === array_column(SyncNow::take([1]), 'external'));
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmIsExternal` = 0 WHERE `ngmID` = 2');
 $pdo->exec("UPDATE `syncNow` SET `snState` = 'checking', `snMessage` = 'waits', `snTime` = `snTime` - INTERVAL 2 HOUR WHERE `snNodeID` = 2");
 $rows = SyncNow::take([1]);
 $t->check(

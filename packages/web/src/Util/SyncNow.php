@@ -380,7 +380,7 @@ class SyncNow extends FOGBase
      *               node), 'source', 'group' (of the source), 'master' (true
      *               when the copy goes to the master of another group),
      *               'state', 'message', 'time', 'age' (seconds since 'time'),
-     *               'enabled' (the item), 'hold'].
+     *               'enabled' (the item), 'external' (the node), 'hold'].
      */
     public static function take(array $masterIDs): array
     {
@@ -441,6 +441,7 @@ class SyncNow extends FOGBase
                 'time' => $row['time'],
                 'age' => $row['age'],
                 'enabled' => $item['enabled'],
+                'external' => $nodes[$row['node']]['external'],
                 'hold' => $hold,
             ];
         }
