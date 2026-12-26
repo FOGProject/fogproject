@@ -202,12 +202,22 @@ foreach (['image' => 'ImageManagement', 'snapin' => 'SnapinManagement'] as $page
         $html = $draw($class, $page, $perms);
         $t->check("$page list, $who: $count buttons", $count === substr_count($html, 'item-switch'));
     }
-    preg_match_all('/<button id="itemswitch-[^>]*>[^<]*/', $html, $found);
-    $t->check("$page list: all are off until a row is selected", 4 === count(preg_grep('/ disabled>/', $found[0])));
+    // Two split buttons. The items of a menu are links, which have no off
+    // state, so the arrow that opens the menu is off as well.
+    $split = '<div class="btn-group float-start">'
+        . '<button type="button" class="btn btn-secondary item-switch" id="itemswitch-%1$s-1"[^>]* disabled>%2$s<\/button>'
+        . '<button type="button" class="btn btn-secondary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" disabled>'
+        . '<span class="visually-hidden">Toggle Dropdown<\/span><\/button><ul class="dropdown-menu" role="menu">'
+        . '<li><a class="dropdown-item item-switch" href="#" id="itemswitch-%1$s-0"[^>]*>%3$s<\/a><\/li><\/ul><\/div>';
     $t->check(
-        "$page list: secondary, on the left",
-        4 === count(preg_grep('/class="btn btn-secondary float-start item-switch"/', $found[0]))
+        "$page list: Enable with Disable in its menu, then Replicate on with Replicate off, all off until a row is selected",
+        1 === preg_match(
+            '/' . sprintf($split, 'isEnabled', 'Enable', 'Disable')
+            . sprintf($split, 'toReplicate', 'Replicate on', 'Replicate off') . '/',
+            $html
+        )
     );
+    preg_match_all('/<(?:button|a) [^>]*id="itemswitch-[^>]*>[^<]*/', $html, $found);
     $t->check(
         "$page list: after Delete selected",
         0 < strpos($html, 'id="deleteSelected"') && strpos($html, 'id="deleteSelected"') < strpos($html, 'itemswitch-')
