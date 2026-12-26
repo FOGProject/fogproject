@@ -288,21 +288,31 @@ _configurePoolAliases() (
     rm -f -- "$state/disabled"
 )
 
+_printPoolAliasManualInstructions() {
+    local link="$1" template="$2" os="$3"
+    printf 'Keeping FOG NFSv4 aliases in %s.\n' "$link"
+    awk '!/^#/ { print "  " $1 }' "$template"
+    printf 'Before retiring these aliases, disconnect their NFS clients. Then run:\n'
+    if [[ $os == 3 ]]; then
+        printf '  rc-update del fog-pool-aliases default\n'
+    else
+        printf '  systemctl disable fog-pool-aliases.service\n'
+    fi
+    printf '  rm -- %q\n  exportfs -ra\n' "$link"
+    awk '!/^#/ && $1 ~ /\/dev$/ {
+        print "  umount -- " $1
+        root=$1
+        sub(/\/dev$/, "", root)
+        print "  umount -- " root
+    }' "$template"
+}
+
 configureAdditionalPoolAliases() {
     local file aliasName state=/etc/fog/storage-pool-aliases
     file=$(_poolAliasExportFile)
     if [[ $STORAGE_rebuild_nfs_exports != yes ]]; then
         if _installerOwnsPoolAliasLink "$file"; then
-            printf 'Keeping FOG NFSv4 aliases in %s.\n' "$file"
-            awk '!/^#/ { print "  " $1 }' "$state/exports"
-            printf 'Before retiring these aliases, disconnect their NFS clients. Then run:\n'
-            if [[ $FOG_os_id == 3 ]]; then
-                printf '  rc-update del fog-pool-aliases default\n'
-            else
-                printf '  systemctl disable fog-pool-aliases.service\n'
-            fi
-            printf '  rm -- %q\n  exportfs -ra\n' "$file"
-            awk '!/^#/ && $1 ~ /\/dev$/ { print "  umount -- " $1; root=$1; sub(/\/dev$/, "", root); print "  umount -- " root }' +                "$state/exports"
+            _printPoolAliasManualInstructions "$file" "$state/exports" "$FOG_os_id"
         fi
         return 0
     fi

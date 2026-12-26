@@ -83,6 +83,10 @@ check _publishPoolAliasExports "$state" "$namespace" "$work/runtime"
 check test "$(grep -vc '^#' "$work/runtime/exports")" -eq 2
 check grep -Fx "${namespace}42 *(ro,fsid=41)" "$work/runtime/exports"
 check grep -Fx "${namespace}42/dev *(rw,fsid=42)" "$work/runtime/exports"
+check _printPoolAliasManualInstructions "$work/fog-pools-v4.exports" "$work/runtime/exports" 2
+manual=$(_printPoolAliasManualInstructions "$work/fog-pools-v4.exports" "$work/runtime/exports" 3)
+check grep -Fx '  rc-update del fog-pool-aliases default' <<< "$manual"
+check test "$(grep -F '  umount -- ' <<< "$manual")" = "$(printf '  umount -- %s42/dev\n  umount -- %s42' "$namespace" "$namespace")"
 
 busy=1
 if _unmountPoolAliases "$state" "$namespace" 2> "$work/error"; then
