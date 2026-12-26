@@ -826,19 +826,31 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * Installer input from the native records at this machine's address.
+     * Installer input from the native records of this machine: one with this
+     * address, and one with a name or another address that is proven to be the
+     * same machine (StorageNode::sameMachine()). "Nobody can tell" is no proof.
      * The caller verifies the address belongs to a local interface.
+     *
+     * With $withUnknown, the pools that nobody can tell about are in the list
+     * too, with "unknown" true: the installer says so when it exported one.
      *
      * @return array<int, array<string, mixed>>
      */
-    public static function installerPools(string $address): array
+    public static function installerPools(string $address, bool $withUnknown = false): array
     {
-        return self::statement(
-            'SELECT p.snpID, p.snpPath, p.snpFilesystemUUID, n.ngmRootPath '
+        $pools = self::statement(
+            'SELECT p.snpID, p.snpPath, p.snpFilesystemUUID, n.ngmRootPath, n.ngmHostname '
             . 'FROM nfsGroupMembers n JOIN storageNodePaths p ON p.snpNodeID = n.ngmID '
-            . 'WHERE n.ngmHostname = ? AND n.ngmIsExternal = 0 AND p.snpEnabled = 1 ORDER BY p.snpID',
-            [$address]
+            . 'WHERE n.ngmIsExternal = 0 AND p.snpEnabled = 1 ORDER BY p.snpID'
         )->fetchAll(\PDO::FETCH_ASSOC);
+        $mine = [];
+        foreach ($pools as $pool) {
+            $isHere = self::sameMachine($address, (string)$pool['ngmHostname'], true);
+            if ($isHere || ($withUnknown && null === $isHere)) {
+                $mine[] = $pool + ['unknown' => null === $isHere];
+            }
+        }
+        return $mine;
     }
 
     /**

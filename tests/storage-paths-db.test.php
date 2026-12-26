@@ -98,6 +98,43 @@ $t->check('native UUID stored once', 'abcd-1234' === $pdo->query(
 )->fetchColumn());
 $t->check('only pools at the requested native installer address are listed',
     1 === count(StoragePaths::installerPools('192.0.2.10')) && [] === StoragePaths::installerPools('192.0.2.20'));
+
+// A record by name is this machine only with proof (#3997). The .invalid names
+// never resolve, so only the extra address of the record can tell.
+$pdo->exec(
+    'INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmRootPath, ngmFTPPath, '
+    . "ngmHostname, ngmIsExternal, ngmUser) VALUES (90, 'by name', 2, '/n90', '/n90', 'node90.invalid', 0, 'test'), "
+    . "(91, 'cannot tell', 2, '/n91', '/n91', 'node91.invalid', 0, 'test'), "
+    . "(92, 'other machine', 2, '/n92', '/n92', '192.0.2.92', 0, 'test'), "
+    . "(93, 'external by name', 2, '/n93', '/n93', 'node93.invalid', 1, 'test'), "
+    . "(94, 'host name', 2, '/n94', '/n94', 'localhost', 0, 'test')"
+);
+$pdo->exec(
+    'INSERT INTO nodeAddresses (naStorageNodeID, naAddress, naFamily) '
+    . "VALUES (90, '192.0.2.10', 4), (93, '192.0.2.10', 4)"
+);
+$pdo->exec(
+    'INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpEnabled) '
+    . "VALUES (90, '/p90', '/p90', 1), (90, '/p90-off', '/p90-off', 0), (91, '/p91', '/p91', 1), "
+    . "(92, '/p92', '/p92', 1), (93, '/p93', '/p93', 1), (94, '/p94', '/p94', 1)"
+);
+$t->check('a record by name with the address of the machine is listed, one that nobody can tell is not',
+    ['/legacy/images/', '/p90'] === array_column(StoragePaths::installerPools('192.0.2.10'), 'snpPath'));
+$t->check('the one that nobody can tell is marked as unknown when the caller asks for it',
+    ['/legacy/images/' => false, '/p90' => false, '/p91' => true]
+        === array_column(StoragePaths::installerPools('192.0.2.10', true), 'unknown', 'snpPath'));
+$t->check('a record with the host name of the machine is listed',
+    ['/p94'] === array_column(StoragePaths::installerPools('127.0.0.1'), 'snpPath'));
+$pdo->exec('RENAME TABLE nodeAddresses TO nodeAddressesGone');
+try {
+    StoragePaths::installerPools('192.0.2.11');
+    $t->check('a failed read of the addresses is an error, not a shorter list', false);
+} catch (\PDOException $e) {
+    $t->check('a failed read of the addresses is an error, not a shorter list', true);
+}
+$pdo->exec('RENAME TABLE nodeAddressesGone TO nodeAddresses');
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpNodeID BETWEEN 90 AND 94');
+$pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID BETWEEN 90 AND 94');
 $legacyPool = (int)$pdo->query('SELECT snpID FROM storageNodePaths WHERE snpNodeID = 1')->fetchColumn();
 $t->check('a pool with the legacy FTP root canonicalizes to a NULL archive pin',
     ['path' => '/legacy/images/', 'ftppath' => '/ftp/images', 'poolID' => null] === StoragePaths::archiveStore(1, $legacyPool));
