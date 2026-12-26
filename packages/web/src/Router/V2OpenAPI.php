@@ -389,6 +389,12 @@ final class V2OpenAPI extends FOGBase
                     'description' => 'Request image references on each page after the host export advertises imageAssignments. '
                         . 'The same token must be allowed to pull the image. An unavailable reference is omitted.',
                 ];
+                $parameters[] = [
+                    'name' => 'snapinAssignments', 'in' => 'query',
+                    'schema' => ['$ref' => '#/components/schemas/PeerSnapinAssignmentVersion'],
+                    'description' => 'Request ordered Snapin references after the host export advertises snapinAssignments. '
+                        . 'The same token must be allowed to pull every assigned Snapin.',
+                ];
             }
             if ('inventory' === $class) {
                 $operation['description'] .= ' With observations=1, reads hardware collected by this server'
@@ -1714,6 +1720,15 @@ final class V2OpenAPI extends FOGBase
             ];
             $schemas[$record]['properties']['imageAssignment'] = [
                 '$ref' => '#/components/schemas/PeerExportHostImageAssignment',
+            ];
+            $schemas['PeerSnapinAssignmentVersion'] = ['type' => 'integer', 'enum' => [1]];
+            $schemas[$record . 'Page']['properties']['snapinAssignments'] = [
+                '$ref' => '#/components/schemas/PeerSnapinAssignmentVersion',
+            ];
+            $schemas[$record]['properties']['snapinAssignmentIds'] = [
+                'type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1],
+                'description' => 'Source Snapin IDs in run order. An empty list means no assignments. '
+                    . 'The list is omitted when it is unavailable or incomplete.',
             ];
         }
         if ('inventory' === $class) {

@@ -12,24 +12,31 @@
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
-/** SNAP_IMAGE_OUT_OF_SCOPE=<id>: a plugin keeps that image from the caller. */
+/** A plugin can hide a selected image or Snapin from the caller. */
 function apiRouteRigHook($db)
 {
     $hidden = (int)getenv('SNAP_IMAGE_OUT_OF_SCOPE');
+    $type = 'image';
+    if ($hidden < 1) {
+        $hidden = (int)getenv('SNAP_SNAPIN_OUT_OF_SCOPE');
+        $type = 'snapin';
+    }
     if ($hidden < 1) {
         return;
     }
-    FogTestHarness::setStatic('FOGBase', 'HookManager', new class ($hidden) {
+    FogTestHarness::setStatic('FOGBase', 'HookManager', new class ($hidden, $type) {
         private $_hidden;
+        private $_type;
 
-        public function __construct(int $hidden)
+        public function __construct(int $hidden, string $type)
         {
             $this->_hidden = $hidden;
+            $this->_type = $type;
         }
 
         public function processEvent($event, $arguments = [])
         {
-            if ('OBJECT_SCOPE_CHECK' === $event && 'image' === $arguments['node'] && $this->_hidden === $arguments['id']) {
+            if ('OBJECT_SCOPE_CHECK' === $event && $this->_type === $arguments['node'] && $this->_hidden === $arguments['id']) {
                 $arguments['allowed'] = false;
             }
             return $this;
@@ -160,6 +167,38 @@ $t->check('ID-ordered next page skips off-site, old, imported and pending rows',
     [['id' => 15, 'name' => 'local-2']] === ($two['data'] ?? null) && null === ($two['page']['nextCursor'] ?? null));
 $back = $read('hosts?limit=1&cursor=' . rawurlencode($two['page']['prevCursor'] ?? ''))['json'];
 $t->check('previous cursor returns to the first row', ($one['data'] ?? null) === ($back['data'] ?? false));
+
+$snapinPermissions = ['host.view', 'snapintransfer.pull'];
+$tokens->execute([1, 'snapin-assignments', hash('sha256', 'fog_export_snapin-assignments'), json_encode($snapinPermissions)]);
+$pdo->prepare(
+    'INSERT INTO snapins (sID, sName, sFilePath, sArgs, sHash, sAllowRemotePull) VALUES'
+    . " (71, 'first-id', 'first.bin', 'private-argument-marker', ?, 1),"
+    . " (72, 'first-in-order', 'second.bin', '', ?, 1), (73, 'unshared', 'third.bin', '', ?, 0)"
+)->execute(array_fill(0, 3, str_repeat('a', 128)));
+$pdo->exec('INSERT INTO snapinAssoc (saHostID, saSnapinID, saSequence) VALUES (11,71,2),(11,72,1),(12,73,1)');
+$readSnapins = static function (string $path, array $env = []) use ($read, $snapinPermissions): array {
+    return $read($path, 'snapin-assignments', implode(',', $snapinPermissions), 'GET', $env);
+};
+$withoutSnapins = $readSnapins('hosts')['json'];
+$snapins = $readSnapins('hosts?snapinAssignments=1');
+$t->check('host export advertises Snapin assignments and includes only ordered IDs on request',
+    1 === ($withoutSnapins['snapinAssignments'] ?? null)
+    && !isset($withoutSnapins['data'][0]['snapinAssignmentIds'])
+    && 200 === $snapins['status'] && $serverId === ($snapins['json']['serverId'] ?? null)
+    && [
+        ['id' => 11, 'name' => 'local-1', 'snapinAssignmentIds' => [72, 71]],
+        ['id' => 15, 'name' => 'local-2', 'snapinAssignmentIds' => []],
+    ] === ($snapins['json']['data'] ?? null));
+$t->check('a host-only token and an invalid assignment query do not expose Snapin assignments',
+    !isset($read('hosts?snapinAssignments=1', 'host-only')['json']['data'][0]['snapinAssignmentIds'])
+    && 422 === $readSnapins('hosts?snapinAssignments=0')['status']);
+$hiddenSnapin = $readSnapins('hosts?snapinAssignments=1', ['SNAP_SNAPIN_OUT_OF_SCOPE' => '71'])['json']['data'] ?? [];
+$t->check('an out-of-scope Snapin leaves the host assignment list unavailable',
+    !isset($hiddenSnapin[0]['snapinAssignmentIds']) && [] === ($hiddenSnapin[1]['snapinAssignmentIds'] ?? null));
+$pdo->exec('INSERT INTO snapinAssoc (saHostID, saSnapinID, saSequence) VALUES (11,73,3)');
+$incomplete = $readSnapins('hosts?snapinAssignments=1')['json']['data'] ?? [];
+$t->check('an unshared assignment makes the list unavailable for that host only',
+    !isset($incomplete[0]['snapinAssignmentIds']) && [] === ($incomplete[1]['snapinAssignmentIds'] ?? null));
 
 $macs = $read('mac-address-associations')['json'];
 $t->check('every in-scope MAC, including additional and pending, appears once, and none of a pending host',

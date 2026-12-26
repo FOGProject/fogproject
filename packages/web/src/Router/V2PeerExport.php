@@ -15,6 +15,8 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
+use FOG\Items\APIToken;
+use FOG\Net\SnapinTransfer;
 
 /**
  * The export wire format is independent of the editable resource fields.
@@ -136,12 +138,13 @@ final class V2PeerExport extends FOGBase
         int $limit,
         string $cursor,
         bool $observations = false,
-        bool $assignments = false
+        bool $assignments = false,
+        bool $snapins = false
     ): array {
         // Outside the transaction, as in V2Handler::_list(): it signs the cursors.
         ETag::key();
         // It can run again (#3799), as the read of a v2 list.
-        list($result, $page) = self::$DB->retryTransaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments) {
+        list($result, $page) = self::$DB->retryTransaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments, $snapins) {
             $serverId = self::$DB->link()->query(
                 'SELECT `peiServerID` FROM `peerExportIdentity` WHERE `peiSlot` = 1'
             )->fetchColumn();
@@ -186,7 +189,8 @@ final class V2PeerExport extends FOGBase
                 'filter' => [],
                 'sort' => [],
                 'cursor' => $cursor,
-                'bind' => $observations ? 'peer inventory observations' : ($assignments ? 'peer host image assignments' : 'peer export'),
+                'bind' => ($observations ? 'peer inventory observations' : ($assignments ? 'peer host image assignments' : 'peer export'))
+                    . ($snapins ? ' with snapin assignments' : ''),
                 'limit' => $limit,
                 'columns' => $columns,
                 'where' => $where,
@@ -224,6 +228,15 @@ final class V2PeerExport extends FOGBase
                 }
                 unset($record);
             }
+            if ('host' === $class && $snapins) {
+                $refs = self::snapinAssignments($data);
+                foreach ($data as &$record) {
+                    if (isset($refs[$record['id']])) {
+                        $record['snapinAssignmentIds'] = $refs[$record['id']];
+                    }
+                }
+                unset($record);
+            }
             $result = [
                 'version' => self::VERSION,
                 'serverId' => $serverId,
@@ -242,6 +255,7 @@ final class V2PeerExport extends FOGBase
             }
             if ('host' === $class) {
                 $result['imageAssignments'] = 1;
+                $result['snapinAssignments'] = 1;
             }
             return [$result, $page];
         });
@@ -283,6 +297,42 @@ final class V2PeerExport extends FOGBase
             } elseif (null !== $row['imageID'] && Authorization::objectInScope('image', (int)$row['imageID'])) {
                 $refs[(int)$row['hostID']] = ['id' => (int)$row['imageID'], 'generation' => (int)$row['imageGeneration']];
             }
+        }
+        return $refs;
+    }
+
+    /** @return array<int,list<int>> Complete ordered assignments of visible hosts. */
+    private static function snapinAssignments(array $hosts): array
+    {
+        $token = RouteAuth::bearerTokenID();
+        if (!$hosts || $token < 1 || !Authorization::can(SnapinTransfer::PERMISSION)
+            || !SnapinTransfer::explicitScope(new APIToken($token))
+            || !HttpsOnly::requestIsHttps($_SERVER, (string)self::getSetting('FOG_API_TRUSTED_PROXIES'))
+        ) {
+            return [];
+        }
+        $ids = array_column($hosts, 'id');
+        $scope = Authorization::scopedObjectWhere('snapin', '`snapins`.`sID`') ?? '1=1';
+        $query = self::$DB->link()->prepare(
+            'SELECT saHostID, sID FROM snapinAssoc LEFT JOIN snapins ON sID=saSnapinID'
+            . ' AND sAllowRemotePull=1 AND sHash REGEXP ? AND sSize >= 0 AND (' . $scope . ')'
+            . ' WHERE saHostID IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+            . ' ORDER BY saHostID, saSequence, saID'
+        );
+        $query->execute(array_merge(['^[0-9a-fA-F]{128}$'], $ids));
+        $refs = array_fill_keys($ids, []);
+        while ($row = $query->fetch(\PDO::FETCH_ASSOC)) {
+            $host = (int)$row['saHostID'];
+            if (!isset($refs[$host])) {
+                continue;
+            }
+            $snapin = (int)$row['sID'];
+            if ($snapin < 1 || !Authorization::objectInScope('snapin', $snapin)) {
+                // An unavailable assignment cannot authorize a removal on the receiver.
+                unset($refs[$host]);
+                continue;
+            }
+            $refs[$host][] = $snapin;
         }
         return $refs;
     }
