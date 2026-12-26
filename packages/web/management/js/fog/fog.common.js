@@ -8424,10 +8424,11 @@ function reinitialize() {
 
 /**
  * The box "WIM imaging readiness" and its button (#3670), on the WinPE Boot
- * Media and Image edit pages. FOG\Base\WimReadinessPage draws the empty box and
- * answers it.
+ * Media and Image edit pages and the WinPE Boot Media Overview.
+ * FOG\Base\WimReadinessPage draws the empty box and answers it.
  *
- * The box loads when its tab is shown, and again on the event
+ * The box loads when its tab is shown, at once when it is in no tab (the
+ * Overview, #3842), and again on the event
  * fogWimReadinessLoad and after the button's post. The dialog and the plan
  * come from the same answer, so the post holds what the dialog shows. The
  * server refuses a plan that is no longer the same.
@@ -8489,7 +8490,7 @@ function setupWimReadiness() {
       load();
     });
   });
-  if (pane.hasClass('active')) {
+  if (!pane.length || pane.hasClass('active')) {
     load();
     return;
   }

@@ -412,6 +412,11 @@ class Authorization extends FOGBase
             '' => 'winpe.view',
             'list' => 'winpe.view',
             'getwinpelist' => 'winpe.view',
+            // The Overview page (#3842).
+            'overview' => 'winpe.view',
+            'overviewpane' => 'winpe.view',
+            'getoverview' => 'winpe.view',
+            'getoverviewmedia' => 'winpe.view',
             'add' => 'winpe.create',
             'addmodal' => 'winpe.create',
             'edit' => [

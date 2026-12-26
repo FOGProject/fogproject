@@ -1557,7 +1557,9 @@ abstract class FOGPage extends FOGBase
                 return ['list' => _('List All Ipxe Menus'),
                         'add' => _('Create New Ipxe Menu')];
             case 'winpe':
-                return ['list' => _('List All WinPE Boot Media'),
+                // Overview first, as for images and snapins (#3842). winpe.view.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All WinPE Boot Media'),
                         'add' => _('Create New WinPE Boot Media')];
             case 'module':
                 return ['list' => _('List All Modules'),

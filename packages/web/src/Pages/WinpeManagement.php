@@ -20,6 +20,7 @@ use FOG\Base\WimReadinessPage;
 use FOG\Items\Image;
 use FOG\Items\WinpeMedia;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 use FOG\Util\UploadLimit;
 use FOG\Util\WinpeStore;
 
@@ -89,6 +90,44 @@ class WinpeManagement extends FOGPage
             : _('Incomplete: upload all three files');
     }
     /**
+     * The three files of a media row, as WinpeMedia::valuesComplete() reads
+     * them.
+     *
+     * @param array $row a row of `winpeMedia` with the hash and size columns
+     *
+     * @return array key (bcd, sdi, wim) => [sha256, size]
+     */
+    private static function _rowFiles(array $row): array
+    {
+        return [
+            'bcd' => [$row['wpmBcdSHA256'], $row['wpmBcdSize']],
+            'sdi' => [$row['wpmSdiSHA256'], $row['wpmSdiSize']],
+            'wim' => [$row['wpmWimSHA256'], $row['wpmWimSize']]
+        ];
+    }
+    /**
+     * The keys of the files that a media does not have.
+     *
+     * @param array $files key (bcd, sdi, wim) => [sha256, size]
+     *
+     * @return string[]
+     */
+    private static function _missingFiles(array $files): array
+    {
+        return array_values(
+            array_filter(
+                WinpeStore::KEYS,
+                static function (string $key) use ($files): bool {
+                    // The one rule of "complete", asked about one file: a set
+                    // of three files like this one.
+                    return !WinpeMedia::valuesComplete(
+                        array_fill_keys(WinpeStore::KEYS, $files[$key])
+                    );
+                }
+            )
+        );
+    }
+    /**
      * Presents the media list.
      *
      * @param mixed ...$args unused, present for signature compatibility
@@ -124,6 +163,283 @@ class WinpeManagement extends FOGPage
         echo '</div>';
     }
     /**
+     * How many media the Overview's list shows for one search.
+     *
+     * @var int
+     */
+    const OVERVIEW_MEDIA_ROWS = 200;
+    /**
+     * WinPE Boot Media -> Overview: the WIM imaging readiness of the server,
+     * then the media on the left and one media's summary on the right
+     * (#3842). The shape of Snapins -> Overview.
+     *
+     * The page needs winpe.view, as the list does. With ?id=N the page opens
+     * with media N selected.
+     *
+     * @return void
+     */
+    public function overview()
+    {
+        if (false === self::$showhtml) {
+            return;
+        }
+        $this->title = _('WinPE Boot Media Overview');
+        $selected = isset($this->obj) && $this->obj->isValid()
+            ? (int)$this->obj->get('id')
+            : 0;
+        // Here and not in the pane: the pane is replaced on every selection.
+        // The shell is not a card, so the gap between two cards needs a
+        // class.
+        echo '<div class="mb-3">';
+        $this->wimReadinessBox(true);
+        echo '</div>';
+        // The shell is shared with the other Overview pages; the selected
+        // media's summary is fetched from overviewPane().
+        echo self::renderOverviewShell(
+            [
+                'slug' => 'winpe-media',
+                'node' => 'winpe',
+                'listSub' => 'getOverviewMedia',
+                'itemsKey' => 'media',
+                'badgeKey' => 'missing',
+                'selected' => $selected,
+                'listTitle' => _('WinPE Boot Media'),
+                'searchLabel' => _('Search boot media'),
+                'emptyText' => _('Select a boot media to see its summary.'),
+                'i18n' => [
+                    'noItems' => _('No boot media matches.'),
+                    'more' => _('Showing the first %d boot media. Search to narrow the list.'),
+                    'loadFail' => _('Unable to load this boot media.'),
+                    'gone' => _('This boot media no longer exists.')
+                ]
+            ]
+        );
+        $this->wimReadinessDialog();
+    }
+    /**
+     * One media's summary, as an HTML fragment for the Overview page.
+     *
+     * @return void
+     */
+    public function overviewPane()
+    {
+        $this->_requireMedia();
+        echo $this->_overviewHtml();
+    }
+    /**
+     * The same summary as JSON, for the refresh of the pane.
+     *
+     * @return void
+     */
+    public function getOverview()
+    {
+        $this->_requireMedia();
+        header('Content-type: application/json');
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            (string)json_encode(
+                ['content' => $this->_overviewHtml()],
+                JSON_INVALID_UTF8_SUBSTITUTE
+            )
+        );
+    }
+    /**
+     * Answers 404 for a request that names no media. An ID that no media has
+     * gets its 404 from the constructor of FOGPage.
+     *
+     * @return void
+     */
+    private function _requireMedia(): void
+    {
+        if (!$this->obj->isValid()) {
+            header('Content-type: application/json');
+            static::jsonSend(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                (string)json_encode(['error' => _('No such boot media.')])
+            );
+        }
+    }
+    /**
+     * The summary of the loaded media: its status, its files and what uses
+     * it.
+     *
+     * fog.winpe.overview.js asks for it again every 10 seconds and draws it
+     * only when it is not the same.
+     *
+     * @return string
+     */
+    private function _overviewHtml(): string
+    {
+        $id = (int)$this->obj->get('id');
+        $description = trim((string)$this->obj->get('description'));
+        $files = $this->obj->storedFiles();
+        $missing = self::_missingFiles($files);
+        $size = array_sum(array_column($files, 1));
+        $html = '<div id="winpe-overview-card" data-media-id="' . $id . '">'
+            . '<h3 class="h5 mb-3"><a href="?node=winpe&sub=edit&id=' . $id . '">'
+            . \Initiator::e((string)$this->obj->get('name')) . '</a></h3>';
+        if ('' !== $description) {
+            $html .= '<p>' . nl2br(\Initiator::e($description)) . '</p>';
+        }
+        $html .= self::renderStatTiles(
+            [
+                [
+                    // Not _status(): its long text does not fit a tile, and
+                    // the Files card names what is missing.
+                    'value' => [] === $missing ? _('Ready') : _('Incomplete'),
+                    'label' => _('Status')
+                ],
+                [
+                    'value' => 1 === (int)$this->obj->get('wimImaging')
+                        ? _('On')
+                        : _('Off'),
+                    'label' => _('WIM imaging')
+                ],
+                [
+                    'value' => $size > 0 ? self::formatByteSize($size) : 0,
+                    'label' => _('Total size')
+                ]
+            ],
+            4
+        );
+        $html .= '<div class="card card-primary card-outline">'
+            . '<div class="card-header"><h4 class="card-title">'
+            . _('Files') . '</h4></div>'
+            . '<div class="card-body table-responsive">'
+            . '<table class="table table-sm table-striped mb-0"><thead><tr>';
+        foreach ([_('File'), _('Size'), _('SHA-256')] as $heading) {
+            $html .= '<th scope="col">' . \Initiator::e($heading) . '</th>';
+        }
+        $html .= '</tr></thead><tbody>';
+        foreach (WinpeStore::KEYS as $key) {
+            list($hash, $bytes) = $files[$key];
+            $html .= '<tr><td>' . \Initiator::e(WinpeStore::label($key)) . '</td>'
+                . (in_array($key, $missing, true)
+                    ? '<td colspan="2">' . \Initiator::e(_('Not uploaded yet.')) . '</td>'
+                    : '<td class="text-nowrap">'
+                        . \Initiator::e(self::formatByteSize($bytes))
+                        . '</td><td><code class="text-break">'
+                        . \Initiator::e($hash) . '</code></td>')
+                . '</tr>';
+        }
+        $html .= '</tbody></table></div></div>'
+            . '<div class="card card-primary card-outline">'
+            . '<div class="card-header"><h4 class="card-title">'
+            . _('Used by') . '</h4></div>'
+            . '<div class="card-body">' . $this->_overviewEntries($id);
+        $task = WinpeMedia::forWimTask(false, false);
+        return $html . '<p class="mb-0">' . \Initiator::e(
+            (null !== $task && $id === (int)$task->get('id')
+                ? _('A WIM deploy or capture task boots this media now.')
+                : _('A WIM deploy or capture task does not boot this media now.'))
+            . ' '
+            . _('An ARM client and a 32-bit UEFI client cannot run a WIM task.')
+        ) . '</p></div></div>'
+            . '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p></div>';
+    }
+    /**
+     * The iPXE menu entries that boot the loaded media.
+     *
+     * A user without ipxe.view gets the names with no link.
+     *
+     * @param int $id the ID of the media
+     *
+     * @return string
+     */
+    private function _overviewEntries(int $id): string
+    {
+        $names = $this->obj->menuEntryNames();
+        if ([] === $names) {
+            return '<p>' . _('No iPXE menu entry boots this media.') . '</p>';
+        }
+        // A list for each name: two entries can have the same one.
+        $entryIDs = [];
+        if (Authorization::can('ipxe.view')) {
+            foreach (Route::getNames('pxemenuoptions', ['winpeID' => $id]) as $entry) {
+                $entryIDs[(string)$entry->name][] = (int)$entry->id;
+            }
+        }
+        $html = '<ul class="list-unstyled">';
+        foreach ($names as $name) {
+            $text = \Initiator::e($name);
+            if (!empty($entryIDs[$name])) {
+                $text = '<a href="?node=ipxe&sub=edit&id='
+                    . array_shift($entryIDs[$name]) . '">' . $text . '</a>';
+            }
+            if (WinpeMedia::menuEntryName($id) === $name) {
+                $text .= '<span class="badge text-bg-secondary ms-1">'
+                    . _('Automatic') . '</span>';
+            }
+            $html .= '<li class="mb-1">' . $text . '</li>';
+        }
+        return $html . '</ul>';
+    }
+    /**
+     * The media list for the Overview page, as JSON.
+     *
+     * @return void
+     */
+    public function getOverviewMedia()
+    {
+        header('Content-type: application/json');
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            (string)json_encode(
+                self::overviewMedia(
+                    trim((string)self::requestParam('search', '')),
+                    Authorization::scopedObjectWhere('winpe', '`winpeMedia`.`wpmID`')
+                ),
+                JSON_INVALID_UTF8_SUBSTITUTE
+            )
+        );
+    }
+    /**
+     * The media, filtered by name, each with the number of files it does not
+     * have. A media that is Ready has 0, which draws no badge.
+     *
+     * @param string      $search     Text the name must contain; '' for all.
+     * @param string|null $mediaWhere The media scope fragment, or null for
+     *                                none. Core does not scope media; a
+     *                                plugin may.
+     *
+     * @return array ['media' => [id, name, missing, badgeClass], 'more' => bool]
+     */
+    public static function overviewMedia($search, $mediaWhere = null)
+    {
+        $sql = 'SELECT `wpmID`, `wpmName`, '
+            . '`wpmBcdSHA256`, `wpmBcdSize`, `wpmSdiSHA256`, `wpmSdiSize`, '
+            . '`wpmWimSHA256`, `wpmWimSize` '
+            . 'FROM `winpeMedia` WHERE 1=1'
+            . (null === $mediaWhere ? '' : ' AND (' . $mediaWhere . ')');
+        $binds = [];
+        if ('' !== $search) {
+            // A literal match: % and _ in the search are not wildcards.
+            $sql .= " AND `wpmName` LIKE :search ESCAPE '!'";
+            $binds[':search'] = '%'
+                . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search)
+                . '%';
+        }
+        $sql .= ' ORDER BY `wpmName` ASC, `wpmID` ASC LIMIT '
+            . (self::OVERVIEW_MEDIA_ROWS + 1);
+        $rows = self::$DB->query($sql, [], $binds)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $media = [];
+        foreach (array_slice($rows, 0, self::OVERVIEW_MEDIA_ROWS) as $row) {
+            $media[] = [
+                'id' => (int)$row['wpmID'],
+                'name' => (string)$row['wpmName'],
+                'missing' => count(self::_missingFiles(self::_rowFiles($row))),
+                'badgeClass' => 'text-bg-warning'
+            ];
+        }
+        return [
+            'media' => $media,
+            'more' => count($rows) > self::OVERVIEW_MEDIA_ROWS
+        ];
+    }
+    /**
      * Serves the media as one JSON list.
      *
      * @return void
@@ -146,13 +462,7 @@ class WinpeManagement extends FOGPage
                 'name' => (string)$row['wpmName'],
                 'description' => (string)$row['wpmDescription'],
                 'status' => self::_status(
-                    WinpeMedia::valuesComplete(
-                        [
-                            'bcd' => [$row['wpmBcdSHA256'], $row['wpmBcdSize']],
-                            'sdi' => [$row['wpmSdiSHA256'], $row['wpmSdiSize']],
-                            'wim' => [$row['wpmWimSHA256'], $row['wpmWimSize']]
-                        ]
-                    )
+                    WinpeMedia::valuesComplete(self::_rowFiles($row))
                 )
             ];
         }
@@ -550,18 +860,13 @@ class WinpeManagement extends FOGPage
     /**
      * Every enabled storage node: the media is for all of them (#3670).
      *
-     * @throws \Exception 404 when the media does not exist
+     * The Overview asks with no media (#3842). A request that names a media
+     * which does not exist gets its 404 from the constructor of FOGPage.
      *
      * @return Image|null always null
      */
     protected function wimReadinessImage(): ?Image
     {
-        if (!$this->obj->isValid()) {
-            throw new \Exception(
-                _('No such boot media.'),
-                HTTPResponseCodes::HTTP_NOT_FOUND
-            );
-        }
         return null;
     }
     /**
