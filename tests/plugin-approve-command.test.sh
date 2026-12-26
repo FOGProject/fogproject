@@ -118,10 +118,12 @@ EOF
 }
 run() { out=$(bash "$APPROVE" "$@" 2>&1 < /dev/null); rc=$?; }
 state() { bash "$APPROVE" list 2>&1 | awk -v n="$1" '$1 == n { $1 = $2 = ""; sub(/^ +/, ""); print }'; }
+# The names in the folder of the approved copies, without the lock file.
+names() { ls -A --ignore=.lock "$APPROVED"; }
 # The names, owners and modes, and the contents, of the approved copies.
 snapshot() {
-    find "$APPROVED" -printf '%P %U %m %y\n' 2>/dev/null | sort
-    find "$APPROVED" -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+    find "$APPROVED" ! -name .lock -printf '%P %U %m %y\n' 2>/dev/null | sort
+    find "$APPROVED" ! -name .lock -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
 }
 
 echo "approve, list, remove:"
@@ -156,7 +158,7 @@ is "$(state demo)" "approved" "list: approved"
 is "$(find "$APPROVED/demo" ! -user 0 -o ! -group 0 | wc -l)" "0" "the copy belongs to root"
 is "$(find "$APPROVED/demo" -type d ! -perm 0755 -o -type f ! -perm 0644 | wc -l)" "0" "modes are 0755 and 0644"
 is "$(stat -c '%u %a' "$APPROVED")" "0 755" "the folder of the copies is root's, 0755"
-is "$(ls -A "$APPROVED")" "demo" "no temporary folder stays"
+is "$(names)" "demo" "no temporary folder stays"
 [[ -e /opt/the-manifest-ran ]] && bad "the command ran the manifest" || ok "the command does not run the manifest"
 
 # --- 5. an update ------------------------------------------------------------
@@ -187,18 +189,25 @@ out=$(PATH="/opt/stubs:$PATH" bash "$APPROVE" approve --yes demo 2>&1)
 is "$?" "1" "a rename that fails is an error"
 is "$(snapshot)" "$before" "...and the old copy is back"
 rm -f /opt/stubs/mv
-exec 8<"$APPROVED"
+is "$(stat -c '%u %a' "$APPROVED/.lock")" "0 600" "only root can open the lock file"
+exec 8<"$APPROVED/.lock"
 flock -n 8
 run approve --yes demo
 is "$rc" "1" "a second run is refused"
 has "$out" "is running" "...with that reason"
 is "$(snapshot)" "$before" "...and changes nothing"
 exec 8<&-
+# The folder is 0755, so the web server user can open and lock it.
+exec 8<"$APPROVED"
+flock -n 8
+run remove demo
+is "$rc" "0" "a lock on the folder itself stops nobody"
+exec 8<&-
 mkdir -p "$APPROVED/.new.killed/demo"
 run approve --yes demo
 is "$rc" "0" "--yes asks nothing"
 is "$(state demo)" "approved" "the new version is approved"
-is "$(ls -A "$APPROVED")" "demo" "what a killed run left is gone"
+is "$(names)" "demo" "what a killed run left is gone"
 
 # --- 3. what it refuses ------------------------------------------------------
 echo "refusals:"
@@ -228,6 +237,10 @@ echo secret > "$PLUGINS/bad/secret"
 chmod 0600 "$PLUGINS/bad/secret"
 chown 0:0 "$PLUGINS/bad/secret"
 refuse bad "a file that only root can read" "Other users cannot read secret"
+if [[ -n ${foreign:-} ]]; then
+    chown 2:2 "$PLUGINS/bad/secret"
+    refuse bad "a file that only a third user can read" "Other users cannot read secret"
+fi
 rm "$PLUGINS/bad/secret"
 truncate -s 600M "$PLUGINS/bad/big"
 refuse bad "a very big plugin" "too big"
@@ -260,6 +273,12 @@ chmod 0755 "$PROG"
 if [[ -n ${foreign:-} ]]; then
     chown 1 "$APPROVED"
     refuse other "a folder of approved copies that another user owns" "does not belong to root"
+    rm -f "$APPROVED/.lock"
+    ln -s /opt/through-the-lock "$APPROVED/.lock"
+    run remove demo
+    is "$rc" "1" "...by remove too"
+    [[ -e /opt/through-the-lock ]] && bad "remove wrote through a link" || ok "...and it writes through no link"
+    rm "$APPROVED/.lock"
     chown 0 "$APPROVED"
     chown 1 "$APPROVED/demo/config/plugin.config.php"
     has "$(state demo)" "not approved (" "list: a copy that the services refuse is not approved"
@@ -283,6 +302,28 @@ run approve --yes _own
 is "$rc" "0" "a name that starts with _ works, as on the web pages"
 run remove _own
 rm -r "$PLUGINS/_own"
+# The folder of an approved plugin is now a link to a lot of files.
+mkdir /opt/elsewhere
+cp -a "$PLUGINS/demo/." /opt/elsewhere/
+mv "$PLUGINS/demo" "$PLUGINS/demo.x"
+ln -s /opt/elsewhere "$PLUGINS/demo"
+truncate -s 4T /opt/elsewhere/big
+out=$(timeout 20 bash "$APPROVE" list 2>&1)
+is "$?" "0" "list does not read through a plugin folder that is a link"
+has "$out" "and now a link" "...and says that it is one"
+rm "$PLUGINS/demo"
+# The same, but the folder is swapped after list looked at it.
+mv "$PLUGINS/demo.x" "$PLUGINS/demo"
+printf '#!/bin/bash\n/usr/bin/du "$@"\n[[ -d %q/demo && ! -L %q/demo ]] && mv %q/demo %q/demo.x && ln -s /opt/elsewhere %q/demo\nexit 0\n' \
+    "$PLUGINS" "$PLUGINS" "$PLUGINS" "$PLUGINS" "$PLUGINS" > /opt/stubs/du
+chmod 0755 /opt/stubs/du
+out=$(PATH="/opt/stubs:$PATH" timeout 20 bash "$APPROVE" list 2>&1)
+is "$?" "0" "...nor one that becomes a link while list runs"
+[[ -L $PLUGINS/demo ]] && ok "...(the swap happened)" || bad "the folder was not swapped"
+rm "$PLUGINS/demo" /opt/stubs/du
+mv "$PLUGINS/demo.x" "$PLUGINS/demo"
+rm -r /opt/elsewhere
+is "$(state demo)" "approved" "the plugin itself is still approved"
 # A pipe in place of a file, after list looked: reading it never ends.
 printf '#!/bin/bash\n[[ $1 == 60 ]] && shift && set -- 1 "$@"\nexec /usr/bin/timeout "$@"\n' > /opt/stubs/timeout
 printf '#!/bin/bash\n[[ $PWD == %q && $1 == -- ]] && exec cat /opt/pipe\nexec /usr/bin/sha256sum "$@"\n' "$PLUGINS/demo" > /opt/stubs/sha256sum
@@ -353,7 +394,7 @@ has "$(BOOT_url_proto=http _reportNetbootProto 2>&1)" "approve other" "the last 
 rm -rf "$APPROVED"
 _installPluginApproval >/dev/null 2>&1
 is "$(stat -c '%u %a' "$APPROVED")" "0 755" "a new server gets the empty folder"
-is "$(ls -A "$APPROVED")" "" "...with nothing in it"
+is "$(names)" "" "...with nothing in it"
 out=$(env -u FOG_program_dir bash "$PROG/bin/fog-plugin-approve.sh" approve --yes other 2>&1)
 is "$?" "0" "the installed command finds its own program folder"
 rm -rf "$PLUGINS"/*
@@ -400,7 +441,7 @@ echo "remove:"
 has "$(state other)" "approved (not in $PLUGINS)" "list: a copy whose plugin is gone"
 run remove other
 is "$rc" "0" "remove works"
-is "$(ls -A "$APPROVED")" "" "...and leaves nothing"
+is "$(names)" "" "...and leaves nothing"
 run remove other
 is "$rc" "1" "a second remove is an error"
 finish

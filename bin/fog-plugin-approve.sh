@@ -136,11 +136,14 @@ copyFault() {
 #
 # The owner of an uploaded plugin can swap a file for a pipe, and reading that
 # never ends. So each part has a time limit. The hash is then a wrong one, and
-# the plugin does not match its approved copy.
+# the plugin does not match its approved copy. The owner can also swap the
+# folder for a link to /, so the place where cd ends is checked.
 treeHash() {
     (
         set -o pipefail
-        cd -- "$1" 2>/dev/null || exit 1
+        parent=$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) || exit 1
+        cd -P -- "$1" 2>/dev/null || exit 1
+        [[ $(pwd -P) == "${parent%/}/$(basename -- "$1")" ]] || exit 1
         {
             find . -type d -print0 | sort -z \
                 && echo \
@@ -166,7 +169,7 @@ overLimit() {
 # file and for a short time: it can be a huge file, or a pipe by now.
 versionOf() {
     local manifest="$1/config/plugin.config.php" version=""
-    if [[ -f $manifest && ! -L $manifest ]]; then
+    if [[ ! -L $1 && -f $manifest && ! -L $manifest ]]; then
         version=$(timeout 10 head -c 1048576 -- "$manifest" 2>/dev/null | sed -nE \
             -e '/^[[:space:]]*(\/\/|#|\*|\/\*)/d' \
             -e "s/.*['\"]version['\"][]]?[[:space:]]*=>?[[:space:]]*['\"]([^'\"]*)['\"].*/\1/p" \
@@ -176,9 +179,13 @@ versionOf() {
     printf '%s\n' "${version:--}"
 }
 
-# One command at a time. The lock is on the folder, so it leaves no file.
+# One command at a time. Whoever can open a file can lock it, so the lock is on
+# a file that only root can open: the web server user must not be able to keep
+# root from taking an approval back. Call it only for a folder with no
+# folderFault, or a link in place of the file could name another one.
 lock() {
-    exec 9<"$approveddir" || die "$approveddir cannot be opened."
+    (umask 077 && : >> "$approveddir/.lock") && exec 9<"$approveddir/.lock" \
+        || die "$approveddir/.lock cannot be opened."
     flock -n 9 || die "Another $(basename "$0") is running. Try again when it is done."
     # What a killed run left. A name with a dot is never loaded.
     rm -rf -- "$approveddir"/.new.*
@@ -215,6 +222,9 @@ listPlugins() {
             elif [[ ! -d $dir ]]; then
                 state="approved (not in $plugindir)"
                 dir="$copy"
+            elif [[ -L $dir ]]; then
+                # Not followed: it can point to /.
+                state="changed since (approved version: $(versionOf "$copy")), and now a link"
             elif [[ -z $(overLimit "$dir") && $(treeHash "$dir") == "$(treeHash "$copy")" ]]; then
                 state="approved"
             else
@@ -305,9 +315,11 @@ approve() {
 }
 
 removeApproval() {
-    local name="$1" copy="$approveddir/$1"
+    local name="$1" copy="$approveddir/$1" fault
     checkName "$name"
     [[ -e $copy || -L $copy ]] || die "$name has no approved copy."
+    fault=$(folderFault)
+    [[ -z $fault ]] || die "Nothing is removed: $fault. The services load no approved copy until that is corrected."
     lock
     # A rename first: a service that starts now sees all of the copy or none.
     makeStage

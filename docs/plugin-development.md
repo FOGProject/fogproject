@@ -1466,7 +1466,11 @@ then, a service has the old code in memory and can load a new file beside it.
   does not belong to root, can be written by another user, or is a symbolic
   link. Do not edit the copy. Change the plugin and approve it again.
 - A link or a special file in the plugin is refused, and so is a plugin of
-  512 MB or more, or with more than 50,000 files and folders.
+  512 MB or more, or with more than 50,000 files and folders. Composer makes
+  links in `vendor/bin`. Delete that folder before you approve: FOG does not
+  use it.
+- **If you delete the folder of a plugin by hand**, the services keep the
+  approved copy and say so in their log. Run `remove <name>` too.
 - `fog-plugin-uploads.sh disable` approves nothing.
 - **This protects the plugin folder, not the web folder.** The web server user
   owns the web folder, and the services load the plugins that ship with FOG

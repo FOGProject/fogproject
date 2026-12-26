@@ -376,6 +376,18 @@ $t->check(
     && false !== strpos($notices[0] ?? '', '2.0?forged?line')
 );
 
+// Its folder is deleted by hand, and root keeps its copy.
+exec('mv ' . escapeshellarg($work . '/fog/plugins/approved') . ' ' . escapeshellarg($work . '/gone'));
+$gone = $run('root', ['PROBE' => 'boot', 'PROBE_ROW_VERSION' => '1.0']);
+$notices = array_values(preg_grep('/still load/', $gone['out']['notices'] ?? []));
+$t->check(
+    'root, the plugin folder is gone: one line, with the command that stops it',
+    1 === count($notices)
+    && false !== strpos($notices[0], 'the plugin approved,')
+    && false !== strpos($notices[0], '/opt/fog/bin/fog-plugin-approve.sh remove approved')
+);
+exec('mv ' . escapeshellarg($work . '/gone') . ' ' . escapeshellarg($work . '/fog/plugins/approved'));
+
 // The approved copy is for an older FOG, and the row still says active.
 palPlugin($work . '/fog/plugins-approved/approved', 'root-copy', '1.0');
 $old = $run('root', ['PROBE' => 'boot', 'PROBE_ROW_VERSION' => '1.0']);

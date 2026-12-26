@@ -239,18 +239,19 @@ class Plugin extends FOGController
      *
      * The installer puts it in this folder.
      *
-     * @param string $name the plugin's directory name
+     * @param string $name   the plugin's directory name
+     * @param string $action approve, or remove to take the approval back
      *
      * @return string
      */
-    public static function approveCommand($name)
+    public static function approveCommand($name, $action = 'approve')
     {
-        return FOG_BASE_DIR . '/bin/fog-plugin-approve.sh approve ' . strtolower((string)$name);
+        return FOG_BASE_DIR . '/bin/fog-plugin-approve.sh ' . $action . ' ' . strtolower((string)$name);
     }
     /**
      * What a service that runs as root logs at its start about the external
-     * plugins (#3928): the installed ones it does not load, and the ones it
-     * loads in another version than the web pages.
+     * plugins (#3928): the installed ones it does not load, the ones it loads
+     * in another version than the web pages, and the ones whose folder is gone.
      *
      * @return string[] none when this process does not run as root
      */
@@ -287,6 +288,16 @@ class Plugin extends FOGController
                 continue;
             }
             if (!self::isExternal($name)) {
+                // Its folder is gone, so the web pages do not run it any more.
+                if (!self::isBundled($name) && '' === \Initiator::approvedPluginFault($name)) {
+                    $notices[] = sprintf(
+                        'The services that run as root still load the plugin %s, which root approved.'
+                        . ' It is not in %s any more. To stop that, run this as root: %s',
+                        $name,
+                        FOG_PLUGIN_DIR,
+                        self::approveCommand($name, 'remove')
+                    );
+                }
                 continue;
             }
             // The row holds the version of the copy that the web pages load.
