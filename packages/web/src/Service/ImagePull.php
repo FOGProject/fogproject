@@ -179,6 +179,13 @@ class ImagePull extends FOGBase
      */
     private $_chunkRoots = [];
     /**
+     * What the images in Recently Deleted need, as itemNeedingAt() of
+     * RecycleBin keeps it for this pass (#3834).
+     *
+     * @var array
+     */
+    private $_binNeeds = [];
+    /**
      * The record and the image of the pull in progress, once its receiver is
      * resolved: _failed() asks for the pool again. Null before that.
      *
@@ -303,6 +310,7 @@ class ImagePull extends FOGBase
         $this->_passStart = $this->now();
         $this->_roots = [];
         $this->_chunkRoots = [];
+        $this->_binNeeds = [];
         // The images whose receiver cannot be resolved now. Any root can hold
         // their staged files, so every sweep of this pass keeps them.
         $unplaced = [];
@@ -655,6 +663,17 @@ class ImagePull extends FOGBase
                 )
             );
         }
+        // A remote pull asks this in its own source, under its locks. A new
+        // kind of source is asked here until it does the same.
+        $asksHere = !$src instanceof ImagePullRemoteSource;
+        $taken = $asksHere ? $this->folderRefusal($receiver, $imageID, (string)$image['path'], $nested) : null;
+        if (null !== $taken) {
+            return $this->_refused($src, (int)$target->id, $imageID, $name, $generation, (string)$image['path'], $taken);
+        }
+        if ($asksHere) {
+            // A large image takes several passes: do not show an old reason.
+            $this->showRefused($imageID, (int)$target->id, $generation, null);
+        }
         // The manifest.
         $body = '';
         $tooBig = false;
@@ -955,9 +974,17 @@ class ImagePull extends FOGBase
                 $this->_endChild();
                 return $this->_stopped($name);
             }
-            if (!$src->beforeMove(
-                (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0
-            )) {
+            $changes = (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0;
+            // Again, directly before the files change: the pull can take
+            // hours, and an image can be deleted or restored in that time.
+            // Before beforeMove(): that records that the files move.
+            $taken = $asksHere && $changes
+                ? $this->folderRefusal($receiver, $imageID, (string)$image['path'], $nested)
+                : null;
+            if (null !== $taken) {
+                return $this->_refused($src, (int)$target->id, $imageID, $name, $generation, (string)$image['path'], $taken);
+            }
+            if (!$src->beforeMove($changes)) {
                 // The image is in use or changed here, or its folder is that
                 // of another image. Input that ends at the gate keeps the
                 // staged files, and the next pass asks again.
@@ -1075,8 +1102,9 @@ class ImagePull extends FOGBase
         return self::reasonText($error);
     }
     /**
-     * Ends an image that cannot be pulled now. No result is recorded, the
-     * sweep keeps its staged files, and the next pass tries again.
+     * Ends an image that cannot be pulled now. This records no result (see
+     * _refused() for one that does), the sweep keeps its staged files, and the
+     * next pass tries again.
      *
      * @param ImagePullSource $src    The source.
      * @param string          $name   The image name, escaped.
@@ -1322,6 +1350,61 @@ class ImagePull extends FOGBase
     protected function nestedFolders(int $imageID, string $path): array
     {
         return array_column(Image::foldersInside($path, $imageID), 'below');
+    }
+    /**
+     * Says why this node may not write into its folder of an image: an image
+     * in Recently Deleted needs the files there (Image::copyRefusal(), #3834).
+     * A test replaces it.
+     *
+     * @param object   $node    The record that pulls, with the root that it
+     *                          writes to as ftppath (_receiver()).
+     * @param int      $imageID The image.
+     * @param string   $path    The image's path.
+     * @param string[] $nested  The folders that the pull leaves out, from
+     *                          nestedFolders().
+     *
+     * @return string|null a code of Image::refusalText(); null when the pull
+     *                     may go on
+     */
+    protected function folderRefusal($node, int $imageID, string $path, array $nested): ?string
+    {
+        return Image::copyRefusal($node, (string)$node->ftppath, $path, $imageID, $nested, $this->_binNeeds);
+    }
+    /**
+     * Shows on the image page why this node gets no files, or takes that back
+     * (#3834), as for an FTP push that waits. A test replaces it.
+     *
+     * A copy that is right keeps its row: it waits for nothing, and a Failed
+     * row can stop the deploys from this node.
+     *
+     * A failed write is only logged. An exception would end the pass for the
+     * other images too.
+     *
+     * @param int         $imageID    The image.
+     * @param int         $nodeID     The record that pulls.
+     * @param int         $generation The image's generation.
+     * @param string|null $why        The answer of folderRefusal().
+     *
+     * @return void
+     */
+    protected function showRefused(int $imageID, int $nodeID, int $generation, ?string $why): void
+    {
+        try {
+            $rows = new ImageVerificationManager();
+            if (null === $why) {
+                $rows->clearRefused($imageID, $nodeID);
+            } elseif (!FOGService::copyConfirmed($imageID, $nodeID, $generation, true)) {
+                $rows->markRefused($imageID, $nodeID, $why);
+            }
+        } catch (\Throwable $e) {
+            $this->_line(
+                sprintf(
+                    _('Could not record the sync state of node %1$d: %2$s'),
+                    $nodeID,
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+        }
     }
     /**
      * The image folders the child may take chunks from, this image first,
@@ -1590,6 +1673,36 @@ class ImagePull extends FOGBase
     {
         $this->_line(sprintf(_('Image %s: no longer eligible or changed on this server, pull stopped'), $name));
         return 'stopped';
+    }
+    /**
+     * Ends a pull that may not write into the image folder (#3834). The staged
+     * files stay for the pass that may.
+     *
+     * @param ImagePullSource $src        The source.
+     * @param int             $nodeID     The record that pulls.
+     * @param int             $imageID    The image.
+     * @param string          $name       The image name, for the log.
+     * @param int             $generation The image's generation.
+     * @param string          $path       The image's path.
+     * @param string          $why        The answer of folderRefusal().
+     *
+     * @return string waiting, or stopped when the source is no longer eligible
+     */
+    private function _refused(
+        ImagePullSource $src,
+        int $nodeID,
+        int $imageID,
+        string $name,
+        int $generation,
+        string $path,
+        string $why
+    ): string {
+        $this->_killChild();
+        if (!$src->eligible()) {
+            return $this->_stopped($name);
+        }
+        $this->showRefused($imageID, $nodeID, $generation, $why);
+        return $this->_waiting($src, $name, (string)Image::refusalText($why, $path));
     }
     /**
      * Ends an image as failed: Failed is recorded while the image is still

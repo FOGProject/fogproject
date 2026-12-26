@@ -14,6 +14,8 @@ use FOG\Boot\FosTlsPin;
 use FOG\Items\Image;
 use FOG\Items\RecycleBin;
 use FOG\Items\StorageNode;
+use FOG\Net\UploadToken;
+use FOG\Service\ImagePull;
 
 class StoragePaths extends FOGBase
 {
@@ -88,6 +90,13 @@ class StoragePaths extends FOGBase
         return ['path' => $path, 'ftppath' => $ftpPath, 'managed' => $managed];
     }
 
+    /** Does this node have a pool chosen for this image, usable or not? */
+    public static function isAssigned(int $imageID, int $nodeID): bool
+    {
+        $row = self::selection($imageID, $nodeID);
+        return $row && 'pool' === self::selectedPool($row);
+    }
+
     /**
      * The names of an image's configured root on a node: the path and the FTP
      * alias. One folder can have both names, so an owner is compared on both.
@@ -145,8 +154,8 @@ class StoragePaths extends FOGBase
             'host' => (string)$target->ip, 'name' => (string)($target->name ?? '')
         ]];
         $rows = self::statement(
-            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath, ngmHostname AS host,'
-            . ' ngmMemberName AS name FROM nfsGroupMembers'
+            'SELECT ngmID, ngmGroupID AS `group`, ngmRootPath AS path, ngmFTPPath AS ftpPath,'
+            . ' ngmSnapinPath AS snapinPath, ngmHostname AS host, ngmMemberName AS name FROM nfsGroupMembers'
         )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
         foreach ($rows as $nodeID => $row) {
             $nodes[(int)$nodeID] = $row;
@@ -197,14 +206,14 @@ class StoragePaths extends FOGBase
         return $address;
     }
     /**
-     * Where an image in Recently Deleted can have files that a pull into $root
-     * would replace, for Image::deletedImageRefusal(). Its pool assignment is
+     * Where an image in Recently Deleted can have files that a pull or a push
+     * into $root would replace, for Image::deletedImageRefusal(). Its pool assignment is
      * gone with its row, so every group with a pool or a node path at this root
      * counts.
      *
      * @param object $target  The node record.
-     * @param string $root    The root the pull writes to.
-     * @param int    $imageID The image of the pull.
+     * @param string $root    The root that is written to.
+     * @param int    $imageID The image that is written.
      *
      * @return array rows of [group ID, address, root]
      */
@@ -232,6 +241,28 @@ class StoragePaths extends FOGBase
             }
         }
         return $places;
+    }
+    /**
+     * deletedPlaces() for a snapin: every group with a node record of the same
+     * machine at the same snapin path. StorageNode::groupsAt() compares the
+     * address as it is written, and one record can have a name (#3834).
+     *
+     * @param object $target The node record.
+     *
+     * @return array rows of [group ID, address, snapin path]
+     */
+    public static function snapinPlaces(object $target): array
+    {
+        $path = StorageNode::plainPath((string)$target->snapinpath);
+        $groups = [(int)$target->storagegroupID];
+        foreach (self::nodesAt($target) as $node) {
+            if ($path === StorageNode::plainPath((string)($node['snapinPath'] ?? ''))) {
+                $groups[] = (int)$node['group'];
+            }
+        }
+        return array_map(static function (int $group) use ($target): array {
+            return [$group, (string)$target->ip, (string)$target->snapinpath];
+        }, array_values(array_unique($groups)));
     }
 
     /** The legacy root is selected only when there is no explicit or configured default pool. */
@@ -318,6 +349,20 @@ class StoragePaths extends FOGBase
      * group and the store of $node itself, and for a kept copy with the ID of
      * an image. Ask them too.
      *
+     * With $capture the question is whether a capture may replace the folder
+     * (#3890), and the rules differ. $exceptImageID does not turn them on: a
+     * delete has one too, and must keep every rule of a delete.
+     * - A live image in a store with the same path as $root does not count,
+     *   unless $isBack says so: two images may share one folder there. The
+     *   capture looks on the disk for one inside. An image in Recently Deleted
+     *   counts there as in any store: a restore of it needs its files. For the
+     *   group of $node the capture asks Image::deletedImageRefusal().
+     * - In a store with another path, what storeUses() finds counts too.
+     * - An entry in Recently Deleted whose folder nobody knows refuses nothing.
+     *
+     * Limits: it compares text, so a store behind a symbolic link is not found.
+     * And an image that is not in the group of a store can have its files there.
+     *
      * @param object $node          The node record: id, ip, storagegroupID, ftppath.
      * @param string $root          The image store of the folder.
      * @param string $path          The folder, relative to $root.
@@ -325,18 +370,27 @@ class StoragePaths extends FOGBase
      * @param array  $binNeeds      as RecycleBin::itemNeedingAt()
      * @param bool   $kept          false to ask only for the folder itself, as
      *                              for Image::folderUsedAt()
+     * @param bool   $capture       true for a capture of $exceptImageID into the
+     *                              folder. Never for a delete
+     * @param callable|null $isBack with $capture: gets the ID of a live image
+     *                              with this path that does not count, for its
+     *                              store has the same path or its files are in
+     *                              another pool. It answers true for one that
+     *                              counts, such as after a restore: its pool
+     *                              assignment is lost then
      *
      * @throws \DomainException When nobody can tell whether a record that needs
-     *                          the folder is this machine.
+     *                          the folder is this machine. Its code is the ID
+     *                          of that record.
      * @throws \Exception       When a read fails. Each time the caller keeps
      *                          the folder.
      *
      * @return array|null ['id', 'name', 'deleted' => bool, true for an image
-     *                    in Recently Deleted]. For an image store in the folder
-     *                    the ID and the name are those of its node, and 'store'
-     *                    is its path. 'retry' is true when the use can end: for
-     *                    a store, and for an image that moves or whose pool is
-     *                    not known
+     *                    in Recently Deleted]. For an image store in the folder,
+     *                    or one that uses it (storeUses()), the ID and the name
+     *                    are those of its node, and 'store' is its path. 'retry'
+     *                    is true when the use can end: for a store, and for an
+     *                    image that moves or whose pool is not known
      */
     public static function folderNeededBy(
         object $node,
@@ -344,7 +398,9 @@ class StoragePaths extends FOGBase
         string $path,
         int $exceptImageID,
         array &$binNeeds,
-        bool $kept = true
+        bool $kept = true,
+        bool $capture = false,
+        ?callable $isBack = null
     ): ?array {
         $plain = [StorageNode::class, 'plainPath'];
         $nodes = self::records($node);
@@ -377,14 +433,14 @@ class StoragePaths extends FOGBase
         $isOwn = static function (int $nodeID, string $ftpPath) use ($node, $root, $plain): bool {
             return $nodeID === (int)$node->id && '' !== trim($ftpPath) && $plain($ftpPath) === $plain($root);
         };
-        // The FTP name of the folder, and its root names.
-        $folders = [$plain($root . '/' . $path)];
+        // The FTP name of the folder, and its root names. Each by the name of
+        // the store that it is in.
+        $folders = [$plain($root) => $plain($root . '/' . $path)];
         foreach ($stores as list($nodeID, $ftpPath, $rootPath)) {
             if ($isOwn((int)$nodeID, (string)$ftpPath) && '' !== trim((string)$rootPath)) {
-                $folders[] = $plain($rootPath . '/' . $path);
+                $folders[$plain($rootPath)] = $plain($rootPath . '/' . $path);
             }
         }
-        $folders = array_unique($folders);
         $around = [];
         foreach ($stores as list($nodeID, $ftpPath, $rootPath)) {
             // '/' is a name. An empty path is none.
@@ -393,7 +449,7 @@ class StoragePaths extends FOGBase
             });
             foreach ($names as $name) {
                 $store = $plain($name);
-                foreach ($folders as $folder) {
+                foreach ($folders as $own => $folder) {
                     if (0 === strpos($store . '/', $folder . '/')) {
                         if (!$isHere((int)$nodeID)) {
                             continue;
@@ -405,15 +461,26 @@ class StoragePaths extends FOGBase
                     }
                     if ('' === $store || 0 === strpos($folder, $store . '/')) {
                         $inner = ltrim(substr($folder, strlen($store)), '/');
+                        $isShared = $capture && isset($folders[$store]);
+                        // Image::deletedImageRefusal() answers for this group.
+                        // It needs no address, so it has the better text when
+                        // the one of this record does not resolve.
+                        if ($isShared && $inner === $plain($path) && (int)$nodes[$nodeID]['group'] === (int)$node->storagegroupID) {
+                            continue;
+                        }
+                        // PHP makes an integer of a key such as '2024'.
+                        $own = (string)$own;
+                        $isInside = '' === $store || 0 === strpos($own, $store . '/');
+                        $ownInner = $isInside ? ltrim(substr($own, strlen($store)), '/') : '';
                         // A default pool often has the paths of its node.
-                        $around[implode('|', array_merge([$nodeID, $inner], array_map($plain, $names)))]
-                            = [(int)$nodeID, (string)$ftpPath, $names, $inner];
+                        $around[implode('|', array_merge([$nodeID, (int)$isShared, $inner], array_map($plain, $names)))]
+                            = [(int)$nodeID, (string)$ftpPath, $names, $inner, $ownInner, rtrim($name, '/'), $isShared];
                     }
                 }
             }
         }
         $placed = [];
-        foreach ($around as list($nodeID, $ftpPath, $names, $inner)) {
+        foreach ($around as list($nodeID, $ftpPath, $names, $inner, $ownInner, $storeName, $isShared)) {
             $record = $nodes[$nodeID];
             // Two addresses need no slow name lookup, so ask that first.
             if ($isAddress((string)$node->ip) && $isAddress((string)$record['host']) && false === $isSame($nodeID)) {
@@ -436,7 +503,8 @@ class StoragePaths extends FOGBase
                 }
                 $configured = self::configuredRoots($image['id'], $nodeID);
                 // Old or incomplete data cannot establish that the image is elsewhere.
-                if ((!$configured || self::shareRoot($configured, $names)) && $isHere($nodeID)) {
+                $counts = !$isShared && (!$configured || self::shareRoot($configured, $names));
+                if (($counts || ($isBack && $isBack($image['id']))) && $isHere($nodeID)) {
                     return ['id' => $image['id'], 'name' => $image['name'], 'deleted' => false, 'retry' => !$configured];
                 }
             }
@@ -446,10 +514,17 @@ class StoragePaths extends FOGBase
                 (int)$record['group'],
                 (string)$record['host'],
                 $ftpPath,
-                $binNeeds
+                $binNeeds,
+                $capture
             );
             if (null !== $binned && $isHere($nodeID)) {
                 return $binned + ['deleted' => true];
+            }
+            if ($capture && !$isShared && self::storeUses($inner, (int)$record['group'], $ownInner) && $isHere($nodeID)) {
+                return [
+                    'id' => $nodeID, 'name' => (string)$record['name'], 'deleted' => false,
+                    'store' => $storeName, 'retry' => true
+                ];
             }
         }
         if (null !== $unsure) {
@@ -459,10 +534,49 @@ class StoragePaths extends FOGBase
                     $node->ip,
                     $nodes[$unsure]['host'],
                     $nodes[$unsure]['name']
-                )
+                ),
+                $unsure
             );
         }
         return null;
+    }
+    /**
+     * Whether a folder in an image store is, holds or lies in one that the
+     * store uses for more than an image (#3890): a folder of FOG itself, such
+     * as the captures in progress, or a sync item of the storage group. The
+     * snapin and SSL folders of a node do not count, as in Image::save().
+     *
+     * A folder that holds the captured node's own store does not count, for
+     * example a store /images/dev beside the store /images. What is in that
+     * store is its own, and a refusal would stop every capture into it.
+     *
+     * @param string $inner    The folder in the store, from plainPath().
+     * @param int    $groupID  The group of the store's node.
+     * @param string $ownInner The captured node's own store in this one, or ''.
+     *
+     * @throws \PDOException When the read fails, so the caller refuses.
+     */
+    private static function storeUses(string $inner, int $groupID, string $ownInner): bool
+    {
+        $items = self::statement(
+            'SELECT spPath FROM syncPaths INNER JOIN syncPathGroupAssoc ON spgaSyncPathID = spID WHERE spgaStorageGroupID = ?',
+            [$groupID]
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        $used = array_merge(
+            Image::RESERVED_FOLDERS,
+            [UploadToken::STAGING, ImageChunker::CHUNK_DIR, ImagePull::PULL_DIR],
+            $items
+        );
+        foreach ($used as $folder) {
+            $folder = StorageNode::plainPath((string)$folder);
+            if ('' !== $ownInner && 0 === strpos($ownInner . '/', $folder . '/')) {
+                continue;
+            }
+            if (0 === strpos($inner . '/', $folder . '/') || 0 === strpos($folder . '/', $inner . '/')) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -877,8 +991,15 @@ class StoragePaths extends FOGBase
         return preg_match('/^[a-z0-9][a-z0-9-]{0,127}$/Di', $uuid) ? strtolower($uuid) : null;
     }
 
-    /** @param list<int|string|null> $parameters */
-    private static function statement(string $sql, array $parameters = []): \PDOStatement
+    /**
+     * No return type: a capture asks folderNeededBy(), and the tests of a
+     * capture with no database give a statement of their own.
+     *
+     * @param list<int|string|null> $parameters
+     *
+     * @return \PDOStatement
+     */
+    private static function statement(string $sql, array $parameters = [])
     {
         $statement = self::$DB->link()->prepare($sql);
         $statement->execute($parameters);

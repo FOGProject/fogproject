@@ -17,6 +17,8 @@ class BinReadStatement extends \PDOStatement
     private static $before;
     /** @var int the reads to let pass first */
     private static $skip = 0;
+    /** @var string a part of the text of the statement to wait for */
+    private static $match = '';
 
     /**
      * Uses this class for every statement of a connection from now on.
@@ -24,12 +26,20 @@ class BinReadStatement extends \PDOStatement
      * @param \PDO     $pdo    the connection of the framework
      * @param int      $skip   the reads of Recently Deleted to let pass first
      * @param callable $before what to run before the next one
+     * @param string   $match  another statement to wait for, as a part of its
+     *                         text. The default is the list of the entries,
+     *                         not the copy of one entry
      *
      * @return void
      */
-    public static function arm(\PDO $pdo, int $skip, callable $before): void
-    {
+    public static function arm(
+        \PDO $pdo,
+        int $skip,
+        callable $before,
+        string $match = 'FROM `deletedObjects` WHERE `doType`'
+    ): void {
         $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [self::class]);
+        self::$match = $match;
         self::$skip = $skip;
         self::$before = $before;
     }
@@ -56,8 +66,7 @@ class BinReadStatement extends \PDOStatement
     #[\ReturnTypeWillChange]
     public function execute($params = null)
     {
-        // The list of the entries, not the copy of one entry.
-        if (self::$before && false !== strpos($this->queryString, 'FROM `deletedObjects` WHERE `doType`') && self::$skip-- < 1) {
+        if (self::$before && false !== strpos($this->queryString, self::$match) && self::$skip-- < 1) {
             $run = self::$before;
             self::$before = null;
             $run();

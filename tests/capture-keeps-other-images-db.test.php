@@ -30,12 +30,20 @@
  *     began, one in a chunk store, and one behind a link.
  *  8. A change of the image row during the wait is not written back. With
  *     another path, or no row, the capture is refused and its upload stays.
- *  9. An image in Recently Deleted that has its files in the folder, or in a
+ *  9. The image store or a storage pool of another storage node record of the
+ *     machine is in this store, or around it (#3890): a capture that would
+ *     replace that store, or files in it, is refused before it starts and at
+ *     the checkout, with the history on and off. So is one when FOG cannot
+ *     tell whether the record is the same machine, or cannot read it. A
+ *     capture that touches no such store lands. In a store with the same path
+ *     only an image in Recently Deleted refuses, also after it comes back. A
+ *     delete with the ID of the image keeps the rules of a delete.
+ * 10. An image in Recently Deleted that has its files in the folder, or in a
  *     folder in it: refused, and the next tries too when that image comes back
  *     (#3781). Allowed: one around the folder, on another disk, or gone. The
  *     same with a damaged copy. One whose folder nobody can know stops no
  *     capture, only a delete.
- * 10. The clean-up keeps a replaced copy that holds a kept copy of another
+ * 11. The clean-up keeps a replaced copy that holds a kept copy of another
  *     image, live or in Recently Deleted, and one that it cannot look into.
  *     The capture lands, and the audit row says why the copy stays.
  *
@@ -47,6 +55,7 @@
  */
 
 use FOG\Base\FOGBase;
+use FOG\Exception\ImageProtected;
 use FOG\Items\FileDeleteQueue;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -55,8 +64,11 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\User;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 use FOG\TaskHandling\TaskingElement;
 use FOG\TaskHandling\TaskQueue;
+use FOG\Util\ImageEngineChange;
+use FOG\Util\StoragePaths;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP capture keeps other images DB: FOG_TEST_DSN not set\n";
@@ -114,7 +126,8 @@ function ckoCheckout($id, $wait)
     $_POST['mac'] = sprintf('aa:bb:cc:dd:ee:%02d', $id);
     $task = new Task($id);
     $queue = (new \ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
-    foreach (['Task' => $task, 'Image' => $task->getImage(), 'StorageNode' => new StorageNode(1)] as $name => $value) {
+    $node = new StorageNode((int)$task->get('storagenodeID'));
+    foreach (['Task' => $task, 'Image' => $task->getImage(), 'StorageNode' => $node] as $name => $value) {
         $property = new \ReflectionProperty(TaskingElement::class, $name);
         if (PHP_VERSION_ID < 80100) {
             $property->setAccessible(true);
@@ -170,15 +183,15 @@ $addImage = static function ($id, $name, $path, $group = 1) use ($pdo) {
 };
 $tasks = 0;
 // A new capture task, with its upload in dev/<MAC>. The host is not in the
-// database under test for anything but its row.
-$addCapture = static function ($image) use ($pdo, $root, &$tasks) {
+// database under test for anything but its row. Node and group have one number.
+$addCapture = static function ($image, $node = 1, $store = '') use ($pdo, $root, &$tasks) {
     $id = ++$tasks;
     $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES ($id, 'h$id')");
     $pdo->exec(
         'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskNFSGroupID`,'
-        . " `taskNFSMemberID`, `taskCreateTime`) VALUES ($id, 't$id', $id, 3, 2, $image, 1, 1, '" . FOGBase::storageNow() . "')"
+        . " `taskNFSMemberID`, `taskCreateTime`) VALUES ($id, 't$id', $id, 3, 2, $image, $node, $node, '" . FOGBase::storageNow() . "')"
     );
-    mkdir($dir = sprintf('%s/dev/aabbccddee%02d', $root, $id), 0777, true);
+    mkdir($dir = sprintf('%s/dev/aabbccddee%02d', $root . $store, $id), 0777, true);
     file_put_contents($dir . '/d1p1.img', "upload $id");
     return $id;
 };
@@ -417,7 +430,7 @@ foreach (['deep/b.movetmp.img20.gen1', 'deep/a/b.movetmp.img20.gen1'] as $copy) 
     LocalDiskSsh::remove($root . '/' . $copy);
 }
 binImage($pdo, 20, 'Binned', 'binned');
-// Its files are elsewhere: at this folder they stop the capture (part 9).
+// Its files are elsewhere: at this folder they stop the capture (part 10).
 binImage($pdo, 10, 'Deep', 'deep.old');
 $put('deep/a/h.movetmp', 'no ID');
 $put('deep/a/i.movetmp.img20.gen1.drop', 'its delete began, and its image is in Recently Deleted');
@@ -488,7 +501,441 @@ $t->check(
         && '0' === (string)$pdo->query('SELECT COUNT(*) FROM `images` WHERE `imageID` = 13')->fetchColumn()
 );
 
-// ------------------------- 9: the files of an image in Recently Deleted (#3781)
+// ------------------------------------ 9: another store of the same machine
+
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (3, 'g3'), (4, 'g4')");
+$node->execute([3, 'node3', 3, $root, $root, '10.9.1.1']);
+$node->execute([4, 'node4', 4, $root, $root, '10.9.1.1']);
+$addImage(60, 'Mine', 'branch', 3);
+$addImage(61, 'Theirs', 'win', 4);
+/**
+ * Captures image Mine on node3. Node4 is the other record, and has image
+ * Theirs. The case gives what differs from the first form of the issue. With
+ * 'pool', node4 has a storage pool there too, and 'placed' says that Theirs is
+ * on it. 'bin' is an image in Recently Deleted: its path, whether nobody can
+ * know that path, and its group, 4 if it is not there. 'record' is the group of
+ * node4.
+ *
+ * @return array [the refusal before the start, '' for none; what the client
+ *               gets; every file before the checkout; and after it; the task;
+ *               the file of the upload]
+ */
+$capture = static function (array $case) use ($pdo, $root, $put, $tree, $addCapture) {
+    $case += [
+        'keep' => 0, 'mine' => 'branch', 'theirs' => 'win', 'on' => '/m', 'store' => '/m/branch', 'export' => null,
+        'host' => '10.9.1.1', 'enabled' => '1', 'both' => false, 'home' => 3, 'extra' => null, 'item' => null, 'away' => null, 'group' => 4,
+        'pool' => null, 'placed' => false, 'bin' => null, 'record' => 4
+    ];
+    $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmGroupID` = ? WHERE `ngmID` = 4')->execute([$case['record']]);
+    LocalDiskSsh::remove($root . '/m');
+    LocalDiskSsh::remove($root . '/n');
+    $set = $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmFTPPath` = ?, `ngmRootPath` = ?, `ngmHostname` = ?, `ngmIsEnabled` = ? WHERE `ngmID` = ?');
+    $set->execute([$root . $case['on'], $root . $case['on'], '10.9.1.1', '1', 3]);
+    $set->execute([$root . $case['store'], $root . ($case['export'] ?? $case['store']), $case['host'], $case['enabled'], 4]);
+    $set = $pdo->prepare('UPDATE `images` SET `imagePath` = ?, `imageArchiveKeep` = ?, `imageGeneration` = 1 WHERE `imageID` = ?');
+    $set->execute([$case['mine'], $case['keep'], 60]);
+    $set->execute([$case['theirs'], $case['keep'], 61]);
+    $pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 60 AND `igaStorageGroupID` = 4');
+    $pdo->prepare('UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = ? WHERE `igaImageID` = 60')->execute([$case['home']]);
+    $pdo->prepare('UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = ? WHERE `igaImageID` = 61')->execute([$case['group']]);
+    if ($case['both']) {
+        $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`) VALUES (60, 4)');
+    }
+    foreach (['nodeAddresses', 'syncPaths', 'syncPathGroupAssoc', 'imageOnNode', 'storageNodePaths'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    $pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` = 62');
+    if ($case['pool']) {
+        $pdo->prepare('INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`) VALUES (1, 4, ?, ?)')
+            ->execute([$root . $case['pool'], $root . $case['pool']]);
+    }
+    if ($case['placed']) {
+        $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (61, 4, 1)');
+    }
+    if ($case['bin']) {
+        binImage($pdo, 62, 'Binned there', $case['bin'][0], $case['bin'][2] ?? 4);
+        $case['bin'][1] && $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{' WHERE `doObjectID` = 62");
+    }
+    if ($case['extra']) {
+        $pdo->prepare('INSERT INTO `nodeAddresses` (`naStorageNodeID`, `naAddress`, `naFamily`) VALUES (4, ?, 4)')->execute([$case['extra']]);
+    }
+    // A sync item of group [1] at the path [0].
+    if ($case['item']) {
+        $pdo->prepare("INSERT INTO `syncPaths` (`spID`, `spName`, `spPath`) VALUES (1, 'Item', ?)")->execute([$case['item'][0]]);
+        $pdo->prepare('INSERT INTO `syncPathGroupAssoc` (`spgaSyncPathID`, `spgaStorageGroupID`) VALUES (1, ?)')->execute([$case['item'][1]]);
+    }
+    // The files of a record of another machine are not on this disk.
+    $here = '10.9.1.2' !== $case['host'];
+    $disk = $case['pool'] ?? $case['store'];
+    foreach ($here ? [$case['on'], $case['store'], $case['export'] ?? $case['store'], $disk] : [$case['on']] as $store) {
+        @mkdir($root . $store, 0777, true);
+        file_put_contents($root . $store . '/.mntcheck', '');
+    }
+    $put(ltrim($case['on'], '/') . '/' . $case['mine'], 'the old files of Mine');
+    if ($here) {
+        $put(ltrim($disk, '/') . '/' . $case['theirs'], 'the files of Theirs');
+    }
+    if ($case['away']) {
+        $pdo->exec("RENAME TABLE `{$case['away']}` TO `away`");
+    }
+    $early = '';
+    try {
+        (new Image(60))->assertCapturable();
+    } catch (\Exception $e) {
+        $early = ($e instanceof ImageProtected ? '' : get_class($e) . ' ') . $e->getCode() . ' ' . $e->getMessage();
+    }
+    $id = $addCapture(60, 3, $case['on']);
+    $before = $tree();
+    $got = ckoCheckout($id, 1);
+    if ($case['away']) {
+        $pdo->exec("RENAME TABLE `away` TO `{$case['away']}`");
+    }
+    return [
+        $early, $got, $before, $tree(), $id,
+        sprintf('%s/dev/aabbccddee%02d/d1p1.img', ltrim($case['on'], '/'), $id)
+    ];
+};
+$ofStore = 'The folder of image Mine is, holds or is part of the image store of storage node node4, ';
+$ofImage = 'The folder of image Mine is, or contains, the folder of image Theirs in the image store of another storage node record ';
+$unknown = 'FOG cannot tell whether 10.9.1.1 and node.invalid (storage node node4) are one machine';
+$kept = ' Nothing was moved or deleted. This upload is kept in the capture folder.';
+$inner = ['mine' => 'branch/win'];
+$binned = 'The image "Binned there" in Recently Deleted still has its files in the folder branch/win. ';
+foreach ([
+    'the folder is a storage pool of the other record' => [['store' => '/n', 'pool' => '/m/branch'], $ofStore],
+    'the folder holds a storage pool of the other record' => [['store' => '/n', 'pool' => '/m/branch/deep'], $ofStore],
+    'the folder is the one of an image in a storage pool of the other record' => [
+        ['store' => '/n', 'pool' => '/m/branch', 'placed' => true] + $inner, $ofImage
+    ],
+    'the folder is the one of an image in Recently Deleted in that store' => [['theirs' => 'other', 'bin' => ['win', false]] + $inner, $binned],
+    'the folder holds the one of an image in Recently Deleted in that store' => [['theirs' => 'other', 'bin' => ['win/x', false]] + $inner, $binned],
+    'the folder is the store of the other record' => [[], $ofStore],
+    'the folder is the one of an image in that store' => [$inner, $ofImage],
+    'the folder holds that store' => [['store' => '/m/branch/deep'], $ofStore],
+    'the folder holds the folder of an image in that store' => [['theirs' => 'win/office'] + $inner, $ofImage],
+    'the folder is where that store has its uploads' => [['mine' => 'branch/Dev'], $ofStore],
+    'the folder is in the uploads over HTTPS of that store' => [['mine' => 'branch/dev-https/x'], $ofStore],
+    'the folder is a sync item of that store' => [['mine' => 'branch/drivers', 'item' => ['Drivers/', 4]], $ofStore],
+    'the folder is in a sync item of that store' => [['mine' => 'branch/drivers/w11', 'item' => ['drivers', 4]], $ofStore],
+    'the folder holds a sync item of that store' => [['mine' => 'branch/tools', 'item' => ['tools/x', 4]], $ofStore],
+    'that store is around this one' => [['on' => '/m/branch', 'store' => '/m', 'mine' => 'win', 'theirs' => 'branch/win'], $ofImage],
+    'only the exported path of the other record is the folder' => [['store' => '/m', 'export' => '/m/branch'], $ofStore],
+    'a sync item in the reserved folder that holds this store' => [
+        ['on' => '/m/dev', 'store' => '/m', 'mine' => 'postinitscripts', 'item' => ['dev/postinitscripts', 4]], $ofStore
+    ],
+    'another spelling' => [['mine' => '/Branch//Win/', 'theirs' => 'WIN'], $ofImage],
+    'another address of the machine in the other record' => [['host' => '10.9.1.7', 'extra' => '10.9.1.1'], $ofStore],
+    'the other record is disabled' => [['enabled' => '0'], $ofStore],
+    'the other record is disabled, and the folder is the one of its image' => [['enabled' => '0'] + $inner, $ofImage],
+    'a name that does not resolve, and the folder is the store' => [['host' => 'node.invalid'], $unknown],
+    'a name that does not resolve, and the folder is the one of an image' => [['host' => 'node.invalid'] + $inner, $unknown]
+] as $what => list($case, $why)) {
+    foreach ([0, 3] as $keep) {
+        list($early, $got, $before, $after, $id, $upload) = $capture(['keep' => $keep] + $case);
+        $name = "$what, keep $keep";
+        $t->check("$name: refused before it starts ($early)", 0 === strpos($early, "400 $why"));
+        $t->check(
+            "$name: the checkout gives the same reason, and says once that nothing moved ($got)",
+            substr($early, 4) . ' This upload is kept in the capture folder.' === $got && $kept === substr($got, -strlen($kept))
+                && 1 === substr_count($got, 'othing was moved or deleted')
+        );
+        $t->check("$name: every file is there: " . json_encode($after), $before === $after);
+        $t->check(
+            "$name: the files of Theirs, .mntcheck and the upload are among them",
+            2 <= count(preg_grep('#(^|/)\.mntcheck$#', array_keys($after))) && "upload $id" === ($after[$upload] ?? '')
+                && in_array('the files of Theirs', $after, true)
+        );
+        $t->check("$name: the task is open, with no event: " . json_encode($stored($id)), [3, 0] === $stored($id));
+    }
+}
+
+$same = ['mine' => 'win', 'store' => '/m'];
+foreach ([
+    'a recapture, and the other record is elsewhere' => ['mine' => 'win', 'store' => '/n'],
+    'a recapture on two records with one path' => ['both' => true, 'theirs' => 'other'] + $same,
+    'the store is in the uploads of the store around it' => ['on' => '/m/dev', 'store' => '/m', 'mine' => 'win'],
+    'the store is in a sync item of the store around it' => ['on' => '/m/tools/b', 'store' => '/m', 'mine' => 'win', 'item' => ['tools', 4]],
+    'and with an unknown name in the other record' => ['both' => true, 'theirs' => 'other', 'host' => 'node.invalid'] + $same,
+    'a recapture beside a store in this one' => ['mine' => 'win'],
+    'a new folder in the other store' => ['mine' => 'branch/new'],
+    'a sync item that is not in the other store' => ['mine' => 'branch/drivers', 'item' => ['drivers', 3]],
+    'the image is in the other store too, and its path there names a folder in this one' => ['both' => true, 'mine' => 'branch/branch'],
+    'a folder that only starts the same as the store' => ['mine' => 'bran'],
+    'a store that only starts the same as the folder' => ['store' => '/m/branch2'],
+    'the same paths on another machine' => ['host' => '10.9.1.2'],
+    'the same image folder on another machine' => ['host' => '10.9.1.2'] + $inner,
+    'an unknown name, and its store is elsewhere' => ['host' => 'node.invalid', 'store' => '/n'],
+    'an unknown name, and its store has another image' => ['host' => 'node.invalid', 'mine' => 'branch/new'],
+    'the image of that path in the other store is on a storage pool elsewhere' => ['pool' => '/n', 'placed' => true] + $inner,
+    'another image in Recently Deleted in that store' => ['mine' => 'branch/new', 'bin' => ['win', false]],
+    'an entry in Recently Deleted whose folder nobody knows' => ['mine' => 'branch/new', 'bin' => ['lost', true]]
+] as $what => $case) {
+    foreach ([0, 3] as $keep) {
+        $here = '10.9.1.2' !== ($case['host'] ?? '');
+        list($early, $got, , $after, $id) = $capture(['keep' => $keep] + $case);
+        $t->check("$what, keep $keep: it can start ($early)", '' === $early);
+        $t->check(
+            "$what, keep $keep: it lands ($got) " . json_encode($after),
+            '##' === $got && "upload $id" === ($after[ltrim($case['on'] ?? '/m', '/') . '/' . ($case['mine'] ?? 'branch') . '/d1p1.img'] ?? '')
+                && $here === in_array('the files of Theirs', $after, true)
+                && ($keep > 0) === in_array('the old files of Mine', $after, true)
+        );
+    }
+}
+// The other record has a store with the same path, and an image of its group in
+// Recently Deleted has its files in the folder. Live images may share it.
+$two = ['host' => '10.9.1.7', 'extra' => '10.9.1.1'];
+$both = ['theirs' => 'other', 'bin' => ['win', false]] + $same;
+$inBin = 'The image "Binned there" in Recently Deleted still has its files in the folder win. ';
+foreach ([
+    'the store of another address of the machine' => [$two + $both, $inBin],
+    'the same, and the deleted image is in a folder in it' => [$two + ['bin' => ['win/x', false]] + $both, $inBin],
+    'a storage pool of the other record' => [['store' => '/n', 'pool' => '/m'] + $both, $inBin],
+    'a storage pool of the other record at another address' => [$two + ['store' => '/n', 'pool' => '/m'] + $both, $inBin],
+    'the store of a name that does not resolve' => [['host' => 'node.invalid'] + $both, $unknown],
+    'the same, but in the group of this node' => [['host' => 'node.invalid', 'record' => 3, 'bin' => ['win', false, 3]] + $both, $inBin]
+] as $what => list($case, $why)) {
+    foreach ([0, 3] as $keep) {
+        list($early, $got, $before, $after, $id) = $capture(['keep' => $keep] + $case);
+        $t->check("an image in Recently Deleted, $what, keep $keep: refused before it starts ($early)", 0 === strpos($early, "400 $why"));
+        $t->check(
+            "an image in Recently Deleted, $what, keep $keep: the checkout refuses it, and nothing moves ($got)",
+            0 === strpos($got, 3 === ($case['record'] ?? 4) ? str_replace('win. ', "$root/m/win. ", $why) : $why)
+                && 1 === substr_count($got, 'othing was moved or deleted') && $before === $after && [3, 0] === $stored($id)
+        );
+    }
+}
+foreach ([
+    // Every node has the same path, one does not resolve, and nothing in
+    // Recently Deleted needs the folder.
+    'one node does not resolve' => ['bin' => null, 'host' => 'node.invalid', 'record' => 3],
+    'one node of another group does not resolve' => ['bin' => null, 'host' => 'node.invalid'],
+    'one does not resolve, and an image of it has the same folder' => ['bin' => null, 'theirs' => 'win', 'host' => 'node.invalid'],
+    'one does not resolve, and another folder is in Recently Deleted' => ['bin' => ['win2', false], 'host' => 'node.invalid'],
+    'one does not resolve, and a folder around this one is in Recently Deleted' => [
+        'mine' => 'win/x', 'bin' => ['win', false], 'host' => 'node.invalid'
+    ],
+    'the deleted image is on another machine' => ['host' => '10.9.1.2'],
+    'the deleted image is on a pool of another machine' => ['host' => '10.9.1.2', 'store' => '/n', 'pool' => '/m'],
+    'what the other store uses is as before' => ['bin' => null, 'mine' => 'drivers', 'item' => ['drivers', 4]]
+] as $what => $case) {
+    list($early, $got, , $after, $id) = $capture($case + $both);
+    $t->check(
+        "one store path on two records, $what: it lands ($early $got)",
+        '' === $early && '##' === $got && "upload $id" === ($after['m/' . ($case['mine'] ?? 'win') . '/d1p1.img'] ?? '')
+    );
+}
+// The client tries again until its capture lands. The image comes back
+// between two tries: it is a live image that shares the folder now.
+// A restore does not bring the pool of the image back.
+foreach ([
+    'a store with the same path' => $two + $both,
+    'a pool with the same path' => ['store' => '/n', 'pool' => '/m'] + $both,
+    'a pool in this store' => ['store' => '/n', 'pool' => '/m/branch', 'theirs' => 'other', 'bin' => ['win', false]] + $inner
+] as $what => $case) {
+    list(, , $before, , $id) = $capture($case);
+    $pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` = 62');
+    $pdo->exec("UPDATE `images` SET `imagePath` = 'win' WHERE `imageID` = 61");
+    $pdo->exec(
+        "INSERT INTO `auditLog` (`alType`, `alSubjectID`, `alCreatedTime`) VALUES ('image.restored', 61, '" . FOGBase::storageNow() . "')"
+    );
+    foreach (['next', 'one after'] as $try) {
+        $got = ckoCheckout($id, 1);
+        $t->check(
+            "an image of $what comes back after a try: the $try is refused too ($got)",
+            0 === strpos($got, $ofImage) && $before === $tree() && [3, 0] === $stored($id)
+        );
+    }
+    $pdo->exec("UPDATE `auditLog` SET `alCreatedTime` = '2000-01-01 00:00:00' WHERE `alType` = 'image.restored'");
+    $got = ckoCheckout($id, 1);
+    $t->check("one that came back before the task, in $what, stops nothing ($got)", '##' === $got);
+    $pdo->exec("DELETE FROM `auditLog` WHERE `alType` = 'image.restored'");
+}
+// It comes back between the two reads of one check.
+$capture($two + $both);
+BinReadStatement::arm($pdo, 0, static function () use ($pdo) {
+    $pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` = 62');
+    $pdo->exec("UPDATE `images` SET `imagePath` = 'win' WHERE `imageID` = 61");
+});
+$early = '';
+try {
+    (new Image(60))->assertCapturable();
+} catch (ImageProtected $e) {
+    $early = $e->getMessage();
+}
+$ran = BinReadStatement::disarm();
+$t->check("an image that comes back between the two reads, in a store with the same path: refused ($early)", $ran && 0 === strpos($early, $ofImage));
+// On a storage node with the database views of an older main server.
+$capture(['theirs' => 'other'] + $inner);
+$pdo->exec('RENAME TABLE `deletedObjects` TO `gone_deletedObjects`');
+NodeWrites::useForTest(null, true);
+$early = '';
+try {
+    (new Image(60))->assertCapturable();
+} catch (\Exception $e) {
+    $early = ($e instanceof ImageProtected ? '' : get_class($e) . ' ') . $e->getCode() . ' ' . $e->getMessage();
+}
+NodeWrites::useForTest();
+$pdo->exec('RENAME TABLE `gone_deletedObjects` TO `deletedObjects`');
+$t->check("old database views: refused, and the text says what to do ($early)", '400 ' . Image::refusalText('views', 'branch/win') === $early);
+// A client at the checkout, with nobody signed in, gets the names.
+foreach ([$ofStore => [], $ofImage => $inner, $unknown => ['host' => 'node.invalid']] as $why => $case) {
+    list(, , , , $id) = $capture($case);
+    putenv('CKO_CLIENT=1');
+    $got = $end($start($id, 1));
+    putenv('CKO_CLIENT');
+    $t->check("a client gets the names ($got)", 0 === strpos($got, $why));
+}
+// Two images that share one folder: as on one record (1 and 2 above).
+// The ID of the captured image turns on no rule of a capture: a delete has it
+// too, and keeps the folder.
+foreach (['one address' => [], 'two addresses' => ['host' => '10.9.1.7', 'extra' => '10.9.1.1']] as $what => $case) {
+    list($early, $got, , $after, $id) = $capture($case + $same);
+    $t->check(
+        "two images with one folder on two records with one path, $what: it lands ($early $got)",
+        '' === $early && '##' === $got && "upload $id" === ($after['m/win/d1p1.img'] ?? '')
+    );
+    $record = (object)['id' => 3, 'name' => 'node3', 'ip' => '10.9.1.1', 'storagegroupID' => 3, 'ftppath' => $root . '/m'];
+    $binNeeds = [];
+    $user = StoragePaths::folderNeededBy($record, $root . '/m', 'win', 60, $binNeeds);
+    $t->check("and a delete for Mine is refused, $what: " . json_encode($user), 61 === ($user['id'] ?? 0) && false === $user['deleted']);
+    $user = ImageEngineChange::userOf(new Image(60), new StorageNode(3), $root . '/m', $root . '/m/win', $binNeeds);
+    $t->check("and an engine change of Mine, $what: $user", 'image' === $user);
+}
+// A delete of Mine does not go on when nobody knows the folder of an entry.
+$capture(['mine' => 'branch/new', 'bin' => ['lost', true]]);
+$got = '';
+$binNeeds = [];
+try {
+    StoragePaths::folderNeededBy($record, $root . '/m', 'branch/new', 60, $binNeeds);
+} catch (\RuntimeException $e) {
+    $got = $e->getMessage();
+}
+$t->check("a delete for Mine stops at an entry whose folder nobody knows ($got)", 'The copy of Binned there in Recently Deleted cannot be read' === $got);
+// A sync item of the other store stops a capture. A delete never asked for it.
+$capture(['mine' => 'branch/drivers', 'item' => ['drivers', 4]]);
+$user = StoragePaths::folderNeededBy($record, $root . '/m', 'branch/drivers', 60, $binNeeds);
+$t->check('a delete goes by the rules it had: ' . json_encode($user), null === $user);
+// The image of the entry comes back between the two reads.
+$capture(['theirs' => 'other', 'bin' => ['win', false]] + $inner);
+BinReadStatement::arm($pdo, 0, static function () use ($pdo) {
+    $pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` = 62');
+    $pdo->exec("UPDATE `images` SET `imagePath` = 'win' WHERE `imageID` = 61");
+});
+$early = '';
+try {
+    (new Image(60))->assertCapturable();
+} catch (ImageProtected $e) {
+    $early = $e->getMessage();
+}
+$ran = BinReadStatement::disarm();
+$t->check("an image that comes back in the other store between the two reads stops the capture ($early)", $ran && 0 === strpos($early, $ofImage));
+
+// Mine is on a storage pool of node3. A capture lands in the store of the node
+// only, so its upload in the pool is not found and nothing moves.
+$capture(['store' => '/n']);
+$pdo->prepare('INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`) VALUES (1, 3, ?, ?)')->execute([$root . '/p', $root . '/p']);
+$pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (60, 3, 1)');
+$id = $addCapture(60, 3, '/p');
+$put('p/branch', 'the files of Mine in the pool');
+$before = $tree();
+$got = ckoCheckout($id, 1);
+$t->check(
+    "an image on a storage pool of the node: the capture does not land, and nothing moves ($got)",
+    0 === strpos($got, 'Unable to move the captured image into place: ') && $before === $tree()
+);
+LocalDiskSsh::remove($root . '/p');
+
+// A plugin sends the capture to a group that is not the one of the image.
+list($early, $got, $before, $after, $id) = $capture(['home' => 1]);
+$t->check(
+    "on a node that only the checkout knows: the checkout refuses it ($early $got)",
+    '' === $early && 0 === strpos($got, $ofStore) && $before === $after && [3, 0] === $stored($id)
+);
+
+// Theirs is not in the group of node4, but it has its files there.
+foreach ([[0, []], [3, []], [0, ['store' => '/n', 'pool' => '/m/branch']]] as list($keep, $case)) {
+    list($early, $got, $before, $after, $id) = $capture(['keep' => $keep, 'theirs' => 'win//Office/', 'group' => 2] + $case + $inner);
+    $t->check(
+        "keep $keep " . json_encode($case) . ", a folder inside of an image that left that store: the checkout refuses it ($early $got)",
+        '' === $early && 0 === strpos($got, 'The folder of image Mine contains the folder of image Theirs, ')
+            && $before === $after && in_array('the files of Theirs', $after, true) && [3, 0] === $stored($id)
+    );
+}
+// The same folder can be the one of Mine: nothing says that it is not.
+list($early, $got, , $after, $id) = $capture(['theirs' => 'win', 'group' => 2] + $inner);
+$t->check(
+    "an image that is not in that store, with the same path in it, stops nothing ($early $got)",
+    '' === $early && '##' === $got && "upload $id" === ($after['m/branch/win/d1p1.img'] ?? '')
+);
+
+// Mine is in group 4 too, on another machine, and a store is over its folder
+// there. A site of that group would send the capture there, so it cannot start.
+// The checkout knows the node, and asks for that one only.
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (5, 'g5')");
+$node->execute([5, 'node5', 5, $root . '/m/branch', $root . '/m/branch', '10.9.1.2']);
+list($early, $got, , $after, $id) = $capture(['host' => '10.9.1.2', 'store' => '/m', 'both' => true]);
+$t->check(
+    "a store over the folder in another group of the image: refused before it starts, not at the checkout ($early $got)",
+    0 === strpos($early, '400 The folder of image Mine is, holds or is part of the image store of storage node node5, ')
+        && '##' === $got && "upload $id" === ($after['m/branch/d1p1.img'] ?? '')
+);
+
+// A read that fails: whether the record is the same machine, and what its
+// store uses.
+foreach (['nodeAddresses' => ['host' => '10.9.1.2'], 'syncPaths' => ['mine' => 'branch/new']] as $table => $case) {
+    list($early, $got, $before, $after, $id) = $capture(['away' => $table] + $case);
+    $t->check("$table cannot be read: refused before it starts ($early)", 0 === strpos($early, 'PDOException '));
+    $t->check(
+        "$table cannot be read: the checkout moves nothing, and the task is open ($got)",
+        false !== strpos($got, $table) && $before === $after && [3, 0] === $stored($id)
+    );
+}
+
+// The FTP server of node3 shows /fm for the store $root/m. Only the root path
+// of node3 says that the store of node4 is in it.
+$capture([]);
+$early = [];
+foreach (['branch', 'branch/win', 'free'] as $path) {
+    $pdo->prepare("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/fm', `ngmRootPath` = ? WHERE `ngmID` = 3")->execute([$root . '/m']);
+    $pdo->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 60')->execute([$path]);
+    try {
+        (new Image(60))->assertCapturable();
+        $early[] = '';
+    } catch (ImageProtected $e) {
+        $early[] = $e->getMessage();
+    }
+}
+$t->check(
+    'an FTP path with another name than the root path hides no store: ' . json_encode($early),
+    0 === strpos($early[0], $ofStore) && 0 === strpos($early[1], $ofImage) && '' === $early[2]
+);
+
+// The folder of the image is the image store itself.
+$pdo->exec("UPDATE `images` SET `imagePath` = '/' WHERE `imageID` = 60");
+$early = '';
+try {
+    (new Image(60))->assertCapturable();
+} catch (ImageProtected $e) {
+    $early = $e->getMessage();
+}
+$t->check(
+    "an image whose path names no folder is refused before it starts ($early)",
+    0 === strpos($early, 'The folder of image Mine is, holds or is part of the image store of storage node node3, ')
+);
+// The next parts have node1 and node2 only.
+foreach (['imageOnNode', 'storageNodePaths', 'nodeAddresses', 'syncPathGroupAssoc', 'syncPaths'] as $table) {
+    $pdo->exec("DELETE FROM `$table`");
+}
+$pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` IN (60, 61)');
+$pdo->exec('DELETE FROM `images` WHERE `imageID` IN (60, 61)');
+$pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` = 62');
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` > 2');
+$pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` > 2');
+LocalDiskSsh::remove($root . '/m');
+LocalDiskSsh::remove($root . '/n');
+
+// ------------------------ 10: the files of an image in Recently Deleted (#3781)
 
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 // A restore needs the operating system and the partition type of the image.
@@ -679,7 +1126,7 @@ foreach (['queued' => true, 'queue-other' => false] as $path => $refused) {
 $pdo->exec("DELETE FROM `fileDeleteQueue` WHERE `fdqHoldDoID` = $entry");
 $pdo->exec("DELETE FROM `deletedObjects` WHERE `doID` = $entry");
 
-// ------------------------------- 10: the clean-up and nested copies (#3781)
+// ------------------------------- 11: the clean-up and nested copies (#3781)
 
 $pdo->exec("REPLACE INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('FOG_UUID', 'cko-server')");
 FOGBase::clearSettingsCache();

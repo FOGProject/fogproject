@@ -234,6 +234,7 @@ class RemoteServerManagement extends FOGPage
                     'schedule-pending' => _('Pending'),
                     'schedule-missing' => _('No longer visible'),
                     'schedule-unshared' => _('Image assignments not shared'),
+                    'schedule-images-unsupported' => self::_imagesUnsupported(),
                     'schedule-state-off' => _('Off'),
                     'schedule-state-waiting' => _('Waiting'),
                     'schedule-state-due' => _('Due'),
@@ -2849,11 +2850,14 @@ class RemoteServerManagement extends FOGPage
                 Audit::markOutcome(Audit::ALLOWED, 'confirmed a new certificate for server ID ' . $snapshot['serverId']);
             }
             $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
+            if (!empty($result['imageAssignmentsUnsupported'])) {
+                $lines[] = self::_imagesUnsupported();
+            }
             if ($result['unshared'] > 0) {
                 $lines[] = sprintf(
                     ngettext(
-                        'The source did not share the image assignment of %d host. Check there that the image is enabled and allows remote pull, and check the token permissions.',
-                        'The source did not share the image assignment of %d hosts. Check there that the image is enabled and allows remote pull, and check the token permissions.',
+                        'The source did not share the image assignment of %d host. Check there that the image is enabled, allows remote pull, and is not a WIM edition image, and check the token permissions.',
+                        'The source did not share the image assignment of %d hosts. Check there that the image is enabled, allows remote pull, and is not a WIM edition image, and check the token permissions.',
                         $result['unshared']
                     ),
                     $result['unshared']
@@ -2891,6 +2895,12 @@ class RemoteServerManagement extends FOGPage
         } catch (\Exception $e) {
             self::sendFail($e, $title);
         }
+    }
+
+    /** @return string The line of the report and of the schedule card. */
+    private static function _imagesUnsupported(): string
+    {
+        return _('The source server does not support image assignments. Update it to use this option.');
     }
 
     /** @return never Schedule configuration is POST only. */
