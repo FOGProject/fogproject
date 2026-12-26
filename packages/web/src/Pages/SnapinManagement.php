@@ -17,6 +17,7 @@ use FOG\Audit\SnapinStats;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\SnapinFileProtected;
 use FOG\Exception\SnapinSaveException;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
@@ -848,6 +849,16 @@ class SnapinManagement extends FOGPage
                     'title' => _('Snapin Create Fail')
                 ]
             );
+        } catch (SnapinFileProtected $e) {
+            // #3910: a snapin in Recently Deleted needs the file.
+            $code = HTTPResponseCodes::HTTP_CONFLICT;
+            $hook = 'SNAPIN_ADD_FAIL';
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Snapin Create Fail')
+                ]
+            );
         } catch (\Exception $e) {
             // Legacy UI behavior: SSH/SFTP RuntimeExceptions and
             // InvalidArgumentException both map to HTTP 400 here.
@@ -1596,15 +1607,19 @@ class SnapinManagement extends FOGPage
             // Scorecard row 62, edit page (row 22's rule): another snapin that names this
             // file in this group owns the bytes at $dest, and the rename
             // below would destroy them. Refuse before any node call, as the
-            // 409 a unique key gives. This snapin may re-upload its own name.
-            if (Snapin::fileNamedAtLocation(
-                $snapinfile,
-                (int)$this->obj->getStorageGroup()->get('id'),
-                $StorageNode,
-                (int)$this->obj->get('id')
-            )) {
-                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
-            }
+            // 409 a unique key gives. This snapin may re-upload its own name,
+            // unless a snapin in Recently Deleted needs that file (#3910).
+            $group = (int)$this->obj->getStorageGroup()->get('id');
+            $assertFileFree = function () use ($snapinfile, $group, $StorageNode): void {
+                Snapin::assertFileFree(
+                    $snapinfile,
+                    $group,
+                    $StorageNode,
+                    'file',
+                    (int)$this->obj->get('id')
+                );
+            };
+            $assertFileFree();
             // * We must remove the prexisting file to overwrite
             // * So the only way is to phsyically delete it
             // * unforutnately.
@@ -1652,7 +1667,13 @@ class SnapinManagement extends FOGPage
             $tmp = $dest . '.fogupload-' . $rand;
             $aside = null;
             try {
+                Snapin::assertNotFolder($dest);
                 self::$FOGSSH->put($src, $tmp);
+                // The transfer can take minutes, so ask again: a remote pick
+                // or another create can take the name in that time (#3089).
+                // The file at $dest is then not this snapin's, so it must not
+                // move aside.
+                $assertFileFree();
             } catch (\Throwable $e) {
                 try {
                     self::$FOGSSH->unlinkFile($tmp);
@@ -1660,15 +1681,6 @@ class SnapinManagement extends FOGPage
                 }
                 self::$FOGSSH->disconnect();
                 throw $e;
-            }
-            // The same check again: a remote pick or another create can take
-            // the name while this file uploads (#3089). The file at $dest is
-            // then not this snapin's, so it must not move aside.
-            $group = (int)$this->obj->getStorageGroup()->get('id');
-            if (Snapin::fileNamedAtLocation($snapinfile, $group, $StorageNode, (int)$this->obj->get('id'))) {
-                self::$FOGSSH->unlinkFile($tmp);
-                self::$FOGSSH->disconnect();
-                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
             }
             if (self::$FOGSSH->exists($dest)) {
                 $aside = $dest . '.fogold-' . $rand;

@@ -16,10 +16,13 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\SnapinFileProtected;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
 use FOG\Managers\SnapinManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\StoragePaths;
 use FOG\Util\SyncPathRules;
 use FOG\Util\UploadLimit;
 
@@ -447,6 +450,7 @@ class Snapin extends FOGController
      * @throws SnapinSaveException
      * @throws DuplicateKey another snapin row names this uploaded file on
      *                      the group, or a unique key refused the insert
+     * @throws SnapinFileProtected a snapin in Recently Deleted needs the file
      */
     public static function uploadAndCreate(array $post, array $files, ?array $verifiedFile = null)
     {
@@ -515,9 +519,7 @@ class Snapin extends FOGController
             // is what produces the 409 for a shared file name.
             // A group with any node at the same IP and snapin path as this
             // upload's node is the same place, so it counts too.
-            if (self::fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)) {
-                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
-            }
+            self::assertFileFree($snapinfile, $storagegroup, $StorageNode, 'file');
         }
         $src = sprintf(
             '%s/%s',
@@ -563,7 +565,10 @@ class Snapin extends FOGController
             // its place only after the insert succeeds.
             $tmp = $dest . '.fogupload-' . bin2hex(random_bytes(6));
             try {
+                self::assertNotFolder($dest);
                 self::$FOGSSH->put($src, $tmp);
+                // The transfer can take minutes, so ask again.
+                self::assertFileFree($snapinfile, $storagegroup, $StorageNode, 'file');
             } catch (\Throwable $e) {
                 self::_removeTempFile($StorageNode, $tmp, true);
                 throw $e;
@@ -690,6 +695,125 @@ class Snapin extends FOGController
             return true;
         }
         return $count > 0;
+    }
+    /**
+     * Refuses an upload that would replace a file that another snapin needs:
+     * a live one, or one in Recently Deleted (#3910). A restore of the deleted
+     * one would run the wrong file on the hosts.
+     *
+     * Each writer of a snapin file asks this before it calls the node, and
+     * again right before it replaces the file.
+     *
+     * @param string $snapinfile   the sanitized file name
+     * @param int    $storagegroup the group the upload goes to
+     * @param object $StorageNode  the node the upload goes to
+     * @param string $field        the field that a DuplicateKey names
+     * @param int    $exceptId     a live snapin that does not count, as for
+     *                             fileNamedAtLocation()
+     *
+     * @throws DuplicateKey        a snapin names the file there
+     * @throws SnapinFileProtected code 409: a snapin in Recently Deleted needs
+     *                             the file, or nobody can tell
+     *
+     * @return void
+     */
+    public static function assertFileFree(
+        string $snapinfile,
+        int $storagegroup,
+        $StorageNode,
+        string $field,
+        int $exceptId = 0
+    ): void {
+        $assertNotNamed = static function () use ($snapinfile, $storagegroup, $StorageNode, $field, $exceptId): void {
+            if (self::fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode, $exceptId)) {
+                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], [$field]);
+            }
+        };
+        $assertNotNamed();
+        $why = self::_deletedFileRefusal($snapinfile, $storagegroup, $StorageNode);
+        if (null !== $why) {
+            throw new SnapinFileProtected($why, HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        // A restore between the two reads is in neither, so read again.
+        $assertNotNamed();
+    }
+    /**
+     * Refuses an upload with the name of a folder on the node (#3910). An
+     * upload moves what has its name aside, and a folder can hold the snapin
+     * files of another storage group. The connection to the node is open.
+     *
+     * @param string $dest the remote final path
+     *
+     * @throws \InvalidArgumentException when a folder has this name
+     *
+     * @return void
+     */
+    public static function assertNotFolder(string $dest): void
+    {
+        if (self::$FOGSSH->isFolder($dest)) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('The snapin folder on the storage node has a folder with the name %s. Use another file name. Nothing is replaced.'),
+                    basename($dest)
+                )
+            );
+        }
+    }
+    /**
+     * Says why an upload may not write a file: a snapin in Recently Deleted
+     * still needs it at the place where it goes (#3910). The rule is the one
+     * of FOGService::replicateItems() for a copy to another node.
+     *
+     * A check that fails refuses too. An entry whose file nobody can know does
+     * not: it would refuse every upload. The FOG error log names it.
+     *
+     * @param string $snapinfile   the sanitized file name
+     * @param int    $storagegroup the group the upload goes to
+     * @param object $StorageNode  the node the upload goes to
+     *
+     * @return string|null the text for the user; null when nothing needs it
+     */
+    private static function _deletedFileRefusal(string $snapinfile, int $storagegroup, $StorageNode): ?string
+    {
+        $target = (object)[
+            'id' => (int)$StorageNode->get('id'),
+            'name' => (string)$StorageNode->get('name'),
+            'ip' => (string)$StorageNode->get('ip'),
+            'storagegroupID' => $storagegroup,
+            'ftppath' => (string)$StorageNode->get('ftppath'),
+            'snapinpath' => (string)$StorageNode->get('snapinpath')
+        ];
+        $binNeeds = [];
+        try {
+            // Most files are in no entry: then the places are not read.
+            $places = RecycleBin::itemNeedsPath('snapin', $snapinfile, $binNeeds, true)
+                ? StoragePaths::snapinPlaces($target)
+                : [];
+            foreach ($places as list($group, $ip, $folder)) {
+                $need = RecycleBin::itemNeedingAt('snapin', $snapinfile, $group, $ip, $folder, $binNeeds, true);
+                if (null === $need) {
+                    continue;
+                }
+                // The rule of RecycleBin::listObjects(): who sees the entry.
+                return Authorization::can('snapin.view') && Authorization::archivedObjectInScope('snapin', $need['id'], [])
+                    ? sprintf(
+                        _('The snapin "%1$s" in Recently Deleted still needs the file %2$s. Delete it there for good, or use another file name. The file is not replaced.'),
+                        $need['name'],
+                        $snapinfile
+                    )
+                    : sprintf(
+                        _('A snapin in Recently Deleted still needs the file %s. Delete it there for good, or use another file name. If you do not see it there, ask an administrator. The file is not replaced.'),
+                        $snapinfile
+                    );
+            }
+        } catch (\Throwable $e) {
+            self::logFault(sprintf('Check of Recently Deleted for the snapin file %s: %s', $snapinfile, $e->getMessage()));
+            return sprintf(
+                _('FOG could not check whether a snapin in Recently Deleted needs the file %s. The FOG error log has the cause. The file is not replaced.'),
+                $snapinfile
+            );
+        }
+        return null;
     }
     /**
      * Finds another snapin that names a file where a replication would put it.
@@ -864,34 +988,53 @@ class Snapin extends FOGController
      */
     private static function _moveIntoPlace($StorageNode, $tmp, $dest)
     {
-        $failure = new \RuntimeException(
-            sprintf(
-                _('Failed to move the uploaded snapin file into place: %s'),
-                basename($dest)
-            )
-        );
         if (!self::_connectSftp($StorageNode)) {
-            throw $failure;
+            throw self::_notInPlace($dest);
         }
+        try {
+            self::_replaceFile($tmp, $dest);
+        } finally {
+            self::$FOGSSH->disconnect();
+        }
+    }
+    /**
+     * The renames of _moveIntoPlace(), on the open connection.
+     *
+     * @param string $tmp  the remote temporary path
+     * @param string $dest the remote final path
+     *
+     * @throws \RuntimeException when the file cannot be put in place
+     *
+     * @return void
+     */
+    private static function _replaceFile(string $tmp, string $dest): void
+    {
         $aside = null;
         if (self::$FOGSSH->exists($dest)) {
             $aside = $dest . '.fogold-' . bin2hex(random_bytes(6));
             if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
-                self::$FOGSSH->disconnect();
-                throw $failure;
+                throw self::_notInPlace($dest);
             }
         }
         if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
             if (null !== $aside) {
                 self::$FOGSSH->sftp_rename($aside, $dest);
             }
-            self::$FOGSSH->disconnect();
-            throw $failure;
+            throw self::_notInPlace($dest);
         }
         if (null !== $aside) {
             self::$FOGSSH->unlinkFile($aside);
         }
-        self::$FOGSSH->disconnect();
+    }
+    /** The error for an upload that cannot take its final name. */
+    private static function _notInPlace(string $dest): \RuntimeException
+    {
+        return new \RuntimeException(
+            sprintf(
+                _('Failed to move the uploaded snapin file into place: %s'),
+                basename($dest)
+            )
+        );
     }
     /**
      * Opens the SSH connection to a node and starts SFTP on it. The one
@@ -1032,11 +1175,12 @@ class Snapin extends FOGController
      *
      * Collision policy (scorecard row 62): a file that a snapin row names
      * at this place is refused with DuplicateKey, by the same rule as
-     * uploadAndCreate() (row 22, fileNamedAtLocation()). Every name is
-     * checked before the node is called, so one refused file means nothing
-     * is written. Each name is checked again just before its transfer. A
-     * refusal there is as any failed transfer: the files before it stay. A
-     * file at that name that no snapin row names is overwritten.
+     * uploadAndCreate() (row 22, fileNamedAtLocation()). A file that a snapin
+     * in Recently Deleted needs is refused in the same way (#3910). Every
+     * name is checked before the node is called. The files then go to
+     * temporary names, and every name is checked again before the first one
+     * takes its place, so one refused file means no file is changed. A file
+     * at that name that no snapin needs is overwritten.
      *
      * @param StorageNode $StorageNode The destination node
      * @param array       $filesArray  $_FILES['snapinfiles']
@@ -1048,11 +1192,14 @@ class Snapin extends FOGController
      * @return void
      *
      * @throws \InvalidArgumentException Bad/missing filename, reserved
-     *                                   filename, upload error
+     *                                   filename, name of a folder there,
+     *                                   upload error
      * @throws DuplicateKey              a snapin row names one of the
      *                                   files at this place
-     * @throws \RuntimeException         SSH connect / mkdir / delete /
-     *                                   put failure
+     * @throws SnapinFileProtected       a snapin in Recently Deleted needs
+     *                                   one of the files
+     * @throws \RuntimeException         SSH connect / mkdir / put / rename
+     *                                   failure
      */
     public static function uploadFilesToNode(
         StorageNode $StorageNode,
@@ -1095,11 +1242,12 @@ class Snapin extends FOGController
         if ($storagegroup < 1) {
             $storagegroup = (int)$StorageNode->get('storagegroupID');
         }
-        foreach ($transfers as $t) {
-            if (self::fileNamedAtLocation($t['basename'], $storagegroup, $StorageNode)) {
-                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['snapinfiles']);
+        $assertAllFree = static function () use ($transfers, $storagegroup, $StorageNode): void {
+            foreach ($transfers as $t) {
+                self::assertFileFree($t['basename'], $storagegroup, $StorageNode, 'snapinfiles');
             }
-        }
+        };
+        $assertAllFree();
         set_time_limit(0);
         self::$FOGSSH->username = $StorageNode->get('user');
         self::$FOGSSH->password = $StorageNode->get('pass');
@@ -1115,6 +1263,8 @@ class Snapin extends FOGController
                 )
             );
         }
+        // Temporary path => final path of each file that is not in place yet.
+        $staged = [];
         try {
             self::$FOGSSH->sftp();
             $rdir = $StorageNode->get('snapinpath');
@@ -1126,34 +1276,31 @@ class Snapin extends FOGController
                     );
                 }
             }
+            $dir = '/' . trim($rdir, '/') . '/';
             foreach ($transfers as $t) {
-                $dest = sprintf(
-                    '/%s/%s',
-                    trim($rdir, '/'),
-                    $t['basename']
-                );
-                $there = self::$FOGSSH->exists($dest);
-                // The same check again: a remote pick or a create can take
-                // the name while the files before this one upload (#3089).
-                if (self::fileNamedAtLocation($t['basename'], $storagegroup, $StorageNode)) {
-                    throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['snapinfiles']);
-                }
-                if ($there) {
-                    // See uploadAndCreate above -- non-recursive
-                    // removal only (035 / 2.3.1).
-                    if (!self::$FOGSSH->unlinkFile($dest)) {
-                        throw new \RuntimeException(
-                            sprintf(
-                                '%s: %s',
-                                _('Failed to delete existing snapin file'),
-                                $dest
-                            )
-                        );
-                    }
-                }
-                self::$FOGSSH->put($t['src'], $dest);
+                self::assertNotFolder($dir . $t['basename']);
+            }
+            foreach ($transfers as $t) {
+                $dest = $dir . $t['basename'];
+                $tmp = $dest . '.fogupload-' . bin2hex(random_bytes(6));
+                $staged[$tmp] = $dest;
+                self::$FOGSSH->put($t['src'], $tmp);
+            }
+            // The transfers can take minutes, so ask again: a remote pick or
+            // a create can take a name in that time (#3089).
+            $assertAllFree();
+            foreach ($staged as $tmp => $dest) {
+                self::_replaceFile($tmp, $dest);
+                unset($staged[$tmp]);
             }
         } finally {
+            foreach (array_keys($staged) as $tmp) {
+                try {
+                    self::$FOGSSH->unlinkFile($tmp);
+                } catch (\Throwable $ignored) {
+                    // Best effort: the error that stopped the upload is the answer.
+                }
+            }
             self::$FOGSSH->disconnect();
         }
     }

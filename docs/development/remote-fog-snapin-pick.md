@@ -27,6 +27,11 @@ differ, the pick fails. The child removes the name only when it is the staged
 file: a file that another upload put there stays. The file belongs to the
 storage account.
 
+A file name that a Snapin in Recently Deleted needs is refused, also when its
+file is gone from the master (#3910). The request names that Snapin to an
+operator who may see it. The message of a job never names it, because other
+operators can read that message.
+
 A link records the pairing, source Snapin ID, source name, verified hash and
 local Snapin ID. The list names the local Snapin of a pick, to an operator with
 `snapin.view` only, and offers no second pick. When the name or the file changed
