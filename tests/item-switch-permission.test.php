@@ -18,7 +18,7 @@
  *    writes;
  *  - the image list and the snapin list draw the four buttons, off, after
  *    Delete selected, for a user whose post is accepted. The storage sync list
- *    draws none;
+ *    draws them for its own items too (#3844), and it has no Delete selected;
  *  - Disable and Replicate off carry the question, the other two do not.
  *
  * tests/item-switch-db.test.php holds what the request does.
@@ -227,7 +227,13 @@ foreach (['image' => 'ImageManagement', 'snapin' => 'SnapinManagement'] as $page
         ] === $buttons
     );
 }
-$t->check('the storage sync list has none', false === strpos($draw('SyncPathManagement', 'syncpath', ['*']), 'item-switch'));
+$t->check('syncpath list, view: 0 buttons', false === strpos($draw('SyncPathManagement', 'syncpath', ['syncpath.view']), 'item-switch'));
+$html = $draw('SyncPathManagement', 'syncpath', ['*']);
+$t->check(
+    'syncpath list, full access: 4 buttons for its own page, and no Delete selected',
+    4 === substr_count($html, 'item-switch') && 4 === substr_count($html, ' data-node="syncpath"')
+    && false === strpos($html, 'deleteSelected')
+);
 
 // The Replicate column, after Enabled. The snapin list counts its columns by
 // number, so the header and the script must agree.
