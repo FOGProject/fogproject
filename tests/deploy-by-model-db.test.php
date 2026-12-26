@@ -389,6 +389,34 @@ foreach (['an unregistered' => [], 'a pending' => $pending] as $who => $posted) 
 }
 $t->check('no host row and no MAC row is written', $hostsBefore === $hostRows());
 
+$matchedModel = (int)$pdo->query("SELECT `hwmID` FROM `hardwareModels` WHERE `hwmName` = 'One'")->fetchColumn();
+$minimum = $pdo->prepare(
+    'INSERT INTO `hardwareModelFirmwareMinimums` (`hfmModelID`, `hfmGuid`, `hfmVersion`, `hfmVersionFormat`) VALUES (?, ?, ?, ?)'
+);
+$minimum->execute([$matchedModel, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet']);
+foreach (['an unregistered' => [], 'a pending' => $pending] as $who => $posted) {
+    $out = $menu($posted);
+    $rows = $audit();
+    $t->check("$who device matching a model with a minimum must register first" . $tail($out),
+        false !== strpos($out, 'Register this computer before deploying it.')
+        && [] === $tasks() && false === strpos($out, 'fogtoken=') && $hostsBefore === $hostRows());
+    $t->check("$who device with a minimum records one refusal",
+        1 === count($rows) && 'modeldeploy.refused' === $rows[0]['alType'] && 'denied' === $rows[0]['alOutcome']);
+}
+foreach (['--quick' => 'Quick Image', '--pin' => 'an image PIN', '--false' => 'a hostless deployment'] as $mode => $label) {
+    $out = $menu(['deploymodel' => null], $mode);
+    $t->check("$label asks the matching unregistered device to register first" . $tail($out),
+        false !== strpos($out, 'Register this computer before deploying it.')
+        && [] === $tasks() && false === strpos($out, 'fogtoken=') && $hostsBefore === $hostRows());
+    $out = $menu(['deploymodel' => null, 'product' => 'nothing'], $mode);
+    $t->check("$label still deploys when no model matches" . $tail($out),
+        1 === count($tasks()) && false !== strpos($out, 'fogtoken='));
+}
+$pdo->exec('DELETE FROM `hardwareModelFirmwareMinimums` WHERE `hfmModelID` = ' . $matchedModel);
+$out = $menu([]);
+$t->check('removing the minimum restores the existing hostless deploy' . $tail($out),
+    1 === count($tasks()) && false !== strpos($out, 'fogtoken='));
+
 $two = ['product' => 'nothing', 'sysversion' => 'Two'];
 $out = $menu($two);
 $t->check('two images: no task' . $tail($out), [] === $tasks());
@@ -400,8 +428,7 @@ $t->check(
 $t->check(
     'two images: the pick posts the strings again, and Escape returns' . $tail($out),
     2 === substr_count($out, 'param imageID ${imageID}')
-    && 2 === substr_count($out, 'param sysversion ${smbios/1.6.0}')
-    && 2 === substr_count($out, 'param mbproductname ${smbios/2.5.0}')
+    && 2 === preg_match_all('/param imageID \$\{imageID\}\n[^:]*param sysversion \$\{smbios\/1\.6\.0\}\n[^:]*param mbproductname \$\{smbios\/2\.5\.0\}/', $out)
     && false !== strpos($out, 'choose target && goto ${target} || goto return')
 );
 $out = $menu($two + ['imageID' => '951']);

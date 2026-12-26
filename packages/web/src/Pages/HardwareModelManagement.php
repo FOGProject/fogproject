@@ -34,6 +34,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Router\RouteQuery;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\FirmwareCompliance;
 use FOG\Util\HardwareCatalogJson;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
@@ -769,6 +770,44 @@ class HardwareModelManagement extends FOGPage
         $rendered = self::formFields($fields);
         unset($fields);
         $this->renderGeneralForm('hardwaremodel', $rendered, $buttons);
+        $this->_firmwareMinimums();
+    }
+
+    private function _firmwareMinimums(): void
+    {
+        $id = (int)$this->obj->get('id');
+        $rows = FirmwareCompliance::minimums($id);
+        echo '<section class="card mt-3"><div class="card-body">';
+        echo '<h3 class="h5">' . \Initiator::e(_('Firmware minimums')) . '</h3>';
+        if ($rows) {
+            echo '<table class="table table-sm"><thead><tr><th scope="col">' . \Initiator::e(_('Device GUID'))
+                . '</th><th scope="col">' . \Initiator::e(_('Minimum version'))
+                . '</th><th scope="col">' . \Initiator::e(_('Version format')) . '</th></tr></thead><tbody>';
+            foreach ($rows as $minimum) {
+                echo '<tr><td>' . \Initiator::e($minimum['guid']) . '</td><td>' . \Initiator::e($minimum['version'])
+                    . '</td><td>' . \Initiator::e($minimum['versionFormat']) . '</td></tr>';
+            }
+            echo '</tbody></table>';
+        } else {
+            echo '<p>' . \Initiator::e(_('No firmware minimum is configured.')) . '</p>';
+        }
+        if (Authorization::can('hardwaremodel.edit') && Authorization::can('firmware.approve')) {
+            echo self::makeFormTag('', 'hardwaremodel-minimum-form', self::makeTabUpdateURL('hardwaremodel-minimums', $id), 'post', 'application/x-www-form-urlencoded', true);
+            echo '<label class="form-label" for="firmware-minimum-guid">' . \Initiator::e(_('Device GUID')) . '</label>'
+                . '<input class="form-control" id="firmware-minimum-guid" name="firmwareMinimumGuid" maxlength="36" required' . self::fogNoField() . '>';
+            echo '<label class="form-label mt-2" for="firmware-minimum-version">' . \Initiator::e(_('Minimum version')) . '</label>'
+                . '<input class="form-control" id="firmware-minimum-version" name="firmwareMinimumVersion"' . self::fogNoField() . '>';
+            echo '<label class="form-label mt-2" for="firmware-minimum-format">' . \Initiator::e(_('Version format')) . '</label>'
+                . '<select class="form-select" id="firmware-minimum-format" name="firmwareMinimumFormat"' . self::fogNoField() . '>'
+                . '<option value="">' . \Initiator::e(_('Choose the fwupd version format')) . '</option>';
+            foreach (FirmwareCompliance::versionFormats() as $format) {
+                echo '<option value="' . \Initiator::e($format) . '">' . \Initiator::e($format) . '</option>';
+            }
+            echo '</select><div class="form-check my-3"><input type="checkbox" class="form-check-input" id="firmware-minimum-remove" name="firmwareMinimumRemove" value="1"' . self::fogNoField() . '>'
+                . '<label class="form-check-label" for="firmware-minimum-remove">' . \Initiator::e(_('Remove minimum for this GUID')) . '</label></div>'
+                . '<button class="btn btn-primary" type="submit">' . \Initiator::e(_('Save firmware minimum')) . '</button></form>';
+        }
+        echo '</div></section>';
     }
     /**
      * General tab post: the name, the description, the firmware policy and
@@ -1805,6 +1844,15 @@ class HardwareModelManagement extends FOGPage
             function (&$serverFault) {
                 global $tab;
                 switch ($tab) {
+                    case 'hardwaremodel-minimums':
+                        FirmwareCompliance::setMinimum(
+                            (int)$this->obj->get('id'),
+                            trim((string)filter_input(INPUT_POST, 'firmwareMinimumGuid')),
+                            '1' === filter_input(INPUT_POST, 'firmwareMinimumRemove')
+                                ? null : (string)filter_input(INPUT_POST, 'firmwareMinimumVersion'),
+                            (string)filter_input(INPUT_POST, 'firmwareMinimumFormat')
+                        );
+                        return;
                     case 'hardwaremodel-general':
                         $this->hardwaremodelGeneralPost();
                         break;

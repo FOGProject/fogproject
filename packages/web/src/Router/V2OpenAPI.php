@@ -421,6 +421,7 @@ final class V2OpenAPI extends FOGBase
             'patch' => $name . 'Patch',
             'startTask' => $name . 'TaskStart',
             'removeAgentSeat' => 'AgentSeatRemoval',
+            'setFirmwareMinimum' => 'FirmwareMinimumChange',
             'importWim' => 'ImageWimImport',
             'createWimEdition' => 'ImageWimEditionCreate',
             'changeEngine' => 'ImageEngineChange',
@@ -430,6 +431,9 @@ final class V2OpenAPI extends FOGBase
                 'required' => true,
                 'content' => self::_json(['$ref' => '#/components/schemas/' . $bodies[$op]]),
             ];
+        }
+        if ('setFirmwareMinimum' === $op) {
+            $operation['description'] = 'Requires hardwaremodel.edit and firmware.approve. A null version removes the minimum for that GUID.';
         }
         if ('uploadSnapinFiles' === $op) {
             $operation['description'] = 'Name the multipart field `snapinFiles[]` to send several files, one part '
@@ -514,6 +518,8 @@ final class V2OpenAPI extends FOGBase
             'approve' => 'Approve the sign-up of an agent.',
             'deny' => 'Deny the sign-up of an agent.',
             'removeAgentSeat' => 'Remove the agent of one operating system from a host.',
+            'getFirmwareMinimums' => 'List the firmware minimum versions for a hardware model.',
+            'setFirmwareMinimum' => 'Set or remove the minimum version for one device GUID.',
             'uploadSnapinFiles' => 'Put snapin files on the master node of the storage group.',
             'serverInformation' => 'Get the version and the facts of the server that answers.',
         ];
@@ -609,6 +615,14 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'removeAgentSeat':
                 $out = ['204' => ['description' => 'The agent is removed.']];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'getFirmwareMinimums':
+                $out = ['200' => ['description' => 'The configured minimum versions.', 'content' => $ref('FirmwareMinimumList')]];
+                $errors[] = '404';
+                break;
+            case 'setFirmwareMinimum':
+                $out = ['204' => ['description' => 'The device minimum has been updated.']];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'replace':
@@ -1452,6 +1466,19 @@ final class V2OpenAPI extends FOGBase
                 ],
                 ['tasks']
             ),
+            'FirmwareMinimumChange' => self::_object([
+                'guid' => ['type' => 'string', 'format' => 'uuid'],
+                'version' => ['type' => ['string', 'null']],
+                'versionFormat' => ['type' => 'string', 'description' => 'The fwupd VersionFormat. Required when setting a version.'],
+            ], ['guid', 'version']),
+            'FirmwareMinimumList' => self::_object([
+                'minimums' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/FirmwareMinimum']],
+            ], ['minimums']),
+            'FirmwareMinimum' => self::_object([
+                'guid' => ['type' => 'string', 'format' => 'uuid'],
+                'version' => ['type' => 'string'],
+                'versionFormat' => ['type' => 'string'],
+            ], ['guid', 'version', 'versionFormat']),
             'AgentSeatRemoval' => self::_object(
                 [
                     'os' => [

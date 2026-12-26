@@ -1107,7 +1107,8 @@ class Task extends TaskType
                             && '' === trim((string)$this->get('tokenHash')),
                         (bool)$this->get('firmwareFirst'),
                         (bool)$type->isCapture(),
-                        $this->_isNewBootTokenTask()
+                        $this->_isNewBootTokenTask(),
+                        $Host ? (int)$Host->get('hardwareModelID') : 0
                     );
                 }
             }
@@ -1157,7 +1158,7 @@ class Task extends TaskType
         $pool = StoragePaths::capturePool(
             (int)$node->get('id'),
             (int)$this->get('capturePathID'),
-            FosTlsPin::isLocalHost((string)$node->get('ip'))
+            FosTlsPin::ownsHost((string)$node->get('ip'))
         );
         $node->set('path', $pool['path']);
         $node->set('ftppath', $pool['ftppath']);

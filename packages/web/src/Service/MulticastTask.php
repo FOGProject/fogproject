@@ -259,7 +259,7 @@ class MulticastTask extends FOGService
             $archive = null;
             if (null !== $session->archiveGeneration()) {
                 try {
-                    $archive = $session->archivedSource((int)$myStorageNodeID);
+                    $archive = $session->archivedSource((int)$myStorageNodeID, 0, true);
                     // The path only. A missing copy waits below, as a missing
                     // image does; startTask() checks where the path leads.
                     $fullPath = rtrim($archive['root'], '/') . '/' . $archive['path'];
@@ -267,7 +267,16 @@ class MulticastTask extends FOGService
                     // A normal wait: the next pass looks again.
                     continue;
                 } catch (DeployRefused $error) {
-                    if (!(new ImageArchiveManager())->deploymentFailed('session', (int)$Task->id)) {
+                    $failed = (new ImageArchiveManager())->deploymentFailed('session', (int)$Task->id);
+                    // A store that is not mounted can come back, so the
+                    // session waits as long as it does for a missing image.
+                    // A database fault says nothing about the store, and a
+                    // running sender has its files open.
+                    if (!$failed
+                        && ((int)$session->get('senderpid') > 0
+                        || $error->getPrevious() instanceof \PDOException
+                        || !$session->mayEndWithoutImage((int)$myStorageNodeID))
+                    ) {
                         self::_noteSession(_('Session %1$d (%2$s) cannot start: %3$s'), $Task, $error->getMessage());
                         continue;
                     }
@@ -275,7 +284,9 @@ class MulticastTask extends FOGService
                     // can never start. End it as a failed sender's session
                     // ends: its hosts, its port and its slot are released.
                     self::_noteSession(
-                        _('Session %1$d (%2$s): the archived generation could not be prepared; canceling the session'),
+                        $failed
+                            ? _('Session %1$d (%2$s): the archived generation could not be prepared; canceling the session')
+                            : _('Session %1$d (%2$s): the archived generation is still unavailable after the maximum wait; canceling the session'),
                         $Task
                     );
                     if (!MulticastSessionWrites::cancel($session)) {
@@ -1689,7 +1700,7 @@ class MulticastTask extends FOGService
         $this->_MultiSess = new MulticastSession($this->getID());
         if (null !== $this->_MultiSess->archiveGeneration()) {
             try {
-                $archive = $this->_MultiSess->archivedSource($this->_intNodeID);
+                $archive = $this->_MultiSess->archivedSource($this->_intNodeID, 0, true);
                 $this->_strImage = self::_archiveDirectory($archive);
             } catch (DeployRefused $error) {
                 return false;

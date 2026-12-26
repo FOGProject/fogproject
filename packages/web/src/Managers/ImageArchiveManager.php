@@ -20,6 +20,7 @@ use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimImport;
 
 /**
@@ -432,11 +433,11 @@ class ImageArchiveManager extends FOGManagerController
         int $nodeID,
         string $ownerType,
         int $ownerID,
-        string $root,
+        ?string $root,
         array $legacySettings
     ): int {
         if ($imageID < 1 || $generation < 0 || $nodeID < 1 || $ownerID < 1
-            || !in_array($ownerType, ['task', 'session'], true) || '/' !== substr($root, 0, 1)
+            || !in_array($ownerType, ['task', 'session'], true)
         ) {
             throw new \InvalidArgumentException('Invalid archive deployment source');
         }
@@ -445,6 +446,10 @@ class ImageArchiveManager extends FOGManagerController
             throw new \LogicException('Archive deployment source requires a transaction');
         }
         $row = $this->lockDeploymentArchive($imageID, $generation, $nodeID);
+        $root = $root ?? self::deploymentStore($nodeID, $row)['path'];
+        if ('/' !== substr($root, 0, 1)) {
+            throw new DeployRefused(_('Archived deployment storage is unavailable'));
+        }
         $settings = $row['iaCaptureSettings'] ?? json_encode($legacySettings, JSON_THROW_ON_ERROR);
         // A host can join a session later. Pin the architecture it was
         // created with, so a change of the image does not decide that join.
@@ -484,7 +489,7 @@ class ImageArchiveManager extends FOGManagerController
             throw new DeployRefused($refusal);
         }
         $archive = self::$DB->link()->prepare(
-            'SELECT `iaID`, `iaCaptureSettings` FROM `imageArchive`'
+            'SELECT `iaID`, `iaCaptureSettings`, `iaPathID` FROM `imageArchive`'
             . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaNodeID` = ? AND `iaState` = 'archived'"
             . ' FOR UPDATE'
         );
@@ -508,19 +513,19 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return bool Whether the source was changed.
      */
-    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state, ?int $poolID = null): bool
     {
         if ($sourceID < 1 || $nodeID < 1 || !in_array($state, ['ready', 'failed'], true)) {
             return false;
         }
-        return self::$DB->transaction(static function () use ($sourceID, $nodeID, $state) {
+        return self::$DB->transaction(static function () use ($sourceID, $nodeID, $state, $poolID) {
             $db = self::$DB->link();
             $archive = $db->prepare(
-                'SELECT a.`iaID` FROM `imageArchive` a WHERE a.`iaNodeID` = ?'
+                'SELECT a.`iaID` FROM `imageArchive` a WHERE a.`iaNodeID` = ? AND a.`iaPathID` <=> ?'
                 . ' AND a.`iaID` = (SELECT `idsArchiveID` FROM `imageDeploySources` WHERE `idsID` = ?)'
                 . ('ready' === $state ? " AND a.`iaState` = 'archived'" : '') . ' FOR UPDATE'
             );
-            $archive->execute([$nodeID, $sourceID]);
+            $archive->execute([$nodeID, $poolID, $sourceID]);
             $archiveID = $archive->fetchColumn();
             $archive->closeCursor();
             if (false === $archiveID) {
@@ -548,7 +553,7 @@ class ImageArchiveManager extends FOGManagerController
         }
         $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
         $query = self::$DB->link()->prepare(
-            'SELECT s.`idsID`, s.`idsRoot`, s.`idsState`, a.`iaNodeID`, a.`iaImageID`, a.`iaGeneration`, a.`iaState`'
+            'SELECT s.`idsID`, s.`idsRoot`, s.`idsState`, a.`iaNodeID`, a.`iaImageID`, a.`iaGeneration`, a.`iaState`, a.`iaPathID`'
             . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
             . ' WHERE a.`iaNodeID` IN (' . $marks . ')'
             // Only Preparing rows: the worker acts on nothing else, and a
@@ -586,10 +591,17 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return array|null The bound source ID, generation and decoded settings.
      */
-    public function readyDeployment(string $ownerType, int $ownerID, int $nodeID, string $root, ?int $imageID = null): ?array
+    public function readyDeployment(
+        string $ownerType,
+        int $ownerID,
+        int $nodeID,
+        ?string $root,
+        ?int $imageID = null,
+        bool $checkLocalMount = false
+    ): ?array
     {
         $query = self::$DB->link()->prepare(
-            'SELECT s.`idsID`, s.`idsRoot`, s.`idsSettings`, a.`iaGeneration`'
+            'SELECT s.`idsID`, s.`idsRoot`, s.`idsSettings`, a.`iaGeneration`, a.`iaPathID`'
             . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
             . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND a.`iaNodeID` = ?"
             . " AND s.`idsState` = 'ready' AND a.`iaState` = 'archived'"
@@ -597,7 +609,12 @@ class ImageArchiveManager extends FOGManagerController
         );
         $query->execute(null === $imageID ? [$ownerType, $ownerID, $nodeID] : [$ownerType, $ownerID, $nodeID, $imageID]);
         $row = $query->fetch(\PDO::FETCH_ASSOC);
-        if (false === $row || $root !== $row['idsRoot']) {
+        $query->closeCursor();
+        if (false === $row) {
+            return null;
+        }
+        $store = null === $root ? self::deploymentStore($nodeID, $row, $checkLocalMount) : null;
+        if (($store['path'] ?? $root) !== $row['idsRoot']) {
             return null;
         }
         $settings = json_decode((string)$row['idsSettings'], true);
@@ -608,7 +625,7 @@ class ImageArchiveManager extends FOGManagerController
             'id' => (int)$row['idsID'],
             'generation' => (int)$row['iaGeneration'],
             'settings' => self::decodeDeploymentSettings($settings),
-        ];
+        ] + (null === $store ? [] : ['root' => $store['path'], 'ftppath' => $store['ftppath']]);
     }
 
     /**
@@ -730,15 +747,46 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return bool
      */
-    public function deploymentPreparing(int $ownerID, int $imageID, int $nodeID, int $generation, string $root, string $ownerType = 'task'): bool
+    public function deploymentPreparing(
+        int $ownerID,
+        int $imageID,
+        int $nodeID,
+        int $generation,
+        ?string $root,
+        string $ownerType = 'task',
+        bool $checkLocalMount = false
+    ): bool
     {
         $query = self::$DB->link()->prepare(
-            'SELECT s.`idsRoot` FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
+            'SELECT s.`idsRoot`, a.`iaPathID` FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
             . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
             . " AND a.`iaImageID` = ? AND a.`iaNodeID` = ? AND a.`iaGeneration` = ? AND a.`iaState` = 'archived'"
         );
         $query->execute([$ownerType, $ownerID, $imageID, $nodeID, $generation]);
-        return $root === $query->fetchColumn();
+        $row = $query->fetch(\PDO::FETCH_ASSOC);
+        $query->closeCursor();
+        return false !== $row && ($root ?? self::deploymentStore($nodeID, $row, $checkLocalMount)['path']) === $row['idsRoot'];
+    }
+
+    /**
+     * Resolve the historical store for a deployment. The archive owns the
+     * binding even when Current has moved to another store.
+     *
+     * @return array{path: string, ftppath: string, poolID: ?int}
+     */
+    public static function deploymentStore(int $nodeID, array $archive, bool $checkLocalMount = false): array
+    {
+        try {
+            return StoragePaths::archiveStore(
+                $nodeID,
+                isset($archive['iaPathID']) ? (int)$archive['iaPathID'] : null,
+                $checkLocalMount
+            );
+        } catch (\PDOException $error) {
+            throw $error;
+        } catch (\RuntimeException $error) {
+            throw new DeployRefused($error->getMessage(), 0, $error);
+        }
     }
 
     /**

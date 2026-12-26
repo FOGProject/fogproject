@@ -25,6 +25,20 @@ $(function() {
     nameInputSel: '#hardwaremodel',
     formSel: '#hardwaremodel-general-form'
   });
+  $('#hardwaremodel-minimum-form').on('submit', function(ev) {
+    ev.preventDefault();
+    var form = $(this), button = form.find('button[type="submit"]');
+    if (button.prop('disabled')) {
+      return;
+    }
+    button.prop('disabled', true);
+    form.processForm(function(err) {
+      button.prop('disabled', false);
+      if (!err) {
+        $.reloadKeepingToasts();
+      }
+    });
+  });
 
   function e(value) {
     return $.escapeHtml(value === null || value === undefined ? '' : String(value));
