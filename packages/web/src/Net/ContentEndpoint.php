@@ -362,6 +362,9 @@ class ContentEndpoint extends FOGBase
             )
         );
         $name = null === $snapin ? '' : basename((string)$snapin['sFilePath']);
+        if ($name === \FOG\Util\SyncPathRules::SNAPIN_PICK_STAGE) {
+            $name = '';
+        }
         $unavailable = [] === $groups || '' === $name || '.' === $name || '..' === $name;
         $binds = [];
         $marks = [];

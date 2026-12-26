@@ -10784,8 +10784,9 @@ class OpenAPI extends FOGBase
                 . 'names in the same place is refused before any transfer '
                 . '(409 `resource.duplicate`, field `snapinfiles`), and so is '
                 . 'one that a snapin in Recently Deleted needs (409 '
-                . '`request.conflict`). Then no file is written. A file that '
-                . 'no snapin needs is replaced.'),
+                . '`request.conflict`). A name that a snapin takes during the '
+                . 'upload gets the same 409. Then no file is written. A file '
+                . 'that no snapin needs is replaced.'),
             [
                 '204' => ['description' => _('Every file was uploaded.')],
                 '409' => [

@@ -1609,10 +1609,11 @@ class SnapinManagement extends FOGPage
             // below would destroy them. Refuse before any node call, as the
             // 409 a unique key gives. This snapin may re-upload its own name,
             // unless a snapin in Recently Deleted needs that file (#3910).
-            $assertFileFree = function () use ($snapinfile, $StorageNode): void {
+            $group = (int)$this->obj->getStorageGroup()->get('id');
+            $assertFileFree = function () use ($snapinfile, $group, $StorageNode): void {
                 Snapin::assertFileFree(
                     $snapinfile,
-                    (int)$this->obj->getStorageGroup()->get('id'),
+                    $group,
                     $StorageNode,
                     'file',
                     (int)$this->obj->get('id')
@@ -1668,7 +1669,10 @@ class SnapinManagement extends FOGPage
             try {
                 Snapin::assertNotFolder($dest);
                 self::$FOGSSH->put($src, $tmp);
-                // The transfer can take minutes, so ask again.
+                // The transfer can take minutes, so ask again: a remote pick
+                // or another create can take the name in that time (#3089).
+                // The file at $dest is then not this snapin's, so it must not
+                // move aside.
                 $assertFileFree();
             } catch (\Throwable $e) {
                 try {
@@ -1693,6 +1697,9 @@ class SnapinManagement extends FOGPage
                 'tmp' => $tmp,
                 'dest' => $dest,
                 'old' => $aside,
+                'file' => $snapinfile,
+                'group' => $group,
+                'node' => $StorageNode,
                 'oldfile' => $this->obj->get('file'),
                 'nameChanged' => $snapinfile != $this->obj->get('file'),
                 'storagegroups' => $this->obj->get('storagegroups')
@@ -1979,7 +1986,16 @@ class SnapinManagement extends FOGPage
         $tmp = $pending['tmp'];
         $dest = $pending['dest'];
         try {
-            if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
+            // Another row can name the file since the last check. The file
+            // moved aside is then that row's, so it goes back and is not
+            // deleted (#3089).
+            $taken = Snapin::fileNamedAtLocation(
+                $pending['file'],
+                $pending['group'],
+                $pending['node'],
+                (int)$this->obj->get('id')
+            );
+            if ($taken || !self::$FOGSSH->sftp_rename($tmp, $dest)) {
                 // Put the original back; the row is saved, so the failure
                 // is still reported, naming the uploaded file -- and the
                 // original too, if putting it back failed as well.

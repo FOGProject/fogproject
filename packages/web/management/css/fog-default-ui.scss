@@ -233,6 +233,10 @@ $fog-row-hover:           #eef4f9; // table-hover rows
 // fog.common.js adds .fog-stuck while a row is pinned (an IntersectionObserver,
 // no scroll listener); that class only draws the edge that separates the row
 // from the content scrolling under it.
+//
+// A phone lays its keyboard over the page and does not shrink the window, so
+// bottom:0 is behind the keyboard. fog.common.js puts the covered height in
+// --fog-keyboard (#3940).
 // ---------------------------------------------------------------------------
 .app-main .card:not(.modal .card) {
   > .card-footer,
@@ -240,7 +244,7 @@ $fog-row-hover:           #eef4f9; // table-hover rows
   > :not(.card, .modal) > :not(.card, .modal) > .card-footer {
     &:has(> :not(.modal)) {
       position: sticky;
-      bottom: 0;
+      bottom: var(--fog-keyboard, 0px);
       z-index: 20;
       background-color: var(--bs-card-bg, var(--bs-body-bg));
       background-image: linear-gradient(var(--bs-card-cap-bg), var(--bs-card-cap-bg));
@@ -257,7 +261,7 @@ $fog-row-hover:           #eef4f9; // table-hover rows
 }
 .app-main .btn-actionbox:not(.modal .btn-actionbox) {
   position: sticky;
-  bottom: 0;
+  bottom: var(--fog-keyboard, 0px);
   z-index: 20;
   background-color: var(--bs-card-bg, var(--bs-body-bg));
   // The buttons are floats in a block, so the box itself was 0px tall and

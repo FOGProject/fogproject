@@ -599,6 +599,8 @@ return array(
     'FOG\\Service\\RemoteApply' => $baseDir . '/src/Service/RemoteApply.php',
     'FOG\\Service\\RemoteApplySchedule' => $baseDir . '/src/Service/RemoteApplySchedule.php',
     'FOG\\Service\\RemotePull' => $baseDir . '/src/Service/RemotePull.php',
+    'FOG\\Service\\RemoteSnapinPick' => $baseDir . '/src/Service/RemoteSnapinPick.php',
+    'FOG\\Service\\RemoteSnapinSource' => $baseDir . '/src/Service/RemoteSnapinSource.php',
     'FOG\\Service\\ReplicaFileHash' => $baseDir . '/src/Service/ReplicaFileHash.php',
     'FOG\\Service\\RetentionRunner' => $baseDir . '/src/Service/RetentionRunner.php',
     'FOG\\Service\\SnapinHash' => $baseDir . '/src/Service/SnapinHash.php',

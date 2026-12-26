@@ -441,6 +441,7 @@ class Snapin extends FOGController
      *                     isEnabled, toReplicate, isHidden,
      *                     beforeSoftware, os, timeout, action, args
      * @param array $files $_FILES (looks for 'snapinfile' key)
+     * @param array|null $verifiedFile File metadata from an authorized local pick.
      *
      * @return Snapin The newly saved Snapin
      *
@@ -451,7 +452,7 @@ class Snapin extends FOGController
      *                      the group, or a unique key refused the insert
      * @throws SnapinFileProtected a snapin in Recently Deleted needs the file
      */
-    public static function uploadAndCreate(array $post, array $files)
+    public static function uploadAndCreate(array $post, array $files, ?array $verifiedFile = null)
     {
         $snapin = trim((string)($post['snapin'] ?? ''));
         $description = trim((string)($post['description'] ?? ''));
@@ -509,8 +510,7 @@ class Snapin extends FOGController
         // both. Was an open-coded copy of the 'ssl' check plus the
         // normalization regex, which let '.' through (035 / 2.3.1).
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
-        $StorageGroup = new StorageGroup($storagegroup);
-        $StorageNode = $StorageGroup->getMasterStorageNode();
+        $StorageNode = $verifiedFile === null ? (new StorageGroup($storagegroup))->getMasterStorageNode() : null;
         if ($uploadfile) {
             // Scorecard row 22: another snapin row that names this file on
             // this group owns the bytes at $dest. Refuse before any node
@@ -526,14 +526,16 @@ class Snapin extends FOGController
             dirname($files['snapinfile']['tmp_name'] ?? ''),
             basename($files['snapinfile']['tmp_name'] ?? '')
         );
-        $dest = sprintf(
+        $dest = $StorageNode === null ? '' : sprintf(
             '/%s/%s',
             trim($StorageNode->get('snapinpath'), '/'),
             $snapinfile
         );
         set_time_limit(0);
-        $hash = '';
-        $size = 0;
+        // A remote pick supplies metadata only after checking and placing the
+        // file locally. Its transaction owns publication and rollback.
+        $hash = $verifiedFile['sha512'] ?? '';
+        $size = $verifiedFile['size'] ?? 0;
         $tmp = '';
         if ($uploadfile) {
             $hash = hash_file('sha512', $src);
@@ -615,6 +617,12 @@ class Snapin extends FOGController
         }
         if ($uploadfile) {
             try {
+                // The same check again: a remote pick or another create can
+                // take the name while this file uploads, and the move would
+                // replace its file (#3089).
+                if (self::fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode, (int)$Snapin->get('id'))) {
+                    throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
+                }
                 self::_moveIntoPlace($StorageNode, $tmp, $dest);
             } catch (\Throwable $e) {
                 // A row with no file at its name and no primary group is
@@ -1146,6 +1154,7 @@ class Snapin extends FOGController
         if ('' === $basename
             || '.' === $basename
             || '..' === $basename
+            || SyncPathRules::SNAPIN_PICK_STAGE === $basename
         ) {
             throw new \InvalidArgumentException(
                 _('Invalid snapin filename')
@@ -1277,7 +1286,8 @@ class Snapin extends FOGController
                 $staged[$tmp] = $dest;
                 self::$FOGSSH->put($t['src'], $tmp);
             }
-            // The transfers can take minutes, so ask again.
+            // The transfers can take minutes, so ask again: a remote pick or
+            // a create can take a name in that time (#3089).
             $assertAllFree();
             foreach ($staged as $tmp => $dest) {
                 self::_replaceFile($tmp, $dest);

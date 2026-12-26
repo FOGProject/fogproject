@@ -38,7 +38,8 @@ require_once __DIR__ . '/lib/api-write-safety-db.php';
  * The outside world of createwithfile: the SSH and SFTP connection to a
  * storage node. It records each call in a file. put() can insert a rival
  * snapin row through its own connection, which is what a concurrent create
- * does between the name check and the INSERT.
+ * does between the name check and the INSERT. With 'late' in the race,
+ * disconnect() does it: after the check that follows the transfer.
  */
 class DupFakeSsh
 {
@@ -162,11 +163,7 @@ class DupFakeSsh
         $files = $this->files();
         $files[$dest] = (string)file_get_contents($src);
         $this->saveFiles($files);
-        if (is_array($this->race)) {
-            wsafePdo((string)getenv('SNAP_REAL_DB'))
-                ->prepare("INSERT INTO `snapins` (`sName`, `sFilePath`, `sArgs`) VALUES (?, ?, '')")
-                ->execute([$this->race['name'], $this->race['file']]);
-        }
+        $this->runRace(false);
         // SNAP_PUT_SQL: what another request does while the file is on its way.
         if ('' !== (string)getenv('SNAP_PUT_SQL')) {
             wsafePdo((string)getenv('SNAP_REAL_DB'))->exec((string)getenv('SNAP_PUT_SQL'));
@@ -178,6 +175,18 @@ class DupFakeSsh
     public function disconnect()
     {
         $this->note('disconnect');
+        $this->runRace(true);
+    }
+
+    /** Inserts the rival row once, at its moment. */
+    private function runRace($late)
+    {
+        if (is_array($this->race) && $late === !empty($this->race['late'])) {
+            wsafePdo((string)getenv('SNAP_REAL_DB'))
+                ->prepare("INSERT INTO `snapins` (`sName`, `sFilePath`, `sArgs`) VALUES (?, ?, '')")
+                ->execute([$this->race['name'], $this->race['file']]);
+            $this->race = null;
+        }
     }
 }
 
@@ -386,6 +395,30 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         "$label createwithfile: the final name is never unlinked",
         false === strpos((string)file_get_contents($sshLog), 'unlink /opt/fog/snapin/' . $file . "\n")
     );
+
+    // The same race with another snapin name (a remote pick, #3089). During the
+    // transfer, the check after it refuses (#3910). After that check the insert
+    // goes through, so only the check before the move can refuse.
+    foreach (['during the upload' => false, 'after the upload' => true] as $when => $late) {
+        $pdo->exec('DELETE FROM `snapins`');
+        $rival = $random('pick-');
+        $file = $random('picked-') . '.bin';
+        $setFiles(['/opt/fog/snapin/' . $file => 'PICKED-BYTES']);
+        $r = $upload($prefix, $random('upload-'), $file, ['name' => $rival, 'file' => $file, 'late' => $late]);
+        $body = json_decode($r['body'], true) ?: [];
+        $t->check(
+            "$label createwithfile: a file named $when answers 409 for the field file",
+            409 === $r['status'] && ['file'] === $fieldsOf($body)
+        );
+        $t->check(
+            "$label createwithfile: that file, named $when, keeps its bytes and the upload is gone",
+            ['/opt/fog/snapin/' . $file => 'PICKED-BYTES'] === $getFiles()
+        );
+        $t->check(
+            "$label createwithfile: only the snapin that names it $when stays",
+            [$rival] === $pdo->query('SELECT `sName` FROM `snapins`')->fetchAll(\PDO::FETCH_COLUMN)
+        );
+    }
 
     // Row 22: another snapin row names the same file on this group. The
     // create is refused 409 before any node call, and that snapin's file
@@ -681,6 +714,26 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         "$label uploadsnapinfiles: it replaces the old bytes and leaves the snapin's file",
         ['/opt/fog/snapin/' . $owned => 'OWNER-BYTES', '/opt/fog/snapin/' . $free => 'NEW-FREE'] == $getFiles()
     );
+
+    // A snapin takes the second name while the first file uploads (a remote
+    // pick, #3089): 409, its file stays, and the first file is not replaced
+    // (#3910).
+    $picked = $random('picked-') . '.bin';
+    $setFiles($start + ['/opt/fog/snapin/' . $picked => 'PICKED-BYTES']);
+    $race = ['SNAP_DUP_RACE' => json_encode(['name' => $random('pick-'), 'file' => $picked])];
+    $r = $uploadFiles($prefix, 1, [$free => 'NEW-FREE', $picked => 'NEW-BYTES'], $race);
+    $body = json_decode($r['body'], true) ?: [];
+    $t->check(
+        "$label uploadsnapinfiles: a name taken during the upload answers 409 for snapinfiles [" . $r['status'] . ']',
+        409 === $r['status'] && ['snapinfiles'] === $fieldsOf($body)
+    );
+    $files = $getFiles();
+    $t->check("$label uploadsnapinfiles: the file of that name keeps its bytes", 'PICKED-BYTES' === ($files['/opt/fog/snapin/' . $picked] ?? ''));
+    $t->check(
+        "$label uploadsnapinfiles: the file before it keeps its bytes too, and no upload is left over " . json_encode($files),
+        $start + ['/opt/fog/snapin/' . $picked => 'PICKED-BYTES'] == $files
+    );
+    $pdo->exec('DELETE FROM `snapins` WHERE `sID` <> 77');
 
     // Another group at the same place (same node address and snapin path):
     // the same 409. At another place: allowed.

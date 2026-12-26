@@ -70,6 +70,21 @@ class SyncReplicator extends FOGReplicator
     /** @var resource|null */
     private $remoteApplyWorker;
 
+    /** @var resource|null */
+    private $remoteSnapinWorker;
+
+    /**
+     * Whether a worker runs even when no pick is due, to remove what a stopped
+     * worker left. Set at the start of the service and after a worker for a
+     * due pick ended badly.
+     *
+     * @var bool
+     */
+    private $_remoteSnapinSweep = true;
+
+    /** @var bool Whether a pick was due when the worker started. */
+    private $_remoteSnapinDue = false;
+
     /** @var int */
     private $_nextApplyTick = 0;
 
@@ -77,6 +92,7 @@ class SyncReplicator extends FOGReplicator
     public function serviceRun()
     {
         $this->_remoteApply();
+        $this->_remoteSnapinPick();
         parent::serviceRun();
     }
 
@@ -101,7 +117,38 @@ class SyncReplicator extends FOGReplicator
         // The wait released the database connection; the look needs it.
         $this->waitDbReady();
         $this->_remoteApply();
+        $this->_remoteSnapinPick();
         $this->releaseDbWhileIdle();
+    }
+
+    private function _remoteSnapinPick(): void
+    {
+        $status = is_resource($this->remoteSnapinWorker) ? proc_get_status($this->remoteSnapinWorker) : null;
+        if ($status && !$status['running']) {
+            proc_close($this->remoteSnapinWorker);
+            $this->remoteSnapinWorker = null;
+            $this->_remoteSnapinSweep = $this->_remoteSnapinDue && $status['exitcode'] !== 0;
+        }
+        try {
+            $entry = realpath($_SERVER['SCRIPT_FILENAME'] ?? '');
+            $script = $entry === false ? '' : dirname($entry) . '/snapinpick.php';
+            if ($this->remoteSnapinWorker === null && basename((string)$entry) === 'FOGSyncReplicator'
+                && is_file($script) && !is_link($script)
+                && (int)self::getSetting('SYNCREPLICATORGLOBALENABLED') > 0
+                && self::isMainServer()
+                && (($this->_remoteSnapinDue = RemoteSnapinPick::hasDue()) || $this->_remoteSnapinSweep)
+            ) {
+                $worker = proc_open([PHP_BINARY, $script], [
+                    0 => ['file', '/dev/null', 'r'],
+                    1 => ['file', '/dev/null', 'w'],
+                    2 => ['file', '/dev/null', 'w'],
+                ], $pipes);
+                $this->remoteSnapinWorker = is_resource($worker) ? $worker : null;
+                $this->_remoteSnapinSweep = false;
+            }
+        } catch (\Throwable $error) {
+            self::wlog(_('Could not start the remote snapin worker.'), FOG_LOG_DIR . DS . 'fogsyncreplicator.log');
+        }
     }
 
     /** Starts the scheduled Apply worker when a schedule is due and no worker runs. */
