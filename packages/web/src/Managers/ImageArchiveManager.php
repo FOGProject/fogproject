@@ -598,8 +598,7 @@ class ImageArchiveManager extends FOGManagerController
         ?string $root,
         ?int $imageID = null,
         bool $checkLocalMount = false
-    ): ?array
-    {
+    ): ?array {
         $query = self::$DB->link()->prepare(
             'SELECT s.`idsID`, s.`idsRoot`, s.`idsSettings`, a.`iaGeneration`, a.`iaPathID`'
             . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
@@ -755,8 +754,7 @@ class ImageArchiveManager extends FOGManagerController
         ?string $root,
         string $ownerType = 'task',
         bool $checkLocalMount = false
-    ): bool
-    {
+    ): bool {
         $query = self::$DB->link()->prepare(
             'SELECT s.`idsRoot`, a.`iaPathID` FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
             . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
