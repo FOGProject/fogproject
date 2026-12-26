@@ -99,7 +99,9 @@ class Plugin extends FOGController
         return rtrim(BASEPATH, DS) . DS . 'lib' . DS . 'plugins' . DS;
     }
     /**
-     * The same directory as bundledRoot(), spelled as the browser sees it.
+     * lib/plugins in the web folder, spelled as the browser sees it. It is the
+     * directory of bundledRoot() when the code runs from the web folder, as
+     * every page does.
      *
      * Plugin assets are fetched by URL, not read off disk, so the path a
      * <script src> needs is relative to the document root -- management/ --
@@ -221,7 +223,9 @@ class Plugin extends FOGController
         if (!defined('FOG_PLUGIN_DIR') || !is_dir(FOG_PLUGIN_DIR)) {
             return;
         }
-        $webRoot = self::bundledRoot();
+        // Not bundledRoot(): that is where the code is, and the browser reads
+        // the links from the web folder.
+        $webRoot = FOG_WEB_DIR . DS . 'lib' . DS . 'plugins' . DS;
         $extRoot = rtrim(FOG_PLUGIN_DIR, DS) . DS;
 
         // Sweep links whose external plugin has gone away. Left in place they

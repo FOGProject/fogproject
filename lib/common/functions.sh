@@ -19816,6 +19816,8 @@ configureHttpd() {
  * defines and nothing else.
  */
 define('FOG_BASE_DIR', '${fogprogramdir%/}');
+// The folder the web server serves, also for code that runs from another one.
+define('FOG_WEB_DIR', rtrim('${webdirdest}', '/'));
 // The PKI root, read by PHP for secrets/bootpin.key and secrets/webhook.key
 // only. PKI_root_dir and not _pkiRootDir: that accessor also runs the PKI
 // migration.
