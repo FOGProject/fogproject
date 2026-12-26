@@ -50,8 +50,11 @@ const HOSTTOKEN = 'ab12ab12ab12ab12ab12ab12ab12ab12';
 
 FogTestHarness::boot('hostinfo-local-winpe-db');
 
+use FOG\Items\Task;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\Net\ReportToken;
+use FOG\Util\FirmwareObservation;
 use FOG\Util\ImagingEngine;
 
 // ---------------------------------------------------------------- child mode
@@ -513,5 +516,51 @@ $t->check('the boot menu refuses it too', false === strpos($menu['body'], 'ipxe/
 $pdo->exec('UPDATE tasks SET taskWimIndex = 0, taskWimAppliedBytes = 0, taskWimEditionID = NULL, taskWimGeneration = 0 WHERE taskID = 9');
 $reply = $hostinfo($winpe);
 $t->check('a task of the image itself takes the changed file: ' . $reply['text'], '1' === ($reply['fields']['wimindex'] ?? null));
+
+// --- a database error in a FOS deploy with a firmware minimum (#3148) ----------
+$pdo->exec("INSERT INTO hardwareModels (hwmID, hwmName) VALUES (5, 'model')");
+$pdo->exec("INSERT INTO hardwareModelFirmwareMinimums VALUES (5, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
+$pdo->exec('UPDATE hosts SET hostImage = 2, hostHardwareModelID = 5');
+foreach ([
+    'the minimums' => [
+        ['hardwareModelFirmwareMinimums', 'hfmGuid'],
+        'The firmware minimums could not be read. Try again.'
+    ],
+    'the task' => [
+        ['tasks', 'taskReportTokenHash'],
+        'The server could not read its database. Try again.'
+    ],
+] as $label => [[$table, $column], $want]) {
+    $reset(TaskType::DEPLOY, 2);
+    $pdo->exec("ALTER TABLE `$table` RENAME COLUMN `$column` TO `away`");
+    $body = $request(['mac' => MAC, 'hosttoken' => HOSTTOKEN, 'taskinfo' => '1', 'report' => '1'])['body'];
+    $pdo->exec("ALTER TABLE `$table` RENAME COLUMN `away` TO `$column`");
+    $t->check("$label cannot be read: a plain text, no database error: " . substr($body, 0, 300), $want === $body);
+}
+
+// --- a second deploy in one boot (#3148) ---------------------------------------
+$reset(TaskType::DEPLOY, 2);
+$report = ReportToken::forTask(new Task(9), true);
+$content = static function () use ($pdo, $request, $report): array {
+    // Each request uses up the host token.
+    $pdo->prepare('UPDATE hosts SET hostInfoKey = ?, hostInfoLock = 1, hostInfoLockTime = ?')
+        ->execute([hash('sha256', HOSTTOKEN), time()]);
+    $reply = $request(['mac' => MAC, 'hosttoken' => HOSTTOKEN, 'taskinfo' => '1', 'content' => '1',
+        'firmwarecontent' => '1', 'fogreporttoken' => $report]);
+    return [$reply['status'], 1 === preg_match("/export fogcontenttoken='[^']+'/", $reply['body'])];
+};
+$admit = static function () use ($pdo, $task): void {
+    $stored = ['admitted' => true] + json_decode((string)$task()['taskFirmwareVerification'], true);
+    $pdo->prepare('UPDATE tasks SET taskFirmwareVerification = ? WHERE taskID = 9')->execute([json_encode($stored)]);
+};
+FirmwareObservation::prepare(9, 1, $report);
+$t->check('a prepared deploy gets no content', [409, false] === $content());
+$admit();
+$got = $content();
+$t->check('an admitted deploy gets it ' . json_encode($got), [200, true] === $got);
+FirmwareObservation::prepare(9, 1, $report);
+$t->check('the next deploy in that boot gets none before its own admission', [409, false] === $content());
+$admit();
+$t->check('and gets it after that', [200, true] === $content());
 
 $t->finish();

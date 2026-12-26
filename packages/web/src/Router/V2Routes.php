@@ -504,6 +504,11 @@ final class V2Routes extends FOGBase
                 if ('storagegroup' === $class) {
                     $routes[] = self::_entry('POST', $one . '/snapin-files', 'uploadSnapinFiles', $class, 'uploadSnapinFiles', $group);
                 }
+                if ('hardwaremodel' === $class) {
+                    $minimums = $one . '/firmware-minimums';
+                    $routes[] = self::_entry('GET', $minimums, 'indiv', $class, 'getFirmwareMinimums', $group);
+                    $routes[] = self::_entry('POST', $minimums, 'update', $class, 'setFirmwareMinimum', $group);
+                }
                 $routes = array_merge($routes, self::_actions($class, $group));
             }
         }

@@ -33,5 +33,6 @@ use FOG\TaskHandling\TaskQueue;
 define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
+TaskQueue::repeatFirmwareRefusal();
 (new TaskQueue())
     ->checkIn();

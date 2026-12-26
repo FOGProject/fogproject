@@ -1753,6 +1753,22 @@ abstract class FOGBase
         }
     }
     /**
+     * Logs a database error and gives the text for the client.
+     *
+     * The error text holds the statement and the database's own words, so a
+     * client never gets it.
+     *
+     * @param string        $where what ran, for the log line
+     * @param \PDOException $e     the error
+     *
+     * @return string
+     */
+    public static function databaseFault(string $where, \PDOException $e): string
+    {
+        self::logFault($where . ': ' . $e->getMessage());
+        return _('The server could not read its database. Try again.');
+    }
+    /**
      * A PDODB error message without its debug tail.
      *
      * PDODB::query() appends "\nSQL: ...\nParams: ...\nErrorInfo: ...

@@ -1107,7 +1107,8 @@ class Task extends TaskType
                             && '' === trim((string)$this->get('tokenHash')),
                         (bool)$this->get('firmwareFirst'),
                         (bool)$type->isCapture(),
-                        $this->_isNewBootTokenTask()
+                        $this->_isNewBootTokenTask(),
+                        $Host ? (int)$Host->get('hardwareModelID') : 0
                     );
                 }
             }

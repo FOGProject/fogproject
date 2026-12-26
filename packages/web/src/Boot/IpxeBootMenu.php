@@ -52,6 +52,7 @@ use FOG\TaskHandling\BootToken;
 use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareCompliance;
 use FOG\Util\HardwareCatalogJson;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
@@ -3403,6 +3404,13 @@ class IpxeBootMenu extends BootMenuBase
             $this->_say('maintenanceonly', ['echo This host is reserved for firmware maintenance.']);
             return false;
         }
+        if (!$host || !$host->isValid() || $host->get('pending')) {
+            $reason = self::_hostlessFirmwareRefusal();
+            if ('' !== $reason) {
+                $this->_printDeployRefused($reason);
+                return false;
+            }
+        }
         $this->_kernel = str_replace(
             $this->_storage,
             '',
@@ -3957,18 +3965,7 @@ class IpxeBootMenu extends BootMenuBase
         }
         // IpxeForm: iPXE sends "+" unescaped. The strings are whatever the
         // machine says, so their length is capped.
-        $read = function ($key) {
-            $value = IpxeForm::param($key, '');
-            return is_string($value) ? substr($value, 0, 255) : '';
-        };
-        $manufacturer = $read('manufacturer');
-        $sources = [
-            'sysproduct' => $read('product'),
-            'sysversion' => $read('sysversion'),
-            'mbproductname' => $read('mbproductname'),
-            'sysserial' => $read('sysserial'),
-            'caseasset' => $read('caseasset')
-        ];
+        [$manufacturer, $sources] = self::_reportedModelIdentity();
         // What the audit row says the machine reported.
         $reported = [];
         foreach (['manufacturer' => $manufacturer] + $sources as $name => $value) {
@@ -4020,6 +4017,16 @@ class IpxeBootMenu extends BootMenuBase
             }
             $model = new HardwareModel($modelID);
             $modelName = (string)$model->get('name');
+            $registration = self::_modelRegistrationRefusal($modelID);
+            if ('' !== $registration) {
+                $this->_refuseModelDeploy(
+                    $registration,
+                    $modelID,
+                    $modelName,
+                    $reported
+                );
+                return;
+            }
             $images = [];
             foreach (
                 HardwareCatalogJson::rows(
@@ -4100,6 +4107,55 @@ class IpxeBootMenu extends BootMenuBase
             );
             $this->_sessError($e);
         }
+    }
+    /**
+     * The machine identity carried by iPXE for model matching.
+     *
+     * @return array manufacturer and the five rule sources
+     */
+    private static function _reportedModelIdentity(): array
+    {
+        $read = static function (string $key): string {
+            $value = IpxeForm::param($key, '');
+            return is_string($value) ? substr($value, 0, 255) : '';
+        };
+        return [$read('manufacturer'), [
+            'sysproduct' => $read('product'),
+            'sysversion' => $read('sysversion'),
+            'mbproductname' => $read('mbproductname'),
+            'sysserial' => $read('sysserial'),
+            'caseasset' => $read('caseasset'),
+        ]];
+    }
+    /**
+     * Require registration when a hostless deployment reports a model with
+     * firmware minimums. Resolve the model with the native rule ordering.
+     *
+     * @return string the refusal, or an empty string when no minimum applies
+     */
+    private static function _hostlessFirmwareRefusal(): string
+    {
+        [$manufacturer, $sources] = self::_reportedModelIdentity();
+        if ('' === implode('', $sources)) {
+            return '';
+        }
+        $match = HardwareModelMatcher::match($manufacturer, $sources, HardwareModelAssignment::catalog());
+        return HardwareModelMatcher::MATCHED === $match['reason']
+            ? self::_modelRegistrationRefusal((int)$match['modelID'])
+            : '';
+    }
+    /**
+     * Describe the required registration for a matched model.
+     *
+     * @param int $modelID the model found by the server
+     *
+     * @return string the refusal, or an empty string when no minimum applies
+     */
+    private static function _modelRegistrationRefusal(int $modelID): string
+    {
+        return FirmwareCompliance::NO_REQUIREMENT !== FirmwareCompliance::forModel($modelID, null)['status']
+            ? _('Register this computer before deploying it. Its hardware model requires firmware verification.')
+            : '';
     }
     /**
      * Says why a deploy by hardware model was refused, and records it.
@@ -4194,8 +4250,6 @@ class IpxeBootMenu extends BootMenuBase
                     [
                         'param deploymodel 1',
                         'param imageID ${imageID}',
-                        'param sysversion ${smbios/1.6.0}',
-                        'param mbproductname ${smbios/2.5.0}',
                     ],
                     false
                 ),
@@ -5336,6 +5390,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _queueHostlessArchive(Image $image, int $generation, string $owner, $type, string $extra): void
     {
+        $reason = self::_hostlessFirmwareRefusal();
+        if ('' !== $reason) {
+            throw new DeployRefused($reason);
+        }
         $nodes = (new ImageArchiveManager())->deploymentNodeIDs((int)$image->get('id'), $generation);
         $scope = self::scopeNode(
             $image,
@@ -8142,6 +8200,8 @@ class IpxeBootMenu extends BootMenuBase
                 'param sysserial ${serial}',
                 'param mbserial ${board-serial}',
                 'param caseasset ${asset}',
+                'param sysversion ${smbios/1.6.0}',
+                'param mbproductname ${smbios/2.5.0}',
             ],
             self::_memserialParams()
         );

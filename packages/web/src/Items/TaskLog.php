@@ -303,12 +303,12 @@ class TaskLog extends FOGController
     /**
      * Read the last successful handoff for a task whose row is locked.
      *
-     * @return array{source: string, generation: int}|null
+     * @return array{source: string, generation: int, message: string}|null
      */
     public static function deploymentSource(int $taskID): ?array
     {
         $rows = self::$DB->query(
-            'SELECT `logDeploySource`, `logDeployGeneration` FROM `taskLog`'
+            'SELECT `logDeploySource`, `logDeployGeneration`, `logText` FROM `taskLog`'
             . ' WHERE `taskID` = :task AND `taskStateID` = :state AND `logType` = :type'
             . ' AND `logDeploySource` IS NOT NULL AND `logDeployGeneration` IS NOT NULL'
             . ' ORDER BY `id` DESC LIMIT 1',
@@ -318,7 +318,11 @@ class TaskLog extends FOGController
         if (!isset($rows[0]['logDeployGeneration'])) {
             return null;
         }
-        return ['source' => (string)$rows[0]['logDeploySource'], 'generation' => (int)$rows[0]['logDeployGeneration']];
+        return [
+            'source' => (string)$rows[0]['logDeploySource'],
+            'generation' => (int)$rows[0]['logDeployGeneration'],
+            'message' => (string)($rows[0]['logText'] ?? ''),
+        ];
     }
     /**
      * Records a state transition for many tasks at once.

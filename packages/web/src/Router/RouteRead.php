@@ -1811,9 +1811,13 @@ final class RouteRead extends FOGBase
                         // source of a deploy (#3129): it names no host, image
                         // or state, so that row is assembled too.
                         $text = isset($row['logText']) ? (string)$row['logText'] : '';
-                        $completed = TaskLog::TYPE_STATE === ($row['logType'] ?? '')
+                        $isState = TaskLog::TYPE_STATE === ($row['logType'] ?? '');
+                        $completed = $isState
                             && (int)self::getCompleteState() === (int)($row['taskStateID'] ?? 0);
-                        if ('' !== $text && !$completed) {
+                        // Any other text of a state row (a firmware result, a
+                        // copy that is not verified) follows the assembled line.
+                        $detail = $isState && !$completed && '' !== $text ? '. ' . $text : '';
+                        if ('' !== $text && !$isState) {
                             return $text;
                         }
                         $host = self::_hostLabel(
@@ -1849,7 +1853,7 @@ final class RouteRead extends FOGBase
                             // Nothing to say beyond the state. Rows written
                             // before schema 341 backfilled the type name are
                             // the case, and there is no way to recover it.
-                            return $state;
+                            return $state . $detail;
                         }
                         // Spelled out per shape rather than assembled from
                         // fragments: a format string built from a variable
@@ -1861,7 +1865,7 @@ final class RouteRead extends FOGBase
                                 $image,
                                 $host,
                                 $state
-                            );
+                            ) . $detail;
                         }
                         if ('' !== $host) {
                             return sprintf(
@@ -1869,9 +1873,9 @@ final class RouteRead extends FOGBase
                                 $what,
                                 $host,
                                 $state
-                            );
+                            ) . $detail;
                         }
-                        return sprintf(_('%1$s: %2$s'), $what, $state);
+                        return sprintf(_('%1$s: %2$s'), $what, $state) . $detail;
                     }
                 ];
                 break;
