@@ -150,7 +150,7 @@ trait Listener
         if ($obj instanceof Hook) {
             $typePath = 'hooks';
         }
-        // FOGBase::webLogDir(), not BASEPATH/lib: anything under the web tree
+        // FOGBase::webLogDir(), not FOG_WEB_DIR/lib: anything under the web tree
         // is served, and a hook's payload can carry credentials. The
         // directory is the installer's, so a missing one skips the file.
         if ($logfile && '' !== ($logdir = self::webLogDir())) {

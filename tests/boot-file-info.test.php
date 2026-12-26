@@ -325,9 +325,9 @@ $panel = file_get_contents(
     dirname(__DIR__) . '/packages/web/status/kernelvers.php'
 );
 $t->check(
-    'the panel reads the configured directory, not BASEPATH/service/ipxe',
+    'the panel reads the configured directory, not service/ipxe in the web folder',
     false !== strpos($panel, 'FOG_TFTP_PXE_KERNEL_DIR')
-    && false === strpos($panel, "BASEPATH, DS, DS, DS")
+    && 0 === preg_match('/\b(BASEPATH|FOG_WEB_DIR), DS, DS, DS/', $panel)
 );
 // The call form, not the word: the file's own docblock names both of these
 // while explaining what it used to do, and that prose is the point.
