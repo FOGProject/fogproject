@@ -323,6 +323,28 @@ abstract class FOGService extends FOGBase
         return in_array($ip, self::$ips);
     }
     /**
+     * The storage node records at the addresses of this machine, masters or
+     * not.
+     *
+     * @param array $where Which records to look at. The address of each one is
+     *                     looked up, and a name that does not resolve can take
+     *                     seconds.
+     *
+     * @return int[]
+     */
+    public static function ownNodeIDs(array $where = ['isEnabled' => 1]): array
+    {
+        self::getIPAddress();
+        return array_values(
+            array_filter(
+                array_map('intval', (array)Route::getIds('storagenode', $where)),
+                static function (int $id): bool {
+                    return self::isLocalNode($id);
+                }
+            )
+        );
+    }
+    /**
      * Checks if the node runnning this is indeed the master
      *
      * @return array

@@ -155,6 +155,8 @@
     });
     return '<details class="remoteserver-schedule-details mt-3"><summary>' + e(t('schedule-title')) + '</summary>'
       + '<p class="text-muted">' + status.join(' &middot; ') + '</p>'
+      + (config.summary && config.summary.imageAssignmentsUnsupported
+        ? '<p>' + e(t('schedule-images-unsupported')) + '</p>' : '')
       + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
       + '<form class="remoteserver-schedule clearfix">'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" value="1"'

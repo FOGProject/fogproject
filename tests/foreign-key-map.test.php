@@ -588,6 +588,8 @@ $expected = [
     // satellite of the host, CASCADE.
     'hostNetworkConnection.hncHostID',
     'nodeAddresses.naStorageNodeID',
+    // The marked shares of a node (gh3818-node-shares). `work` and CASCADE.
+    'nodeShares.nshNodeID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its
     // manager's schema(); see fog-plugins tests/foreign-keys.test.php,
