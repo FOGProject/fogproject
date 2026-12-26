@@ -508,9 +508,14 @@ $images = new class () extends ImageManagement {
     }
     protected static function jsonSend($code, $body)
     {
+        throw new \RuntimeException('sent');
     }
 };
-$images->getOverviewImages();
+try {
+    $images->getOverviewImages();
+} catch (\RuntimeException $e) {
+    $t->check('the image search answers', 'sent' === $e->getMessage());
+}
 $t->check(
     'the image search of the add dialog is bounded as the image list is',
     1 === count(preg_grep('/FROM `images` WHERE 1=1 AND \(.*`images`\.`imageID` IN \(2\)/', $world->sql))
