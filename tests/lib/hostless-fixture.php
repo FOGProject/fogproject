@@ -13,6 +13,43 @@
 
 use FOG\Items\TaskState;
 
+final class HostlessImageLockStatement extends \PDOStatement
+{
+    /** @var FogFakeStatement */
+    private $fixture;
+
+    public function __construct(FogFakeStatement $fixture)
+    {
+        $this->fixture = $fixture;
+    }
+
+    public function execute(?array $params = null): bool
+    {
+        return $this->fixture->execute();
+    }
+
+    public function bindValue($param, $value, $type = \PDO::PARAM_STR): bool
+    {
+        return $this->fixture->bindValue($param, $value, $type);
+    }
+
+    public function fetchAll($mode = \PDO::FETCH_DEFAULT, ...$args): array
+    {
+        return $this->fixture->fetchAll($mode);
+    }
+
+    #[\ReturnTypeWillChange]
+    public function fetchColumn($column = 0)
+    {
+        return $this->fixture->fetchColumn();
+    }
+
+    public function closeCursor(): bool
+    {
+        return $this->fixture->closeCursor();
+    }
+}
+
 /**
  * Give checkout tests a PDO connection for the image-files lock while
  * retaining the fixture's SQL responses and statement log.
@@ -28,16 +65,14 @@ function hostlessUsePdoImageLock(FogFakeDb $db): void
             $this->fixture = $fixture;
         }
 
-        #[\ReturnTypeWillChange]
-        public function query($query, ?int $fetchMode = null, ...$args)
+        public function query($query, ?int $fetchMode = null, ...$args): HostlessImageLockStatement
         {
-            return $this->fixture->query($query);
+            return new HostlessImageLockStatement($this->fixture->query($query));
         }
 
-        #[\ReturnTypeWillChange]
-        public function prepare($query, $options = [])
+        public function prepare($query, $options = []): HostlessImageLockStatement
         {
-            return $this->fixture->prepare($query);
+            return new HostlessImageLockStatement($this->fixture->prepare($query));
         }
     };
 }
