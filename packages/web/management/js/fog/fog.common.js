@@ -2403,6 +2403,8 @@ $.deleteSelected = function(table, cb, opts) {
  *   reloadAfterDelete {Boolean} re-request the rows after a delete, for a
  *                           grid fed by ajax whose cache would otherwise keep
  *                           the deleted rows; default false
+ *   reloadAfterCreate {Boolean} the same after a create, whose new row that
+ *                           cache does not hold; default false
  *   onSelect     {Function} onSelect(selected, table), called after the
  *                           delete button is toggled, for the page's other
  *                           selection-driven buttons. Also called when a
@@ -2486,6 +2488,10 @@ $.registerListPage = function(opts) {
         }
         table.draw(false);
         $.hideModal(createnewModal);
+        // A grid fed by ajax holds a cache without the new row.
+        if (opts.reloadAfterCreate) {
+          table.ajax.reload(null, false);
+        }
       }, opts.processTarget);
     });
   }

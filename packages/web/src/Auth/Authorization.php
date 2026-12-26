@@ -413,11 +413,13 @@ class Authorization extends FOGBase
             'list' => 'winpe.view',
             'getwinpelist' => 'winpe.view',
             'add' => 'winpe.create',
+            'addmodal' => 'winpe.create',
             'edit' => [
                 'GET' => 'winpe.view',
                 'POST' => 'winpe.edit'
             ],
             'delete' => 'winpe.delete',
+            'deletemulti' => 'winpe.delete',
             // The box WIM imaging readiness and its button (#3670). The
             // button is POST only, anchored on the base method, and
             // wimturnonPost() also asks for storagenode.edit.
