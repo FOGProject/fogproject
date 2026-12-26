@@ -1800,7 +1800,9 @@ class PDODB extends DatabaseManager
     {
         self::$_result = self::$_queryResult->fetchAll($type);
         $info = self::$_queryResult->errorInfo();
-        if (!isset($info[1])) {
+        // 00000 is success. A driver can still give the number of an older
+        // error with it: SQLite does on PHP 7.4.
+        if ('00000' === $info[0] || !isset($info[1])) {
             return;
         }
         $e = new \PDOException(
