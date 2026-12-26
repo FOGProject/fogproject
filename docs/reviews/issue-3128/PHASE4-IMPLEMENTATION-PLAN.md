@@ -125,20 +125,24 @@ The [historical archive design and regression matrix](HISTORICAL-ARCHIVE-POOL-BI
 - [x] Verify the physical T580's mount of the extra pool and observe native NFSv3 traffic.
 - [x] Verify capture task 17 on pool 22, generation 1 publication, matching staged and published SHA-256 values, and a complete Partclone integrity check.
 - [x] Confirm staging cleanup and verify the default pool's export and path checks. [Physical qualification report in #3918](https://github.com/FOGProject/fogproject/pull/3918#issuecomment-8094031287)
+- [x] T37 Record the physical capture and retain its pool pin, NFSv3 transport, publication and integrity evidence for subsequent slices.
+- [x] Merge the historical archive schema and resolver after Tom's corrections. [#3969](https://github.com/FOGProject/fogproject/pull/3969) · [Merge-queue CI](https://github.com/FOGProject/fogproject/actions/runs/51951368688)
+- [ ] T38 Qualify #3991 on a compatible LAB beta before enabling managed archive Capture. The worker integrates #3979 and passed isolated checks for atomically updating the node and pool during takeover, signed reports, Ingest, Rebuild, Restore and cleanup.
+- [x] T39 Qualify the historical deployment changes and hand them over for review. The corrected form fixture covers independence from Current placement and refusal for the historical pool. Merged as `06d90665d` with both maintainer corrections. [#3979](https://github.com/FOGProject/fogproject/pull/3979) · [Passing CI](https://github.com/FOGProject/fogproject/actions/runs/51955349569)
 
 ### Phase 4.4
 
 The deletion inventory starts at `FileDeleter::deleteOnNode()` and the queue's `FileDeleteQueue::queueHeld()` and `FileDeleteQueueManager` paths. `FileDeleter::_folderUser()` already applies alias-aware ownership checks for the selected root. Carry the original node and store to that check before opening or removing a folder. The node status inventory starts at `StorageNode::_getData()` and the endpoint callers. Preserve their authorization and the status projection already merged for #3912.
 
-- [ ] Inventory `FileDeleter` image consumers and resolve their owning node and store through the shared resolver. Preserve separate snapin, script and log roots.
-- [ ] Bind scheduled image deletion to the original store and preserve active task, archive hold and Recently Deleted checks.
-- [ ] Test same-named folders in different pools, reassignment after enqueue, and a disabled, unmounted or wrong-UUID pool. Preserve the queued operation until safe.
-- [ ] Align node status and pool listing with native pool availability, legacy external nodes and existing access checks.
-- [ ] Keep replication status on the existing source shipped in #3921 for #3912 and reuse its waiting reason for a disabled pool. [#3921](https://github.com/FOGProject/fogproject/pull/3921)
+- [ ] T40 Review and qualify #3988. It binds scheduled image deletion to the original node and store using the [approved target schema](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8094928464). Retain the active task, archive hold and Recently Deleted checks and the separate snapin, script and log roots.
+- [ ] Test same-named folders in different pools, reassignment after enqueue, retry and partial completion, ownership checks and the pre-upgrade path. Allow a disabled pool when its mount, root and UUID match. Retain the target when the verified store is unavailable.
+- [ ] T41 [Draft #3990](https://github.com/FOGProject/fogproject/pull/3990) aligns node status and pool listing with verified pool availability, legacy external nodes and existing access checks. The final candidate passed four MariaDB checks. Reuse the replication observation merged in [#3921](https://github.com/FOGProject/fogproject/pull/3921).
 - [ ] Keep NFSv4 pseudo-root exports and installer changes in #3322. Use native NFSv3 for the physical capture qualification. [#3322](https://github.com/FOGProject/fogproject/issues/3322)
-- [ ] Complete the source gate for new direct node-root reads and document allowed signed task, historical archive and non-image consumers.
+- [ ] T42 Complete the source gate. The source test tracks direct reads in image execution, management and database paths. Check the combined candidate with the same test and repeat the scan against the final merged heads.
+- [ ] T42 Qualify registered Current deployments before enabling production pool assignments. #3986 uses the same resolver for NFS boot arguments, hostinfo and HTTPS content. Local legacy and additional pool checks, unavailable-assignment refusal and interface ownership checks passed. The updated draft also passed 141 boot and hostinfo checks. Track native beta qualification and review in #3986.
+- [ ] Before enabling managed Current placement for administrators, render registered FOS deploy storage through the resolver in `BootMenuBase`. Test the assigned pool, unavailable-pool refusal and legacy boot behavior. [Maintainer review](https://github.com/FOGProject/fogproject/pull/3979#issuecomment-8095043046)
 - [ ] Qualify the integrated phase against the final merged heads using existing LAB and #3129 evidence where paths are unchanged.
-- [ ] Publish the English overall result and make this plan ready for review after qualification.
+- [ ] T43 Update this plan and record the integrated qualification and CI for the final slices.
 
 ## Phase 5 follow-up
 
