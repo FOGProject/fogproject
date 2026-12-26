@@ -177,14 +177,19 @@ $admitted = static function () use ($renewed): bool {
     });
 };
 $t->check('a repeated prepare keeps the stored scan and is not logged again',
-    $again() && 0 === $logged &&FirmwareCompliance::COMPLIANT === $statusFor($renewed));
+    $again() && 0 === $logged && FirmwareCompliance::COMPLIANT === $statusFor($renewed));
 $t->check('the attempt is admitted', FirmwareCompliance::COMPLIANT === FirmwareObservation::admit(11, 1, $renewed, $requirements)['status'] && $admitted());
+$offer = static function () use ($pdo): string {
+    return (string)$pdo->query('SELECT `taskReadTokenHash` FROM `tasks` WHERE `taskID` = 11')->fetchColumn();
+};
+$pdo->exec("UPDATE `tasks` SET `taskReadTokenHash` = 'offered' WHERE `taskID` = 11");
 $t->check('a prepare after the admission starts a new attempt without it',
-    $again() && 1 === $logged &&!$admitted() && FirmwareCompliance::PENDING === $statusFor($renewed));
+    $again() && 1 === $logged && !$admitted() && FirmwareCompliance::PENDING === $statusFor($renewed));
+$t->check('and ends the image offer of the first deploy', '' === $offer());
 $t->check('a repeat of that prepare after a lost answer changes nothing',
-    $again() && 1 === $logged &&!$admitted() && FirmwareCompliance::PENDING === $statusFor($renewed));
+    $again() && 1 === $logged && !$admitted() && FirmwareCompliance::PENDING === $statusFor($renewed));
 $t->check('its scan alone admits nothing',
-    FirmwareObservation::record(11, 1, $renewed, $scan($postUpdate)) && $again() && 1 === $logged &&!$admitted());
+    FirmwareObservation::record(11, 1, $renewed, $scan($postUpdate)) && $again() && 1 === $logged && !$admitted());
 $t->check('and the new attempt is admitted on its own scan',
     FirmwareCompliance::COMPLIANT === FirmwareObservation::admit(11, 1, $renewed, $requirements)['status'] && $admitted());
 $fileHosts = [];

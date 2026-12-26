@@ -38,11 +38,17 @@ class FirmwareObservation extends FOGBase
                 throw new \RuntimeException('The deployment ended before the new boot.');
             }
             $locked = new Task($id);
-            if (!ContentToken::storeTaskHash($locked, 'readTokenHash', '', ContentToken::defaultIo())) {
-                throw new \RuntimeException('Could not revoke the previous image offer.');
-            }
+            self::_revokeOffer($locked);
             return ReportToken::forTask($locked, $asked);
         });
+    }
+
+    /** End the image offer of an earlier admission. The caller holds the task lock. */
+    private static function _revokeOffer(Task $task): void
+    {
+        if (!ContentToken::storeTaskHash($task, 'readTokenHash', '', ContentToken::defaultIo())) {
+            throw new \RuntimeException('Could not revoke the previous image offer.');
+        }
     }
 
     /**
@@ -67,6 +73,7 @@ class FirmwareObservation extends FOGBase
             // boot. A repeat after a lost answer is not admitted yet, and
             // keeps what it has.
             if (null === $attempt['observation'] || true === ($attempt['observation']['admitted'] ?? false)) {
+                self::_revokeOffer(new Task($taskID));
                 self::_save($taskID, $attempt['hash'], null);
                 if (null !== $onPrepared) {
                     $onPrepared();
