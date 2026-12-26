@@ -5,7 +5,8 @@
 # THE RULE. A full page load asks for the notices once. The Dashboard asks with
 # fresh=1, in place of that request. A link to another page asks for nothing
 # and leaves the notices as they are. A notice goes away only after the user's
-# choice is stored.
+# choice is stored. A saved setting, or a change of a plugin, asks again with
+# fresh=1: it can be what the notice asks for.
 #
 # This EXECUTES fog.common.js and fog.notices.js on a real DOM (jsdom), with
 # the real jQuery and Bootstrap. Only the network is replaced: each request
@@ -211,6 +212,45 @@ const answer = function(request, notices) {
   page.stored()[2].answer(200, '{}', 'Content-Type: application/json');
   check('a permanent choice hides the notice', !/T plugin-update/.test(page.titles()), page.titles());
   check('and says where to show it again', /You can show it again under Preferences\./.test(page.toasts()), page.toasts());
+
+  // ------------------------------------------- the save that a notice asks for
+  page = await open({});
+  answer(page.asked()[0], [three[0]]);
+  page.$('#ajaxPageWrapper').html('<input type="search" id="settings-search"><div id="settings-content">'
+    + '<div class="settings-row"><input class="form-control" type="text" id="DAYS" name="960" value="0"></div></div>');
+  page.win.eval('Common.node = "about"; Common.sub = "settings"; window.$_GET = {};');
+  page.win.eval('jQuery.fn.slider = function() { return this; };');
+  page.win.eval(src('fog/fog.conditional.fields.js'));
+  page.win.eval(src('fog/about/fog.about.settings.js'));
+  const saves = function() {
+    return page.win.sent.filter(function(r) { return /node=about&sub=settings$/.test(r.url); });
+  };
+  page.$('#DAYS').val('3650').trigger('change');
+  await pause(30);
+  check('a changed setting is sent, and the notices wait for its answer',
+    1 === saves().length && 1 === page.asked().length, JSON.stringify(page.win.sent.map(function(r) { return r.url; })));
+  if (saves().length) {
+    saves()[0].answer(200, '{"msg":"Saved","title":"Saved"}', 'Content-Type: application/json');
+  }
+  const again = page.asked()[1];
+  check('a saved setting checks the notices again, with fresh=1',
+    2 === page.asked().length && /&fresh=1$/.test(again.url), JSON.stringify(page.asked()));
+  if (again) {
+    answer(again, []);
+  }
+  check('and the notice goes', '' === page.titles(), page.titles());
+  page.$('#DAYS').val('0').trigger('change');
+  await pause(30);
+  if (saves()[1]) {
+    saves()[1].answer(500, '{"error":"No","title":"No"}', 'Content-Type: application/json');
+  }
+  check('a refused save asks for nothing', 2 === saves().length && 2 === page.asked().length);
+  // Each action of the Plugins page ends in one function, and that asks.
+  const plugins = src('fog/plugin/fog.plugin.list.js');
+  const draws = plugins.match(/table\.draw\(false\);[\s\S]*?\n {4,}\}/g) || [];
+  check('each plugin action checks the notices again',
+    7 === draws.length && draws.every(function(d) { return /refreshShell\(\);/.test(d); })
+    && /function refreshShell\(\) \{\s*\$\.fogLoadNotices\(true\);/.test(plugins), draws.length + ': ' + draws.join('---'));
 
   // ----------------------------------------------------- answers that cross
   page = await open({});

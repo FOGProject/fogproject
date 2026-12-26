@@ -16,7 +16,10 @@
     // disappear) without a full page reload. Only the inner HTML of
     // .plugin-options is replaced; the parent <ul data-lte-toggle="treeview">
     // is left intact so AdminLTE's delegated treeview handler keeps working.
-    function refreshSidebar() {
+    // The parts of the page shell that depend on the plugins: the sidebar, and
+    // the notice of a plugin that needs a database update.
+    function refreshShell() {
+        $.fogLoadNotices(true);
         $.get('../management/index.php?node=plugin&sub=sidebar')
             .done(function(html) {
                 $('.plugin-options').html(html);
@@ -181,7 +184,7 @@
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
     deactivateBtn.on('click', function(e) {
@@ -202,7 +205,7 @@
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
     installBtn.on('click', function(e) {
@@ -223,7 +226,7 @@
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
     // Apply pending schema migrations to all selected plugins.
@@ -245,6 +248,7 @@
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
+            refreshShell();
         });
     });
     // ---- Upload a plugin archive -------------------------------------
@@ -302,6 +306,7 @@
                     }
                     $.hideModal(uploadModalEl);
                     table.draw(false);
+                    refreshShell();
                 }
             );
             return;
@@ -372,7 +377,7 @@
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
 
@@ -394,7 +399,7 @@
             // server rather than repainting the current page in place.
             table.rows({selected: true}).deselect();
             table.draw(false);
-            refreshSidebar();
+            refreshShell();
         });
     });
 })(jQuery);
