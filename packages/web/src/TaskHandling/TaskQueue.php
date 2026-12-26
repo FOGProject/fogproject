@@ -20,6 +20,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\ImageProtected;
+use FOG\Items\Host;
 use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
 use FOG\Items\ImageArchive;
@@ -109,6 +110,9 @@ class TaskQueue extends TaskingElement
             $done = 'down' === $type
                 ? BootToken::completedTask(self::$postedMacs, $token)
                 : null;
+            // The computer can be registered by now. Its own firmware task
+            // must not change how this deploy ends.
+            self::$Host = new Host();
             if (null !== $done) {
                 self::_sendShutdownHeader($done);
                 echo '##';

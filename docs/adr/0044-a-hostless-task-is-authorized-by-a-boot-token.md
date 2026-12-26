@@ -72,8 +72,8 @@ check-in, progress, completion, error, and blame. When a request carries a
 - It runs the normal host flow, unchanged, if the `fogtoken` is not a token.
 
 A registered host sends no token. Only a deploy of an unregistered or a pending
-host (`falseTasking()`) and the firmware Task of a temporary host write
-`fogtoken=` on a kernel line. A computer that is registered or approved while
+host (`falseTasking()`, `_printHostlessArchive()`) and the firmware Task of a
+temporary host write `fogtoken=` on a kernel line. A computer that is registered or approved while
 its hostless deploy runs still reports to that deploy: the lookup of an active
 Task comes first.
 
