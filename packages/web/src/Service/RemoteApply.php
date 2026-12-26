@@ -720,16 +720,20 @@ final class RemoteApply extends FOGBase
             $needed[] = 'host.edit';
             $needed[] = 'image.view';
         }
+        if (!empty($config['snapinAssignments'])) {
+            $needed[] = 'host.edit';
+            $needed[] = 'snapin.view';
+        }
         foreach (['host' => $config['hosts'], 'group' => $config['groups']] as $type => $enabled) {
             if ($enabled) {
                 $needed[] = Authorization::can("$type.create") ? "$type.create" : "$type.edit";
             }
         }
-        foreach ($needed as $permission) {
+        foreach (array_unique($needed) as $permission) {
             if ($audit ? Authorization::refuses($permission) : !Authorization::can($permission)) {
                 throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
             }
-            if ($config['site'] > 0 && !in_array($permission, ['remoteserver.edit', 'image.view'], true)) {
+            if ($config['site'] > 0 && !in_array($permission, ['remoteserver.edit', 'image.view', 'snapin.view'], true)) {
                 if ($audit) {
                     Site::assertCanManage([$config['site']], $permission);
                 } elseif (!Site::mayManage($config['site'])) {
@@ -1445,8 +1449,8 @@ final class RemoteApply extends FOGBase
     private static function markMissing(string $server, array $export, array &$summary, bool $observations = false): int
     {
         $bindings = self::query(
-            'SELECT raoType,raoSourceID,raoLocalID,raoMissing FROM remoteApplyObjects WHERE raoServerID = ?',
-            [$server]
+            'SELECT raoType,raoSourceID,raoLocalID,raoMissing FROM remoteApplyObjects WHERE raoServerID = ? AND raoType <> ?',
+            [$server, RemoteHostSnapinApply::MEMORY]
         )->fetchAll(\PDO::FETCH_ASSOC);
         $changed = 0;
         foreach ($bindings as $old) {

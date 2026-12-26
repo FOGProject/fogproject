@@ -80,9 +80,17 @@ final class RemoteSnapinSource
 
     public function catalog(int $after): array
     {
-        $page = $this->request($after > 0 ? '?after=' . $after : '');
+        return self::catalogPage($this->request($after > 0 ? '?after=' . $after : ''), $after);
+    }
+
+    /** Validate a page read through a confirmed peer connection. */
+    public static function catalogPage(?array $page, int $after): array
+    {
+        if (!is_array($page['data'] ?? null) || count($page['data']) > 100 || !array_key_exists('next', $page)) {
+            throw new \RuntimeException(_('The remote snapin catalog is invalid.'));
+        }
         $rows = [];
-        foreach ((array)($page['data'] ?? []) as $row) {
+        foreach ($page['data'] as $row) {
             $rows[] = self::summary($row) + ['transferable' => true === ($row['transferable'] ?? false)];
         }
         $next = $page['next'] ?? null;
