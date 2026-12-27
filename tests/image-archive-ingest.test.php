@@ -1987,7 +1987,7 @@ eval(
     . "    public static \$faults = [];\n"
     . "    public static function logFault(\$message) { self::\$faults[] = \$message; }\n"
     . "    public static \$FOGSSH; public static \$Host;\n"
-    . "    public \$Task; public \$Image; public \$StorageNode;\n"
+    . "    public \$Task; public \$Image; public \$StorageNode; private \$_captureFacts = null;\n"
     . "    public static function getSetting(\$k) { return 'FOG_UUID' === \$k ? 'aivA' : ''; }\n"
     . "    public static function hasRequestParam(\$k) { return true; }\n"
     . "    public static function requestParam(\$k) { return 'aa:bb:cc:dd:ee:ff'; }\n"

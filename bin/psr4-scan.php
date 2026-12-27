@@ -286,6 +286,9 @@ const TABLE = [
     // What the Preferences dialog lists (#3975). Placed as Notices is: it
     // extends FOGBase only for the dates of the viewer.
     'SavedPrefs' => 'Util',
+    // What a capture stored for each partition (#4025). It extends FOGBase
+    // only for the database. Util: it holds no entity and no page.
+    'CaptureFacts' => 'Util',
     // An entity in everything but its parent -- it has a table, an id and a
     // manager, it just does not extend FOGController.
     'MACAddress' => 'Items',
