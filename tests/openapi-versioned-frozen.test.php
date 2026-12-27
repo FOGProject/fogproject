@@ -4,7 +4,7 @@
  * (ADR 0050, section 5 and "The change policy of a frozen v2").
  *
  * It compares the v1 and the v2 document with the captures
- * tests/fixtures/openapi-v1.json.gz and openapi-v2.json.gz. The rules are in
+ * tests/fixtures/openapi-v1.json and openapi-v2.json. The rules are in
  * tests/lib/openapi-frozen.php. The unversioned document has a stricter rule
  * of its own, in openapi-unversioned-frozen.test.php.
  *
@@ -18,11 +18,11 @@
  *   maintainer approves it, as an amendment of ADR 0050. Then capture again.
  * - Anything else needs a new version.
  *
- * An addition passes with no capture, because two pull requests that both
- * capture would conflict on a binary file. This test protects it from the next
- * capture on, so capture before each release:
+ * An addition is allowed, and it is frozen from the pull request that adds it:
+ * this test fails until the capture holds it. Commit the result of
  * `php tests/openapi-versioned-frozen.test.php --capture`
- * Until then, api-v2-names.txt and api-v2-operations.txt hold the names of v2.
+ * with it. Other words in a description need no capture. When git cannot merge a
+ * capture, take the one of the base branch and capture again.
  * A capture refuses a break, and prints it. --approved=v1 or --approved=v2
  * captures that version with a break that the policy allows.
  *
@@ -54,24 +54,41 @@ $documents = [
 ];
 $capture = in_array('--capture', $argv, true);
 foreach ($documents as $version => $json) {
-    $fixture = __DIR__ . "/fixtures/openapi-$version.json.gz";
-    $was = is_readable($fixture) ? json_decode((string)gzdecode((string)file_get_contents($fixture))) : null;
+    $fixture = __DIR__ . "/fixtures/openapi-$version.json";
+    $captured = is_readable($fixture) ? (string)file_get_contents($fixture) : '';
+    $was = json_decode($captured);
+    $now = OpenApiFrozen::text(json_decode($json));
     $misses = $was instanceof \stdClass
-        ? OpenApiFrozen::misses($was, json_decode($json), 'v2' === $version)
+        ? OpenApiFrozen::misses($was, json_decode($now), 'v2' === $version)
         : ['there is no captured document'];
     if ($capture && ([] === $misses || in_array("--approved=$version", $argv, true))) {
         echo implode('', array_map(static function ($miss) use ($version) {
             return "approved in $version: $miss\n";
         }, $misses));
-        file_put_contents($fixture, gzencode($json, 9));
-        echo "captured $version: " . strlen($json) . " bytes\n";
+        file_put_contents($fixture, $now);
+        echo "captured $version: " . strlen($now) . " bytes\n";
         continue;
     }
     $t->check(
         "$version changed only by additions. The policy is in ADR 0050:\n    " . implode("\n    ", array_slice($misses, 0, 20)),
         [] === $misses
     );
+    $new = array_diff(explode("\n", $now), explode("\n", $captured));
+    $t->check(
+        "$version is captured as it is now. Nothing holds an addition until it is. Run\n"
+        . "    php tests/openapi-versioned-frozen.test.php --capture\n"
+        . '    and commit tests/fixtures. New: ' . substr(implode("\n    ", array_slice($new, 0, 5)), 0, 600),
+        [] !== $misses || $now === $captured
+    );
 }
+// The captured text: an addition shows, other words do not, and a field with
+// the name "description" is no words.
+$held = json_decode('{"info":{"description":"a"},"components":{"schemas":{"A":{"properties":{"description":{"type":"string"}}}}}}');
+$text = OpenApiFrozen::text($held);
+$held->info->description = 'b';
+$t->check('other words need no capture', $text === OpenApiFrozen::text($held));
+$held->components->schemas->A->properties->description->type = 'integer';
+$t->check('a field named description is captured', $text !== OpenApiFrozen::text($held));
 
 // The rule must catch a change. Each case edits this small document.
 $base = <<<'JSON'

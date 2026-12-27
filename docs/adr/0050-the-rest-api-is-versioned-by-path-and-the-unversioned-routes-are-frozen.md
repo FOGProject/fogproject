@@ -115,9 +115,10 @@ with the reason, and it gets a release note:
   with a captured copy, and fails on a change that is not an addition. The
   unversioned document had such a test, and v1 had none. A captured copy changes
   only for an addition, or for a change this policy allows.
-- The copy is captured before each release and not in each pull request, because
-  two that both capture would conflict on a binary file. Until then
-  `api-v2-names.txt` and `api-v2-operations.txt` hold the names of an addition.
+- **An addition is frozen from the pull request that adds it.** The test also
+  fails while the captured copy does not hold it, so the capture is a part of the
+  addition and no step of a release. The copy is text with a line for each
+  operation and each field, so git merges the additions of two pull requests.
 - The test reads the document. A change on the wire that the document does not
   show is for the contract walk and the review.
 - **A new writable field needs an entry in `V2Entity::ADDED`.** `PUT` names every

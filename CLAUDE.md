@@ -636,7 +636,9 @@ Hand-edit `openapi.class.php` in the same commit:
 | added a field to a special request body (e.g. the task body) | the literal property list in `_classPaths()` |
 
 v1 and v2 are frozen (ADR 0050). `tests/openapi-versioned-frozen.test.php` fails on
-a change that is not an addition. A new writable model field also needs an entry in
+a change that is not an addition. It also fails until an addition is captured: run
+`php tests/openapi-versioned-frozen.test.php --capture` and commit the fixtures in the
+same pull request. A new writable model field also needs an entry in
 `V2Entity::ADDED`, or every v2 `PUT` breaks.
 
 Two standing rules:

@@ -90,6 +90,68 @@ final class OpenApiFrozen
         return $self->_misses;
     }
     /**
+     * The contract of a document as text, for the captured copy: no prose, the
+     * keys sorted, and a line of its own for each operation and each field. So
+     * other words need no new capture, and git merges two additions.
+     *
+     * @param \stdClass $document The document.
+     *
+     * @return string JSON.
+     */
+    public static function text(\stdClass $document)
+    {
+        return self::_lines(self::_contract($document), []) . "\n";
+    }
+    /**
+     * @param mixed $node A part of a document.
+     *
+     * @return mixed It with sorted keys and no prose.
+     */
+    private static function _contract($node)
+    {
+        if (is_array($node)) {
+            return array_map([self::class, '_contract'], $node);
+        }
+        if (!$node instanceof \stdClass) {
+            return $node;
+        }
+        $kept = [];
+        foreach (get_object_vars($node) as $key => $value) {
+            // A field can have the name "description". Its value is a schema.
+            if (is_string($value) && in_array($key, self::PROSE, true)) {
+                // This text says that an enum is open, which is a rule.
+                if ('description' !== $key || !preg_match(self::OPEN, $value, $open)) {
+                    continue;
+                }
+                $value = strtolower($open[0]);
+            }
+            $kept[$key] = self::_contract($value);
+        }
+        ksort($kept, SORT_STRING);
+
+        return (object)$kept;
+    }
+    /**
+     * @param mixed    $node A part of a document.
+     * @param string[] $at   The keys that lead to it.
+     *
+     * @return string
+     */
+    private static function _lines($node, array $at)
+    {
+        $deep = 'components' === ($at[0] ?? '') ? 5 : 3;
+        if (!$node instanceof \stdClass || count($at) >= $deep || [] === get_object_vars($node)) {
+            return (string)json_encode($node, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        }
+        $lines = [];
+        foreach (get_object_vars($node) as $key => $value) {
+            $lines[] = json_encode((string)$key, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+                . ': ' . self::_lines($value, array_merge($at, [(string)$key]));
+        }
+
+        return "{\n" . implode(",\n", $lines) . "\n}";
+    }
+    /**
      * @return void
      */
     private function _document()
