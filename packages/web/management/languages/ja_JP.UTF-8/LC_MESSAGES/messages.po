@@ -90,9 +90,9 @@ msgstr[0] ""
 msgid "%1$d of %2$d agents on %3$s"
 msgstr "%3$s 上の %2$s の %1$s: %4$s"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%1$d of %2$d complete"
-msgstr "完了できませんでした"
+msgstr "%2$d 件中 %1$d 件完了"
 
 #, php-format
 msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
@@ -195,9 +195,9 @@ msgstr "0～100 の整数で指定してください"
 msgid "%1$s must be one of: %2$s"
 msgstr "%1$s（%2$s 時点）"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%1$s of %2$s"
-msgstr "%2$s 上の %1$s"
+msgstr "%2$s 中 %1$s"
 
 #, fuzzy, php-format
 msgid "%1$s of %2$s (%3$d%%)"
@@ -346,9 +346,9 @@ msgstr "%d 件のアーキテクチャを更新しました。"
 msgid "%d architecture(s) updated."
 msgstr "%d 件のアーキテクチャを更新しました。"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%d boot PIN(s) revoked."
-msgstr "%d 件のトークンを失効させました。"
+msgstr "ブート PIN を %d 件失効させました。"
 
 #, php-format
 msgid "%d bundle"
@@ -359,17 +359,17 @@ msgstr[0] ""
 msgid "%d certificates in this file"
 msgstr "このファイルに含まれる証明書: %d 件"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%d client(s) deleted."
-msgstr "%s を削除しました。"
+msgstr "%d 件のクライアントを削除しました。"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%d client(s) disabled."
-msgstr "%d 件のトークンを無効にしました。"
+msgstr "%d 件のクライアントを無効にしました。"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%d client(s) enabled."
-msgstr "%d 件のトークンを有効にしました。"
+msgstr "%d 件のクライアントを有効にしました。"
 
 #, fuzzy, php-format
 msgid "%d day"
@@ -430,15 +430,15 @@ msgstr[0] "時間"
 
 #, php-format
 msgid "%d item(s) deleted permanently."
-msgstr ""
+msgstr "%d 件の項目を完全に削除しました。"
 
 #, php-format
 msgid "%d menu items imported."
 msgstr ""
 
-#, fuzzy, php-format
+#, php-format
 msgid "%d min"
-msgstr "不足"
+msgstr "%d 分"
 
 #, fuzzy, php-format
 msgid "%d minute"
@@ -522,10 +522,10 @@ msgstr "%d 件のトークンを有効にしました。"
 msgid "%d token(s) revoked."
 msgstr "%d 件のトークンを失効させました。"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%d webhook deleted."
 msgid_plural "%d webhooks deleted."
-msgstr[0] "%s を削除しました。"
+msgstr[0] "Webhook を %d 件削除しました。"
 
 #, fuzzy, php-format
 msgid "%d week"
@@ -544,25 +544,25 @@ msgstr "%s %s ログ（%s）"
 msgid "%s (central)"
 msgstr "%s（中央）"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%s (disabled)"
-msgstr "無効"
+msgstr "%s（無効）"
 
 #, fuzzy, php-format
 msgid "%s (landing not confirmed)"
 msgstr "個人設定を保存しました。"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%s (master node)"
-msgstr "マスターノード"
+msgstr "%s（マスターノード）"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%s (master node, disabled)"
-msgstr "利用可能なマスターノードがありません"
+msgstr "%s（マスターノード、無効）"
 
-#, fuzzy, php-format
+#, php-format
 msgid "%s (unregistered)"
-msgstr "登録済み"
+msgstr "%s（未登録）"
 
 #, fuzzy, php-format
 msgid "%s Image Transfer Log"
@@ -755,11 +755,11 @@ msgstr ""
 #. "6.00 GB"
 #, php-format
 msgid "%s/min"
-msgstr ""
+msgstr "%s/分"
 
 #, php-format
 msgid "%s/min (multicast)"
-msgstr ""
+msgstr "%s/分（マルチキャスト）"
 
 #, php-format
 msgid "%s: a capture is queued or running; it is not replicated until the capture ends"
@@ -942,7 +942,7 @@ msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying 
 msgstr "PEM 形式の証明書とその秘密鍵、または両方を含む 1 つの PKCS#12（.p12/.pfx）ファイル。証明書チェーン全体を指定する場合は、リーフ証明書を先頭にしてください。中間証明書は自動的に分離されます。"
 
 msgid "A PIN lets a technician deploy this image from the iPXE menu with no username and no password."
-msgstr ""
+msgstr "PIN を使うと、作業者はユーザー名とパスワードを入力せずに、iPXE メニューからこのイメージを展開できます。"
 
 #, php-format
 msgid "A PIN lifetime must be %1$d to %2$d minute."
@@ -950,7 +950,7 @@ msgid_plural "A PIN lifetime must be %1$d to %2$d minutes."
 msgstr[0] ""
 
 msgid "A PIN must work for at least 1 minute."
-msgstr ""
+msgstr "PIN の有効期間は 1 分以上に設定してください。"
 
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "TCP/IP ポートプリンターには IP アドレスまたはホスト名が必要です。"
@@ -959,7 +959,7 @@ msgid "A URL for the code."
 msgstr ""
 
 msgid "A VLAN in the file is requested, not made. The service applies it, and you confirm it on the VLANs page."
-msgstr ""
+msgstr "ファイル内の VLAN は、読み込み時に即座に作成されるのではなく、作成リクエストとして登録されます。サービスによる適用後、「VLAN」ページで確認操作を行ってください。"
 
 msgid "A Windows Key already exists with this name!"
 msgstr "この名前の Windows キーは既に存在します！"
@@ -1261,10 +1261,10 @@ msgid "A name that is not already a group is created when you add. Remove only w
 msgstr "指定した名前のグループがまだ存在しない場合は、追加時に作成されます。削除できるのは既存のグループだけです。"
 
 msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
-msgstr ""
+msgstr "ネットワークプロファイルは、このサーバーのネットワーク設定、DHCP スコープ、予約、VLAN、メニューの表示制限をまとめた 1 つの JSON ファイルです。"
 
 msgid "A new secret is made and shown once. The old secret keeps working for 24 hours, so the receiver can switch over."
-msgstr ""
+msgstr "新しいシークレットを生成し、一度だけ表示します。受信側で切り替えられるよう、古いシークレットも 24 時間は引き続き使用できます。"
 
 msgid "A node checks its images on a schedule. Verify Image asks every node to check this image again now."
 msgstr ""
@@ -1389,7 +1389,7 @@ msgid "A reservation keeps one address for one client. FOGNetworkServices checks
 msgstr ""
 
 msgid "A restore of this generation is queued or running."
-msgstr ""
+msgstr "この世代の復元は待機中または実行中です。"
 
 msgid "A revoked token can never approve an enrollment again."
 msgstr "失効したトークンでは、再びエージェントの登録を承認することはできません。"
@@ -1435,7 +1435,7 @@ msgid "A script on an external DHCP server (Windows Server DHCP, for example) se
 msgstr ""
 
 msgid "A secret with this name exists. Use Replace value."
-msgstr "この名前のシークレットは既に存在します。「値を置き換え」を使用してください。"
+msgstr "同じ名前のシークレットが既に登録されています。値を更新する場合は「値を置き換え」ボタンを選択してください。"
 
 msgid "A selected role no longer exists"
 msgstr "選択したロールは既に存在しません"
@@ -1447,12 +1447,11 @@ msgstr "サーバー URL とトピックエンドポイントは必須です"
 msgid "A server named %s exists already."
 msgstr "この名前のロールは既に存在します！"
 
-#, fuzzy
 msgid "A session id is required."
-msgstr "権限名は必須です。"
+msgstr "セッション ID は必須です。"
 
 msgid "A set of boot media holds the three files a WinPE client loads: a BCD store, boot.sdi and boot.wim. A set shows Ready only when all three files are stored."
-msgstr ""
+msgstr "WinPE ブートメディアは、クライアントが読み込む BCD ストア、boot.sdi、boot.wim の 3 つのファイルで構成されます。3 つすべてが保存されると、準備完了と表示されます。"
 
 msgid "A short summary, translated."
 msgstr ""
@@ -1577,7 +1576,7 @@ msgid "A test delivery"
 msgstr ""
 
 msgid "A test message is queued. The sender sends it on its next pass."
-msgstr ""
+msgstr "テストメッセージをキューに追加しました。次回の送信処理で送信されます。"
 
 msgid "A tooltip for the web UI. Always \"\" on an API request; ignore it."
 msgstr ""
@@ -2107,7 +2106,7 @@ msgid "Advanced Tasks"
 msgstr "詳細タスク"
 
 msgid "After the change applies, click Confirm. If you do not, the server undoes the change by itself."
-msgstr ""
+msgstr "変更が適用されたら「確認」をクリックしてください。確認しない場合、サーバーは自動的に変更を元に戻します。"
 
 msgid "Agent"
 msgstr "エージェント"
@@ -2294,9 +2293,8 @@ msgstr ""
 msgid "Allowed"
 msgstr "許可済み"
 
-#, fuzzy
 msgid "Allowed Networks"
-msgstr "許可済み"
+msgstr "許可するネットワーク"
 
 msgid "Allows editing/creating of Task States fog currently has."
 msgstr "現在 FOG に登録されているタスク状態の編集および作成を許可します。"
@@ -2632,10 +2630,10 @@ msgstr ""
 
 #, php-format
 msgid "Any computer that boots this PIN is erased and deployed with no confirmation, until %1$s. A longer lifetime gives more time to guess the PIN."
-msgstr ""
+msgstr "%1$s まで、この PIN を使って起動したすべてのコンピューターで、確認なしにディスクの内容が消去され、イメージが展開されます。有効期間が長いほど、第三者に PIN を推測されるリスクが高まります。"
 
 msgid "Any computer that boots this PIN is erased and deployed with no confirmation, until the PIN expires. A longer lifetime gives more time to guess the PIN."
-msgstr ""
+msgstr "PIN の有効期限が切れるまで、この PIN を使って起動したすべてのコンピューターで、確認なしにディスクの内容が消去され、イメージが展開されます。有効期間が長いほど、第三者に PIN を推測されるリスクが高まります。"
 
 msgid "Any version"
 msgstr "すべてのバージョン"
@@ -2946,9 +2944,8 @@ msgstr ""
 msgid "Archived"
 msgstr "アーキテクチャ"
 
-#, fuzzy
 msgid "Archived Generations"
-msgstr "アーカイブにリンクが含まれています。"
+msgstr "アーカイブ済みの世代"
 
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
@@ -3016,9 +3013,8 @@ msgstr "実行を試行しています"
 msgid "Attempting to ping"
 msgstr "Ping を試行しています"
 
-#, fuzzy
 msgid "Attempts"
-msgstr "最終アクティビティ"
+msgstr "試行回数"
 
 msgid "Audit Log"
 msgstr "監査ログ"
@@ -3089,9 +3085,9 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "自動登録（セットアップ/カスタムモード）"
 
-#, fuzzy, php-format
+#, php-format
 msgid "Automatic, by language (%s)"
-msgstr "自動的に"
+msgstr "言語に応じて自動設定（%s）"
 
 #, fuzzy
 msgid "Automatic:"
@@ -3104,7 +3100,7 @@ msgid "Awaiting reboot"
 msgstr ""
 
 msgid "BCD store (bcd)"
-msgstr ""
+msgstr "BCD ストア（bcd）"
 
 msgid "BIOS Date"
 msgstr "BIOS 日付"
@@ -3175,14 +3171,13 @@ msgid "Blank: each host joins with its own account"
 msgstr "空欄の場合、各ホストは自身のアカウントでドメインに参加します"
 
 msgid "Block"
-msgstr ""
+msgstr "ブロック"
 
 msgid "Blocked"
 msgstr ""
 
-#, fuzzy
 msgid "Board product name"
-msgstr "マザーボード製品名"
+msgstr "マザーボードの製品名"
 
 #, fuzzy
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
@@ -3210,13 +3205,11 @@ msgstr "ブートファイル"
 msgid "Boot Menu Order"
 msgstr "ブートメニューの順序"
 
-#, fuzzy
 msgid "Boot Menu Order Fail"
-msgstr "メニューの更新に失敗しました"
+msgstr "ブートメニューの表示順の保存に失敗しました"
 
-#, fuzzy
 msgid "Boot Menu Order Success"
-msgstr "メニューを更新しました"
+msgstr "ブートメニューの表示順を保存しました"
 
 msgid "Boot Options"
 msgstr "ブートオプション"
@@ -3224,23 +3217,20 @@ msgstr "ブートオプション"
 msgid "Boot PIN"
 msgstr "ブート PIN"
 
-#, fuzzy
 msgid "Boot PIN Failed"
-msgstr "ブートファイルの処理に失敗しました"
+msgstr "ブート PIN の発行に失敗"
 
 msgid "Boot PIN issued."
-msgstr ""
+msgstr "ブート PIN を発行しました。"
 
-#, fuzzy
 msgid "Boot PIN shown."
-msgstr "ブートファイル"
+msgstr "ブート PIN を表示しました。"
 
 msgid "Boot PINs"
 msgstr "ブート PIN"
 
-#, fuzzy
 msgid "Boot PINs Revoked"
-msgstr "API トークンを失効させました"
+msgstr "ブート PIN を失効させました"
 
 msgid "Boot Payload"
 msgstr "ブートペイロード"
@@ -3272,7 +3262,7 @@ msgid "Boot files from site nodes"
 msgstr "ブートファイルの取得元"
 
 msgid "Boot menu order saved!"
-msgstr ""
+msgstr "ブートメニューの表示順を保存しました！"
 
 #, fuzzy
 msgid "Boot options"
@@ -3495,7 +3485,7 @@ msgid "Cancel their queued tasks and include them"
 msgstr ""
 
 msgid "Cancel this multicast session? Every host in it is canceled."
-msgstr ""
+msgstr "このマルチキャストセッションをキャンセルしますか？セッション内のすべてのホストの転送タスクがキャンセルされます。"
 
 msgid "Canceled"
 msgstr "キャンセル済み"
@@ -3676,13 +3666,11 @@ msgstr "その他すべてを対象とするサイト"
 msgid "Certificate"
 msgstr "証明書"
 
-#, fuzzy
 msgid "Certificate Expires"
-msgstr "証明書"
+msgstr "証明書の有効期限"
 
-#, fuzzy
 msgid "Certificate Names"
-msgstr "証明書"
+msgstr "証明書に含まれる名前"
 
 msgid "Certificate SHA-1"
 msgstr "証明書 SHA-1"
@@ -3777,9 +3765,8 @@ msgstr "チャンネルが見つかりません"
 msgid "Chassis Asset Tag"
 msgstr "シャーシ資産タグ"
 
-#, fuzzy
 msgid "Chassis ID"
-msgstr "シャーシバージョン"
+msgstr "シャーシ ID"
 
 msgid "Chassis Manufacturer"
 msgstr "シャーシ製造元"
@@ -3857,13 +3844,11 @@ msgstr "Chocolatey パッケージソース"
 msgid "Choose a file name that does not end in .php."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
 
-#, fuzzy
 msgid "Choose a group"
-msgstr "イメージをストレージグループへ"
+msgstr "グループを選択"
 
-#, fuzzy
 msgid "Choose a group."
-msgstr "イメージをストレージグループへ"
+msgstr "グループを選択してください。"
 
 msgid "Choose a hardware model first."
 msgstr "先にハードウェアモデルを選択してください。"
@@ -3871,13 +3856,11 @@ msgstr "先にハードウェアモデルを選択してください。"
 msgid "Choose a manufacturer first."
 msgstr "先に製造元を選択してください。"
 
-#, fuzzy
 msgid "Choose a profile file"
-msgstr "ユーザーを選択してください"
+msgstr "プロファイルを選択"
 
-#, fuzzy
 msgid "Choose a profile file."
-msgstr "ユーザーを選択してください"
+msgstr "インポートするプロファイルを選択してください。"
 
 #, fuzzy
 msgid "Choose a site for the session."
@@ -3903,9 +3886,8 @@ msgstr "バージョンを選択してください。"
 msgid "Choose all three files: the BCD store, boot.sdi and boot.wim."
 msgstr "BCD ストア、boot.sdi、boot.wim の3つのファイルをすべて選択してください。"
 
-#, fuzzy
 msgid "Choose an interface"
-msgstr "ユーザーを選択してください"
+msgstr "インターフェースを選択"
 
 #, fuzzy
 msgid "Choose how dates and times are written for you. This changes only what you see; nothing about what is stored, and nothing for anyone else."
@@ -4091,9 +4073,8 @@ msgstr ""
 msgid "Click Here"
 msgstr "ここをクリック"
 
-#, fuzzy
 msgid "Client Authentication Failures"
-msgstr "認証できません"
+msgstr "クライアント認証の失敗"
 
 msgid "Client Count"
 msgstr "クライアント数"
@@ -4127,7 +4108,6 @@ msgstr ""
 msgid "Client hostname"
 msgstr "クライアント管理"
 
-#, fuzzy
 msgid "Client secret"
 msgstr "クライアントシークレット"
 
@@ -4142,7 +4122,7 @@ msgid "Clients can be created only for an API-only user, and clients of a user w
 msgstr ""
 
 msgid "Clients can be created only for an API-only user."
-msgstr ""
+msgstr "クライアントを作成できるのは、API 専用ユーザーに対してのみです。"
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr "セットアップモードのクライアントは、「Enroll Secure Boot」タスクをスケジュールすることで登録できます。USB メモリ、ライブイメージ、MOK Manager 画面、パスワードは必要ありません"
@@ -4157,11 +4137,10 @@ msgid "Clients that PXE boot from this network deploy from the least-loaded of t
 msgstr ""
 
 msgid "Clone"
-msgstr ""
+msgstr "複製"
 
-#, fuzzy
 msgid "Clone menu failed!"
-msgstr "メニューの追加に失敗しました！"
+msgstr "メニューの複製に失敗しました！"
 
 msgid "Close"
 msgstr "閉じる"
@@ -4213,16 +4192,14 @@ msgstr "完了時刻"
 msgid "Computed field. Returned by the API but not a column, and not settable."
 msgstr "計算フィールドです。API から返されますが、データベースの列ではなく、値を設定することもできません。"
 
-#, fuzzy
 msgid "Computer GUID"
-msgstr "コンピューターモデル"
+msgstr "コンピューターの GUID"
 
 msgid "Computer Model"
 msgstr "コンピューターモデル"
 
-#, fuzzy
 msgid "Computer SID"
-msgstr "コンピューターモデル"
+msgstr "コンピューターの SID"
 
 msgid "Computer Search Base"
 msgstr "コンピューター検索ベース"
@@ -4230,9 +4207,8 @@ msgstr "コンピューター検索ベース"
 msgid "Computer account FOG binds this host to"
 msgstr ""
 
-#, fuzzy
 msgid "Computers Imaged"
-msgstr "コンピューターモデル"
+msgstr "イメージを処理したコンピューター"
 
 msgid "Config File"
 msgstr "構成ファイル"
@@ -4272,13 +4248,11 @@ msgstr "確認"
 msgid "Confirm power action"
 msgstr "不明な電源操作"
 
-#, fuzzy
 msgid "Confirm revoke"
-msgstr "削除の確認"
+msgstr "失効の確認"
 
-#, fuzzy
 msgid "Confirm rotate"
-msgstr "削除の確認"
+msgstr "シークレットの更新を確認"
 
 msgid "Confirm that this account is assigned to this host or its handoff is approved. Do not select an account belonging to another computer by mistake."
 msgstr ""
@@ -4330,7 +4304,7 @@ msgid "Connection history"
 msgstr "実行履歴"
 
 msgid "Consecutive Dead"
-msgstr ""
+msgstr "連続配信失敗件数（再試行終了分）"
 
 msgid "Contains"
 msgstr ""
@@ -4343,10 +4317,10 @@ msgid "Converted %1$d `0` reference(s) to NULL across %2$d column(s)"
 msgstr "%2$d 列に含まれる %1$d 件の参照値 `0` を NULL に変換しました"
 
 msgid "Copied"
-msgstr ""
+msgstr "コピーしました"
 
 msgid "Copied."
-msgstr ""
+msgstr "コピーしました。"
 
 msgid "Copy"
 msgstr "コピー"
@@ -4365,9 +4339,8 @@ msgstr ""
 msgid "Copy from existing"
 msgstr "既存の項目からコピー"
 
-#, fuzzy
 msgid "Copy generation"
-msgstr "生成"
+msgstr "コピーの世代"
 
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr "今すぐコピーしてください。保存されないため、再表示できません。"
@@ -4380,9 +4353,8 @@ msgstr "開始しました"
 msgid "Copy the key now. It is shown once and never again."
 msgstr "今すぐコピーしてください。保存されないため、再表示できません。"
 
-#, fuzzy
 msgid "Copy this secret now"
-msgstr "このトークンを今すぐコピー"
+msgstr "このシークレットを今すぐコピー"
 
 msgid "Copy this token now"
 msgstr "このトークンを今すぐコピー"
@@ -4421,14 +4393,13 @@ msgid "Could not check whether another snapin names the file %1$s on this node: 
 msgstr ""
 
 msgid "Could not copy. Select and copy the value manually."
-msgstr ""
+msgstr "コピーできませんでした。値を選択して手動でコピーしてください。"
 
 msgid "Could not create the catch-all site"
 msgstr "キャッチオールサイトを作成できませんでした"
 
-#, fuzzy
 msgid "Could not create the client!"
-msgstr "キャッチオールサイトを作成できませんでした"
+msgstr "クライアントを作成できませんでした。"
 
 msgid "Could not create the core group for directory group"
 msgstr "ディレクトリグループに対応する FOG のグループを作成できませんでした"
@@ -4455,9 +4426,8 @@ msgstr "見つかりませんでした"
 msgid "Could not find temp filename"
 msgstr "一時ファイル名が見つかりません"
 
-#, fuzzy
 msgid "Could not issue the PIN."
-msgstr "トークンを発行できませんでした！"
+msgstr "PIN を発行できませんでした。"
 
 msgid "Could not issue the token!"
 msgstr "トークンを発行できませんでした！"
@@ -4547,9 +4517,8 @@ msgstr "インポートしたルート証明書を削除できませんでした
 msgid "Could not replace the existing %s. Is %s writable?"
 msgstr "既存の %s を置き換えられませんでした。%s に書き込み権限がありますか？"
 
-#, fuzzy
 msgid "Could not rotate the secret!"
-msgstr "パスフレーズをステージングできませんでした"
+msgstr "シークレットを更新できませんでした。"
 
 msgid "Could not save that preference"
 msgstr "個人設定を保存できませんでした"
@@ -4609,9 +4578,8 @@ msgstr "国コード（C、2 文字）"
 msgid "Create"
 msgstr "作成"
 
-#, fuzzy
 msgid "Create Client"
-msgstr "トークンを作成"
+msgstr "クライアントを作成"
 
 msgid "Create Enrollment Token"
 msgstr "登録トークンを作成"
@@ -4758,9 +4726,8 @@ msgstr "タスクを作成しました"
 msgid "Create Users On First Login"
 msgstr "初回ログイン時にユーザーを作成"
 
-#, fuzzy
 msgid "Create Webhook"
-msgstr "新しいホストを作成"
+msgstr "Webhook を作成"
 
 #, php-format
 msgid "Create a %1$s task for %2$s?"
@@ -4780,17 +4747,15 @@ msgstr "スナップインを作成し、ファイルをアップロード"
 msgid "Create a task through POST /host/{id}/task or POST /group/{id}/task. This generic create always answers %s `validation.required`, because Task requires `id`, which a new task does not have yet."
 msgstr ""
 
-#, fuzzy
 msgid "Create a webhook"
-msgstr "%s を作成"
+msgstr "Webhook を作成"
 
 #, fuzzy
 msgid "Create a webhook endpoint"
 msgstr "新しいスナップインを作成"
 
-#, fuzzy
 msgid "Create an OAuth client"
-msgstr "作成して関連付け"
+msgstr "OAuth クライアントを作成"
 
 #, fuzzy
 msgid "Create host"
@@ -4885,7 +4850,7 @@ msgid "Current directory observation does not match this host"
 msgstr ""
 
 msgid "Custom"
-msgstr ""
+msgstr "カスタム"
 
 msgid "DHCP Leases"
 msgstr "DHCP リース"
@@ -5009,9 +4974,8 @@ msgstr "ダーク"
 msgid "Dashboard"
 msgstr "ダッシュボード"
 
-#, fuzzy
 msgid "Data"
-msgstr "データなし"
+msgstr "データ"
 
 msgid "Database Backup & Restore"
 msgstr "データベースのバックアップと復元"
@@ -5145,9 +5109,8 @@ msgstr "遅延"
 msgid "Delete"
 msgstr "削除"
 
-#, fuzzy
 msgid "Delete DNS record"
-msgstr "選択項目を削除"
+msgstr "DNS レコードを削除"
 
 msgid "Delete Fail"
 msgstr "削除に失敗しました"
@@ -5156,13 +5119,11 @@ msgstr "削除に失敗しました"
 msgid "Delete Failed"
 msgstr "削除に失敗しました"
 
-#, fuzzy
 msgid "Delete Generation"
-msgstr "ホスト登録"
+msgstr "世代を削除"
 
-#, fuzzy
 msgid "Delete Generation Failed"
-msgstr "ホスト登録"
+msgstr "世代の削除に失敗しました"
 
 msgid "Delete Host Fail"
 msgstr "ホストの削除に失敗しました"
@@ -5208,11 +5169,10 @@ msgid "Delete boot media one set at a time."
 msgstr "ブートメディアは一度に 1 セットずつ削除してください。"
 
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
-msgstr ""
+msgstr "このイメージの第 {generation} 世代を削除しますか？削除後は復元できません。"
 
-#, fuzzy
 msgid "Delete manufacturer failed!"
-msgstr "ドメインの更新に失敗しました！"
+msgstr "メーカー情報の削除に失敗しました！"
 
 msgid "Delete permanently"
 msgstr "完全に削除"
@@ -5238,7 +5198,7 @@ msgid "Delete the script %s? This cannot be undone."
 msgstr "スクリプト %s を削除しますか？この操作は元に戻せません。"
 
 msgid "Delete this manufacturer and its aliases?"
-msgstr ""
+msgstr "このメーカーとその別名をすべて削除しますか？"
 
 msgid "Delete this server? Its images stay on this server as local images."
 msgstr ""
@@ -5250,9 +5210,8 @@ msgstr "このバージョンを削除"
 msgid "Delete this version of %s from the history? This cannot be undone."
 msgstr "%s のこのバージョンを履歴から削除しますか？この操作は元に戻せません。"
 
-#, fuzzy
 msgid "Delete {0} {node}"
-msgstr "選択項目を削除"
+msgstr "{node}を {0} 件削除"
 
 msgid "Deleted"
 msgstr "削除済み"
@@ -5264,21 +5223,18 @@ msgstr "ストレージグループが設定されていないマルチキャス
 msgid "Deleted Menu Items"
 msgstr "削除済みメニュー項目"
 
-#, fuzzy
 msgid "Deleted Menu Items Failed"
-msgstr "ホスト登録"
+msgstr "メニュー項目の削除に失敗しました"
 
 #, php-format
 msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
-#, fuzzy
 msgid "Deleted at"
-msgstr "削除済み"
+msgstr "削除日時"
 
-#, fuzzy
 msgid "Deleted by"
-msgstr "削除済み"
+msgstr "削除者"
 
 msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
@@ -5293,12 +5249,12 @@ msgstr "削除"
 msgid "Deleting remote file"
 msgstr "リモートファイルを削除しています"
 
-#, fuzzy, php-format
+#, php-format
 msgid "Deletion of generation %d requested."
-msgstr "使用中の証明書"
+msgstr "第 %d 世代の削除をリクエストしました。"
 
 msgid "Deliveries"
-msgstr ""
+msgstr "配信履歴"
 
 msgid "Denied by an admin. The agent backs off to hourly."
 msgstr "管理者によって拒否されました。エージェントは再試行間隔を 1 時間に延長します。"
@@ -5490,7 +5446,7 @@ msgid "Disk issues"
 msgstr ""
 
 msgid "Disks with an issue"
-msgstr ""
+msgstr "問題のあるディスク"
 
 msgid "Display Name Attribute"
 msgstr "表示名属性"
@@ -5498,13 +5454,12 @@ msgstr "表示名属性"
 msgid "Display Name Enabled"
 msgstr "表示名を有効化"
 
-#, fuzzy
 msgid "Display Order"
-msgstr "表示"
+msgstr "表示順"
 
-#, fuzzy, php-format
+#, php-format
 msgid "Display Order must be a whole number from 0 to %d, or blank."
-msgstr "0～100 の整数で指定してください"
+msgstr "表示順は 0～%d の整数で指定するか、空欄にしてください。"
 
 msgid "Display With"
 msgstr "表示方法"
@@ -5629,9 +5584,8 @@ msgstr "ダウンロードに失敗しました"
 msgid "Download Starting"
 msgstr "ダウンロードを開始しています"
 
-#, fuzzy
 msgid "Download profile"
-msgstr "ダウンロードに失敗しました"
+msgstr "プロファイルをダウンロード"
 
 msgid "Download the FOG Agent"
 msgstr "FOG エージェントをダウンロード"
@@ -5649,7 +5603,7 @@ msgid "Drag a row, or use the arrows, then save. A row dropped under a submenu g
 msgstr ""
 
 msgid "Drag to reorder"
-msgstr ""
+msgstr "ドラッグして並べ替え"
 
 msgid "Drift"
 msgstr "構成ドリフト"
@@ -5670,9 +5624,8 @@ msgstr "プラグイン名が重複しています。後から読み込まれた
 msgid "Duration"
 msgstr "所要時間"
 
-#, fuzzy
 msgid "Duration (ms)"
-msgstr "所要時間"
+msgstr "所要時間（ms）"
 
 msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
 msgstr ""
@@ -5715,12 +5668,11 @@ msgstr "Capone を編集"
 msgid "Edit Capone ID"
 msgstr "Capone ID を編集"
 
-#, fuzzy
 msgid "Edit MAC Address"
-msgstr "MAC アドレス"
+msgstr "MAC アドレスを編集"
 
 msgid "Edit a webhook"
-msgstr ""
+msgstr "Webhook を編集"
 
 msgid "Edit a webhook endpoint"
 msgstr ""
@@ -5816,7 +5768,7 @@ msgid "Endpoint logins"
 msgstr "エンドポイントへのログイン"
 
 msgid "Endpoints that FOG sends a signed message to when a task completes, fails or is canceled. A secret is shown once, when it is made, and cannot be shown again."
-msgstr ""
+msgstr "タスクが完了、失敗、またはキャンセルされたときに、FOG が署名付きメッセージを送信する宛先です。シークレットが表示されるのは作成時の一度だけで、再表示はできません。"
 
 msgid "Ends with"
 msgstr ""
@@ -5862,9 +5814,8 @@ msgstr "登録キット"
 msgid "Enter a name manually"
 msgstr "名前を手動で入力"
 
-#, fuzzy
 msgid "Enter a server name."
-msgstr "有効な %s 名を入力してください"
+msgstr "サーバー名を入力してください。"
 
 #, php-format
 msgid "Enter a valid %s name"
@@ -5874,7 +5825,7 @@ msgid "Enter an IPv4-mapped address as plain IPv4"
 msgstr ""
 
 msgid "Enter an address to send the test email to."
-msgstr ""
+msgstr "テストメールの送信先アドレスを入力してください。"
 
 msgid "Entry Type"
 msgstr "エントリタイプ"
@@ -6004,7 +5955,7 @@ msgid "Every site uses these values. Clients load the boot file from this server
 msgstr ""
 
 msgid "Everything this client can hold"
-msgstr ""
+msgstr "このクライアントに付与できるすべての権限"
 
 msgid "Everything this client can hold: every permission this user and you both hold, except managing users, user groups, roles, API tokens and OAuth clients. It is saved as a list, so a permission added later, for example by a plugin, is not included. Read-only keeps only the view permissions. Custom keeps the permissions you pick. The agent.* scopes are for tokens only: a token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
@@ -6048,9 +5999,8 @@ msgstr "終了コード"
 msgid "Expand - walk the chain (any directory)"
 msgstr "展開（すべてのディレクトリで階層をたどる）"
 
-#, fuzzy
 msgid "Expected"
-msgstr "選択した項目を追加"
+msgstr "参加予定"
 
 msgid "Expected Hosts"
 msgstr "予定ホスト数"
@@ -6095,7 +6045,6 @@ msgstr "ドメインをエクスポート"
 msgid "Export Failed"
 msgstr "エクスポートに失敗しました"
 
-#, fuzzy
 msgid "Export Group"
 msgstr "グループをエクスポート"
 
@@ -6103,17 +6052,14 @@ msgstr "グループをエクスポート"
 msgid "Export Groups"
 msgstr "グループをエクスポート"
 
-#, fuzzy
 msgid "Export Host"
-msgstr "%s をエクスポート"
+msgstr "ホストをエクスポート"
 
-#, fuzzy
 msgid "Export Image"
 msgstr "イメージをエクスポート"
 
-#, fuzzy
 msgid "Export Items"
-msgstr "%s をエクスポート"
+msgstr "項目をエクスポート"
 
 #, fuzzy
 msgid "Export LDAP"
@@ -6126,21 +6072,18 @@ msgstr "LDAP をエクスポート"
 msgid "Export LDAP Servers"
 msgstr "LDAP サーバーをエクスポート"
 
-#, fuzzy
 msgid "Export Location"
 msgstr "ロケーションをエクスポート"
 
 msgid "Export Locations"
 msgstr "ロケーションをエクスポート"
 
-#, fuzzy
 msgid "Export Module"
-msgstr "エクスポートが完了しました"
+msgstr "モジュールをエクスポート"
 
 msgid "Export OUs"
 msgstr "OU をエクスポート"
 
-#, fuzzy
 msgid "Export Printer"
 msgstr "プリンターをエクスポート"
 
@@ -6148,21 +6091,17 @@ msgstr "プリンターをエクスポート"
 msgid "Export Providers"
 msgstr "プリンターをエクスポート"
 
-#, fuzzy
 msgid "Export Snapin"
-msgstr "Capone をエクスポート"
+msgstr "スナップインをエクスポート"
 
-#, fuzzy
 msgid "Export Software"
-msgstr "サイトをエクスポート"
+msgstr "ソフトウェアをエクスポート"
 
-#, fuzzy
 msgid "Export Storage Group"
-msgstr "ストレージグループ"
+msgstr "ストレージグループをエクスポート"
 
-#, fuzzy
 msgid "Export Storage Node"
-msgstr "ストレージノード"
+msgstr "ストレージノードをエクスポート"
 
 msgid "Export Subnet Groups"
 msgstr "サブネットグループをエクスポート"
@@ -6176,9 +6115,8 @@ msgstr "タスク状態をエクスポート"
 msgid "Export Task Types"
 msgstr "タスクタイプをエクスポート"
 
-#, fuzzy
 msgid "Export User"
-msgstr "OU をエクスポート"
+msgstr "ユーザーをエクスポート"
 
 msgid "Export WOL Broadcasts"
 msgstr "WOL ブロードキャストをエクスポート"
@@ -6193,9 +6131,8 @@ msgstr ""
 msgid "Export every %s as a fog-export document"
 msgstr ""
 
-#, fuzzy
 msgid "Export iPXE Menu Items"
-msgstr "iPXE メニュー項目設定"
+msgstr "iPXE メニュー項目をエクスポート"
 
 msgid "Export the database"
 msgstr "データベースをエクスポート"
@@ -6383,7 +6320,7 @@ msgid "FOG removes this interface and its address. A DHCP scope on it stops serv
 msgstr ""
 
 msgid "FOG sends a signed message to this URL when a task ends. The next window shows the signing secret once."
-msgstr ""
+msgstr "タスクが終了すると、FOG はこの URL に署名付きメッセージを送信します。次の画面で、署名用のシークレットが一度だけ表示されます。"
 
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
 msgstr ""
@@ -6397,9 +6334,8 @@ msgstr ""
 msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
 msgstr ""
 
-#, fuzzy
 msgid "FOG test email"
-msgstr "FOG には少なくとも"
+msgstr "FOG テストメール"
 
 msgid "FOG uses certificates for three unrelated jobs: the web server, the encrypted fog-client check-in, and the signature on the FOS kernels. They are issued by separate CAs beneath one anchor, so replacing any one of them leaves the other two alone."
 msgstr "FOG は、Web サーバー、暗号化された FOG クライアントのチェックイン、FOS カーネルの署名という 3 つの異なる用途で証明書を使用します。これらは共通の信頼の起点の下にある別々の CA から発行されるため、いずれか 1 つの証明書を置き換えても、残りの 2 つには影響しません。"
@@ -6671,19 +6607,17 @@ msgid "Failing"
 msgstr "失敗しました"
 
 msgid "Failing since"
-msgstr ""
+msgstr "失敗開始日時"
 
 #, php-format
 msgid "Failure Rate, Last %d Days"
 msgstr ""
 
-#, fuzzy
 msgid "Failure report"
-msgstr "管理対象ホスト全体のレポート"
+msgstr "失敗レポート"
 
-#, fuzzy
 msgid "Failures"
-msgstr "失敗しました"
+msgstr "失敗回数"
 
 msgid "Failures by snapin"
 msgstr "スナップイン別の失敗件数"
@@ -6753,9 +6687,8 @@ msgstr "ファイルをダウンロードしました！"
 msgid "File exists only on the target, keeping it: %s on %s"
 msgstr ""
 
-#, fuzzy
 msgid "File format"
-msgstr "フォーム"
+msgstr "ファイル形式"
 
 msgid "File hash mismatch"
 msgstr "ファイルのハッシュ値が一致しません"
@@ -6778,9 +6711,8 @@ msgstr "ファイルをストレージノードへアップロードし、Secure
 msgid "File uploaded to storage node!"
 msgstr "ファイルをストレージノードへアップロードしました！"
 
-#, fuzzy
 msgid "File version"
-msgstr "すべてのバージョン"
+msgstr "ファイルバージョン"
 
 msgid "Files Deleted List"
 msgstr "削除済みファイル一覧"
@@ -6798,9 +6730,8 @@ msgstr ""
 msgid "Files only on a target node are removed"
 msgstr ""
 
-#, fuzzy
 msgid "Files read"
-msgstr "内容を確認しました"
+msgstr "ファイル読み取り日時"
 
 msgid "Filesize"
 msgstr "ファイルサイズ"
@@ -6935,13 +6866,11 @@ msgstr "強制開始に失敗しました"
 msgid "Force netboot over HTTPS"
 msgstr "HTTPS 経由のネットワークブートを強制"
 
-#, fuzzy
 msgid "Force start"
-msgstr "タスクを強制開始"
+msgstr "強制開始"
 
-#, fuzzy
 msgid "Forced"
-msgstr "強制"
+msgstr "強制開始設定済み"
 
 msgid "Foreign key preparation"
 msgstr "外部キーの準備"
@@ -7007,9 +6936,8 @@ msgstr "表示名"
 msgid "From"
 msgstr "開始日時"
 
-#, fuzzy
 msgid "From address"
-msgstr "自宅住所"
+msgstr "送信元アドレス"
 
 msgid "Full"
 msgstr ""
@@ -7076,27 +7004,25 @@ msgstr "このサーバーのルーティング情報とモデルのメタデー
 msgid "Generating another request makes a new key and replaces this one. A certificate issued from this request would then be refused, so only do that if this request is not going to be signed."
 msgstr "別の署名要求を生成すると、新しい鍵が生成され、現在の鍵が置き換えられます。現在の署名要求から発行された証明書は使用できなくなるため、この要求に署名してもらう予定がない場合にのみ実行してください。"
 
-#, fuzzy
 msgid "Generation"
-msgstr "生成"
+msgstr "世代"
 
 #, php-format
 msgid "Generation %1$d of image ID %2$d on %3$s was archived after all: its history entry is pending again"
 msgstr ""
 
-#, fuzzy, php-format
+#, php-format
 msgid "Generation %d updated."
-msgstr "生成"
+msgstr "第 %d 世代を更新しました。"
 
-#, fuzzy
 msgid "Generation Updated"
-msgstr "生成"
+msgstr "世代を更新しました"
 
 msgid "Generation history is off for this image."
-msgstr ""
+msgstr "このイメージでは世代管理が無効になっています。"
 
 msgid "Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration."
-msgstr ""
+msgstr "世代管理が無効になっています。「FOG 構成」で IMAGEARCHIVEGENERATIONS を設定してください。"
 
 msgid "Generations"
 msgstr "世代"
@@ -7105,13 +7031,11 @@ msgstr "世代"
 msgid "Generations Failed"
 msgstr "生成"
 
-#, fuzzy
 msgid "Generations to keep"
-msgstr "生成"
+msgstr "保持する世代数"
 
-#, fuzzy
 msgid "Generations to keep must be empty or a whole number from 0 to 100."
-msgstr "0～100 の整数で指定してください"
+msgstr "保持する世代数は 0～100 の整数で指定するか、空欄にしてください。"
 
 msgid "Generic LDAP"
 msgstr "汎用 LDAP"
@@ -7149,12 +7073,11 @@ msgstr ""
 msgid "Give protected, label, or both."
 msgstr ""
 
-#, fuzzy
 msgid "Give the client a name saying what it is for."
-msgstr "トークンの用途が分かる名前を付けてください。"
+msgstr "クライアントの用途が分かる名前を付けてください。"
 
 msgid "Give the endpoint a URL."
-msgstr ""
+msgstr "エンドポイントの URL を入力してください。"
 
 msgid "Give the token a name saying what it is for."
 msgstr "トークンの用途が分かる名前を付けてください。"
@@ -7833,7 +7756,7 @@ msgid "Hosts that grant this bundle"
 msgstr ""
 
 msgid "Hosts whose FOG Client was refused by this server and has not authenticated since. A host leaves this list on its next successful check-in. The handshake identifies a host by its MAC address, so compare the From address with the host before acting on a row."
-msgstr ""
+msgstr "このサーバーに FOG Client の接続を拒否され、その後も認証に成功していないホストです。次回のチェックインに成功すると一覧から消えます。ハンドシェイクでは MAC アドレスでホストを識別するため、対処する前に「送信元アドレス」がホストと一致するか確認してください。"
 
 msgid "Hosts whose most recent disk health report holds a failing or hot disk. A host leaves this list when its next report is clean."
 msgstr ""
@@ -7884,7 +7807,7 @@ msgid "How many minutes this PIN works, from %d to FOG_BOOT_PIN_MAX_MINUTES (def
 msgstr ""
 
 msgid "How many older generations of this image FOG keeps when it is captured again. Empty uses the global setting. 0 keeps no new history for this image. A change takes effect at the next archived capture of this image. Protected generations do not count."
-msgstr ""
+msgstr "このイメージを再キャプチャしたときに保持する過去の世代数です。空欄の場合は全体設定を使用します。0 を指定すると、このイメージの履歴は新たに保存されません。変更は次回のキャプチャでこのイメージがアーカイブされる際に反映されます。保護された世代は保持数に含まれません。"
 
 msgid "I am not the fog web server"
 msgstr "このサーバーは FOG Web サーバーではありません"
@@ -7995,13 +7918,13 @@ msgid "Ids for %s"
 msgstr "%s の ID 一覧"
 
 msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
-msgstr ""
+msgstr "変更後に FOG サーバーのアドレスで接続できなくなった場合は、何もせずにお待ちください。サーバーが自動的に変更を元に戻します。"
 
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr "無効にすると、すべてのユーザーがログオフするまでクライアントは変更を適用しません"
 
 msgid "If none is ticked, every event is sent."
-msgstr ""
+msgstr "何も選択しない場合は、すべてのイベントを送信します。"
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
 msgstr "そのブートチェーンを読み込めてもネットワークが接続されない場合は、ファームウェア内蔵の UEFI ネットワークスタックに問題があります。ブートファイル名を次の場所に設定してください"
@@ -8284,9 +8207,8 @@ msgstr "イメージのアーキテクチャ"
 msgid "Image created. It is pulled at the next pass."
 msgstr ""
 
-#, fuzzy
 msgid "Image generation"
-msgstr "イメージ全般"
+msgstr "イメージの世代"
 
 msgid "Image is invalid"
 msgstr "イメージが無効です"
@@ -8611,9 +8533,8 @@ msgstr "含める"
 msgid "Include password hashes in \"CSV (All)\" and \"JSON (All)\""
 msgstr ""
 
-#, fuzzy
 msgid "Incomplete"
-msgstr "完了"
+msgstr "未完了"
 
 msgid "Incomplete: upload all three files"
 msgstr "未完了: 3つのファイルをすべてアップロードしてください"
@@ -9299,9 +9220,8 @@ msgstr "最終展開"
 msgid "Last Deployed"
 msgstr "最終展開"
 
-#, fuzzy
 msgid "Last Duration (ms)"
-msgstr "所要時間"
+msgstr "前回の所要時間（ms）"
 
 #, fuzzy
 msgid "Last Full Read"
@@ -9310,9 +9230,8 @@ msgstr "すべてのロールを一覧表示"
 msgid "Last Ping"
 msgstr "最終 Ping 実行日時"
 
-#, fuzzy
 msgid "Last Response"
-msgstr "最終展開"
+msgstr "前回のレスポンス"
 
 #, fuzzy
 msgid "Last Run"
@@ -9321,9 +9240,8 @@ msgstr "最終 Ping 実行日時"
 msgid "Last Seen"
 msgstr "最終確認日時"
 
-#, fuzzy
 msgid "Last Status"
-msgstr "タスク状態"
+msgstr "前回のステータス"
 
 #, fuzzy
 msgid "Last Success"
@@ -9362,9 +9280,8 @@ msgstr "最終イメージ処理日時"
 msgid "Last imaging rate"
 msgstr "最終イメージ処理日時"
 
-#, fuzzy
 msgid "Last network discovery"
-msgstr "ホストのタスク履歴"
+msgstr "最終ネットワーク検出日時"
 
 msgid "Last operation result time (UTC)"
 msgstr ""
@@ -9388,9 +9305,8 @@ msgstr "最終確認日時"
 msgid "Last service cycle: %s"
 msgstr "最終イベント"
 
-#, fuzzy
 msgid "Last verified"
-msgstr "更新日時"
+msgstr "最終検証日時"
 
 msgid "Latest (upgrade at each check)"
 msgstr "最新版（チェックのたびにアップグレード）"
@@ -9436,7 +9352,7 @@ msgid "Leases read"
 msgstr "内容を確認しました"
 
 msgid "Leases the server has read."
-msgstr "サーバーが読み取ったリース。"
+msgstr "このサーバーが取得したリース情報です。"
 
 msgid "Leave blank to keep the current password"
 msgstr "現在のパスワードを維持する場合は空欄にしてください"
@@ -9570,9 +9486,8 @@ msgstr "ntfy トピックをリンクしました"
 msgid "Link software"
 msgstr "すべてのソフトウェアを一覧表示"
 
-#, fuzzy
 msgid "Link speed"
-msgstr "すべてのソフトウェアを一覧表示"
+msgstr "リンク速度"
 
 #, fuzzy
 msgid "Linked Directory Entries"
@@ -9998,9 +9913,8 @@ msgstr "イメージ処理済みのマシン"
 msgid "Machines that PXE boot cannot fix this themselves. That is the whole reason this is a deliberate setting rather than a default."
 msgstr "PXE ブートするマシンは、この問題を自身で修正できません。そのため、この設定は既定で有効にするのではなく、明示的に選択する仕組みになっています。"
 
-#, fuzzy
 msgid "Mail command"
-msgstr "スナップインコマンド"
+msgstr "メール送信コマンド"
 
 msgid "Main Navigation"
 msgstr "メインナビゲーション"
@@ -10186,9 +10100,8 @@ msgstr "0～100 の整数で指定してください"
 msgid "Max reboot re-runs: how many times a task may reboot the host and run again on a reboot_rerun answer."
 msgstr ""
 
-#, fuzzy
 msgid "Max wait"
-msgstr "最大クライアント数"
+msgstr "最大待機時間"
 
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "クラスごとの最大行数です。0 または未指定の場合は上限なしです。"
@@ -10666,9 +10579,8 @@ msgstr "新規"
 msgid "New Address"
 msgstr "アドレス"
 
-#, fuzzy
 msgid "New image"
-msgstr "イメージ"
+msgstr "新しいイメージ"
 
 msgid "New key must be a string"
 msgstr "新しいキーは文字列である必要があります"
@@ -10705,16 +10617,15 @@ msgstr ""
 msgid "News"
 msgstr "ニュース"
 
-#, fuzzy
 msgid "Next Attempt"
-msgstr "最終アクティビティ"
+msgstr "次回試行日時"
 
 #, fuzzy
 msgid "Next Number"
 msgstr "数値ではありません"
 
 msgid "Next Run"
-msgstr ""
+msgstr "次回実行日時"
 
 #, fuzzy
 msgid "Next problem"
@@ -10754,9 +10665,8 @@ msgstr "OU が選択されていません。"
 msgid "No Printer Management"
 msgstr "プリンター管理なし"
 
-#, fuzzy
 msgid "No Report"
-msgstr "レポート"
+msgstr "報告なし"
 
 msgid "No access is allowed"
 msgstr "アクセスは許可されていません"
@@ -10767,9 +10677,8 @@ msgstr ""
 msgid "No active task found for this host"
 msgstr "このホストに実行中のタスクが見つかりません"
 
-#, fuzzy
 msgid "No active tasks"
-msgstr "実行中のタスク"
+msgstr "実行中のタスクはありません"
 
 msgid "No active tasks to cancel for this group"
 msgstr "このグループにはキャンセルできる実行中のタスクがありません"
@@ -10799,13 +10708,11 @@ msgstr "%d 件のアーキテクチャを更新しました。"
 msgid "No archive was uploaded."
 msgstr "アーカイブがアップロードされていません。"
 
-#, fuzzy
 msgid "No archived generations."
-msgstr "該当するトークンが存在しません。"
+msgstr "アーカイブ済みの世代はありません。"
 
-#, fuzzy
 msgid "No attempts were made yet."
-msgstr "このグループにはまだホストが関連付けられていません"
+msgstr "まだ配信を試みていません。"
 
 msgid "No bandwidth budget for this node; starting the session"
 msgstr ""
@@ -10852,9 +10759,8 @@ msgstr "このホストに有効なイメージが定義されていません"
 msgid "No enabled storage node record is on this machine"
 msgstr "このイメージに割り当てられたストレージグループがありません"
 
-#, fuzzy
 msgid "No error report was recorded for this task."
-msgstr "このグループにはまだホストが関連付けられていません"
+msgstr "このタスクのエラーレポートは記録されていません。"
 
 msgid "No external data to download the file from"
 msgstr "ファイルのダウンロード元となる外部データがありません"
@@ -10924,9 +10830,8 @@ msgstr "ホストの削除元となるグループ「%s」が存在しません"
 msgid "No groups are being created or selected"
 msgstr "作成または選択するグループがありません"
 
-#, fuzzy
 msgid "No host can be retried."
-msgstr "ホストが選択されていません"
+msgstr "再試行できるホストはありません。"
 
 #, fuzzy
 msgid "No host has joined this session yet."
@@ -11122,9 +11027,8 @@ msgstr "レポートの本文が指定されていません"
 msgid "No request is pending."
 msgstr "保留中の要求はありません。"
 
-#, fuzzy
 msgid "No restore requests."
-msgstr "このリクエスト"
+msgstr "復元リクエストはありません。"
 
 msgid "No role assigned"
 msgstr "ロールが割り当てられていません"
@@ -11153,7 +11057,7 @@ msgid "No scope has this name."
 msgstr "個人設定を保存しました。"
 
 msgid "No secret has this name. Use Add secret."
-msgstr "この名前のシークレットはありません。「シークレットを追加」を使用してください。"
+msgstr "指定した名前のシークレットは登録されていません。新規登録する場合は「シークレットを追加」ボタンを選択してください。"
 
 msgid "No secret was selected"
 msgstr "シークレットが選択されていません"
@@ -11276,9 +11180,8 @@ msgstr "このスナップインに割り当てられたストレージグルー
 msgid "No such %s."
 msgstr "該当するユーザーが存在しません。"
 
-#, fuzzy
 msgid "No such boot PIN."
-msgstr "該当するユーザーが存在しません。"
+msgstr "該当するブート PIN がありません。"
 
 msgid "No such enrollment, or no such action."
 msgstr "該当する登録要求または操作が存在しません。"
@@ -11296,9 +11199,8 @@ msgstr "該当するトークンが存在しません。"
 msgid "No such host, or the host has no seat for that OS."
 msgstr ""
 
-#, fuzzy
 msgid "No such host."
-msgstr "該当するユーザーが存在しません。"
+msgstr "該当するホストが存在しません。"
 
 #, fuzzy
 msgid "No such image or generation."
@@ -11325,9 +11227,8 @@ msgstr "該当するユーザーが存在しません。"
 msgid "No such multicast session, or it has hosts outside your sites."
 msgstr "このモジュールには設定可能な項目がありません。"
 
-#, fuzzy
 msgid "No such multicast session."
-msgstr "マルチキャストセッション"
+msgstr "該当するマルチキャストセッションが存在しません。"
 
 msgid "No such object."
 msgstr "該当するオブジェクトが存在しません。"
@@ -11340,9 +11241,8 @@ msgstr "該当するユーザーが存在しません。"
 msgid "No such server."
 msgstr "該当するユーザーが存在しません。"
 
-#, fuzzy
 msgid "No such task."
-msgstr "該当するトークンが存在しません。"
+msgstr "該当するタスクが存在しません。"
 
 msgid "No such token."
 msgstr "該当するトークンが存在しません。"
@@ -11460,9 +11360,8 @@ msgstr ""
 msgid "None of the requested scopes may be granted."
 msgstr "追加するホストが選択されていません"
 
-#, fuzzy
 msgid "None of the selected hosts can be retried."
-msgstr "追加するホストが選択されていません"
+msgstr "選択したホストに再試行できるものはありません。"
 
 msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
 msgstr ""
@@ -11516,7 +11415,6 @@ msgstr "認識できる形式の SQL ダンプではありません。"
 msgid "Not allowed here"
 msgstr "ここでは許可されていません"
 
-#, fuzzy
 msgid "Not available"
 msgstr "利用不可"
 
@@ -11837,33 +11735,26 @@ msgstr "最終ページの場合は null になります。"
 msgid "Numeric OS family id the installer recorded. A second encoding of FOG_os_name whose meaning has changed between releases; prefer FOG_os_name."
 msgstr "インストーラーが記録した OS ファミリーの数値 ID です。FOG_os_name の別形式ですが、その意味はリリースによって変更されています。FOG_os_name の使用を推奨します。"
 
-#, fuzzy
 msgid "OAuth Client Created"
-msgstr "API トークンを作成しました"
+msgstr "OAuth クライアントを作成しました"
 
-#, fuzzy
 msgid "OAuth Client Failed"
-msgstr "API トークンの処理に失敗しました"
+msgstr "OAuth クライアントの処理に失敗しました"
 
-#, fuzzy
 msgid "OAuth Client Updated"
-msgstr "クライアントアップデーター"
+msgstr "OAuth クライアントを更新しました"
 
-#, fuzzy
 msgid "OAuth Clients"
-msgstr "クライアント"
+msgstr "OAuth クライアント"
 
-#, fuzzy
 msgid "OAuth Clients Deleted"
-msgstr "ブートファイルを削除しました"
+msgstr "OAuth クライアントを削除しました"
 
-#, fuzzy
 msgid "OAuth Clients Updated"
-msgstr "クライアントアップデーター"
+msgstr "OAuth クライアントを更新しました"
 
-#, fuzzy
 msgid "OAuth client created!"
-msgstr "セッションを作成しました！"
+msgstr "OAuth クライアントを作成しました！"
 
 msgid "OS"
 msgstr "OS"
@@ -12087,7 +11978,7 @@ msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 msgid "Only a deploy or a capture task can be forced to start."
-msgstr ""
+msgstr "強制開始できるのは展開またはキャプチャタスクのみです。"
 
 msgid "Only a host or a group can start a task"
 msgstr ""
@@ -12180,7 +12071,7 @@ msgid "Only iPXE and UEFI PXE clients get a DHCPv6 address. Other clients use SL
 msgstr ""
 
 msgid "Only leases with no FOG host"
-msgstr "FOG ホストのないリースのみ"
+msgstr "FOG に未登録のホストのリースのみ"
 
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr "プライベート CA を使用した HTTPS ネットワークブートにのみ必要で、インストールのたびにビルドに 10～25 分かかります。また、Secure Boot を簡単にするどころか複雑にします。プライベート CA を含むバイナリは upstream が署名したものではないため、MOK で署名した FOG ビルドにブートチェーンを引き継ぐ必要があり、その前に MOK を登録しなければなりません。"
@@ -12200,9 +12091,8 @@ msgstr ""
 msgid "Open VNC Connection To"
 msgstr "次への VNC 接続を開く"
 
-#, fuzzy
 msgid "Open the new session"
-msgstr "新しいセッションタスクを作成"
+msgstr "新しいセッションを開く"
 
 #, fuzzy
 msgid "Open the page"
@@ -12359,9 +12249,8 @@ msgstr "1 年超"
 msgid "Over the certificate being renewed: the same gate as poll binds the caller to its host, and the body carries a request for the same key. The answer is the enroll \"issued\" shape. A request for any other key is refused; a key change goes through enroll and an admin."
 msgstr "更新対象の証明書に対して、ポーリングと同じ認証処理で呼び出し元をホストに紐付け、リクエスト本文に同じ鍵に対する署名要求を含めます。応答は登録時の「発行済み」と同じ形式です。別の鍵に対する要求は拒否されます。鍵を変更する場合は、登録手続きと管理者による操作が必要です。"
 
-#, fuzzy
 msgid "Overall progress"
-msgstr "進行状況"
+msgstr "全体の進行状況"
 
 msgid "Overview"
 msgstr "概要"
@@ -12520,7 +12409,6 @@ msgstr ""
 msgid "Pause Reload"
 msgstr "再読み込みを一時停止"
 
-#, fuzzy
 msgid "Paused"
 msgstr "一時停止"
 
@@ -12938,7 +12826,7 @@ msgid "Post-download Scripts"
 msgstr "ダウンロード後スクリプト"
 
 msgid "Post-download Scripts (runs as root on every deploy)"
-msgstr "ダウンロード後スクリプト（デプロイのたびに root として実行）"
+msgstr "ダウンロード後スクリプト（デプロイのたびに root 権限で実行）"
 
 msgid "Post-init"
 msgstr "初期化後"
@@ -12974,9 +12862,8 @@ msgstr "PowerShell x64 スクリプト"
 msgid "Pre-filled with what FOG would ask for. Prefix an address with IP: if it is not obvious. Removing this server's own name is allowed and warned about: netboot and FOG's own calls to itself address it by a name the certificate carries."
 msgstr "FOG が通常要求する値をあらかじめ入力しています。アドレスが IP アドレスだと分かりにくい場合は、先頭に IP: を付けてください。このサーバー自身の名前を削除することもできますが、警告が表示されます。ネットワークブートや FOG 自身からの接続では、証明書に含まれる名前でこのサーバーにアクセスする必要があるためです。"
 
-#, fuzzy
 msgid "Predicted"
-msgstr "保護済み"
+msgstr "予測時間"
 
 #. translators: %1$s, %2$s and %3$s are times, such as
 #. "11 min"
@@ -13035,9 +12922,8 @@ msgstr ""
 msgid "Present only when the request sent cursor. The cursor of the previous page, or null on the first page."
 msgstr ""
 
-#, fuzzy
 msgid "Preview"
-msgstr "確認してください。"
+msgstr "プレビュー"
 
 #, php-format
 msgid "Preview: %d to add, %d to change, %d the same, %d refused. Nothing is written yet."
@@ -13046,9 +12932,8 @@ msgstr ""
 msgid "Previous problem"
 msgstr ""
 
-#, fuzzy
 msgid "Previous rate"
-msgstr "確認してください。"
+msgstr "前回の転送速度"
 
 msgid "Primary"
 msgstr "プライマリ"
@@ -13152,11 +13037,10 @@ msgid "Private keys are readable by the web server"
 msgstr "秘密鍵が Web サーバーから読み取り可能です"
 
 msgid "Problem"
-msgstr ""
+msgstr "問題"
 
-#, fuzzy
 msgid "Problems"
-msgstr "数値ではありません"
+msgstr "問題"
 
 msgid "Processors"
 msgstr "プロセッサー"
@@ -13164,9 +13048,8 @@ msgstr "プロセッサー"
 msgid "Product Key"
 msgstr "プロダクトキー"
 
-#, fuzzy
 msgid "Profiles"
-msgstr "ローカルファイル"
+msgstr "プロファイル"
 
 msgid "Progress"
 msgstr "進行状況"
@@ -13182,9 +13065,8 @@ msgstr "ロケーションから取得するカーネル/Init"
 msgid "Proposed address"
 msgstr "自宅住所"
 
-#, fuzzy
 msgid "Protect"
-msgstr "保護済み"
+msgstr "保護"
 
 #, fuzzy
 msgid "Protect or label an archived generation"
@@ -13425,7 +13307,6 @@ msgstr "現在の値を維持する場合は空欄にしてください"
 msgid "Read the documentation"
 msgstr "現在の値を維持する場合は空欄にしてください"
 
-#, fuzzy
 msgid "Read-only"
 msgstr "読み取り専用"
 
@@ -13437,7 +13318,7 @@ msgid "Reading the DHCP leases failed"
 msgstr "サイトの更新に失敗しました！"
 
 msgid "Ready"
-msgstr ""
+msgstr "準備完了"
 
 msgid "Ready to pull"
 msgstr ""
@@ -13455,7 +13336,6 @@ msgstr "理由"
 msgid "Reboot"
 msgstr "再起動"
 
-#, fuzzy
 msgid "Reboot After Deploy"
 msgstr "展開後に再起動"
 
@@ -13463,7 +13343,7 @@ msgid "Reboot after deploy"
 msgstr "展開後に再起動"
 
 msgid "Reboot and Run Again"
-msgstr ""
+msgstr "再起動して再実行"
 
 #, php-format
 msgid "Reboot and run again limit (%d) reached."
@@ -13519,7 +13399,7 @@ msgid "Records"
 msgstr "レコード"
 
 msgid "Redeliver"
-msgstr ""
+msgstr "再配信"
 
 msgid "Redirect HTTP to HTTPS"
 msgstr "HTTP から HTTPS へリダイレクト"
@@ -13850,7 +13730,7 @@ msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. N
 msgstr "ロール名の一意性を確保するため、重複するロール名 %d 件を変更しました。アクセス権は変更されていません。"
 
 msgid "Repair attempts"
-msgstr ""
+msgstr "修復試行回数"
 
 #, php-format
 msgid "Repaired %1$d orphaned work row(s) across %2$d column(s)"
@@ -13922,9 +13802,8 @@ msgstr ""
 msgid "Request %d is %s. It was made %s."
 msgstr ""
 
-#, fuzzy
 msgid "Request PIN"
-msgstr "要求済み"
+msgstr "PIN を発行"
 
 msgid "Request a boot PIN for a multicast session"
 msgstr ""
@@ -14053,29 +13932,25 @@ msgstr "このグループのホスト %d 台をすべて再起動しますか�
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr "選択したマシンを再起動します。シャットダウンと同様に、FOG クライアントが次回のチェックイン時に実行します。"
 
-#, fuzzy
 msgid "Restore"
-msgstr "再起動"
+msgstr "復元"
 
 #, fuzzy
 msgid "Restore Failed"
 msgstr "設定に失敗しました"
 
-#, fuzzy
 msgid "Restore Generation"
-msgstr "生成"
+msgstr "世代を復元"
 
-#, fuzzy
 msgid "Restore Generation Failed"
-msgstr "設定に失敗しました"
+msgstr "世代の復元に失敗しました"
 
 #, fuzzy
 msgid "Restore Partly Done"
 msgstr "目標エージェントバージョン"
 
-#, fuzzy
 msgid "Restore Requests"
-msgstr "このリクエスト"
+msgstr "復元リクエスト"
 
 msgid "Restore an archived generation as a new image"
 msgstr ""
@@ -14088,23 +13963,22 @@ msgstr ""
 msgid "Restore child failed for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
-#, fuzzy
 msgid "Restore generation {generation} as a new image?"
-msgstr "ノードがイメージの配布元になります"
+msgstr "第 {generation} 世代を新しいイメージとして復元しますか？"
 
 msgid "Restore generation {generation} as a new image? It needs about {size} free on the storage node."
-msgstr ""
+msgstr "第 {generation} 世代を新しいイメージとして復元しますか？ストレージノードに約 {size} の空き容量が必要です。"
 
 msgid "Restore makes a new, disabled image from a generation."
-msgstr ""
+msgstr "復元すると、選択した世代から新しいイメージが無効な状態で作成されます。"
 
 #, php-format
 msgid "Restore of generation %1$d of image ID %2$d failed: %3$s"
 msgstr ""
 
-#, fuzzy, php-format
+#, php-format
 msgid "Restore of generation %d requested."
-msgstr "使用中の証明書"
+msgstr "第 %d 世代の復元をリクエストしました。"
 
 msgid "Restore selected"
 msgstr "選択した項目を復元"
@@ -14139,7 +14013,7 @@ msgid "Resume Reload"
 msgstr "再読み込みを再開"
 
 msgid "Resume this paused endpoint"
-msgstr ""
+msgstr "このエンドポイントへの配信を再開"
 
 msgid "Retention Runner"
 msgstr "保持期間処理サービス"
@@ -14159,12 +14033,11 @@ msgstr "保持期間に基づく削除処理に失敗しました"
 msgid "Retry"
 msgstr "再試行"
 
-#, fuzzy
 msgid "Retry Failed"
-msgstr "設定に失敗しました"
+msgstr "再試行に失敗"
 
 msgid "Retry incomplete hosts"
-msgstr ""
+msgstr "未完了のホストを再試行"
 
 msgid "Return Code"
 msgstr "戻りコード"
@@ -14225,9 +14098,8 @@ msgstr "エージェント登録トークンを失効させる"
 msgid "Revoke selected"
 msgstr "選択した項目を失効させる"
 
-#, fuzzy
 msgid "Revoke {0} {node}"
-msgstr "選択項目を削除"
+msgstr "{node}を {0} 件失効させる"
 
 #, fuzzy
 msgid "Revoked"
@@ -14315,17 +14187,14 @@ msgstr "ルート CA 証明書をインポートしました"
 msgid "Root removed"
 msgstr "ルート CA 証明書を削除しました"
 
-#, fuzzy
 msgid "Rotate"
-msgstr "状態"
+msgstr "更新"
 
-#, fuzzy
 msgid "Rotate secret"
-msgstr "フィルターを保存"
+msgstr "シークレットを更新"
 
-#, fuzzy
 msgid "Rotate the signing secret"
-msgstr "証明書署名要求を生成"
+msgstr "署名用シークレットを更新"
 
 msgid "Rotate the signing secret of a webhook endpoint"
 msgstr ""
@@ -14418,7 +14287,7 @@ msgid "Run the FOG installer once to show these names."
 msgstr ""
 
 msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
-msgstr ""
+msgstr "FOG インストーラーを実行するか、/opt/fog/pki/renewal-helper --zone web を実行してください。"
 
 msgid "Run the rules now over every host that is set to Automatic?"
 msgstr ""
@@ -14508,9 +14377,8 @@ msgstr "変更を保存"
 msgid "Save completed but no valid ID was assigned (insertId=0). Possible duplicate-key update or missing auto-increment."
 msgstr "保存は完了しましたが、有効な ID が割り当てられませんでした（insertId=0）。重複キーによる更新、または自動採番が設定されていない可能性があります。"
 
-#, fuzzy
 msgid "Save label"
-msgstr "変更を保存"
+msgstr "ラベルを保存"
 
 msgid "Save or undo the software changes below first."
 msgstr ""
@@ -14624,7 +14492,6 @@ msgstr "スキーマの検査と整理"
 msgid "Schema updated successfully!"
 msgstr "スキーマを更新しました！"
 
-#, fuzzy
 msgid "Scope"
 msgstr "スコープ"
 
@@ -14793,9 +14660,8 @@ msgstr "シークレットを更新"
 msgid "Secret added!"
 msgstr "シークレットを追加しました！"
 
-#, fuzzy
 msgid "Secret copied."
-msgstr "サイトを更新しました！"
+msgstr "シークレットをコピーしました。"
 
 msgid "Secret deleted!"
 msgstr "シークレットを削除しました！"
@@ -14803,9 +14669,8 @@ msgstr "シークレットを削除しました！"
 msgid "Secret name"
 msgstr "シークレット名"
 
-#, fuzzy
 msgid "Secret rotated!"
-msgstr "サイトを更新しました！"
+msgstr "シークレットを更新しました！"
 
 msgid "Secret updated!"
 msgstr "シークレットを更新しました！"
@@ -14857,7 +14722,7 @@ msgid "Secure channel status unknown"
 msgstr ""
 
 msgid "Security token does not match"
-msgstr ""
+msgstr "セキュリティトークンが一致しません"
 
 msgid "See all results"
 msgstr "すべての結果を表示"
@@ -14901,12 +14766,11 @@ msgstr "概要を表示するイメージを選択してください。"
 msgid "Select at least one item to restore."
 msgstr "復元する項目を 1 つ以上選択してください。"
 
-#, fuzzy
 msgid "Select one client to rotate."
-msgstr "実行するスナップインを選択"
+msgstr "シークレットを更新するクライアントを 1 件選択してください。"
 
 msgid "Select the secret and copy it by hand."
-msgstr ""
+msgstr "シークレットを選択して手動でコピーしてください。"
 
 msgid "Selectable on"
 msgstr "次の環境で選択可能:"
@@ -14922,7 +14786,7 @@ msgid "Self-test"
 msgstr "最新版"
 
 msgid "Send a test email to"
-msgstr ""
+msgstr "テストメールの送信先"
 
 msgid "Send a test event to a webhook endpoint"
 msgstr ""
@@ -14931,7 +14795,7 @@ msgid "Send a webhook delivery again"
 msgstr ""
 
 msgid "Send test email"
-msgstr ""
+msgstr "テストメールを送信"
 
 msgid "Send the client credentials one way: an Authorization header or the request body, not both."
 msgstr ""
@@ -15018,7 +14882,7 @@ msgid "Server appears to be offline or unavailable!"
 msgstr "サーバーがオフラインか、利用できない状態のようです！"
 
 msgid "Server cannot decrypt the client key"
-msgstr ""
+msgstr "サーバーがクライアントキーを復号できません"
 
 #, php-format
 msgid "Server default (%s)"
@@ -15084,7 +14948,6 @@ msgstr "サービス開始"
 msgid "Service unavailable"
 msgstr "ノードは利用できません"
 
-#, fuzzy
 msgid "Services"
 msgstr "サービス"
 
@@ -15142,9 +15005,8 @@ msgstr "セッション名"
 msgid "Session Timeout"
 msgstr "セッションタイムアウト"
 
-#, fuzzy
 msgid "Session clients"
-msgstr "セッションタイムアウト"
+msgstr "セッションのクライアント"
 
 msgid "Session created!"
 msgstr "セッションを作成しました！"
@@ -15315,13 +15177,11 @@ msgstr "グループ内のすべてのノードへ"
 msgid "Shutdown"
 msgstr "シャットダウン"
 
-#, fuzzy
 msgid "Shutdown After Deploy"
 msgstr "展開後にシャットダウン"
 
-#, fuzzy
 msgid "Shutdown Change Failed"
-msgstr "シャットダウン"
+msgstr "シャットダウン設定の変更に失敗"
 
 msgid "Shutdown after deploy"
 msgstr "展開後にシャットダウン"
@@ -15831,9 +15691,8 @@ msgstr ""
 msgid "Specified download URL not allowed!"
 msgstr "指定されたダウンロード URL は許可されていません！"
 
-#, fuzzy
 msgid "Speed"
-msgstr "CPU 速度"
+msgstr "速度"
 
 msgid "Split"
 msgstr ""
@@ -15881,10 +15740,10 @@ msgid "Start the sessions"
 msgstr "マルチキャストセッション"
 
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
-msgstr ""
+msgstr "参加済みのホストで今すぐ転送を開始しますか？未参加のホストの転送タスクはすべてキャンセルされます。"
 
 msgid "Start this task now, even if its storage node has no free slot?"
-msgstr ""
+msgstr "ストレージノードに空きスロットがなくても、このタスクを今すぐ開始しますか？"
 
 msgid "Started"
 msgstr "開始済み"
@@ -16310,7 +16169,7 @@ msgid "Supported here: %s."
 msgstr "ここでサポートされている項目: %s。"
 
 msgid "Switch"
-msgstr ""
+msgstr "スイッチ"
 
 msgid "Sync Enabled"
 msgstr "同期を有効化"
@@ -16545,13 +16404,11 @@ msgstr "タスクのアクティビティ"
 msgid "Task can never run and was marked failed"
 msgstr "このタスクは実行できないため、失敗として記録しました"
 
-#, fuzzy
 msgid "Task canceled"
-msgstr "タスクに失敗しました"
+msgstr "タスクのキャンセル"
 
-#, fuzzy
 msgid "Task completed"
-msgstr "次の対象で完了しました"
+msgstr "タスク完了"
 
 msgid "Task completed; a HOST_TASKING_COMPLETE listener failed"
 msgstr ""
@@ -16584,14 +16441,13 @@ msgid "Task completed; the task log row was not written"
 msgstr ""
 
 msgid "Task failed"
-msgstr "タスクに失敗しました"
+msgstr "タスク失敗"
 
 msgid "Task finished"
 msgstr "タスクが終了しました"
 
-#, fuzzy
 msgid "Task forced to start."
-msgstr "タスクを強制開始しました"
+msgstr "タスクに強制開始を設定しました。"
 
 msgid "Task is not active and cannot be canceled"
 msgstr "タスクは実行中ではないため、キャンセルできません"
@@ -16653,19 +16509,17 @@ msgstr ""
 msgid "Test"
 msgstr "最終確認日時"
 
-#, fuzzy
 msgid "Test Email Failed"
-msgstr "ブートファイルの処理に失敗しました"
+msgstr "テストメールの送信に失敗しました"
 
 msgid "Test Email Queued, Not Sent"
-msgstr ""
+msgstr "テストメールをキューに追加しましたが、送信されていません"
 
 msgid "Test Email Sent"
-msgstr ""
+msgstr "テストメールを送信しました"
 
-#, fuzzy
 msgid "Test send"
-msgstr "最終確認日時"
+msgstr "テスト送信"
 
 #, fuzzy
 msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value and category."
@@ -16674,9 +16528,8 @@ msgstr "ID と名前に対して照合する文字列です。一部のクラス
 msgid "Text to match against the name (and the id, when the text is a whole number). Matched literally: % and _ are not wildcards."
 msgstr "名前に対して照合する文字列です。文字列が整数の場合は ID とも照合します。文字列はそのまま照合され、% と _ はワイルドカードとして扱われません。"
 
-#, fuzzy
 msgid "That PIN cannot be shown."
-msgstr "この操作は元に戻せません。"
+msgstr "この PIN は表示できません。"
 
 #, fuzzy
 msgid "That PIN lifetime is too long to store."
@@ -16879,7 +16732,7 @@ msgid "The DHCP engine of this server has no IPv6 reservations."
 msgstr ""
 
 msgid "The DNS Names list is not part of a profile. The VLANs are in the file only if you may manage VLANs."
-msgstr ""
+msgstr "「DNS 名」の一覧はプロファイルに含まれません。VLAN は、VLAN の管理権限がある場合のみ含まれます。"
 
 #, fuzzy
 msgid "The DNS record was deleted."
@@ -16938,9 +16791,8 @@ msgid "The HTTPS certificate expires in %d day"
 msgid_plural "The HTTPS certificate expires in %d days"
 msgstr[0] "証明書が拒否されました"
 
-#, fuzzy
 msgid "The HTTPS certificate has expired"
-msgstr "証明書が拒否されました"
+msgstr "HTTPS 証明書の有効期限が切れています"
 
 msgid "The ID token carries no subject"
 msgstr "ID トークンに subject（sub）が含まれていません"
@@ -17008,13 +16860,13 @@ msgid "The PHP ssh2 extension is not loaded"
 msgstr "ホストへ Ping を実行するには PHP の sockets 拡張機能が必要です"
 
 msgid "The PIN stops working at once."
-msgstr ""
+msgstr "この PIN は直ちに使えなくなります。"
 
 msgid "The PIN stops working at once. Revoking a PIN that is already revoked succeeds. Audited as bootpin.revoked."
 msgstr ""
 
 msgid "The PIN works for any number of hosts until it expires or is revoked. It deploys this image only. A host keeps its own assigned image."
-msgstr ""
+msgstr "この PIN は、有効期限が切れるか失効させるまで、何台のホストでも使用できます。展開できるのはこのイメージだけです。各ホストに割り当てられているイメージは変更されません。"
 
 msgid "The PIN."
 msgstr ""
@@ -17312,9 +17164,8 @@ msgstr ""
 msgid "The calling user's preferences."
 msgstr "呼び出し元ユーザーの個人設定。"
 
-#, fuzzy
 msgid "The cancel did not finish. Try again."
-msgstr "アーカイブを読み取れませんでした。"
+msgstr "キャンセルが完了しませんでした。もう一度お試しください。"
 
 #, php-format
 msgid "The capture destination is a symbolic link: %s"
@@ -17377,7 +17228,7 @@ msgid "The configured LDAPS CA path cannot be read by the web server, so it is b
 msgstr "設定された LDAPS 用 CA 証明書のパスを Web サーバーが読み取れないため、この設定を無視してシステムの信頼ストアを使用します。パスを読み取り可能にするまで、プライベート CA に対する証明書検証は失敗します"
 
 msgid "The confirmation was sent. The server keeps the change."
-msgstr ""
+msgstr "確認を送信しました。サーバーは変更後の設定を維持します。"
 
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr ""
@@ -17467,16 +17318,14 @@ msgstr ""
 msgid "The delete was not confirmed"
 msgstr "削除が確認されませんでした"
 
-#, fuzzy
 msgid "The delivery is queued again."
-msgstr "月の値が無効です"
+msgstr "再配信をキューに追加しました。"
 
-#, fuzzy
 msgid "The delivery is still pending."
-msgstr "保存済みフィルター。"
+msgstr "このメッセージはまだ配信待ちです。"
 
 msgid "The deploy starts as soon as the PIN is entered. The disk checks still run."
-msgstr ""
+msgstr "PIN を入力すると直ちに展開が始まります。ディスクのチェックは省略されません。"
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "目標状態です。リビジョン、機能一覧、および一覧にある各機能の設定ブロックを含みます。エージェントが最新の状態にある場合は含まれません。"
@@ -17511,9 +17360,8 @@ msgstr "アーカイブを読み取れませんでした。"
 msgid "The end of the range is before the start."
 msgstr "範囲の終了が開始より前になっています。"
 
-#, fuzzy
 msgid "The endpoint, its deliveries and their attempts are deleted. This cannot be undone."
-msgstr "この操作は元に戻せません。"
+msgstr "エンドポイントと、その配信履歴および各配信の試行履歴をすべて削除します。この操作は元に戻せません。"
 
 msgid "The endpoint, with its new secret."
 msgstr ""
@@ -17619,19 +17467,19 @@ msgid "The file must be CSV with a header row, or JSON."
 msgstr ""
 
 msgid "The file must be a BCD store: a Windows registry hive that starts with \"regf\"."
-msgstr ""
+msgstr "「regf」で始まる Windows レジストリハイブ形式の BCD ストアを指定してください。"
 
 msgid "The file must be a boot.sdi file that starts with \"$SDI0001\"."
-msgstr ""
+msgstr "「$SDI0001」で始まる boot.sdi ファイルを指定してください。"
 
 msgid "The file must be a boot.wim file, a Windows image that starts with \"MSWIM\"."
-msgstr ""
+msgstr "「MSWIM」で始まる Windows イメージ形式の boot.wim ファイルを指定してください。"
 
 msgid "The file must be an iPXE menu export, CSV with a header row or JSON."
 msgstr ""
 
 msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
-msgstr ""
+msgstr "各項目は名前で識別されます。データベースの ID、パスワード、キー、リース情報、リクエストキューは含まれません。"
 
 msgid "The files are stored, but the database was not updated. The media is incomplete."
 msgstr "ファイルは保存されましたが、データベースは更新されませんでした。メディアは不完全です。"
@@ -17695,11 +17543,11 @@ msgstr ""
 
 #, php-format
 msgid "The folder of image %1$s contains the folder of image %2$s, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own."
-msgstr ""
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、%1$s をキャプチャすると %2$s のファイルが削除されます。%1$s のイメージパスを専用のフォルダーに変更してください。"
 
 #, php-format
 msgid "The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own."
-msgstr ""
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、このままキャプチャすると %2$s のファイルが削除されます。ファイルの移動や削除は行っていません。%1$s のイメージパスを専用のフォルダーに変更してください。"
 
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
@@ -17895,7 +17743,7 @@ msgstr "データベースが更新を拒否したため、変更はありませ
 
 #, php-format
 msgid "The image path \"%s\" names no folder, so it is the whole image store. A capture or a delete of this image would remove the files of every image. Use a folder name."
-msgstr ""
+msgstr "イメージパス「%s」にフォルダー名がなく、イメージの保存領域全体を指しています。このイメージをキャプチャまたは削除すると、すべてのイメージのファイルが削除されます。フォルダー名を指定してください。"
 
 #, php-format
 msgid "The image path %1$s contains %2$s, the folder of image %3$s. A capture or a delete of this image would remove the files of that one. Use another path."
@@ -17974,7 +17822,7 @@ msgid "The images."
 msgstr "イメージ"
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
-msgstr ""
+msgstr "インポート時は、各項目の設定画面と同じ検証が行われます。VLAN には network.vlan、メニューの表示制限には ipxe.edit の権限が必要です。"
 
 #, fuzzy
 msgid "The import failed on the server."
@@ -17996,7 +17844,7 @@ msgid "The import is not available."
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
 
 msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
-msgstr ""
+msgstr "インポートによる削除は行われません。ファイルに含まれていないスコープ、予約、VLAN、メニューの表示制限は、このサーバーにそのまま残ります。"
 
 msgid "The import never deletes. An object that the file does not hold stays on this server."
 msgstr ""
@@ -18044,7 +17892,7 @@ msgid "The item already exists"
 msgstr "このプリンター名は既に存在します"
 
 msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
-msgstr ""
+msgstr "項目は削除されましたが、一部のファイルを削除キューに追加できませんでした。残ったファイルはストレージノード上で削除してください。"
 
 msgid "The item is not a live row of this host."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
@@ -18157,7 +18005,7 @@ msgid "The mail command is %1$s, but nothing is listening on port %2$d on this s
 msgstr ""
 
 msgid "The mail command refused the email."
-msgstr ""
+msgstr "メール送信コマンドがメールを受け付けませんでした。"
 
 #, fuzzy, php-format
 msgid "The main server did not take the node report (HTTP %d)"
@@ -18427,10 +18275,10 @@ msgid "The old name of Problem. Use Problem."
 msgstr ""
 
 msgid "The old secret keeps working for 24 hours: the sender signs with both. A second rotation inside the 24 hours drops the oldest secret."
-msgstr ""
+msgstr "更新後 24 時間は古いシークレットも有効で、送信側は新旧両方のシークレットで署名します。24 時間以内に再度更新すると、最も古いシークレットは無効になります。"
 
 msgid "The old secret stops working at once, and every token this client already holds is disabled."
-msgstr ""
+msgstr "古いシークレットは直ちに使えなくなり、このクライアントがすでに持っているトークンはすべて無効になります。"
 
 msgid "The older spelling of /unisearch?q=. An optional trailing integer caps results PER CLASS, not overall, and this route is not paged -- there is no nextUrl to follow. Also reachable as /search."
 msgstr "/unisearch?q= の旧形式です。末尾に整数を追加すると、結果数が全体ではなくクラスごとに制限されます。このルートはページングに対応しておらず、次ページを示す nextUrl もありません。/search からもアクセスできます。"
@@ -18909,7 +18757,7 @@ msgid "The secret could not be saved."
 msgstr "シークレットを保存できませんでした。"
 
 msgid "The secret was rotated. The old one works for 24 hours."
-msgstr ""
+msgstr "シークレットを更新しました。古いシークレットも 24 時間は使用できます。"
 
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "選択した項目は完全に削除されます。この操作は元に戻せません。"
@@ -18918,10 +18766,10 @@ msgid "The selected site no longer exists"
 msgstr "選択したサイトは既に存在しません"
 
 msgid "The sender last ran at:"
-msgstr ""
+msgstr "最終送信処理日時:"
 
 msgid "The sender paused it after many failed deliveries. Resuming sets the count to 0."
-msgstr ""
+msgstr "配信失敗が続いたため、送信処理を一時停止しました。再開すると失敗件数が 0 に戻ります。"
 
 msgid "The server advertises AD directory identity and target-operation features."
 msgstr ""
@@ -19230,7 +19078,7 @@ msgid "The term. Because it is a path segment, a term containing / ? # or % cann
 msgstr "検索語です。パスの一部分として指定するため、/ ? # または % を含む検索語はこの方法では送信できません。代わりに /unisearch?q= を使用してください。"
 
 msgid "The time to confirm is over. The server undoes the change."
-msgstr ""
+msgstr "確認期限が過ぎたため、サーバーが変更を元に戻します。"
 
 #, php-format
 msgid "The token can read %s for Pull group."
@@ -19336,7 +19184,7 @@ msgid "The value of %s is already in use"
 msgstr "タスクを実行できるホストがありません"
 
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
-msgstr ""
+msgstr "各イメージについて、ストレージノード上のコピーの検証状態を表示します。イメージの「整合性」タブと同じ状態です。"
 
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr "ファイルにバージョンとリリースを記録できなかったため、「不明」と報告されます。PHP のエラーログを確認してください。"
@@ -19528,7 +19376,7 @@ msgstr ""
 
 #, php-format
 msgid "This WinPE media is used by the iPXE menu entry %s. Change or delete that entry first."
-msgstr ""
+msgstr "この WinPE ブートメディアは iPXE メニュー項目「%s」で使用されています。先にその項目を変更または削除してください。"
 
 msgid "This WinPE media was deleted. Its files were not stored."
 msgstr ""
@@ -19567,7 +19415,7 @@ msgid "This cannot be undone."
 msgstr "この操作は元に戻せません。"
 
 msgid "This cannot be undone. Every token the client issued is deleted with it."
-msgstr ""
+msgstr "この操作は取り消せません。クライアントとともに、そのクライアントが発行したトークンもすべて削除されます。"
 
 msgid "This change would leave no user with administrator access."
 msgstr "この変更を行うと、管理者権限を持つユーザーがいなくなります。"
@@ -19626,21 +19474,17 @@ msgstr ""
 msgid "This file is not a FOG network profile."
 msgstr ""
 
-#, fuzzy
 msgid "This file is not valid JSON."
-msgstr "月の値が無効です"
+msgstr "このファイルは有効な JSON ではありません。"
 
-#, fuzzy
 msgid "This generation is being archived or deleted."
-msgstr "保存済みフィルター。"
+msgstr "この世代はアーカイブ処理中または削除中です。"
 
-#, fuzzy
 msgid "This generation is not archived."
-msgstr "ファイルが存在しません"
+msgstr "この世代はアーカイブされていません。"
 
-#, fuzzy
 msgid "This generation is still being archived."
-msgstr "保存済みフィルター。"
+msgstr "この世代のアーカイブ処理はまだ完了していません。"
 
 #, fuzzy
 msgid "This group does not exist."
@@ -19807,7 +19651,7 @@ msgid "This is not a valid server name. Use lowercase letters, digits and hyphen
 msgstr ""
 
 msgid "This is not the file you previewed. Preview it again."
-msgstr ""
+msgstr "プレビューしたファイルと異なります。もう一度プレビューしてください。"
 
 msgid "This is not the master for this group"
 msgstr "このノードはこのグループのマスターではありません"
@@ -19869,9 +19713,8 @@ msgstr "このノードはこのグループのマスターではありません
 msgid "This is the one route that sends a private key through this web application. It is written to disk by root and never kept here, but it does pass through for the length of one request. If the certificate is a wildcard it covers hosts other than this one, so prefer route 1 or 2 where your policy allows."
 msgstr "この方法だけは、秘密鍵が Web アプリケーションを経由します。秘密鍵は root によってディスクへ書き込まれ、このアプリケーション内には保存されませんが、1 回のリクエストの間は通過します。ワイルドカード証明書の場合、このホスト以外も対象になるため、運用ポリシーが許すなら方法 1 または 2 を優先してください。"
 
-#, fuzzy
 msgid "This is the only time it is shown."
-msgstr "現在はこちらのインストーラーの使用を推奨します"
+msgstr "この PIN が表示されるのは今回限りです。"
 
 msgid "This is the only time it will be shown. FOG stores only a hash of it and cannot show it again. If you lose it, delete this token and issue another."
 msgstr "トークンが表示されるのは今回限りです。FOG が保存するのはハッシュ値だけなので、後から再表示することはできません。紛失した場合はこのトークンを削除し、新しいトークンを発行してください。"
@@ -19879,13 +19722,11 @@ msgstr "トークンが表示されるのは今回限りです。FOG が保存�
 msgid "This is the only time it will be shown. Hand it to the person or service it was issued for &mdash; you are seeing a credential that belongs to another account."
 msgstr "この認証情報が表示されるのは今回限りです。発行先の本人またはサービスへ安全に渡してください &mdash; 現在表示されているのは別のアカウントに属する認証情報です。"
 
-#, fuzzy
 msgid "This is the only time the secret is shown. FOG stores it encrypted and cannot show it again."
-msgstr "トークンが表示されるのは今回限りです。FOG が保存するのはハッシュ値だけなので、後から再表示することはできません。紛失した場合はこのトークンを削除し、新しいトークンを発行してください。"
+msgstr "シークレットが表示されるのは今回限りです。FOG は暗号化して保存しますが、後から再表示することはできません。"
 
-#, fuzzy
 msgid "This is the only time the secret will be shown. FOG stores only a hash of it. If you lose it, rotate the secret."
-msgstr "トークンが表示されるのは今回限りです。FOG が保存するのはハッシュ値だけなので、後から再表示することはできません。紛失した場合はこのトークンを削除し、新しいトークンを発行してください。"
+msgstr "シークレットが表示されるのは今回限りです。FOG が保存するのはハッシュ値だけです。紛失した場合はシークレットを更新してください。"
 
 msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
 msgstr "これは PXE メニューから登録した後、MokManager の「View key」画面に表示される値です。この登録方法では上記のスクリプトを実行しないため、代わりにこの値と照合してください。"
@@ -20156,9 +19997,8 @@ msgstr "このイメージがサーバー上で使用しているディスク容
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
-#, fuzzy
 msgid "This task is already forced to start."
-msgstr "タスクを強制開始しました"
+msgstr "このタスクには既に強制開始が設定されています。"
 
 msgid "This task is not waiting to start."
 msgstr "このタスクは開始待ちではありません。"
@@ -20283,7 +20123,7 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
-msgstr ""
+msgstr "プロファイルを復元するには、以前エクスポートしたファイルをインポートします。ファイルを選択して「プレビュー」をクリックしてください。「適用」をクリックするまで設定は書き込まれません。"
 
 msgid "Toggle Dropdown"
 msgstr "ドロップダウンを開閉"
@@ -20311,9 +20151,8 @@ msgstr "トークンの作成に失敗しました"
 msgid "Token Save Success"
 msgstr "トークンを作成しました"
 
-#, fuzzy
 msgid "Token URL"
-msgstr "トークンのレコード。"
+msgstr "トークン URL"
 
 msgid "Token created. Copy it now."
 msgstr "トークンを作成しました。今すぐコピーしてください。"
@@ -20425,7 +20264,7 @@ msgid "Turning this on lets an API credential cross the network in clear text: a
 msgstr ""
 
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
-msgstr ""
+msgstr "ホストが 2 台以上の場合は新しいマルチキャストセッションを作成し、1 台の場合はユニキャストで展開します。"
 
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr "上のガイドには 2 つの登録方法が記載されています。上記のキットを使用する Live USB 方式と、クライアントを PXE ブートして「Enroll Secure Boot Key」を選択する方式です。後者では MOK.der がネットワークから自動取得されるため、USB メモリは不要です。"
@@ -20506,9 +20345,8 @@ msgstr "タスクを更新できません"
 msgid "Unable to find the capture folder of the host"
 msgstr "実際のホストと推定される対象を特定できません"
 
-#, fuzzy
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
-msgstr "レコードを書き込めませんでした。"
+msgstr "削除済みメニュー項目にコピーを保存できなかったため、何も削除していません。"
 
 #, fuzzy
 msgid "Unable to list the MAC addresses of a host"
@@ -20612,7 +20450,7 @@ msgid "Unattended"
 msgstr "帰属先不明"
 
 msgid "Unattended deploy: skip the image confirmation"
-msgstr ""
+msgstr "無人展開：イメージの確認画面を省略"
 
 msgid "Unattributed"
 msgstr "帰属先不明"
@@ -20639,7 +20477,7 @@ msgid "Unchanged - type to replace"
 msgstr ""
 
 msgid "Unchanged - use Reset Token to replace"
-msgstr ""
+msgstr "変更なし。置き換えるには「トークンをリセット」を使用"
 
 msgid "Unclassified"
 msgstr "分類なし"
@@ -20819,9 +20657,8 @@ msgstr "ページ分割も件数上限もありません。大きなテーブル
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
 msgstr "ページ分割も件数上限もありません。任意のフィルターと、ID の代わりに返すフィールド名を末尾に任意で指定できます。"
 
-#, fuzzy
 msgid "Unprotect"
-msgstr "保護済み"
+msgstr "保護を解除"
 
 #, fuzzy
 msgid "Unreachable since:"
@@ -20914,9 +20751,8 @@ msgstr "%s を更新"
 msgid "Update firmware first"
 msgstr "%s を更新"
 
-#, fuzzy
 msgid "Update manufacturer failed!"
-msgstr "タスク状態の更新に失敗しました！"
+msgstr "メーカー情報の更新に失敗しました！"
 
 msgid "Update not required"
 msgstr "更新は不要です"
@@ -21202,7 +21038,7 @@ msgid "VB Script"
 msgstr "VBScript"
 
 msgid "VLAN"
-msgstr ""
+msgstr "VLAN"
 
 msgid "VLAN (a label only, 1 to 4094)"
 msgstr ""
@@ -21299,7 +21135,7 @@ msgid "Wait time has changed to"
 msgstr "待機時間を次の値に変更しました:"
 
 msgid "Waiting"
-msgstr ""
+msgstr "待機中"
 
 #, php-format
 msgid "Waiting copy kept, its history entry is marked broken: %s"
@@ -21353,7 +21189,6 @@ msgstr "Wake-on-LAN"
 msgid "Wake Up"
 msgstr "起動"
 
-#, fuzzy
 msgid "Warn"
 msgstr "警告"
 
@@ -21402,9 +21237,8 @@ msgstr "Web サーバー"
 msgid "Web address"
 msgstr "アドレス"
 
-#, fuzzy
 msgid "Web certificate SPKI (SHA-256)"
-msgstr "証明書 SHA-256"
+msgstr "Web 証明書の SPKI（SHA-256）"
 
 msgid "Web server certificate"
 msgstr "Web サーバー証明書"
@@ -21415,37 +21249,32 @@ msgstr "Web の信頼チェーン"
 msgid "Webhook"
 msgstr ""
 
-#, fuzzy
 msgid "Webhook Created"
-msgstr "作成済み"
+msgstr "Webhook を作成しました"
 
-#, fuzzy
 msgid "Webhook Delivery Queued"
-msgstr "ファイル削除キュー"
+msgstr "Webhook の再配信をキューに追加しました"
 
-#, fuzzy
 msgid "Webhook Failed"
-msgstr "設定に失敗しました"
+msgstr "Webhook の処理に失敗しました"
 
 msgid "Webhook Secret Rotated"
-msgstr ""
+msgstr "Webhook のシークレットを更新しました"
 
 msgid "Webhook Sender"
 msgstr ""
 
 msgid "Webhook Test Queued"
-msgstr ""
+msgstr "Webhook のテスト配信をキューに追加しました"
 
 msgid "Webhook URL guard: these server names do not resolve and are not checked"
 msgstr ""
 
-#, fuzzy
 msgid "Webhook Updated"
-msgstr "ブートファイルを更新しました"
+msgstr "Webhook を更新しました"
 
-#, fuzzy
 msgid "Webhook created."
-msgstr "セッションを作成しました！"
+msgstr "Webhook を作成しました。"
 
 msgid "Webhook delivery failed to run for delivery"
 msgstr ""
@@ -21457,16 +21286,14 @@ msgstr ""
 msgid "Webhook secret cannot be read for endpoint"
 msgstr "ブートディレクトリを読み取れません。"
 
-#, fuzzy
 msgid "Webhook updated."
-msgstr "ホストを更新しました！"
+msgstr "Webhook を更新しました。"
 
 msgid "Webhooks"
 msgstr "Webhook"
 
-#, fuzzy
 msgid "Webhooks Deleted"
-msgstr "削除済み"
+msgstr "Webhook を削除しました"
 
 msgid "Weekly"
 msgstr "毎週"
@@ -21509,9 +21336,8 @@ msgstr "このサーバー自身が信頼する証明書です。FOG のルー�
 msgid "What this token is for"
 msgstr "このトークンの用途"
 
-#, fuzzy
 msgid "What to do"
-msgstr "動作内容"
+msgstr "対処方法"
 
 msgid "What to do next"
 msgstr "次に行うこと"
@@ -21526,7 +21352,7 @@ msgid "When a host has software assigned, this snapin runs before the software i
 msgstr ""
 
 msgid "When an image is captured again, FOG keeps the replaced files as an archived generation."
-msgstr ""
+msgstr "イメージを再キャプチャすると、FOG は置き換え前のファイルを 1 世代分としてアーカイブします。"
 
 msgid "When the filter was last modified, or null."
 msgstr ""
@@ -21611,24 +21437,20 @@ msgstr "WinPE ブートメディア"
 msgid "WinPE Boot Media (upload the files a WinPE boot menu entry loads, and delete them)"
 msgstr ""
 
-#, fuzzy
 msgid "WinPE Boot Media Create Fail"
-msgstr "iPXE メニューの作成に失敗しました"
+msgstr "WinPE ブートメディアの作成に失敗しました"
 
-#, fuzzy
 msgid "WinPE Boot Media Create Success"
-msgstr "iPXE メニューを作成しました"
+msgstr "WinPE ブートメディアを作成しました"
 
 msgid "WinPE Boot Media Management"
 msgstr "WinPE ブートメディア管理"
 
-#, fuzzy
 msgid "WinPE Boot Media Update Fail"
-msgstr "Windows キーの更新に失敗しました"
+msgstr "WinPE ブートメディアの更新に失敗しました"
 
-#, fuzzy
 msgid "WinPE Boot Media Update Success"
-msgstr "iPXE 項目を更新しました"
+msgstr "WinPE ブートメディアを更新しました"
 
 msgid "WinPE boot media added!"
 msgstr "WinPE ブートメディアを追加しました！"
@@ -21734,9 +21556,8 @@ msgstr "30 日以内"
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
 msgstr "トークンがない場合、ホストは「ホスト > 保留中のエージェント」で管理者の承認を待ちます。"
 
-#, fuzzy
 msgid "Worst result"
-msgstr "最終イベント"
+msgstr "最も深刻な状態"
 
 #, fuzzy
 msgid "Y-m-d H:i:s, server storage zone."
@@ -21830,9 +21651,8 @@ msgstr "API トークンを変更する権限がありません。"
 msgid "You do not have permission to change LDAP group associations."
 msgstr "LDAP グループの関連付けを変更する権限がありません。"
 
-#, fuzzy
 msgid "You do not have permission to change OAuth clients."
-msgstr "API トークンを変更する権限がありません。"
+msgstr "OAuth クライアントを変更する権限がありません。"
 
 #, fuzzy
 msgid "You do not have permission to change a firmware policy."
@@ -21859,20 +21679,17 @@ msgstr "サイトへのアクセス許可を変更する権限がありません
 msgid "You do not have permission to change the server names."
 msgstr "サイトへのアクセス許可を変更する権限がありません。"
 
-#, fuzzy
 msgid "You do not have permission to create OAuth clients."
-msgstr "グループを作成する権限がありません。"
+msgstr "OAuth クライアントを作成する権限がありません。"
 
 msgid "You do not have permission to create groups."
 msgstr "グループを作成する権限がありません。"
 
-#, fuzzy
 msgid "You do not have permission to delete OAuth clients."
-msgstr "この項目にアクセスする権限がありません。"
+msgstr "OAuth クライアントを削除する権限がありません。"
 
-#, fuzzy
 msgid "You do not have permission to delete hosts. Nothing was deleted."
-msgstr "この項目にアクセスする権限がありません。"
+msgstr "ホストを削除する権限がありません。何も削除していません。"
 
 #, fuzzy
 msgid "You do not have permission to delete iPXE menu items."
@@ -21923,9 +21740,8 @@ msgstr "この項目にアクセスする権限がありません。"
 msgid "You do not have permission to manage VLANs."
 msgstr "API トークンを変更する権限がありません。"
 
-#, fuzzy
 msgid "You do not have permission to manage this user."
-msgstr "API トークンを変更する権限がありません。"
+msgstr "このユーザーを管理する権限がありません。"
 
 msgid "You do not have permission to perform this action."
 msgstr "この操作を実行する権限がありません。"
@@ -21967,9 +21783,8 @@ msgstr "%s タスクを開始する権限がありません。"
 msgid "You do not have permission to view API tokens."
 msgstr "API トークンを表示する権限がありません。"
 
-#, fuzzy
 msgid "You do not have permission to view OAuth clients."
-msgstr "API トークンを表示する権限がありません。"
+msgstr "OAuth クライアントを表示する権限がありません。"
 
 #, fuzzy
 msgid "You do not have permission to view Windows keys."
@@ -22709,9 +22524,8 @@ msgstr "まもなく"
 msgid "month"
 msgstr "月"
 
-#, fuzzy
 msgid "more not shown"
-msgstr "ブートファイル"
+msgstr "件は表示されていません"
 
 msgid "multi-block MSZIP not supported"
 msgstr ""
@@ -22864,7 +22678,7 @@ msgid "ok"
 msgstr "正常"
 
 msgid "ok (rejoin)"
-msgstr ""
+msgstr "正常（再参加）"
 
 msgid "old"
 msgstr "旧"
@@ -22949,14 +22763,13 @@ msgid "register this too, if you enable single logout"
 msgstr "シングルログアウトを有効にする場合は、こちらも登録してください"
 
 msgid "rejoin awaiting reboot"
-msgstr ""
+msgstr "再参加後の再起動待ち"
 
-#, fuzzy
 msgid "rejoin failed"
-msgstr "ログインに失敗しました"
+msgstr "再参加に失敗"
 
 msgid "rejoin result unknown"
-msgstr ""
+msgstr "再参加の結果は不明"
 
 msgid "relative to each storage node's FTP path, for example drivers"
 msgstr ""
@@ -23287,9 +23100,8 @@ msgstr ""
 msgid "weekday"
 msgstr "曜日"
 
-#, fuzzy
 msgid "what this client is for"
-msgstr "このトークンの用途"
+msgstr "このクライアントの用途"
 
 #, fuzzy
 msgid "what this endpoint is for"
