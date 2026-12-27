@@ -29962,3 +29962,3199 @@ msgstr ""
 #, fuzzy
 msgid "{folder} on {node} (this storage node is not in a storage group of the image)"
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
+#~ msgid "A dmi field must be set!"
+#~ msgstr "DMI フィールドを設定する必要があります！"
+
+#~ msgid "A location already exists with this name!"
+#~ msgstr "この名前のロケーションは既に存在します！"
+
+#~ msgid "A storage group must be selected."
+#~ msgstr "ストレージグループを選択してください。"
+
+#~ msgid "Add a manufacturer"
+#~ msgstr "製造元を追加"
+
+#~ msgid "Add capone failed!"
+#~ msgstr "Capone の追加に失敗しました！"
+
+#~ msgid "Add location failed!"
+#~ msgstr "ロケーションの追加に失敗しました！"
+
+#~ msgid "Add manufacturer"
+#~ msgstr "製造元を追加"
+
+#~ msgid "Alias removed!"
+#~ msgstr "別名を削除しました！"
+
+#~ msgid "Boot files from"
+#~ msgstr "ブートファイルの取得元"
+
+#~ msgid "Capone"
+#~ msgstr "Capone"
+
+#~ msgid "Capone Create Fail"
+#~ msgstr "Capone の作成に失敗しました"
+
+#~ msgid "Capone Create Success"
+#~ msgstr "Capone を作成しました"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Capone 展開"
+
+#~ msgid "Capone Management"
+#~ msgstr "Capone 管理"
+
+#~ msgid "Capone Update Fail"
+#~ msgstr "Capone の更新に失敗しました"
+
+#~ msgid "Capone Update Success"
+#~ msgstr "Capone を更新しました"
+
+#~ msgid "Capone added!"
+#~ msgstr "Capone を追加しました！"
+
+#~ msgid "Capone schema"
+#~ msgstr "Capone スキーマ"
+
+#~ msgid "Capone update failed!"
+#~ msgstr "Capone の更新に失敗しました！"
+
+#~ msgid "Capone updated!"
+#~ msgstr "Capone を更新しました！"
+
+#~ msgid "Create New Capone"
+#~ msgstr "新しい Capone を作成"
+
+#~ msgid "Create New Location"
+#~ msgstr "新しいロケーションを作成"
+
+#~ msgid "DMI Field"
+#~ msgstr "DMI フィールド"
+
+#~ msgid "Default is disabled"
+#~ msgstr "既定では無効です"
+
+#~ msgid "Delete boot media one set at a time."
+#~ msgstr "ブートメディアは一度に 1 セットずつ削除してください。"
+
+#~ msgid "Delete this manufacturer and its aliases?"
+#~ msgstr "この製造元とその別名をすべて削除しますか？"
+
+#~ msgid "Edit Capone"
+#~ msgstr "Capone を編集"
+
+#~ msgid "Edit Capone ID"
+#~ msgstr "Capone ID を編集"
+
+#~ msgid "Edit a webhook"
+#~ msgstr "Webhook を編集"
+
+#~ msgid "Editing Capone ID"
+#~ msgstr "Capone ID を編集中"
+
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Capone の全体設定を編集"
+
+#~ msgid "Enable Sending via Location"
+#~ msgstr "ロケーション経由の送信を有効化"
+
+#~ msgid "Enrolled Via must be one of: db, trusted, mok, mok-pending, manual"
+#~ msgstr "登録方法には db、trusted、mok、mok-pending、manual のいずれかを指定してください"
+
+#~ msgid "Error: Failed to download initrd"
+#~ msgstr "エラー: initrd のダウンロードに失敗しました"
+
+#~ msgid "Error: Failed to download kernel"
+#~ msgstr "エラー: カーネルのダウンロードに失敗しました"
+
+#~ msgid "Export Capones"
+#~ msgstr "Capone をエクスポート"
+
+#~ msgid "Export Location"
+#~ msgstr "ロケーションをエクスポート"
+
+#~ msgid "Export Locations"
+#~ msgstr "ロケーションをエクスポート"
+
+#~ msgid "FOG Version Information"
+#~ msgstr "FOG バージョン情報"
+
+#~ msgid "Failed to delete existing snapin file"
+#~ msgstr "既存のスナップインファイルの削除に失敗しました"
+
+#~ msgid "Force start"
+#~ msgstr "強制開始"
+
+#, php-format
+#~ msgid "Generated from this server's own routing and model metadata, so it describes the classes and routes this install exposes. The raw document is at %s."
+#~ msgstr "このサーバーのルーティング情報とモデルのメタデータから生成されるため、このインストール環境で公開されているクラスとルートが反映されています。元のドキュメントは %s にあります。"
+
+#~ msgid "Host Location"
+#~ msgstr "ホストロケーション"
+
+#~ msgid "Host Location Update Success"
+#~ msgstr "ホストのロケーションを更新しました"
+
+#~ msgid "Host Location Updated!"
+#~ msgstr "ホストのロケーションを更新しました！"
+
+#~ msgid "Host Update Location Fail"
+#~ msgstr "ホストのロケーション更新に失敗しました"
+
+#~ msgid "Image is not compatible with this host"
+#~ msgstr "このイメージはホストと互換性がありません"
+
+#~ msgid "Import Capones"
+#~ msgstr "Capone をインポート"
+
+#~ msgid "Import Locations"
+#~ msgstr "ロケーションをインポート"
+
+#~ msgid "Invalid Location selected"
+#~ msgstr "選択したロケーションが無効です"
+
+#~ msgid "It tells the client to download snapins from"
+#~ msgstr "クライアントに次の場所からスナップインをダウンロードするよう指示します"
+
+#~ msgid "Kernels/Inits from location"
+#~ msgstr "ロケーションから取得するカーネル/Init"
+
+#~ msgid "Key to match"
+#~ msgstr "照合するキー"
+
+#~ msgid "Location"
+#~ msgstr "ロケーション"
+
+#~ msgid "Location Association"
+#~ msgstr "ロケーションの関連付け"
+
+#~ msgid "Location Create Fail"
+#~ msgstr "ロケーションの作成に失敗しました"
+
+#~ msgid "Location Create Success"
+#~ msgstr "ロケーションを作成しました"
+
+#~ msgid "Location Description"
+#~ msgstr "ロケーションの説明"
+
+#~ msgid "Location Host Associations"
+#~ msgstr "ロケーションとホストの関連付け"
+
+#~ msgid "Location Management"
+#~ msgstr "ロケーション管理"
+
+#~ msgid "Location Name"
+#~ msgstr "ロケーション名"
+
+#~ msgid "Location Update Fail"
+#~ msgstr "ロケーションの更新に失敗しました"
+
+#~ msgid "Location Update Success"
+#~ msgstr "ロケーションを更新しました"
+
+#~ msgid "Location added!"
+#~ msgstr "ロケーションを追加しました！"
+
+#~ msgid "Location is a plugin that allows your FOG Server"
+#~ msgstr "ロケーションは、FOG サーバーで利用できるプラグインです"
+
+#~ msgid "Location schema"
+#~ msgstr "ロケーションスキーマ"
+
+#~ msgid "Location update failed!"
+#~ msgstr "ロケーションの更新に失敗しました！"
+
+#~ msgid "Location updated!"
+#~ msgstr "ロケーションを更新しました！"
+
+#~ msgid "OU Association"
+#~ msgstr "OU の関連付け"
+
+#~ msgid "OU is a plugin that allows you to predefine OU's and associate with hosts."
+#~ msgstr "OU は、OU を事前定義してホストに関連付けられるプラグインです。"
+
+#~ msgid "OUs"
+#~ msgstr "OU"
+
+#~ msgid "Reboot after deploy"
+#~ msgstr "展開後に再起動"
+
+#~ msgid "Redeliver"
+#~ msgstr "再配信"
+
+#~ msgid "Remove alias failed!"
+#~ msgstr "別名の削除に失敗しました！"
+
+#~ msgid "Remove associated files"
+#~ msgstr "関連ファイルを削除"
+
+#~ msgid "Remove file data"
+#~ msgstr "ファイルデータを削除"
+
+#~ msgid "Remove rule failed!"
+#~ msgstr "ルールの削除に失敗しました！"
+
+#~ msgid "Remove this alias?"
+#~ msgstr "この別名を削除しますか？"
+
+#~ msgid "Rename"
+#~ msgstr "名前を変更"
+
+#~ msgid "Rename the manufacturer"
+#~ msgstr "製造元の名前を変更"
+
+#~ msgid "Rule removed!"
+#~ msgstr "ルールを削除しました！"
+
+#~ msgid "Search Key"
+#~ msgstr "検索キー"
+
+#~ msgid "Search sync items and snapins"
+#~ msgstr "同期項目とスナップインを検索"
+
+#~ msgid "Select a sync item or snapin to see where it is copied."
+#~ msgstr "コピー先を表示する同期項目またはスナップインを選択してください。"
+
+#~ msgid "Storage Node Protocol"
+#~ msgstr "ストレージノードのプロトコル"
+
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "関連付けられたイメージに有効な OS が設定されていません！"
+
+#~ msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+#~ msgstr "項目は削除されましたが、一部のファイルを削除キューに追加できませんでした。残ったファイルはストレージノード上で削除してください。"
+
+#~ msgid "This is especially useful if you have multiple"
+#~ msgstr "複数ある場合に特に便利です"
+
+#~ msgid "This server records which person signed in to which machine, and when, and no retention window is set. Click"
+#~ msgstr "このサーバーでは、誰がどの端末にいつサインインしたかを記録していますが、保持期間は設定されていません。次をクリックしてください"
+
+#~ msgid "This setting defines sending the"
+#~ msgstr "この設定では次の項目の送信方法を定義します"
+
+#~ msgid "Unable to set action field"
+#~ msgstr "操作フィールドを設定できません"
+
+#~ msgid "Unable to set dmi field"
+#~ msgstr "dmi フィールドを設定できません"
+
+#~ msgid "Update manufacturer failed!"
+#~ msgstr "製造元の更新に失敗しました！"
+
+#~ msgid "Update selected"
+#~ msgstr "選択した項目を更新"
+
+#~ msgid "between different sites"
+#~ msgstr "異なるサイト間"
+
+#~ msgid "host is"
+#~ msgstr "ホストは"
+
+#~ msgid "image is"
+#~ msgstr "イメージは"
+
+#~ msgid "location url based on the host that checks in"
+#~ msgstr "チェックインしたホストに基づくロケーション URL"
+
+#~ msgid "multiple places to get your image"
+#~ msgstr "イメージの取得先が複数ある"
+
+#~ msgid "plugin needs a database update"
+#~ msgstr "プラグインのデータベース更新が必要です"
+
+#~ msgid "plugins need a database update"
+#~ msgstr "プラグインのデータベース更新が必要です"
+
+#~ msgid "row(s) converted from 0 to NULL"
+#~ msgstr "0 から NULL に変換された行"
+
+#~ msgid "sites with clients moving back and forth"
+#~ msgstr "クライアントが行き来する複数のサイト"
+
+#~ msgid "the host defined location where available"
+#~ msgstr "利用可能な場合はホストに設定されたロケーション"
+
+#~ msgid "to apply the update."
+#~ msgstr "更新を適用するため。"
+
+#~ msgid "to choose one under Logging Settings, or to confirm that keeping them is what you want."
+#~ msgstr "ログ設定で保持期間を選択するか、記録を保持し続ける意思を確認してください。"
+
+#~ msgid "to operate in an environment where there may be"
+#~ msgstr "次のようなものが存在する環境でも動作できるように"
+
+#~ msgid " * Snapin replication is globally disabled"
+#~ msgstr " * スナップインレプリケーションは全体設定で無効になっています"
+
+#~ msgid " No open slots "
+#~ msgstr " 空きスロットがありません "
+
+#~ msgid " Task state has been updated, now the task is queued!"
+#~ msgstr " タスク状態を更新し、タスクをキューに登録しました！"
+
+#~ msgid " to login"
+#~ msgstr " ログインするには"
+
+#~ msgid " | Unable to find image path"
+#~ msgstr " | イメージパスが見つかりません"
+
+#~ msgid "$_POST variable is empty, check apache error log."
+#~ msgstr "$_POST 変数が空です。Apache のエラーログを確認してください。"
+
+#, fuzzy, php-format
+#~ msgid "%d expected"
+#~ msgstr "選択した項目を追加"
+
+#, php-format
+#~ msgid "%s ID %d is not valid"
+#~ msgstr "%s ID %d は無効です"
+
+#, php-format
+#~ msgid "%s ID %s is not valid"
+#~ msgstr "%s ID %s は無効です"
+
+#, php-format
+#~ msgid "%s Manager"
+#~ msgstr "%s 管理"
+
+#, php-format
+#~ msgid "%s Menu"
+#~ msgstr "%s メニュー"
+
+#, php-format
+#~ msgid "%s is required"
+#~ msgstr "%s は必須です"
+
+#~ msgid "<p>Dependencies: port TCP 445 open in the client side"
+#~ msgstr "<p>依存関係: クライアント側で TCP ポート 445 が開放されている必要があります"
+
+#~ msgid "<p>Possible status: Windows, Linux, FOS and Unknown"
+#~ msgstr "<p>利用可能な状態: Windows、Linux、FOS、不明"
+
+#~ msgid "<p>Version 1.5.5"
+#~ msgstr "<p>バージョン 1.5.5"
+
+#~ msgid "A filter must be specified"
+#~ msgstr "フィルターを指定してください"
+
+#~ msgid "A group is required!"
+#~ msgstr "グループは必須です！"
+
+#, fuzzy
+#~ msgid "A host was created."
+#~ msgstr "タスクに失敗しました"
+
+#~ msgid "A location with that name already exists."
+#~ msgstr "この名前のロケーションは既に存在します。"
+
+#~ msgid "A snapin name is required!"
+#~ msgstr "スナップイン名は必須です！"
+
+#, fuzzy
+#~ msgid "A snapin was created."
+#~ msgstr "関連付けられたスナップインがありません"
+
+#~ msgid "A subnetgroup already exists with this name!"
+#~ msgstr "この名前のサブネットグループは既に存在します！"
+
+#~ msgid "A task already exists for this host at the scheduled tasking"
+#~ msgstr "このホストには、同じスケジュール時刻のタスクが既に存在します"
+
+#~ msgid "AD OU"
+#~ msgstr "AD OU"
+
+#~ msgid "About FOG Reports"
+#~ msgstr "FOG レポートについて"
+
+#~ msgid "Access Control Management"
+#~ msgstr "アクセス制御管理"
+
+#~ msgid "Access Control Role General"
+#~ msgstr "アクセス制御ロール - 全般"
+
+#~ msgid "Access Control Rule"
+#~ msgstr "アクセス制御ルール"
+
+#~ msgid "Access Control Rule General"
+#~ msgstr "アクセス制御ルール - 全般"
+
+#~ msgid "Access Control Rules"
+#~ msgstr "アクセス制御ルール"
+
+#~ msgid "Access Controls"
+#~ msgstr "アクセス制御"
+
+#~ msgid "Access level is still 0 or false"
+#~ msgstr "アクセスレベルが 0 または false のままです"
+
+#~ msgid "Account removed from FOG GUI at"
+#~ msgstr "FOG GUI からアカウントが削除された日時:"
+
+#~ msgid "Action will be perform on all hosts within this group"
+#~ msgstr "この操作はグループ内のすべてのホストに対して実行されます"
+
+#~ msgid "Add Directory Group"
+#~ msgstr "ディレクトリグループを追加"
+
+#~ msgid "Add Event"
+#~ msgstr "イベントを追加"
+
+#~ msgid "Add Hosts"
+#~ msgstr "ホストを追加"
+
+#~ msgid "Add Storage Group"
+#~ msgstr "ストレージグループを追加"
+
+#~ msgid "Add Storage Groups"
+#~ msgstr "ストレージグループを追加"
+
+#~ msgid "Add Storage Node"
+#~ msgstr "ストレージノードを追加"
+
+#~ msgid "Add To Group(s)"
+#~ msgstr "グループに追加"
+
+#~ msgid "Add Users"
+#~ msgstr "ユーザーを追加"
+
+#~ msgid "Add any custom text you would like"
+#~ msgstr "任意のカスタムテキストを入力してください"
+
+#, php-format
+#~ msgid "Add new role"
+#~ msgstr "新しいロールを追加"
+
+#~ msgid "Additional MACs"
+#~ msgstr "追加 MAC アドレス"
+
+#~ msgid "Admin Group"
+#~ msgstr "管理者グループ"
+
+#~ msgid "Advanced"
+#~ msgstr "詳細"
+
+#~ msgid "Advanced Actions"
+#~ msgstr "詳細操作"
+
+#~ msgid "Advanced Menu Login"
+#~ msgstr "詳細メニューへのログイン"
+
+#~ msgid "Advanced Menu settings"
+#~ msgstr "詳細メニュー設定"
+
+#~ msgid "Advanced Settings"
+#~ msgstr "詳細設定"
+
+#~ msgid "Advanced menu command"
+#~ msgstr "詳細メニューコマンド"
+
+#~ msgid "After image Action"
+#~ msgstr "イメージ処理後の操作"
+
+#, php-format
+#~ msgid "All %s"
+#~ msgstr "すべての %s"
+
+#~ msgid "All Storage Groups"
+#~ msgstr "すべてのストレージグループ"
+
+#~ msgid "All Storage Nodes"
+#~ msgstr "すべてのストレージノード"
+
+#~ msgid "All snapins"
+#~ msgstr "すべてのスナップイン"
+
+#~ msgid "Also confirm that the database is indeed running"
+#~ msgstr "データベースが実際に稼働していることも確認してください"
+
+#~ msgid "Also reachable as /update and /edit. Send only the fields being changed."
+#~ msgstr "/update および /edit からもアクセスできます。変更するフィールドだけを送信してください。"
+
+#~ msgid "Although there are multiple levels already"
+#~ msgstr "既に複数のレベルがありますが"
+
+#, fuzzy
+#~ msgid "An image was created."
+#~ msgstr "割り当てられたイメージは保護されています"
+
+#, fuzzy
+#~ msgid "Another LDAP server has this domain already"
+#~ msgstr "この名前のロールは既に存在します！"
+
+#~ msgid "Applications"
+#~ msgstr "アプリケーション"
+
+#~ msgid "Approve All Pending MACs for All Hosts"
+#~ msgstr "すべてのホストの保留中 MAC アドレスをすべて承認"
+
+#~ msgid "Approve Host"
+#~ msgstr "ホストを承認"
+
+#~ msgid "Approve Selected MACs"
+#~ msgstr "選択した MAC アドレスを承認"
+
+#, fuzzy
+#~ msgid "Approve Sign-in Link"
+#~ msgstr "保留中のエージェントを承認"
+
+#~ msgid "Approve this host?"
+#~ msgstr "このホストを承認しますか？"
+
+#~ msgid "Approved"
+#~ msgstr "承認済み"
+
+#~ msgid "Are you sure you wish to"
+#~ msgstr "次の操作を実行してもよろしいですか:"
+
+#~ msgid "Array"
+#~ msgstr "配列"
+
+#, fuzzy, php-format
+#~ msgid "Assignment #%d was not restored."
+#~ msgstr "監査ログの行を保存できませんでした"
+
+#~ msgid "Assignment saved successfully"
+#~ msgstr "割り当てを保存しました"
+
+#~ msgid "Associate rule failed!"
+#~ msgstr "ルールの関連付けに失敗しました！"
+
+#~ msgid "Associated Sites"
+#~ msgstr "関連付けられたサイト"
+
+#~ msgid "Associates the files on nodes"
+#~ msgstr "ノード上のファイルを関連付けます"
+
+#~ msgid "Attempting to ping host"
+#~ msgstr "ホストへの Ping を試行しています"
+
+#~ msgid "Authenticated but not permitted."
+#~ msgstr "認証されましたが、この操作は許可されていません。"
+
+#~ msgid "Authentication missing or invalid."
+#~ msgstr "認証情報がないか、無効です。"
+
+#~ msgid "Barcode Numbers"
+#~ msgstr "バーコード番号"
+
+#~ msgid "Basic Settings"
+#~ msgstr "基本設定"
+
+#~ msgid "Boot Exit settings"
+#~ msgstr "ブート終了設定"
+
+#, fuzzy
+#~ msgid "Boot files come from site nodes. Use the scope checkbox."
+#~ msgstr "ブートファイルの取得元"
+
+#, fuzzy
+#~ msgid "Boot files from site nodes"
+#~ msgstr "ブートファイルの取得元"
+
+#~ msgid "Buildroot Version"
+#~ msgstr "Buildroot バージョン"
+
+#~ msgid "CA private key"
+#~ msgstr "CA の秘密鍵"
+
+#~ msgid "Cannot add Primary mac as additional mac"
+#~ msgstr "プライマリ MAC アドレスを追加 MAC アドレスとして登録できません"
+
+#~ msgid "Cannot add a pre-existing primary mac"
+#~ msgstr "既存のプライマリ MAC アドレスを追加できません"
+
+#~ msgid "Cannot connect to ftp server"
+#~ msgstr "FTP サーバーに接続できません"
+
+#~ msgid "Cannot set tasking to invalid hosts"
+#~ msgstr "無効なホストにタスクを設定できません"
+
+#~ msgid "Cannot view from browser"
+#~ msgstr "ブラウザーから表示できません"
+
+#~ msgid "Channel not found"
+#~ msgstr "チャンネルが見つかりません"
+
+#~ msgid "Chat is also available on the forums for more realtime help"
+#~ msgstr "よりリアルタイムなサポートが必要な場合は、フォーラムのチャットも利用できます"
+
+#~ msgid "Check here to see what hosts can be added"
+#~ msgstr "追加可能なホストを確認するにはここをクリックしてください"
+
+#~ msgid "Check here to see what images can be added"
+#~ msgstr "追加可能なイメージを確認するにはここをクリックしてください"
+
+#~ msgid "Check here to see what rules can be added"
+#~ msgstr "追加可能なルールを確認するにはここをクリックしてください"
+
+#~ msgid "Check here to see what snapins can be added"
+#~ msgstr "追加可能なスナップインを確認するにはここをクリックしてください"
+
+#~ msgid "Check here to see what storage groups can be added"
+#~ msgstr "追加可能なストレージグループを確認するにはここをクリックしてください"
+
+#~ msgid "Check here to see what users can be added"
+#~ msgstr "追加可能なユーザーを確認するにはここをクリックしてください"
+
+#~ msgid "Checkin Time"
+#~ msgstr "チェックイン時刻"
+
+#, fuzzy
+#~ msgid "Chunk index is on."
+#~ msgstr "分の値が無効です"
+
+#~ msgid "City/State/Zip"
+#~ msgstr "市区町村/都道府県/郵便番号"
+
+#~ msgid "Click "
+#~ msgstr "クリック "
+
+#~ msgid "Client"
+#~ msgstr "クライアント"
+
+#~ msgid "Client Modules Change Fail"
+#~ msgstr "クライアントモジュールの変更に失敗しました"
+
+#~ msgid "Client Modules Change Success"
+#~ msgstr "クライアントモジュールを変更しました"
+
+#~ msgid "Comma separated relations to inline. Forces the page size to EXPAND_MAX_ITEMS, so an expanded page can come back smaller than the length asked for."
+#~ msgstr "インライン展開する関連項目をカンマ区切りで指定します。ページサイズは EXPAND_MAX_ITEMS に制限されるため、展開後に返される項目数が指定した件数より少なくなる場合があります。"
+
+#~ msgid "Configuration"
+#~ msgstr "構成"
+
+#~ msgid "Configuration Import/Export"
+#~ msgstr "構成のインポート/エクスポート"
+
+#~ msgid "Configuration Save"
+#~ msgstr "構成を保存"
+
+#, fuzzy
+#~ msgid "Confirm your FOG account"
+#~ msgstr "不明な電源操作"
+
+#~ msgid "Conflicting path/file"
+#~ msgstr "競合するパス/ファイル"
+
+#, fuzzy
+#~ msgid "Could not create a temporary file."
+#~ msgstr "一時ファイルを作成できませんでした。"
+
+#~ msgid "Could not read snapin file"
+#~ msgstr "スナップインファイルを読み取れませんでした"
+
+#, fuzzy
+#~ msgid "Create host"
+#~ msgstr "新しいホストを作成"
+
+#, fuzzy
+#~ msgid "Create selected scopes"
+#~ msgstr "選択したユーザーを削除"
+
+#~ msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
+#~ msgstr "クロスプラットフォームに対応し、より安全かつ高速で、サーバーへの負荷も軽減されます。特に多数のホストを管理する組織で効果的です"
+
+#~ msgid "Current Associations"
+#~ msgstr "現在の関連付け"
+
+#~ msgid "Current Power Management settings"
+#~ msgstr "現在の電源管理設定"
+
+#~ msgid "Current settings"
+#~ msgstr "現在の設定"
+
+#~ msgid "Currently imported"
+#~ msgstr "現在インポート済み"
+
+#~ msgid "DMI Key"
+#~ msgstr "DMI キー"
+
+#~ msgid "DMI Result"
+#~ msgstr "DMI 結果"
+
+#~ msgid "Data is blank"
+#~ msgstr "データが空です"
+
+#~ msgid "Data must be an array or a callable item."
+#~ msgstr "データは配列または呼び出し可能な項目である必要があります。"
+
+#~ msgid "Database Reverted"
+#~ msgstr "データベースを元に戻しました"
+
+#~ msgid "Database changes reverted!"
+#~ msgstr "データベースの変更を元に戻しました！"
+
+#~ msgid "Database imported and added successfully!"
+#~ msgstr "データベースをインポートして追加しました！"
+
+#~ msgid "Date of checkout"
+#~ msgstr "貸出日"
+
+#~ msgid "Day of month value is not valid"
+#~ msgstr "月の日付の値が無効です"
+
+#~ msgid "Day of week value is not valid"
+#~ msgstr "曜日の値が無効です"
+
+#~ msgid "Delayed Start"
+#~ msgstr "遅延開始"
+
+#~ msgid "Delete All"
+#~ msgstr "すべて削除"
+
+#~ msgid "Delete All Powermanagement Items"
+#~ msgstr "すべての電源管理項目を削除"
+
+#~ msgid "Delete Selected MACs"
+#~ msgstr "選択した MAC アドレスを削除"
+
+#~ msgid "Deleted Success"
+#~ msgstr "削除しました"
+
+#~ msgid "Deploy Method"
+#~ msgstr "展開方法"
+
+#~ msgid "Deploy/Capture"
+#~ msgstr "展開/キャプチャ"
+
+#~ msgid "Deprecated."
+#~ msgstr "非推奨です。"
+
+#~ msgid "Destroyed assignment"
+#~ msgstr "割り当てを解除しました"
+
+#~ msgid "Directory Already Exists"
+#~ msgstr "ディレクトリは既に存在します"
+
+#~ msgid "Directory Cleaner"
+#~ msgstr "ディレクトリクリーナー"
+
+#~ msgid "Display"
+#~ msgstr "表示"
+
+#~ msgid "Domain Password Legacy"
+#~ msgstr "従来のドメインパスワード"
+
+#~ msgid "Domain joining"
+#~ msgstr "ドメイン参加"
+
+#~ msgid "Domain username"
+#~ msgstr "ドメインユーザー名"
+
+#~ msgid "Downloading Initrd"
+#~ msgstr "Initrd をダウンロードしています"
+
+#~ msgid "Downloading Kernel"
+#~ msgstr "カーネルをダウンロードしています"
+
+#~ msgid "ESC is defaulted"
+#~ msgstr "ESC が既定です"
+
+#~ msgid "Edit Image"
+#~ msgstr "イメージを編集"
+
+#, fuzzy
+#~ msgid "Edit MAC Address Description"
+#~ msgstr "サイトの説明"
+
+#~ msgid "Edit User"
+#~ msgstr "ユーザーを編集"
+
+#, fuzzy
+#~ msgid "Effective Software"
+#~ msgstr "新しいソフトウェアを作成"
+
+#~ msgid "Either reboot or shutdown action must be used."
+#~ msgstr "再起動またはシャットダウン操作のいずれかを使用する必要があります。"
+
+#~ msgid "Enable Nested Group Matching (Active Directory only)"
+#~ msgstr "ネストされたグループ照合を有効化（Active Directory のみ）"
+
+#~ msgid "End"
+#~ msgstr "終了"
+
+#~ msgid "End Date"
+#~ msgstr "終了日"
+
+#~ msgid "End Time"
+#~ msgstr "終了時刻"
+
+#~ msgid "Enter a group name to search for"
+#~ msgstr "検索するグループ名を入力してください"
+
+#~ msgid "Enter a hostname to search for"
+#~ msgstr "検索するホスト名を入力してください"
+
+#~ msgid "Enter a location name to search for"
+#~ msgstr "検索するロケーション名を入力してください"
+
+#~ msgid "Enter a model name to search for"
+#~ msgstr "検索するモデル名を入力してください"
+
+#~ msgid "Enter a site name to search for"
+#~ msgstr "検索するサイト名を入力してください"
+
+#~ msgid "Enter a snapin name to search for"
+#~ msgstr "検索するスナップイン名を入力してください"
+
+#~ msgid "Enter a term to search for"
+#~ msgstr "検索語を入力してください"
+
+#~ msgid "Enter a username to search for"
+#~ msgstr "検索するユーザー名を入力してください"
+
+#~ msgid "Enter an image name to search for"
+#~ msgstr "検索するイメージ名を入力してください"
+
+#~ msgid "Enter an user name to search for"
+#~ msgstr "検索するユーザー名を入力してください"
+
+#~ msgid "Equipment Loan"
+#~ msgstr "機器貸出"
+
+#~ msgid "Errors on revert detected!"
+#~ msgstr "復元中にエラーが検出されました！"
+
+#~ msgid "Especially when your organization has many hosts"
+#~ msgstr "特に、多数のホストを管理している組織では"
+
+#~ msgid "Estimated FOG Sites"
+#~ msgstr "推定 FOG サイト数"
+
+#~ msgid "Event and data are not set"
+#~ msgstr "イベントとデータが設定されていません"
+
+#~ msgid "Exit to Hard Drive Type"
+#~ msgstr "ハードディスクからの起動方法"
+
+#~ msgid "Exit to Hard Drive Type(EFI)"
+#~ msgstr "ハードディスクからの起動方法（EFI）"
+
+#~ msgid "Expand All"
+#~ msgstr "すべて展開"
+
+#~ msgid "Export Accesscontrols"
+#~ msgstr "アクセス制御をエクスポート"
+
+#~ msgid "Export CSV"
+#~ msgstr "CSV をエクスポート"
+
+#~ msgid "Export Checksums"
+#~ msgstr "チェックサムをエクスポート"
+
+#~ msgid "Export Configuration"
+#~ msgstr "構成をエクスポート"
+
+#~ msgid "Export Database?"
+#~ msgstr "データベースをエクスポートしますか？"
+
+#~ msgid "Export PDF"
+#~ msgstr "PDF をエクスポート"
+
+#~ msgid "Extension"
+#~ msgstr "拡張子"
+
+#~ msgid "FOG 1.2.0 and earlier"
+#~ msgstr "FOG 1.2.0 以前"
+
+#~ msgid "FOG 1.2.0 and earlier."
+#~ msgstr "FOG 1.2.0 以前。"
+
+#~ msgid "FOG Agent desired state"
+#~ msgstr "FOG エージェントの目標状態"
+
+#~ msgid "FOG Agent snapin result"
+#~ msgstr "FOG エージェントのスナップイン処理結果"
+
+#~ msgid "FOG Agent software result"
+#~ msgstr "FOG エージェントのソフトウェア処理結果"
+
+#~ msgid "FOG Client Service Updater"
+#~ msgstr "FOG クライアントサービス更新プログラム"
+
+#~ msgid "FOG Client Wiki"
+#~ msgstr "FOG クライアント Wiki"
+
+#~ msgid "FOG Client on Github"
+#~ msgstr "GitHub 上の FOG クライアント"
+
+#~ msgid "FOG Crypt"
+#~ msgstr "FOG Crypt"
+
+#~ msgid "FOG Equipment Loan Form"
+#~ msgstr "FOG 機器貸出フォーム"
+
+#~ msgid "FOG General Help"
+#~ msgstr "FOG 全般ヘルプ"
+
+#~ msgid "FOG History - Search"
+#~ msgstr "FOG 履歴 - 検索"
+
+#~ msgid "FOG Home Page"
+#~ msgstr "FOG ホームページ"
+
+#~ msgid "FOG Host - Search"
+#~ msgstr "FOG ホスト - 検索"
+
+#~ msgid "FOG Host and Users - Search"
+#~ msgstr "FOG ホストとユーザー - 検索"
+
+#~ msgid "FOG Hosts and Users Login"
+#~ msgstr "FOG ホストおよびユーザーのログイン"
+
+#~ msgid "FOG Imaging - Search"
+#~ msgstr "FOG イメージ処理 - 検索"
+
+#~ msgid "FOG License Information"
+#~ msgstr "FOG ライセンス情報"
+
+#~ msgid "FOG PXE Boot Menu Configuration"
+#~ msgstr "FOG PXE ブートメニュー設定"
+
+#~ msgid "FOG Project on Github"
+#~ msgstr "GitHub 上の FOG Project"
+
+#~ msgid "FOG Reports exist to give you information about what"
+#~ msgstr "FOG レポートは、次の情報を提供するために用意されています"
+
+#~ msgid "FOG Snapin - Search"
+#~ msgstr "FOG スナップイン - 検索"
+
+#~ msgid "FOG Sourceforge Page"
+#~ msgstr "FOG SourceForge ページ"
+
+#~ msgid "FOG System Settings"
+#~ msgstr "FOG システム設定"
+
+#~ msgid "FOG User tracking - Search"
+#~ msgstr "FOG ユーザー追跡 - 検索"
+
+#~ msgid "FOG User tracking history"
+#~ msgstr "FOG ユーザー追跡履歴"
+
+#~ msgid "FOG Virus Summary"
+#~ msgstr "FOG ウイルス概要"
+
+#~ msgid "FOG Wiki"
+#~ msgstr "FOG Wiki"
+
+#, fuzzy
+#~ msgid "FOG account"
+#~ msgstr "アカウント"
+
+#, fuzzy
+#~ msgid "FOG cannot run a task with this image yet."
+#~ msgstr "イメージが有効ではないためタスクを作成できません"
+
+#~ msgid "FOG database you can do so using"
+#~ msgstr "FOG データベースは、次を使用して操作できます"
+
+#~ msgid "FOG did is now called Power Management"
+#~ msgstr "FOG のこの機能は現在「電源管理」と呼ばれています"
+
+#~ msgid "FOG is unable to communicate with the database"
+#~ msgstr "FOG はデータベースと通信できません"
+
+#, fuzzy
+#~ msgid "FOG password"
+#~ msgstr "パスワードを表示"
+
+#~ msgid "Fail to destroy"
+#~ msgstr "破棄に失敗しました"
+
+#~ msgid "Failed to add/update snapin file"
+#~ msgstr "スナップインファイルの追加/更新に失敗しました"
+
+#~ msgid "Failed to create new Group"
+#~ msgstr "新しいグループの作成に失敗しました"
+
+#~ msgid "Failed to create snapin path on Master Node"
+#~ msgstr "マスターノード上にスナップインパスを作成できませんでした"
+
+#~ msgid "Failed to delete file"
+#~ msgstr "ファイルの削除に失敗しました"
+
+#~ msgid "Failed to delete image files"
+#~ msgstr "イメージファイルの削除に失敗しました"
+
+#~ msgid "Failed to destroy"
+#~ msgstr "破棄に失敗しました"
+
+#~ msgid "Failed to destroy Storage Group"
+#~ msgstr "ストレージグループの削除に失敗しました"
+
+#~ msgid "Failed to destroy Storage Node"
+#~ msgstr "ストレージノードの削除に失敗しました"
+
+#~ msgid "Failed to save plugin"
+#~ msgstr "プラグインの保存に失敗しました"
+
+#~ msgid "Failed to start tasking type"
+#~ msgstr "タスクタイプの開始に失敗しました"
+
+#~ msgid "Failed to update Session"
+#~ msgstr "セッションの更新に失敗しました"
+
+#~ msgid "Failed to update/create image log"
+#~ msgstr "イメージログの更新または作成に失敗しました"
+
+#, php-format
+#~ msgid "Failed to upload \"%s\" to Master Node"
+#~ msgstr "「%s」をマスターノードへアップロードできませんでした"
+
+#~ msgid "Fields withheld from list responses are returned here."
+#~ msgstr "一覧の応答では省略されるフィールドが、ここでは返されます。"
+
+#~ msgid "File Integrity Management"
+#~ msgstr "ファイル整合性管理"
+
+#~ msgid "File must be a csv"
+#~ msgstr "ファイルは CSV である必要があります"
+
+#~ msgid "For example, a GPO policy to push"
+#~ msgstr "たとえば、配布用の GPO ポリシー"
+
+#~ msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
+#~ msgstr "iPXE コマンド関連の項目（colour、cpair など）については、こちらをクリック: "
+
+#~ msgid "Found login information"
+#~ msgstr "ログイン情報が見つかりました"
+
+#~ msgid "Found snapin information"
+#~ msgstr "スナップイン情報が見つかりました"
+
+#~ msgid "Full Inventory Export"
+#~ msgstr "インベントリ全体をエクスポート"
+
+#~ msgid "Goto task list"
+#~ msgstr "タスク一覧へ移動"
+
+#~ msgid "Graphical"
+#~ msgstr "グラフィカル"
+
+#~ msgid "Green FOG"
+#~ msgstr "Green FOG"
+
+#~ msgid "Group BIOS Exit"
+#~ msgstr "グループ BIOS 終了方法"
+
+#~ msgid "Group Bios Exit Type"
+#~ msgstr "グループ BIOS 終了方法"
+
+#~ msgid "Group Display Manager Settings"
+#~ msgstr "グループのディスプレイマネージャー設定"
+
+#~ msgid "Group EFI Exit"
+#~ msgstr "グループ EFI 終了方法"
+
+#~ msgid "Group FOG Client Module configuration"
+#~ msgstr "グループの FOG クライアントモジュール設定"
+
+#~ msgid "Group Image"
+#~ msgstr "グループのイメージ"
+
+#~ msgid "Group Image Association"
+#~ msgstr "グループとイメージの関連付け"
+
+#~ msgid "Group Init"
+#~ msgstr "グループの Init"
+
+#~ msgid "Group Kernel"
+#~ msgstr "グループカーネル"
+
+#~ msgid "Group Kernel Arguments"
+#~ msgstr "グループカーネル引数"
+
+#~ msgid "Group Location"
+#~ msgstr "グループのロケーション"
+
+#~ msgid "Group Location Update Success"
+#~ msgstr "グループのロケーションを更新しました"
+
+#~ msgid "Group Location Updated!"
+#~ msgstr "グループのロケーションを更新しました！"
+
+#~ msgid "Group Mappings"
+#~ msgstr "グループのマッピング"
+
+#~ msgid "Group OU"
+#~ msgstr "グループの OU"
+
+#~ msgid "Group OU Update Success"
+#~ msgstr "グループの OU を更新しました"
+
+#~ msgid "Group OU Updated!"
+#~ msgstr "グループの OU を更新しました！"
+
+#~ msgid "Group Power Management Remove"
+#~ msgstr "グループの電源管理設定を削除"
+
+#~ msgid "Group Primary Disk"
+#~ msgstr "グループプライマリディスク"
+
+#~ msgid "Group Printer Configuration"
+#~ msgstr "グループのプリンター設定"
+
+#~ msgid "Group Product Key"
+#~ msgstr "グループのプロダクトキー"
+
+#~ msgid "Group Quick Deploy"
+#~ msgstr "グループのクイック展開"
+
+#~ msgid "Group Screen Resolution"
+#~ msgstr "グループの画面解像度"
+
+#~ msgid "Group Search DN did not return any results"
+#~ msgstr "グループ検索 DN は結果を返しませんでした"
+
+#~ msgid "Group Site"
+#~ msgstr "グループのサイト"
+
+#~ msgid "Group Site Update Success"
+#~ msgstr "グループのサイトを更新しました"
+
+#~ msgid "Group Site Updated!"
+#~ msgstr "グループのサイトを更新しました！"
+
+#~ msgid "Group Software Assignment"
+#~ msgstr "グループへのソフトウェア割り当て"
+
+#~ msgid "Group Update Location Fail"
+#~ msgstr "グループのロケーション更新に失敗しました"
+
+#~ msgid "Group Update OU Fail"
+#~ msgstr "グループの OU 更新に失敗しました"
+
+#~ msgid "Group Update Site Fail"
+#~ msgstr "グループのサイト更新に失敗しました"
+
+#~ msgid "Group general"
+#~ msgstr "グループ全般"
+
+#~ msgid "Group is not valid"
+#~ msgstr "グループが無効です"
+
+#~ msgid "Groups are not allowed to schedule upload tasks"
+#~ msgstr "グループではアップロードタスクをスケジュールできません"
+
+#~ msgid "HD Model"
+#~ msgstr "ハードディスクモデル"
+
+#~ msgid "HD Serial"
+#~ msgstr "ハードディスクシリアル番号"
+
+#~ msgid "Height"
+#~ msgstr "高さ"
+
+#~ msgid "Hide Menu"
+#~ msgstr "メニューを非表示"
+
+#~ msgid "Hide Menu Timeout"
+#~ msgstr "メニュー非表示タイムアウト"
+
+#~ msgid "History Graph"
+#~ msgstr "履歴グラフ"
+
+#~ msgid "History Info"
+#~ msgstr "履歴情報"
+
+#~ msgid "History Report"
+#~ msgstr "履歴レポート"
+
+#~ msgid "History Time"
+#~ msgstr "履歴の時刻"
+
+#~ msgid "History User"
+#~ msgstr "履歴のユーザー"
+
+#~ msgid "Home Phone"
+#~ msgstr "自宅電話番号"
+
+#~ msgid "Host AD Domain"
+#~ msgstr "ホストの AD ドメイン"
+
+#~ msgid "Host AD Join"
+#~ msgstr "ホストの AD 参加"
+
+#~ msgid "Host Bios Exit Type"
+#~ msgstr "ホスト BIOS 終了方法"
+
+#~ msgid "Host Desc"
+#~ msgstr "ホストの説明"
+
+#~ msgid "Host Display Manager Settings"
+#~ msgstr "ホストのディスプレイマネージャー設定"
+
+#~ msgid "Host FOG Client Module configuration"
+#~ msgstr "ホストの FOG クライアントモジュール設定"
+
+#~ msgid "Host Listing Export"
+#~ msgstr "ホスト一覧をエクスポート"
+
+#~ msgid "Host Memory"
+#~ msgstr "ホストのメモリ"
+
+#~ msgid "Host Pending MAC"
+#~ msgstr "ホストの保留中の MAC アドレス"
+
+#~ msgid "Host Printers"
+#~ msgstr "ホストのプリンター"
+
+#~ msgid "Host Screen Resolution"
+#~ msgstr "ホストの画面解像度"
+
+#~ msgid "Host Site"
+#~ msgstr "ホストのサイト"
+
+#~ msgid "Host Site Update Success"
+#~ msgstr "ホストのサイトを更新しました"
+
+#~ msgid "Host Software Assignment"
+#~ msgstr "ホストへのソフトウェア割り当て"
+
+#~ msgid "Host Status is a plugin that adds a new entry in the Host edit Page"
+#~ msgstr "Host Status は、ホスト編集ページに新しい項目を追加するプラグインです"
+
+#~ msgid "Host Unassociated Snapins"
+#~ msgstr "ホストに関連付けられていないスナップイン"
+
+#~ msgid "Host Update Site Fail"
+#~ msgstr "ホストのサイト更新に失敗しました"
+
+#~ msgid "Host Virus History"
+#~ msgstr "ホストのウイルス履歴"
+
+#~ msgid "Host approval failed."
+#~ msgstr "ホストの承認に失敗しました。"
+
+#~ msgid "Host approved"
+#~ msgstr "ホストを承認しました"
+
+#~ msgid "Host general"
+#~ msgstr "ホスト全般"
+
+#~ msgid "Host pairings"
+#~ msgstr "ホストの関連付け"
+
+#~ msgid "Hostname / IP"
+#~ msgstr "ホスト名 / IP アドレス"
+
+#~ msgid "Hostname Changer"
+#~ msgstr "ホスト名変更"
+
+#, fuzzy
+#~ msgid "Hosts covered"
+#~ msgstr "未記録"
+
+#~ msgid "Hour value is not valid"
+#~ msgstr "時間の値が無効です"
+
+#~ msgid "I.M.C."
+#~ msgstr "I.M.C."
+
+#~ msgid "I.M.I."
+#~ msgstr "I.M.I."
+
+#~ msgid "ID Must be set to edit"
+#~ msgstr "編集するには ID を指定する必要があります"
+
+#~ msgid "IP of host appears to be"
+#~ msgstr "ホストの IP アドレスは次のようです"
+
+#~ msgid "Icon File not found"
+#~ msgstr "アイコンファイルが見つかりません"
+
+#~ msgid "If a new module is published the client will"
+#~ msgstr "新しいモジュールが公開されると、クライアントは"
+
+#~ msgid "If action of ask or get"
+#~ msgstr "操作が ask または get の場合"
+
+#~ msgid "If credentials are correct"
+#~ msgstr "認証情報が正しい場合"
+
+#~ msgid "If none is specified"
+#~ msgstr "何も指定されていない場合"
+
+#~ msgid "If off"
+#~ msgstr "オフの場合"
+
+#~ msgid "If on"
+#~ msgstr "オンの場合"
+
+#~ msgid "If there is not a task set"
+#~ msgstr "タスクが設定されていない場合"
+
+#~ msgid "If this is an upgrade"
+#~ msgstr "アップグレードの場合"
+
+#~ msgid "If you add a blank node"
+#~ msgstr "空のノードを追加した場合"
+
+#~ msgid "If you need help understanding what items are needed please"
+#~ msgstr "必要な項目について詳しい説明が必要な場合は"
+
+#~ msgid "If you would like to backup your"
+#~ msgstr "バックアップする場合は"
+
+#~ msgid "Image Association"
+#~ msgstr "イメージの関連付け"
+
+#~ msgid "Image Definition"
+#~ msgstr "イメージ定義"
+
+#~ msgid "Image Desc"
+#~ msgstr "イメージの説明"
+
+#~ msgid "Image ID"
+#~ msgstr "イメージ ID"
+
+#~ msgid "Image Membership"
+#~ msgstr "イメージの所属情報"
+
+#~ msgid "Image Replicator"
+#~ msgstr "イメージレプリケーター"
+
+#~ msgid "Image Size: ON CLIENT"
+#~ msgstr "イメージサイズ: クライアント上"
+
+#~ msgid "Image Size: ON SERVER"
+#~ msgstr "イメージサイズ: サーバー上"
+
+#~ msgid "Image captured; previous copy needs manual removal"
+#~ msgstr "イメージのキャプチャが完了しました。以前のコピーは手動で削除する必要があります"
+
+#~ msgid "Image to DMI Mappings"
+#~ msgstr "イメージと DMI のマッピング"
+
+#~ msgid "Imaged From"
+#~ msgstr "イメージ処理元"
+
+#~ msgid "Imaging History"
+#~ msgstr "イメージ処理履歴"
+
+#~ msgid "Import Accesscontrols"
+#~ msgstr "アクセス制御をインポート"
+
+#~ msgid "Import CSV?"
+#~ msgstr "CSV をインポートしますか？"
+
+#~ msgid "Import Configuration"
+#~ msgstr "構成をインポート"
+
+#~ msgid "Import Database?"
+#~ msgstr "データベースをインポートしますか？"
+
+#~ msgid "Import FOG Reports"
+#~ msgstr "FOG レポートをインポート"
+
+#, fuzzy
+#~ msgid "Import Location"
+#~ msgstr "ロケーションをインポート"
+
+#~ msgid "Import Report"
+#~ msgstr "レポートをインポート"
+
+#~ msgid "Import Reports"
+#~ msgstr "レポートをインポート"
+
+#~ msgid "Import a new Plugin"
+#~ msgstr "新しいプラグインをインポート"
+
+#~ msgid "Info"
+#~ msgstr "情報"
+
+#~ msgid "Init images present on disk"
+#~ msgstr "ディスク上に存在する Init イメージ"
+
+#~ msgid "InitRD Versions"
+#~ msgstr "Initrd バージョン"
+
+#~ msgid "Initrd Name"
+#~ msgstr "Initrd 名"
+
+#~ msgid "Install / Update Failed!"
+#~ msgstr "インストール/更新に失敗しました！"
+
+#~ msgid "Install / Update Successful!"
+#~ msgstr "インストール/更新が完了しました！"
+
+#~ msgid "Invalid Class"
+#~ msgstr "無効なクラス"
+
+#~ msgid "Invalid Host Colors"
+#~ msgstr "無効なホストカラー"
+
+#~ msgid "Invalid Plugin Passed"
+#~ msgstr "無効なプラグインが渡されました"
+
+#~ msgid "Invalid Storage Node"
+#~ msgstr "無効なストレージノード"
+
+#~ msgid "Invalid Task Type"
+#~ msgstr "無効なタスクタイプ"
+
+#~ msgid "Invalid Timeout Value"
+#~ msgstr "無効なタイムアウト値"
+
+#~ msgid "Invalid Type"
+#~ msgstr "無効なタイプ"
+
+#~ msgid "Invalid data found"
+#~ msgstr "無効なデータが見つかりました"
+
+#~ msgid "Invalid date"
+#~ msgstr "無効な日付"
+
+#~ msgid "Invalid image assigned to host"
+#~ msgstr "ホストに割り当てられたイメージが無効です"
+
+#~ msgid "Invalid numeric entry"
+#~ msgstr "無効な数値入力です"
+
+#~ msgid "Invalid object to try tasking"
+#~ msgstr "タスクを設定しようとしているオブジェクトが無効です"
+
+#~ msgid "Invalid object type passed"
+#~ msgstr "無効なオブジェクトタイプが渡されました"
+
+#~ msgid "Invalid operational mode"
+#~ msgstr "無効な動作モードです"
+
+#~ msgid "Invalid task"
+#~ msgstr "無効なタスク"
+
+#~ msgid "Invalid user and/or channel passed"
+#~ msgstr "無効なユーザーまたはチャンネルが渡されました"
+
+#~ msgid "Inventory List"
+#~ msgstr "インベントリ一覧"
+
+#~ msgid "Is Enabled"
+#~ msgstr "有効"
+
+#~ msgid "Is Graph Enabled"
+#~ msgstr "グラフ有効"
+
+#~ msgid "Is Master Node"
+#~ msgstr "マスターノード"
+
+#~ msgid "Is Restricted User "
+#~ msgstr "制限付きユーザー "
+
+#~ msgid "Is restricted"
+#~ msgstr "制限付き"
+
+#~ msgid "It is primarily geared for the smart installer methodology now"
+#~ msgstr "現在は主にスマートインストーラー方式向けに設計されています"
+
+#~ msgid "It operates by getting the max bandwidth setting of the node"
+#~ msgstr "ノードの最大帯域幅設定を取得して動作します"
+
+#~ msgid "Items must be an array"
+#~ msgstr "項目は配列である必要があります"
+
+#~ msgid "Job Create Date"
+#~ msgstr "ジョブ作成日"
+
+#~ msgid "Kernel Name"
+#~ msgstr "カーネル名"
+
+#~ msgid "Kernel Version"
+#~ msgstr "カーネルバージョン"
+
+#~ msgid "Kernel Versions"
+#~ msgstr "カーネルバージョン"
+
+#~ msgid "Kernels present on disk"
+#~ msgstr "ディスク上に存在するカーネル"
+
+#~ msgid "Key Name"
+#~ msgstr "キー名"
+
+#~ msgid "Key must be a string"
+#~ msgstr "キーは文字列で指定してください"
+
+#~ msgid "Kill"
+#~ msgstr "強制終了"
+
+#~ msgid "LDAP"
+#~ msgstr "LDAP"
+
+#~ msgid "LDAP General"
+#~ msgstr "LDAP 全般"
+
+#~ msgid "LDAP User Filter"
+#~ msgstr "LDAP ユーザーフィルター"
+
+#~ msgid "Last Updated Time"
+#~ msgstr "最終更新時刻"
+
+#~ msgid "Latest Alpha Version"
+#~ msgstr "最新アルファ版"
+
+#~ msgid "Latest Development Version"
+#~ msgstr "最新開発版"
+
+#~ msgid "Leave a field blank to keep each host's current value."
+#~ msgstr "各ホストの現在の値を維持する場合は、フィールドを空欄にしてください。"
+
+#~ msgid "Link New Account"
+#~ msgstr "新しいアカウントをリンク"
+
+#, fuzzy
+#~ msgid "Link and sign in"
+#~ msgstr "クライアントバージョン"
+
+#~ msgid "Link must be a string"
+#~ msgstr "リンクは文字列である必要があります"
+
+#~ msgid "List"
+#~ msgstr "一覧"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "すべてのスナップインを一覧表示"
+
+#, fuzzy
+#~ msgid "List All Locations"
+#~ msgstr "すべてのスナップインを一覧表示"
+
+#, php-format
+#~ msgid "List all roles"
+#~ msgstr "すべてのロールを一覧表示"
+
+#~ msgid "Load MAC Vendors"
+#~ msgstr "MAC アドレスのベンダー情報を読み込み"
+
+#~ msgid "Location General"
+#~ msgstr "ロケーション全般"
+
+#, fuzzy
+#~ msgid "Location could not count its host links, so nothing was removed."
+#~ msgstr "レコードを書き込めませんでした。"
+
+#~ msgid "Location/Deployed"
+#~ msgstr "ロケーション/展開済み"
+
+#~ msgid "Log contents."
+#~ msgstr "ログの内容。"
+
+#~ msgid "Login Users"
+#~ msgstr "ログインユーザー"
+
+#~ msgid "Login accepted"
+#~ msgstr "ログインが承認されました"
+
+#~ msgid "Login with the FOG credentials and you will see the menu"
+#~ msgstr "FOG の認証情報でログインすると、メニューが表示されます"
+
+#~ msgid "MAIN NAVIGATION"
+#~ msgstr "メインナビゲーション"
+
+#~ msgid "MB Asset"
+#~ msgstr "マザーボード資産タグ"
+
+#~ msgid "MB Serial"
+#~ msgstr "マザーボードシリアル番号"
+
+#~ msgid "MSI"
+#~ msgstr "MSI"
+
+#~ msgid "Main Menu"
+#~ msgstr "メインメニュー"
+
+#~ msgid "Main fallback pairings"
+#~ msgstr "メインのフォールバック関連付け"
+
+#~ msgid "Make Changes?"
+#~ msgstr "変更を適用しますか？"
+
+#~ msgid "Make Printer Changes"
+#~ msgstr "プリンターの変更を適用"
+
+#~ msgid "Make Snapin Changes"
+#~ msgstr "スナップインの変更を適用"
+
+#~ msgid "Management Password"
+#~ msgstr "管理パスワード"
+
+#~ msgid "Management Username"
+#~ msgstr "管理ユーザー名"
+
+#, fuzzy
+#~ msgid "Manufacturer Delete Fail"
+#~ msgstr "削除に失敗しました"
+
+#, fuzzy
+#~ msgid "Manufacturer Delete Success"
+#~ msgstr "削除しました"
+
+#, fuzzy, php-format
+#~ msgid "Master node: %s (%s)"
+#~ msgstr "マスターノード"
+
+#~ msgid "Max"
+#~ msgstr "最大"
+
+#~ msgid "Membership"
+#~ msgstr "メンバーシップ"
+
+#~ msgid "Menu Background File"
+#~ msgstr "メニュー背景ファイル"
+
+#~ msgid "Menu Hide/No Menu settings"
+#~ msgstr "メニュー非表示/メニューなし設定"
+
+#~ msgid "Menu colors, pairings, settings"
+#~ msgstr "メニューの色、関連付け、設定"
+
+#~ msgid "Mind you"
+#~ msgstr "注意してください"
+
+#~ msgid "Miscellaneous"
+#~ msgstr "その他"
+
+#~ msgid "Mobile Group"
+#~ msgstr "モバイルグループ"
+
+#~ msgid "Module"
+#~ msgstr "モジュール"
+
+#~ msgid "Module Type"
+#~ msgstr "モジュールタイプ"
+
+#~ msgid "Modules added/updated successfully!"
+#~ msgstr "モジュールを追加/更新しました！"
+
+#, fuzzy
+#~ msgid "More than one hardware model matches this computer."
+#~ msgstr "ファイルが存在しません"
+
+#, fuzzy
+#~ msgid "Move hosts"
+#~ msgstr "ホストを削除"
+
+#~ msgid "Multicast Quick Deploy"
+#~ msgstr "マルチキャストのクイック展開"
+
+#, fuzzy
+#~ msgid "Multicast runs from the site node."
+#~ msgstr " | これはマスターノードではありません"
+
+#~ msgid "Multicast session created"
+#~ msgstr "マルチキャストセッションを作成しました"
+
+#~ msgid "Multicast tasks from groups"
+#~ msgstr "グループからのマルチキャストタスク"
+
+#~ msgid "Must be 0 through 23 for hours in a day."
+#~ msgstr "時は 0～23 の範囲で指定してください。"
+
+#~ msgid "Must be 0 through 59 for minutes in an hour."
+#~ msgstr "分は 0～59 の範囲で指定してください。"
+
+#~ msgid "Must be encrypted"
+#~ msgstr "暗号化されている必要があります"
+
+#~ msgid "Must have an image associated"
+#~ msgstr "イメージが関連付けられている必要があります"
+
+#~ msgid "MySQL Administrator or by running"
+#~ msgstr "MySQL Administrator または次のコマンドを実行して"
+
+#~ msgid "N/A"
+#~ msgstr "N/A"
+
+#~ msgid "NAME"
+#~ msgstr "名前"
+
+#~ msgid "NOT"
+#~ msgstr "NOT"
+
+#~ msgid "NOTICE"
+#~ msgstr "通知"
+
+#~ msgid "Name Change/AD Join Forced reboot"
+#~ msgstr "ホスト名変更/AD 参加時の強制再起動"
+
+#~ msgid "Needs action string of ask, get, or list"
+#~ msgstr "action には ask、get、list のいずれかの文字列が必要です"
+
+#, fuzzy
+#~ msgid "Network  Settings"
+#~ msgstr "ネットワークインターフェイス"
+
+#~ msgid "New Client and Utilities"
+#~ msgstr "新しいクライアントとユーティリティ"
+
+#~ msgid "New Event"
+#~ msgstr "新しいイベント"
+
+#~ msgid "New Group"
+#~ msgstr "新しいグループ"
+
+#~ msgid "New Host"
+#~ msgstr "新しいホスト"
+
+#~ msgid "New LDAP Server"
+#~ msgstr "新しい LDAP サーバー"
+
+#~ msgid "New Location"
+#~ msgstr "新しいロケーション"
+
+#~ msgid "New Role"
+#~ msgstr "新しいロール"
+
+#~ msgid "New Rule"
+#~ msgstr "新しいルール"
+
+#~ msgid "New Search"
+#~ msgstr "新しい検索"
+
+#~ msgid "New Site"
+#~ msgstr "新しいサイト"
+
+#~ msgid "New Storage Group"
+#~ msgstr "新しいストレージグループ"
+
+#~ msgid "New Storage Node"
+#~ msgstr "新しいストレージノード"
+
+#~ msgid "New Subnetgroup"
+#~ msgstr "新しいサブネットグループ"
+
+#~ msgid "New Task State"
+#~ msgstr "新しいタスク状態"
+
+#~ msgid "New Task Type"
+#~ msgstr "新しいタスクタイプ"
+
+#~ msgid "New User"
+#~ msgstr "新しいユーザー"
+
+#~ msgid "No API tokens have been issued."
+#~ msgstr "API トークンはまだ発行されていません。"
+
+#~ msgid "No Active Snapin Jobs Found For Host"
+#~ msgstr "このホストの実行中スナップインジョブは見つかりません"
+
+#, php-format
+#~ msgid "No FOG account exists for %s"
+#~ msgstr "%s に対応する FOG アカウントが存在しません"
+
+#~ msgid "No Host found for MAC Address"
+#~ msgstr "MAC アドレスに一致するホストが見つかりません"
+
+#~ msgid "No Menu"
+#~ msgstr "メニューなし"
+
+#~ msgid "No Site"
+#~ msgstr "サイトなし"
+
+#~ msgid "No activity recorded yet"
+#~ msgstr "アクティビティはまだ記録されていません"
+
+#~ msgid "No connection available"
+#~ msgstr "利用可能な接続がありません"
+
+#~ msgid "No data returned"
+#~ msgstr "データが返されませんでした"
+
+#~ msgid "No directories defined to be cleaned up"
+#~ msgstr "クリーンアップ対象のディレクトリが定義されていません"
+
+#~ msgid "No directory group feeds this user group."
+#~ msgstr "このユーザーグループに紐付くディレクトリグループがありません。"
+
+#~ msgid "No directory group grants this role."
+#~ msgstr "このロールを付与するディレクトリグループがありません。"
+
+#~ msgid "No directory groups defined."
+#~ msgstr "ディレクトリグループが定義されていません。"
+
+#~ msgid "No friendly name defined"
+#~ msgstr "表示名が定義されていません"
+
+#~ msgid "No groups defined, search will return all hosts."
+#~ msgstr "グループが定義されていないため、検索ではすべてのホストが対象となります。"
+
+#~ msgid "No mappings defined."
+#~ msgstr "マッピングが定義されていません。"
+
+#~ msgid "No node associated with any addresses of this system"
+#~ msgstr "このシステムのどのアドレスにも関連付けられたノードがありません"
+
+#~ msgid "No query sent"
+#~ msgstr "クエリが送信されていません"
+
+#~ msgid "No results found"
+#~ msgstr "結果が見つかりません"
+
+#~ msgid "No valid class sent"
+#~ msgstr "有効なクラスが送信されていません"
+
+#~ msgid "No valid hosts found and"
+#~ msgstr "有効なホストが見つからず、"
+
+#~ msgid "Node"
+#~ msgstr "ノード"
+
+#~ msgid "Node Parent"
+#~ msgstr "親ノード"
+
+#~ msgid "Node must be a string"
+#~ msgstr "ノードは文字列で指定してください"
+
+#~ msgid "Non-Administrator Group"
+#~ msgstr "非管理者グループ"
+
+#~ msgid "Not Valid"
+#~ msgstr "無効"
+
+#~ msgid "Not a live task of this host's job."
+#~ msgstr "このホストのジョブに属する実行中のタスクではありません。"
+
+#~ msgid "Not able to add"
+#~ msgstr "追加できません"
+
+#~ msgid "Not all elements in filter or ports setting are integer"
+#~ msgstr "フィルターまたはポート設定の要素の一部が整数ではありません"
+
+#~ msgid "Not an entry in this host's software set."
+#~ msgstr "このホストのソフトウェア一覧に存在しない項目です。"
+
+#~ msgid "Notes"
+#~ msgstr "メモ"
+
+#~ msgid "O/S"
+#~ msgstr "OS"
+
+#~ msgid "Old clients are the clients that came with FOG"
+#~ msgstr "旧クライアントは、従来の FOG に同梱されていたクライアントです"
+
+#, fuzzy
+#~ msgid "Online State"
+#~ msgstr "スナップイン状態"
+
+#~ msgid "Only Assigned Printers"
+#~ msgstr "割り当てられたプリンターのみ"
+
+#~ msgid "Only allowed to have"
+#~ msgstr "使用できるのは次のみです"
+
+#~ msgid "Open Source Computer Cloning Solution"
+#~ msgstr "オープンソースのコンピュータークローニングソリューション"
+
+#~ msgid "Option below enforces a login system"
+#~ msgstr "以下のオプションでログインを必須にします"
+
+#~ msgid "Option sets if there will even"
+#~ msgstr "このオプションは、次の機能を使用するかどうかを設定します"
+
+#~ msgid "Option sets the ipxe keysequence to enter to gain menu"
+#~ msgstr "iPXE メニューを表示するためのキーシーケンスを設定します"
+
+#~ msgid "Option sets the key sequence"
+#~ msgstr "キーシーケンスを設定します"
+
+#~ msgid "Option specifies the background file to use"
+#~ msgstr "使用する背景画像ファイルを指定します"
+
+#~ msgid "Option specifies the color settings of the main menu items"
+#~ msgstr "メインメニュー項目の配色を指定します"
+
+#~ msgid "Option specifies the color text on the menu if the host"
+#~ msgstr "ホストに応じたメニューの文字色を指定します"
+
+#~ msgid "Option specifies the efi boot exit method ipxe will use"
+#~ msgstr "iPXE が使用する EFI ブートの終了方法を指定します"
+
+#~ msgid "Option specifies the legacy boot exit method ipxe will use"
+#~ msgstr "iPXE が使用するレガシーブートの終了方法を指定します"
+
+#~ msgid "Option specifies the menu timeout"
+#~ msgstr "メニューのタイムアウト時間を指定します"
+
+#~ msgid "Option specifies the pairings after host checks"
+#~ msgstr "ホスト確認後に使用する関連付けを指定します"
+
+#~ msgid "Option specifies the pairings as a fallback"
+#~ msgstr "フォールバック時に使用する関連付けを指定します"
+
+#~ msgid "Option specifies the pairings of colors to"
+#~ msgstr "適用する色の組み合わせを指定します"
+
+#~ msgid "Option specifies the timeout value for the hidden menu system"
+#~ msgstr "非表示メニューのタイムアウト時間を指定します"
+
+#~ msgid "Optional. A feed URL, folder or share passed to the package manager as --source. Leave empty for the manager's own configured sources."
+#~ msgstr "任意。パッケージマネージャーに --source として渡すフィード URL、フォルダー、または共有を指定します。空欄の場合はパッケージマネージャーに設定済みのソースを使用します。"
+
+#~ msgid "Other Tag 2"
+#~ msgstr "その他タグ 2"
+
+#~ msgid "Otherwise it will just boot like normal"
+#~ msgstr "それ以外の場合は通常どおり起動します"
+
+#~ msgid "PC Check-out Agreement"
+#~ msgstr "PC 貸出同意書"
+
+#~ msgid "PLUGIN OPTIONS"
+#~ msgstr "プラグインオプション"
+
+#~ msgid "Partclone"
+#~ msgstr "Partclone"
+
+#~ msgid "Partclone Compressed"
+#~ msgstr "Partclone 圧縮"
+
+#~ msgid "Partclone Compressed 200MiB split"
+#~ msgstr "Partclone 圧縮（200 MiB ごとに分割）"
+
+#~ msgid "Pending Host List"
+#~ msgstr "保留中のホスト一覧"
+
+#~ msgid "Pending MAC Actions"
+#~ msgstr "保留中の MAC アドレスの操作"
+
+#~ msgid "Pending MAC Export"
+#~ msgstr "保留中の MAC アドレスをエクスポート"
+
+#~ msgid "Pending MACs."
+#~ msgstr "保留中の MAC アドレス。"
+
+#~ msgid "Pending Mac List"
+#~ msgstr "保留中の MAC アドレス一覧"
+
+#~ msgid "Perform Immediately?"
+#~ msgstr "すぐに実行しますか？"
+
+#~ msgid "Performing ping"
+#~ msgstr "Ping を実行しています"
+
+#~ msgid "Personal Information"
+#~ msgstr "個人情報"
+
+#~ msgid "Pick a template"
+#~ msgstr "テンプレートを選択"
+
+#~ msgid "Please Enter an admin or mobile lookup name"
+#~ msgstr "管理者またはモバイル用の検索名を入力してください"
+
+#~ msgid "Please be very careful changing any of the following settings"
+#~ msgstr "以下の設定を変更する際は十分注意してください"
+
+#~ msgid "Please check your credentials in"
+#~ msgstr "次の場所の認証情報を確認してください:"
+
+#~ msgid "Please choose a different path"
+#~ msgstr "別のパスを指定してください"
+
+#~ msgid "Please confirm you want to delete"
+#~ msgstr "削除してもよろしいですか"
+
+#~ msgid "Please enter a Group Member Attribute"
+#~ msgstr "グループメンバー属性を入力してください"
+
+#~ msgid "Please enter a LDAP server address"
+#~ msgstr "LDAP サーバーアドレスを入力してください"
+
+#~ msgid "Please enter a Search Base DN"
+#~ msgstr "検索ベース DN を入力してください"
+
+#~ msgid "Please enter a User Name Attribute"
+#~ msgstr "ユーザー名属性を入力してください"
+
+#~ msgid "Please enter a mac address"
+#~ msgstr "MAC アドレスを入力してください"
+
+#~ msgid "Please enter a name for this LDAP server."
+#~ msgstr "この LDAP サーバーの名前を入力してください。"
+
+#~ msgid "Please enter a name for this location."
+#~ msgstr "このロケーションの名前を入力してください。"
+
+#~ msgid "Please enter a valid CIDR subnets comma separated list"
+#~ msgstr "有効な CIDR サブネットをカンマ区切りで入力してください"
+
+#~ msgid "Please enter a valid ip"
+#~ msgstr "有効な IP アドレスを入力してください"
+
+#~ msgid "Please input a session name"
+#~ msgstr "セッション名を入力してください"
+
+#~ msgid "Please select the snapin you want to install"
+#~ msgstr "インストールするスナップインを選択してください"
+
+#~ msgid "Please select the storage group this location relates to."
+#~ msgstr "このロケーションに関連付けるストレージグループを選択してください。"
+
+#~ msgid "Please update your FOG Client, this is old and insecure"
+#~ msgstr "FOG クライアントを更新してください。このバージョンは古く、安全ではありません"
+
+#~ msgid "Please wait until a slot is open"
+#~ msgstr "空きスロットができるまでお待ちください"
+
+#~ msgid "Port is not valid ldap/ldaps port"
+#~ msgstr "LDAP/LDAPS ポートとして無効な値です"
+
+#~ msgid "Postfix requires an action of login, logout, or start to operate"
+#~ msgstr "Postfix を動作させるには login、logout、または start アクションが必要です"
+
+#, fuzzy
+#~ msgid "Prefix"
+#~ msgstr "読み取り専用"
+
+#~ msgid "Primary Group"
+#~ msgstr "プライマリグループ"
+
+#~ msgid "Printed"
+#~ msgstr "印刷済み"
+
+#~ msgid "Printer Alias"
+#~ msgstr "プリンターエイリアス"
+
+#~ msgid "Printer General"
+#~ msgstr "プリンター全般"
+
+#~ msgid "Printer IP/Hostname"
+#~ msgstr "プリンターの IP アドレス/ホスト名"
+
+#~ msgid "Product Keys"
+#~ msgstr "プロダクトキー"
+
+#, fuzzy
+#~ msgid "Propose scopes from locations"
+#~ msgstr "ロケーションから取得するカーネル/Init"
+
+#, fuzzy, php-format
+#~ msgid "Provider subject: %s"
+#~ msgstr "プロバイダーグループ"
+
+#~ msgid "Providers"
+#~ msgstr "プロバイダー"
+
+#~ msgid "Quarantine"
+#~ msgstr "隔離"
+
+#~ msgid "Quick"
+#~ msgstr "クイック"
+
+#~ msgid "RESOURCES"
+#~ msgstr "リソース"
+
+#, fuzzy
+#~ msgid "Read the documentation"
+#~ msgstr "現在の値を維持する場合は空欄にしてください"
+
+#~ msgid "Rebranding element has been successfully updated!"
+#~ msgstr "ブランド表示の設定を更新しました！"
+
+#, fuzzy
+#~ msgid "Recently Deleted Failed"
+#~ msgstr "削除に失敗しました"
+
+#, fuzzy
+#~ msgid "Recorded Source Generation"
+#~ msgstr "生成"
+
+#~ msgid "Recorded."
+#~ msgstr "記録しました。"
+
+#~ msgid "Register must be managed from hooks or events"
+#~ msgstr "登録はフックまたはイベントから管理する必要があります"
+
+#~ msgid "Release Version"
+#~ msgstr "リリースバージョン"
+
+#~ msgid "Releasing Staff Initials"
+#~ msgstr "貸出担当者のイニシャル"
+
+#~ msgid "Remove Accesscontrol Rules"
+#~ msgstr "アクセス制御ルールを削除"
+
+#~ msgid "Remove Selected?"
+#~ msgstr "選択した項目を削除しますか？"
+
+#~ msgid "Remove Users"
+#~ msgstr "ユーザーを削除"
+
+#~ msgid "Remove selected groups"
+#~ msgstr "選択したグループを削除"
+
+#~ msgid "Removing this group would leave no user with administrator access."
+#~ msgstr "このグループを削除すると、管理者権限を持つユーザーがいなくなります。"
+
+#~ msgid "Removing this role would leave no user with administrator access."
+#~ msgstr "このロールを削除すると、管理者権限を持つユーザーがいなくなります。"
+
+#~ msgid "Replay from journal"
+#~ msgstr "ジャーナルから再実行"
+
+#~ msgid "Replicating"
+#~ msgstr "レプリケーション中"
+
+#~ msgid "Report"
+#~ msgstr "レポート"
+
+#~ msgid "Requires templates to process"
+#~ msgstr "処理するテンプレートが必要です"
+
+#~ msgid "Results"
+#~ msgstr "結果"
+
+#~ msgid "Resume"
+#~ msgstr "再開"
+
+#~ msgid "Return Desc"
+#~ msgstr "戻り値の説明"
+
+#~ msgid "Returning array within key"
+#~ msgstr "キー内の配列を返しています"
+
+#~ msgid "Reverse the file: (newest on top)"
+#~ msgstr "ファイルを逆順に表示（新しいものを上に）"
+
+#~ msgid "Routes should be an array or an instance of Traversable"
+#~ msgstr "ルートは配列または Traversable のインスタンスである必要があります"
+
+#~ msgid "Row number not set properly"
+#~ msgstr "行番号が正しく設定されていません"
+
+#~ msgid "Rule Membership"
+#~ msgstr "ルールの所属情報"
+
+#~ msgid "Rule Value"
+#~ msgstr "ルール値"
+
+#~ msgid "Rule associate success!"
+#~ msgstr "ルールを関連付けました！"
+
+#~ msgid "Rule deleted successfully!"
+#~ msgstr "ルールを削除しました！"
+
+#~ msgid "Rule type"
+#~ msgstr "ルールタイプ"
+
+#~ msgid "Save Changes"
+#~ msgstr "変更を保存"
+
+#~ msgid "Schedule as debug task"
+#~ msgstr "デバッグタスクとしてスケジュール"
+
+#~ msgid "Schedule instant"
+#~ msgstr "即時実行をスケジュール"
+
+#~ msgid "Schedule with shutdown"
+#~ msgstr "シャットダウンを含めてスケジュール"
+
+#~ msgid "Scheduled date is in the past"
+#~ msgstr "指定した日付は過去です"
+
+#, fuzzy
+#~ msgid "Scope Name"
+#~ msgstr "ロール名"
+
+#~ msgid "Screen Height"
+#~ msgstr "画面の高さ（ピクセル）"
+
+#~ msgid "Screen Refresh Rate"
+#~ msgstr "画面のリフレッシュレート（Hz）"
+
+#~ msgid "Screen Width"
+#~ msgstr "画面の幅（ピクセル）"
+
+#~ msgid "Search pattern"
+#~ msgstr "検索パターン"
+
+#~ msgid "Select Image"
+#~ msgstr "イメージを選択"
+
+#~ msgid "Select management level for these hosts"
+#~ msgstr "これらのホストの管理レベルを選択してください"
+
+#~ msgid "Select management level for this host"
+#~ msgstr "このホストの管理レベルを選択してください"
+
+#~ msgid "Select/Deselect All"
+#~ msgstr "すべて選択/解除"
+
+#~ msgid "Selected groups's current activity"
+#~ msgstr "選択したグループの現在のアクティビティ"
+
+#~ msgid "Selected hosts approved successfully"
+#~ msgstr "選択したホストを承認しました"
+
+#~ msgid "Selected hosts deleted successfully"
+#~ msgstr "選択したホストを削除しました"
+
+#~ msgid "Selected node's disk usage"
+#~ msgstr "選択したノードのディスク使用量"
+
+#~ msgid "Server Shell"
+#~ msgstr "サーバーシェル"
+
+#~ msgid "Server information at a glance."
+#~ msgstr "サーバー情報の概要。"
+
+#~ msgid "Service Setting Update Failed"
+#~ msgstr "サービス設定の更新に失敗しました"
+
+#~ msgid "Service Setting Update Success"
+#~ msgstr "サービス設定を更新しました"
+
+#~ msgid "Service Tag"
+#~ msgstr "サービスタグ"
+
+#~ msgid "Service general"
+#~ msgstr "サービス全般"
+
+#~ msgid "Service update failed"
+#~ msgstr "サービスの更新に失敗しました"
+
+#~ msgid "Session name cannot be the same as an existing hostname"
+#~ msgstr "セッション名を既存のホスト名と同じにすることはできません"
+
+#~ msgid "Session timeout"
+#~ msgstr "セッションタイムアウト"
+
+#~ msgid "Setting logout to one second prior to next login"
+#~ msgstr "次回ログインの 1 秒前にログアウトするよう設定しています"
+
+#~ msgid "Should anything go wrong"
+#~ msgstr "問題が発生した場合"
+
+#~ msgid "Shutdown after install"
+#~ msgstr "インストール後にシャットダウン"
+
+#, fuzzy
+#~ msgid "Sign in to"
+#~ msgstr "%s でサインイン"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "有効期限"
+
+#~ msgid "Site Association"
+#~ msgstr "サイトの関連付け"
+
+#, fuzzy
+#~ msgid "Site nodes"
+#~ msgstr "ストレージノード"
+
+#, fuzzy
+#~ msgid "Skipping, no storage path"
+#~ msgstr "該当するストレージグループがないためスキップします"
+
+#~ msgid "Skipping, will need manual removal"
+#~ msgstr "手動での削除が必要なためスキップします"
+
+#~ msgid "Snapin Client"
+#~ msgstr "スナップインクライアント"
+
+#~ msgid "Snapin Creation Date"
+#~ msgstr "スナップイン作成日"
+
+#~ msgid "Snapin Creation Time"
+#~ msgstr "スナップイン作成時刻"
+
+#~ msgid "Snapin File Upload Fail"
+#~ msgstr "スナップインファイルのアップロードに失敗しました"
+
+#~ msgid "Snapin General"
+#~ msgstr "スナップイン全般"
+
+#~ msgid "Snapin ID"
+#~ msgstr "スナップイン ID"
+
+#~ msgid "Snapin Log"
+#~ msgstr "スナップインログ"
+
+#~ msgid "Snapin Path"
+#~ msgstr "スナップインパス"
+
+#~ msgid "Snapin Replicator"
+#~ msgstr "スナップインレプリケーター"
+
+#~ msgid "Snapin Return Detail"
+#~ msgstr "スナップインの戻り値の詳細"
+
+#~ msgid "Snapin Task is invalid"
+#~ msgstr "スナップインタスクが無効です"
+
+#~ msgid "Snapin is invalid"
+#~ msgstr "スナップインが無効です"
+
+#~ msgid "Snapins Are already deployed to this host"
+#~ msgstr "スナップインは既にこのホストに展開されています"
+
+#, fuzzy
+#~ msgid "Snapins come from site nodes."
+#~ msgstr "スナップインタイムアウト（秒）"
+
+#~ msgid "So if you are trying to transmit to remote node A"
+#~ msgstr "そのため、リモートノード A に送信しようとしている場合"
+
+#, fuzzy
+#~ msgid "Software Order and State"
+#~ msgstr "ソフトウェアの適用順序"
+
+#~ msgid "Software granted here applies to every host in this group, including hosts added later."
+#~ msgstr "ここで割り当てたソフトウェアは、後からこのグループに追加されるホストも含め、グループ内のすべてのホストに適用されます。"
+
+#~ msgid "Somebody will be able to help in some form"
+#~ msgstr "何らかの形で誰かがサポートできるはずです"
+
+#, fuzzy
+#~ msgid "Source Server"
+#~ msgstr "Web サーバー"
+
+#~ msgid "Start Date"
+#~ msgstr "開始日"
+
+#~ msgid "Static"
+#~ msgstr "静的"
+
+#~ msgid "Storage Group Already Exists"
+#~ msgstr "ストレージグループは既に存在します"
+
+#~ msgid "Storage Group General"
+#~ msgstr "ストレージグループ全般"
+
+#~ msgid "Storage Group Updated"
+#~ msgstr "ストレージグループを更新しました"
+
+#~ msgid "Storage Group deleted"
+#~ msgstr "ストレージグループを削除しました"
+
+#~ msgid "Storage Group not found"
+#~ msgstr "ストレージグループが見つかりません"
+
+#~ msgid "Storage Management"
+#~ msgstr "ストレージ管理"
+
+#, fuzzy, php-format
+#~ msgid "Storage Node %s: SSH Connection has failed."
+#~ msgstr "SSH 接続に失敗しました"
+
+#~ msgid "Storage Node FTP Password"
+#~ msgstr "ストレージノードの FTP パスワード"
+
+#~ msgid "Storage Node FTP User"
+#~ msgstr "ストレージノードの FTP ユーザー名"
+
+#~ msgid "Storage Node General"
+#~ msgstr "ストレージノード全般"
+
+#~ msgid "Storage Node Interface"
+#~ msgstr "ストレージノードのインターフェイス"
+
+#~ msgid "Storage Node Password"
+#~ msgstr "ストレージノードのパスワード"
+
+#~ msgid "Storage Node Updated"
+#~ msgstr "ストレージノードを更新しました"
+
+#~ msgid "Storage Node Username"
+#~ msgstr "ストレージノードのユーザー名"
+
+#~ msgid "Storage Node already exists"
+#~ msgstr "ストレージノードは既に存在します"
+
+#~ msgid "Storage Node deleted"
+#~ msgstr "ストレージノードを削除しました"
+
+#, fuzzy, php-format
+#~ msgid "Storage group %s (its enabled nodes at boot)"
+#~ msgstr "グループに有効なマスターノードがありません"
+
+#~ msgid "SubnetGroup General"
+#~ msgstr "サブネットグループ全般"
+
+#~ msgid "Successfully added hosts to the provided groups!"
+#~ msgstr "指定したグループにホストを追加しました！"
+
+#~ msgid "Successfully created"
+#~ msgstr "作成しました"
+
+#~ msgid "System Tools"
+#~ msgstr "システムツール"
+
+#~ msgid "TCP/IP"
+#~ msgstr "TCP/IP"
+
+#~ msgid "Task Checkin Time"
+#~ msgstr "タスクチェックイン時刻"
+
+#~ msgid "Task Complete Date"
+#~ msgstr "タスク完了日"
+
+#~ msgid "Task Complete Time"
+#~ msgstr "タスク完了時刻"
+
+#~ msgid "Task Reboot"
+#~ msgstr "タスクの再起動"
+
+#~ msgid "Task State General"
+#~ msgstr "タスク状態全般"
+
+#~ msgid "Task Type General"
+#~ msgstr "タスクタイプ全般"
+
+#~ msgid "Tasked successfully, click active tasks to view in line."
+#~ msgstr "タスクを登録しました。キューの状況は「実行中のタスク」で確認してください。"
+
+#~ msgid "Tasking"
+#~ msgstr "タスク実行"
+
+#~ msgid "Terminal"
+#~ msgstr "ターミナル"
+
+#~ msgid "Terms and Conditions"
+#~ msgstr "利用条件"
+
+#~ msgid "Text"
+#~ msgstr "テキスト"
+
+#~ msgid "The 'Is Master Node' setting defines which"
+#~ msgstr "「マスターノード」設定は、どのノードを"
+
+#, fuzzy
+#~ msgid "The API-only flags could not be read, so this change is refused."
+#~ msgstr "レコードを書き込めませんでした。"
+
+#, fuzzy
+#~ msgid "The FOG account no longer exists"
+#~ msgstr "ホストは既に存在しません"
+
+#, fuzzy
+#~ msgid "The account could not be updated"
+#~ msgstr "FOG アカウントを作成できませんでした"
+
+#~ msgid "The clients will checkin with the server from time"
+#~ msgstr "クライアントは一定時間ごとにサーバーへチェックインします"
+
+#~ msgid "The created task."
+#~ msgstr "作成されたタスク。"
+
+#, fuzzy
+#~ msgid "The credentials of the account could not be removed"
+#~ msgstr "%s を削除できませんでした。"
+
+#~ msgid "The desired state."
+#~ msgstr "目標状態。"
+
+#, fuzzy
+#~ msgid "The firmware model policy is ambiguous."
+#~ msgstr "ファイルが存在しません"
+
+#~ msgid "The following errors occured"
+#~ msgstr "次のエラーが発生しました"
+
+#~ msgid "The following errors occurred"
+#~ msgstr "次のエラーが発生しました"
+
+#, fuzzy
+#~ msgid "The form was out of date; please try again"
+#~ msgstr "サインイン処理がタイムアウトしました。最初からやり直してください"
+
+#~ msgid "The host this certificate is, and the capabilities this server offers."
+#~ msgstr "この証明書が識別するホストと、このサーバーが提供する機能。"
+
+#~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
+#~ msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
+
+#~ msgid "The old client is what was distributed with"
+#~ msgstr "旧クライアントは次のバージョンまで配布されていました"
+
+#~ msgid "The old client is what was distributed with FOG 1.2.0 and earlier"
+#~ msgstr "旧クライアントは FOG 1.2.0 以前で配布されていたものです"
+
+#~ msgid "The old client iswhat was distributed with"
+#~ msgstr "旧クライアントは次のバージョンまで配布されていました"
+
+#~ msgid "The old client was distributed with FOG 1.2.0 and earlier."
+#~ msgstr "旧クライアントは FOG 1.2.0 以前で配布されていました。"
+
+#~ msgid "The order software is applied in when the agent reconciles this host."
+#~ msgstr "エージェントがこのホストの構成を目標状態に合わせる際の、ソフトウェアの適用順序です。"
+
+#, fuzzy
+#~ msgid "The password is not correct for this FOG account"
+#~ msgstr "以下の項目は旧クライアントでのみ使用されます。"
+
+#, fuzzy
+#~ msgid "The request is dismissed."
+#~ msgstr "現在のユーザーが無効です。"
+
+#~ msgid "The storage groups associated storage node is not valid"
+#~ msgstr "ストレージグループに関連付けられたストレージノードが無効です"
+
+#, fuzzy
+#~ msgid "The user search did not match exactly one entry"
+#~ msgstr "アーカイブにはプラグインディレクトリをちょうど 1 つだけ含める必要があります。"
+
+#~ msgid "There are many reasons why this could be the case"
+#~ msgstr "この問題にはさまざまな原因が考えられます"
+
+#~ msgid "There are no roles or user groups to map to yet."
+#~ msgstr "マッピング先として使用できるロールまたはユーザーグループがまだありません。"
+
+#~ msgid "There are no snapins associated with this host"
+#~ msgstr "このホストには関連付けられたスナップインがありません"
+
+#~ msgid "There were errors during import!"
+#~ msgstr "インポート中にエラーが発生しました！"
+
+#, fuzzy
+#~ msgid "This FOG server"
+#~ msgstr "この FOG サーバー"
+
+#~ msgid "This area will allow the host checking in to tell"
+#~ msgstr "この項目では、チェックインしてきたホストから"
+
+#~ msgid "This change would leave no user with administrator access."
+#~ msgstr "この変更を行うと、管理者権限を持つユーザーがいなくなります。"
+
+#~ msgid "This file will only work on Windows"
+#~ msgstr "このファイルは Windows でのみ使用できます"
+
+#, fuzzy
+#~ msgid "This host"
+#~ msgstr "%s 台のホスト"
+
+#~ msgid "This is ipxe script commands to operate with"
+#~ msgstr "iPXE を制御するためのスクリプトコマンドです"
+
+#~ msgid "This is only here to maintain old client operations"
+#~ msgstr "これは旧クライアントとの互換性維持のためだけにあります"
+
+#~ msgid "This is set in seconds and causes the default option"
+#~ msgstr "これは秒単位で指定し、既定のオプションに影響します"
+
+#~ msgid "This is useful in the case of slow links between"
+#~ msgstr "これは拠点間の通信速度が遅い場合に便利です"
+
+#~ msgid "This item allows you to edit all of the iPXE Menu items as you"
+#~ msgstr "ここでは iPXE メニュー項目を編集できます"
+
+#, fuzzy
+#~ msgid "This links the identity to the account."
+#~ msgstr "このノードはこのグループのマスターではありません"
+
+#, fuzzy
+#~ msgid "This location does not exist."
+#~ msgstr "ファイルが存在しません"
+
+#~ msgid "This module did not work past Windows XP"
+#~ msgstr "このモジュールは Windows XP までしか動作しません"
+
+#~ msgid "This module did not work past Windows XP due"
+#~ msgstr "このモジュールは次の理由により Windows XP までしか動作しません"
+
+#~ msgid "This module did not work past Windows XP due to"
+#~ msgstr "このモジュールは次の理由により Windows XP までしか動作しません"
+
+#~ msgid "This module did not work past Windows XP due to UAC."
+#~ msgstr "このモジュールは UAC の影響により Windows XP までしか動作しません。"
+
+#~ msgid "This module has been replaced in the new client"
+#~ msgstr "このモジュールは新しいクライアントで置き換えられました"
+
+#~ msgid "This module has since been replaced with Power Management."
+#~ msgstr "このモジュールは現在、電源管理に置き換えられています。"
+
+#~ msgid "This module is only used"
+#~ msgstr "このモジュールは次の場合のみ使用されます"
+
+#~ msgid "This module is only used on the old client"
+#~ msgstr "このモジュールは旧クライアントでのみ使用されます"
+
+#~ msgid "This section allows you to customize or alter"
+#~ msgstr "このセクションでは各種設定をカスタマイズできます"
+
+#~ msgid "This section allows you to import known mac address makers into the FOG database for easier identification"
+#~ msgstr "既知の MAC アドレスベンダー情報を FOG データベースへインポートし、識別しやすくできます"
+
+#~ msgid "This section allows you to update the modules and"
+#~ msgstr "このセクションではモジュールなどを更新できます"
+
+#~ msgid "This section allows you to upload user"
+#~ msgstr "このセクションではユーザー情報をアップロードできます"
+
+#~ msgid "This setting"
+#~ msgstr "この設定"
+
+#~ msgid "This setting limits the bandwidth for replication between nodes"
+#~ msgstr "この設定はノード間レプリケーションの帯域幅を制限します"
+
+#~ msgid "This setting turns off all FOG Printer Management"
+#~ msgstr "この設定は FOG のプリンター管理機能をすべて無効にします"
+
+#~ msgid "This setting will only allow FO GAssigned printers to be added to the host. Any printer that is not assigned will be removed including non-FOG managed printers."
+#~ msgstr "この設定では、FOG で割り当てられたプリンターだけがホストへ追加されます。割り当てられていないプリンターは、FOG 管理外のものも含めて削除されます。"
+
+#, fuzzy
+#~ msgid "This version of FOG has no network scopes."
+#~ msgstr "ファイルが存在しません"
+
+#~ msgid "This will perform the action on all hosts in this group"
+#~ msgstr "この操作はグループ内のすべてのホストに対して実行されます"
+
+#~ msgid "This will set the configuration level to all hosts in this group"
+#~ msgstr "このグループ内のすべてのホストに設定レベルを適用します"
+
+#~ msgid "To perform an imaging task an image must be assigned"
+#~ msgstr "イメージ処理を実行するには、イメージを割り当てる必要があります"
+
+#~ msgid "To view a report, select an item from the menu"
+#~ msgstr "レポートを表示するには、メニューから項目を選択してください"
+
+#~ msgid "Too many MACs"
+#~ msgstr "MAC アドレスが多すぎます"
+
+#~ msgid "UAC introduced in Vista and up"
+#~ msgstr "UAC は Windows Vista 以降で導入されました"
+
+#~ msgid "Unable to connect using ip, user, and/or password provided!"
+#~ msgstr "指定された IP アドレス、ユーザー名、またはパスワードでは接続できません！"
+
+#~ msgid "Unable to delete file data"
+#~ msgstr "ファイルデータを削除できません"
+
+#~ msgid "Unable to find basic information!"
+#~ msgstr "基本情報が見つかりません！"
+
+#, fuzzy
+#~ msgid "Unable to load remote image synchronization status."
+#~ msgstr "ネストされたグループの階層数を設定できません。"
+
+#~ msgid "Unable to set user filter."
+#~ msgstr "ユーザーフィルターを設定できません。"
+
+#~ msgid "Unauthenticated."
+#~ msgstr "認証不要です。"
+
+#~ msgid "Unknown capability or status, or an item for a capability with no item reports."
+#~ msgstr "不明な機能または状態が指定されたか、項目レポートに対応していない機能の項目が指定されました。"
+
+#~ msgid "Update General?"
+#~ msgstr "全般設定を更新しますか？"
+
+#~ msgid "Update LDAP server failed!"
+#~ msgstr "LDAP サーバーの更新に失敗しました！"
+
+#~ msgid "Update PM Values"
+#~ msgstr "電源管理設定を更新"
+
+#~ msgid "Update Password?"
+#~ msgstr "パスワードを更新しますか？"
+
+#~ msgid "Update Windows Key failed!"
+#~ msgstr "Windows キーの更新に失敗しました！"
+
+#~ msgid "Update auto-logout time"
+#~ msgstr "自動ログアウト時間を更新"
+
+#~ msgid "Update display resolution"
+#~ msgstr "画面解像度を更新"
+
+#~ msgid "Update module configurations"
+#~ msgstr "モジュール設定を更新"
+
+#~ msgid "Update/Remove Storage Groups"
+#~ msgstr "ストレージグループの更新/削除"
+
+#~ msgid "Update/Remove printers"
+#~ msgstr "プリンターの更新/削除"
+
+#~ msgid "Upload Reports"
+#~ msgstr "レポートをアップロード"
+
+#, php-format
+#~ msgid "Upload failed (error code %d)"
+#~ msgstr "アップロードに失敗しました（エラーコード: %d）"
+
+#, php-format
+#~ msgid "Upload failed for \"%s\" (error code %d)"
+#~ msgstr "\"%s\" のアップロードに失敗しました（エラーコード: %d）"
+
+#~ msgid "Uploaded file too large."
+#~ msgstr "アップロードしたファイルが大きすぎます。"
+
+#~ msgid "Use extreme caution with this setting"
+#~ msgstr "この設定は十分注意して使用してください"
+
+#~ msgid "Use the forums to post issues so others"
+#~ msgstr "問題があればフォーラムへ投稿してください"
+
+#~ msgid "Use this for network installs"
+#~ msgstr "ネットワークインストールで使用します"
+
+#~ msgid "User API Settings"
+#~ msgstr "ユーザー API 設定"
+
+#~ msgid "User Access Control"
+#~ msgstr "ユーザーアクセス制御"
+
+#~ msgid "User Administration"
+#~ msgstr "ユーザー管理"
+
+#~ msgid "User Already Exists"
+#~ msgstr "ユーザーは既に存在します"
+
+#~ msgid "User Change Password"
+#~ msgstr "ユーザーパスワードを変更"
+
+#~ msgid "User Cleanup"
+#~ msgstr "ユーザークリーンアップ"
+
+#~ msgid "User General"
+#~ msgstr "ユーザー全般"
+
+#~ msgid "User Group Site"
+#~ msgstr "ユーザーグループのサイト"
+
+#~ msgid "User Group Site Update Fail"
+#~ msgstr "ユーザーグループのサイト更新に失敗しました"
+
+#~ msgid "User Group Site Update Success"
+#~ msgstr "ユーザーグループのサイトを更新しました"
+
+#~ msgid "User Group Site Updated!"
+#~ msgstr "ユーザーグループのサイトを更新しました！"
+
+#~ msgid "User Password (confirm)"
+#~ msgstr "ユーザーパスワード（確認）"
+
+#~ msgid "User Site"
+#~ msgstr "ユーザーのサイト"
+
+#~ msgid "User Site Update Fail"
+#~ msgstr "ユーザーのサイト更新に失敗しました"
+
+#~ msgid "User Site Update Success"
+#~ msgstr "ユーザーのサイトを更新しました"
+
+#~ msgid "User Site Updated!"
+#~ msgstr "ユーザーのサイトを更新しました！"
+
+#~ msgid "User Tracker"
+#~ msgstr "ユーザートラッカー"
+
+#~ msgid "User name"
+#~ msgstr "ユーザー名"
+
+#~ msgid "User not found"
+#~ msgstr "ユーザーが見つかりません"
+
+#~ msgid "User/Channel to post to"
+#~ msgstr "投稿先のユーザー/チャンネル"
+
+#~ msgid "Username cannot contain contiguous special characters"
+#~ msgstr "ユーザー名に連続した特殊文字は使用できません"
+
+#~ msgid "Valid Host Colors"
+#~ msgstr "有効なホストカラー"
+
+#~ msgid "Version 1.2.0 and earlier"
+#~ msgstr "バージョン 1.2.0 以前"
+
+#~ msgid "View History For"
+#~ msgstr "履歴を表示"
+
+#~ msgid "View advanced tasks for this"
+#~ msgstr "この項目の詳細タスクを表示"
+
+#~ msgid "Virus History"
+#~ msgstr "ウイルス履歴"
+
+#~ msgid "Virus Name"
+#~ msgstr "ウイルス名"
+
+#~ msgid "Virus Report"
+#~ msgstr "ウイルスレポート"
+
+#~ msgid "Virus items removed!"
+#~ msgstr "ウイルス項目を削除しました！"
+
+#, fuzzy
+#~ msgid "WIM (WinPE imaging unavailable)"
+#~ msgstr "ノードは利用できません"
+
+#~ msgid "WOL Broadcast General"
+#~ msgstr "WOL ブロードキャスト全般"
+
+#~ msgid "Wake on lan?"
+#~ msgstr "Wake-on-LAN を実行しますか？"
+
+#~ msgid "Web root"
+#~ msgstr "Web ルート"
+
+#~ msgid "Windows Key for Image"
+#~ msgstr "イメージ用 Windows キー"
+
+#~ msgid "Wrong file name!"
+#~ msgstr "ファイル名が正しくありません！"
+
+#~ msgid "You are currently running PHP Version"
+#~ msgstr "現在使用している PHP のバージョン"
+
+#~ msgid "You have version"
+#~ msgstr "現在のバージョン"
+
+#~ msgid "You must have at least one Storage Group"
+#~ msgstr "少なくとも 1 つのストレージグループが必要です"
+
+#, fuzzy
+#~ msgid "You need permission to change settings to create scopes."
+#~ msgstr "サイトへのアクセス許可を変更する権限がありません。"
+
+#~ msgid "Your FOG database schema is not up to date"
+#~ msgstr "FOG データベースのスキーマが最新ではありません"
+
+#~ msgid "Your Location Here"
+#~ msgstr "ここにロケーションを入力"
+
+#~ msgid "Your database connection appears to be invalid"
+#~ msgstr "データベース接続が無効のようです"
+
+#~ msgid "Your form is ready"
+#~ msgstr "フォームの準備ができました"
+
+#~ msgid "Your server only allows"
+#~ msgstr "サーバーで許可されているのは次のみです"
+
+#~ msgid "Your system PHP Version is not sufficient"
+#~ msgstr "システムの PHP バージョンが要件を満たしていません"
+
+#~ msgid "ZSTD Compressed"
+#~ msgstr "ZSTD 圧縮"
+
+#~ msgid "ZSTD Compressed 200MiB split"
+#~ msgstr "ZSTD 圧縮（200 MiB ごとに分割）"
+
+#~ msgid "access to the hidden menu system"
+#~ msgstr "非表示メニューシステムへのアクセス"
+
+#~ msgid "additional macs"
+#~ msgstr "追加 MAC アドレス"
+
+#~ msgid "all current storage nodes"
+#~ msgstr "現在のすべてのストレージノード"
+
+#~ msgid "and"
+#~ msgstr "および"
+
+#~ msgid "and Mac OS X"
+#~ msgstr "および Mac OS X"
+
+#~ msgid "and agree to all the"
+#~ msgstr "および、次のすべてに同意します: "
+
+#~ msgid "and below"
+#~ msgstr "および下位階層"
+
+#~ msgid "and if the Database service is running"
+#~ msgstr "また、データベースサービスが実行中かどうか"
+
+#~ msgid "and node A only has a 5Mbps and you want the speed"
+#~ msgstr "また、ノード A の帯域幅が 5 Mbps しかなく、その速度を使用したい場合"
+
+#~ msgid "and set it to master"
+#~ msgstr "そしてマスターに設定します"
+
+#~ msgid "and stores their respective checksums"
+#~ msgstr "それぞれのチェックサムを保存します"
+
+#~ msgid "and the equivalent module for what Green"
+#~ msgstr "および Green FOG の同等機能を持つモジュール"
+
+#~ msgid "as they can cause issues that are difficult to troubleshoot"
+#~ msgstr "問題が発生した場合に原因の特定が困難になる可能性があるため"
+
+#~ msgid "be the presence of a menu"
+#~ msgstr "メニューを表示する"
+
+#~ msgid "before me"
+#~ msgstr "自分より前"
+
+#~ msgid "check to ensure your filesystem has enough space"
+#~ msgstr "ファイルシステムに十分な空き容量があることを確認してください"
+
+#~ msgid "completed imaging"
+#~ msgstr "イメージ処理が完了"
+
+#~ msgid "config files that run on the client computers."
+#~ msgstr "クライアントコンピューター上で実行される設定ファイル。"
+
+#~ msgid "day of month"
+#~ msgstr "日（月内の日付）"
+
+#~ msgid "defined reports that may not be a part of"
+#~ msgstr "一部ではない可能性がある定義済みレポート"
+
+#~ msgid "disabled (all)"
+#~ msgstr "すべて無効"
+
+#~ msgid "download the module and use it on the next"
+#~ msgstr "モジュールをダウンロードし、次回以降に使用します"
+
+#~ msgid "due to UAC introduced in Vista and up."
+#~ msgstr "Windows Vista 以降で導入された UAC が原因です。"
+
+#~ msgid "e.g."
+#~ msgstr "例:"
+
+#~ msgid "either because you have updated"
+#~ msgstr "更新したため、または"
+
+#~ msgid "failed to execute, image file"
+#~ msgstr "実行に失敗しました。イメージファイル"
+
+#~ msgid "for the advanced menu parameters"
+#~ msgstr "詳細メニューパラメーター用"
+
+#~ msgid "for the menu background"
+#~ msgstr "メニュー背景用"
+
+#~ msgid "has been started on port"
+#~ msgstr "次のポートで開始されました"
+
+#~ msgid "has been successfully destroyed"
+#~ msgstr "削除されました"
+
+#~ msgid "has failed to destroy"
+#~ msgstr "削除に失敗しました"
+
+#~ msgid "help with any aspect of FOG"
+#~ msgstr "FOG に関するあらゆるサポート"
+
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "iPXE 構成の更新に失敗しました"
+
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "iPXE 構成を更新しました"
+
+#~ msgid "iPXE Item Remove Success"
+#~ msgstr "iPXE 項目を削除しました"
+
+#~ msgid "iPXE Item create failed!"
+#~ msgstr "iPXE 項目の作成に失敗しました！"
+
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "iPXE メニュー設定"
+
+#~ msgid "iPXE Menu Customization"
+#~ msgstr "iPXE メニューのカスタマイズ"
+
+#~ msgid "iPXE Menu Settings"
+#~ msgstr "iPXE メニュー設定"
+
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "iPXE 構成を保存しました！"
+
+#~ msgid "iPXE syntax is very finicky when it comes to editing"
+#~ msgstr "iPXE 構文は編集時の判定が非常に厳密です"
+
+#~ msgid "if there is a task"
+#~ msgstr "タスクがある場合"
+
+#~ msgid "if used incorrectly could potentially"
+#~ msgstr "誤って使用すると、次の問題が発生する可能性があります"
+
+#~ msgid "install or update the FOG database"
+#~ msgstr "FOG データベースをインストールまたは更新"
+
+#~ msgid "is going on with your FOG System"
+#~ msgstr "FOG システムで発生している内容"
+
+#~ msgid "is invalid"
+#~ msgstr "無効です"
+
+#~ msgid "is protected, removal not allowed"
+#~ msgstr "保護されているため、削除できません"
+
+#~ msgid "is valid"
+#~ msgstr "有効です"
+
+#~ msgid "it performs that task"
+#~ msgstr "そのタスクを実行します"
+
+#~ msgid "it will distribute its store"
+#~ msgstr "保存データを配布します"
+
+#~ msgid "it will enforce login to gain access to the advanced"
+#~ msgstr "詳細メニューへアクセスするにはログインが必要になります"
+
+#~ msgid "it's transmitting to"
+#~ msgstr "送信先"
+
+#~ msgid "limited to 1Mbps on that node"
+#~ msgstr "そのノードで 1 Mbps に制限されます"
+
+#~ msgid "may see the issue and help and/or use the solutions"
+#~ msgstr "問題を確認し、支援したり解決策を利用したりできます"
+
+#~ msgid "meaning a node that has no images on it"
+#~ msgstr "つまり、イメージを保持していないノード"
+
+#~ msgid "menu system"
+#~ msgstr "メニューシステム"
+
+#~ msgid "minute"
+#~ msgstr "分"
+
+#~ msgid "mod dates"
+#~ msgstr "更新日時"
+
+#~ msgid "n/a"
+#~ msgstr "N/A"
+
+#~ msgid "no login will appear"
+#~ msgstr "ログイン画面は表示されません"
+
+#, fuzzy
+#~ msgid "no such host"
+#~ msgstr "該当するユーザーが存在しません。"
+
+#~ msgid "not found on disk"
+#~ msgstr "ディスク上に見つかりません"
+
+#~ msgid "not found on this node"
+#~ msgstr "このノード上に見つかりません"
+
+#~ msgid "off means an account must already exist"
+#~ msgstr "オフの場合、アカウントがあらかじめ存在している必要があります"
+
+#~ msgid "on the following pages of this document"
+#~ msgstr "このドキュメントの以下のページに"
+
+#~ msgid "online"
+#~ msgstr "オンライン"
+
+#~ msgid "open"
+#~ msgstr "開く"
+
+#~ msgid "or no valid images specified"
+#~ msgstr "または有効なイメージが指定されていません"
+
+#~ msgid "or this is a new FOG installation"
+#~ msgstr "または、これは FOG の新規インストールです"
+
+#~ msgid "particular node"
+#~ msgstr "特定のノード"
+
+#~ msgid "present and where/how they need to display"
+#~ msgstr "表示する項目と、その表示位置や表示方法"
+
+#~ msgid "previous install if needed"
+#~ msgstr "必要に応じて以前のインストール"
+
+#~ msgid "real insert time"
+#~ msgstr "実際の挿入時刻"
+
+#~ msgid "require all hosts have the same image"
+#~ msgstr "すべてのホストに同じイメージが設定されている必要があります"
+
+#, fuzzy
+#~ msgid "rules of more than one model match"
+#~ msgstr "%s には複数のホストが必要です"
+
+#~ msgid "scheduled task(s) to run"
+#~ msgstr "実行予定のスケジュールタスク"
+
+#~ msgid "seconds ago"
+#~ msgstr "秒前"
+
+#~ msgid "see fit"
+#~ msgstr "必要に応じて"
+
+#~ msgid "see the forums or lookup the commands and scripts available"
+#~ msgstr "フォーラムを参照するか、利用可能なコマンドやスクリプトを確認してください"
+
+#~ msgid "successfully removed!"
+#~ msgstr "削除しました！"
+
+#~ msgid "tasks in queue"
+#~ msgstr "キュー内のタスク"
+
+#~ msgid "that detects the status on the fly, poweron or poweroff and the OS, of the client"
+#~ msgstr "クライアントの電源状態（オン/オフ）と OS をリアルタイムで検出する"
+
+#~ msgid "the advanced menu to use"
+#~ msgstr "使用する詳細メニュー"
+
+#~ msgid "the base FOG install"
+#~ msgstr "FOG の基本インストール"
+
+#~ msgid "the following command in a terminal"
+#~ msgstr "ターミナルで次のコマンドを実行してください"
+
+#, fuzzy, php-format
+#~ msgid "the path is longer than %d characters"
+#~ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#~ msgid "the way in which FOG operates"
+#~ msgstr "FOG の動作方式"
+
+#~ msgid "there one enabled within this Storage Group"
+#~ msgstr "このストレージグループ内に有効なものがあるか"
+
+#~ msgid "there will be a database backup stored on your"
+#~ msgstr "データベースのバックアップが次の場所に保存されます"
+
+#~ msgid "this backup will enable you to return to the"
+#~ msgstr "このバックアップを使用すると、次の状態に戻せます"
+
+#~ msgid "this is just another to ensure safety"
+#~ msgstr "これは安全性を高めるための追加措置です"
+
+#~ msgid "this will save the backup in your home"
+#~ msgstr "バックアップをホームディレクトリに保存します"
+
+#~ msgid "to UAC introduced in Vista and up"
+#~ msgstr "Windows Vista 以降で導入された UAC により"
+
+#~ msgid "to all nodes in the group"
+#~ msgstr "グループ内のすべてのノードへ"
+
+#~ msgid "to be booted if no keys are pressed when the menu is"
+#~ msgstr "メニューの表示中にキー入力がなかった場合に起動する"
+
+#~ msgid "to clear the field on every host in this group."
+#~ msgstr "このグループ内のすべてのホストでこの項目をクリアするため。"
+
+#~ msgid "to signify if this is a user or channel to send to"
+#~ msgstr "送信先がユーザーかチャンネルかを示すため"
+
+#~ msgid "to the client systems"
+#~ msgstr "クライアントシステムへ"
+
+#~ msgid "to time to see if a new module is published."
+#~ msgstr "定期的に新しいモジュールが公開されているか確認します。"
+
+#~ msgid "understood"
+#~ msgstr "了解しました"
+
+#~ msgid "username"
+#~ msgstr "ユーザー名"
+
+#~ msgid "wipe out all of your images stored on"
+#~ msgstr "次の場所に保存されているすべてのイメージを消去します"
+
+#~ msgid "with modules and config"
+#~ msgstr "モジュールと設定を含めて"
+
+#~ msgid "would you like to install it now"
+#~ msgstr "今すぐインストールしますか？"
+
+#~ msgid "you set the bandwidth field on that node to 1000"
+#~ msgstr "そのノードの帯域幅フィールドを 1000 に設定します"
+
+#~ msgid "{node}"
+#~ msgstr "{node}"
