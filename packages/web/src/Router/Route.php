@@ -1361,15 +1361,14 @@ class Route extends FOGBase
      *                  default is the plural of the class name. Checked by
      *                  V2Routes, which knows the other paths.
      *   v2Fields       the model's key => its v2 name, for a key whose words
-     *                  run together. Checked by V2Entity, which knows the
+     *                  run together or that is spelled wrong. Checked by V2Entity, which knows the
      *                  model.
      *   v2Added        the v2 names of the writable fields that a later
      *                  release of the plugin added. A PUT may leave them
      *                  out, so a client of the older release still works.
      *   v2Values       the model's key => the name v2 uses for a value => the
      *                  stored texts it stands for, for a column that holds a
-     *                  code. The shape of V2Entity::NAMED. An entry of
-     *                  another shape is not used.
+     *                  code. Checked by V2Entity.
      *
      * A class that declares nothing keeps the unmapped fallback: admin-only,
      * with the log line. A core class (a key of
@@ -1421,7 +1420,7 @@ class Route extends FOGBase
                     'v2Path' => is_string($policy['v2Path'] ?? null) ? $policy['v2Path'] : '',
                     'v2Fields' => is_array($policy['v2Fields'] ?? null) ? $policy['v2Fields'] : [],
                     'v2Added' => array_filter((array)($policy['v2Added'] ?? []), 'is_string'),
-                    'v2Values' => array_filter((array)($policy['v2Values'] ?? []), [self::class, '_isValueMap']),
+                    'v2Values' => is_array($policy['v2Values'] ?? null) ? $policy['v2Values'] : [],
                 ];
             }
             self::$_classPolicies = $policies;
@@ -1429,30 +1428,6 @@ class Route extends FOGBase
         $class = strtolower(trim((string)$class));
         return self::$_classPolicies[$class]
             ?? ['adminOnly' => false, 'readDeleteOnly' => false, 'v2Path' => '', 'v2Fields' => [], 'v2Added' => [], 'v2Values' => []];
-    }
-    /**
-     * Whether a v2Values entry is a map: name => a list of stored texts.
-     *
-     * @param mixed $map The entry.
-     *
-     * @return bool
-     */
-    private static function _isValueMap($map)
-    {
-        if (!is_array($map) || [] === $map) {
-            return false;
-        }
-        $seen = [];
-        foreach ($map as $name => $texts) {
-            if (!is_string($name) || '' === $name || !is_array($texts) || [] === $texts
-                || $texts !== array_filter($texts, 'is_string') || array_intersect($texts, $seen)
-            ) {
-                return false;
-            }
-            $seen = array_merge($seen, $texts);
-        }
-
-        return true;
     }
     /**
      * The classes whose create, update, join and import routes are refused.
