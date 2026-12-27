@@ -12,7 +12,9 @@
  * already queued keeps its task.
  *
  * The same check refuses a capture of an image whose folder holds the folder
- * of another image (#3531), where a capture of it can land.
+ * of another image (#3531), where a capture of it can land. It refuses one
+ * whose folder is the image store of another storage node record of the same
+ * machine too, and one where FOG cannot tell whether it is (#3890).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
@@ -128,6 +130,23 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
             "POST $base/$kind/1/task: an image inside that is in another place stops no task, got " . $r['status'] . ' ' . substr($r['body'], 0, 300),
             '1:2' === $tasks()
         );
+        foreach ([
+            '127.0.0.1' => 'The folder of image img1 is, holds or is part of the image store of storage node n2, ',
+            'node.invalid' => 'FOG cannot tell whether 127.0.0.1 and node.invalid (storage node n2) are one machine'
+        ] as $address => $why) {
+            $seed(false);
+            $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'second')");
+            $pdo->exec(
+                'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmFTPPath`)'
+                . " VALUES (2, 'n2', 2, '$address', '/images/img1', '/images/img1')"
+            );
+            $r = wsafeRequest(__FILE__, $db, 'POST', "$base/$kind/1/task", json_encode(['taskTypeID' => 2]));
+            $t->check(
+                "POST $base/$kind/1/task: a capture over the image store of $address is 400 and makes no task, got "
+                . $r['status'] . ' ' . substr($r['body'], 0, 300),
+                400 === $r['status'] && false !== strpos($r['body'], $why) && '' === $tasks()
+            );
+        }
     }
     $seed(false);
     $pdo->exec("UPDATE `images` SET `imagePath` = 'img1/inner' WHERE `imageID` = 2");

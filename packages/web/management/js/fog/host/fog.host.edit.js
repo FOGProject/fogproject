@@ -572,11 +572,13 @@
         ajax: {
             delay: 250,
             url: function(params) {
-                // `*` is the route's wildcard. A `%` here is decoded a
-                // second time on the server, so a term starting with two
-                // hex digits ("7550" -> "%75" -> "u") matched nothing.
-                return '../host/names/name='
-                    + encodeURIComponent('*' + params.term + '*');
+                // `*` is the route's wildcard. The value is encoded twice:
+                // the filter is itself a query string (#3709).
+                return '../host/names?filter='
+                    + encodeURIComponent(
+                        'name='
+                        + encodeURIComponent('*' + params.term + '*')
+                    );
             },
             dataType: 'json',
             processResults: function(data) {
@@ -768,7 +770,7 @@
                     $('.fogcron').cron({
                         initial: '* * * * *',
                         onChange: function() {
-                            vals = $(this).cron('value').split(' ');
+                            var vals = $(this).cron('value').split(' ');
                             minutes.val(vals[0]);
                             hours.val(vals[1]);
                             dom.val(vals[2]);
@@ -1611,7 +1613,7 @@
             ADClearBtn.prop('disabled', false);
             ADFormBtn.prop('disabled', false);
             for (var i = 0; i < restoreMap.length; i++) {
-                field = restoreMap[i];
+                var field = restoreMap[i];
                 if (field.checkbox) {
                     if (err) {
                         $(field.e).prop('checked', !!field.val).trigger('change');
@@ -1649,7 +1651,7 @@
     $('.fogcron').cron({
         initial: '* * * * *',
         onChange: function() {
-            vals = $(this).cron('value').split(' ');
+            var vals = $(this).cron('value').split(' ');
             minutes.val(vals[0]);
             hours.val(vals[1]);
             dom.val(vals[2]);
@@ -1853,7 +1855,6 @@
             {
                 responsivePriority: -1,
                 render: function(data, type, row) {
-                    console.log(row);
                     return data;
                 },
                 targets: 0

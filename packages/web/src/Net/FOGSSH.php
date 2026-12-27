@@ -65,7 +65,9 @@ class FOGSSH
         'username' => '',
         'password' => '',
         'port' => 22,
-        'timeout' => 90,
+        // Seconds ssh2_connect() waits for the TCP connection; the port
+        // test uses the same 30.
+        'timeout' => 30,
         'usekey' => true,
     ];
     /**
@@ -307,7 +309,21 @@ class FOGSSH
                     _('The PHP ssh2 extension is not loaded')
                 );
             }
-            $this->_link = ssh2_connect($host, $port);
+            // ssh2_connect() takes no limit of its own: it uses
+            // default_socket_timeout for the TCP connection. Set it for this
+            // call only, so other streams in the request keep their value.
+            $oldTimeout = ini_set(
+                'default_socket_timeout',
+                (string)$this->data['timeout']
+            );
+            try {
+                // ext-ssh2 takes an IPv6 address without brackets only.
+                $this->_link = ssh2_connect(trim((string)$host, '[]'), $port);
+            } finally {
+                if ($oldTimeout !== false) {
+                    ini_set('default_socket_timeout', $oldTimeout);
+                }
+            }
             if ($this->_link === false) {
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
@@ -455,7 +471,8 @@ class FOGSSH
      * lstat answers false for a missing name and for a failed lookup, such
      * as a dropped session. So the parent must also be listed without the
      * name, and be searchable. A parent that cannot be listed counts when it
-     * is itself really gone. Any doubt answers false.
+     * is itself really gone, unless it is directly in "/". Any doubt answers
+     * false.
      *
      * @param string $path The absolute path on the node.
      *
@@ -463,15 +480,17 @@ class FOGSSH
      */
     public function isGone(string $path): bool
     {
-        $path = rtrim($path, '/');
+        $path = rtrim(preg_replace('~/+~', '/', $path), '/');
         $slash = strrpos($path, '/');
         if (false === $slash || false !== @$this->sftp_lstat($path)) {
             return false;
         }
         $parent = substr($path, 0, $slash);
-        $names = $this->listDir('' === $parent ? '/' : $parent);
+        $names = $this->listDir($parent);
         if (null === $names) {
-            return $this->isGone($parent);
+            // A missing folder directly in "/" proves nothing: the path can be
+            // wrong for an SFTP user that is locked into one folder (#3682).
+            return 0 !== strrpos($parent, '/') && $this->isGone($parent);
         }
         return !in_array(substr($path, $slash + 1), $names, true)
             && false !== @$this->sftp_lstat($parent . '/.');
@@ -784,7 +803,8 @@ class FOGSSH
      * one level at a time and an lstat() of each entry (sftp_lstat), so it can
      * refuse a link.
      *
-     * @param string $remote_dir the directory on the node
+     * @param string $remote_dir the directory on the node; an empty path is
+     *                           "/", the parent of what is directly in it
      *
      * @return string[]|null the names without . and .., null when the
      *                       directory cannot be read
@@ -792,7 +812,9 @@ class FOGSSH
     public function listDir($remote_dir)
     {
         $this->sftp();
-        $names = @scandir("ssh2.sftp://{$this->_sftp}{$remote_dir}");
+        // The ssh2 wrapper cannot open "/" or an empty path, only "/." (#3682).
+        $dir = '' === rtrim($remote_dir, '/') ? '/.' : $remote_dir;
+        $names = @scandir("ssh2.sftp://{$this->_sftp}{$dir}");
         if (false === $names) {
             return null;
         }
@@ -922,28 +944,35 @@ class FOGSSH
      */
     public function delete($path)
     {
+        // Never "/": listDir() can list it, so this would empty the node.
+        if ('' === rtrim($path, '/')) {
+            return false;
+        }
         // lstat, not exists(): exists() follows a symlink, so a link whose
         // target is gone reads as "not there" and was never unlinked, and a
         // directory holding one then failed its rmdir (#2613). lstat sees the
         // link itself and never touches its target.
-        if (false === @$this->sftp_lstat($path)) {
+        $st = @$this->sftp_lstat($path);
+        if (false === $st) {
             return $this->isGone($path);
         }
-        // A directory that is not empty fails both of these, which is the
-        // signal to empty it and try again -- and so does a path that simply
-        // cannot be removed, which is why the retry below happens once.
-        if ($this->sftp_rmdir($path) || $this->sftp_unlink($path)) {
+        // The answer of the server to a removal proves nothing: a Synology NAS
+        // answers OK to an unlink of a folder that is not empty, and removes
+        // nothing (#3866). So the type picks the call, and a lookup decides.
+        //
+        // Only a real folder is emptied. listDir() follows a link to a folder,
+        // so for a link this would empty its target (#2613).
+        if (0040000 !== ((int)($st['mode'] ?? 0) & 0170000)) {
+            return (@$this->sftp_unlink($path) && false === @$this->sftp_lstat($path))
+                || $this->isGone($path);
+        }
+        // Fails while the folder is not empty, which is the signal to empty it
+        // and try once more.
+        if (@$this->sftp_rmdir($path) && false === @$this->sftp_lstat($path)) {
             return true;
         }
-        // A link that could not be unlinked (its parent is not writable) must
-        // stop here. listDir() follows a link to a directory, so going on would
-        // empty the link's target (#2613).
-        $st = @$this->sftp_lstat($path);
-        if (is_array($st) && 0120000 === ((int)($st['mode'] ?? 0) & 0170000)) {
-            return false;
-        }
-        // Null for a plain file or a directory that cannot be read: nothing to
-        // empty, and the retry below answers.
+        // Null for a folder that cannot be read: nothing to empty, and the
+        // retry below answers.
         $emptied = true;
         foreach ((array)$this->listDir($path) as $name) {
             if (!$this->delete(rtrim($path, '/') . '/' . $name)) {
@@ -953,7 +982,7 @@ class FOGSSH
         if (!$emptied) {
             return false;
         }
-        if ($this->sftp_rmdir($path) || $this->sftp_unlink($path)) {
+        if (@$this->sftp_rmdir($path) && false === @$this->sftp_lstat($path)) {
             return true;
         }
 

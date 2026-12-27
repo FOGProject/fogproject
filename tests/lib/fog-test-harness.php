@@ -147,6 +147,23 @@ class FogFakePdo
         return null;
     }
 
+    /**
+     * PDO::query(). StorageNode::lockImageFiles() asks for the name of the
+     * database with it.
+     *
+     * @param string $sql the statement
+     *
+     * @return FogFakeStatement
+     */
+    public function query($sql)
+    {
+        if (preg_match('/^\s*SELECT\s+DATABASE\(\)/i', $sql)) {
+            $this->log[] = $sql;
+            return new FogFakeStatement([[0 => 'fog']], $this->bindLog, $sql);
+        }
+        return $this->prepare($sql);
+    }
+
     public function prepare($sql)
     {
         $this->log[] = $sql;

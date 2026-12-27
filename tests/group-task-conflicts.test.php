@@ -117,10 +117,11 @@ check('the checked-in task is not cancelable', isset($byTask[13]) && false === $
 check('the entry names the host', 'host1' === ($byTask[11]['hostName'] ?? null) && 1 === ($byTask[11]['hostID'] ?? null), $fails, $checks);
 check('the entry names the task type', 'Deploy' === ($byTask[11]['typeName'] ?? null), $fails, $checks);
 check('the entry names the state', 'Queued' === ($byTask[11]['stateName'] ?? null) && 3 === ($byTask[12]['stateID'] ?? null) && 'In-Progress' === ($byTask[12]['stateName'] ?? null), $fails, $checks);
-// One query for the tasks, one each for the host, type and state names.
+// Two reads of the types for the custom deploys and captures (#3809), one
+// query for the tasks, one each for the host, type and state names.
 // (Settings and hook reads from the boot are not part of the lookup.)
 $lookups = array_values(array_intersect($queries, ['tasks', 'hosts', 'taskTypes', 'taskStates']));
-check('the lookup is bounded: ' . implode(',', $lookups), ['tasks', 'hosts', 'taskTypes', 'taskStates'] === $lookups, $fails, $checks);
+check('the lookup is bounded: ' . implode(',', $lookups), ['taskTypes', 'taskTypes', 'tasks', 'hosts', 'taskTypes', 'taskStates'] === $lookups, $fails, $checks);
 
 $GLOBALS['taskRows'] = [];
 check('no active task, no conflict', [] === $group->getTaskConflicts([1]), $fails, $checks);

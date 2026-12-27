@@ -186,6 +186,15 @@ $t->check(
         WinpeStore::collectUploads(['winpewim' => $entry('', UPLOAD_ERR_INI_SIZE)], $yes);
     })
 );
+// A file over upload_max_filesize alone says so (#3662).
+$tooBig = (string)$threw(static function () use ($entry, $yes) {
+    WinpeStore::collectUploads(['winpewim' => $entry('', UPLOAD_ERR_INI_SIZE)], $yes);
+});
+$t->check(
+    'a file over upload_max_filesize is named too large, with the limit',
+    false !== strpos($tooBig, 'too large')
+        && false !== strpos($tooBig, (string)ini_get('upload_max_filesize'))
+);
 $t->check(
     'a field with no file is skipped',
     [] === WinpeStore::collectUploads(['winpewim' => $entry('', UPLOAD_ERR_NO_FILE)], $yes)

@@ -70,15 +70,16 @@
             tokenSeparators: [',', ';'],
             ajax: {
                 url: function(params) {
-                    // `*` is the route's wildcard. A `%` here is decoded a
-                    // second time on the server, so a term starting with
-                    // two hex digits ("2024 Lab" -> "%20" -> " ") matched
-                    // nothing.
-                    return '../group/names/name='
+                    // `*` is the route's wildcard.
+                    //
+                    // The filter goes in ?filter=, because the path form
+                    // (names/name=) is a deprecated alias (#3709). The filter
+                    // is itself a query string, so the value is encoded for
+                    // it and then once more for the URL.
+                    return '../group/names?filter='
                         + encodeURIComponent(
-                            '*'
-                            + params.term
-                            + '*'
+                            'name='
+                            + encodeURIComponent('*' + params.term + '*')
                         );
                 },
                 dataType: 'json',

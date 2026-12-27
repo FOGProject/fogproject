@@ -745,6 +745,19 @@ dd {
   }
 }
 
+// Placeholder of an empty multi-select (#3709). select2 measures the width of
+// the box when it builds it. In a dialog that is not open yet that width is 0,
+// so the placeholder did not show. With nothing selected, the search field is
+// the only item and can take the whole row.
+.select2-container .select2-search--inline:only-child {
+  float: none;
+  width: 100%;
+
+  .select2-search__field[placeholder]:not([placeholder=""]) {
+    width: 100% !important;
+  }
+}
+
 // ===========================================================================
 // Main-pane compact density
 //
@@ -836,6 +849,19 @@ dd {
     font-size: 1.1rem;
   }
 
+  // AdminLTE's .callout has no margin and no position, unlike .alert. Without
+  // a position the close button lands beside the page title, not in the box.
+  .callout {
+    margin-bottom: 1rem;
+
+    // The padding keeps the text out from under the button: .callout sets its
+    // own padding after .alert-dismissible does.
+    &.alert-dismissible {
+      position: relative;
+      padding-right: 3rem;
+    }
+  }
+
   // Edit-page tab strips: match the sidebar's tighter link padding (the text
   // size inherits from the pane). Sidebar nav-links live outside .app-main.
   .nav-tabs .nav-link {
@@ -857,6 +883,12 @@ dd {
   .input-group-text {
     font-size: 0.875rem;
     padding: 0.3rem 0.625rem;
+  }
+  // The arrow of a select is drawn in its right padding, so that side keeps
+  // Bootstrap's width. Else the arrow lies on the text of a select that is as
+  // wide as its longest option.
+  .form-select {
+    padding-right: 2.25rem;
   }
   // Labels stay vertically centered against the shorter controls.
   .col-form-label {

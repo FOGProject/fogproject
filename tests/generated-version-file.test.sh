@@ -92,6 +92,14 @@ else
         [ -n "$got" ] || bad "the generated file carries no FOG_VERSION the installer's awk can read."
         got=$(awk -F\' /"define\('FOG_CHANNEL'[,](.*)"/'{print $4}' "$gfile" | tr -d '[[:space:]]')
         [ -n "$got" ] || bad "the generated file carries no FOG_CHANNEL."
+        cfile="$(dirname "$gfile")/commit.php"
+        got=$(awk -F\' "/define\('FOG_COMMIT'[,]/{print \$4; exit}" "$cfile")
+        want=$(git -C "$(dirname "$gfile")" rev-parse HEAD)
+        [ "$got" = "$want" ] || bad "commit.php names commit '$got', not HEAD '$want'."
+        got=$(awk -F\' "/define\('FOG_COMMIT_TIME'[,]/{print \$4; exit}" "$cfile")
+        want=$(git -C "$(dirname "$gfile")" log -1 --format=%ct)
+        [ "$got" = "$want" ] || bad "commit.php carries commit time '$got', not '$want'."
+        php -l "$cfile" >/dev/null 2>&1 || bad "commit.php is not valid PHP."
         php -l "$gfile" >/dev/null 2>&1 || bad "the generated file is not valid PHP."
 
         # The generated value must not be the FALLBACK value.
@@ -201,6 +209,32 @@ if [ -x "$writer" ] && [ "$shallow" = "no" ] &&
     fi
     rm -rf "$scratch"
 fi
+
+# --- B2. a git that cannot answer leaves no old build behind (#3660) ------
+# The old files named the previous build and commit as the installed one.
+fx2=$(mktemp -d)
+mkdir -p "$fx2/.githooks/lib" "$fx2/packages/web/commons" "$fx2/bin"
+cp "$writer" "$repo/.githooks/lib/fog-version.sh" "$fx2/.githooks/lib/"
+git init -q -b master "$fx2"
+for f in version commit; do echo '<?php' > "$fx2/packages/web/commons/$f.php"; done
+printf '#!/bin/sh\nexit 128\n' > "$fx2/bin/git"
+chmod +x "$fx2/bin/git"
+(cd "$fx2" && PATH="$fx2/bin:$PATH" sh .githooks/lib/write-version-file.sh >/dev/null 2>&1)
+for f in version commit; do
+    [ -f "$fx2/packages/web/commons/$f.php" ] &&
+        bad "a failing git left the old commons/$f.php in place (#3660)."
+done
+
+# --- B3. a source archive names its commit -------------------------------
+# GitHub builds its downloads with git archive, which fills in export-subst.
+cp "$repo/.gitattributes" "$fx2/"
+cp "$repo/packages/web/commons/archive-commit.php" "$fx2/packages/web/commons/"
+git -C "$fx2" add -A
+git -C "$fx2" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false commit -q -m fixture
+git -C "$fx2" archive HEAD packages/web/commons/archive-commit.php | tar -xO |
+    grep -q "FOG_COMMIT', '$(git -C "$fx2" rev-parse HEAD)'" ||
+    bad "a source archive does not carry its commit in archive-commit.php."
+rm -rf "$fx2"
 
 # --- C. System.php defines the version only as a fallback ----------------
 # The include has to come first and the defines have to be guarded, or the

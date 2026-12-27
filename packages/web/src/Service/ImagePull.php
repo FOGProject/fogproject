@@ -709,7 +709,8 @@ class ImagePull extends FOGBase
                             'foreign' => Image::foreignPatterns($nested),
                             'cached' => (object)$cached,
                             'sources' => $this->chunkSources($target, $imageID, (string)$image['path']),
-                            'class' => $this->chunkerClassFile()
+                            'class' => $this->chunkerClassFile(),
+                            'vacant' => $src->keepsLocalFiles()
                         ]
                     ],
                     JSON_UNESCAPED_SLASHES
@@ -731,6 +732,9 @@ class ImagePull extends FOGBase
                 }
                 if (isset($msg['failed'])) {
                     return $this->_failed($src, $name, $generation, (string)$msg['failed'], $started);
+                }
+                if (isset($msg['occupied'])) {
+                    return $this->_occupied($src, $name);
                 }
                 if (isset($msg['nospace']) && is_array($msg['nospace'])) {
                     // The child kept the staged files and exits 0; no
@@ -843,6 +847,9 @@ class ImagePull extends FOGBase
                 $this->_endChild();
                 return $this->_failed($src, $name, $generation, (string)$msg['failed'], $started);
             }
+            if (isset($msg['occupied'])) {
+                return $this->_occupied($src, $name);
+            }
             if (!isset($msg['ready']) || !is_array($msg['ready'])) {
                 throw new \RuntimeException('an unexpected reply', self::CRASH);
             }
@@ -853,10 +860,10 @@ class ImagePull extends FOGBase
             if (!$src->beforeMove(
                 (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0
             )) {
-                // The image is in use. Input that ends at the gate keeps the
-                // staged files, and the next pass asks again.
+                // The image is in use or changed here. Input that ends at the
+                // gate keeps the staged files, and the next pass asks again.
                 $this->_endChild();
-                $this->_line(sprintf(_('Image %s: waiting, a task uses the image'), $name));
+                $this->_line(sprintf(_('Image %s: not replaced, a task uses it or it changed on this server'), $name));
                 return 'waiting';
             }
             $this->_writeAll(json_encode(['move' => true]) . "\n");
@@ -897,7 +904,8 @@ class ImagePull extends FOGBase
         foreach ($files as $file) {
             $byPath[(string)$file['path']] = ['size' => (int)$file['size'], 'sha256' => (string)$file['sha256']];
         }
-        // A source that is no longer eligible records nothing.
+        // A source that is no longer eligible, or an image that changed on this
+        // server, records nothing.
         $result = $src->done(
             $generation,
             $byPath,
@@ -915,6 +923,22 @@ class ImagePull extends FOGBase
             )
         );
         return 'done';
+    }
+    /**
+     * Ends a pull whose image folder holds files that are not the source's to
+     * replace (#3647). The child has changed nothing in the folder.
+     *
+     * @param ImagePullSource $src  The source.
+     * @param string          $name The image name, for the log.
+     *
+     * @return string waiting
+     */
+    private function _occupied(ImagePullSource $src, string $name): string
+    {
+        $this->_endChild();
+        $src->foundLocalFiles();
+        $this->_line(sprintf(_('Image %s: not replaced, its folder holds files that no pull put there'), $name));
+        return 'waiting';
     }
     /**
      * Starts the child once more to remove every <ftppath>/.fog-pull/<id>
@@ -1248,7 +1272,7 @@ class ImagePull extends FOGBase
         return 'paused';
     }
     /**
-     * Logs an image that is no longer eligible.
+     * Logs an image whose pull stopped.
      *
      * @param string $name The image name, escaped.
      *
@@ -1256,7 +1280,7 @@ class ImagePull extends FOGBase
      */
     private function _stopped(string $name): string
     {
-        $this->_line(sprintf(_('Image %s: no longer eligible, pull stopped'), $name));
+        $this->_line(sprintf(_('Image %s: no longer eligible or changed on this server, pull stopped'), $name));
         return 'stopped';
     }
     /**

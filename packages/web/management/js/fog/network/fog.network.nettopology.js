@@ -65,8 +65,7 @@
         name: 'fogRefresh',
         text: '<i class="fas fa-arrows-rotate"></i> Refresh',
         action: function(e, dt) {
-          dt.clear().draw();
-          dt.ajax.reload();
+          fogRefreshGrid(dt);
         }
       }
     ],

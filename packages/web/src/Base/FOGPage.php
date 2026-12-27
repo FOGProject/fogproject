@@ -33,11 +33,13 @@ use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\UploadLimit;
 
 /**
  * Presents many defaults for the pages and is
@@ -482,6 +484,10 @@ abstract class FOGPage extends FOGBase
      * by a test against the sub names that actually exist, rather than
      * grepped for. `sub=edit` is the only object sub in the tree -- 27 URLs
      * spell it, and nothing else containing "edit" is an object page.
+     * A request can also name its handler (sub=editPost). With no id that
+     * would create an object, with only the permission to edit.
+     *
+     * FOGPageManager decodes the sub once more, after the page is made.
      *
      * @param mixed $sub the sub from the request
      *
@@ -489,7 +495,7 @@ abstract class FOGPage extends FOGBase
      */
     protected static function subNeedsObjectID($sub)
     {
-        return 'edit' === strtolower(trim((string)$sub));
+        return 1 === preg_match('/^edit(?:ajax|post)*$/iD', trim(urldecode((string)$sub)));
     }
     /**
      * Initializes the page class
@@ -3698,9 +3704,8 @@ abstract class FOGPage extends FOGBase
                 'application/x-www-form-urlencoded',
                 true
             );
-            echo '<div id="'
-                . $node
-                . '-active-directory" class="">';
+            // No ID: the tab pane has $node-active-directory (#3709).
+            echo '<div>';
 
             echo '  <div class="card-body">';
         }
@@ -3779,10 +3784,15 @@ abstract class FOGPage extends FOGBase
     /**
      * Fetches the kernels
      *
+     * The dispatcher checks CSRF only for *Post, *Ajax and delete subs, so
+     * this method checks it itself (#3904).
+     *
      * @return mixed
      */
     public function kernelfetch()
     {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
             $msg = filter_input(INPUT_POST, 'msg');
@@ -4153,7 +4163,13 @@ abstract class FOGPage extends FOGBase
                     sprintf(
                         '%s: %s',
                         _('Error: Failed to sign the kernel for Secure Boot'),
-                        implode(' ', $output)
+                        str_replace(
+                            "\n",
+                            ' ',
+                            NodeCertIssuer::withoutSudoWarning(
+                                implode("\n", $output)
+                            )
+                        )
                     )
                 );
             }
@@ -4174,10 +4190,14 @@ abstract class FOGPage extends FOGBase
     /**
      * Fetches the initrds
      *
+     * Checks the method and CSRF itself, as kernelfetch() does (#3904).
+     *
      * @return mixed
      */
     public function initrdfetch()
     {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
             $msg = filter_input(INPUT_POST, 'msg');
@@ -4968,7 +4988,13 @@ abstract class FOGPage extends FOGBase
             return;
         }
         if ($groupid < 1) {
-            $hosts = $id;
+            // The dispatcher checks the id against the node of the request,
+            // and every node has this sub. A % in the id would be a wildcard.
+            $hosts = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (false === $hosts) {
+                return;
+            }
+            Authorization::requirePageObjectScope('host', $hosts);
         } else {
             // Only the members the user can reach (#2384).
             $hosts = (new Group($groupid))
@@ -5213,12 +5239,7 @@ abstract class FOGPage extends FOGBase
             self::makeLabel(
                 'col-sm-3 col-form-label',
                 'import',
-                _('Import CSV or JSON')
-                . '<br/>('
-                . _('Max Size')
-                . ': '
-                . ini_get('post_max_size')
-                . ')'
+                _('Import CSV or JSON') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -6328,11 +6349,12 @@ abstract class FOGPage extends FOGBase
      * Checks the uploaded import file and opens it, past any BOM.
      *
      * Shared by every importPost(). A file with neither a CSV or JSON mime
-     * type nor extension is refused. An upload error is the server's fault,
-     * so it sets $serverFault, and the caller answers 500 for it and 400 for
+     * type nor extension is refused. An upload error that is the server's
+     * fault sets $serverFault, and the caller answers 500 for it and 400 for
      * every other refusal.
      *
-     * @param bool $serverFault Set true for an upload error.
+     * @param bool $serverFault Set for an upload error; see
+     *                          UploadLimit::isServerFault().
      *
      * @throws \Exception For a file that is not CSV or JSON, an upload
      *                    error, or a missing temp file.
@@ -6341,6 +6363,19 @@ abstract class FOGPage extends FOGBase
      */
     protected function openImportUpload(&$serverFault)
     {
+        // Before the type check: PHP gives a refused file no type, and the
+        // bare code told the user nothing (#3662). The code of `file[]` is an
+        // array: it is not the one file this form sends.
+        $error = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
+        if (!is_int($error) || UPLOAD_ERR_NO_FILE === $error) {
+            throw new \Exception(_('No file was uploaded.'));
+        }
+        if (UPLOAD_ERR_OK !== $error) {
+            $serverFault = UploadLimit::isServerFault($error);
+            throw new \Exception(
+                UploadLimit::errorMessage($error, _('Import CSV or JSON'))
+            );
+        }
         $fileinfo = pathinfo($_FILES['file']['name']);
         $ext = $fileinfo['extension'] ?? '';
         $mime = $_FILES['file']['type'];
@@ -6351,10 +6386,6 @@ abstract class FOGPage extends FOGBase
             throw new \Exception(
                 _('Only a CSV or JSON file can be imported.')
             );
-        }
-        if ($_FILES['file']['error'] > 0) {
-            $serverFault = true;
-            throw new \Exception($_FILES['file']['error']);
         }
         $tmpf = pathinfo($_FILES['file']['tmp_name']);
         $file = sprintf(
@@ -7425,9 +7456,14 @@ abstract class FOGPage extends FOGBase
                     $summary . $details :
                     _('All items imported successfully') . "\n" . $summary
                 ),
+                // #3731: "partially" is wrong when no row was imported.
                 'title' => (
                     $notImported > 0 ?
-                    _('Import Partially Succeeded') :
+                    (
+                        0 === $numSuccess ?
+                        _('Import Failed') :
+                        _('Import Partially Succeeded')
+                    ) :
                     (
                         $hasWarnings ?
                         _('Import Succeeded With Warnings') :

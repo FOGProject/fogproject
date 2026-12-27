@@ -3078,15 +3078,9 @@ class StorageNodeManagement extends FOGPage
         }
         $nodeID = (int)$node->get('id');
         $usedtasks = (array)$node->get('usedtasks');
+        $multicast = array_intersect($usedtasks, TaskType::multicastIDs());
+        $taskTypes = array_diff($usedtasks, $multicast);
         $out = [];
-        $taskTypes = array_values(
-            array_filter(
-                $usedtasks,
-                static function ($typeID) {
-                    return (int)$typeID !== TaskType::MULTICAST;
-                }
-            )
-        );
         if ($nodeID > 0 && count($taskTypes) > 0) {
             $tasks = StorageNode::slotTasks($states, $taskTypes, $nodeID);
             $hostIDs = [];
@@ -3141,7 +3135,7 @@ class StorageNodeManagement extends FOGPage
                 ];
             }
         }
-        foreach (self::overviewSessionRows($node, $states, $usedtasks) as $row) {
+        foreach (self::overviewSessionRows($node, $states, $multicast) as $row) {
             $out[] = $row;
         }
         return $out;
@@ -3150,24 +3144,24 @@ class StorageNodeManagement extends FOGPage
      * The multicast sessions that take a slot on the node, one row each.
      *
      * The same test as the second half of StorageNode::_slotCount(): only
-     * when Multicast is a used type and the node is enabled; a session
+     * when a multicast type is used and the node is enabled; a session
      * pinned to a site node counts on that node, and any other on the master
      * of its storage group.
      *
      * @param StorageNode $node      The node.
      * @param int|array   $states    The task state id(s).
-     * @param array       $usedtasks The node's used task types.
+     * @param int[]       $multicast The node's used multicast types.
      *
      * @return array[] id, name, href ('')
      */
-    private static function overviewSessionRows(StorageNode $node, $states, array $usedtasks)
+    private static function overviewSessionRows(StorageNode $node, $states, array $multicast)
     {
-        if (!in_array(TaskType::MULTICAST, array_map('intval', $usedtasks), true)
+        if (count($multicast) < 1
             || '1' !== (string)$node->get('isEnabled')
         ) {
             return [];
         }
-        $taskids = array_column(StorageNode::slotTasks($states, [TaskType::MULTICAST]), 'taskID');
+        $taskids = array_column(StorageNode::slotTasks($states, $multicast), 'taskID');
         $msids = array_unique(
             (array)Route::getIds(
                 'multicastsessionassociation',

@@ -83,7 +83,16 @@ class RolePermission extends FOGController
     public function save()
     {
         $this->assertAssignable();
-        return parent::save();
+        // An edit can take the last administrator away (#3719).
+        return Authorization::writeAdminLink(
+            'rolepermission',
+            $this->get('id'),
+            $this->get('roleID'),
+            $this->get('name'),
+            function () {
+                return parent::save();
+            }
+        );
     }
     /**
      * Refuses a row that grants what the caller may not grant.

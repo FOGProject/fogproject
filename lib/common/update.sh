@@ -57,7 +57,18 @@ checkoutUpdateBranch() {
 # .fogsettings -- which is a better source, because it is the last commit that
 # actually INSTALLED cleanly rather than merely the last one checked out. Kept
 # because it costs one cheap call and is what a caller would reach for.
+#
+# The work is in _gitUpdateToBranch, which has several early returns. Each of
+# them can leave files of root behind under sudo, so the give-back is out here,
+# where every return passes it (#3971).
 gitUpdateToBranch() {
+    local st
+    _gitUpdateToBranch "$1"
+    st=$?
+    giveBackCheckout "${FOG_git_path}"
+    return $st
+}
+_gitUpdateToBranch() {
     local branch="$1" st switched
     # The reads here go through repoGit (GH-2563): under su - root cannot read
     # a clone it does not own. The writes (fetch, checkout, merge, reset) go

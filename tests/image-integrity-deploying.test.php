@@ -33,7 +33,7 @@ $method = FogTestHarness::liftMethod(
 );
 eval(
     "namespace FOGTest2;\n"
-    . "class TaskType { const DEPLOYTASKS = [1, 15, 17, 8]; }\n"
+    . "class TaskType { public static function deployIDs() { return [1, 15, 17, 8]; } }\n"
     . "class TaskState {\n"
     . "    public static function getCheckedInState() { return 2; }\n"
     . "    public static function getProgressState() { return 3; }\n"

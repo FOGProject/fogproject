@@ -13,6 +13,8 @@
  *   - outside transaction() nothing throws, as before, and ->error is set;
  *   - transaction() commits, and rolls back on a refused statement or any
  *     exception, rethrowing THAT exception (not one from the logger);
+ *   - a successful single-row read with no match keeps its empty result
+ *     even when the logging settings are present;
  *   - a transaction() inside another is part of the outer one;
  *   - throwOnQueryError is back to its old value however a call ends.
  *
@@ -77,6 +79,16 @@ $rows = function () use ($admin, $db) {
 };
 
 $t = new FogChecks();
+
+// An empty locking read during administrative maintenance release (#3146).
+$pdo->exec('CREATE TABLE globalSettings (settingKey VARCHAR(64) PRIMARY KEY, settingValue VARCHAR(64))');
+$pdo->exec("INSERT INTO globalSettings VALUES ('FOG_LOG_ERROR', '0')");
+FogTestHarness::setStatic('FOGBase', '_schemaCurrent', true);
+$noRow = $DB->transaction(static function () use ($DB) {
+    return $DB->query('SELECT id FROM tx WHERE id = 42 FOR UPDATE')->fetch()->get();
+});
+FogTestHarness::setStatic('FOGBase', '_schemaCurrent', null);
+$t->check('an empty locking read returns false with logging configured', false === $noRow);
 
 // ------------------------------------------------------- the fault line
 

@@ -289,6 +289,12 @@ class Task extends TaskType
         ]
     ];
     /**
+     * The Kernel Arguments of the task type, by type id. See typeArgs().
+     *
+     * @var string[]
+     */
+    private $_typeArgs = [];
+    /**
      * Return the checkin timeout or 180 if its less than 180.
      *
      * @return int
@@ -388,7 +394,7 @@ class Task extends TaskType
     /**
      * The tasks in line in front of this one on its node (#2506).
      *
-     * The checked-in tasks of every type in FOG_USED_TASKS, captures
+     * The checked-in tasks of every type that takes a slot, captures
      * included, on this task's group and node, whose scheduled start is
      * before this one's (task id breaks a tie). A task whose check-in has
      * expired is requeued to the back and left out. A task that FirmwareHold
@@ -397,18 +403,14 @@ class Task extends TaskType
      *
      * @return array<int, array{hostID: int, deploy: bool}> One entry per
      *               task: hostID (0 when the task has no host) and deploy
-     *               (true for a unicast deploy type; a capture and
-     *               MULTICAST are false).
+     *               (true for a unicast deploy type; a capture and a
+     *               multicast are false).
      */
     public function getInFrontOfHostTasks(): array
     {
         $inFront = [];
         $firmware = [];
-        // The unicast deploy types, as StorageNode::runningDeployHostIDs().
-        $deployTypes = array_diff(
-            (array)$this->isDeploy(true),
-            [TaskType::MULTICAST]
-        );
+        $deployTypes = null;
         $myTaskID = (int) $this->get('id');
         $myStStart = self::niceDate($this->get('scheduledStartTime'));
         // My scheduled start validity, if not valid, set to now
@@ -416,10 +418,9 @@ class Task extends TaskType
             $myStStart = self::niceDate();
         }
 
-        $used = explode(',', self::getSetting('FOG_USED_TASKS'));
         $find = [
             'stateID' => self::getCheckedInState(),
-            'typeID' => $used,
+            'typeID' => TaskType::slotIDs(),
             'storagegroupID' => $this->get('storagegroupID'),
             'storagenodeID' => $this->get('storagenodeID')
         ];
@@ -456,6 +457,9 @@ class Task extends TaskType
                 if (FirmwareHold::appliesTo($Flagged)) {
                     $firmware[] = $tid;
                 }
+                // As StorageNode::runningDeployHostIDs(). Read once for the
+                // list, and not at all with no task in front.
+                $deployTypes = $deployTypes ?? TaskType::unicastDeployIDs();
                 $inFront[$tid] = [
                     'hostID' => (int)($Task->hostID ?? 0),
                     'deploy' => in_array(
@@ -689,7 +693,7 @@ class Task extends TaskType
         $jobIDs = [];
         if ($paired) {
             $jobIDs = $jobs[(int)$this->get('hostID')][(int)$this->get('id')] ?? [];
-        } elseif ($hasJob && in_array($this->get('typeID'), TaskType::DEPLOYTASKS)) {
+        } elseif ($hasJob && $this->isDeploy()) {
             $jobIDs = [$SnapinJob->get('id')];
             // A snapin-only task that has no job then. First, so that the job
             // stays open while its task could not be canceled (#3409). The
@@ -924,6 +928,27 @@ class Task extends TaskType
     public function getTaskType()
     {
         return $this->get('type');
+    }
+    /**
+     * The Kernel Arguments of this task's type, read once per type (#3759).
+     *
+     * load() joins the type, so a loaded task needs no query here. The type
+     * is read when typeID was set after the load, or on a task that was not
+     * loaded. A type that is gone has no arguments: only the id answers then.
+     *
+     * @return string
+     */
+    protected function typeArgs(): string
+    {
+        $typeID = (int)$this->get('typeID');
+        if (!isset($this->_typeArgs[$typeID])) {
+            $Type = $this->getTaskType();
+            if (!$Type instanceof TaskType || (int)$Type->get('id') !== $typeID) {
+                $Type = new TaskType($typeID);
+            }
+            $this->_typeArgs[$typeID] = (string)$Type->get('kernelArgs');
+        }
+        return $this->_typeArgs[$typeID];
     }
     /**
      * Returns the the type text

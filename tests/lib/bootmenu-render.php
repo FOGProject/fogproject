@@ -82,7 +82,7 @@ if (!class_exists('FOG\\Items\\Host', false)) {
 }
 
 /*
- * BASEPATH decides which Secure Boot branches render: MOK.der gates the
+ * FOG_WEB_DIR decides which Secure Boot branches render: MOK.der gates the
  * attended enroll inside _enrollSecureBootChoice(), and PK/KEK/db.auth gate
  * whether _filterMenus() shows the unattended one at all. Point it at a
  * scenario-owned temp directory so every combination is reachable without
@@ -100,8 +100,8 @@ if (!empty($scenario['authvars'])) {
 foreach ($sbFiles as $f) {
     file_put_contents($base . 'service/secureboot/' . $f, 'test');
 }
-if (!defined('BASEPATH')) {
-    define('BASEPATH', $base);
+if (!defined('FOG_WEB_DIR')) {
+    define('FOG_WEB_DIR', rtrim($base, '/'));
 }
 
 /*
@@ -322,6 +322,15 @@ foreach ($sessionFixtures as $js) {
 // Multicast (8) branches (#2641). Off unless a scenario names them.
 foreach ((array)($scenario['taskTypes'] ?? []) as $ttID) {
     Route::$rows['tasktype'][] = (object)['id' => (int)$ttID, 'name' => "Type $ttID"];
+}
+// 'imageRows' is what Route::getList('image') lists in the Deploy Image menu.
+if (isset($scenario['imageRows'])) {
+    Route::$rows['image'] = array_map(
+        static function ($row) {
+            return (object)((array)$row + ['isEnabled' => 1]);
+        },
+        (array)$scenario['imageRows']
+    );
 }
 // Image rows `new Image($id)` finds, for a task whose image the session replaces.
 Route::$rows['imagesbyid'] = (array)($scenario['imagesById'] ?? []);
@@ -561,6 +570,7 @@ foreach ((array)($scenario['regMenu'] ?? []) as $itemName => $regMenu) {
  * the CLI SAPI.
  */
 FOGBase::$requestMacs = (array)($scenario['requestMacs'] ?? []);
+FOGBase::$postedMacs = (array)($scenario['postedMacs'] ?? []);
 
 /*
  * The client's address, for a scenario that needs it to be IPv6. Left null

@@ -112,10 +112,10 @@ $actor->setAccessible(true);
  */
 function forgetIdentityMemos()
 {
-    foreach (['_realName', '_maskName'] as $name) {
+    foreach (['_realName' => [], '_maskName' => null] as $name => $none) {
         $p = new \ReflectionProperty(Identity::class, $name);
         $p->setAccessible(true);
-        $p->setValue(null, null);
+        $p->setValue(null, $none);
     }
 }
 
@@ -135,10 +135,9 @@ function fakeUser($id, $name)
 }
 
 /*
- * A REAL session, not just a populated $_SESSION. Identity reads through
- * session_status() exactly as LoadGlobals does, so a test that faked the
- * array would pass while every one of these methods answered "no session"
- * on a live server -- which is the shape of a green test on broken code.
+ * A REAL session, not just a populated $_SESSION. Identity reads nothing
+ * when session_id() is empty (Identity::sessionValue()), so a filled array
+ * alone would answer "no session" here.
  */
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();

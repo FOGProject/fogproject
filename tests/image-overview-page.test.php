@@ -213,17 +213,20 @@ $db->reset();
 $start = new \DateTimeImmutable('2026-01-01 00:00:00');
 $end = new \DateTimeImmutable('2026-01-02 23:59:59');
 ImagingStats::runsPerDayByKind($start, $end);
+// The last statement: the task types are read before it (#3759).
+$dashboardSql = (string)end($db->sql);
+$dashboardBinds = (array)end($db->binds);
 $t->check(
     'the dashboard call stays unscoped: no :image',
-    false === strpos($db->sql[0], ':image')
-        && !array_key_exists(':image', $db->binds[0])
+    false !== strpos($dashboardSql, 'FROM `taskLog`')
+        && false === strpos($dashboardSql, ':image')
+        && !array_key_exists(':image', $dashboardBinds)
 );
 $t->check(
     'the dashboard statement carries no image id clause or bind',
-    false === strpos($db->sql[0], 'logImageID')
-        && !array_key_exists(':imageID', $db->binds[0])
+    false === strpos($dashboardSql, 'logImageID')
+        && !array_key_exists(':imageID', $dashboardBinds)
 );
-$dashboardSql = $db->sql[0];
 $t->check(
     'the dashboard statement carries no host scope',
     false === strpos($dashboardSql, 'logHostID')
@@ -235,7 +238,7 @@ $db->reset();
 ImagingStats::runsPerDayByKind($start, $end, null, null, $scopeFrag);
 $t->check(
     'a scope given without an image is applied, not dropped',
-    1 === substr_count($db->sql[0], 'AND (' . $scopeFrag . ')')
+    1 === substr_count((string)end($db->sql), 'AND (' . $scopeFrag . ')')
 );
 
 // 3a. The runs are scoped to the user's sites.

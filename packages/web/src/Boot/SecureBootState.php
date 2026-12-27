@@ -13,6 +13,11 @@
 
 namespace FOG\Boot;
 
+use FOG\Base\FOGCore;
+use FOG\Items\Host;
+use FOG\Managers\HostManager;
+use FOG\Service\NodeWrites;
+
 /**
  * A machine's reported Secure Boot posture, as one word
  *
@@ -224,6 +229,29 @@ class SecureBootState
         return $state;
     }
     /**
+     * Record the advisory observation for a host the FOS endpoint accepted.
+     *
+     * @param Host $host The resolved host.
+     *
+     * @return void
+     */
+    public static function recordFosObservation(Host $host): void
+    {
+        $state = self::fromFosReport(filter_input(INPUT_POST, 'sbstate'));
+        if (self::UNKNOWN === $state) {
+            return;
+        }
+
+        $id = (int)$host->get('id');
+        if (NodeWrites::route(['op' => 'hostBoot', 'host' => $id, 'sbstate' => $state])) {
+            (new HostManager())->update(
+                ['id' => $id],
+                '',
+                ['sbstate' => $state, 'sbstatetime' => FOGCore::niceDate()->format('Y-m-d H:i:s')]
+            );
+        }
+    }
+    /**
      * Whether the enrollment task can do anything useful on this host.
      *
      * True for the two states where FOS can boot and has somewhere to put
@@ -389,15 +417,15 @@ class SecureBootState
      * IpxeBootMenu. A path written in four places is a path that moves in
      * three.
      *
-     * @return string '' when BASEPATH is not defined (CLI tests, tooling)
+     * @return string '' when FOG_WEB_DIR is not defined (CLI tests, tooling)
      */
     public static function certPath()
     {
-        if (!defined('BASEPATH')) {
+        if (!defined('FOG_WEB_DIR')) {
             return '';
         }
 
-        return BASEPATH . 'service/secureboot' . DS . 'MOK.der';
+        return FOG_WEB_DIR . DS . 'service/secureboot' . DS . 'MOK.der';
     }
     /**
      * Canonicalize a SHA-256 fingerprint, or reject it.

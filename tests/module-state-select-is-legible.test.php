@@ -123,6 +123,22 @@ check(
     $checks
 );
 
+/*
+ * The arrow of a select is drawn in its right padding. The compact padding of
+ * .form-control is too narrow for it, and "Not set" ran under the arrow.
+ */
+$css = (string) file_get_contents(
+    $root . '/packages/web/management/css/fog-default-ui.min.css'
+);
+$compact = strrpos($css, '{font-size:.875rem;padding:.3rem .625rem}');
+$arrow = strpos($css, '.app-main .form-select{padding-right:2.25rem}');
+check(
+    'the arrow has its own space, set after the compact padding',
+    false !== $compact && false !== $arrow && $compact < $arrow,
+    $failures,
+    $checks
+);
+
 if (count($failures)) {
     fwrite(STDERR, 'FAIL (' . count($failures) . " of $checks):\n");
     foreach ($failures as $f) {

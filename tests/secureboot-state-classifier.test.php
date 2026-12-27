@@ -338,7 +338,7 @@ foreach ($rejects as $why => $input) {
 // -------------------------------------------------------------- freshness --
 // The comparison the column exists for (ADR 0029 decision 5). Asserted with
 // the server value INJECTED rather than read off disk, so these cases run
-// anywhere -- serverFingerprint() reads BASEPATH, which a DB-free test has no
+// anywhere -- serverFingerprint() reads FOG_WEB_DIR, which a DB-free test has no
 // business defining.
 $other = str_replace(':', '', $canonical);
 $other = implode(':', str_split(str_repeat('11', 32), 2));
@@ -424,26 +424,22 @@ $sbCheck('an unrecognized FOS word is unknown', SecureBootState::UNKNOWN, Secure
 $sbCheck("FOS sending 'unknown' is unknown", SecureBootState::UNKNOWN, SecureBootState::fromFosReport('unknown'));
 $sbCheck('a base64 FOS word is not decoded into a state', SecureBootState::UNKNOWN, SecureBootState::fromFosReport(base64_encode('setup')));
 
-// The three FOS endpoints classify through fromFosReport() and read the raw
-// POST. inventory.php decodes $_POST in place, so a read from $_POST there
-// would hand fromFosReport() a base64-decoded plain word. The check-in write
-// sits after the task save: a host waiting in the queue polls checkIn(), and
-// a write on entry would run on every poll.
+// The observation writer and the enrollment endpoint both read the raw POST.
+// The check-in write sits after the task save because queued hosts poll.
 foreach ([
-    'service/inventory.php',
     'service/secureboot.report.php',
-    'src/TaskHandling/TaskQueue.php',
+    'src/Boot/SecureBootState.php',
 ] as $rel) {
     $src = (string)file_get_contents($webroot . '/' . $rel);
     $sbCheck(
         "$rel classifies the raw POST sbstate with fromFosReport()",
         1,
-        preg_match("/SecureBootState::fromFosReport\(\s*filter_input\(INPUT_POST, 'sbstate'\)\s*\)/", $src)
+        preg_match("/(?:self|SecureBootState)::fromFosReport\(\s*filter_input\(INPUT_POST, 'sbstate'\)\s*\)/", $src)
     );
 }
 $queue = (string)file_get_contents($webroot . '/src/TaskHandling/TaskQueue.php');
 $save = strpos($queue, "throw new \\Exception(_('Failed to update Task'));");
-$read = strpos($queue, 'SecureBootState::fromFosReport(');
+$read = strpos($queue, 'SecureBootState::recordFosObservation(');
 $go = strpos($queue, "echo '##@GO';");
 $sbCheck(
     'the check-in write sits between the task save and ##@GO',

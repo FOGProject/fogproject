@@ -25,9 +25,11 @@
 $tmp = (string)tempnam(sys_get_temp_dir(), 'fog-credscache-');
 unlink($tmp);
 mkdir($tmp . '/web', 0700, true);
+mkdir($tmp . '/code', 0700);
 define('FOG_PKI_DIR', $tmp . '/pki');
-// The web tree: the cache takes its group.
-define('BASEPATH', $tmp . '/web');
+// The web tree: the cache takes its group, not the group of the code folder.
+define('FOG_WEB_DIR', $tmp . '/web');
+define('BASEPATH', $tmp . '/code/');
 // Removes a directory with everything under it.
 $removeTree = static function (string $dir) use (&$removeTree): void {
     foreach ((array)scandir($dir) as $name) {

@@ -71,6 +71,7 @@ packages/web/commons/fogpaths.php
 # (GH-1510, GH-1513). src/Base/System.php falls back to the release constants
 # it carries when this file is absent.
 packages/web/commons/version.php
+packages/web/commons/commit.php
 *.well-known
 packages/web/fog
 packages/web/.vscode

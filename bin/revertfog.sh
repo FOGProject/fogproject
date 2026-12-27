@@ -293,19 +293,36 @@ _dumpSchemaCount() {
     ' "$1" 2>/dev/null
 }
 
-# Every stored dump, newest first. find/sort rather than `ls -t` so a
-# DB_backup_path containing a space still works.
+# Prints the given paths newest first, one on each line. $1 is the `test`
+# operator a path must pass (-f or -d); a path that is itself a link is left
+# out. Two paths with the same time come out in reverse name order: a glob
+# hands them over in name order, and each goes in front of its equals.
+#
+# No find -printf: BusyBox find (Alpine) does not have it (#3825).
+_newestFirst() {
+    local kind="$1" f i
+    local -a sorted=()
+    shift
+    for f in "$@"; do
+        [[ ! -L $f ]] && test "$kind" "$f" || continue
+        for ((i = 0; i < ${#sorted[@]}; i++)); do
+            [[ ${sorted[i]} -nt $f ]] || break
+        done
+        sorted=("${sorted[@]:0:i}" "$f" "${sorted[@]:i}")
+    done
+    [[ ${#sorted[@]} -eq 0 ]] || printf '%s\n' "${sorted[@]}"
+}
+
+# Every stored dump, newest first.
 _candidateDumps() {
-    [[ -d $dbbackupdir ]] || return 0
-    find "$dbbackupdir" -maxdepth 1 -type f -name 'fog_sql_*.sql' -printf '%T@\t%p\n' 2>/dev/null \
-        | sort -rn | cut -f2-
+    _newestFirst -f "$dbbackupdir"/fog_sql_*.sql
 }
 
 # ---------------------------------------------------------------------------
 # Is this web-tree backup a 1.5 tree?
 # ---------------------------------------------------------------------------
-# Same problem as the dump and the same answer. configureHttpd() REMOVES an
-# existing fog_web_<ver>.BACKUP before writing a new one, so a second
+# Same problem as the dump and the same answer. configureHttpd() REPLACES an
+# existing fog_web_<ver>.BACKUP with a new one, so a second
 # installfog.sh run after a failed upgrade used to overwrite the 1.5 tree with
 # the 1.6 one it just laid down -- and the directory name, which carries the
 # version being installed, looks identical either way. The installer now
@@ -318,10 +335,11 @@ _isFifteenWebTree() {
     [[ -f "$1/lib/fog/system.class.php" && ! -e "$1/src/Base/System.php" ]]
 }
 _candidateWebBackups() {
-    [[ -d ${DB_backup_path%/} ]] || return 0
-    find "${DB_backup_path%/}" -maxdepth 1 -type d -name 'fog_web_*.BACKUP' -printf '%T@\t%p\n' 2>/dev/null \
-        | sort -rn | cut -f2-
+    _newestFirst -d "${DB_backup_path%/}"/fog_web_*.BACKUP
 }
+# What stops this script from listing either folder, or nothing.
+dumpsUnreadable=$(_unreadableFolder "$dbbackupdir")
+websUnreadable=$(_unreadableFolder "${DB_backup_path%/}")
 
 # ---------------------------------------------------------------------------
 # --list
@@ -340,7 +358,11 @@ if [[ $doList -eq 1 ]]; then
             echo "   rejected $(basename "$d")  -- $why"
         fi
     done < <(_candidateDumps)
-    [[ $listed -eq 0 ]] && echo "   (none)"
+    if [[ -n $dumpsUnreadable ]]; then
+        echo "   cannot read $dumpsUnreadable"
+    elif [[ $listed -eq 0 ]]; then
+        echo "   (none)"
+    fi
     echo
     echo " * Web tree backups under ${DB_backup_path%/}:"
     listed=0
@@ -353,7 +375,11 @@ if [[ $doList -eq 1 ]]; then
             echo "   rejected $(basename "$w")  -- not a 1.5 tree (no lib/fog/system.class.php, or it carries src/)"
         fi
     done < <(_candidateWebBackups)
-    [[ $listed -eq 0 ]] && echo "   (none)"
+    if [[ -n $websUnreadable ]]; then
+        echo "   cannot read $websUnreadable"
+    elif [[ $listed -eq 0 ]]; then
+        echo "   (none)"
+    fi
     exit 0
 fi
 
@@ -392,7 +418,11 @@ command -v $sqlclient >/dev/null 2>&1 || fail \
 # server that boots to a schema page it can never satisfy.
 dumpfile=""
 if [[ -n $dumpArg ]]; then
-    [[ -f $dumpArg ]] || fail "--dump names a file that does not exist: $dumpArg"
+    if [[ ! -f $dumpArg ]]; then
+        unreadable=$(_unreadableFolder "$(dirname "$dumpArg")")
+        [[ -n $unreadable ]] && fail "--dump names a file in a folder that cannot be read: $unreadable"
+        fail "--dump names a file that does not exist: $dumpArg"
+    fi
     why=$(_dumpNotFifteenReason "$dumpArg")
     [[ -n $why ]] && fail "the dump you named is not a 1.5-era dump -- $why" \
         "$(basename "$dumpArg")" \
@@ -410,7 +440,14 @@ else
         rejects="${rejects}     $(basename "$d") -- ${why}"$'\n'
     done < <(_candidateDumps)
     if [[ -z $dumpfile ]]; then
-        if [[ -z $rejects ]]; then
+        if [[ -n $dumpsUnreadable ]]; then
+            fail "the backup folder cannot be read: $dumpsUnreadable" \
+                 "Looked for dumps in: $dbbackupdir" \
+                 "" \
+                 "A dump may well be there. Check that the disk or share is mounted" \
+                 "and that root can read it, then run this again. If you have the" \
+                 "dump somewhere else, name it with --dump."
+        elif [[ -z $rejects ]]; then
             fail "there is no pre-upgrade database dump on this server." \
                  "Looked in: $dbbackupdir" \
                  "" \
@@ -524,12 +561,15 @@ if [[ -n $webbackup ]]; then
     echo "        ${webaside}"
     echo "      and restore the 1.5 tree from"
     echo "        ${webbackup}"
+elif [[ -n $websUnreadable ]]; then
+    echo "   4. SKIP the web tree -- cannot read ${websUnreadable}, so there"
+    echo "      is no telling whether a 1.5 copy is stored. Re-run"
+    echo "      bin/installfog.sh from your 1.5 checkout after this finishes."
 else
     echo "   4. SKIP the web tree -- no 1.5-era fog_web_*.BACKUP was found under"
-    echo "      ${DB_backup_path%/}. configureHttpd() overwrites that directory on"
-    echo "      every install, so a second install run replaces the 1.5 copy with"
-    echo "      the 1.6 one. Re-run bin/installfog.sh from your 1.5 checkout after"
-    echo "      this finishes."
+    echo "      ${DB_backup_path%/}. An older installer that ran twice can have"
+    echo "      replaced the 1.5 copy with the 1.6 one. Re-run bin/installfog.sh from"
+    echo "      your 1.5 checkout after this finishes."
 fi
 echo "   5. add the pre-1.6 key spellings back to ${fogprogramdir}/.fogsettings"
 echo "      (a copy of the current file is kept alongside it)"
@@ -542,7 +582,8 @@ else
     echo "   6. SKIP the FOS kernels -- no generation ${kernelGeneration} under"
     echo "      ${fogprogramdir}/customizations/kernel-backups/"
 fi
-echo "   7. start the FOG daemons again"
+echo "   7. remove the code folder of the root daemons, $(_rootCodeDir),"
+echo "      and leave the FOG daemons stopped: the 1.5 installer starts them"
 echo
 echo " * It will NOT down-migrate any schema step. Some are lossy -- the site"
 echo "   plugin's tables are dropped once their rows are in core -- and the dump"
@@ -668,6 +709,9 @@ if [[ -n $webbackup ]]; then
         fi
         [[ $webstat -eq 0 ]] && { mkdir -p "${webdirdest%/}" >>$error_log 2>&1 || webstat=1; }
         [[ $webstat -eq 0 ]] && { cp -RT "$webbackup" "${webdirdest%/}" >>$error_log 2>&1 || webstat=1; }
+        # The installer's own note in the backup of a run that did not finish.
+        # The backup keeps it.
+        [[ $webstat -eq 0 ]] && rm -f "${webdirdest%/}/$webbackupmarker" "${webdirdest%/}/$webbackupkept" >>$error_log 2>&1
         if [[ $webstat -ne 0 ]]; then
             echo "Failed"
             echo " * Could not put the 1.5 web tree back. See $error_log."
@@ -680,6 +724,8 @@ if [[ -n $webbackup ]]; then
         errorStat 0
         note "moved the 1.6 web tree to ${webaside} and restored ${webbackup} into ${webdirdest}"
     fi
+elif [[ -n $websUnreadable ]]; then
+    skip "the web tree -- cannot read ${websUnreadable}; re-run bin/installfog.sh from your 1.5 checkout"
 else
     skip "the web tree -- no 1.5-era fog_web_*.BACKUP found; re-run bin/installfog.sh from your 1.5 checkout"
 fi
@@ -742,7 +788,10 @@ else
                 sslpath=legacySslPath; do
                 oldkey="${pair%%=*}"
                 newkey="${pair#*=}"
-                printf "%s='%s'\n" "$oldkey" "${!newkey}"
+                # A quote in the value becomes '\'', as in writeUpdateFile():
+                # the file is sourced, so a bare quote breaks all of it.
+                newval="${!newkey}"
+                printf "%s='%s'\n" "$oldkey" "${newval//\'/\'\\\'\'}"
             done
         } >> "${fogprogramdir}/.fogsettings" 2>>$error_log || setstat=1
     fi
@@ -821,13 +870,24 @@ else
     skip "the FOS kernels -- no generation ${kernelGeneration} is stored"
 fi
 
-# --- 7. start the daemons ---------------------------------------------------
+# --- 7. the code of the root daemons ----------------------------------------
+# #3929: the daemons of root run a copy of the 1.6 code in $fogprogramdir/lib/web.
+# On the restored database that copy must not run, so it goes, and etc/config.php
+# names the web tree again, as 1.5 writes it.
+#
+# The daemons stay stopped. Their scripts in $servicedst are still those of 1.6.
+# They cannot load a 1.5 tree, and those of root refuse the web tree. The 1.5
+# installer replaces the scripts and starts them.
+dots "Removing the code folder of the root daemons"
 if [[ $dryRun -eq 1 ]]; then
-    echo " * Would start: $serviceList"
-    note "would start the FOG daemons"
+    echo "Skipped (dry run)"
+    note "would remove $(_rootCodeDir) and leave the FOG daemons stopped"
+elif removeRootCode; then
+    errorStat 0
+    note "removed $(_rootCodeDir) and left the FOG daemons stopped; the 1.5 installer starts them"
 else
-    startInitScript
-    note "started the FOG daemons ($serviceList)"
+    echo "Failed"
+    skip "the code folder of the root daemons -- remove $(_rootCodeDir) by hand. See $error_log"
 fi
 
 # ---------------------------------------------------------------------------

@@ -16,7 +16,9 @@
  *     and a task with no token issued: the progress fields are still saved,
  *     and the image is not written. A FOS that does not send the token keeps
  *     showing progress;
- *   - a deploy never writes the image, token or not.
+ *   - a deploy never writes the image, token or not;
+ *   - a type that an administrator made does as its Kernel Arguments say
+ *     (#3759).
  *
  * The cases SKIP without php-cgi.
  *
@@ -85,7 +87,12 @@ if ('cli' !== PHP_SAPI) {
             return $task;
         }
         if (0 === strpos($sql, 'SELECT `taskTypes`.*')) {
-            return ['ttID' => $case['type'], 'ttName' => 'type', 'ttIcon' => 'hdd'];
+            return [
+                'ttID' => $case['type'],
+                'ttName' => 'type',
+                'ttIcon' => 'hdd',
+                'ttKernelArgs' => $case['args'] ?? '',
+            ];
         }
         if (0 === strpos($sql, 'SELECT `images`.*')) {
             return ['imageID' => 5, 'imageName' => 'win11-base', 'imageSize' => ''];
@@ -112,7 +119,7 @@ if ('cli' !== PHP_SAPI) {
 /**
  * Runs one post in a php-cgi child.
  *
- * @param array $case the fake database: type, reportHash
+ * @param array $case the fake database: type, args, reportHash
  * @param array $post the posted fields; a null value is not sent
  *
  * @return array|null the tables written, in order, or null when the child failed
@@ -213,6 +220,24 @@ foreach ($bad as $what => $spec) {
 $run = prtRun(['type' => TaskType::DEPLOY], []);
 $t->check(
     'a deploy with the valid token never writes the image',
+    null !== $run && ['tasks'] === $run['tables']
+);
+
+$run = prtRun(['type' => 101, 'args' => 'type=up my=arg'], []);
+$t->check(
+    'a custom type=up with the valid token saves the partition size',
+    null !== $run
+    && ['tasks', 'images'] === $run['tables']
+    && false !== strpos($run['json'], PRT_SIZE)
+);
+$run = prtRun(['type' => 101, 'args' => 'type=up my=arg'], ['fogreporttoken' => null]);
+$t->check(
+    'a custom type=up with no report token does not',
+    null !== $run && ['tasks'] === $run['tables']
+);
+$run = prtRun(['type' => 102, 'args' => 'type=down my=arg'], []);
+$t->check(
+    'a custom type=down never writes the image',
     null !== $run && ['tasks'] === $run['tables']
 );
 

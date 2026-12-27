@@ -297,6 +297,11 @@ class Role extends FOGController
         ) {
             Authorization::assertCanAssignRoles([$this->get('id')]);
         }
+        if (count($this->assocDropped('RoleUser', 'user'))
+            || count($this->assocDropped('RoleUserGroup', 'usergroup'))
+        ) {
+            Authorization::assertCanAssignRoles([$this->get('id')], true);
+        }
         if ($this->isDirty('permissions')) {
             $isNew = (int)$this->get('id') < 1;
             $this->_assertCanGrant(
@@ -345,8 +350,10 @@ class Role extends FOGController
         );
         if (!$allowed) {
             throw new \Exception(
-                // One literal, so xgettext can extract it.
-                _('This change would lock you out: your current address is not in the allowed networks of a role you hold.')
+                self::$FOGUser->networkRefusalText(
+                    // One literal, so xgettext can extract it.
+                    _('This change would lock you out: your current address is not in the allowed networks of a role you hold.')
+                )
             );
         }
     }

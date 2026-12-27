@@ -52,6 +52,20 @@ $check(
         === $name('fogsyncreplicator.log', 'Snapin', 'Drivers', 'node2')
 );
 
+// #3924: root writes these logs, and a node name is free text.
+$check(
+    'a slash in a node name does not take the log out of its folder',
+    '/opt/fog.d/log/fogreplicator.Win10.transfer.x.log'
+        === $name('/opt/fog.d/log/fogreplicator.log', 'Image', 'Win10', 'a/../../x')
+);
+$check(
+    'a short log name keeps its folder, and the viewer finds the transfer log',
+    '/opt/fog.d/log/r.syncpath.Drivers.transfer.node2.log'
+        === $name('/opt/fog.d/log/r', 'SyncPath', 'Drivers', 'node2')
+    && ['syncpath.Drivers (node2)' => '/l/r.syncpath.Drivers.transfer.node2.log']
+        === TransferLogNames::_transferLogs(['/l/r.syncpath.Drivers.transfer.node2.log'], 'r')
+);
+
 $dir = '/opt/fog/log/';
 $files = [
     $dir . 'fogreplicator.log',

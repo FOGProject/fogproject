@@ -58,6 +58,7 @@ use FOG\Items\Plugin;
 use FOG\Items\RecycleBin;
 use FOG\Items\Printer;
 use FOG\Items\RegProfile;
+use FOG\Items\ScheduledTask;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Items\Site;
@@ -90,6 +91,7 @@ use FOG\Util\FOGCron;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\UploadLimit;
 use FOG\Webhook\Endpoints;
 use FOG\Webhook\Outbox;
 
@@ -1604,6 +1606,27 @@ class Route extends FOGBase
         return [1, $webrootbase . $rest];
     }
     /**
+     * The answer while FOG_API_ENABLED is off: a 308 to the management page,
+     * and the end of the request. Both switch gates in the constructor give
+     * it.
+     *
+     * @return void
+     */
+    private static function _redirectApiDisabled()
+    {
+        header(
+            sprintf(
+                'Location: %s://%s%smanagement/index.php',
+                self::$httpproto,
+                self::$httphost,
+                self::$_webrootbase
+            ),
+            true,
+            308
+        );
+        exit;
+    }
+    /**
      * Initialize element.
      *
      * @return void
@@ -1768,17 +1791,7 @@ class Route extends FOGBase
             && !$isAgentRoute
             && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
         ) {
-            header(
-                sprintf(
-                    'Location: %s://%s%smanagement/index.php',
-                    self::$httpproto,
-                    self::$httphost,
-                    $webrootbase
-                ),
-                true,
-                308
-            );
-            exit;
+            self::_redirectApiDisabled();
         }
         /**
          * DatabaseManager lets a plugin route through while a schema update is
@@ -1960,6 +1973,38 @@ class Route extends FOGBase
             // below are for humans and API tokens and would only 401 it.
             $isunauth = true;
         }
+        // The limits that a plugin adds are not there (#3909). Before
+        // RateLimit and every credential test, so the fault counts no failed
+        // sign-in. A 500, which every route documents for a database fault.
+        // LoadGlobals signed nobody in, so a session is refused here too.
+        if (self::$pluginsUnread && (!$isunauth || self::$_oauthTokenPath)) {
+            Problem::logInternal('The list of plugins could not be read.', 'plugins');
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                Problem::internalBody('server.database')
+            );
+        }
+        /**
+         * The API switch gate near the top lets an AJAX request through, for
+         * the web interface, which reads the API with its browser session.
+         * X-Requested-With is set by the client, so with the API off a
+         * request with no session must not reach a token or password sign-in
+         * through it. A route that needs no sign-in (and a bound agent) tests
+         * no credential, so it keeps its answer whatever the request carries,
+         * such as Basic auth for a proxy. The token endpoint is such a route
+         * but is itself a sign-in, so it is refused whatever the request
+         * presents. A request with no credential keeps its answer, which the
+         * web interface relies on when a session ends. Refused before
+         * RateLimit and every credential test: nothing is looked up or
+         * counted.
+         */
+        if (!self::$_enabled
+            && !$sessionAuthed
+            && (!$isunauth || self::$_oauthTokenPath)
+            && (self::$_oauthTokenPath || self::_presentsApiCredential())
+        ) {
+            self::_redirectApiDisabled();
+        }
         /**
          * Rate limits (see RateLimit). Not for /agent/v1/* (certificate
          * machine traffic at fleet scale) and not for a session cookie (a
@@ -2030,7 +2075,9 @@ class Route extends FOGBase
                     HTTPResponseCodes::HTTP_FORBIDDEN,
                     json_encode(
                         [
-                            'error' => _('Your role does not allow API access from this network.'),
+                            'error' => self::$FOGUser->networkRefusalText(
+                                _('Your role does not allow API access from this network.')
+                            ),
                             'code' => 'auth.network_denied'
                         ]
                     )
@@ -6909,7 +6956,7 @@ class Route extends FOGBase
     {
         $verified = \FOG\Agent\Principal::verify(
             $_SERVER,
-            BASEPATH . 'management/other/agent-ca-bundle.pem'
+            FOG_WEB_DIR . '/management/other/agent-ca-bundle.pem'
         );
         if (null === $verified) {
             // No client certificate reached PHP at all, or it does not
@@ -10544,6 +10591,10 @@ class Route extends FOGBase
                     'formatter' => function ($d, $row) {
                         $start = $d;
                         $end = $row['stCompleteDate'];
+                        // An unfinished run has no duration (#3744).
+                        if (!self::validDate($start) || !self::validDate($end)) {
+                            return '';
+                        }
                         return self::diff($start, $end);
                     }
                 ];
@@ -12138,6 +12189,7 @@ class Route extends FOGBase
         // These lists of links write nothing here: refuse them (#2691).
         self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_normalizeGroupFlag($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Before any field is set (#2295).
@@ -12522,6 +12574,39 @@ class Route extends FOGBase
             );
         }
         $vars->firmwareFirst = $flag;
+    }
+    /**
+     * Turns a scheduled task body's isGroupTask into int 0 or 1, or refuses
+     * it (#3697).
+     *
+     * Runs before every check that asks whether hostID names a host or a
+     * group, so the checks judge the value that is stored. The refusal is not
+     * collected with the other problems of a create: without this answer
+     * hostID cannot be judged. Other classes, and bodies without the field or
+     * with a null, pass through.
+     *
+     * @param string $classname the lowercased class name
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 400 for any other value
+     *
+     * @return void
+     */
+    private static function _normalizeGroupFlag($classname, $vars)
+    {
+        if ('scheduledtask' !== $classname || !isset($vars->isGroupTask)) {
+            return;
+        }
+        $flag = ScheduledTask::groupFlag($vars->isGroupTask);
+        if (null === $flag) {
+            $message = _('isGroupTask must be true or false');
+            self::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('isGroupTask', 'validation.invalid', $message)
+            );
+        }
+        $vars->isGroupTask = $flag;
     }
     /**
      * The lists of links the generic create and edit paths do not write.
@@ -13396,7 +13481,7 @@ class Route extends FOGBase
         if ($class->isGroupBased()) {
             $groups[] = (int)$class->get('hostID');
         }
-        if ((int)($before['isGroupTask'] ?? 0)) {
+        if (!empty($before['isGroupTask'])) {
             $groups[] = (int)($before['hostID'] ?? 0);
         }
         foreach ($groups as $groupID) {
@@ -14559,6 +14644,26 @@ class Route extends FOGBase
         }
         Route::indiv('tasktype', $task->taskTypeID);
         $TaskType = json_decode(Route::getData());
+        // A snapin task has snapins to run, or it is refused (#3801). Out
+        // here with the checks above, for the same reason. An All Snapins
+        // task with no `deploySnapins` means every snapin.
+        $typeID = (int)$TaskType->id;
+        if (TaskType::ALL_SNAPINS === $typeID && !isset($task->deploySnapins)) {
+            $task->deploySnapins = true;
+        }
+        if (in_array($typeID, TaskType::SNAPINTASKS, true)
+            && !self::_isUsableDeploySnapins($task->deploySnapins ?? null)
+        ) {
+            self::_sendCaught(
+                new \Exception(
+                    TaskType::SINGLE_SNAPIN === $typeID
+                        ? _('Invalid value for deploySnapins: it must name one snapin')
+                        : _('Invalid value for deploySnapins'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
+            );
+            return;
+        }
         // `firmwareFirst` (#2457): absent, or 0 or 1; a Deploy only. A 1
         // needs the Firmware Update permission, as the UI forms and the
         // generic task routes do. Checked here, outside the try below, so
@@ -14722,6 +14827,27 @@ class Route extends FOGBase
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }
+    }
+    /**
+     * Whether `deploySnapins` of a snapin task gives it snapins to run
+     * (#3801): true or -1 for every snapin, or the ID of a snapin that exists.
+     *
+     * @param mixed $value The value from the request body.
+     *
+     * @return bool
+     */
+    private static function _isUsableDeploySnapins($value)
+    {
+        if (true === $value) {
+            return true;
+        }
+        // Loose on purpose: "7" and 7.0 are the ID 7, and 7.5 is none.
+        if (!is_numeric($value) || (int)$value != $value) {
+            return false;
+        }
+        $id = (int)$value;
+        return -1 === $id
+            || ($id > 0 && count(self::getIds('snapin', ['id' => $id])) > 0);
     }
     /**
      * The ids of the tasks a task create made, from what it returned.
@@ -15032,6 +15158,7 @@ class Route extends FOGBase
         // These lists of links write nothing here: refuse them (#2691).
         self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_normalizeGroupFlag($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars, $problems);
@@ -16049,6 +16176,22 @@ class Route extends FOGBase
             . rawurlencode((string)$classname) . '/' . rawurlencode((string)$id);
     }
     /**
+     * Answers 413 when PHP dropped the body of an upload over post_max_size,
+     * so the handler does not report that no file was sent (#3662).
+     *
+     * @return void
+     */
+    private static function _refuseDroppedUpload()
+    {
+        $limit = (string)ini_get('post_max_size');
+        if (UploadLimit::postDropped($_SERVER, $_POST, $_FILES, $limit)) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE,
+                json_encode(['error' => UploadLimit::tooLargeMessage($limit)])
+            );
+        }
+    }
+    /**
      * Creates a Snapin from a multipart/form-data POST that includes
      * the snapin file. The UI's snapin add flow accepts an uploaded
      * file; the generic JSON `create` endpoint does not, so this is
@@ -16065,6 +16208,7 @@ class Route extends FOGBase
     public static function createSnapinWithFile()
     {
         try {
+            self::_refuseDroppedUpload();
             if (empty($_FILES['snapinfile']['name'])
                 || (int)($_FILES['snapinfile']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE
             ) {
@@ -16130,6 +16274,7 @@ class Route extends FOGBase
     public static function uploadSnapinFiles($id)
     {
         try {
+            self::_refuseDroppedUpload();
             $StorageGroup = new StorageGroup((int)$id);
             if (!$StorageGroup->isValid()) {
                 self::sendResponse(
@@ -19900,6 +20045,17 @@ class Route extends FOGBase
                     'siteusergroupgrant' => $findWhere
                 ];
                 break;
+            case 'storagegroup':
+                // The records of file deletions that ended (#3727). One that
+                // must still run stays, and its RESTRICT key refuses the
+                // delete: the files are on the nodes of this group.
+                $removeItems = [
+                    'filedeletequeue' => [
+                        'storagegroupID' => $itemIDs,
+                        'stateID' => TaskState::getTerminalStates()
+                    ]
+                ];
+                break;
             default:
                 $findWhere = [];
                 $removeItems = [];
@@ -20479,14 +20635,16 @@ class Route extends FOGBase
             };
             // PDODB::transaction() joins a transaction that is already open,
             // so a nested site delete (a plugin cascade) does not open a
-            // second top-level one.
+            // second top-level one. A storage group runs in one too: a node
+            // can refuse the delete, and the cascade must then come back
+            // (#3727).
             // transaction() makes every query in it throw. The cascade, the
             // DELETEMASS_API listeners and _deleteRows() keep the error
             // handling they had outside it (a refused DELETE is a 409 with
             // its explained text), so the closure puts the caller's value
             // back and restores transaction()'s own on the way out.
             $priorThrow = PDODB::$throwOnQueryError;
-            $deleted = 'site' === $classname
+            $deleted = in_array($classname, ['site', 'storagegroup'], true)
                 ? self::$DB->transaction(
                     static function () use ($deleteWork, $priorThrow) {
                         $inTx = PDODB::$throwOnQueryError;
@@ -21248,6 +21406,8 @@ class Route extends FOGBase
         // this path (expandSearchWildcards() runs only for URL and search
         // input), so they would have matched nothing.
         $ids = self::_joinIds($vars);
+        // Before _assertEditReferences() below reads it.
+        self::_normalizeGroupFlag($classname, $vars);
         // Before the first object is touched (#2295).
         self::_assertListsInScope($vars);
         if ('group' === $classname && isset($vars->imageID)) {

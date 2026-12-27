@@ -198,7 +198,7 @@ class BootFileMirror extends FOGBase
                 return @disk_free_space($path);
             },
             'dir' => function (): string {
-                return BASEPATH . '/service/ipxe';
+                return FOG_WEB_DIR . '/service/ipxe';
             },
             'baseUrl' => function (): string {
                 // The master answers plain HTTP with a redirect to HTTPS, and

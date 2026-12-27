@@ -110,6 +110,34 @@ fail() {
     exit "$1"
 }
 
+# Words for a command the admin pastes, each quoted for the shell. %q leaves a
+# word with only plain characters as it is (#3885).
+shellWords() {
+    local word out=()
+    for word in "$@"; do
+        printf -v word '%q' "$word"
+        out+=("$word")
+    done
+    printf '%s' "${out[*]}"
+}
+
+# The last KEY= line of a settings file, without the quoting writeUpdateFile
+# adds: outer single quotes, and '\'' for a ' inside (#3885). Stripping every
+# quote and space, as this did, mangled a path that has one. Outer double quotes
+# are removed too; backslash escapes are not read.
+settingsValue() {
+    local value quote="'" escaped="'\\''"
+    value=$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n1)
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ $value == \'*\' ]]; then
+        value="${value:1:${#value}-2}"
+        value="${value//"$escaped"/$quote}"
+    elif [[ $value == \"*\" ]]; then
+        value="${value:1:${#value}-2}"
+    fi
+    printf '%s' "$value"
+}
+
 repo="https://github.com/FOGProject/fogproject.git"
 # Where this script fetches ITSELF from, for the piped elevation path below.
 # Overridable, because the constant names one branch and a copy taken from
@@ -187,7 +215,7 @@ elevate() {
     if [[ -f $0 ]]; then
         echo " * Not running as root. Re-running this file under sudo:"
         echo " |"
-        echo " |   sudo bash $0 ${origArgs[*]}"
+        echo " |   sudo bash $(shellWords "$0") $(shellWords "${origArgs[@]}")"
         echo
         drainStdin
         exec sudo env FOG_BOOTSTRAP_ELEVATED=1 bash "$0" "${origArgs[@]}"
@@ -199,7 +227,7 @@ elevate() {
     echo " | there is no file on disk for sudo to run. Fetching it again and"
     echo " | running that copy as root:"
     echo " |"
-    echo " |   curl -fsSL ${selfurl} | sudo bash -s -- ${origArgs[*]}"
+    echo " |   curl -fsSL ${selfurl} | sudo bash -s -- $(shellWords "${origArgs[@]}")"
     echo " |"
     echo " | This downloads the script a second time, so what runs as root is"
     echo " | not guaranteed to be the byte-for-byte copy you just read. To avoid"
@@ -207,7 +235,7 @@ elevate() {
     echo " |"
     echo " |   curl -fsSL -o bootstrap.sh ${selfurl}"
     echo " |   less bootstrap.sh"
-    echo " |   sudo bash bootstrap.sh ${origArgs[*]}"
+    echo " |   sudo bash bootstrap.sh $(shellWords "${origArgs[@]}")"
     echo
     drainStdin
     exec sudo env FOG_BOOTSTRAP_ELEVATED=1 bash -c         'url="$1"; shift; curl -fsSL "$url" | bash -s -- "$@"' _ "$selfurl" "${origArgs[@]}"
@@ -226,13 +254,13 @@ if [[ ! $EUID -eq 0 ]]; then
         echo " | sudo is not installed here. Become root first:"
         echo " |"
         echo " |   su -"
-        echo " |   curl -fsSL ${selfurl} | bash -s -- ${origArgs[*]}"
+        echo " |   curl -fsSL ${selfurl} | bash -s -- $(shellWords "${origArgs[@]}")"
     else
         echo " | curl is not available to fetch this script again, which is how"
         echo " | a piped run reaches root. Fetch it to a file instead:"
         echo " |"
         echo " |   wget -O bootstrap.sh ${selfurl}"
-        echo " |   sudo bash bootstrap.sh ${origArgs[*]}"
+        echo " |   sudo bash bootstrap.sh $(shellWords "${origArgs[@]}")"
     fi
     drainStdin
     exit 1
@@ -483,14 +511,14 @@ fi
 existingProgramDir=""
 existingGitPath=""
 if [[ -r /etc/fog/fog.conf ]]; then
-    existingProgramDir=$(sed -n 's/^fogprogramdir=//p' /etc/fog/fog.conf 2>/dev/null | tr -d "\"' " | tail -n1)
+    existingProgramDir=$(settingsValue /etc/fog/fog.conf fogprogramdir)
 fi
 [[ -z $existingProgramDir ]] && [[ -r /opt/fog/.fogsettings ]] && existingProgramDir="/opt/fog"
 existingProgramDir="${existingProgramDir%/}"
 
 if [[ -n $existingProgramDir && -r ${existingProgramDir}/.fogsettings ]]; then
-    existingGitPath=$(sed -n 's/^FOG_git_path=//p' "${existingProgramDir}/.fogsettings" 2>/dev/null | tr -d "\"' " | tail -n1)
-    [[ -z $existingGitPath ]] && existingGitPath=$(sed -n 's/^fog_git_path=//p' "${existingProgramDir}/.fogsettings" 2>/dev/null | tr -d "\"' " | tail -n1)
+    existingGitPath=$(settingsValue "${existingProgramDir}/.fogsettings" FOG_git_path)
+    [[ -z $existingGitPath ]] && existingGitPath=$(settingsValue "${existingProgramDir}/.fogsettings" fog_git_path)
 
     echo " * FOG is already installed at ${existingProgramDir}."
 
@@ -506,7 +534,7 @@ if [[ -n $existingProgramDir && -r ${existingProgramDir}/.fogsettings ]]; then
         echo " | Its checkout is ${existingGitPath}, so this is an update rather"
         echo " | than an install. Handing over to the updater:"
         echo " |"
-        echo " |   cd ${existingGitPath}/bin && ./updatefog.sh ${updateArgs[*]}"
+        echo " |   cd $(shellWords "${existingGitPath}/bin") && ./updatefog.sh $(shellWords "${updateArgs[@]}")"
         echo
         drainStdin
         cd "${existingGitPath}/bin" || fail "Could not enter ${existingGitPath}/bin." 6
@@ -527,7 +555,7 @@ fi
 if [[ -d ${gitpath}/.git ]]; then
     echo " * ${gitpath} is already a git checkout -- not cloning over it."
     echo " | To move an existing install to another channel, use:"
-    echo " |   cd ${gitpath}/bin && ./updatefog.sh --channel ${channel}"
+    echo " |   cd $(shellWords "${gitpath}/bin") && ./updatefog.sh --channel ${channel}"
     echo
     # FETCH FIRST, and this is not optional on this path.
     #

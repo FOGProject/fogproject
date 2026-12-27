@@ -67,6 +67,7 @@ abstract class FOGService
 require_once __DIR__ . '/lib/stub-buckets.php';
 
 $svcdir = dirname(__DIR__) . '/packages/web/src/Service';
+require_once dirname($svcdir) . '/Util/ServiceLog.php';
 require_once $svcdir . '/FOGReplicator.php';
 require_once $svcdir . '/SyncReplicator.php';
 require_once $svcdir . '/FOGItemScanner.php';
@@ -262,6 +263,15 @@ foreach ($expected as $class => $want) {
         if ('sleeptime' === $key || 'msg' === $key) {
             continue;
         }
+        if ('log' === $key) {
+            // One list holds the default log of every service (#3924).
+            is(
+                $short . ' default log',
+                \FOG\Util\ServiceLog::DEFAULTS[$want['prefix'] . 'LOGFILENAME'],
+                $value
+            );
+            continue;
+        }
         is(sprintf('%s %s', $short, $key), $desc[$key] ?? null, $value);
     }
     foreach ($want['msg'] as $key => $text) {
@@ -312,7 +322,7 @@ foreach ($expected as $class => $want) {
         // reads the rest from the service descriptor, outside any pass, and
         // msg.notAssociated only when the pass sets nodesInEveryGroup.
         if (false !== strpos($class, '#')
-            && (in_array($key, ['prefix', 'log', 'dev'], true)
+            && (in_array($key, ['prefix', 'dev'], true)
                 || 'disabled' === $sub
                 || ('notAssociated' === $sub && !$desc['nodesInEveryGroup']))
         ) {

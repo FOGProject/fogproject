@@ -1385,10 +1385,7 @@ class ContentEndpoint extends FOGBase
         // The capture test of TaskType::isCapture(): the two capture types,
         // or a type whose kernel arguments say so.
         $isCapture = in_array((int)$row['taskTypeID'], TaskType::CAPTURETASKS, true)
-            || 1 === preg_match(
-                '#type=(' . implode('|', TaskType::CAPTURETASKS) . '|up)#i',
-                (string)$row['ttKernelArgs']
-            );
+            || 1 === preg_match(TaskType::CAPTUREPATTERN, (string)$row['ttKernelArgs']);
         if (!$isCapture) {
             return $unauthorized;
         }

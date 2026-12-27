@@ -53,6 +53,11 @@ msgstr " | これはマスターノードではありません"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#. translators: %s is the rejected address
+#, php-format
+msgid "\"%s\" is not a host name or an IP address"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "\"%s\" is not a valid Kerberos realm name"
 msgstr "ホストが無効です"
@@ -174,6 +179,10 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 #, fuzzy, php-format
 msgid "%1$s is longer than %2$d characters"
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, php-format
+msgid "%1$s is not a plain file name, so this service logs to %2$s."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "%1$s is not a valid %2$s"
@@ -582,6 +591,11 @@ msgstr "スナップイン転送ログ"
 msgid "%s Sync Path Transfer Log"
 msgstr "スナップイン転送ログ"
 
+#. translators: %s is the sentence that gives the reason
+#, php-format
+msgid "%s This upload is kept in the capture folder, and nothing was moved or deleted."
+msgstr ""
+
 #, php-format
 msgid "%s added. Install it to set up its database."
 msgstr "%s を追加しました。データベースを設定するにはインストールしてください。"
@@ -701,6 +715,10 @@ msgstr ""
 
 #, php-format
 msgid "%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z"
+msgstr ""
+
+#, php-format
+msgid "%s must be a plain file name: not empty, not . or .., and with no slash, backslash or control character"
 msgstr ""
 
 #, fuzzy, php-format
@@ -1031,6 +1049,9 @@ msgstr ""
 msgid "A dead or delivered delivery goes back to pending with 0 attempts, due now. The sender sends it on its next pass."
 msgstr ""
 
+msgid "A delete that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is deleted."
+msgstr ""
+
 msgid "A deleted version has no content to restore."
 msgstr "削除されたバージョンには復元する内容がありません。"
 
@@ -1054,6 +1075,10 @@ msgstr "DMI フィールドを設定する必要があります！"
 
 msgid "A domain already exists with this name!"
 msgstr "この名前のドメインは既に存在します！"
+
+#, php-format
+msgid "A domain has letters, digits, and single dots or hyphens between them, and at most %d characters"
+msgstr ""
 
 #, fuzzy
 msgid "A field value is not valid"
@@ -1294,6 +1319,9 @@ msgid "A password that is shorter than FOG_USER_MINPASSLENGTH, or that does not 
 msgstr ""
 
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
+msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it does so only while two or more LDAP servers have a domain."
 msgstr ""
 
 #, fuzzy
@@ -1610,6 +1638,9 @@ msgid "A valid database connection could not be made"
 msgstr "有効なデータベース接続を確立できませんでした"
 
 msgid "A value in the lftp command has a control character, so it is not sent."
+msgstr ""
+
+msgid "A value of a setting whose name ends in LOGFILENAME must be a plain file name, with no slash, backslash or control character. Any other value is refused."
 msgstr ""
 
 msgid "A wildcard name is not allowed. Add each name."
@@ -2407,6 +2438,10 @@ msgstr ""
 msgid "An LDAP server already exists with this name!"
 msgstr "この名前の LDAP サーバーは既に存在します！"
 
+#, fuzzy
+msgid "An LDAP server needs at least one address"
+msgstr "この名前の LDAP サーバーは既に存在します！"
+
 msgid "An OAuth 2.0 error (RFC 6749 section 5.2). Only the token endpoint sends it."
 msgstr ""
 
@@ -2454,6 +2489,20 @@ msgid "An alias points at a host record of this page, or at the name of the FOG 
 msgstr ""
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
+msgstr ""
+
+msgid "An edit that changes the link also takes the stored role or user group away. The caller must hold what that one gives too. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
+#, fuzzy
+msgid "An edit that changes the row answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "レコードを書き込めませんでした。"
+
+#, fuzzy
+msgid "An edit that sets `apionly`, `authsource` or a `type` that does not allow sign-in answers this too while another change to administrator access is in progress. Nothing is written; try again."
+msgstr "レコードを書き込めませんでした。"
+
+msgid "An edit that would leave no administrator, or none who can sign in to the web interface, answers 406, or 422 on `/api/v1`, and nothing is written."
 msgstr ""
 
 msgid "An empty list is every event."
@@ -2567,11 +2616,18 @@ msgstr "毎年"
 msgid "Another DHCP server"
 msgstr "有効な %s 名を入力してください"
 
+msgid "Another LDAP server has a domain. With a domain here too, people sign in with their name and the domain, for example kim@example.com."
+msgstr ""
+
+#, fuzzy
+msgid "Another LDAP server has this domain already"
+msgstr "この名前のロールは既に存在します！"
+
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
 
 #, php-format
-msgid "Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
 msgstr ""
 
 msgid "Another change is not finished. Wait for it, then try again."
@@ -3524,6 +3580,12 @@ msgstr "一時ファイルを作成できませんでした。"
 msgid "Cannot delete %1$s because a %2$s still refers to it. Reassign or remove it first."
 msgstr "%2$s がまだ %1$s を参照しているため、削除できません。先に参照先を変更するか、参照元を削除してください。"
 
+#. translators: %1$s what is being deleted (e.g. "this storage
+#. group"), %2$s the tab of the Tasks page, translated
+#, fuzzy, php-format
+msgid "Cannot delete %1$s because a queued file deletion still refers to it. Wait for it, or cancel it in Tasks, %2$s."
+msgstr "%2$s がまだ %1$s を参照しているため、削除できません。先に参照先を変更するか、参照元を削除してください。"
+
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr "プライマリ MAC アドレスは削除できません。選択し直してください"
 
@@ -3753,14 +3815,8 @@ msgstr "保持期間の変更には監査管理権限が必要です"
 msgid "Changing this setting takes effect after you reload the page. A hard refresh (Ctrl+F5, or Cmd+Shift+R) may be required."
 msgstr "この設定の変更はページを再読み込みすると反映されます。強制再読み込み（Ctrl+F5 または Cmd+Shift+R）が必要な場合があります。"
 
-msgid "Channel"
-msgstr "チャンネル"
-
 msgid "Channel call is invalid"
 msgstr "チャネル呼び出しが無効です"
-
-msgid "Channel not found"
-msgstr "チャンネルが見つかりません"
 
 msgid "Chassis Asset Tag"
 msgstr "シャーシ資産タグ"
@@ -4165,6 +4221,10 @@ msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
+msgstr "コマンド"
+
+#, fuzzy
+msgid "Commit"
 msgstr "コマンド"
 
 #, fuzzy
@@ -5246,6 +5306,9 @@ msgstr ""
 msgid "Deleting"
 msgstr "削除"
 
+msgid "Deleting an account that holds a permission or a site the caller does not hold answers 403, and nothing is deleted."
+msgstr ""
+
 msgid "Deleting remote file"
 msgstr "リモートファイルを削除しています"
 
@@ -6242,7 +6305,17 @@ msgstr "このイメージがサーバー上で使用しているディスク容
 msgid "FOG cannot record the file name %s, so it cannot verify this image. Rename or remove the file, and verify again."
 msgstr ""
 
+msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
+msgstr ""
+
 msgid "FOG cannot store this subject."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine: one of them does not resolve, or one has only IPv4 and the other only IPv6. Correct the address, add the missing address to the storage node, or delete the storage node if it is gone."
+msgstr ""
+
+msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -6272,6 +6345,14 @@ msgstr ""
 
 msgid "FOG does not serve DNS on this server. Turn on \"FOG DNS (dnsmasq)\" in the Network Settings, and DNS records work."
 msgstr ""
+
+#, fuzzy
+msgid "FOG found no LDAP server to delete. Load the page again."
+msgstr "%s を削除できませんでした。"
+
+#, fuzzy
+msgid "FOG found no link to remove. Load the page again."
+msgstr "%s を削除できませんでした。"
 
 #, fuzzy
 msgid "FOG has no network settings for this server. Re-run the installer."
@@ -6342,6 +6423,9 @@ msgstr "FOG は、Web サーバー、暗号化された FOG クライアント�
 
 msgid "FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one."
 msgstr "FOG はこれらの展開タスクを拒否します。同じアーキテクチャ用に作成されたイメージを割り当てるか、新たにキャプチャしてください。"
+
+msgid "FOG_API_TOKEN_MAX_DAYS could not be read from the database, so no token was issued. Try again."
+msgstr ""
 
 msgid "FOG_USER_VALIDPASSCHARS is not a valid regular expression."
 msgstr ""
@@ -6836,6 +6920,9 @@ msgstr "Live USB を使用して登録する場合は、3 つのファイルす�
 msgid "For a network/SMB share use its path, e.g."
 msgstr "ネットワーク共有または SMB 共有の場合は、そのパスを指定してください。例:"
 
+msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
+msgstr ""
+
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
 msgstr "サービスアカウントや無人運用の連携向けです。トークンは対象ユーザーのロールに基づく権限で動作し、そのユーザー向けに発行したことが監査ログに記録されます。"
 
@@ -6950,6 +7037,9 @@ msgid "Full access"
 msgstr "アクセス"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
+msgstr ""
+
+msgid "Full build number"
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -7948,6 +8038,9 @@ msgstr "配信する証明書にネットワークブート URL で使用でき�
 msgid "If the source uses sites, put the token's user in a site that holds the groups to pull. A user in no site sees none."
 msgstr ""
 
+msgid "If this table shows other links, remove them too."
+msgstr ""
+
 msgid "If you are looking to configure settings for a specific host"
 msgstr "特定のホストの設定を行う場合"
 
@@ -8083,15 +8176,19 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
-msgid "Image %s: no longer eligible, pull stopped"
+msgid "Image %s: no longer eligible or changed on this server, pull stopped"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, a task uses it or it changed on this server"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, its folder holds files that no pull put there"
 msgstr ""
 
 #, php-format
 msgid "Image %s: pull paused, continues next cycle"
-msgstr ""
-
-#, php-format
-msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 msgid "Image Associated"
@@ -8635,6 +8732,10 @@ msgstr "インストール済み"
 msgid "Installed Date"
 msgstr "インストール日"
 
+#, fuzzy
+msgid "Installed FOG version"
+msgstr "インストール済みプラグイン"
+
 msgid "Installed Plugins"
 msgstr "インストール済みプラグイン"
 
@@ -8858,6 +8959,13 @@ msgid "Invalid upload."
 msgstr "無効なアップロードです。"
 
 #, fuzzy
+msgid "Invalid value for deploySnapins"
+msgstr "無効なストレージグループ"
+
+msgid "Invalid value for deploySnapins: it must name one snapin"
+msgstr ""
+
+#, fuzzy
 msgid "Invalid value for splitByStorageGroup"
 msgstr "無効なストレージグループ"
 
@@ -8950,6 +9058,14 @@ msgstr "通常、その領域で必要とされるフィールドに基づいて
 
 #, php-format
 msgid "Item %s: %s"
+msgstr ""
+
+#, php-format
+msgid "Its hooks do not run in the FOG services that run as root, because its folder is a symbolic link. Move the plugin to %1$s, run this as root on the server, then restart the FOG services: %2$s"
+msgstr ""
+
+#, php-format
+msgid "Its hooks do not run in the FOG services that run as root. To approve this version, run this as root on the server, then restart the FOG services: %s"
 msgstr ""
 
 msgid "Its links to FOG accounts are deleted too. The people whose account it created cannot sign in any more. The same provider, added again, does not get the accounts back."
@@ -9172,6 +9288,11 @@ msgstr "LDAP サーバーを更新しました！"
 
 msgid "LDAP Servers"
 msgstr "LDAP サーバー"
+
+#. translators: %d is a number of accounts
+#, php-format
+msgid "LDAP accounts that are not linked to a directory entry yet: %d. These people must sign in with the domain. FOG refuses them if another LDAP server has, or may have, a person with the same username."
+msgstr ""
 
 msgid "Label"
 msgstr ""
@@ -9498,6 +9619,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Linked On"
+msgstr "すべてのソフトウェアを一覧表示"
+
+#, fuzzy
+msgid "Linked or Removed On"
 msgstr "すべてのソフトウェアを一覧表示"
 
 msgid "Linux"
@@ -10087,6 +10212,7 @@ msgstr "このサーバーの現在の証明書と一致します"
 msgid "Max Clients"
 msgstr "最大クライアント数"
 
+#, fuzzy
 msgid "Max Size"
 msgstr "最大サイズ"
 
@@ -10638,6 +10764,10 @@ msgstr "いいえ"
 msgid "No %1$s exists with ID %2$s"
 msgstr "ID %2$s の %1$s は存在しません"
 
+#, php-format
+msgid "No %1$s on %2$s (is the image disk mounted?), so FOG cannot tell whether %3$s is gone. Will retry on the next cycle."
+msgstr ""
+
 msgid "No Action"
 msgstr "操作なし"
 
@@ -10742,9 +10872,6 @@ msgstr "未記録"
 msgid "No data found"
 msgstr "データが見つかりません"
 
-msgid "No data returned"
-msgstr "データが返されませんでした"
-
 msgid "No data to insert"
 msgstr "挿入するデータがありません"
 
@@ -10783,6 +10910,10 @@ msgstr "ファイルはアップロードされませんでした"
 
 msgid "No file was uploaded over HTTPS; the previous image is kept"
 msgstr ""
+
+#, fuzzy
+msgid "No file was uploaded."
+msgstr "ファイルはアップロードされませんでした"
 
 msgid "No files in the boot directory."
 msgstr "ブートディレクトリにファイルがありません。"
@@ -11311,6 +11442,16 @@ msgstr "使用可能な MAC アドレスがありません"
 msgid "No viable storage groups found"
 msgstr "使用可能なストレージグループが見つかりません"
 
+#. translators: %s is a list of server names
+#, php-format
+msgid "Nobody can sign in through these LDAP servers, because they have no domain and other servers do: %s."
+msgstr ""
+
+#. translators: %s is a list of server names
+#, php-format
+msgid "Nobody can then sign in through these LDAP servers, because they have no domain: %s."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr "%3$s 上の %2$s の %1$s: %4$s"
@@ -11458,6 +11599,10 @@ msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses i
 msgstr ""
 
 #, php-format
+msgid "Not deleting image folder %1$s on %2$s: it is, or holds, the image store of storage node %3$s."
+msgstr ""
+
+#, php-format
 msgid "Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s"
 msgstr ""
 
@@ -11508,6 +11653,10 @@ msgstr ""
 #, fuzzy
 msgid "Not listening"
 msgstr "同期していません"
+
+#, fuzzy
+msgid "Not loading an incompatible plugin"
+msgstr "互換性のないプラグインを無効化しました"
 
 msgid "Not managed by FOG"
 msgstr ""
@@ -11705,6 +11854,9 @@ msgstr "期限切れによる削除対象はありません"
 #, fuzzy
 msgid "Nothing to send"
 msgstr "期限切れによる削除対象はありません"
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
+msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
 msgstr "何も削除されませんでした。項目は既に削除されている可能性があります。"
@@ -11962,6 +12114,9 @@ msgstr "保存済みフィルター 1 件。"
 msgid "Online"
 msgstr "オンライン"
 
+msgid "Only FOG itself records a link that was removed."
+msgstr ""
+
 msgid "Only `macs` is checked, for every id in the body. A MAC can be given to one host only, so more than one id with `macs` answers `resource.duplicate`, as does a MAC that another host owns. Nothing is written."
 msgstr ""
 
@@ -12176,6 +12331,9 @@ msgstr "任意。空欄の場合は、上で指定した種類とアドレスか
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
 msgstr ""
 
+msgid "Optional. People add it to their name to sign in here, for example kim@example.com. When two or more servers have a domain, only servers with a domain are used."
+msgstr ""
+
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
 msgstr "任意。種類を選択すると、下のコマンド欄に初期値が入力されます。その後でも編集できます。Chocolatey を選択した場合は、インストールするパッケージを記載した Chocolatey 形式の packages.config ファイルをアップロードしてください。"
 
@@ -12381,6 +12539,14 @@ msgstr "3～50 文字で指定してください。"
 
 msgid "Password reset requires a user account"
 msgstr "パスワードをリセットするには対象のユーザーアカウントが必要です"
+
+#. translators: %s is a domain, such as example.com
+#, fuzzy, php-format
+msgid "Past link, domain %s"
+msgstr "すべてのスナップインを一覧表示"
+
+msgid "Past link, no domain"
+msgstr ""
 
 msgid "Paste the token on this card again and click Save token and test."
 msgstr ""
@@ -13209,6 +13375,14 @@ msgid "Pushbullet Token"
 msgstr "Pushbullet トークン"
 
 #, fuzzy
+msgid "Pushbullet did not accept the token"
+msgstr "トークンを発行できませんでした！"
+
+#, fuzzy
+msgid "Pushbullet did not answer"
+msgstr "Pushbullet アカウント"
+
+#, fuzzy
 msgid "Put the group and its hosts in site"
 msgstr "このモジュールには設定可能な項目がありません。"
 
@@ -13541,7 +13715,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 #, php-format
@@ -13670,6 +13844,10 @@ msgstr "親レコードが存在しなくなった関連付けおよび従属レ
 msgid "Removed %1$d host(s) from %2$d group(s)."
 msgstr "%2$d 個のグループから %1$d 台のホストを削除しました。"
 
+#, fuzzy
+msgid "Removed On"
+msgstr "削除済み"
+
 #. translators: %1$d row count, %2$s group name,
 #. %3$s per-table breakdown
 #, php-format
@@ -13705,12 +13883,6 @@ msgstr "サイトの更新に失敗しました！"
 
 msgid "Removing the password failed!"
 msgstr "パスワードの削除に失敗しました！"
-
-msgid "Removing this group would leave no user with administrator access."
-msgstr "このグループを削除すると、管理者権限を持つユーザーがいなくなります。"
-
-msgid "Removing this role would leave no user with administrator access."
-msgstr "このロールを削除すると、管理者権限を持つユーザーがいなくなります。"
 
 msgid "Rename"
 msgstr "名前を変更"
@@ -15404,6 +15576,9 @@ msgstr "Slack トークン"
 msgid "Slack User/Slack Channel"
 msgstr "Slack ユーザー/Slack チャンネル"
 
+msgid "Slack refused the message"
+msgstr ""
+
 msgid "Slow"
 msgstr ""
 
@@ -16295,6 +16470,9 @@ msgstr ""
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr "名前の一覧を受け取り、それぞれの ID を返します。同じ名前のオブジェクトが既に存在する場合はその ID を、存在しない場合は新規作成したオブジェクトの ID を返します。この処理は一般にアップサート（更新または挿入）と呼ばれます。対象がまだ存在しない場合があるため、ID ではなく名前で照合します。同じ名前を繰り返し送信しても同じ ID が返され、重複したオブジェクトは作成されません。グループにのみ対応し、ほかのクラスでは 400 を返します。"
 
+msgid "Taking away a role or a user group that gives a permission or a site the caller does not hold answers 403, and nothing is deleted."
+msgstr ""
+
 msgid "Target"
 msgstr ""
 
@@ -16698,9 +16876,8 @@ msgstr "API は無効になっています"
 msgid "The API token is not valid."
 msgstr "現在のユーザーが無効です。"
 
-#, fuzzy
-msgid "The API-only flags could not be read, so this change is refused."
-msgstr "レコードを書き込めませんでした。"
+msgid "The API-only setting must be 0 or 1."
+msgstr ""
 
 msgid "The CA certificate path is too long (255 characters max)"
 msgstr "CA 証明書のパスが長すぎます（最大 255 文字）"
@@ -16840,6 +17017,14 @@ msgstr ""
 msgid "The Kerberos realm list must be 255 characters or fewer"
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
+#, fuzzy
+msgid "The LDAP server did not answer"
+msgstr "アーカイブを想定どおりに展開できませんでした。"
+
+#, fuzzy
+msgid "The LDAP server or the link was removed."
+msgstr "空です"
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -16953,8 +17138,14 @@ msgid "The account on the node itself that FOG signs in as, over SSH to check th
 msgstr "FOG がストレージノード自体にログインするためのアカウントです。SSH ではノードへの到達性を確認し、FTP ではイメージやスナップインを転送します。通常はインストーラーが「fogproject」という名前で作成します。FOG Web UI のユーザーアカウントではありません。"
 
 #, fuzzy
-msgid "The account sign-in sources could not be read, so this change is refused."
+msgid "The account sign-in settings could not be read, so this change is refused."
 msgstr "レコードを書き込めませんでした。"
+
+msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
+msgstr ""
+
+msgid "The account stays reserved, and nobody can get this link back, because this LDAP server has no domain and other servers do. The account keeps its roles and its API tokens."
+msgstr ""
 
 msgid "The address is no longer kept for this client."
 msgstr "このアドレスはこのクライアント用に保持されなくなりました。"
@@ -16997,6 +17188,10 @@ msgstr "空です"
 #, fuzzy
 msgid "The alias is longer than 250 characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy
+msgid "The allowed networks could not be read from the database. Try again."
+msgstr "ID プロバイダーに接続できませんでした"
 
 #, fuzzy, php-format
 msgid "The allowed networks list is longer than %d characters."
@@ -17436,6 +17631,10 @@ msgstr "空です"
 msgid "The file could not be deleted."
 msgstr "アーカイブを展開できませんでした。"
 
+#, fuzzy, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr "スナップインファイルが大きすぎます。php.ini の post_max_size を増やしてください。"
+
 #, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
@@ -17451,6 +17650,10 @@ msgstr "このエージェントは、サーバーが対応していない通信
 #, fuzzy
 msgid "The file has no rows to import."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
+
+#, fuzzy, php-format
+msgid "The file is larger than the %1$s limit for a database import."
+msgstr "アーカイブのサイズが上限の %s を超えています。"
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
@@ -17548,6 +17751,14 @@ msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォル
 #, php-format
 msgid "The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own."
 msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、このままキャプチャすると %2$s のファイルが削除されます。ファイルの移動や削除は行っていません。%1$s のイメージパスを専用のフォルダーに変更してください。"
+
+#, php-format
+msgid "The folder of image %1$s is, holds or is part of the image store of storage node %2$s, so a capture of %1$s would remove files that this store needs. Change the image path of %1$s to a folder of its own."
+msgstr ""
+
+#, php-format
+msgid "The folder of image %1$s is, or contains, the folder of image %2$s in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own."
+msgstr ""
 
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
@@ -17711,6 +17922,9 @@ msgstr ""
 #, fuzzy
 msgid "The image folder cannot be read on this node."
 msgstr "ファイルを読み取れません"
+
+msgid "The image folder holds files that no pull put there. Accept the source copy to replace them."
+msgstr ""
 
 #, fuzzy
 msgid "The image folder holds no files."
@@ -17966,6 +18180,14 @@ msgstr "ホストは既に存在しません"
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
+#, fuzzy
+msgid "The list of LDAP server addresses must be 255 characters or fewer"
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy
+msgid "The list of plugins could not be read from the database. Try again."
+msgstr "ID プロバイダーに接続できませんでした"
+
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr ""
 
@@ -17982,6 +18204,9 @@ msgid "The local copy was changed since the last pull. Accept the source copy to
 msgstr ""
 
 msgid "The local domain needs FOG DNS to be on."
+msgstr ""
+
+msgid "The local image was captured before its first pull. Accept the source copy to replace it."
 msgstr ""
 
 msgid "The local mail server accepted the email. Check the inbox. If it does not arrive, read the mail server log, for example: journalctl -u postfix"
@@ -18656,6 +18881,10 @@ msgstr ""
 msgid "The rule does not exist."
 msgstr "ルールが存在しません。"
 
+#, fuzzy
+msgid "The same answer protects the last administrator who can sign in without an identity provider."
+msgstr "この操作を行うと、ID プロバイダーを使用せずに FOG を管理できるアカウントがなくなります。"
+
 msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr ""
 
@@ -18919,6 +19148,9 @@ msgstr ""
 msgid "The snapin path is /, so no snapin is synced there."
 msgstr ""
 
+msgid "The snapins to run: true or -1 for every snapin of each host, or the ID of one snapin. An All Snapins task (12) without it runs every snapin. A Single Snapin task (13) must name one snapin. For both, a value that is not usable, such as false, 0 or an ID that does not exist, answers 400. For any other task type, false, 0 or no value means no snapins."
+msgstr ""
+
 #, fuzzy
 msgid "The software cache pass could not read its entries"
 msgstr "アーカイブを展開できませんでした。"
@@ -19151,6 +19383,13 @@ msgstr "アップロードデータが届きませんでした。"
 #, php-format
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
 msgstr "アップロードに失敗しました（エラー %s）。ファイルが post_max_size の設定値（現在 %s）を超えている可能性があります。"
+
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The upload of %s failed. The file may be larger than the server accepts."
@@ -19416,9 +19655,6 @@ msgstr "この操作は元に戻せません。"
 
 msgid "This cannot be undone. Every token the client issued is deleted with it."
 msgstr "この操作は取り消せません。クライアントとともに、そのクライアントが発行したトークンもすべて削除されます。"
-
-msgid "This change would leave no user with administrator access."
-msgstr "この変更を行うと、管理者権限を持つユーザーがいなくなります。"
 
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."
 msgstr ""
@@ -19837,6 +20073,9 @@ msgstr "このリリースには対応する initrd がありません。"
 msgid "This release has no matching kernel."
 msgstr "このリリースには対応するカーネルがありません。"
 
+msgid "This releases the account. After that, the next person who signs in with this username can get this account, with its roles. The API tokens of the account stay valid."
+msgstr ""
+
 #, fuzzy
 msgid "This reservation does not exist."
 msgstr "ファイルが存在しません"
@@ -19997,6 +20236,9 @@ msgstr "このイメージがサーバー上で使用しているディスク容
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
+msgid "This table then shows a past link. Remove it too to release the account."
+msgstr ""
+
 msgid "This task is already forced to start."
 msgstr "このタスクには既に強制開始が設定されています。"
 
@@ -20046,6 +20288,9 @@ msgstr "その名前は長すぎます"
 
 msgid "This version is the same as the text in the editor."
 msgstr "このバージョンはエディター内のテキストと同じです。"
+
+msgid "This version of FOG cannot use a domain. Update FOG first, or clear the domain"
+msgstr ""
 
 #, fuzzy
 msgid "This version of FOG has no network scopes."
@@ -20265,6 +20510,9 @@ msgstr ""
 
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
 msgstr "ホストが 2 台以上の場合は新しいマルチキャストセッションを作成し、1 台の場合はユニキャストで展開します。"
+
+msgid "Two or more servers now have a domain, so people sign in with their name and the domain, for example kim@example.com."
+msgstr ""
 
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr "上のガイドには 2 つの登録方法が記載されています。上記のキットを使用する Live USB 方式と、クライアントを PXE ブートして「Enroll Secure Boot Key」を選択する方式です。後者では MOK.der がネットワークから自動取得されるため、USB メモリは不要です。"
@@ -20776,6 +21024,10 @@ msgstr "アップグレード済み"
 msgid "Upload"
 msgstr "アップロード"
 
+#, fuzzy
+msgid "Upload Failed"
+msgstr "ダウンロードに失敗しました"
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr "証明書と秘密鍵、または両方を含む PKCS#12 ファイルをアップロード"
 
@@ -20796,9 +21048,6 @@ msgstr "スナップインファイルをストレージグループへアップ
 
 msgid "Upload the certificate your CA issued from the request"
 msgstr "署名要求に基づいて CA が発行した証明書をアップロード"
-
-msgid "Uploaded file too large."
-msgstr "アップロードしたファイルが大きすぎます。"
 
 msgid "Uptime"
 msgstr "稼働時間"
@@ -20979,9 +21228,6 @@ msgstr "ユーザーグループを更新しました！"
 
 msgid "User matched none of the mapped groups"
 msgstr "ユーザーはマッピングされたどのグループにも所属していません"
-
-msgid "User not found"
-msgstr "ユーザーが見つかりません"
 
 msgid "User update failed!"
 msgstr "ユーザーの更新に失敗しました！"
@@ -21178,6 +21424,9 @@ msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
 msgid "Waiting to be chunked (full size)"
+msgstr ""
+
+msgid "Waiting: a capture is writing the files of this image"
 msgstr ""
 
 msgid "Waiting: a task uses this image"
@@ -21550,6 +21799,12 @@ msgstr ""
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
 msgstr ""
 
+msgid "With this change no administrator could sign in to FOG any more, because two or more LDAP servers would have a domain. First create a local administrator, or give a domain to the server that an administrator signs in with."
+msgstr ""
+
+msgid "With this change you could not sign in to FOG any more, because two or more LDAP servers would have a domain. Sign out and in again, so that FOG links your account to your LDAP server. Then give that server a domain first. If FOG still refuses, use a local administrator account."
+msgstr ""
+
 msgid "Within 30 days"
 msgstr "30 日以内"
 
@@ -21621,6 +21876,10 @@ msgstr "これは展開先ホストに必要な最小ディスク容量です。
 msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
 
+#, fuzzy
+msgid "You cannot delete an account that has access that you do not have."
+msgstr "これは展開先ホストに必要な最小ディスク容量です。"
+
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
 msgstr "この項目にアクセスする権限がありません。"
@@ -21633,6 +21892,18 @@ msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot take a user out of a user group that grants a site you do not belong to."
+msgstr "これは展開先ホストに必要な最小ディスク容量です。"
+
+#, fuzzy
+msgid "You cannot take away a role that grants a permission you do not hold."
+msgstr "この項目にアクセスする権限がありません。"
+
+#, fuzzy
+msgid "You cannot take away a role that grants a site you do not belong to."
+msgstr "これは展開先ホストに必要な最小ディスク容量です。"
 
 msgid "You do not have permission to access this item."
 msgstr "この項目にアクセスする権限がありません。"
@@ -22461,6 +22732,10 @@ msgstr "空いています"
 msgid "is there one enabled"
 msgstr "有効なものがあるかどうか"
 
+#, fuzzy
+msgid "isGroupTask must be true or false"
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
 msgid "it is not known which files the storage account can read on this node"
 msgstr ""
 
@@ -22594,6 +22869,9 @@ msgstr "なし"
 
 msgid "never reported"
 msgstr "報告履歴なし"
+
+msgid "no answer"
+msgstr ""
 
 #, fuzzy
 msgid "no capture manifest"
@@ -22803,9 +23081,6 @@ msgstr "秒"
 
 msgid "seconds"
 msgstr "秒"
-
-msgid "seconds ago"
-msgstr "秒前"
 
 msgid "sending on base port"
 msgstr "ベースポートから送信中"
@@ -23405,6 +23680,12 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Cannot view from browser"
 #~ msgstr "ブラウザーから表示できません"
+
+#~ msgid "Channel"
+#~ msgstr "チャンネル"
+
+#~ msgid "Channel not found"
+#~ msgstr "チャンネルが見つかりません"
 
 #~ msgid "Chat is also available on the forums for more realtime help"
 #~ msgstr "よりリアルタイムなサポートが必要な場合は、フォーラムのチャットも利用できます"
@@ -24607,6 +24888,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "No connection available"
 #~ msgstr "利用可能な接続がありません"
 
+#~ msgid "No data returned"
+#~ msgstr "データが返されませんでした"
+
 #~ msgid "No directories defined to be cleaned up"
 #~ msgstr "クリーンアップ対象のディレクトリが定義されていません"
 
@@ -24923,6 +25207,12 @@ msgstr[0] "数値ではありません"
 #~ msgid "Remove selected printers"
 #~ msgstr "選択したプリンターを削除"
 
+#~ msgid "Removing this group would leave no user with administrator access."
+#~ msgstr "このグループを削除すると、管理者権限を持つユーザーがいなくなります。"
+
+#~ msgid "Removing this role would leave no user with administrator access."
+#~ msgstr "このロールを削除すると、管理者権限を持つユーザーがいなくなります。"
+
 #~ msgid "Replay from journal"
 #~ msgstr "ジャーナルから再実行"
 
@@ -25109,9 +25399,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Snapin Task is invalid"
 #~ msgstr "スナップインタスクが無効です"
 
-#~ msgid "Snapin file is too big, increase post_max_size in php.ini."
-#~ msgstr "スナップインファイルが大きすぎます。php.ini の post_max_size を増やしてください。"
-
 #~ msgid "Snapin is invalid"
 #~ msgstr "スナップインが無効です"
 
@@ -25241,6 +25528,10 @@ msgstr[0] "数値ではありません"
 #~ msgstr "「マスターノード」設定は、どのノードを"
 
 #, fuzzy
+#~ msgid "The API-only flags could not be read, so this change is refused."
+#~ msgstr "レコードを書き込めませんでした。"
+
+#, fuzzy
 #~ msgid "The FOG account no longer exists"
 #~ msgstr "ホストは既に存在しません"
 
@@ -25334,6 +25625,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "This area will allow the host checking in to tell"
 #~ msgstr "この項目では、チェックインしてきたホストから"
+
+#~ msgid "This change would leave no user with administrator access."
+#~ msgstr "この変更を行うと、管理者権限を持つユーザーがいなくなります。"
 
 #~ msgid "This file will only work on Windows"
 #~ msgstr "このファイルは Windows でのみ使用できます"
@@ -25493,6 +25787,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Upload failed for \"%s\" (error code %d)"
 #~ msgstr "\"%s\" のアップロードに失敗しました（エラーコード: %d）"
 
+#~ msgid "Uploaded file too large."
+#~ msgstr "アップロードしたファイルが大きすぎます。"
+
 #~ msgid "Use extreme caution with this setting"
 #~ msgstr "この設定は十分注意して使用してください"
 
@@ -25555,6 +25852,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "User name"
 #~ msgstr "ユーザー名"
+
+#~ msgid "User not found"
+#~ msgstr "ユーザーが見つかりません"
 
 #~ msgid "User/Channel to post to"
 #~ msgstr "投稿先のユーザー/チャンネル"
@@ -25865,6 +26165,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "scheduled task(s) to run"
 #~ msgstr "実行予定のスケジュールタスク"
+
+#~ msgid "seconds ago"
+#~ msgstr "秒前"
 
 #~ msgid "see fit"
 #~ msgstr "必要に応じて"

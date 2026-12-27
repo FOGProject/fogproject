@@ -29,12 +29,15 @@ use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\UploadLimit;
+use FOG\Util\VersionLabel;
 
 /**
  * The FOG Configuration Page display.
@@ -53,6 +56,12 @@ class FOGConfigurationPage extends FOGPage
      * @var string
      */
     const EMAIL_CATEGORY = 'FOG Email Settings';
+    /**
+     * The largest database dump an import accepts, as an ini size.
+     *
+     * @var string
+     */
+    const DB_IMPORT_MAX = '10M';
     /**
      * The settings the retired iPXE Menu Configuration page saved (#3040).
      * settingsPost() fires PXEMENU_POST when a save includes one of them, so
@@ -171,13 +180,17 @@ class FOGConfigurationPage extends FOGPage
         $renderNodes = ob_get_clean();
 
         // Main Grouping
-        echo '<div id="fogversion">';
+        echo '<div id="fogversion" data-commit-label="' . \Initiator::e(_('Commit')) . '">';
 
-        // FOG Version Information. Body is filled in by fog.about.home.js via
-        // the .placehere hook (it reads the vers attribute).
+        // FOG Version Information. fog.about.home.js adds the version check
+        // via the .placehere hook (it reads the vers attribute).
         echo $this->_box(
             $this->title,
-            '',
+            '<p><strong>' . _('Installed FOG version') . '</strong> '
+            . VersionLabel::installedHtml() . '</p>'
+            // The one place that shows the number: advisories name a fixed build by it.
+            . '<p class="text-body-secondary">' . _('Full build number') . ' '
+            . \Initiator::e(FOG_VERSION) . '</p>',
             [
                 'bodyClass' => 'placehere',
                 'bodyAttrs' => 'vers="' . FOG_VERSION . '"'
@@ -206,7 +219,8 @@ class FOGConfigurationPage extends FOGPage
      *
      * @param array $args the verb and its arguments, each escaped separately.
      *
-     * @return array{ok:bool,out:string} the helper's combined output.
+     * @return array{ok:bool,out:string} the helper's combined output, without
+     *                                   sudo's host name warning.
      */
     private static function _pkiRun(array $args)
     {
@@ -228,7 +242,10 @@ class FOGConfigurationPage extends FOGPage
         $out = [];
         $ret = 1;
         exec($cmd . ' 2>&1', $out, $ret);
-        return ['ok' => 0 === $ret, 'out' => trim(implode("\n", $out))];
+        return [
+            'ok' => 0 === $ret,
+            'out' => NodeCertIssuer::withoutSudoWarning(implode("\n", $out))
+        ];
     }
     /**
      * This server's PKI as the helper reports it, or null when the helper is
@@ -3558,6 +3575,7 @@ class FOGConfigurationPage extends FOGPage
                     }
                 }
                 Setting::assertRoleSetting($name, $set ?? '', $val);
+                Setting::assertLogFileName($name, (string)($set ?? ''), $val);
                 switch ($name) {
                     case 'FOG_AD_DEFAULT_PASSWORD':
                     case 'FOG_API_ETAG_KEY':
@@ -3781,7 +3799,7 @@ class FOGConfigurationPage extends FOGPage
                         }
                         $dest = sprintf(
                             '%s%smanagement%sother%s%s',
-                            BASEPATH,
+                            FOG_WEB_DIR,
                             DS,
                             DS,
                             DS,
@@ -4613,6 +4631,9 @@ class FOGConfigurationPage extends FOGPage
                 $labelClass,
                 'import',
                 _('Import Database')
+                . UploadLimit::maxSizeNote(
+                    UploadLimit::cappedFileSize(self::DB_IMPORT_MAX)
+                )
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -4779,9 +4800,16 @@ class FOGConfigurationPage extends FOGPage
                     throw new UploadException($_FILES['dbFile']['error']);
                 }
 
-                // Basic size sanity (e.g., 10 MB cap; adjust as you like)
-                if (!isset($_FILES['dbFile']['size']) || $_FILES['dbFile']['size'] > (10 * 1024 * 1024)) {
-                    throw new \Exception(_('Uploaded file too large.'));
+                // Basic size sanity
+                if (!isset($_FILES['dbFile']['size'])
+                    || $_FILES['dbFile']['size'] > UploadLimit::bytes(self::DB_IMPORT_MAX)
+                ) {
+                    throw new \Exception(
+                        sprintf(
+                            _('The file is larger than the %1$s limit for a database import.'),
+                            self::DB_IMPORT_MAX
+                        )
+                    );
                 }
 
                 // Must be an uploaded file

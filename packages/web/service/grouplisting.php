@@ -12,6 +12,7 @@
  */
 
 use FOG\Router\Route;
+use FOG\TaskHandling\TaskingElement;
 
 /**
  * Returns a listing of all groups in the system.
@@ -43,11 +44,7 @@ try {
         );
     }
     foreach ($groupnames as $group) {
-        printf(
-            '\tID# %d\t-\t%s\n',
-            $group->id,
-            $group->name
-        );
+        echo TaskingElement::listingLine($group->id, $group->name);
         unset($group);
     }
 } catch (\Exception $e) {

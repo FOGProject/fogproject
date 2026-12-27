@@ -14,14 +14,19 @@
 # shape of the statement that failed. So this directory is deliberately 0750
 # while every other FOG log directory is 0755, and that difference is the
 # thing most likely to be "tidied" back into line by someone matching the
-# block above it. Both writers are unaffected -- the web user owns it, and
-# the root-run daemons ignore the mode.
+# block above it. The writers are unaffected: the web user owns it.
 #
-# Pins three properties:
+# The daemons that run as root write to root-faults and root-web instead
+# (#3924). Those two must belong to root, or their owner could put a symlink
+# there and choose the file that root appends to.
+#
+# Pins four properties:
 #
 #   1. the directory is created at all;
 #   2. it is chowned to the web user, so the web tier can write it;
-#   3. it is chmodded 0750, and nothing later relaxes it.
+#   3. it is chmodded 0750, and nothing later relaxes it;
+#   4. root's two folders are made, belong to root, are closed to other
+#      accounts, and the web group can read root-faults only.
 #
 # Static: reads lib/common/functions.sh. No install, no network, no root.
 #
@@ -55,6 +60,37 @@ if grep -E 'chmod +0?7[0-9]?5 +\$servicelogs/faults' "$FUNCS" | grep -qv 'chmod 
 else
     ok "nothing relaxes the fault log directory afterward"
 fi
+
+# The installer's own lines, run with commands that record their arguments.
+# Two folders in a mkdir, so a plain grep for each one would miss a typo.
+block="$(sed -n '/dots "Creating FOG root log directories"/,/errorStat/p' "$FUNCS")"
+calls="$(
+    dots() { :; }; errorStat() { :; }
+    mkdir() { echo "mkdir $*" >&3; }; chown() { echo "chown $*" >&3; }; chmod() { echo "chmod $*" >&3; }
+    servicelogs=/L apacheuser=www error_log=/dev/null
+    eval "$block" 3>&1
+)"
+want='mkdir -p /L/root-faults /L/root-web
+chown root:www /L/root-faults
+chown root:root /L/root-web
+chmod 2750 /L/root-faults
+chmod 0750 /L/root-web'
+[[ $calls == "$want" ]] \
+    && ok "root's log folders belong to root, and the web group reads root-faults only" \
+    || bad "root's log folders are not made as expected: $calls"
+
+# A faults-service.log that an earlier release made as root. This test owns the
+# file it makes, as root does in an install, so -O is true for it.
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/faults" "$tmp/other"
+echo old > "$tmp/faults/faults-service.log"
+ln -s "$tmp/other" "$tmp/faults/faults-service.log.1"
+block="$(sed -n '/if \[\[ -f \$servicelogs\/faults\/faults-service.log/,/^    fi/p' "$FUNCS")"
+( servicelogs=$tmp error_log=/dev/null; eval "$block" )
+[[ -n $block && ! -e $tmp/faults/faults-service.log && ! -L $tmp/faults/faults-service.log.1 \
+    && $(cat "$tmp/faults/faults-service.log.1") == old && -z $(ls -A "$tmp/other") ]] \
+    && ok "root's old faults-service.log is renamed, so the web user's daemons can make their own" \
+    || bad "root's old faults-service.log stays in the way of the web user's daemons"
 
 printf '%s: %d passed, %d failed\n' "$(basename "$0")" "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]

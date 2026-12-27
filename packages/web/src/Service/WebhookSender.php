@@ -109,14 +109,10 @@ class WebhookSender extends FOGService
         if (!is_dir($logdir)) {
             @mkdir($logdir, 0755, true);
         }
-        static::$log = sprintf(
-            '%s%s',
-            $logdir,
-            (
-                $log ?
-                $log :
-                'fogwebhooksender.log'
-            )
+        static::$log = self::serviceLogFile(
+            'WEBHOOKSENDERLOGFILENAME',
+            $log,
+            $logdir
         );
         static::$dev = (
             $dev ?

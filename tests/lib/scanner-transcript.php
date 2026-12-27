@@ -248,6 +248,19 @@ abstract class FOGService
         return '';
     }
     /**
+     * The log path, with the name from the real helper.
+     *
+     * @param string $setting The setting.
+     * @param string $value   Its value.
+     *
+     * @return string
+     */
+    protected static function serviceLogFile($setting, $value)
+    {
+        return self::$logpath
+            . \FOG\Util\ServiceLog::fileName($setting, $value);
+    }
+    /**
      * Instantiates a model stub.
      *
      * @param string $class The class.
@@ -326,6 +339,10 @@ abstract class FOGService
         Scenario::$out[] = '[serviceRun end]';
     }
 }
+
+$util = dirname(__DIR__, 2) . '/packages/web/src/Util';
+require_once $util . '/SyncPathRules.php';
+require_once $util . '/ServiceLog.php';
 
 $class = $argv[1] ?? 'ImageSize';
 $dir = $argv[2] ?? (dirname(__DIR__, 2) . '/packages/web/src/Service');

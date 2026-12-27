@@ -59,11 +59,17 @@ class LoadGlobals extends FOGBase
         $GLOBALS['EventManager'] = new EventManager();
         $GLOBALS['FOGURLRequests'] = new FOGURLRequests();
         FOGCore::setEnv();
-        $userID = 0;
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            $userID = isset($_SESSION['FOG_USER']) ? (int)$_SESSION['FOG_USER'] : 0;
+        $currentUser = new User(User::sessionUserID());
+        // Before the session is judged: a database fault refuses this
+        // request, it does not end the session or an impersonation.
+        if (self::$pluginsUnread && $currentUser->isValid()) {
+            if (!DatabaseManager::isApiRequest(get_included_files())) {
+                self::requirePlugins();
+            }
+            // Route refuses an API request, in the form that an API error
+            // has. Nobody is signed in for it, and the session stays.
+            $currentUser = new User(0);
         }
-        $currentUser = new User($userID);
         /*
          * The one place an EXISTING session becomes the acting user, for the
          * web UI, its AJAX calls and session-authenticated REST calls alike.
@@ -106,7 +112,12 @@ class LoadGlobals extends FOGBase
         // way; this reassignment is what every "what does this user see"
         // read follows, because FOGBase binds self::$FOGUser as a reference
         // to this global.
-        Identity::bind();
+        //
+        // Without the plugins it would refuse and end a legal impersonation,
+        // for the reason above. Nobody is signed in then, so it waits.
+        if (!self::$pluginsUnread) {
+            Identity::bind();
+        }
         // Nobody signed in: the login page, and the OIDC callback before it
         // signs anyone in, use the install's default language. A sign-in
         // then replaces it with the account's own (User::applyLanguagePref).

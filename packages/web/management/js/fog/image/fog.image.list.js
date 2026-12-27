@@ -140,23 +140,9 @@
         this.setSelectionRange(start,end);
         e.preventDefault();
     });
-    if (!$('.imagepath-input').val()) {
-        $('.imagename-input').on('keyup change blur focus focusout', function(e) {
-            $('.imagepath-input').val(this.value).trigger('change');
-        });
-    }
     $('.slider').slider();
-    var image = $('#image'),
-        path = $('#path');
-    if (!path.val()) {
-        $(image).mirror(path, /[^\w+\/\.-]/g);
-    }
-    path.on('change', function(e) {
-        var start = this.selectionStart,
-            end = this.selectionEnd;
-        this.value = this.value.replace(/[^\w+\/\.-]/g, '');
-        this.setSelectionRange(start, end);
-    });
+    // The path follows the name until the user changes the path.
+    $('#image').mirror('#path', /[^\w+\/\.-]/g);
 
     createnewModal.registerModal(Common.createModalShow, Common.createModalHide);
     createnewBtn.on('click', function(e) {

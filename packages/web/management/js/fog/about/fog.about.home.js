@@ -1,4 +1,18 @@
 (function($) {
+  // A version as VersionLabel::html() writes it: the label, then the date and a
+  // link to the commit when they are known. The values can come from another
+  // server, so the commit is checked before it goes into a link.
+  var commitLabel = $('#fogversion').attr('data-commit-label') || 'Commit';
+  function versionHtml(label, commit, date) {
+    var html = esc(label);
+    if (!/^[0-9a-f]{40}$/.test(commit || '')) {
+      return html;
+    }
+    return html + (date ? ' &middot; ' + esc(date) : '') + ' &middot; ' + esc(commitLabel)
+      + ' <a href="https://github.com/FOGProject/fogproject/commit/' + commit
+      + '" target="_blank" rel="noopener noreferrer"><code>' + commit.substr(0, 10) + '</code></a>';
+  }
+
   // FOG Version information gathering.
   var vers = $('.placehere').attr('vers');
   $.ajax({
@@ -63,9 +77,12 @@
 
   // Storage Node version and boot file information.
   $('.kernvers').each(function() {
-    URL = $(this).attr('urlcall');
-    newelement = document.createElement('a');
-    newelement.href = URL;
+    // Declared, because a bare URL = ... replaces the browser's own URL for
+    // every later page of this tab.
+    var nodeurl = $(this).attr('urlcall'),
+      newelement = document.createElement('a'),
+      mainurl;
+    newelement.href = nodeurl;
     mainurl = '..'+newelement.pathname+newelement.search;
 
     $.ajax({
@@ -73,7 +90,7 @@
       url: mainurl,
       type: 'post',
       data: {
-        url: URL
+        url: nodeurl
       },
       success: function(data, textStatus, jqXHR) {
         if (typeof(data) == null || typeof(data) == 'undefined') {
@@ -104,7 +121,8 @@
             + '</h4>'
             + '</div>'
             + '<div class="card-body">'
-            + esc(data.node_vers)
+            // A node on an older release sends node_vers alone.
+            + versionHtml(data.node_label || data.node_vers, (data.node_build || {}).commit, (data.node_build || {}).date)
             + '</div>'
             + '</div>'
             + '<div class="card">'

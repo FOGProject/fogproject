@@ -34,10 +34,10 @@
         this.setSelectionRange(start,end);
         e.preventDefault();
     });
+    // Only for an image with no path: a stored path names files that exist, so
+    // it never follows the name.
     if ($('.imagepath-input').val().length <= 0) {
-        $('.imagename-input').on('keyup change blur focus focusout', function(e) {
-            $('.imagepath-input').val(this.value).trigger('change');
-        });
+        $('.imagename-input').mirror('.imagepath-input', /[^\w+\/\.-]/g);
     }
 
     $('.slider').slider();

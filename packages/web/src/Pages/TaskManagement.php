@@ -58,7 +58,8 @@ class TaskManagement extends FOGPage
      */
     public $node = 'task';
     /**
-     * The task types Force start applies to.
+     * The shipped task types Force start applies to. _forceableTypes() adds
+     * the custom ones.
      *
      * Plain deploy, deploy without snapins, and capture: the types whose
      * check-in waits for a free slot on a storage node. TaskType's own
@@ -166,6 +167,21 @@ class TaskManagement extends FOGPage
     public function logs()
     {
         $this->_tabbed('logs');
+    }
+    /**
+     * Every task type Force start applies to: FORCEABLE_TYPES, and the custom
+     * unicast deploy and capture types, whose tasks wait for a slot too
+     * (#3759).
+     *
+     * @return int[]
+     */
+    private static function _forceableTypes()
+    {
+        return array_merge(
+            self::FORCEABLE_TYPES,
+            TaskType::customIDs(TaskType::DEPLOY),
+            TaskType::customIDs(TaskType::CAPTURE)
+        );
     }
     /**
      * The states a task waits in before it starts: queued or checked in.
@@ -309,7 +325,7 @@ class TaskManagement extends FOGPage
                 . ' data-types="' . implode(
                     ',',
                     array_filter(
-                        self::FORCEABLE_TYPES,
+                        self::_forceableTypes(),
                         [Authorization::class, 'canTaskType']
                     )
                 ) . '"'
@@ -367,9 +383,7 @@ class TaskManagement extends FOGPage
         // button lands rightmost, so they follow the toggle. The types are the
         // ones TaskManager::setShutdown() changes.
         if ('active' === $sub
-            && self::_mayTaskAny(
-                array_merge(TaskType::DEPLOYTASKS, TaskType::CAPTURETASKS)
-            )
+            && self::_mayTaskAny(TaskType::imagingIDs())
         ) {
             $shutdownProps = ' method="post" action="'
                 . '../management/index.php?node=task&sub=taskshutdown" ';
@@ -1197,7 +1211,7 @@ class TaskManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
-            if (!in_array((int)$Task->get('typeID'), self::FORCEABLE_TYPES, true)) {
+            if (!in_array((int)$Task->get('typeID'), self::_forceableTypes(), true)) {
                 throw new \Exception(
                     _('Only a deploy or a capture task can be forced to start.'),
                     HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY
@@ -2020,15 +2034,9 @@ class TaskManagement extends FOGPage
             $pass_vars
         );
 
-        $activestates = [
-            'queued',
-            'checked in',
-            'in-progress'
-        ];
-
-        $where = "`taskStates`.`tsName` IN ('"
-            . implode("','", $activestates)
-            . "')" . Route::visibleSql('task');
+        // By id: a plugin can rename a task state.
+        $where = '`tasks`.`taskStateID` IN (' . implode(',', self::_activeStateIDs())
+            . ')' . Route::visibleSql('task');
         // The total is a sprintf() template.
         $total = str_replace('%', '%%', $where);
 
@@ -2140,12 +2148,7 @@ class TaskManagement extends FOGPage
             . ")";
 
         $groups = [
-            'imaging' => array_unique(
-                array_merge(
-                    TaskType::DEPLOYTASKS,
-                    TaskType::CAPTURETASKS
-                )
-            ),
+            'imaging' => TaskType::imagingIDs(),
             'snapins' => TaskType::SNAPINTASKS,
             'wipes' => TaskType::WIPETASKS
         ];
@@ -2375,6 +2378,19 @@ class TaskManagement extends FOGPage
         return sprintf(_('%s (unregistered)'), $mac);
     }
     /**
+     * The task states that the active tabs and their badges show.
+     *
+     * @return int[]
+     */
+    private static function _activeStateIDs()
+    {
+        return [
+            (int)self::getQueuedState(),
+            (int)self::getCheckedInState(),
+            (int)self::getProgressState()
+        ];
+    }
+    /**
      * Live counts for the tab badges. Each count mirrors the WHERE
      * its tab's table query uses so badge and row counts agree.
      *
@@ -2383,11 +2399,7 @@ class TaskManagement extends FOGPage
     public function getTaskCounts()
     {
         header('Content-type: application/json');
-        $activeStates = [
-            self::getQueuedState(),
-            self::getCheckedInState(),
-            self::getProgressState()
-        ];
+        $activeStates = self::_activeStateIDs();
         $queuedProgress = self::getQueuedStates();
         $queuedProgress[] = self::getProgressState();
         echo json_encode(
@@ -2428,15 +2440,9 @@ class TaskManagement extends FOGPage
             $pass_vars
         );
 
-        $activestates = [
-            'queued',
-            'checked in',
-            'in-progress'
-        ];
-
-        $where = "`taskStates`.`tsName` IN ('"
-            . implode("','", $activestates)
-            . "') AND `taskTypes`.`ttName` = 'Multi-Cast'"
+        // By id: a plugin can rename a task state or a task type.
+        $where = '`multicastSessions`.`msState` IN (' . implode(',', self::_activeStateIDs())
+            . ') AND `taskTypes`.`ttID` = ' . TaskType::MULTICAST
             . Route::visibleSql('multicastsession');
         // The total is a sprintf() template.
         $total = str_replace('%', '%%', $where);
@@ -3203,22 +3209,21 @@ class TaskManagement extends FOGPage
         );
         $serverFault = false;
         try {
-            if (isset($_POST['cancelconfirm'])) {
-                $tasks = filter_input_array(
-                    INPUT_POST,
-                    [
-                        'tasks' => [
-                            'flags' => FILTER_REQUIRE_ARRAY
-                        ]
+            self::requireCancelConfirm();
+            $tasks = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'flags' => FILTER_REQUIRE_ARRAY
                     ]
-                );
-                $tasks = $tasks['tasks'];
-                // Every id first: one out of scope refuses the request.
-                Authorization::requirePageObjectScopeMass('task', (array)$tasks);
-                if (!(new TaskManager())->cancel($tasks)) {
-                    $serverFault = true;
-                    throw new \Exception(_('The cancel did not finish. Try again.'));
-                }
+                ]
+            );
+            $tasks = $tasks['tasks'];
+            // Every id first: one out of scope refuses the request.
+            Authorization::requirePageObjectScopeMass('task', (array)$tasks);
+            if (!(new TaskManager())->cancel($tasks)) {
+                $serverFault = true;
+                throw new \Exception(_('The cancel did not finish. Try again.'));
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3264,33 +3269,32 @@ class TaskManagement extends FOGPage
         );
         $serverFault = false;
         try {
-            if (isset($_POST['cancelconfirm'])) {
-                $tasks = filter_input_array(
-                    INPUT_POST,
-                    [
-                        'tasks' => [
-                            'flags' => FILTER_REQUIRE_ARRAY
-                        ]
+            self::requireCancelConfirm();
+            $tasks = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'flags' => FILTER_REQUIRE_ARRAY
                     ]
-                );
-                $tasks = $tasks['tasks'];
-                $mtasks = $tasks;
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('multicastsession', (array)$mtasks)
-                );
-                $find = ['msID' => $mtasks];
-                $tasks = Route::getIds(
-                    'multicastsessionassociation',
-                    $find,
-                    'taskID'
-                );
-                if (!(new TaskManager())->cancel($tasks)
-                    || !(new MulticastSessionManager())->cancel($mtasks)
-                ) {
-                    $serverFault = true;
-                    throw new \Exception(_('The cancel did not finish. Try again.'));
-                }
+                ]
+            );
+            $tasks = $tasks['tasks'];
+            $mtasks = $tasks;
+            Authorization::requirePageObjectScopeMass(
+                'host',
+                Route::rowHostIDs('multicastsession', (array)$mtasks)
+            );
+            $find = ['msID' => $mtasks];
+            $tasks = Route::getIds(
+                'multicastsessionassociation',
+                $find,
+                'taskID'
+            );
+            if (!(new TaskManager())->cancel($tasks)
+                || !(new MulticastSessionManager())->cancel($mtasks)
+            ) {
+                $serverFault = true;
+                throw new \Exception(_('The cancel did not finish. Try again.'));
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3336,24 +3340,23 @@ class TaskManagement extends FOGPage
         );
         $serverFault = false;
         try {
-            if (isset($_POST['cancelconfirm'])) {
-                $tasks = filter_input_array(
-                    INPUT_POST,
-                    [
-                        'tasks' => [
-                            'flags' => FILTER_REQUIRE_ARRAY
-                        ]
+            self::requireCancelConfirm();
+            $tasks = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'flags' => FILTER_REQUIRE_ARRAY
                     ]
-                );
-                $tasks = $tasks['tasks'];
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('snapintask', (array)$tasks)
-                );
-                if (!(new SnapinTaskManager())->cancel($tasks)) {
-                    $serverFault = true;
-                    throw new \Exception(_('The cancel did not finish. Try again.'));
-                }
+                ]
+            );
+            $tasks = $tasks['tasks'];
+            Authorization::requirePageObjectScopeMass(
+                'host',
+                Route::rowHostIDs('snapintask', (array)$tasks)
+            );
+            if (!(new SnapinTaskManager())->cancel($tasks)) {
+                $serverFault = true;
+                throw new \Exception(_('The cancel did not finish. Try again.'));
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3399,22 +3402,21 @@ class TaskManagement extends FOGPage
         );
         $serverFault = false;
         try {
-            if (isset($_POST['cancelconfirm'])) {
-                $tasks = filter_input_array(
-                    INPUT_POST,
-                    [
-                        'tasks' => [
-                            'flags' => FILTER_REQUIRE_ARRAY
-                        ]
+            self::requireCancelConfirm();
+            $tasks = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'flags' => FILTER_REQUIRE_ARRAY
                     ]
-                );
-                $tasks = $tasks['tasks'];
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('scheduledtask', (array)$tasks)
-                );
-                (new ScheduledTaskManager())->cancel($tasks);
-            }
+                ]
+            );
+            $tasks = $tasks['tasks'];
+            Authorization::requirePageObjectScopeMass(
+                'host',
+                Route::rowHostIDs('scheduledtask', (array)$tasks)
+            );
+            (new ScheduledTaskManager())->cancel($tasks);
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
             $msg = json_encode(
@@ -3457,18 +3459,17 @@ class TaskManagement extends FOGPage
         );
         $serverFault = false;
         try {
-            if (isset($_POST['cancelconfirm'])) {
-                $tasks = filter_input_array(
-                    INPUT_POST,
-                    [
-                        'tasks' => [
-                            'flags' => FILTER_REQUIRE_ARRAY
-                        ]
+            self::requireCancelConfirm();
+            $tasks = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'flags' => FILTER_REQUIRE_ARRAY
                     ]
-                );
-                $tasks = $tasks['tasks'];
-                (new FileDeleteQueueManager())->cancel($tasks);
-            }
+                ]
+            );
+            $tasks = $tasks['tasks'];
+            (new FileDeleteQueueManager())->cancel($tasks);
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'QUEUED_DELETION_CANCEL_SUCCESS';
             $msg = json_encode(

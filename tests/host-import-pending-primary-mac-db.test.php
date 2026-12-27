@@ -55,7 +55,7 @@ $newHost = (int)$pdo->query("SELECT COUNT(*) FROM `hosts` WHERE `hostName` = 'pe
 $macOwner = (int)$pdo->query("SELECT `hmHostID` FROM `hostMAC` WHERE `hmMAC` = '02:00:00:00:74:02'")->fetchColumn();
 $t->check(
     'a row whose primary MAC is another host\'s pending MAC is refused, got ' . json_encode($body),
-    0 === $newHost && 'Import Partially Succeeded' === ($body['title'] ?? '')
+    0 === $newHost && 'Import Failed' === ($body['title'] ?? '')
 );
 $t->check('and the pending MAC stays with its host, got host ' . $macOwner, $ownerID === $macOwner);
 

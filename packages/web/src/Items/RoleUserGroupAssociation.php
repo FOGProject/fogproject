@@ -102,6 +102,15 @@ class RoleUserGroupAssociation extends FOGController
     public function save()
     {
         $this->assertAssignable();
-        return parent::save();
+        // An edit can take the last administrator away (#3719).
+        return Authorization::writeAdminLink(
+            'roleusergroupassociation',
+            $this->get('id'),
+            $this->get('usergroupID'),
+            $this->get('roleID'),
+            function () {
+                return parent::save();
+            }
+        );
     }
 }

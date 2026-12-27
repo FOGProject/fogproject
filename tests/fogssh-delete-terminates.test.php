@@ -46,11 +46,14 @@ $t = new FogChecks();
  */
 class FakeSshFs extends \FOG\Net\FOGSSH
 {
-    /** @var array path => 'file'|'dir' */
+    /** @var array path => 'file'|'dir'|'link' */
     public $tree = [];
 
     /** @var array paths whose removal always fails, whatever they are */
     public $refuse = [];
+
+    /** @var bool whether an unlink of a folder answers true and does nothing */
+    public $liesOnDirs = false;
 
     /** @var int how many times delete() has looked at anything */
     public $passes = 0;
@@ -99,7 +102,8 @@ class FakeSshFs extends \FOG\Net\FOGSSH
 
         // "/images/." is the folder itself.
         $path = '/.' === substr($path, -2) ? (substr($path, 0, -2) ?: '/') : $path;
-        return $this->_up() && isset($this->tree[$path]) ? ['mode' => 0] : false;
+        $modes = ['file' => 0100644, 'dir' => 0040755, 'link' => 0120777];
+        return $this->_up() && isset($this->tree[$path]) ? ['mode' => $modes[$this->tree[$path]]] : false;
     }
 
     public function scanFilesystem($remote_file)
@@ -152,8 +156,12 @@ class FakeSshFs extends \FOG\Net\FOGSSH
 
     public function sftp_unlink($path)
     {
+        // A Synology NAS: OK for a folder that is not empty, and it stays.
+        if ($this->liesOnDirs && 'dir' === ($this->tree[$path] ?? '')) {
+            return true;
+        }
         if (in_array($path, $this->refuse, true)
-            || 'file' !== ($this->tree[$path] ?? '')
+            || !in_array($this->tree[$path] ?? '', ['file', 'link'], true)
         ) {
             return false;
         }
@@ -248,6 +256,55 @@ $t->check(
 );
 
 /*
+ * 3b. A Synology NAS answers OK to an unlink of a folder that is not empty,
+ *     and removes nothing (#3866). The answer was believed, so the files
+ *     of a deleted image stayed on the NAS and the log said that they went.
+ */
+$nas = [
+    '/images/lab' => 'dir',
+    '/images/lab/d1.img' => 'file',
+    '/images/lab/sub' => 'dir',
+    '/images/lab/sub/d2.img' => 'file',
+];
+$fs = new FakeSshFs();
+$fs->tree = $roots = ['/' => 'dir', '/images' => 'dir'];
+$fs->tree += $nas;
+$fs->liesOnDirs = true;
+list($answer, $error) = tryDelete($fs, '/images/lab');
+$t->check('a server that answers OK and removes nothing: the folder is emptied', '' === $error && true === $answer);
+$t->check('and nothing is left on the NAS', array_keys($roots) === $fs->paths());
+$fs->tree = $roots + $nas;
+$fs->passes = 0;
+$fs->refuse = ['/images/lab/sub/d2.img'];
+list($answer, $error) = tryDelete($fs, '/images/lab');
+$t->check('the same server and a file that stays: false', '' === $error && false === $answer);
+
+/*
+ * 3c. A link goes, and its target is never listed (#2613).
+ */
+$fs = new class extends FakeSshFs {
+    public $listed = [];
+    public function listDir($remote_dir)
+    {
+        $this->listed[] = $remote_dir;
+        return parent::listDir($remote_dir);
+    }
+    /** @phpstan-impure */
+    public function walked(string $path): bool
+    {
+        return in_array($path, $this->listed, true);
+    }
+};
+$fs->tree = $roots + ['/images/link' => 'link'];
+list($answer, $error) = tryDelete($fs, '/images/link');
+$t->check('a link is removed', '' === $error && true === $answer && array_keys($roots) === $fs->paths());
+$fs->tree = $roots + ['/images/link' => 'link'];
+$fs->refuse = ['/images/link'];
+$fs->listed = [];
+list($answer, $error) = tryDelete($fs, '/images/link');
+$t->check('a link that cannot be removed is not walked', false === $answer && !$fs->walked('/images/link'));
+
+/*
  * 4. One unremovable file inside an otherwise removable directory. The
  *    directory must not be reported as deleted, and the pass count must stay
  *    bounded even though part of the work succeeded.
@@ -316,8 +373,8 @@ $fs = new class extends FakeSshFs {
 $fs->tree = $roots + ['/images/kept' => 'dir'];
 $t->check('a path that the parent still lists is not gone', false === $fs->isGone('/images/kept') && true === $fs->isGone('/images/other'));
 $fs = new FakeSshFs();
-$fs->tree = ['/' => 'dir', '/images' => 'file'];
-$t->check('a parent that cannot be listed and is still there: not gone', false === $fs->isGone('/images/kept'));
+$fs->tree = ['/' => 'dir', '/srv' => 'dir', '/srv/images' => 'file'];
+$t->check('a parent that cannot be listed and is still there: not gone', false === $fs->isGone('/srv/images/kept'));
 
 /*
  * 6. The return type itself. filedeleter.class.php tests

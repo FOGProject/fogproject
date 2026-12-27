@@ -545,16 +545,10 @@ class ImageManagement extends FOGPage
                         _('An image already exists with this name!')
                     );
                 }
-                if (in_array($path, ['postdownloadscripts','dev'])) {
+                // The folder, not the text: `dev/` is `dev` too.
+                if (in_array(implode('/', StorageNode::pathParts($path)), Image::RESERVED_FOLDERS, true)) {
                     throw new \Exception(
                         _('Please choose a different filename/path as this is reserved')
-                    );
-                }
-                $exists = (new ImageManager())
-                    ->exists($path, '', 'path');
-                if ($exists) {
-                    throw new \Exception(
-                        _('The path requested is already in use by another image!')
                     );
                 }
                 $Image = (new Image())
@@ -1081,13 +1075,6 @@ class ImageManagement extends FOGPage
         );
         if ($this->obj->get('name') != $image && $exists) {
             throw new \Exception(_('An image with this name already exists!'));
-        }
-        // As in the create path (#3500). Only a changed path: two images that
-        // already share one can still be saved.
-        if ($this->obj->get('path') !== $path
-            && (new ImageManager())->exists($path, $this->obj->get('id'), 'path')
-        ) {
-            throw new \Exception(_('The path requested is already in use by another image!'));
         }
         $imagemanage = (int)trim(
             (string)filter_input(INPUT_POST, 'imagemanage')
@@ -3269,6 +3256,11 @@ class ImageManagement extends FOGPage
                 _('Please select a valid image')
             );
         }
+        // As a host or a group deploy refuses it. The form does not offer a
+        // disabled image, but a posted id can name one.
+        if (!$Image->get('isEnabled')) {
+            throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
+        }
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
         }
@@ -3400,27 +3392,30 @@ class ImageManagement extends FOGPage
         self::$HookManager->processEvent(
             'IMAGE_MULTICAST_TASK_CANCEL'
         );
-        if (isset($_POST['cancelconfirm'])) {
-            $tasks = filter_input_array(
-                INPUT_POST,
-                [
-                    'tasks' => [
-                        'flags' => FILTER_REQUIRE_ARRAY
-                    ]
+        try {
+            self::requireCancelConfirm();
+        } catch (\Exception $e) {
+            self::sendFail($e, _('Session Cancel Fail'));
+        }
+        $tasks = filter_input_array(
+            INPUT_POST,
+            [
+                'tasks' => [
+                    'flags' => FILTER_REQUIRE_ARRAY
                 ]
+            ]
+        );
+        $tasks = $tasks['tasks'];
+        // Every session first: one out of scope refuses the request.
+        Authorization::requirePageObjectScopeMass(
+            'host',
+            Route::rowHostIDs('multicastsession', (array)$tasks)
+        );
+        if (!(new MulticastSessionManager())->cancel($tasks)) {
+            self::sendFail(
+                new \Exception(_('The cancel did not finish. Try again.')),
+                _('Session Cancel Fail')
             );
-            $tasks = $tasks['tasks'];
-            // Every session first: one out of scope refuses the request.
-            Authorization::requirePageObjectScopeMass(
-                'host',
-                Route::rowHostIDs('multicastsession', (array)$tasks)
-            );
-            if (!(new MulticastSessionManager())->cancel($tasks)) {
-                self::sendFail(
-                    new \Exception(_('The cancel did not finish. Try again.')),
-                    _('Session Cancel Fail')
-                );
-            }
         }
     }
     /**

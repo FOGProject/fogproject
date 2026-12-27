@@ -44,7 +44,9 @@ define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
 header('Content-Type: text/plain');
-// The client base64-encodes every value, so decode (and sanitize) the
+// The observation uses the raw scalar POST field.
+unset($_POST['sbstate'], $_GET['sbstate']);
+// The client base64-encodes inventory values, so decode (and sanitize) the
 // request up front before any field is read. stripAndDecode() takes the
 // array by reference and decodes it in place, so run it on both sources
 // that FOGCore::requestParam() reads.
@@ -299,23 +301,7 @@ try {
         ],
         Audit::SOURCE_ANONYMOUS
     );
-    // The Secure Boot state FOS read on the way through (#3176), for the same
-    // host and after the same save. Raw POST, as secureboot.report.php reads
-    // it: stripAndDecode() above would try to base64-decode the plain word.
-    // An older FOS sends none, and the last observation stays. Only the
-    // observed pair is written, never the enrollment fields. Advisory only
-    // (ADR 0029).
-    $sbState = SecureBootState::fromFosReport(filter_input(INPUT_POST, 'sbstate'));
-    if (SecureBootState::UNKNOWN !== $sbState) {
-        (new HostManager())->update(
-            ['id' => (int)FOGCore::$Host->get('id')],
-            '',
-            [
-                'sbstate' => $sbState,
-                'sbstatetime' => FOGCore::niceDate()->format('Y-m-d H:i:s'),
-            ]
-        );
-    }
+    SecureBootState::recordFosObservation(FOGCore::$Host);
     echo _('Done');
 } catch (\Exception $e) {
     echo Initiator::e($e->getMessage());

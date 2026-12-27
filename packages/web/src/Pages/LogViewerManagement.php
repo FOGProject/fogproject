@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Base\FOGPage;
 use FOG\Router\Route;
 use FOG\Service\SyncReplicator;
+use FOG\Util\ServiceLog;
 
 /**
  * Log Viewer.
@@ -144,107 +145,20 @@ class LogViewerManagement extends FOGPage
                     '#(access[\_|\.]log$)#i',
                     $fogfiles
                 );
-                list(
-                    $agentreleasesynclogname,
-                    $filedeletelogname,
-                    $imagesizelogname,
-                    $imageverifylogname,
-                    $multicastlogname,
-                    $netserviceslogname,
-                    $pinghostlogname,
-                    $pluginrunnerlogname,
-                    $retentionrunnerlogname,
-                    $schedulerlogname,
-                    $servicelogname,
-                    $snapinhashlogname,
-                    $syncreplicatorlogname,
-                    $webhooksenderlogname,
-                ) = self::getSetting([
-                    'AGENTRELEASESYNCLOGFILENAME',
-                    'FILEDELETEQUEUELOGFILENAME',
-                    'IMAGESIZELOGFILENAME',
-                    'IMAGEVERIFYLOGFILENAME',
-                    'MULTICASTLOGFILENAME',
-                    'FOGNETSERVICESLOGFILENAME',
-                    'PINGHOSTLOGFILENAME',
-                    'PLUGINRUNNERLOGFILENAME',
-                    'RETENTIONRUNNERLOGFILENAME',
-                    'SCHEDULERLOGFILENAME',
-                    'SERVICEMASTERLOGFILENAME',
-                    'SNAPINHASHLOGFILENAME',
-                    'SYNCREPLICATORLOGFILENAME',
-                    'WEBHOOKSENDERLOGFILENAME',
-                ]);
-                $multicastlog = preg_grep(
-                    '#('.$multicastlogname.'$)#i',
-                    $fogfiles
-                );
-                $multicastlog = array_shift($multicastlog);
-                $schedulerlog = preg_grep(
-                    '#('.$schedulerlogname.'$)#i',
-                    $fogfiles
-                );
-                $schedulerlog = array_shift($schedulerlog);
-                $imagesizelog = preg_grep(
-                    '#('.$imagesizelogname.'$)#i',
-                    $fogfiles
-                );
-                $imagesizelog = array_shift($imagesizelog);
-                $imageverifylog = preg_grep(
-                    '#('.$imageverifylogname.'$)#i',
-                    $fogfiles
-                );
-                $imageverifylog = array_shift($imageverifylog);
-                $syncreplog = preg_grep(
-                    '#('.$syncreplicatorlogname.'$)#i',
-                    $fogfiles
-                );
-                $syncreplog = array_shift($syncreplog);
-                $snapinhashlog = preg_grep(
-                    '#('.$snapinhashlogname.'$)#i',
-                    $fogfiles
-                );
-                $snapinhashlog = array_shift($snapinhashlog);
-                $pinghostlog = preg_grep(
-                    '#('.$pinghostlogname.'$)#i',
-                    $fogfiles
-                );
-                $pinghostlog = array_shift($pinghostlog);
-                $netserviceslog = preg_grep(
-                    '#('.$netserviceslogname.'$)#i',
-                    $fogfiles
-                );
-                $netserviceslog = array_shift($netserviceslog);
-                $filedeletequeuelog = preg_grep(
-                    '#('.$filedeletelogname.'$)#i',
-                    $fogfiles
-                );
-                $filedeletequeuelog = array_shift($filedeletequeuelog);
-                $pluginrunnerlog = preg_grep(
-                    '#('.$pluginrunnerlogname.'$)#i',
-                    $fogfiles
-                );
-                $pluginrunnerlog = array_shift($pluginrunnerlog);
-                $retentionrunnerlog = preg_grep(
-                    '#('.$retentionrunnerlogname.'$)#i',
-                    $fogfiles
-                );
-                $retentionrunnerlog = array_shift($retentionrunnerlog);
-                $agentreleasesynclog = preg_grep(
-                    '#('.$agentreleasesynclogname.'$)#i',
-                    $fogfiles
-                );
-                $agentreleasesynclog = array_shift($agentreleasesynclog);
-                $webhooksenderlog = preg_grep(
-                    '#('.$webhooksenderlogname.'$)#i',
-                    $fogfiles
-                );
-                $webhooksenderlog = array_shift($webhooksenderlog);
-                $svcmasterlog = preg_grep(
-                    '#('.$servicelogname.'$)#i',
-                    $fogfiles
-                );
-                $svcmasterlog = array_shift($svcmasterlog);
+                $multicastlog = self::_serviceLog($fogfiles, 'MULTICASTLOGFILENAME');
+                $schedulerlog = self::_serviceLog($fogfiles, 'SCHEDULERLOGFILENAME');
+                $imagesizelog = self::_serviceLog($fogfiles, 'IMAGESIZELOGFILENAME');
+                $imageverifylog = self::_serviceLog($fogfiles, 'IMAGEVERIFYLOGFILENAME');
+                $syncreplog = self::_serviceLog($fogfiles, 'SYNCREPLICATORLOGFILENAME');
+                $snapinhashlog = self::_serviceLog($fogfiles, 'SNAPINHASHLOGFILENAME');
+                $pinghostlog = self::_serviceLog($fogfiles, 'PINGHOSTLOGFILENAME');
+                $netserviceslog = self::_serviceLog($fogfiles, 'FOGNETSERVICESLOGFILENAME');
+                $filedeletequeuelog = self::_serviceLog($fogfiles, 'FILEDELETEQUEUELOGFILENAME');
+                $pluginrunnerlog = self::_serviceLog($fogfiles, 'PLUGINRUNNERLOGFILENAME');
+                $retentionrunnerlog = self::_serviceLog($fogfiles, 'RETENTIONRUNNERLOGFILENAME');
+                $agentreleasesynclog = self::_serviceLog($fogfiles, 'AGENTRELEASESYNCLOGFILENAME');
+                $webhooksenderlog = self::_serviceLog($fogfiles, 'WEBHOOKSENDERLOGFILENAME');
+                $svcmasterlog = self::_serviceLog($fogfiles, 'SERVICEMASTERLOGFILENAME');
                 // The image pass of FOGSyncReplicator names its transfer logs
                 // after one shared constant (the transferLog descriptor key).
                 $imgtransferlogs = self::_transferLogs(
@@ -253,7 +167,10 @@ class LogViewerManagement extends FOGPage
                 );
                 $synctransferlogs = self::_transferLogs(
                     $fogfiles,
-                    $syncreplicatorlogname
+                    ServiceLog::fileName(
+                        'SYNCREPLICATORLOGFILENAME',
+                        self::getSetting('SYNCREPLICATORLOGFILENAME')
+                    )
                 );
                 $files[$StorageNode->name] = [
                     (
@@ -565,11 +482,30 @@ class LogViewerManagement extends FOGPage
         echo '</form>';
     }
     /**
+     * Picks a service's log out of a node's log file list.
+     *
+     * The name is the one the service uses (ServiceLog::fileName()), so a
+     * setting that is not a plain file name still shows the log in use.
+     *
+     * @param array  $files   The node's log file paths.
+     * @param string $setting The service's *LOGFILENAME setting.
+     *
+     * @return string|null The path, or null when the node has no such log.
+     */
+    private static function _serviceLog($files, $setting)
+    {
+        $name = ServiceLog::fileName($setting, self::getSetting($setting));
+        $found = preg_grep('#(' . preg_quote($name, '#') . '$)#i', (array)$files);
+
+        return array_shift($found);
+    }
+    /**
      * Picks a replicator's transfer logs out of a node's log file list.
      *
      * The replicator names each one <log>.<item>.transfer.<node>.log, where
-     * <log> is its log file name without ".log". The old "<log>.transfer"
-     * pattern kept the ".log", so it never matched one.
+     * <log> is its log file name without ".log", or the whole name when that
+     * leaves nothing (FOGService::_transferLogName()). The old
+     * "<log>.transfer" pattern kept the ".log", so it never matched one.
      *
      * @param array  $files   The node's log file paths.
      * @param string $logname The replicator's log file name.
@@ -578,7 +514,7 @@ class LogViewerManagement extends FOGPage
      */
     private static function _transferLogs($files, $logname)
     {
-        $prefix = rtrim(substr((string)$logname, 0, -4), '.');
+        $prefix = rtrim(substr((string)$logname, 0, -4), '.') ?: (string)$logname;
         if ('' === $prefix) {
             return [];
         }

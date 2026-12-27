@@ -794,7 +794,10 @@ class RemoteServerManagement extends FOGPage
                 $generation,
                 ['rows' => [ContentToken::class, 'rows']]
             );
-            if (null === $manifest) {
+            // Before its first pull the image is disabled, so nothing can verify
+            // it, and conflict() compares the generation only. The recorded
+            // generation also lets mayReplace() pass (#3647).
+            if (null === $manifest && null !== $link['riLastSuccess']) {
                 throw new \Exception(
                     _('The local copy has no verified file list. Verify the image first.'),
                     HTTPResponseCodes::HTTP_CONFLICT
@@ -803,7 +806,7 @@ class RemoteServerManagement extends FOGPage
             self::_save(
                 (new RemoteImage((int)$link['riID']))
                     ->set('localGeneration', $generation)
-                    ->set('manifestSha256', hash('sha256', $manifest))
+                    ->set('manifestSha256', null === $manifest ? '' : hash('sha256', $manifest))
                     ->set('state', RemoteImage::STATE_IDLE)
                     ->set('pullRequested', 1)
                     ->set('message', '')

@@ -150,21 +150,27 @@ if (null === $validate) {
 $save = methodSource($userFile, 'save');
 if (null === $save) {
     $fails[] = 'User::save() is missing';
-} elseif (false === strpos($save, '_assertAuthSourceKeepsBreakGlass()')) {
+} elseif (false === strpos($save, '$taken=$this->_signInTaken();')
+    || false === strpos($save, '_assertAuthSourceKeepsBreakGlass($taken)')
+) {
     $fails[] = 'User::save() no longer checks the auth source write; a PUT,'
         . ' a plugin or a CSV import could hand the last local'
         . ' administrator to a directory';
 }
 
 $guard = methodSource($userFile, '_assertAuthSourceKeepsBreakGlass');
-if (null === $guard) {
-    $fails[] = 'User::_assertAuthSourceKeepsBreakGlass() is missing';
+$pending = methodSource($userFile, '_signInTaken');
+if (null === $guard || null === $pending) {
+    $fails[] = 'User::_assertAuthSourceKeepsBreakGlass() or'
+        . ' User::_signInTaken() is missing';
 } else {
     if (false === strpos($guard, 'Authorization::assertLocalAdminRemains')) {
         $fails[] = 'User::_assertAuthSourceKeepsBreakGlass() no longer asks'
             . ' whether a locally-authenticating administrator would remain';
     }
-    if (false === strpos($guard, "'authSources'=>[\$id=>\$pending]")) {
+    if (false === strpos($guard, "'authSources'=>\$taken['authSources']")
+        || false === strpos($pending, "\$taken['authSources']=[\$id=>\$source]")
+    ) {
         $fails[] = 'User::_assertAuthSourceKeepsBreakGlass() no longer'
             . ' simulates the pending value; asking about the state already'
             . ' stored answers a question nobody asked';
@@ -174,12 +180,11 @@ if (null === $guard) {
      * refusing that would be the guard preventing the very recovery it
      * exists to protect.
      */
-    $clearAt = strpos($guard, "if(''===\$pending){return;}");
-    $assertAt = strpos($guard, 'assertLocalAdminRemains');
-    if (false === $clearAt) {
-        $fails[] = 'User::_assertAuthSourceKeepsBreakGlass() no longer lets'
-            . ' an auth source be cleared; that is the recovery path itself';
-    } elseif (false !== $assertAt && $clearAt > $assertAt) {
+    if (false === strpos($pending, "if(''!==\$source&&\$source!==")) {
+        $fails[] = 'User::_signInTaken() no longer lets an auth source be'
+            . ' cleared; that is the recovery path itself';
+    }
+    if (0 !== strpos($guard, "{if(empty(\$taken['authSources'])){return;}")) {
         $fails[] = 'User::_assertAuthSourceKeepsBreakGlass() asserts before'
             . ' letting a clear through, so removing an auth source could be'
             . ' refused';

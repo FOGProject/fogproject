@@ -129,7 +129,11 @@ try {
     }
     $account = new User();
     if (!$account->passwordValidate($username, $password)) {
-        $recordBadAttempt();
+        // Refused for a database fault: the password was not tested, so it
+        // does not count toward the lockout.
+        if (!FOGCore::$pluginsUnread) {
+            $recordBadAttempt();
+        }
         throw new \Exception('#!il');
     }
     $clearAttempts();

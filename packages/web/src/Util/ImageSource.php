@@ -222,26 +222,26 @@ class ImageSource extends FOGBase
         );
     }
     /**
-     * The SQL condition on `tasks` for "a capture is pending": a CAPTURE or
-     * CAPTURE_DEBUG task in a pending state. The one definition, read by
-     * pendingCaptureGroupIDs(), handBack() and activeCapture(). The caller
-     * adds the image.
+     * The SQL condition on `tasks` for "a capture is pending": a task of a
+     * capture type, custom types included, in a pending state. The one
+     * definition, read by pendingCaptureGroupIDs(), handBack() and
+     * activeCapture(). The caller adds the image.
      *
      * @return string
      */
     private static function _pendingCaptureCondition(): string
     {
         return '`tasks`.`taskTypeID` IN ('
-            . implode(',', [TaskType::CAPTURE, TaskType::CAPTURE_DEBUG])
+            . implode(',', TaskType::captureIDs())
             . ') AND `tasks`.`taskStateID` IN ('
             . implode(',', self::_pendingStates()) . ')';
     }
     /**
      * The groups that a capture of an image is pending into.
      *
-     * A capture task (CAPTURE or CAPTURE_DEBUG) in a pending state, whose
-     * storage node is a member of the group. It keys on the node, not on
-     * task.storagegroupID, because the node is where the files land.
+     * A capture task in a pending state, whose storage node is a member of
+     * the group. It keys on the node, not on task.storagegroupID, because the
+     * node is where the files land.
      *
      * @param int $imageID The image.
      *
@@ -805,8 +805,8 @@ class ImageSource extends FOGBase
     /**
      * Another host's capture of an image that is queued or running.
      *
-     * Two captures of one image write one folder. Both capture task types
-     * count, in the states ImageIntegrity::isBeingCaptured() reads.
+     * Two captures of one image write one folder. Every capture type
+     * counts, in the states ImageIntegrity::isBeingCaptured() reads.
      *
      * @param int $imageID       The image.
      * @param int $excludeHostID A host whose own task is not a conflict.

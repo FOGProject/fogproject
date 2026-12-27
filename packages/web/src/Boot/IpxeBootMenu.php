@@ -857,7 +857,7 @@ class IpxeBootMenu extends BootMenuBase
          */
         $refindfile = $arch['refindBinary'];
         if ('refind_x64.efi' === $refindfile
-            && file_exists(BASEPATH . '/service/ipxe/refind.efi')
+            && file_exists(FOG_WEB_DIR . '/service/ipxe/refind.efi')
         ) {
             $refindfile = 'refind.efi';
         }
@@ -1581,6 +1581,20 @@ class IpxeBootMenu extends BootMenuBase
     private function _bootTarget(array $params)
     {
         return $this->_postsPass($params) ? 'goto bootlogin' : 'goto bootme';
+    }
+    /**
+     * The labels above the one chain that several no-tail blocks share.
+     *
+     * A block with a carried menu password jumps to :bootlogin, not :bootme.
+     * The chain below these labels must go to the main server.
+     *
+     * @return string[]
+     */
+    private function _bootmeLabels(): array
+    {
+        return $this->_postsPass([])
+            ? [':bootme', ':bootlogin']
+            : [':bootme'];
     }
     /**
      * Whether a chain block posts a menu password that the main server must
@@ -2618,7 +2632,7 @@ class IpxeBootMenu extends BootMenuBase
             ],
             $this->_chainParams([], false),
             [
-                ':bootme',
+                ...$this->_bootmeLabels(),
                 // The PIN session join makes a tasking: the main server does.
                 $this->_bootChain(true),
             ]
@@ -2910,7 +2924,7 @@ class IpxeBootMenu extends BootMenuBase
             ],
             $this->_chainParams([], false),
             [
-                ':bootme',
+                ...$this->_bootmeLabels(),
                 // The PIN deploy makes a tasking: the main server does.
                 $this->_bootChain(true),
             ]
@@ -3091,7 +3105,7 @@ class IpxeBootMenu extends BootMenuBase
         // read as a pipeline rather than as a value.
         $mac = self::$Host->isValid()
             ? (string) self::$Host->get('mac')
-            : (string) (self::$requestMacs[0] ?? '');
+            : (string) (self::$requestMacs[0] ?? self::$postedMacs[0] ?? '');
         // A false tasking is a real hostless Task found by a single-use
         // boot token, so FOS can report progress for it (forum 18086). It
         // comes before _printTasking() because that call may end the
@@ -3207,9 +3221,13 @@ class IpxeBootMenu extends BootMenuBase
             'menu',
         ];
         $defItem = 'choose target && goto ${target}';
-        /**
-         * Sort a list.
-         */
+        // The menu item and its :label. Never the image path: two images can
+        // have one path, and iPXE goes to the first of two equal labels, so
+        // the second image would deploy the first. A path can also be the
+        // name of another label ("return") or have a space.
+        $label = static function ($Image): string {
+            return 'image' . (int)$Image->id;
+        };
         $imgFind = ['isEnabled' => 1];
         if (!self::getSetting('FOG_IMAGE_LIST_MENU')) {
             if (!self::$Host->isValid()
@@ -3252,10 +3270,10 @@ class IpxeBootMenu extends BootMenuBase
             );
         } else {
             array_map(
-                function ($Image) use (&$Send, &$defItem) {
+                function ($Image) use (&$Send, &$defItem, $label) {
                     $Send['ImageListing'][] = sprintf(
                         'item %s %s (%s)',
-                        $Image->path,
+                        $label($Image),
                         $Image->name,
                         $Image->id
                     );
@@ -3269,7 +3287,7 @@ class IpxeBootMenu extends BootMenuBase
                         $defItem = sprintf(
                             'choose --default %s --timeout %d target && '
                             . 'goto ${target}',
-                            $Image->path,
+                            $label($Image),
                             $this->_timeout
                         );
                     }
@@ -3279,7 +3297,7 @@ class IpxeBootMenu extends BootMenuBase
             $Send['ImageListing'][] = 'item return Return to menu';
             $Send['ImageListing'][] = $defItem;
             array_map(
-                function ($Image) use (&$Send) {
+                function ($Image) use (&$Send, $label) {
                     $Send[sprintf(
                         'pathofimage%s',
                         $Image->name
@@ -3287,15 +3305,15 @@ class IpxeBootMenu extends BootMenuBase
                         [
                             sprintf(
                                 ':%s',
-                                $Image->path
+                                $label($Image)
                             ),
                             sprintf(
                                 'set imageID %d',
                                 $Image->id
                             ),
                         ],
-                        // No tail: every image block falls through to the
-                        // single :bootme emitted once below.
+                        // No tail: every image block jumps to the single
+                        // :bootme emitted once below.
                         $this->_chainParams(
                             [
                                 'param imageID ${imageID}',
@@ -3304,7 +3322,10 @@ class IpxeBootMenu extends BootMenuBase
                                 'param password ${password}',
                             ],
                             false
-                        )
+                        ),
+                        // A machine with net1 to net7 takes none of the
+                        // jumps above, and would run on into the next image.
+                        ['goto bootme']
                     );
                 },
                 (array)$Images
@@ -3314,7 +3335,7 @@ class IpxeBootMenu extends BootMenuBase
                 $this->_chainParams([], false)
             );
             $Send['bootmefunc'] = [
-                ':bootme',
+                ...$this->_bootmeLabels(),
                 // The session list carries the login: the main server.
                 $this->_bootChain(true),
                 'goto MENU',
@@ -4412,7 +4433,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _enrollSecureBootRefusal()
     {
-        if (!file_exists(BASEPATH . 'service/secureboot' . DS . 'MOK.der')) {
+        if (!file_exists(FOG_WEB_DIR . DS . 'service/secureboot' . DS . 'MOK.der')) {
             return [
                 'echo Secure Boot signing is not configured on this FOG '
                 . 'server.',
@@ -4617,7 +4638,7 @@ class IpxeBootMenu extends BootMenuBase
          * The attended item is unaffected: it only ever needed MOK.der,
          * checked separately inside _enrollSecureBootChoice().
          */
-        $authDir = BASEPATH . 'service/secureboot' . DS;
+        $authDir = FOG_WEB_DIR . DS . 'service/secureboot' . DS;
         if (!file_exists($authDir . 'PK.auth')
             || !file_exists($authDir . 'KEK.auth')
             || !file_exists($authDir . 'db.auth')

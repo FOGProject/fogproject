@@ -250,6 +250,37 @@ namespace {
         '5b. a loopback address is local',
         true === \FOG\Boot\FosTlsPin::isLocalAddress('127.0.0.2')
     );
+    // The installer sets ip_nonlocal_bind for nginx with IPv6. A bind then
+    // says yes to every address, so ownsAddress() reads the interfaces (#3882).
+    $owns = [\FOG\Boot\FosTlsPin::class, 'ownsAddress'];
+    $first = array_filter(explode(' ', trim((string)shell_exec('hostname -I 2>/dev/null'))));
+    $check(
+        '5d. an address on an interface and loopback are own, another is not',
+        $owns('127.0.1.1') && $owns('::1') && (!$first || $owns(reset($first)))
+        && !$owns('192.0.2.10') && !$owns('2001:db8::1') && !$owns('no-address')
+    );
+    $child = tempnam($dir, 'owns');
+    file_put_contents(
+        $child,
+        '<?php require ' . var_export($root . '/packages/web/src/Boot/FosTlsPin.php', true) . ';'
+        . ' echo json_encode([\FOG\Boot\FosTlsPin::isLocalAddress("192.0.2.10"),'
+        . ' \FOG\Boot\FosTlsPin::ownsAddress("192.0.2.10"), \FOG\Boot\FosTlsPin::ownsAddress("::1")]);'
+    );
+    $got = trim((string)shell_exec(
+        'unshare -rn sh -c ' . escapeshellarg(
+            'echo 1 > /proc/sys/net/ipv4/ip_nonlocal_bind && exec ' . escapeshellarg(PHP_BINARY)
+            . ' ' . escapeshellarg($child)
+        ) . ' 2>/dev/null'
+    ));
+    if ('' === $got) {
+        echo "SKIP: 5e needs a user and network namespace\n";
+    } else {
+        $check(
+            '5e. with ip_nonlocal_bind an address of another machine is not own',
+            '[true,false,true]' === $got,
+            "got '$got'"
+        );
+    }
     // Timed, because the answer alone cannot tell "refused as non-local"
     // from "tried, and nothing answered": with a default route, a connect to
     // TEST-NET hangs until _servedKeyPin()'s 2s timeout. Without one it fails at

@@ -121,25 +121,7 @@ class StorageGroup extends FOGController
      */
     protected function loadUsedtasks()
     {
-        // Same unreachable guard as StorageNode::loadUsedtasks() -- see the
-        // comment there. 1/15/17 are DEPLOY, DEPLOY_DEBUG and
-        // DEPLOY_NO_SNAPINS, matching the setting's shipped default.
-        $used = array_values(
-            array_filter(
-                explode(',', (string) self::getSetting('FOG_USED_TASKS')),
-                static function ($taskTypeId) {
-                    return trim($taskTypeId) !== '';
-                }
-            )
-        );
-        if (count($used) < 1) {
-            $used = [
-                1,
-                15,
-                17
-            ];
-        }
-        $this->set('usedtasks', $used);
+        $this->set('usedtasks', TaskType::slotIDs());
     }
     /**
      * Loads all the images in the group.
@@ -808,6 +790,21 @@ class StorageGroup extends FOGController
             (array)$removeArray,
             'diff'
         );
+    }
+    /**
+     * Deletes the storage group.
+     *
+     * Through the one cascade, as Site::destroy() does, so the page delete
+     * and the REST delete clear the same rows (#3727).
+     *
+     * @param string $key the key to match for removing
+     *
+     * @return bool|object
+     */
+    public function destroy($key = 'id')
+    {
+        Route::deletemass('storagegroup', ['id' => $this->get('id')]);
+        return parent::destroy($key);
     }
     /**
      * Saves the storage group elements.

@@ -19,6 +19,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
+use FOG\Exception\ImageProtected;
 use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
 use FOG\Items\ImageArchive;
@@ -87,21 +88,27 @@ class TaskQueue extends TaskingElement
             return;
         }
         // The token variant, for a hostless deploy: the newest Complete task
-        // with this token and MAC. Only a deploy has one ('down'). When it
-        // finds nothing the host flow below runs as it always has.
+        // with this token and MAC. Only a deploy has one ('down'). With no
+        // token the host flow below runs as it always has.
         $token = BootToken::posted();
-        if ('' !== $token && 'down' === $type) {
+        if (BootToken::isToken($token)) {
             try {
                 self::getHostItem(false, false, true);
             } catch (\Exception $e) {
                 return;
             }
-            $done = BootToken::completedTask(self::$requestMacs, $token);
+            $done = 'down' === $type
+                ? BootToken::completedTask(self::$postedMacs, $token)
+                : null;
             if (null !== $done) {
                 self::_sendShutdownHeader($done);
                 echo '##';
                 exit;
             }
+            // The report is about the token's own task. A task of the host
+            // with this MAC must not answer it (#3877), also when the token's
+            // task is deleted (#3898): checkout() takes the task or refuses.
+            return;
         }
         try {
             self::getHostItem(false);
@@ -121,8 +128,8 @@ class TaskQueue extends TaskingElement
             return;
         }
         $typeIDs = ($type === 'up')
-            ? TaskType::CAPTURETASKS
-            : TaskType::DEPLOYTASKS;
+            ? TaskType::captureIDs()
+            : TaskType::deployIDs();
         $taskIDs = Route::getIds(
             'task',
             [
@@ -502,27 +509,8 @@ class TaskQueue extends TaskingElement
             // HOST_CHECKIN listeners are about a host. A hostless task has
             // none, and the empty Host would hand them nothing to read.
             if (self::$Host->isValid()) {
-                // The Secure Boot state FOS read before it checked in
-                // (#3176). Here, where the task starts, for the reason the
-                // audit row above is here: a host waiting in the queue polls
-                // this method and would write on every poll. Every FOS
-                // check-in (Pre_Stage1.php, mc_checkin.php) ends here, so one
-                // write covers every task type. An older FOS sends none, and
-                // the last observation stays.
-                // Advisory only (ADR 0029).
-                $sbState = SecureBootState::fromFosReport(
-                    filter_input(INPUT_POST, 'sbstate')
-                );
-                if (SecureBootState::UNKNOWN !== $sbState) {
-                    (new HostManager())->update(
-                        ['id' => (int)self::$Host->get('id')],
-                        '',
-                        [
-                            'sbstate' => $sbState,
-                            'sbstatetime' => self::niceDate()->format('Y-m-d H:i:s'),
-                        ]
-                    );
-                }
+                // Report once the task starts, so queue polls do not write.
+                SecureBootState::recordFosObservation(self::$Host);
                 self::$EventManager->notify(
                     'HOST_CHECKIN',
                     ['Host' => &self::$Host]
@@ -888,7 +876,7 @@ class TaskQueue extends TaskingElement
      *
      * @param bool $dropped true for those that a delete began on instead
      *
-     * @throws \Exception when the images cannot be read
+     * @throws \Exception when _isImageFolder() cannot tell
      *
      * @return array|null each ['path' => the absolute path, 'generation' =>
      *                    int, 'number' => int]; null when the folder that
@@ -926,11 +914,12 @@ class TaskQueue extends TaskingElement
         return $copies;
     }
     /**
-     * Whether an image has this folder, or one in it, as its own (#3494).
+     * Whether an image has this folder, or one in it, as its own (#3494), or a
+     * storage node has its image store there (#3882).
      *
      * @param string $rel the folder, relative to the node's ftppath
      *
-     * @throws \Exception when the images cannot be read
+     * @throws \Exception when Image::folderUsedAt() cannot tell
      *
      * @return bool
      */
@@ -1391,8 +1380,9 @@ class TaskQueue extends TaskingElement
      * Lets one capture at a time replace the files of a folder (#3532).
      *
      * Two landings in one folder delete the copy that the other one just
-     * moved aside. The key is the folder and the address of its node, not the
-     * image: two images can have one path, and two node records one folder.
+     * moved aside. One key is the folder and the address of its node: two
+     * images can have one path, and two node records one folder. The other key
+     * is the image, so a remote pull into another storage group waits too.
      *
      * Limit: two node records that name one machine in two ways (an address
      * and a host name, or two mounts of one disk) get two locks. Nothing in
@@ -1400,9 +1390,9 @@ class TaskQueue extends TaskingElement
      * limit.
      *
      * checkout() calls this before the commit, so a wait or a refusal leaves
-     * the task as it was. No caller has a transaction open, and nothing else
-     * takes this lock, so it cannot wait in a circle with a row lock. MySQL
-     * frees it when the request dies.
+     * the task as it was. No caller has a transaction open, and a remote pull,
+     * the only other holder, never waits for this lock, so it cannot wait in a
+     * circle with a row lock. MySQL frees it when the request dies.
      *
      * @throws \Exception when the lock does not come in time, or the database
      *                    cannot lock
@@ -1413,40 +1403,22 @@ class TaskQueue extends TaskingElement
     private function _lockLanding(): callable
     {
         $folder = $this->StorageNode->get('ftppath') . '/' . $this->Image->get('path');
-        // A lock name has 64 characters at the most.
-        $name = 'fog_landing_' . md5(
-            strtolower((string)$this->StorageNode->get('ip')) . '|' . StorageNode::plainPath($folder)
+        $release = StorageNode::lockImageFiles(
+            (int)$this->Image->get('id'),
+            (string)$this->StorageNode->get('ip'),
+            $folder,
+            self::$_landingWait
         );
-        $link = self::$DB->link();
-        $got = null;
-        try {
-            $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
-            $lock->execute([':name' => $name, ':wait' => self::$_landingWait]);
-            $got = $lock->fetchColumn();
-            $lock->closeCursor();
-        } catch (\Throwable $e) {
-            self::logFault('Capture landing lock: ' . $e->getMessage());
-        }
-        // 0 is a timeout, NULL is a database that cannot lock.
-        if ('1' !== (string)$got) {
+        if (null === $release) {
             throw new \Exception(
                 sprintf(
-                    _('Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    _('Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted.'),
                     $folder,
                     $this->StorageNode->get('name')
                 )
             );
         }
-        return static function () use ($link, $name) {
-            try {
-                $free = $link->prepare('SELECT RELEASE_LOCK(:name)');
-                $free->execute([':name' => $name]);
-                $free->closeCursor();
-            } catch (\Throwable $e) {
-                // The lock goes with the connection.
-                unset($e);
-            }
-        };
+        return $release;
     }
     /**
      * Refuses the capture when another image has its folder inside the folder
@@ -1456,10 +1428,12 @@ class TaskQueue extends TaskingElement
      * A capture can land in a group that its image is not in
      * (HOST_NEW_SETTINGS), and an image that left a group can still have its
      * files there. So an inner image that is not at this location counts when
-     * its folder is on the node. A lookup that fails counts as "it is there".
+     * its folder is on the node, also as an image of another store around this
+     * folder (#3890). A lookup that fails counts as "it is there".
      *
      * A kept copy of another image in the folder counts too: see
-     * Image::keptCopyInside().
+     * Image::keptCopyInside(). So does the image store of another storage node
+     * record of the machine (#3890): see Image::assertNoOtherStore().
      *
      * The text names the outer path as the one to change. A path change moves
      * no files, so with a new path for the inner image its files would stay in
@@ -1473,6 +1447,24 @@ class TaskQueue extends TaskingElement
     {
         $imageID = (int)$this->Image->get('id');
         $root = (string)$this->StorageNode->get('ftppath');
+        try {
+            $this->Image->assertNoOtherStore(
+                (int)$this->StorageNode->get('storagegroupID'),
+                (string)$this->StorageNode->get('ip'),
+                $root,
+                (string)$this->StorageNode->get('name')
+            );
+        } catch (ImageProtected $e) {
+            throw new \Exception(
+                sprintf(
+                    /* translators: %s is the sentence that gives the reason */
+                    _('%s This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    $e->getMessage()
+                ),
+                0,
+                $e
+            );
+        }
         $inside = Image::foldersInside((string)$this->Image->get('path'), $imageID);
         $here = $inside ? StorageNode::itemsAt(
             'image',
@@ -1486,7 +1478,7 @@ class TaskQueue extends TaskingElement
             $dest = rtrim($root, '/') . '/' . trim((string)$this->Image->get('path'), '/');
             $this->_connectNode();
             try {
-                foreach ($inside as $row) {
+                foreach (array_merge($inside, Image::foldersInsideStores($dest, $imageID)) as $row) {
                     if (!self::$FOGSSH->isGone($dest . '/' . $row['below'])) {
                         $found = [$row];
                         break;

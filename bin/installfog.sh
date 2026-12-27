@@ -130,11 +130,16 @@ fi
 # their version. An explicit --fos-channel release still wins (downloadfiles()).
 unreleasedCheckout=0
 if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
-    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)"
+    # A git that refuses the clone still leaves the branch in .git/HEAD.
+    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)" ||
+        sourceBranch="$(sed -n 's#^ref: refs/heads/##p' ../.git/HEAD 2>/dev/null)"
     [[ -n $sourceBranch && $sourceBranch != master ]] && unreleasedCheckout=1
 fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log=${workingdir}/error_logs/fog_error_${version}.log
+# The version file step above wrote as root under sudo (#3971). Here and not
+# beside it, because a failure goes to $error_log.
+giveBackCheckout "$fogRepoDir"
 timestamp=$(date +%s)
 backupconfig=""
 # Set only by _authorizeFogSshKey in this run; an exported value from the
@@ -1740,7 +1745,12 @@ case ${FOG_install_type} in
                     echo " * Addresses come from your network's own DHCP server."
                 else
                     echo " * Using FOG DHCP: Yes"
-                    echo " * DHCP router Address: ${DHCP_router}"
+                    # A declined router is empty, or a "#   No router ..."
+                    # note for the config file. Show both as None.
+                    case ${DHCP_router} in
+                        ""|\#*) echo " * DHCP router Address: None" ;;
+                        *)      echo " * DHCP router Address: ${DHCP_router}" ;;
+                    esac
                 fi
                 ;;
             *)
@@ -1777,6 +1787,7 @@ esac
 # it resolved rather than only what was passed.
 echo " * Web protocol: ${WEB_url_proto}"
 echo " * Netboot (PXE) protocol: ${BOOT_url_proto}"
+echo " * Fallback NTP server for iPXE: ${BOOT_ipxe_ntp_server:-None}"
 echo -n " * Force HTTP->HTTPS redirect: "; [[ ${WEB_https_redirect} == yes ]] && echo "Yes" || echo "No"
 echo -n " * Web certificate chains to a public root: "; [[ ${PKI_web_cert_publicly_trusted} == yes ]] && echo "Yes" || echo "No"
 echo -n " * Rebuild iPXE with your CA: "; [[ ${BOOT_rebuild_ipxe_with_my_ca} == yes ]] && echo "Yes (adds 10-25 min)" || echo "No"
@@ -1835,6 +1846,8 @@ while [[ -z $blGo ]]; do
             # changed. Both the normal and the storage-node branch below run
             # configureTFTPandPXE, so this one call covers both.
             checkIpxeBuildTools
+            # #3929: the same, for the folder of the code that root runs.
+            checkRootCodeParent
             echo
             echo " * Configuring services"
             echo
@@ -1868,6 +1881,9 @@ while [[ -z $blGo ]]; do
                 [Ss])
                     checkDatabaseConnection
                     backupReports
+                    # #3869: a node serves service/ipxe to its own PXE clients,
+                    # and configureMinHttpd removes it with the web root.
+                    backupPreservedCustomizations
                     # Before configureMinHttpd, for the same reason as on the
                     # full-server branch: it re-lays the web root from
                     # packages/web, and the plugins are fetched into that
@@ -1876,6 +1892,10 @@ while [[ -z $blGo ]]; do
                     # never loads there and the task is pointed back at the
                     # image's primary group (forum 18301).
                     downloadplugins
+                    # #3929: after the plugins, which are part of the copy, and
+                    # before anything changes: a failure here stops the run
+                    # with the old code still in place and running.
+                    buildRootCode
                     # A running service keeps the code it started with, and
                     # startInitScript leaves a running service alone. A full
                     # server stops them in configureMySql; a node has no such
@@ -1901,6 +1921,10 @@ while [[ -z $blGo ]]; do
                     # Does nothing unless --dhcp6-range was given.
                     configureDHCP6
                     configureTFTPandPXE
+                    # After configureTFTPandPXE, as on the full server.
+                    restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     configureFTP
                     configureSnapins
                     # After configureSnapins, whose recursive chown over $snapindir
@@ -1909,6 +1933,8 @@ while [[ -z $blGo ]]; do
                     _hardenPkiPermissions
                     configureUDPCast
                     installInitScript
+                    # Beside the services that load it (#3929).
+                    installRootCode
                     installFOGServices
                     configureFOGService
                     configureNFS
@@ -2023,6 +2049,9 @@ while [[ -z $blGo ]]; do
                     # packages/web into the web root. The plugins are fetched
                     # into that package, so they have to be there first.
                     downloadplugins
+                    # #3929: the same two steps as on a node, for the same
+                    # reasons. Here configureMySql stopped the services.
+                    buildRootCode
                     configureHttpd
                     # Straight after configureHttpd, not beside
                     # configureFOGService. The daemons require the web root's
@@ -2032,6 +2061,9 @@ while [[ -z $blGo ]]; do
                     # new web root under old daemon code, and every daemon then
                     # died at startup on a class the new tree no longer
                     # provides (a bare FOGCore after ADR 0013's aliases went).
+                    # The daemons of root have that code in a folder of their
+                    # own, so it goes in at the same point.
+                    installRootCode
                     installFOGServices
                     # GH-1580: straight after the rm -rf/rebuild that removed
                     # them. Unlike restorePreservedCustomizations, this has no
@@ -2067,6 +2099,8 @@ while [[ -z $blGo ]]; do
                     # the admin's own files back on top of fresh defaults
                     # rather than being overwritten by them.
                     restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     # AFTER the restore, not with the kernels inside
                     # downloadfiles(): the restore above copies the preserved
                     # refind set back unconditionally, so anything signed

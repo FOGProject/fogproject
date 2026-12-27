@@ -5,7 +5,7 @@
  * IpxeBootMenu extends FOGBase and reaches storage only through FOGBase's statics
  * and the Route facade, so replacing those two replaces the entire world it
  * can see. Nothing here talks to MySQL, the network, or the filesystem outside
- * a caller-supplied BASEPATH, which is what lets the boot menu be rendered
+ * a caller-supplied FOG_WEB_DIR, which is what lets the boot menu be rendered
  * byte-for-byte in a test.
  *
  * Fidelity notes -- these are the places where a lazy stub would silently
@@ -1465,6 +1465,12 @@ class FOGBase
      * @var array
      */
     public static $requestMacs = [];
+    /**
+     * Every address the request posted, before any filter (#3599).
+     *
+     * @var array
+     */
+    public static $postedMacs = [];
     /**
      * The address the request came from, as FOGBase reads it from
      * REMOTE_ADDR. A scenario sets it; unset, it is null, like a CLI run.

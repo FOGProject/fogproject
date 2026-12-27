@@ -304,19 +304,7 @@ class ImageVerify extends FOGService
                 static::$sleeptime
             ]
         );
-        static::$log = sprintf(
-            '%s%s',
-            (
-                self::$logpath ?
-                self::$logpath :
-                FOG_LOG_DIR . DS
-            ),
-            (
-                $log ?
-                $log :
-                'fogimageverify.log'
-            )
-        );
+        static::$log = self::serviceLogFile('IMAGEVERIFYLOGFILENAME', $log);
         static::$dev = (
             $dev ?
             $dev :
