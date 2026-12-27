@@ -635,6 +635,14 @@ Hand-edit `openapi.class.php` in the same commit:
 | added or renamed a route alias, or an optional trailing segment | the prose on the affected operation — aliases are collapsed to one documented path deliberately |
 | added a field to a special request body (e.g. the task body) | the literal property list in `_classPaths()` |
 
+**A change to the v2 document must also be known to fog-sdk.** On a `working-*` pull
+request, the advisory check `fog-sdk knows the v2 API` runs fog-sdk's generator (branch
+`dev`) on the new document. It is red when the generator refuses a new item, or when a new
+route does not reach the TypeScript, Python or PowerShell client. It does not block the
+merge. When it is red, teach `spec/generators/v2` in FOGProject/fog-sdk as part of the same
+work, merge that to `dev`, and run the check again. A gap that is merged stops fog-sdk's
+nightly spec update.
+
 Two standing rules:
 
 - If a commit touches `route.class.php` and not `openapi.class.php`, say in the message why no
