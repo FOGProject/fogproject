@@ -263,6 +263,7 @@ if ($iso['isolated']) {
 
 $db = cfxBuild();
 $pdo = wsafePdo($db);
+cfxCaptureFacts($pdo);
 $fkCount = cfxForeignKeyCount($pdo, $db);
 $t->check("the fixture applied the production foreign keys (count $fkCount > 0)", $fkCount > 0);
 if (0 === $fkCount) {

@@ -2743,6 +2743,7 @@
 "archId": {"type":["integer","null"]},
 "archiveKeep": {"type":["integer","null"]},
 "building": {"default":0,"type":"integer"},
+"captureFacts": {"$ref":"#/components/schemas/ImageCaptureFacts","readOnly":true},
 "cleanBootEntries": {"$ref":"#/components/schemas/ImageCleanBootEntries","default":0},
 "compress": {"type":["integer","null"]},
 "createdBy": {"maxLength":50,"readOnly":true,"type":"string"},
@@ -2834,6 +2835,71 @@
 "ImageAssociationSortField": {
 "enum": ["id","imageId","storageGroupId","primary","newest","-id","-imageId","-storageGroupId","-primary","-newest"],
 "type": "string"
+},
+"ImageCaptureFacts": {
+"properties": {
+"disks": {"items":{"$ref":"#/components/schemas/ImageCaptureFactsDisk"},"type":"array"},
+"known": {"type":"boolean"}
+},
+"required": ["known","disks"],
+"type": "object"
+},
+"ImageCaptureFactsDisk": {
+"properties": {
+"number": {"minimum":1,"type":"integer"},
+"partitions": {"items":{"$ref":"#/components/schemas/ImageCaptureFactsDiskPartition"},"type":"array"},
+"size": {"minimum":1,"type":["integer","null"]}
+},
+"required": ["number","size","partitions"],
+"type": "object"
+},
+"ImageCaptureFactsDiskInput": {
+"additionalProperties": false,
+"properties": {
+"number": {"minimum":1,"type":"integer"},
+"partitions": {"items":{"$ref":"#/components/schemas/ImageCaptureFactsDiskPartitionInput"},"type":"array"},
+"size": {"minimum":1,"type":["integer","null"]}
+},
+"required": ["number","size","partitions"],
+"type": "object"
+},
+"ImageCaptureFactsDiskPartition": {
+"properties": {
+"encrypted": {"type":["boolean","null"]},
+"encryption": {"description":"must accept","type":"string"},
+"fs": {"description":"must accept","type":["string","null"]},
+"method": {"description":"must accept","type":["string","null"]},
+"number": {"minimum":1,"type":"integer"},
+"reason": {"type":"string"},
+"resize": {"type":["boolean","null"]},
+"size": {"minimum":1,"type":["integer","null"]}
+},
+"required": ["number","size","fs","encryption","method","reason","resize","encrypted"],
+"type": "object"
+},
+"ImageCaptureFactsDiskPartitionInput": {
+"additionalProperties": false,
+"properties": {
+"encrypted": {"type":["boolean","null"]},
+"encryption": {"description":"must accept","type":"string"},
+"fs": {"description":"must accept","type":["string","null"]},
+"method": {"description":"must accept","type":["string","null"]},
+"number": {"minimum":1,"type":"integer"},
+"reason": {"type":"string"},
+"resize": {"type":["boolean","null"]},
+"size": {"minimum":1,"type":["integer","null"]}
+},
+"required": ["number","size","fs","encryption","method","reason","resize","encrypted"],
+"type": "object"
+},
+"ImageCaptureFactsInput": {
+"additionalProperties": false,
+"properties": {
+"disks": {"items":{"$ref":"#/components/schemas/ImageCaptureFactsDiskInput"},"type":"array"},
+"known": {"type":"boolean"}
+},
+"required": ["known","disks"],
+"type": "object"
 },
 "ImageCleanBootEntries": {
 "enum": [0,1,2],
@@ -2963,7 +3029,7 @@
 "type": "object"
 },
 "ImageField": {
-"enum": ["id","name","description","path","createdTime","createdBy","building","size","imageTypeId","imagePartitionTypeId","osId","deployed","format","magnet","protected","compress","isEnabled","toReplicate","srvSize","archId","sectorSize","generation","allowRemotePull","archiveKeep","engine","wimCompress","cleanBootEntries","wimIndex","wimAppliedBytes","wimRecovery","wimSourceId","dataState","wimFastStartupOff","etag","storageGroupIds"],
+"enum": ["id","name","description","path","createdTime","createdBy","building","size","imageTypeId","imagePartitionTypeId","osId","deployed","format","magnet","protected","compress","isEnabled","toReplicate","srvSize","archId","sectorSize","generation","allowRemotePull","archiveKeep","engine","wimCompress","cleanBootEntries","wimIndex","wimAppliedBytes","wimRecovery","wimSourceId","dataState","wimFastStartupOff","captureFacts","etag","storageGroupIds"],
 "type": "string"
 },
 "ImageFormat": {
@@ -3115,6 +3181,7 @@
 "archId": {"type":["integer","null"]},
 "archiveKeep": {"type":["integer","null"]},
 "building": {"default":0,"type":"integer"},
+"captureFacts": {"$ref":"#/components/schemas/ImageCaptureFactsInput","readOnly":true},
 "cleanBootEntries": {"$ref":"#/components/schemas/ImageCleanBootEntries","default":0},
 "compress": {"type":["integer","null"]},
 "createdBy": {"maxLength":50,"readOnly":true,"type":"string"},
@@ -3156,6 +3223,7 @@
 "archId": {"type":["integer","null"]},
 "archiveKeep": {"type":["integer","null"]},
 "building": {"default":0,"type":"integer"},
+"captureFacts": {"$ref":"#/components/schemas/ImageCaptureFactsInput","readOnly":true},
 "cleanBootEntries": {"$ref":"#/components/schemas/ImageCleanBootEntries","default":0},
 "compress": {"type":["integer","null"]},
 "createdBy": {"maxLength":50,"readOnly":true,"type":"string"},

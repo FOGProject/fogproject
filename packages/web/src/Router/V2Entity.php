@@ -730,7 +730,7 @@ final class V2Entity extends FOGBase
     {
         $ctx = RoutePrefixShim::_v1Context();
         $lists = self::_relatedValues($class, array_column($rows, 'id'), $only);
-        $rows = V2Service::shape($class, $rows);
+        $rows = V2Service::shape($class, $rows, $only);
         $out = [];
         foreach ($rows as $row) {
             // The one strip for every secret, a masked setting included. A
@@ -1178,6 +1178,13 @@ final class V2Entity extends FOGBase
             if (self::READ_ONLY === $field['mode']
                 || (self::CREATE_ONLY === $field['mode'] && null !== $entity)
             ) {
+                // An object, sent back as it was read. This write can have
+                // changed the answer since.
+                foreach ([$stored, $read] as $shown) {
+                    if (is_object($value) && is_array($shown[$name] ?? null) && self::_same($shown[$name], $value)) {
+                        continue 2;
+                    }
+                }
                 $errors[] = self::fieldError($name, 'validation.invalid', _('The server sets this field. It cannot be changed.'));
                 continue;
             }
@@ -1244,6 +1251,32 @@ final class V2Entity extends FOGBase
         }
 
         return $vars;
+    }
+    /**
+     * Whether a decoded JSON value is the one that was answered. The order of
+     * the members of an object says nothing.
+     *
+     * @param mixed $shown The answer, with objects as arrays.
+     * @param mixed $value The value the client sent.
+     *
+     * @return bool
+     */
+    private static function _same($shown, $value)
+    {
+        $value = is_object($value) ? get_object_vars($value) : $value;
+        if (!is_array($shown) || !is_array($value)) {
+            return $shown === $value;
+        }
+        if (count($shown) !== count($value)) {
+            return false;
+        }
+        foreach ($shown as $key => $part) {
+            if (!array_key_exists($key, $value) || !self::_same($part, $value[$key])) {
+                return false;
+            }
+        }
+
+        return true;
     }
     /**
      * The errors[] entry for a REFERENCES_BY_TYPE id that names no object, or
