@@ -253,24 +253,31 @@ suspendManagedPoolAliases() {
     fi
 }
 
-# The mount units that hold the pools of the plan $1. local-fs.target does not
-# wait for a disk with nofail.
+# The mount units that hold the image share $1 and the pools of the plan $2.
+# local-fs.target does not wait for a disk with nofail.
 _poolAliasMountUnits() {
-    local id source uuid mountpoint unit units=''
-    while IFS=$'\t' read -r id source uuid; do
-        [[ -n $id ]] || continue
-        if ! mountpoint=$(findmnt -nl -o TARGET --target "$source") ||
+    local path mountpoint unit units=''
+    while IFS= read -r path; do
+        if ! mountpoint=$(findmnt -nl -o TARGET --target "$path") ||
             ! unit=$(systemd-escape -p --suffix=mount -- "$mountpoint"); then
-            printf 'FOG NFSv4 pool %s: the boot service cannot wait for the mount of %s\n' "$id" "$source" >&2
+            printf 'The FOG NFSv4 pool alias service cannot wait for the mount of %s\n' "$path" >&2
             continue
         fi
         [[ " $units " == *" $unit "* ]] || units+=" $unit"
-    done <<< "$1"
+    done < <(printf '%s\n' "$1"; cut -f 2 <<< "$2")
     printf '%s' "$units"
 }
 
+# False when the file system of the image share $2 is not the one of the
+# installation: its disk is missing, and an alias folder would go on the disk
+# below. A file system without a UUID, or an older record, is not checked.
+_poolAliasShareMatches() {
+    local record="$1/share-uuid"
+    [[ ! -s $record || $(findmnt -rn -o UUID --target "$2") == "$(< "$record")" ]]
+}
+
 _installPoolAliasBootService() {
-    local state="$1" plan="$2" service
+    local state="$1" share="$2" plan="$3" service
     install -m 755 "${workingdir}/../lib/common/storage-pool-aliases.sh" "$state/restore" || return 1
     if [[ $FOG_os_id == 3 ]]; then
         service=/etc/init.d/fog-pool-aliases
@@ -300,7 +307,7 @@ EOF
 # Managed by FOG for NFSv4 pool aliases.
 [Unit]
 Description=Restore FOG NFSv4 pool aliases
-After=local-fs.target$(_poolAliasMountUnits "$plan")
+After=local-fs.target$(_poolAliasMountUnits "$share" "$plan")
 Before=nfs-server.service nfs-kernel-server.service
 
 [Service]
@@ -330,7 +337,7 @@ _poolAliasLivePlan() {
 
 # A pool that fails does not stop the others. Fails at the end when one did.
 _configurePoolAliases() (
-    local state="$1" namespace="$2" file="$3" failed=0 keep=' ' ready='' _keepStoragePoolIDs=yes
+    local state="$1" namespace="$2" file="$3" failed=0 keep=' ' ready=''
     local plan aliases='' id source uuid old next previousNamespace aliasName="${namespace##*/}"
     local -a storagePoolSkips=()
     if [[ -L $file || -e $file ]]; then
@@ -401,7 +408,9 @@ _configurePoolAliases() (
         printf '%s\n' "${storagePoolSkips[@]}" >&2
         failed=1
     fi
-    _installPoolAliasBootService "$state" "$plan" || return 1
+    _installPoolAliasBootService "$state" "${namespace%/*}" "$plan" || return 1
+    # The command substitution drops the line break of a file system without a UUID.
+    printf '%s' "$(findmnt -rn -o UUID --target "${namespace%/*}")" > "$state/share-uuid" || return 1
     printf '%s\n' "$plan" > "$state/plan" && printf '%s\n' "$namespace" > "$state/namespace" &&
         printf '%s\n' "$file" > "$state/export-link" && mv -- "$next" "$state/exports" || return 1
     if [[ ! -L $file ]]; then
@@ -511,6 +520,10 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     _installerOwnsPoolAliasLink "$(< "$state/export-link")" "$state" || exit 0
     _clearPoolAliasExports /run/fog-pool-aliases || exit 1
     [[ ! -e $state/disabled ]] || exit 0
+    if ! _poolAliasShareMatches "$state" "${namespace%/*}"; then
+        printf 'No FOG NFSv4 pool alias is set up: %s is not on the file system of the installation. Mount it. If you replaced the disk, run the installer again.\n' "${namespace%/*}" >&2
+        exit 1
+    fi
     failed=0
     _restorePoolAliases "$state" "$namespace" || failed=1
     _publishPoolAliasExports "$state" "$namespace" /run/fog-pool-aliases || failed=1

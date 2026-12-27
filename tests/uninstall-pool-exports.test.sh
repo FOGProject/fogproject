@@ -155,6 +155,11 @@ uninstall
 listed "$POOLS" "only the pools file: in the list"
 unlisted "$POOLS.inactive" "only the pools file: no inactive copy is named"
 gone "$POOLS" "only the pools file: removed"
+newserver reserved-only
+printf '%s\n# Reserved: %s fsid=2\n' "$MARKER" "$T/pool" > "$POOLS"
+uninstall
+finished "a file with only reserved IDs"
+gone "$POOLS" "a file with only reserved IDs: removed"
 newserver inactive
 poolfile "$MARKER" "$POOLS.inactive"
 uninstall

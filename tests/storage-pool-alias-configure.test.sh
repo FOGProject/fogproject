@@ -40,7 +40,8 @@ bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 is()  { [[ $1 == "$2" ]] && ok "$3" || bad "$3 (expected '$2', got '$1')"; }
 
 # An /etc of our own, with what the tools need to run.
-mkdir -p /tmp/etc /images/dev /run
+mkdir -p /tmp/etc /images /run
+mount -t tmpfs -o mode=0755 disk_images /images && mkdir /images/dev || { echo "ERROR: no scratch /images" >&2; exit 1; }
 for f in passwd group nsswitch.conf ld.so.cache alternatives; do
     [[ ! -e /etc/$f ]] || cp -a "/etc/$f" /tmp/etc/ 2>/dev/null
 done
@@ -263,6 +264,20 @@ is "$(rows)$(ids "$V4" "${A}8")" "$(both 7 8)$eight" 'the new UUID is recorded: 
 rm /tmp/uuid/disk_two
 run "$(line 7 good)" "$(line 8 two)"
 
+echo '== the disk of the image share is missing =='
+reboot
+umount "${A}7/dev" "${A}7" "${A}8/dev" "${A}8"
+record=$(cat "$STATE"/target-*)
+# The folder below, as the boot helper sees it without the disk.
+mount -t tmpfs -o mode=0755 disk_below /images
+reboot
+is "$? $(rows)$(ls -A /images)" '1 ' 'boot: no alias folder on the disk below, no export, and the helper fails'
+is "$(grep -c 'is not on the file system of the installation' /tmp/screen)" 1 'the reason is in the log'
+is "$(cat "$STATE"/target-*)" "$record" 'the records of the alias folders stay'
+umount /images
+reboot
+is "$? $(rows)" "0 $(both 7 8)" 'the disk is back: both aliases are exported'
+
 echo '== the boot unit =='
 mkdir -p '/srv/a b'
 mount -t tmpfs -o mode=0755 disk_spaced '/srv/a b'
@@ -271,7 +286,7 @@ run "$(line 7 good)" "$(printf '12\t/srv/a b/pool\tdisk-spaced')"
 unit=/etc/systemd/system/fog-pool-aliases.service
 is "$(rows)" "$(both 7 12)" 'a pool with a space in its path has an alias'
 if command -v systemd-escape >/dev/null 2>&1; then
-    is "$(grep '^After=' "$unit")" 'After=local-fs.target srv-good.mount srv-a\x20b.mount' 'it waits for the mount of each pool'
+    is "$(grep '^After=' "$unit")" 'After=local-fs.target images.mount srv-good.mount srv-a\x20b.mount' 'it waits for the mount of the image share and of each pool'
 else
     echo '  SKIP  the mount units of the pools: no systemd-escape here'
 fi

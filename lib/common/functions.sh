@@ -9441,16 +9441,13 @@ renderStoragePoolExports() {
             written[$exportpath]=1
         done
     done <<< "$plan"
-    # A skipped pool gets its IDs again when it is back, and no other pool gets
-    # them until then: a client that still has it mounted would reach the other
-    # pool. The next run reads these comments. The paths come from the previous
-    # file of the installer, never from the plan. The NFSv4 aliases set
-    # _keepStoragePoolIDs, so the IDs of an alias that is gone are never reused.
-    if [[ ${#storagePoolSkips[@]} -gt 0 || ${_keepStoragePoolIDs:-no} == yes ]]; then
-        for path in "${!kept[@]}"; do
-            [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}" || return 1
-        done
-    fi
+    # A pool that is skipped or removed gets its IDs again when it is back, and
+    # no other pool ever gets them: a client that still has it mounted would
+    # reach the other pool. The next run reads these comments. The paths come
+    # from the previous file of the installer, never from the plan.
+    for path in "${!kept[@]}"; do
+        [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}" || return 1
+    done
     return 0
 }
 
