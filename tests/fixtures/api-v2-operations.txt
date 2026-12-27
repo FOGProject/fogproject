@@ -33,7 +33,6 @@ DELETE /inventories/{id} Inventory_Delete
 DELETE /ipxe-entries/{id} IpxeEntry_Delete
 DELETE /key-sequences/{id} KeySequence_Delete
 DELETE /module-associations/{id} ModuleAssociation_Delete
-DELETE /modules/{id} Module_Delete
 DELETE /multicast-sessions/{id} MulticastSession_Delete
 DELETE /node-failures/{id} NodeFailure_Delete
 DELETE /notify-events/{id} NotifyEvent_Delete
@@ -348,7 +347,6 @@ POST /inventories Inventory_Create
 POST /ipxe-entries IpxeEntry_Create
 POST /key-sequences KeySequence_Create
 POST /module-associations ModuleAssociation_Create
-POST /modules Module_Create
 POST /multicast-sessions MulticastSession_Create
 POST /multicast-sessions/{id}/actions/cancel MulticastSession_Cancel
 POST /node-failures NodeFailure_Create
