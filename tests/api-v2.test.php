@@ -68,7 +68,7 @@ $refused = static function ($label, $r, $status, $code) use ($t) {
         $status === $r['status'] && $code === $r['code']
         && 'application/problem+json' === $r['type']
         && !isset($r['json']['error'])
-        && 'preview' === ($r['headers']['fog-api-stability'] ?? '')
+        && 'stable' === ($r['headers']['fog-api-stability'] ?? '')
         && isset($r['headers']['fog-request-id'])
     );
 };
@@ -826,9 +826,13 @@ foreach (
     [
         'host' => ['/hosts', ['useAD' => 'useAd']],
         'plugin' => ['/plugins', ['state' => 'state', 'installed' => 'installed']],
-        'snapin' => ['/snapins', ['reboot' => 'reboot']],
+        'image' => ['/images', ['protected' => 'protected']],
+        'ipxe' => ['/ipxe-entries', ['success' => 'success', 'failure' => 'failure']],
+        'module' => ['/modules', ['isDefault' => 'isDefault']],
+        'pxemenuoptions' => ['/pxe-menu-options', ['default' => 'default']],
+        'snapin' => ['/snapins', ['reboot' => 'reboot', 'protected' => 'protected']],
         'storagenode' => ['/storage-nodes', ['isMaster' => 'isMaster', 'isEnabled' => 'isEnabled']],
-        'task' => ['/tasks', ['isForced' => 'isForced', 'shutdown' => 'shutdown']],
+        'task' => ['/tasks', ['isForced' => 'isForced', 'shutdown' => 'shutdown', 'isDebug' => 'isDebug']],
         'scheduledtask' => ['/scheduled-tasks', ['isGroupTask' => 'isGroupTask', 'isActive' => 'isActive', 'shutdown' => 'shutdown']],
     ] as $class => list($path, $flags)
 ) {
@@ -837,7 +841,9 @@ foreach (
     foreach ($flags as $key => $flag) {
         $rows = $members("SELECT `$columns[id]` FROM `$table` ORDER BY `$columns[id]` LIMIT 3");
         list($empty, $zero, $set) = $rows;
-        foreach (['', '0', '1'] as $i => $value) {
+        // An integer column has no empty text.
+        $blank = in_array("$class.$key", ['image.protected', 'module.isDefault', 'pxemenuoptions.default', 'snapin.protected', 'task.isDebug'], true) ? '0' : '';
+        foreach ([$blank, '0', '1'] as $i => $value) {
             $pdo->exec("UPDATE `$table` SET `$columns[$key]` = '$value' WHERE `$columns[id]` = $rows[$i]");
         }
         $got = [];
@@ -859,11 +865,13 @@ foreach (
             continue;
         }
         $stored = static function ($id) use ($one, $columns, $key, $table) {
-            return $one("SELECT `$columns[$key]` FROM `$table` WHERE `$columns[id]` = $id");
+            $value = $one("SELECT `$columns[$key]` FROM `$table` WHERE `$columns[id]` = $id");
+
+            return is_int($value) ? (string)$value : $value;
         };
-        $t->check("$class.$flag refuses a text", 422 === $call('PATCH', "$path/$empty", [$flag => '1'])['status'] && '' === $stored($empty));
+        $t->check("$class.$flag refuses a text", 422 === $call('PATCH', "$path/$empty", [$flag => '1'])['status'] && $blank === $stored($empty));
         $r = $call('PATCH', "$path/$empty", [$flag => false]);
-        $t->check("$class.$flag: off on a row that is off writes nothing: " . $r['status'], 200 === $r['status'] && '' === $stored($empty));
+        $t->check("$class.$flag: off on a row that is off writes nothing: " . $r['status'], 200 === $r['status'] && $blank === $stored($empty));
         // The code of a plugin has to be on disk before it can be turned on.
         $id = 'plugin' === $class ? $set : $empty;
         if ('plugin' !== $class) {
