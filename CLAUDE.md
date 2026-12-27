@@ -635,6 +635,12 @@ Hand-edit `openapi.class.php` in the same commit:
 | added or renamed a route alias, or an optional trailing segment | the prose on the affected operation — aliases are collapsed to one documented path deliberately |
 | added a field to a special request body (e.g. the task body) | the literal property list in `_classPaths()` |
 
+v1 and v2 are frozen (ADR 0050). `tests/openapi-versioned-frozen.test.php` fails on
+a change that is not an addition. It also fails until an addition is captured: run
+`php tests/openapi-versioned-frozen.test.php --capture` and commit the fixtures in the
+same pull request. A new writable model field also needs an entry in
+`V2Entity::ADDED`, or every v2 `PUT` breaks.
+
 **A change to the v2 document must also be known to fog-sdk.** On a `working-*` pull
 request, the advisory check `fog-sdk knows the v2 API` runs fog-sdk's generator (branch
 `dev`) on the new document. It does not block the merge. It is red in three cases:

@@ -46,7 +46,7 @@ function apiRouteRigHook($db)
         }
         public function policy($arguments)
         {
-            $arguments['policies']['widget'] = ['v2Fields' => ['ratio' => 'factor', 'madeby' => 'madeBy']];
+            $arguments['policies']['widget'] = ['v2Fields' => ['ratio' => 'factor', 'madeby' => 'madeBy'], 'v2Added' => ['madeBy']];
             $arguments['policies']['widgetboxlink'] = ['v2Path' => 'box-links'];
             $arguments['policies']['widgetcopy'] = ['v2Path' => 'widgets'];
             $arguments['policies']['widgetkey'] = ['v2Path' => 'Widget_Key'];
@@ -113,6 +113,11 @@ $t->check('a filter on the secret is a 422', 422 === $call('GET', '/ext/widgets?
 $r = $call('PUT', '/ext/widgets/1', ['ratio' => 1.75] + $row);
 $t->check('a PUT works', 200 === $r['status'] && 1.75 === $r['json']['ratio']);
 $t->check('and keeps the secret it left out', 'TOPSECRET' === $pdo->query('SELECT `wSecret` FROM `widget` WHERE `wID` = 1')->fetchColumn());
+// A field that a later release of the plugin added (ADR 0050, the freeze).
+$r = $call('PUT', '/ext/widgets/1', array_diff_key($row, ['madeBy' => 1]));
+$t->check('a PUT may leave out a field added later, and keeps it: ' . $r['body'], 200 === $r['status'] && 'fog' === ($r['json']['madeBy'] ?? null));
+$r = $call('PUT', '/ext/widgets/1', array_diff_key($row, ['ratio' => 1]));
+$t->check('but no other field', 422 === $r['status'] && ['ratio'] === array_column($r['json']['errors'] ?? [], 'field'));
 $r = $call('POST', '/ext/widgets', ['name' => 'c', 'secret' => 'TOPSECRET']);
 $t->check('a create works', 201 === $r['status'] && '/fog/api/v2/ext/widgets/3' === ($r['headers']['location'] ?? ''));
 $r = $call('GET', '/ext/widgets/99');
@@ -124,6 +129,10 @@ foreach (['/ext/box-links' => 'the declared path', '/ext/widget-copies' => 'a ta
     $t->check("$what: $path", isset($doc['paths'][$path]));
 }
 $t->check('a declared name cannot be another word', isset($schema['ratio']) && !isset($schema['factor']));
+$t->check(
+    'the document says the same of a PUT',
+    ['name', 'hostId', 'on', 'when', 'ratio'] === ($doc['components']['schemas']['ExtWidgetReplace']['required'] ?? null)
+);
 $t->check('the document has the path', isset($doc['paths']['/ext/widgets/{id}']['patch']));
 $t->check(
     'and the types',
