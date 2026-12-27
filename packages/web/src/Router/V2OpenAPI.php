@@ -207,7 +207,7 @@ final class V2OpenAPI extends FOGBase
         }
         $schemas += self::_bootPinSchemas();
         $webhooks = self::_webhooks($schemas);
-        $schemas = self::_openAnswers($schemas, $paths);
+        $schemas = self::_openAnswers($schemas, $paths, $webhooks);
         ksort($schemas);
 
         return OpenAPI::to31(
@@ -1404,10 +1404,11 @@ final class V2OpenAPI extends FOGBase
      *
      * @param array $schemas The components.
      * @param array $paths   The paths, which get the names of the copies.
+     * @param array $answers The webhooks: what they send is read like an answer.
      *
      * @return array The components.
      */
-    private static function _openAnswers(array $schemas, array &$paths)
+    private static function _openAnswers(array $schemas, array &$paths, array $answers)
     {
         $prefix = '#/components/schemas/';
         $find = static function ($node, array &$found) use (&$find, $schemas, $prefix) {
@@ -1424,7 +1425,10 @@ final class V2OpenAPI extends FOGBase
             }
         };
         $sent = $answered = [];
+        $find($answers, $answered);
         foreach ($paths as $item) {
+            // A filter is a request too, and is in the parameters.
+            $find(array_column($item, 'parameters'), $sent);
             $find(array_column($item, 'requestBody'), $sent);
             $find(array_column($item, 'responses'), $answered);
         }
@@ -1449,8 +1453,10 @@ final class V2OpenAPI extends FOGBase
         };
         foreach ($paths as $path => $item) {
             foreach ($item as $method => $operation) {
-                if (isset($operation['requestBody'])) {
-                    $paths[$path][$method]['requestBody'] = $rename($operation['requestBody']);
+                foreach (['parameters', 'requestBody'] as $part) {
+                    if (isset($operation[$part])) {
+                        $paths[$path][$method][$part] = $rename($operation[$part]);
+                    }
                 }
             }
         }

@@ -381,6 +381,7 @@
 "oneOf": [{"type":"boolean"},{"$ref":"#/components/schemas/BooleanFilterOperators"}]
 },
 "BooleanFilterOperators": {
+"additionalProperties": false,
 "properties": {
 "ne": {"type":"boolean"}
 },
@@ -612,6 +613,7 @@
 "oneOf": [{"format":"date-time","type":"string"},{"$ref":"#/components/schemas/DateFilterOperators"}]
 },
 "DateFilterOperators": {
+"additionalProperties": false,
 "properties": {
 "gt": {"format":"date-time","type":"string"},
 "gte": {"format":"date-time","type":"string"},
@@ -625,6 +627,7 @@
 "oneOf": [{"format":"date","type":"string"},{"$ref":"#/components/schemas/DayFilterOperators"}]
 },
 "DayFilterOperators": {
+"additionalProperties": false,
 "properties": {
 "gt": {"format":"date","type":"string"},
 "gte": {"format":"date","type":"string"},
@@ -3431,6 +3434,7 @@
 "oneOf": [{"type":"integer"},{"$ref":"#/components/schemas/IntegerFilterOperators"}]
 },
 "IntegerFilterOperators": {
+"additionalProperties": false,
 "properties": {
 "gt": {"type":"integer"},
 "gte": {"type":"integer"},
@@ -4104,6 +4108,7 @@
 "oneOf": [{"type":"string"},{"$ref":"#/components/schemas/NameFilterOperators"}]
 },
 "NameFilterOperators": {
+"additionalProperties": false,
 "properties": {
 "ne": {"type":"string"}
 },
@@ -6960,6 +6965,7 @@
 "oneOf": [{"type":"string"},{"$ref":"#/components/schemas/TextFilterOperators"}]
 },
 "TextFilterOperators": {
+"additionalProperties": false,
 "properties": {
 "gt": {"type":"string"},
 "gte": {"type":"string"},

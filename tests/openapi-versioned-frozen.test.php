@@ -90,16 +90,18 @@ $t->check('other words need no capture', $text === OpenApiFrozen::text($held));
 $held->components->schemas->A->properties->description->type = 'integer';
 $t->check('a field named description is captured', $text !== OpenApiFrozen::text($held));
 
-// A client can check an answer, so a new field of an answer has to fit: no
+// A client can check what it reads, so a new field of an answer has to fit: no
 // schema of one is closed, and none is oneOf, where an open page fits twice.
 // The contract walk closes the schemas, so it cannot see this.
 $v2 = json_decode($documents['v2'], true);
-$reached = [];
-$reach = static function ($node) use (&$reach, &$reached, $v2) {
+$reached = $strict = [];
+$reach = static function ($node) use (&$reach, &$reached, &$strict, $v2) {
     foreach ((array)$node as $key => $value) {
         if ('$ref' === $key && 0 === strpos($value, '#/components/schemas/') && !isset($reached[$value])) {
             $reached[$value] = $v2['components']['schemas'][basename($value)];
             $reach($reached[$value]);
+        } elseif ('oneOf' === $key || ('additionalProperties' === $key && false === $value)) {
+            $strict[] = $key . ' in ' . substr((string)json_encode($node), 0, 120);
         } elseif (is_array($value)) {
             $reach($value);
         }
@@ -108,10 +110,20 @@ $reach = static function ($node) use (&$reach, &$reached, $v2) {
 foreach ($v2['paths'] as $item) {
     $reach(array_column($item, 'responses'));
 }
-$strict = array_filter($reached, static function ($schema) {
-    return isset($schema['oneOf']) || false !== strpos((string)json_encode($schema), '"additionalProperties":false');
-});
-$t->check('a new field fits every answer of v2, but not: ' . implode(', ', array_keys($strict)), count($reached) > 100 && [] === $strict);
+$reach($v2['webhooks']);
+$t->check('a new field fits every answer and webhook of v2, but not: ' . implode(', ', $strict), count($reached) > 100 && [] === $strict);
+// The other way round, an unknown field of a request is a 422.
+$open = $reached = [];
+foreach ($v2['paths'] as $item) {
+    $reach(array_column($item, 'parameters'));
+    $reach(array_column($item, 'requestBody'));
+}
+foreach ($reached as $name => $schema) {
+    if (isset($schema['properties']) && false !== ($schema['additionalProperties'] ?? null)) {
+        $open[] = $name;
+    }
+}
+$t->check('every request of v2 is closed, but not: ' . implode(', ', $open), count($reached) > 100 && [] === $open);
 
 // The rule must catch a change. Each case edits this small document.
 $base = <<<'JSON'
@@ -127,7 +139,7 @@ $base = <<<'JSON'
       {"name": "sort", "in": "query", "schema": {"$ref": "#/components/schemas/SortField"}}
     ],
     "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/In"}}}},
-    "responses": {"201": {
+    "responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Thing"}}}}, "201": {
       "description": "x",
       "headers": {"ETag": {"$ref": "#/components/headers/ETag"}},
       "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Out"}}},
@@ -152,7 +164,7 @@ $base = <<<'JSON'
         "free": {"type": "object"}
       }},
       "Out": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {
-        "id": {"type": "integer"},
+        "id": {"type": "integer", "minimum": 1},
         "name": {"type": "string", "maxLength": 10},
         "description": {"type": "string"},
         "kind": {"$ref": "#/components/schemas/Kind"},
@@ -160,6 +172,8 @@ $base = <<<'JSON'
         "when": {"anyOf": [{"type": "string"}, {"type": "null"}]}
       }},
       "Event": {"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}}},
+      "Thing": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 10}}},
+      "ThingCreate": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 10}}},
       "SortField": {"type": "string", "enum": ["id"]},
       "Kind": {"type": "string", "enum": ["a", "b"]}
     }
@@ -209,7 +223,7 @@ $additions = [
         unset($s->In->properties->name->maxLength);
     },
     'a looser limit of a field that an answer shows too' => static function ($d, $s) {
-        $s->In->properties->name->maxLength = $s->Out->properties->name->maxLength = 20;
+        $s->Thing->properties->name->maxLength = $s->ThingCreate->properties->name->maxLength = 20;
     },
     'one more choice for a request' => static function ($d, $s) {
         array_unshift($s->In->properties->pick->anyOf, (object)['type' => 'integer']);
@@ -286,6 +300,9 @@ $breaks = [
     },
     'a choice of a request that got tighter' => static function ($d, $s) {
         $s->In->properties->pick->anyOf[0]->maxLength = 5;
+    },
+    'a looser limit of a field that no request sets' => static function ($d, $s) {
+        $s->Out->properties->id->minimum = 0;
     },
     'an answer that got a choice' => static function ($d, $s) {
         $s->Out->properties->id = (object)['anyOf' => [$s->Out->properties->id, (object)['type' => 'null']]];

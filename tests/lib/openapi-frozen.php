@@ -508,8 +508,9 @@ final class OpenApiFrozen
         if (('readOnly' === $key && !$now) || ('deprecated' === $key && $now)) {
             return;
         }
-        // A looser limit is no break, also for a field that an answer shows.
-        if (null !== $was && (in_array($key, self::UPPER, true) || in_array($key, self::LOWER, true))
+        // A looser limit is no break for a request, nor for an answer that shows
+        // a field with the limit that a request has now.
+        if (null !== $was && ($direction & self::REQUEST || $this->_isSent($now, $ptr)) && (in_array($key, self::UPPER, true) || in_array($key, self::LOWER, true))
             && (null === $now || (in_array($key, self::UPPER, true) ? $now >= $was : $now <= $was))
         ) {
             return;
@@ -518,6 +519,29 @@ final class OpenApiFrozen
             return;
         }
         $this->_same($was, $now, $ptr);
+    }
+    /**
+     * Whether a request can set the field of this answer, with this limit. The
+     * schema <Name> of an answer has <Name>Create, <Name>Patch or <Name>Replace.
+     *
+     * @param mixed  $limit The current limit.
+     * @param string $ptr   The JSON pointer of the limit.
+     *
+     * @return bool
+     */
+    private function _isSent($limit, $ptr)
+    {
+        if (!preg_match('#^/components/schemas/([^/]+)/properties/([^/]+)/([^/]+)$#', $ptr, $at)) {
+            return false;
+        }
+        foreach (['Create', 'Patch', 'Replace'] as $request) {
+            $field = $this->_now->components->schemas->{$at[1] . $request}->properties->{$at[2]} ?? null;
+            if (null !== $field && ($field->{$at[3]} ?? null) === $limit) {
+                return true;
+            }
+        }
+
+        return false;
     }
     /**
      * Every captured key but the ones named is the same. A new key passes.
