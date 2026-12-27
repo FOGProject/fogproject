@@ -900,6 +900,12 @@ the PHP error log.
 The OpenAPI document marks a deprecated operation, parameter or property
 with `deprecated: true`, and names its replacement in the description.
 
+**There is no `/api/latest`** (amended 2026-12-26, #4020). A script on such a
+path would get another contract on the day a new version is released, with no
+change of its own. A client asks instead: the public `system/status` and
+`system/info` answers list the versions in `apiVersions`, each with its
+stability (`stable` or `preview`). `ApiVersion::available()` is the list.
+
 ### 5. Breaking versus additive
 
 | Additive (any 1.x release, no new version) | Breaking (needs `v2`) |

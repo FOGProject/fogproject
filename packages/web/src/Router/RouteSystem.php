@@ -52,6 +52,9 @@ final class RouteSystem extends FOGBase
     {
         return [
             'version' => FOG_VERSION,
+            // Public, so a client can check for its version before it signs
+            // in: without a login every unknown path answers 401 (#4020).
+            'apiVersions' => ApiVersion::available(),
             // The paging bounds ride along here as well as in the OpenAPI
             // document, because this is the endpoint a client can afford to
             // call. The document is several hundred kilobytes and a client
