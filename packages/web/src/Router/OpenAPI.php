@@ -3603,6 +3603,21 @@ class OpenAPI extends FOGBase
             // Hardware models (#2651, ADR 0056). source and mode are plain
             // strings in the column, so the enum is the only place the
             // document can name the values the model accepts.
+            'imageassociation' => [
+                'newest' => [
+                    'description' => 'Whether this storage group holds the '
+                        . 'newest copy of the image. While that copy still '
+                        . 'moves there, the answer is the number 2.'
+                ],
+            ],
+            'task' => [
+                'diskselect' => [
+                    'description' => 'Whether the person at the client '
+                        . 'chooses the disk of a deploy. On always asks. '
+                        . 'The number 2 asks only when more than one disk '
+                        . 'fits, and the answer is then that number.'
+                ],
+            ],
             'hardwaremodelrule' => [
                 // `conditions` is in _getterShape(): the answer is no text.
                 'manufacturerid' => [

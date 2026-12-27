@@ -23,6 +23,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 use FOG\Router\ProblemCode;
 use FOG\Router\Route;
+use FOG\Router\V2Entity;
 use FOG\Router\V2Name;
 use FOG\Router\V2Routes;
 use FOG\Router\V2Service;
@@ -522,6 +523,34 @@ $t->check(
     'the boot entry cleanup of an image is 0, 1 or 2',
     ['type' => 'integer', 'enum' => [0, 1, 2]] === ($schemas['ImageCleanBootEntries'] ?? null)
     && '#/components/schemas/ImageCleanBootEntries' === ($schemas['ImagePatch']['properties']['cleanBootEntries']['$ref'] ?? '')
+);
+// A tinyint(1) reads as a boolean, so one that holds a third value lies (#4049).
+$t->check(
+    'the disk choice of a task is 0, 1 or 2',
+    ['type' => 'integer', 'enum' => [0, 1, 2]] === ($schemas['TaskDiskSelect'] ?? null)
+    && '#/components/schemas/TaskDiskSelect' === ($schemas['TaskPatch']['properties']['diskSelect']['$ref'] ?? '')
+);
+$t->check('the data state of an image is a number', 'integer' === ($schemas['Image']['properties']['dataState']['type'] ?? ''));
+// Each of these is on or off only, whatever its name says.
+$twoValues = ['Group.autoSpeedSplit', 'ModuleAssociation.state', 'Plugin.state', 'Snapin.packType'];
+$states = [];
+foreach (V2Routes::groups() as $classes) {
+    foreach (array_keys($classes) as $class) {
+        foreach (V2Entity::fields($class) as $name => $field) {
+            $where = V2Routes::noun($class) . '.' . $name;
+            if (null === $field['schema'] && 'Boolean' === V2Entity::filterKind($field)
+                && preg_match('/(state|stage|mode|type|kind|level|select|split|status|phase|policy)$/i', $name)
+                && !in_array($where, $twoValues, true)
+            ) {
+                $states[] = $where;
+            }
+        }
+    }
+}
+$t->check(
+    'a boolean named as a state or a choice has two values. Check what the code stores: add it to $twoValues, or make the column a tinyint(4): '
+    . implode(', ', $states),
+    [] === $states
 );
 $text = (string)($schemas['HardwareModelPatch']['properties']['firmwarePolicy']['description'] ?? '');
 $t->check(

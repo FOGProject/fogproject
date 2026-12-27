@@ -104,6 +104,8 @@ final class V2OpenAPI extends FOGBase
         ],
         'task' => [
             'imageId' => 'The image that was deployed, also when it uses the WIM file of another image.',
+            'diskSelect' => 'Whether the person at the client chooses the disk of a deploy. 0 is off. 1 always '
+                . 'asks. 2 asks only when more than one disk fits.',
         ],
         'webhookendpoint' => [
             'apiVersion' => 'The version of the event bodies this webhook gets. `v2` is the bodies '
@@ -1216,6 +1218,9 @@ final class V2OpenAPI extends FOGBase
                 $own['default'] = V2Entity::shown($def, $schema['default']);
             }
             $schema = $own;
+        }
+        if (null !== $def['numbers']) {
+            $schema['enum'] = $def['numbers'];
         }
         if (isset(self::TEXTS[$class][$name])) {
             $schema['description'] = self::TEXTS[$class][$name];

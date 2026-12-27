@@ -105,11 +105,13 @@ final class V2Entity extends FOGBase
      * Columns that hold on or off and are no tinyint(1), so their type does
      * not say it: class => keys. v2 answers, takes and filters them as a
      * boolean. A write stores 1 or 0, as the web form does; '' is what a
-     * default leaves in a text column, and is off.
+     * default leaves in a text column, and is off. `newest` is a tinyint(1)
+     * with a second kind of on: 2 is a copy that is landing (ImageAssociation).
      */
     const FLAGS = [
         'host' => ['useAD'],
         'image' => ['protected'],
+        'imageassociation' => ['newest'],
         'ipxe' => ['success', 'failure'],
         'module' => ['isDefault'],
         'plugin' => ['state', 'installed'],
@@ -150,6 +152,14 @@ final class V2Entity extends FOGBase
             ],
         ],
     ];
+    /**
+     * Columns that are tinyint(1), which V1Shape reads as on or off, and hold
+     * more than two values: class => key => the values. v2 answers, takes and
+     * filters them as a number. v1 has the boolean in a release, so the
+     * column keeps its type (#4049). A new column of this kind is not a
+     * tinyint(1), and needs no entry.
+     */
+    const NUMBERS = ['task' => ['diskselect' => [0, 1, 2]]];
     /**
      * Columns that no code reads or writes, so v2 does not have them.
      */
@@ -283,7 +293,8 @@ final class V2Entity extends FOGBase
      * parent (the table and column a declared foreign key points at),
      * required (a create must send it), computed (the answer is not the stored
      * value), schema (its JSON schema, when the column does not say it), flag
-     * (whether FLAGS has it) and names (its entry of NAMED, or null).
+     * (whether FLAGS has it), names (its entry of NAMED, or null) and numbers
+     * (its entry of NUMBERS, or null).
      *
      * A service class shows only the fields V2Service::SHOWN lists.
      *
@@ -336,6 +347,10 @@ final class V2Entity extends FOGBase
                 $mode = self::READ_ONLY;
             }
             $definition = (string)self::columnType($table, (string)$column);
+            $numbers = self::NUMBERS[$class][$key] ?? null;
+            if (null !== $numbers) {
+                $definition = (string)preg_replace('/^tinyint\(1\)/i', 'tinyint(4)', $definition);
+            }
             $names = self::NAMED[$class][$key] ?? self::_declaredValues($class, $key, $definition);
             $name = self::_name($class, $key, $keys);
             if (isset($fields[$name])) {
@@ -351,6 +366,7 @@ final class V2Entity extends FOGBase
                 'computed' => array_key_exists($key, $computed),
                 'flag' => $flag,
                 'names' => $names,
+                'numbers' => $numbers,
                 // A computed value with the type of its column is null when
                 // it is not shown. One with a schema of its own says it
                 // there. NULL is off in a flag, and has a name in a named
@@ -369,7 +385,7 @@ final class V2Entity extends FOGBase
         foreach (array_diff_key($computed, (array)$vars['databaseFields']) as $key => $schema) {
             $fields[self::_name($class, $key, $keys)] = [
                 'key' => $key, 'definition' => '', 'mode' => self::READ_ONLY, 'schema' => $schema, 'computed' => true,
-                'flag' => false, 'names' => null, 'nullable' => false, 'parent' => null, 'required' => false,
+                'flag' => false, 'names' => null, 'numbers' => null, 'nullable' => false, 'parent' => null, 'required' => false,
             ];
         }
         // Only where If-Match is read (V2Routes::hasTag()).
@@ -387,7 +403,7 @@ final class V2Entity extends FOGBase
                         . 'In the body of a PUT or a PATCH it works as an If-Match.',
                     'example' => '"9f2c1d5e7a8b4c3d9f2c1d5e7a8b4c3d"',
                 ],
-                'computed' => true, 'flag' => false, 'names' => null, 'nullable' => false, 'parent' => null, 'required' => false,
+                'computed' => true, 'flag' => false, 'names' => null, 'numbers' => null, 'nullable' => false, 'parent' => null, 'required' => false,
             ];
         }
 
@@ -1382,7 +1398,9 @@ final class V2Entity extends FOGBase
                 if (!is_int($value)) {
                     return [_('This field takes a whole number.'), null];
                 }
-                $values = OpenAPI::versionedFieldSchema($class, $field['key'], $definition)['enum'] ?? null;
+                $values = $field['numbers']
+                    ?? OpenAPI::versionedFieldSchema($class, $field['key'], $definition)['enum']
+                    ?? null;
 
                 return null === $values || in_array($value, $values, true) ? ['', $value] : [self::_oneOf($values), null];
             case V1Shape::DATE:

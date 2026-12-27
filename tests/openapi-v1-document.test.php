@@ -65,6 +65,11 @@ foreach (['v1' => $v1, 'unversioned' => $old] as $version => $doc) {
     );
 }
 
+// So has the data state of an image (#4049).
+foreach (['v1' => $v1, 'unversioned' => $old] as $version => $doc) {
+    $t->check("$version: dataState is an integer", 'integer' === ($doc['components']['schemas']['Image']['properties']['dataState']['type'] ?? ''));
+}
+
 // A schema accepts null in either spelling: 3.0 `nullable: true`, or the
 // 3.1 type array that holds 'null'. The v1 document is 3.1, the unversioned
 // one 3.0, and a check that reads either asks through this.

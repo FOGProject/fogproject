@@ -958,6 +958,38 @@ foreach ([3, -1, '2', true, null] as $value) {
 }
 $t->check('its filter takes the number', [9713] === $ids('/images', 'filter[cleanBootEntries]=2', array_keys($formats)));
 
+// Task.diskSelect and Image.dataState are 0, 1 or 2 in a column that was made for on and off (#4049).
+$choice = static function () use ($one) {
+    return (string)$one('SELECT `taskDiskSelect` FROM `tasks` WHERE `taskID` = 9004');
+};
+foreach ([1, 2, 0, 2] as $value) {
+    $r = $call('PATCH', '/tasks/9004', ['diskSelect' => $value]);
+    $t->check("the disk choice $value is stored and answered: " . $r['body'], 200 === $r['status'] && $value === $r['json']['diskSelect'] && (string)$value === $choice());
+}
+foreach ([3, -1, '2', true, null] as $value) {
+    $r = $call('PATCH', '/tasks/9004', ['diskSelect' => $value]);
+    $refused('the disk choice ' . json_encode($value), $r, 422, 'validation.invalid');
+    $t->check('names diskSelect', 'diskSelect' === ($r['json']['errors'][0]['field'] ?? '') && '2' === $choice());
+}
+$t->check('its filter takes the number', [9004] === $ids('/tasks', 'filter[diskSelect]=2', [9004, 9001]));
+$t->check('and not a boolean', 422 === $call('GET', '/tasks?filter[diskSelect]=true')['status']);
+foreach ([1, 2, 0] as $value) {
+    $pdo->exec("UPDATE `images` SET `imageDataState` = $value WHERE `imageID` = 9713");
+    $got = $call('GET', '/images/9713')['json']['dataState'] ?? null;
+    $t->check("the data state $value is answered: " . json_encode($got), $value === $got);
+    $t->check('and its filter takes it', [9713] === $ids('/images', "filter[dataState]=$value", [9713]));
+}
+$r = $call('PATCH', '/images/9713', ['dataState' => 1]);
+$refused('a write of the data state', $r, 422, 'validation.invalid');
+// ImageAssociation.newest: 1 and 2 both hold the newest copy.
+$link = (int)$one('SELECT MIN(`igaID`) FROM `imageGroupAssoc`');
+foreach ([[0, false], [1, true], [2, true], [0, false]] as list($value, $want)) {
+    $pdo->exec("UPDATE `imageGroupAssoc` SET `igaNewest` = $value WHERE `igaID` = $link");
+    $got = $call('GET', "/image-associations/$link")['json']['newest'] ?? null;
+    $t->check("newest $value answers " . json_encode($want) . ': ' . json_encode($got), $want === $got);
+    $t->check('and its filter agrees', [$link] === $ids('/image-associations', 'filter[newest]=' . json_encode($want), [$link]));
+}
+
 // HardwareModel.firmwarePolicy: '' is inherit.
 $policy = static function () use ($one) {
     return $one('SELECT `hwmFirmwarePolicy` FROM `hardwareModels` WHERE `hwmID` = 1');

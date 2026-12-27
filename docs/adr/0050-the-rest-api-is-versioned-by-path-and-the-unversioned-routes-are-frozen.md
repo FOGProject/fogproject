@@ -153,6 +153,19 @@ maintainer approved each one:
   nothing, a rename breaks the settings of the module, and a delete drops its host
   links. `/modules` keeps `GET`, `PUT` and `PATCH`, and only `isDefault` can
   change. `/module-associations` and v1 do not change.
+- **`dataState` of an image and `diskSelect` of a task are a number** (2026-12-27,
+  #4049). They have the values 0, 1 and 2, and the document said boolean, so the
+  server answered a number for 2 that the document did not allow, and a client
+  could not write it. `dataState` is a number in v1 too: its column is new in
+  1.9. `diskselect` of v1 is in FOG 1.8, so its type stays.
+
+A third field of that kind, `newest` of an image association, is on for 1 and 2.
+It is a boolean in v2, and the server now answers `true` for both. That makes v2
+do what its document says, so it needed no approval.
+
+**A `tinyint(1)` column is a boolean in v1 and v2. A column with more than two
+values must not be one.** `tests/openapi-v2-names.test.php` stops a boolean field
+whose name says that it is a state, a mode or a choice.
 
 ### Changed on the day of the freeze
 
