@@ -245,6 +245,7 @@ $id = $add();
 $pdo->exec('ALTER TABLE `images` DROP COLUMN `imageCaptureFacts`');
 $got = $checkout($id);
 $t->check("a capture whose facts cannot be stored checks out ({$got['body']})", '##' === trim($got['body']));
+$t->check('and the log says so', false !== strpos($got['log'], "The partition facts of image $id were not stored"));
 $row = $pdo->query(
     'SELECT `taskStateID`, `imageGeneration` FROM `images` JOIN `tasks` ON `taskImageID` = `imageID`'
     . " WHERE `imageID` = $id"

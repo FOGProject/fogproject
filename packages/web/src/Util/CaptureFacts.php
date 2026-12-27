@@ -78,8 +78,8 @@ class CaptureFacts extends FOGBase
      * Checks the text that FOS posted.
      *
      * Bad structure drops the whole document. A word that is not known makes
-     * only that value "not known". It never throws and never logs, so a
-     * caller with no credential cannot fill a log.
+     * only that value "not known". It never throws and never logs: a bad
+     * report must not stop a capture or fill a log.
      *
      * @param string $raw the posted text: base64 of JSON
      *
