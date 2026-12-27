@@ -17,7 +17,7 @@
  * - other words in a description, title, summary or example, and any x-fog key
  *   of a schema.
  * Everything else fails. So does a rule on input that a schema did not have,
- * such as a new `maxLength`.
+ * such as a new `maxLength`, and a new permission for an operation.
  *
  * Included by tests, never run: run-all.sh globs tests/*.test.* only.
  *
@@ -46,6 +46,8 @@ final class OpenApiFrozen
     const LOWER = ['minLength', 'minimum', 'exclusiveMinimum', 'minItems', 'minProperties'];
     /** Keys of a schema with a rule of their own. */
     const RULED = ['properties', 'required', 'enum', 'type', 'items', 'additionalProperties', 'not', 'allOf', 'anyOf', 'oneOf'];
+    /** Keys that change a request or who may send it, so a new one is a break. */
+    const BINDING = ['security', 'style', 'explode', 'allowReserved', 'x-fog-permission', 'x-fog-token-scope'];
     /** What says that an enum can grow. */
     const OPEN = '/list is open|values can be added|must accept/i';
 
@@ -107,6 +109,9 @@ final class OpenApiFrozen
         }
         foreach (['paths' => false, 'webhooks' => true] as $root => $sent) {
             foreach ($this->_pairs($this->_was->{$root} ?? null, $this->_now->{$root} ?? null, "/$root") as $ptr => list($was, $now)) {
+                if (isset($now->parameters) && !isset($was->parameters)) {
+                    $this->_parameters([], (array)$now->parameters, "$ptr/parameters", $sent);
+                }
                 foreach ($this->_pairs($was, $now, $ptr) as $at => list($a, $b)) {
                     $a instanceof \stdClass && $b instanceof \stdClass
                         ? $this->_operation($a, $b, $at, $sent)
@@ -134,7 +139,7 @@ final class OpenApiFrozen
             // One that nothing names is checked both ways.
             $this->_schema($was, $now, $ptr, $this->_directions[substr($ptr, strlen('/components/schemas/'))] ?? 3);
         } elseif ('parameters' === $kind) {
-            $this->_parameter($was, $now, $ptr);
+            $this->_parameter($was, $now, $ptr, self::REQUEST);
         } elseif ('headers' === $kind) {
             $this->_header($was, $now, $ptr);
         } else {
@@ -168,6 +173,7 @@ final class OpenApiFrozen
         }
         foreach ($this->_pairs($was->responses ?? null, $now->responses ?? null, "$ptr/responses") as $at => list($a, $b)) {
             $this->_media($a, $b, $at, self::ANSWER);
+            $this->_kept($a, $b, $at, ['$ref', 'content', 'headers']);
             foreach ($this->_pairs($a->headers ?? null, $b->headers ?? null, "$at/headers") as $header => list($x, $y)) {
                 $this->_header($x, $y, $header);
             }
@@ -225,7 +231,7 @@ final class OpenApiFrozen
                 $this->_misses[] = "$ptr: $id removed";
                 continue;
             }
-            $this->_parameter($parameter, $now[$id], "$ptr/$id");
+            $this->_parameter($parameter, $now[$id], "$ptr/$id", $sent ? self::ANSWER : self::REQUEST);
         }
         foreach (array_diff_key($now, $was) as $id => $parameter) {
             if (!$sent && !empty($parameter->required)) {
@@ -255,18 +261,22 @@ final class OpenApiFrozen
         return $found;
     }
     /**
-     * @param mixed  $was The captured parameter.
-     * @param mixed  $now The current one.
-     * @param string $ptr Its JSON pointer.
+     * @param mixed  $was       The captured parameter.
+     * @param mixed  $now       The current one.
+     * @param string $ptr       Its JSON pointer.
+     * @param int    $direction REQUEST, or ANSWER for one of a webhook.
      *
      * @return void
      */
-    private function _parameter($was, $now, $ptr)
+    private function _parameter($was, $now, $ptr, $direction)
     {
-        if (empty($was->required) && !empty($now->required)) {
+        if (self::REQUEST === $direction && empty($was->required) && !empty($now->required)) {
             $this->_misses[] = "$ptr: is now required";
         }
-        $this->_schema($was->schema ?? null, $now->schema ?? null, "$ptr/schema", self::REQUEST);
+        if (self::ANSWER === $direction && !empty($was->required) && empty($now->required)) {
+            $this->_misses[] = "$ptr: may now be absent";
+        }
+        $this->_schema($was->schema ?? null, $now->schema ?? null, "$ptr/schema", $direction);
         $this->_kept($was, $now, $ptr, ['schema', 'required']);
     }
     /**
@@ -284,6 +294,9 @@ final class OpenApiFrozen
 
             return;
         }
+        if ($direction & self::REQUEST && isset($now->properties) && !isset($was->properties)) {
+            $this->_misses[] = "$ptr/properties: a request that took any field now has rules for some";
+        }
         foreach ($this->_pairs($was->properties ?? null, $now->properties ?? null, "$ptr/properties") as $at => list($a, $b)) {
             $this->_schema($a, $b, $at, $direction);
         }
@@ -292,7 +305,7 @@ final class OpenApiFrozen
         $this->_type((array)($was->type ?? []), (array)($now->type ?? []), "$ptr/type", $direction);
         foreach (['items', 'additionalProperties', 'not'] as $key) {
             // A request that took no unknown field may take one.
-            if (self::REQUEST === $direction && 'not' !== $key && isset($was->{$key}) && !isset($now->{$key})) {
+            if (self::REQUEST === $direction && 'not' !== $key && isset($was->{$key}) && in_array($now->{$key} ?? null, [null, true], true)) {
                 continue;
             }
             $this->_schema($was->{$key} ?? null, $now->{$key} ?? null, "$ptr/$key", $direction);
@@ -368,6 +381,10 @@ final class OpenApiFrozen
      */
     private function _type(array $was, array $now, $ptr, $direction)
     {
+        if (self::REQUEST === $direction && in_array('number', $now, true)) {
+            // A whole number is a number.
+            $was = array_diff($was, ['integer']) ?: ['number'];
+        }
         $wider = array_diff($now, $was) || (!$now && $was);
         if (array_diff($was, $now) && $now || (!$was && $now) || ($wider && self::REQUEST !== $direction)) {
             $this->_misses[] = "$ptr: " . json_encode($was) . ' became ' . json_encode($now);
@@ -415,9 +432,10 @@ final class OpenApiFrozen
         foreach (array_diff_key((array)$was, array_flip($skip), array_flip(self::PROSE), ['x-fog-deprecated-aliases' => 1]) as $key => $value) {
             $this->_additive($value, $now->{$key} ?? null, "$ptr/$key");
         }
-        // A new rule on who may call it is not a new key like the others.
-        if (!isset($was->security) && isset($now->security)) {
-            $this->_misses[] = "$ptr/security: is new";
+        foreach (self::BINDING as $key) {
+            if (isset($now->{$key}) && !isset($was->{$key})) {
+                $this->_misses[] = "$ptr/$key: is new";
+            }
         }
     }
     /**

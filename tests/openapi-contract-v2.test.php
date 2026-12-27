@@ -234,7 +234,9 @@ $load = (static function () use ($send, $validator, $doc, &$defsId, $t) {
     $r = yield from $send('GET', '/openapi');
     $doc->exchangeArray((array)$r['array']);
     $t->check('the document is served (' . $r['status'] . ')', 200 === $r['status'] && isset($doc['paths']));
-    $defsId = openapi_contract_register($validator, openapi_contract_defs($doc->getArrayCopy()));
+    // An answer schema is open to a client, and closed here: a field that the
+    // document does not name is a finding.
+    $defsId = openapi_contract_register($validator, openapi_contract_defs($doc->getArrayCopy(), true));
     // The first tag of an install makes its key. One request does it here, so
     // the parallel ones below do not each make their own.
     foreach ($doc['paths'] as $template => $item) {

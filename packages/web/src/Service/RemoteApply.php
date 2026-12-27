@@ -129,14 +129,17 @@ final class RemoteApply extends FOGBase
                         : self::validate($type, $row, $server);
                     if ('host' === $type && $images && array_key_exists('imageAssignment', $row)) {
                         $reference = $row['imageAssignment'];
-                        if (null !== $reference && (!is_array($reference) || count($reference) !== 2
+                        if (null !== $reference && (!is_array($reference)
                             || !is_int($reference['id'] ?? null) || $reference['id'] < 1 || $reference['id'] > 2147483647
                             || !is_int($reference['generation'] ?? null) || $reference['generation'] < 0
                             || $reference['generation'] > 2147483647)
                         ) {
                             throw self::invalid();
                         }
-                        $record['imageAssignment'] = $reference;
+                        // A newer source can send more (ADR 0050).
+                        $record['imageAssignment'] = null === $reference
+                            ? null
+                            : ['id' => $reference['id'], 'generation' => $reference['generation']];
                     }
                     if ($bad) {
                         $refused[$type][$last] = ['fields' => $bad, 'row' => $record];
@@ -205,11 +208,16 @@ final class RemoteApply extends FOGBase
         }
         $hardware = $row['hardware'] ?? null;
         $fields = V2PeerExport::hardwareFields();
+        if (is_array($hardware)) {
+            // A newer source can send a field that this server does not have
+            // (ADR 0050). It is not stored.
+            $hardware = array_intersect_key($hardware, $fields);
+        }
         if (!is_array($hardware) || !$hardware) {
             $bad[] = 'hardware';
         } else {
             foreach ($hardware as $field => $value) {
-                if (!isset($fields[$field]) || !is_string($value)
+                if (!is_string($value)
                     || !self::storableText($value, self::columnType('inventory', $fields[$field]))
                 ) {
                     $bad[] = 'hardware';

@@ -8,20 +8,25 @@
  * tests/lib/openapi-frozen.php. The unversioned document has a stricter rule
  * of its own, in openapi-unversioned-frozen.test.php.
  *
- * When it fails, read the policy in ADR 0050 first:
+ * When it fails, read the policy in ADR 0050 first. It decides, and these are
+ * the usual cases:
  * - A new writable field that a PUT asks for: add it to V2Entity::ADDED.
  * - The document was wrong, and the server always sent something else: correct
- *   the document, and capture it again. Say so in the release notes.
- * - The server now sends something else: the maintainer approves it, as an
- *   amendment of ADR 0050. Then capture again.
+ *   the document, and capture it again. Say so in the release notes, and
+ *   generate the SDKs again.
+ * - The server now sends something else, or a security fix refuses input: the
+ *   maintainer approves it, as an amendment of ADR 0050. Then capture again.
  * - Anything else needs a new version.
  *
- * An addition passes with no capture. It is protected from the next capture
- * on, so capture again in the pull request that adds something:
+ * An addition passes with no capture, because two pull requests that both
+ * capture would conflict on a binary file. This test protects it from the next
+ * capture on, so capture before each release:
  * `php tests/openapi-versioned-frozen.test.php --capture`
- * A capture refuses to hide a break: add --approved for one the policy allows.
+ * Until then, api-v2-names.txt and api-v2-operations.txt hold the names of v2.
+ * A capture refuses a break, and prints it. --approved=v1 or --approved=v2
+ * captures that version with a break that the policy allows.
  *
- * Usage: php tests/openapi-versioned-frozen.test.php [--capture [--approved]]
+ * Usage: php tests/openapi-versioned-frozen.test.php [--capture [--approved=v2]]
  * Exit status 0 = pass, 1 = fail.
  *
  * PHP version 7.4+
@@ -54,7 +59,10 @@ foreach ($documents as $version => $json) {
     $misses = $was instanceof \stdClass
         ? OpenApiFrozen::misses($was, json_decode($json), 'v2' === $version)
         : ['there is no captured document'];
-    if ($capture && ([] === $misses || in_array('--approved', $argv, true))) {
+    if ($capture && ([] === $misses || in_array("--approved=$version", $argv, true))) {
+        echo implode('', array_map(static function ($miss) use ($version) {
+            return "approved in $version: $miss\n";
+        }, $misses));
         file_put_contents($fixture, gzencode($json, 9));
         echo "captured $version: " . strlen($json) . " bytes\n";
         continue;
@@ -82,10 +90,12 @@ $base = <<<'JSON'
     "responses": {"201": {
       "description": "x",
       "headers": {"ETag": {"$ref": "#/components/headers/ETag"}},
-      "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Out"}}}
+      "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Out"}}},
+      "links": {"get": {"operationId": "Host_Get"}}
     }}
   }}},
   "webhooks": {"host.created": {"post": {
+    "parameters": [{"name": "Signature", "in": "header", "required": true, "schema": {"type": "string", "pattern": "^v1"}}],
     "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Event"}}}}
   }}},
   "components": {
@@ -95,7 +105,9 @@ $base = <<<'JSON'
       "In": {"type": "object", "additionalProperties": false, "required": ["name"], "properties": {
         "name": {"type": "string", "maxLength": 10},
         "kind": {"$ref": "#/components/schemas/Kind"},
-        "seen": {"type": "string", "readOnly": true}
+        "seen": {"type": "string", "readOnly": true},
+        "size": {"type": "integer"},
+        "free": {"type": "object"}
       }},
       "Out": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {
         "id": {"type": "integer"},
@@ -152,6 +164,12 @@ $additions = [
     },
     'a limit of a request that is gone' => static function ($d, $s) {
         unset($s->In->properties->name->maxLength);
+    },
+    'a request field that takes more numbers' => static function ($d, $s) {
+        $s->In->properties->size->type = 'number';
+    },
+    'a request that now takes any field' => static function ($d, $s) {
+        $s->In->additionalProperties = true;
     },
     'a field that a request may now leave out' => static function ($d, $s) {
         $s->In->required = [];
@@ -246,6 +264,27 @@ $breaks = [
     },
     'another scope' => static function ($d, $s, $op) {
         $op->security[0]->b[] = 'host.create';
+    },
+    'a permission where there was none' => static function ($d, $s, $op) {
+        $op->{'x-fog-permission'} = 'host.create';
+    },
+    'another way to write a list in the query' => static function ($d, $s, $op) {
+        $op->parameters[1]->explode = false;
+    },
+    'a required parameter for a whole path' => static function ($d) use ($text) {
+        $d->paths->{'/hosts'}->parameters = [(object)['name' => 'new', 'in' => 'header', 'required' => true, 'schema' => $text()]];
+    },
+    'a webhook header that may now be absent' => static function ($d) {
+        $d->webhooks->{'host.created'}->post->parameters[0]->required = false;
+    },
+    'a webhook header with another form' => static function ($d) {
+        unset($d->webhooks->{'host.created'}->post->parameters[0]->schema->pattern);
+    },
+    'a link that is gone' => static function ($d, $s, $op) {
+        unset($op->responses->{'201'}->links->get);
+    },
+    'rules for the fields of a free object' => static function ($d, $s) use ($text) {
+        $s->In->properties->free->properties = (object)['a' => $text()];
     },
     'another stability' => static function ($d) {
         $d->info->{'x-fog-stability'} = 'preview';

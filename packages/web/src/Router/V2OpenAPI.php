@@ -207,6 +207,7 @@ final class V2OpenAPI extends FOGBase
         }
         $schemas += self::_bootPinSchemas();
         $webhooks = self::_webhooks($schemas);
+        $schemas = self::_openAnswers($schemas, $paths);
         ksort($schemas);
 
         return OpenAPI::to31(
@@ -218,9 +219,10 @@ final class V2OpenAPI extends FOGBase
                     'x-fog-stability' => ApiVersion::V2_STABILITY,
                     'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
                     'description' => 'Version 2 of the FOG API. It is '
-                        . 'stable: it changes only by additions. A client '
-                        . 'must accept a field, and a value of an enum, that '
-                        . 'it does not know. Version 1 stays supported.',
+                        . 'stable: it changes by additions. A client must '
+                        . 'accept a field, and a value of an enum, that it does '
+                        . 'not know. The release notes name each bug fix that '
+                        . 'changes an answer. Version 1 stays supported.',
                     'license' => ['name' => 'GPL-3.0', 'identifier' => 'GPL-3.0-only'],
                 ],
                 'servers' => [['url' => V2Router::base()]],
@@ -1395,6 +1397,51 @@ final class V2OpenAPI extends FOGBase
         return self::_object($properties, ['taskTypeId']);
     }
     /**
+     * Opens the schemas that only an answer uses. A new field of an answer is
+     * no break (ADR 0050), but a client that checks an answer against a closed
+     * schema would refuse it. A request stays closed: an unknown field is a 422.
+     *
+     * @param array $schemas The components.
+     * @param array $paths   The paths.
+     *
+     * @return array The components.
+     */
+    private static function _openAnswers(array $schemas, array $paths)
+    {
+        $sent = [];
+        $find = static function ($node) use (&$find, &$sent, $schemas) {
+            foreach ((array)$node as $key => $value) {
+                if (is_array($value)) {
+                    $find($value);
+                } elseif ('$ref' === $key) {
+                    $name = substr((string)$value, strlen('#/components/schemas/'));
+                    if (isset($schemas[$name]) && !isset($sent[$name])) {
+                        $sent[$name] = true;
+                        $find($schemas[$name]);
+                    }
+                }
+            }
+        };
+        foreach ($paths as $item) {
+            $find(array_column($item, 'requestBody'));
+        }
+        $open = static function (array $schema) use (&$open) {
+            if (false === ($schema['additionalProperties'] ?? null)) {
+                unset($schema['additionalProperties']);
+            }
+            if (isset($schema['properties'])) {
+                $schema['properties'] = array_map($open, $schema['properties']);
+            }
+            if (isset($schema['items'])) {
+                $schema['items'] = $open($schema['items']);
+            }
+
+            return $schema;
+        };
+
+        return array_intersect_key($schemas, $sent) + array_map($open, array_diff_key($schemas, $sent));
+    }
+    /**
      * A closed object schema.
      *
      * @param array $properties The properties.
@@ -1855,7 +1902,7 @@ final class V2OpenAPI extends FOGBase
             'Location' => $header('The path of the new object.'),
             'CacheControl' => $header('`no-store`: the answer holds a secret.'),
             'RequestId' => $header('The id of this request, for support.'),
-            'Stability' => $header('`stable`: version 2 changes only by additions.'),
+            'Stability' => $header('`stable`: version 2 changes by additions, and the release notes name each bug fix that changes an answer.'),
             'WWWAuthenticate' => $header('`Bearer`. With `error="invalid_token"` when a token was sent and refused (RFC 6750 section 3).'),
             'RetryAfter' => [
                 'description' => 'Seconds to wait before the same request is tried again.',

@@ -100,16 +100,20 @@ final class V2Entity extends FOGBase
         'snapingroupassociation' => ['snapinID' => self::READ_ONLY, 'storagegroupID' => self::READ_ONLY],
     ];
     /**
-     * Text columns of one or two characters that hold on or off: class =>
-     * keys. v2 answers, takes and filters them as a boolean. A write stores 1
-     * or 0, as the web form does; '' is what a default leaves, and is off.
+     * Columns that hold on or off and are no tinyint(1), so their type does
+     * not say it: class => keys. v2 answers, takes and filters them as a
+     * boolean. A write stores 1 or 0, as the web form does; '' is what a
+     * default leaves in a text column, and is off.
      */
     const FLAGS = [
         'host' => ['useAD'],
+        'image' => ['protected'],
+        'module' => ['isDefault'],
         'plugin' => ['state', 'installed'],
-        'snapin' => ['reboot'],
+        'pxemenuoptions' => ['default'],
+        'snapin' => ['reboot', 'protected'],
         'storagenode' => ['isMaster', 'isEnabled'],
-        'task' => ['isForced', 'shutdown'],
+        'task' => ['isForced', 'shutdown', 'isDebug'],
         'scheduledtask' => ['isGroupTask', 'isActive', 'shutdown'],
     ];
     /**
@@ -245,7 +249,8 @@ final class V2Entity extends FOGBase
      * The writable fields and lists of ids that core classes got after the
      * freeze of v2: class => v2 names. A PUT may leave one out, and then keeps
      * its value. Without an entry here, a new column breaks every client that
-     * sends a PUT (ADR 0050). tests/openapi-versioned-frozen.test.php fails
+     * sends a PUT (ADR 0050). It does not help a create: a new field that a
+     * POST must hold needs a new version. tests/openapi-versioned-frozen.test.php fails
      * until it has one. A plugin declares its own with `v2Added` in
      * API_CLASS_POLICY.
      *
@@ -404,7 +409,7 @@ final class V2Entity extends FOGBase
         return array_values(
             array_diff(
                 array_keys($modes, self::WRITABLE, true),
-                self::ADDED[$class] ?? [],
+                (self::ADDED + [$class => []])[$class],
                 Route::apiClassPolicy($class)['v2Added']
             )
         );

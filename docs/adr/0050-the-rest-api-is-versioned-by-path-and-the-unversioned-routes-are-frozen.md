@@ -78,7 +78,8 @@ For v2 this replaces the table of section 5.
 
 - a new route;
 - a new optional request field or query parameter;
-- a new response field;
+- a new response field. The document leaves the schemas of answers open for it;
+- a new problem `code`, and a new optional header;
 - a new enum value. Every enum of v2 is open, and `info.description` says so. A
   client, and each SDK, must accept a value it does not know;
 - a looser validation rule;
@@ -95,7 +96,8 @@ change, so no client that reads the wire breaks.
 with the reason, and it gets a release note:
 
 - a change on the wire to fix a bug: the type of a field, the meaning of a
-  field, or a status code that a client may rely on. Prefer a new field, and
+  field, or a status code that a client may rely on. A status code that the
+  operation did not document is one too. Prefer a new field, and
   deprecate the old one, when that fixes the bug;
 - a security fix that must refuse input v2 accepted, or hide a value it
   answered. It cannot wait for a new version.
@@ -105,21 +107,39 @@ with the reason, and it gets a release note:
 - removing a route or a field;
 - renaming a field;
 - a new required request field;
-- a stricter validation rule on existing input.
+- a stricter validation rule on existing input, but not the security fix above.
 
 ### What holds the policy
 
 - `tests/openapi-versioned-frozen.test.php` compares the v1 and the v2 document
-  with a captured copy, and fails on anything but an addition. The unversioned
-  document had such a test since section 2 froze it, and v1 had none. A captured
-  copy changes only for an addition, or for a change this policy allows.
+  with a captured copy, and fails on a change that is not an addition. The
+  unversioned document had such a test, and v1 had none. A captured copy changes
+  only for an addition, or for a change this policy allows.
+- The copy is captured before each release and not in each pull request, because
+  two that both capture would conflict on a binary file. Until then
+  `api-v2-names.txt` and `api-v2-operations.txt` hold the names of an addition.
 - The test reads the document. A change on the wire that the document does not
   show is for the contract walk and the review.
 - **A new writable field needs an entry in `V2Entity::ADDED`.** `PUT` names every
   writable field, so a new one would break every client that sends a `PUT`. A
-  field with an entry can be left out and keeps its value. A plugin lists its
+  field with an entry can be left out and keeps its value. It does not help a
+  create: a new field that a `POST` must hold needs a v3. A plugin lists its
   own fields as `v2Added` in `API_CLASS_POLICY`. The captured document has no
   plugin class, so no test of core checks a plugin.
+
+### Changed on the day of the freeze
+
+The review before the freeze found three breaks of the rules, which could not
+be corrected later:
+
+- Five on or off fields were integers, against "A flag is a boolean": `protected`
+  of an image and of a snapin, `isDefault` of a module, `isDebug` of a task and
+  `default` of a boot menu item. They are booleans now. `isDd` of a multicast
+  session is no flag: it holds the id of the image type.
+- The schema of each answer was closed, so a new field broke a client that checks
+  an answer. Only a request is closed now.
+- The Remote FOG puller refused an export with a field it did not know. It leaves
+  such a field out now.
 
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 
@@ -403,8 +423,8 @@ The column of some fields holds a text that a client cannot read without the
 source. v2 answers a value that says what it is. The stored values do not
 change, and v1 answers them as before.
 
-- **A flag is a boolean.** `V2Entity::FLAGS` lists the text columns that hold
-  on or off. The empty text, `0` and `NULL` are `false`, and any other text is
+- **A flag is a boolean.** `V2Entity::FLAGS` lists the columns that hold on or
+  off and are no `tinyint(1)`. The empty text, `0` and `NULL` are `false`, and any other text is
   `true`. A write stores `1` or `0`, as the web form does. A filter finds every
   stored spelling of a value.
 - **A code has a name.** `V2Entity::NAMED` lists the fields.

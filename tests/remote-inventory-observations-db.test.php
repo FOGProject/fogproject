@@ -150,6 +150,15 @@ $t->check('a local report restores its own values over the received ones, and ke
     && 'own-serial' === $inventory()['iSysserial'] && 'typed' === $inventory()['iSysproduct']
     && $a === $inventory()['iObserverServerID']);
 
+// B runs a newer release, and sends a field that this server does not have.
+$pdo->exec("UPDATE inventory SET iObservedAt='2020-01-01 01:00:00', iObservation=NULL WHERE iHostID=10");
+$row['hardware'] = ['sysSerial' => 'from-newer-b', 'futureField' => ['any' => 1]];
+$result = $apply();
+$t->check('a field of a newer source is left out, and the rest is stored',
+    1 === $result['updated'] && 'from-newer-b' === $inventory()['iSysserial']
+    && false === strpos((string)$inventory()['iObservation'], 'futureField'));
+$row['hardware'] = ['sysSerial' => 'collected-on-b', 'sysProduct' => 'model-b'];
+
 // A binding from before B sent observations.
 $pdo->exec("UPDATE inventory SET iObservedAt='2020-01-01 01:00:00', iObservation=NULL WHERE iHostID=10");
 $pdo->prepare("INSERT INTO remoteApplyObjects VALUES (?, 'inventory', 77, ?, '{}', '{}', 0)")->execute([$b, $received['iID']]);
