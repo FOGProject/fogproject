@@ -109,12 +109,17 @@ check test ! -s "$work/mounts"
 observedUuid=wrong-uuid
 check _restorePoolAliases "$state" "$namespace"
 check test ! -s "$work/mounts"
+check test ! -e "${namespace}42"
+check test ! -e "$state/target-42"
 check _publishPoolAliasExports "$state" "$namespace" "$work/runtime"
 check test "$(grep -vc '^#' "$work/runtime/exports")" -eq 0
 observedUuid=pool-uuid
 mv "$pool" "$pool.renamed"
+mkdir -- "${namespace}42"
+printf 'foreign inode\n' > "$state/target-42"
 check _restorePoolAliases "$state" "$namespace"
 check test ! -s "$work/mounts"
+check test -d "${namespace}42"
 check test "$(wc -l < "$work/binds")" -eq 2
 
 # The purge asks the kernel table: a listed bind counts also when its folder

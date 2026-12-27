@@ -50,11 +50,16 @@ _restorePoolAliases() {
     while IFS=$'\t' read -r id source uuid; do
         [[ $id =~ ^[1-9][0-9]*$ && $uuid =~ ^[a-z0-9][a-z0-9-]{0,127}$ &&
             $source == /* && /$source/ != */"$aliasName"*/* ]] || continue
+        target="$prefix$id"
         if ! _poolAliasUuidMatches "$source" "$uuid" || ! _poolAliasUuidMatches "$source/dev" "$uuid"; then
             printf 'FOG NFSv4 pool %s unavailable: filesystem UUID check failed for %s\n' "$id" "$source" >&2
+            # The legacy pseudoroot would otherwise serve the empty directory
+            # even when this alias has no explicit export or bind mount.
+            if ! _poolAliasMountId "$target" >/dev/null; then
+                _removePoolAliasTarget "$state/target-$id" "$target" || return 1
+            fi
             continue
         fi
-        target="$prefix$id"
         if ! _poolAliasMountId "$target" >/dev/null; then
             if [[ ! -e $target && ! -L $target ]]; then
                 mkdir -m 755 -- "$target" || return 1
@@ -122,17 +127,22 @@ _unmountPoolAliases() {
     return 0
 }
 
+_removePoolAliasTarget() {
+    local record="$1" target="$2"
+    [[ -f $record && ! -L $record ]] || return 0
+    if [[ ! -L $target && $(stat -c '%d:%i' -- "$target" 2>/dev/null) == "$(< "$record")" ]]; then
+        rmdir -- "$target" || return 1
+    fi
+    rm -- "$record"
+}
+
 _removePoolAliasTargets() {
-    local state="$1" prefix="$2" record id target
+    local state="$1" prefix="$2" record id
     for record in "$state"/target-*; do
         [[ -f $record && ! -L $record ]] || continue
         id=${record##*-}
         [[ $id =~ ^[1-9][0-9]*$ ]] || continue
-        target="$prefix$id"
-        if [[ ! -L $target && $(stat -c '%d:%i' -- "$target" 2>/dev/null) == "$(< "$record")" ]]; then
-            rmdir -- "$target" || return 1
-        fi
-        rm -- "$record" || return 1
+        _removePoolAliasTarget "$record" "$prefix$id" || return 1
     done
 }
 
