@@ -264,6 +264,56 @@ is "$(grep -cF '/second\040pool/dev *(rw,' "$WORK/pools.exports")" 1 'dev is a w
 is "$(grep -cF 'fsid=3)' "$WORK/pools.exports")" 1 'new ID leaves the admin export ID alone'
 renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/pools.exports.new"
 cmp -s "$WORK/pools.exports" "$WORK/pools.exports.new" && ok 'repeat provisioning preserves IDs' || bad 'repeat provisioning changed IDs'
+(
+    findmnt() {
+        case "$5" in
+            '/second pool'|'/second pool/dev') printf '/\n' ;;
+            /third|/third/dev) printf '/third\n' ;;
+            *) return 1 ;;
+        esac
+    }
+    _guardStoragePoolMounts=yes renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/guarded.exports" &&
+        [[ $(grep -cF 'mountpoint=/,' "$WORK/guarded.exports") == 2 ]] &&
+        [[ $(grep -cF 'mountpoint=/third,' "$WORK/guarded.exports") == 2 ]] &&
+        cmp <(sed 's/,mountpoint=[^,]*//' "$WORK/guarded.exports") "$WORK/pools.exports"
+) && ok 'guarded exports use the backing mount for both rows and preserve IDs' || bad 'mount guards changed paths or IDs'
+(
+    _rootControlledDir() { [[ -d $1 ]]; }
+    findmnt() { printf '/second pool\n'; }
+    key=$(printf '/second pool' | sha256sum)
+    guard="$WORK/guard-links/${key%% *}"
+    spacedPlan=$'42\t/second pool/nested'
+    _guardStoragePoolMounts=yes _storagePoolMountGuardDir="$WORK/guard-links" \
+        renderStoragePoolExports "$spacedPlan" "$WORK/none.exports" > "$WORK/spaced-guard.exports" &&
+        [[ $(readlink -- "$guard") == '/second pool' ]] &&
+        [[ $(grep -cF "mountpoint=$guard/.," "$WORK/spaced-guard.exports") == 2 ]] &&
+        _guardStoragePoolMounts=yes _storagePoolMountGuardDir="$WORK/guard-links" \
+        renderStoragePoolExports "$spacedPlan" "$WORK/spaced-guard.exports" > "$WORK/spaced-repeat.exports" &&
+        cmp -s "$WORK/spaced-guard.exports" "$WORK/spaced-repeat.exports"
+) && ok 'spaced mount paths use a stable guard while preserving export paths and IDs' || bad 'a spaced mount path did not get a stable guard'
+(
+    # A bind mount from the disk of its parent folder. mountd takes it for a
+    # plain folder and would refuse the pool.
+    mkdir -p "$WORK/bound/dev"
+    findmnt() { printf '%s\n' "$WORK/bound"; }
+    _guardStoragePoolMounts=yes renderStoragePoolExports $'42\t'"$WORK/bound" "$WORK/none.exports" > "$WORK/bound.exports" &&
+        [[ $(grep -c "^$WORK/bound" "$WORK/bound.exports") == 2 ]] &&
+        ! grep -q 'mountpoint=' "$WORK/bound.exports"
+) && ok 'a bind mount from the same disk keeps its export, with no mount guard' || bad 'a bind mount from the same disk got a guard that mountd refuses'
+(
+    storagePoolSkips=()
+    findmnt() {
+        case "$5" in
+            '/second pool'|'/second pool/dev') printf '/second pool\n' ;;
+            /third|/third/dev) printf '/third\n' ;;
+        esac
+    }
+    _guardStoragePoolMounts=yes renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/refused-guard.exports" &&
+        [[ ${storagePoolSkips[42]} == *'mount point cannot be used'* ]] &&
+        ! grep -q '^/second' "$WORK/refused-guard.exports" &&
+        [[ $(grep -cF '# Reserved: /second\040pool' "$WORK/refused-guard.exports") == 2 ]] &&
+        [[ $(grep -c '^/third' "$WORK/refused-guard.exports") == 2 ]]
+) && ok 'unsafe mount option skips only its pool and reserves its IDs' || bad 'an unsafe mount option was accepted'
 # A file that is cut short must not replace the old one, which has the IDs.
 for full in "$plan" ''; do
     renderStoragePoolExports "$full" "$WORK/pools.exports" 2>/dev/null > /dev/full &&
@@ -537,8 +587,9 @@ warns() {
 rest='run the installer again. The other pools are unaffected.'
 
 poolServer mount
-is "$goodLines" "$(printf '%s *(ro,sync,no_wdelay,subtree_check,insecure_locks,all_squash,anonuid=%s,anongid=%s,fsid=4)\n%s/dev *(rw,async,no_wdelay,subtree_check,all_squash,anonuid=%s,anongid=%s,fsid=5)' \
-    "$G" "$(id -u)" "$(id -g)" "$G" "$(id -u)" "$(id -g)")" 'the earlier run gave the good pool the IDs 4 and 5'
+guard=$(findmnt -nl -o TARGET --target "$G")
+is "$goodLines" "$(printf '%s *(ro,sync,no_wdelay,subtree_check,insecure_locks,all_squash,mountpoint=%s,anonuid=%s,anongid=%s,fsid=4)\n%s/dev *(rw,async,no_wdelay,subtree_check,all_squash,mountpoint=%s,anonuid=%s,anongid=%s,fsid=5)' \
+    "$G" "$guard" "$(id -u)" "$(id -g)" "$G" "$guard" "$(id -u)" "$(id -g)")" 'the earlier run gave the good pool the IDs 4 and 5'
 is "$(cat "$T/screen")" '' 'two pools that are ready give no warning'
 poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"7"$'\t'"$G"
 onlyGood 'a dead disk' "Storage pool ${B// /\\ } is not exported: its disk is not mounted. Mount it and $rest"
