@@ -637,10 +637,11 @@ Hand-edit `openapi.class.php` in the same commit:
 
 **A change to the v2 document must also be known to fog-sdk.** On a `working-*` pull
 request, the advisory check `fog-sdk knows the v2 API` runs fog-sdk's generator (branch
-`dev`) on the new document. It does not block the merge. It is red in two cases:
+`dev`) on the new document. It does not block the merge. It is red in three cases:
 
 - The generator refuses a new item.
-- A new route or field does not reach a client (TypeScript, Python or PowerShell).
+- A new route does not reach a client (TypeScript, Python or PowerShell).
+- A new field does not reach the TypeScript or Python client. PowerShell has no types for fields.
 
 When it is red, teach `spec/generators/v2` in FOGProject/fog-sdk as part of the same work.
 Merge that to fog-sdk's `dev`, then run the check again. A gap that is merged stops
