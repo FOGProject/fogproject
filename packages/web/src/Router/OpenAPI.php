@@ -3600,9 +3600,6 @@ class OpenAPI extends FOGBase
                         . 'now.'
                 ]
             ],
-            // Hardware models (#2651, ADR 0056). source and mode are plain
-            // strings in the column, so the enum is the only place the
-            // document can name the values the model accepts.
             'imageassociation' => [
                 'newest' => [
                     'description' => 'Whether this storage group holds the '
@@ -3618,6 +3615,9 @@ class OpenAPI extends FOGBase
                         . 'fits, and the answer is then that number.'
                 ],
             ],
+            // Hardware models (#2651, ADR 0056). source and mode are plain
+            // strings in the column, so the enum is the only place the
+            // document can name the values the model accepts.
             'hardwaremodelrule' => [
                 // `conditions` is in _getterShape(): the answer is no text.
                 'manufacturerid' => [
