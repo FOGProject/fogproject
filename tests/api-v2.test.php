@@ -68,7 +68,7 @@ $refused = static function ($label, $r, $status, $code) use ($t) {
         $status === $r['status'] && $code === $r['code']
         && 'application/problem+json' === $r['type']
         && !isset($r['json']['error'])
-        && 'preview' === ($r['headers']['fog-api-stability'] ?? '')
+        && 'stable' === ($r['headers']['fog-api-stability'] ?? '')
         && isset($r['headers']['fog-request-id'])
     );
 };

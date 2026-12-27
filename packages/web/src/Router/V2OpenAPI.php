@@ -217,9 +217,10 @@ final class V2OpenAPI extends FOGBase
                     'version' => '2.0.0',
                     'x-fog-stability' => ApiVersion::V2_STABILITY,
                     'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
-                    'description' => 'Version 2 of the FOG API. It is a '
-                        . 'preview: it can change without a deprecation '
-                        . 'period. Version 1 stays supported.',
+                    'description' => 'Version 2 of the FOG API. It is '
+                        . 'stable: it changes only by additions. A client '
+                        . 'must accept a field, and a value of an enum, that '
+                        . 'it does not know. Version 1 stays supported.',
                     'license' => ['name' => 'GPL-3.0', 'identifier' => 'GPL-3.0-only'],
                 ],
                 'servers' => [['url' => V2Router::base()]],
@@ -985,7 +986,7 @@ final class V2OpenAPI extends FOGBase
     private static function _classSchemas($class, array &$schemas)
     {
         $name = V2Routes::noun($class);
-        $read = $create = $update = $replaced = [];
+        $read = $create = $update = [];
         $hidden = RouteFieldPolicy::_hiddenValueFields($class);
         foreach (V2Entity::fields($class) as $field => $def) {
             $schema = $def['schema'] ?? self::_fieldSchema($class, $field, $def);
@@ -1074,9 +1075,6 @@ final class V2OpenAPI extends FOGBase
                 // Not the v1 text: v1 ignores another value, v2 refuses it.
                 $update[$field] = ['readOnly' => true, 'description' => self::CREATE_ONLY_TEXT] + $update[$field];
             }
-            if (V2Entity::WRITABLE === $def['mode']) {
-                $replaced[] = $field;
-            }
         }
         foreach (V2Entity::relations($class) as $field => $relation) {
             $list = [
@@ -1095,7 +1093,6 @@ final class V2OpenAPI extends FOGBase
                 continue;
             }
             $read[$field] = $create[$field] = $update[$field] = $list;
-            $replaced[] = $field;
         }
         $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
         $schemas[$name . 'List'] = self::_object(
@@ -1108,7 +1105,7 @@ final class V2OpenAPI extends FOGBase
         );
         $ops = V2Routes::operations($class);
         if (in_array('replace', $ops, true)) {
-            $schemas[$name . 'Replace'] = self::_object($update, $replaced);
+            $schemas[$name . 'Replace'] = self::_object($update, V2Entity::neededByPut($class));
             $schemas[$name . 'Patch'] = self::_object($update, []);
         }
         if (isset(V2Service::SECRETS[$class])) {
@@ -1858,7 +1855,7 @@ final class V2OpenAPI extends FOGBase
             'Location' => $header('The path of the new object.'),
             'CacheControl' => $header('`no-store`: the answer holds a secret.'),
             'RequestId' => $header('The id of this request, for support.'),
-            'Stability' => $header('`preview`: version 2 can change without notice.'),
+            'Stability' => $header('`stable`: version 2 changes only by additions.'),
             'WWWAuthenticate' => $header('`Bearer`. With `error="invalid_token"` when a token was sent and refused (RFC 6750 section 3).'),
             'RetryAfter' => [
                 'description' => 'Seconds to wait before the same request is tried again.',

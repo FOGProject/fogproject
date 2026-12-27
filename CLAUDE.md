@@ -635,6 +635,10 @@ Hand-edit `openapi.class.php` in the same commit:
 | added or renamed a route alias, or an optional trailing segment | the prose on the affected operation — aliases are collapsed to one documented path deliberately |
 | added a field to a special request body (e.g. the task body) | the literal property list in `_classPaths()` |
 
+v1 and v2 are frozen (ADR 0050). `tests/openapi-versioned-frozen.test.php` fails on
+a change that is not an addition. A new writable model field also needs an entry in
+`V2Entity::ADDED`, or every v2 `PUT` breaks.
+
 Two standing rules:
 
 - If a commit touches `route.class.php` and not `openapi.class.php`, say in the message why no

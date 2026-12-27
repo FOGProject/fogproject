@@ -1,0 +1,268 @@
+<?php
+/**
+ * The documents of the frozen API versions change only by additions
+ * (ADR 0050, section 5 and "The change policy of a frozen v2").
+ *
+ * It compares the v1 and the v2 document with the captures
+ * tests/fixtures/openapi-v1.json.gz and openapi-v2.json.gz. The rules are in
+ * tests/lib/openapi-frozen.php. The unversioned document has a stricter rule
+ * of its own, in openapi-unversioned-frozen.test.php.
+ *
+ * When it fails, read the policy in ADR 0050 first:
+ * - A new writable field that a PUT asks for: add it to V2Entity::ADDED.
+ * - The document was wrong, and the server always sent something else: correct
+ *   the document, and capture it again. Say so in the release notes.
+ * - The server now sends something else: the maintainer approves it, as an
+ *   amendment of ADR 0050. Then capture again.
+ * - Anything else needs a new version.
+ *
+ * An addition passes with no capture. It is protected from the next capture
+ * on, so capture again in the pull request that adds something:
+ * `php tests/openapi-versioned-frozen.test.php --capture`
+ * A capture refuses to hide a break: add --approved for one the policy allows.
+ *
+ * Usage: php tests/openapi-versioned-frozen.test.php [--capture [--approved]]
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/openapi-frozen.php';
+
+FogTestHarness::boot('openapi-versioned-frozen');
+FogTestHarness::fakeDb();
+if (!defined('FOG_VERSION')) {
+    define('FOG_VERSION', '1.9.0-versioned-frozen-test');
+}
+
+$t = new FogChecks();
+$documents = [
+    'v1' => (string)json_encode(\FOG\Router\OpenAPI::document(true)),
+    'v2' => (string)json_encode(\FOG\Router\V2OpenAPI::document()),
+];
+$capture = in_array('--capture', $argv, true);
+foreach ($documents as $version => $json) {
+    $fixture = __DIR__ . "/fixtures/openapi-$version.json.gz";
+    $was = is_readable($fixture) ? json_decode((string)gzdecode((string)file_get_contents($fixture))) : null;
+    $misses = $was instanceof \stdClass
+        ? OpenApiFrozen::misses($was, json_decode($json), 'v2' === $version)
+        : ['there is no captured document'];
+    if ($capture && ([] === $misses || in_array('--approved', $argv, true))) {
+        file_put_contents($fixture, gzencode($json, 9));
+        echo "captured $version: " . strlen($json) . " bytes\n";
+        continue;
+    }
+    $t->check(
+        "$version changed only by additions. The policy is in ADR 0050:\n    " . implode("\n    ", array_slice($misses, 0, 20)),
+        [] === $misses
+    );
+}
+
+// The rule must catch a change. Each case edits this small document.
+$base = <<<'JSON'
+{
+  "openapi": "3.1.0",
+  "info": {"version": "2.0.0", "x-fog-stability": "stable", "description": "a"},
+  "tags": [{"name": "hosts"}],
+  "paths": {"/hosts": {"post": {
+    "operationId": "Host_Create",
+    "security": [{"b": []}],
+    "parameters": [
+      {"$ref": "#/components/parameters/Key"},
+      {"name": "sort", "in": "query", "schema": {"$ref": "#/components/schemas/SortField"}}
+    ],
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/In"}}}},
+    "responses": {"201": {
+      "description": "x",
+      "headers": {"ETag": {"$ref": "#/components/headers/ETag"}},
+      "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Out"}}}
+    }}
+  }}},
+  "webhooks": {"host.created": {"post": {
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Event"}}}}
+  }}},
+  "components": {
+    "parameters": {"Key": {"name": "Key", "in": "header", "schema": {"type": "string"}}},
+    "headers": {"ETag": {"schema": {"type": "string"}}},
+    "schemas": {
+      "In": {"type": "object", "additionalProperties": false, "required": ["name"], "properties": {
+        "name": {"type": "string", "maxLength": 10},
+        "kind": {"$ref": "#/components/schemas/Kind"},
+        "seen": {"type": "string", "readOnly": true}
+      }},
+      "Out": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {
+        "id": {"type": "integer"},
+        "description": {"type": "string"},
+        "kind": {"$ref": "#/components/schemas/Kind"},
+        "state": {"type": "string", "enum": ["a"], "description": "A client must accept a value it does not know."},
+        "when": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+      }},
+      "Event": {"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}}},
+      "SortField": {"type": "string", "enum": ["id"]},
+      "Kind": {"type": "string", "enum": ["a", "b"]}
+    }
+  }
+}
+JSON;
+/** Whether the edited document passes. The edit gets it, its schemas and its operation. */
+$passes = static function (callable $edit, $openEnums = true) use ($base) {
+    $now = json_decode($base);
+    $edit($now, $now->components->schemas, $now->paths->{'/hosts'}->post);
+
+    return [] === OpenApiFrozen::misses(json_decode($base), $now, $openEnums);
+};
+$text = static function () {
+    return (object)['type' => 'string'];
+};
+$additions = [
+    'nothing' => static function () {
+    },
+    'a new path' => static function ($d) {
+        $d->paths->{'/new'} = (object)['get' => (object)['operationId' => 'New_Get', 'security' => []]];
+    },
+    'a new operation' => static function ($d) {
+        $d->paths->{'/hosts'}->get = (object)['operationId' => 'Host_List'];
+    },
+    'a new optional field of a request' => static function ($d, $s) use ($text) {
+        $s->In->properties->new = $text();
+    },
+    'a new field of an answer, always there' => static function ($d, $s) use ($text) {
+        $s->Out->properties->new = $text();
+        $s->Out->required[] = 'new';
+    },
+    'a new field of a webhook body, always there' => static function ($d, $s) use ($text) {
+        $s->Event->properties->new = $text();
+        $s->Event->required[] = 'new';
+    },
+    'a new enum value' => static function ($d, $s) {
+        $s->Kind->enum[] = 'c';
+    },
+    'a new optional parameter' => static function ($d, $s, $op) use ($text) {
+        array_unshift($op->parameters, (object)['name' => 'new', 'in' => 'query', 'schema' => $text()]);
+    },
+    'a looser limit of a request' => static function ($d, $s) {
+        $s->In->properties->name->maxLength = 20;
+    },
+    'a limit of a request that is gone' => static function ($d, $s) {
+        unset($s->In->properties->name->maxLength);
+    },
+    'a field that a request may now leave out' => static function ($d, $s) {
+        $s->In->required = [];
+    },
+    'a read-only field that can now be written' => static function ($d, $s) {
+        unset($s->In->properties->seen->readOnly);
+    },
+    'other words' => static function ($d, $s, $op) {
+        $d->info->description = 'b';
+        $op->responses->{'201'}->description = 'y';
+    },
+    'a deprecated operation' => static function ($d, $s, $op) {
+        $op->deprecated = true;
+    },
+    'a new minor version of the contract' => static function ($d) {
+        $d->info->version = '2.1.0';
+    },
+];
+foreach ($additions as $what => $edit) {
+    $t->check("$what passes", $passes($edit));
+}
+$breaks = [
+    'a path that is gone' => static function ($d) {
+        unset($d->paths->{'/hosts'});
+    },
+    'an operation that is gone' => static function ($d) {
+        unset($d->paths->{'/hosts'}->post);
+    },
+    'a renamed operation' => static function ($d, $s, $op) {
+        $op->operationId = 'Host_Make';
+    },
+    'a field that is gone' => static function ($d, $s) {
+        unset($s->Out->properties->description);
+    },
+    'a field of a request that is gone' => static function ($d, $s) {
+        unset($s->In->properties->kind);
+    },
+    'a new field that a request must hold' => static function ($d, $s) use ($text) {
+        $s->In->properties->new = $text();
+        $s->In->required[] = 'new';
+    },
+    'a field that an answer may now leave out' => static function ($d, $s) {
+        $s->Out->required = [];
+    },
+    'a field of a webhook body that may now be absent' => static function ($d, $s) {
+        $s->Event->required = [];
+    },
+    'another type' => static function ($d, $s) {
+        $s->Out->properties->id->type = 'string';
+    },
+    'another type of the field named description' => static function ($d, $s) {
+        $s->Out->properties->description->type = 'integer';
+    },
+    'an answer that can now be null' => static function ($d, $s) {
+        $s->Out->properties->id->type = ['integer', 'null'];
+    },
+    'an answer with another choice of types' => static function ($d, $s) {
+        array_pop($s->Out->properties->when->anyOf);
+    },
+    'an enum value that is gone' => static function ($d, $s) {
+        array_shift($s->Kind->enum);
+    },
+    'an enum where any value was taken' => static function ($d, $s) {
+        $s->In->properties->name->enum = ['x'];
+    },
+    'a new limit of a request' => static function ($d, $s) {
+        $s->In->properties->seen->maxLength = 5;
+    },
+    'a tighter limit of a request' => static function ($d, $s) {
+        $s->In->properties->name->maxLength = 5;
+    },
+    'a field that can no longer be written' => static function ($d, $s) {
+        $s->In->properties->name->readOnly = true;
+    },
+    'a new required parameter' => static function ($d, $s, $op) use ($text) {
+        $op->parameters[] = (object)['name' => 'new', 'in' => 'query', 'required' => true, 'schema' => $text()];
+    },
+    'a parameter that is now required' => static function ($d) {
+        $d->components->parameters->Key->required = true;
+    },
+    'a parameter that is gone' => static function ($d, $s, $op) {
+        array_pop($op->parameters);
+    },
+    'a new status code' => static function ($d, $s, $op) {
+        $op->responses->{'422'} = (object)['description' => 'x'];
+    },
+    'a status code that is gone' => static function ($d, $s, $op) {
+        unset($op->responses->{'201'});
+    },
+    'a header that is gone' => static function ($d, $s, $op) {
+        unset($op->responses->{'201'}->headers->ETag);
+    },
+    'another scope' => static function ($d, $s, $op) {
+        $op->security[0]->b[] = 'host.create';
+    },
+    'another stability' => static function ($d) {
+        $d->info->{'x-fog-stability'} = 'preview';
+    },
+    'a new major version of the contract' => static function ($d) {
+        $d->info->version = '3.0.0';
+    },
+];
+foreach ($breaks as $what => $edit) {
+    $t->check("$what fails", !$passes($edit));
+}
+// v1 has closed lists: a client was told that no other value comes.
+$t->check('on v1 a new value in a closed list of an answer fails', !$passes($additions['a new enum value'], false));
+$t->check('on v1 a list that says it is open can grow', $passes(static function ($d, $s) {
+    $s->Out->properties->state->enum[] = 'b';
+}, false));
+$t->check('on v1 a value that only a request sends can be new', $passes(static function ($d, $s) {
+    $s->SortField->enum[] = 'name';
+}, false));
+$t->finish();

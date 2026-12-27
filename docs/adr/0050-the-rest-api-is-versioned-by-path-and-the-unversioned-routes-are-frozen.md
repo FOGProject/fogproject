@@ -57,6 +57,70 @@ an exact match does not beat the other modes any more. The old sentence would
 make the frozen document false. A cursor sort on `order` is refused, because
 the column can be null.
 
+Amended 2026-12-27: **v2 is frozen.** See the next section.
+
+## Amended 2026-12-27 — v2 is frozen
+
+The maintainer approved the freeze on 2026-12-27. Both conditions of the freeze
+rule are met: `tests/openapi-contract-v2.test.php` walks every operation of the
+v2 document, so every group that `V2Routes` names, and the maintainer approves.
+v2 is frozen from the commit that adds this section.
+
+Every v2 answer sends `FOG-API-Stability: stable`. `x-fog-stability` in the v2
+document and `apiVersions` in `system/status` say `stable` too. v1 stays
+supported beside it.
+
+### The change policy of a frozen v2
+
+For v2 this replaces the table of section 5.
+
+**Allowed without an approval:**
+
+- a new route;
+- a new optional request field or query parameter;
+- a new response field;
+- a new enum value. Every enum of v2 is open, and `info.description` says so. A
+  client, and each SDK, must accept a value it does not know;
+- a looser validation rule;
+- a server fix that makes v2 do what its document says;
+- a 5xx that becomes the documented 4xx.
+
+**Allowed as a document fix.** The document is wrong, and the server has always
+sent something else. An example is a field documented as a string that the
+server always sends as an integer. Correct the document to match the server,
+generate the SDKs again, and put it in the release notes. The wire does not
+change, so no client that reads the wire breaks.
+
+**Needs the approval of the maintainer.** It is recorded here as an amendment
+with the reason, and it gets a release note:
+
+- a change on the wire to fix a bug: the type of a field, the meaning of a
+  field, or a status code that a client may rely on. Prefer a new field, and
+  deprecate the old one, when that fixes the bug;
+- a security fix that must refuse input v2 accepted, or hide a value it
+  answered. It cannot wait for a new version.
+
+**Needs a v3:**
+
+- removing a route or a field;
+- renaming a field;
+- a new required request field;
+- a stricter validation rule on existing input.
+
+### What holds the policy
+
+- `tests/openapi-versioned-frozen.test.php` compares the v1 and the v2 document
+  with a captured copy, and fails on anything but an addition. The unversioned
+  document had such a test since section 2 froze it, and v1 had none. A captured
+  copy changes only for an addition, or for a change this policy allows.
+- The test reads the document. A change on the wire that the document does not
+  show is for the contract walk and the review.
+- **A new writable field needs an entry in `V2Entity::ADDED`.** `PUT` names every
+  writable field, so a new one would break every client that sends a `PUT`. A
+  field with an entry can be left out and keeps its value. A plugin lists its
+  own fields as `v2Added` in `API_CLASS_POLICY`. The captured document has no
+  plugin class, so no test of core checks a plugin.
+
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 
 This closes the open points of the v2 preview, amended below on the same day.
@@ -393,6 +457,8 @@ server, in any language, implements the v2 contract.
 date is decided. v2 adds no `Deprecation` header to a v1 answer.
 
 ### Stability
+
+Superseded 2026-12-27: v2 is frozen, see above. This was the state before.
 
 - v2 is a **preview**. Every v2 answer sends `FOG-API-Stability: preview`, and
   the v2 document sets `x-fog-stability: preview` in `info`.
@@ -909,6 +975,9 @@ stability (`stable` or `preview`; other values can be added).
 redirect instead while the API is off or a schema update waits.
 
 ### 5. Breaking versus additive
+
+This is the table of v1. A frozen v2 has its own policy, see "The change policy
+of a frozen v2".
 
 | Additive (any 1.x release, no new version) | Breaking (needs `v2`) |
 |---|---|

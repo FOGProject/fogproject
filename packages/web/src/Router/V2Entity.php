@@ -242,6 +242,17 @@ final class V2Entity extends FOGBase
      */
     const TAG_FIELD = 'etag';
     /**
+     * The writable fields and lists of ids that core classes got after the
+     * freeze of v2: class => v2 names. A PUT may leave one out, and then keeps
+     * its value. Without an entry here, a new column breaks every client that
+     * sends a PUT (ADR 0050). tests/openapi-versioned-frozen.test.php fails
+     * until it has one. A plugin declares its own with `v2Added` in
+     * API_CLASS_POLICY.
+     *
+     * @var array<string, string[]>
+     */
+    const ADDED = [];
+    /**
      * The field tables built so far, by class.
      *
      * @var array
@@ -372,6 +383,31 @@ final class V2Entity extends FOGBase
         }
 
         return self::$_fields[$class] = $fields;
+    }
+    /**
+     * The names a PUT must hold: every writable field and list of ids, but
+     * not one that was added after the freeze.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return string[]
+     */
+    public static function neededByPut($class)
+    {
+        $modes = array_map(
+            static function (array $item) {
+                return $item['mode'] ?? self::WRITABLE;
+            },
+            self::fields($class) + self::relations($class)
+        );
+
+        return array_values(
+            array_diff(
+                array_keys($modes, self::WRITABLE, true),
+                self::ADDED[$class] ?? [],
+                Route::apiClassPolicy($class)['v2Added']
+            )
+        );
     }
     /**
      * The v2 name of a field: the one a plugin declares for it, else the one
@@ -1120,10 +1156,8 @@ final class V2Entity extends FOGBase
             $vars->{$field['key']} = $converted ?? (null === $field['schema'] ? '' : []);
         }
         if ($replace) {
-            foreach (array_merge(array_keys($fields), array_keys($relations)) as $name) {
-                if (!array_key_exists($name, $given)
-                    && self::WRITABLE === ($relations[$name]['mode'] ?? $fields[$name]['mode'] ?? self::WRITABLE)
-                ) {
+            foreach (self::neededByPut($class) as $name) {
+                if (!array_key_exists($name, $given)) {
                     $errors[] = self::fieldError($name, 'validation.required', _('PUT replaces the object, so it needs every writable field. Use PATCH to change some.'));
                 }
             }

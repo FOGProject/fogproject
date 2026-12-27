@@ -75,7 +75,7 @@ class WebhookManagement extends FOGPage
     {
         return [
             'v1' => _('API v1'),
-            'v2' => _('API v2 (preview)')
+            'v2' => _('API v2')
         ];
     }
     /**
@@ -188,7 +188,7 @@ class WebhookManagement extends FOGPage
                 . '>' . \Initiator::e($label) . '</option>';
         }
         $body .= '</select><small class="form-text text-muted">'
-            . _('The field names in the data FOG sends. API v2 is a preview and can change.')
+            . _('The field names in the data FOG sends.')
             . '</small></div></div>';
         $body .= '<div class="row mb-3"><div class="col-sm-9 offset-sm-3">'
             . '<div class="form-check">'
