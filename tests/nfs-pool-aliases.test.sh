@@ -94,7 +94,7 @@ check grep -Fx "${namespace}42/dev *(rw,fsid=42)" "$work/runtime/exports"
 check _printPoolAliasManualInstructions "$work/fog-pools-v4.exports" "$work/runtime/exports" 2
 manual=$(_printPoolAliasManualInstructions "$work/fog-pools-v4.exports" "$work/runtime/exports" 3)
 check grep -Fx '  rc-update del fog-pool-aliases default' <<< "$manual"
-check test "$(grep -F '  umount -- ' <<< "$manual")" = "$(printf '  umount -- %s42/dev\n  umount -- %s42' "$namespace" "$namespace")"
+check test "$(tail -n 3 <<< "$manual")" = "$(printf '  umount -- %s42/dev\n  umount -- %s42\n  rmdir -- %s42' "$namespace" "$namespace" "$namespace")"
 
 busy=1
 if _unmountPoolAliases "$state" "$namespace" 2> "$work/error"; then
@@ -120,6 +120,7 @@ printf 'foreign inode\n' > "$state/target-42"
 check _restorePoolAliases "$state" "$namespace"
 check test ! -s "$work/mounts"
 check test -d "${namespace}42"
+check test "$(cat "$state/target-42")" = 'foreign inode'
 check test "$(wc -l < "$work/binds")" -eq 2
 
 # The purge asks the kernel table: a listed bind counts also when its folder

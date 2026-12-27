@@ -9365,12 +9365,16 @@ renderStoragePoolExports() {
     shift 2
     local -A used=([0]=1 [1]=1) previous=() adminPaths=()
     local input
-    for input in "$@"; do
+    # The caller sets storagePoolAliasExports to the saved NFSv4 alias exports.
+    # Their live copy is empty while the installer runs.
+    for input in "$@" "${storagePoolAliasExports:-}"; do
         [[ -f $input && $input != "$old" ]] || continue
         while IFS=$'\t' read -r path fsid; do
             if [[ -n $path ]]; then adminPaths[$path]=1; fi
             if [[ -n $fsid ]]; then used[$fsid]=1; fi
         done < <(awk '
+            # The other pool file reserves this ID. It does not export the path.
+            /^# Reserved: / && match($0, /fsid=[0-9]+/) { printf "-\t%d\n", substr($0,RSTART+5,RLENGTH-5)+0; next }
             /^[[:space:]]*($|#)/ { next }
             {
                 path = $1
@@ -9440,8 +9444,9 @@ renderStoragePoolExports() {
     # A skipped pool gets its IDs again when it is back, and no other pool gets
     # them until then: a client that still has it mounted would reach the other
     # pool. The next run reads these comments. The paths come from the previous
-    # file of the installer, never from the plan.
-    if [[ ${#storagePoolSkips[@]} -gt 0 ]]; then
+    # file of the installer, never from the plan. The NFSv4 aliases set
+    # _keepStoragePoolIDs, so the IDs of an alias that is gone are never reused.
+    if [[ ${#storagePoolSkips[@]} -gt 0 || ${_keepStoragePoolIDs:-no} == yes ]]; then
         for path in "${!kept[@]}"; do
             [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}" || return 1
         done
@@ -9503,6 +9508,7 @@ configureStoragePools() {
     local plan="$1" dir="${2:-/etc/fog}"
     local exports="${nfsfogexports%.exports}-pools.exports"
     local oldExports="$exports"
+    local storagePoolAliasExports="$dir/storage-pool-aliases/exports"
     # A live file is there when it could not be set aside. It is the one to
     # replace, so its pools are not exports of the administrator.
     [[ ! -e $exports ]] && _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"
