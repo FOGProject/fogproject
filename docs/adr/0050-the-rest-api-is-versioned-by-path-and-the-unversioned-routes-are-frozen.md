@@ -59,6 +59,11 @@ the column can be null.
 
 Amended 2026-12-27: **v2 is frozen.** See the next section.
 
+Amended 2026-12-27 (#4049): `dataState` of an image changes from boolean to
+integer in the v1 document and answer. It has three values. This breaks the
+rule of section 5 for v1, and the maintainer approved it on 2026-12-27: the
+column is new in 1.9, so no release has sent the field.
+
 ## Amended 2026-12-27 — v2 is frozen
 
 The maintainer approved the freeze on 2026-12-27. Both conditions of the freeze
@@ -153,6 +158,21 @@ maintainer approved each one:
   nothing, a rename breaks the settings of the module, and a delete drops its host
   links. `/modules` keeps `GET`, `PUT` and `PATCH`, and only `isDefault` can
   change. `/module-associations` and v1 do not change.
+- **`dataState` of an image and `diskSelect` of a task are a number** (2026-12-27,
+  #4049). They have the values 0, 1 and 2, and the document said boolean, so the
+  server answered a number for 2 that the document did not allow, and a client
+  could not write a 2 to `diskSelect`. `dataState` is a number in v1 too: its column is new in
+  1.9. `diskselect` of v1 is in FOG 1.8, so its type stays.
+
+A third field of that kind, `newest` of an image association, is on for 1 and 2.
+It is a boolean in v2, and the server now answers `true` for both. That makes v2
+do what its document says, so it needed no approval.
+
+**A `tinyint(1)` column is a boolean in v1 and v2. A column with more than two
+values must not be one.** `taskDiskSelect` is the one exception, because v1 has it
+in a release: `V2Entity::NUMBERS` makes it a number in v2.
+`tests/openapi-v2-names.test.php` stops a boolean field
+whose name says that it is a state, a mode or a choice.
 
 ### Changed on the day of the freeze
 

@@ -6,6 +6,7 @@
  *    row changes;
  *  - a second run of the step changes nothing;
  *  - the column is NOT NULL with the default 0;
+ *  - the #4049 step then makes the column a number and keeps every value;
  *  - a new Image saved without dataState reads 0.
  *
  * Needs FOG_TEST_DSN; skips without it.
@@ -87,6 +88,29 @@ $t->check(
     'NO' === ($column['n'] ?? null) && '0' === trim((string)($column['d'] ?? ''), "'")
     && 0 === strpos((string)($column['t'] ?? ''), 'tinyint')
 );
+
+// ----- the step that makes it a number (#4049)
+
+$modes = array_column(Schema::namedSteps(), null, 'id')['gh4049-image-data-state-modes'] ?? null;
+if (!$t->check('the #4049 step is registered', null !== $modes)) {
+    $t->finish();
+}
+$pdo->exec("UPDATE `images` SET `imageDataState` = 2 WHERE `imageName` = 'legacy-wim'");
+$pdo->exec("UPDATE `images` SET `imageDataState` = 1 WHERE `imageName` = 'legacy-pc'");
+$before = $rows();
+$statements = $modes['run']();
+$t->check('it returns one statement', 1 === count($statements));
+foreach ($statements as $statement) {
+    $pdo->exec($statement);
+}
+$t->check('every stored value stays', $before === $rows());
+$type = (string)$pdo->query(
+    "SELECT CONCAT(`COLUMN_TYPE`, ' ', `IS_NULLABLE`, ' ', `COLUMN_DEFAULT`) FROM `information_schema`.`COLUMNS`"
+    . " WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'images' AND `COLUMN_NAME` = 'imageDataState'"
+)->fetchColumn();
+// MySQL 8.0.19 and newer show no width.
+$t->check("the column is no tinyint(1) after it: $type", 1 === preg_match('/^tinyint(\(4\))? NO 0$/D', $type));
+$t->check('a second run of it returns no statement', [] === $modes['run']());
 
 // ----- a new image
 
