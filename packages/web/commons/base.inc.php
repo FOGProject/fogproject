@@ -11,9 +11,7 @@ declare(strict_types=1);
  * @link     https://fogproject.org
  */
 
-use FOG\Base\FOGBase;
 use FOG\Base\LoadGlobals;
-use FOG\Router\HttpsOnly;
 
 // The empty needle must short-circuit to true, matching PHP 8's str_contains()
 // -- "" is contained in every string. It cannot be left to strpos(), which on
@@ -49,7 +47,6 @@ header('X-Content-Type-Options: nosniff');
 // HSTS must only be sent over HTTPS (RFC 6797 §8.1). Sending it over HTTP
 // causes browsers to cache the upgrade directive and silently convert
 // subsequent HTTP requests to HTTPS, breaking dual HTTP+HTTPS setups.
-// The end of this file sends it for a trusted TLS proxy.
 if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
     header('Strict-Transport-Security: max-age=31536000');
 }
@@ -75,13 +72,3 @@ Initiator::startInit();
 // Load global constants and functions.
 require BASEPATH . "commons/text.php";
 new LoadGlobals();
-
-// HSTS behind a proxy that ends TLS. The list of trusted proxies is in the
-// database, so this cannot run with the headers above. Only a request with the
-// proxy header reads it.
-if (isset($_SERVER['HTTP_X_FORWARDED_PROTO'])
-    && !empty($GLOBALS['DB'])
-    && HttpsOnly::requestIsHttps($_SERVER, (string)FOGBase::getSetting('FOG_API_TRUSTED_PROXIES'))
-) {
-    header('Strict-Transport-Security: max-age=31536000');
-}
