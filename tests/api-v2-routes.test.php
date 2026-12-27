@@ -228,7 +228,7 @@ foreach (array_keys(V2Routes::ACTIONS) as $path) {
 foreach (Route::$readOnlyClasses as $class) {
     $t->check("$class is read-only", isset($verbs[$class]) && ['GET'] === array_values(array_unique($verbs[$class])));
 }
-foreach (V2Routes::LINKED_BY_LIST as $class) {
+foreach (array_merge(V2Routes::LINKED_BY_LIST, V2Routes::FIXED_LIST) as $class) {
     $t->check("$class changes and is not made or deleted", ['GET', 'PATCH', 'PUT'] === (static function (array $v) {
         $v = array_values(array_unique($v));
         sort($v);

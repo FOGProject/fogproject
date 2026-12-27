@@ -592,6 +592,19 @@ $r = $call('PUT', '/roles/2', ['userIds' => [3]] + $r['json'], ['HTTP_IF_MATCH' 
 $t->check('a PUT with a current tag removes a member: ' . $r['body'], 200 === $r['status'] && [3] === $r['json']['userIds']);
 
 // What a group grants.
+// The modules are a fixed list in the code of FOG (#4044).
+$module = (int)$one('SELECT MIN(`id`) FROM `modules`');
+$was = $call('GET', "/modules/$module")['json'];
+$count = $one('SELECT COUNT(*) FROM `modules`');
+$t->check('no module is made', 405 === $call('POST', '/modules', ['name' => 'X', 'shortName' => 'x'])['status']);
+$t->check('or deleted', 405 === $call('DELETE', "/modules/$module")['status'] && $count === $one('SELECT COUNT(*) FROM `modules`'));
+foreach (['name', 'shortName', 'description'] as $field) {
+    $r = $call('PATCH', "/modules/$module", [$field => 'renamed']);
+    $t->check("$field of a module is read-only: " . $r['body'], 422 === $r['status'] && [$field] === array_column($r['json']['errors'], 'field'));
+}
+$r = $call('PUT', "/modules/$module", ['isDefault' => !$was['isDefault']]);
+$t->check('its default changes: ' . $r['body'], 200 === $r['status'] && $was['isDefault'] !== $r['json']['isDefault'] && $was['name'] === $r['json']['name']);
+$t->check('and back', 200 === $call('PATCH', "/modules/$module", ['isDefault' => $was['isDefault']])['status']);
 $grants = ['snapinIds' => [1, 2], 'printerIds' => [1], 'moduleIds' => [1]];
 $r = $call('PATCH', '/groups/1', $grants);
 $t->check('a group carries its grants: ' . $r['body'], 200 === $r['status'] && $grants === array_intersect_key($r['json'], $grants));

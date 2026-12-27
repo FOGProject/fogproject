@@ -92,6 +92,8 @@ final class V2Entity extends FOGBase
         'multicastsession' => ['siteID' => self::CREATE_ONLY],
         // Plugin::getPlugins() writes it from the plugin's own files.
         'plugin' => ['icon' => self::READ_ONLY],
+        // The code of FOG finds a module by these (V2Routes::FIXED_LIST).
+        'module' => ['name' => self::READ_ONLY, 'shortName' => self::READ_ONLY, 'description' => self::READ_ONLY],
         // The list of the parent writes these links (V2Routes::LINKED_BY_LIST).
         'macaddressassociation' => ['hostID' => self::READ_ONLY, 'mac' => self::READ_ONLY, 'primary' => self::READ_ONLY],
         'snapinassociation' => ['hostID' => self::READ_ONLY, 'snapinID' => self::READ_ONLY],

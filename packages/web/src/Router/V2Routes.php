@@ -170,6 +170,12 @@ final class V2Routes extends FOGBase
      */
     const PLUGIN_GROUP = 'plugins';
     /**
+     * The classes whose rows are a fixed list in the code of FOG, so a client
+     * makes and deletes none of them. A new client module does nothing, and
+     * the hosts lose the links of a deleted one (#4044).
+     */
+    const FIXED_LIST = ['module'];
+    /**
      * Where the class of a plugin lives. A plugin class can then never take a
      * path that core adds later.
      */
@@ -483,19 +489,20 @@ final class V2Routes extends FOGBase
         }
         $create = Route::createEditClasses();
         $write = Route::writableClasses();
+        $kept = array_merge(self::LINKED_BY_LIST, self::FIXED_LIST);
         foreach (self::groups() as $group => $classes) {
             foreach ($classes as $class => $base) {
                 $one = $base . '/{id}';
                 $routes[] = self::_entry('GET', $base, 'list', $class, 'list', $group);
                 $routes[] = self::_entry('GET', $one, 'indiv', $class, 'get', $group);
                 if (in_array($class, $create, true)) {
-                    if (!in_array($class, self::NOT_CREATED, true) && !in_array($class, self::LINKED_BY_LIST, true)) {
+                    if (!in_array($class, self::NOT_CREATED, true) && !in_array($class, $kept, true)) {
                         $routes[] = self::_entry('POST', $base, 'create', $class, 'create', $group);
                     }
                     $routes[] = self::_entry('PUT', $one, 'update', $class, 'replace', $group);
                     $routes[] = self::_entry('PATCH', $one, 'update', $class, 'patch', $group);
                 }
-                if (in_array($class, $write, true) && !in_array($class, self::LINKED_BY_LIST, true)) {
+                if (in_array($class, $write, true) && !in_array($class, $kept, true)) {
                     $routes[] = self::_entry('DELETE', $one, 'delete', $class, 'delete', $group);
                 }
                 if ('host' === $class || 'group' === $class) {
