@@ -185,6 +185,9 @@ jobs:
           # EVERY added or removed line in every patch matches PIN_LINE (a
           # bump such as v1.6.37 -> v1.6.38). It skips everything except
           # `release pins resolve`, which reads the pins, and these tests.
+          # Documentation beside the pin (the release notes) does not count;
+          # it adds DOC_TESTS. (#4042: one line of release notes beside a
+          # fog-plugins pin ran every database test.)
           # Add a test here when it starts to read a pin value or the pin
           # line format. installer-udpcast-ipv6 reads FOG_UDPCAST_VERSION
           # through lib/common/config.sh and downloads that release.
@@ -238,8 +241,8 @@ jobs:
             docs_only=false all=false
           fi
 
-          # Pin-only: every file matches PIN_FILES AND every changed line in every
-          # patch is a pin line. Any doubt (a file without a patch, a jq
+          # Pin-only: every non-docs file matches PIN_FILES AND every changed
+          # line in its patch is a pin line. Any doubt (a file without a patch, a jq
           # failure) leaves pin_only=false: the filter fails toward running
           # more. The API patch has no ---/+++ file header; a line that
           # starts with them is treated as a changed line and so fails the
@@ -255,11 +258,13 @@ jobs:
           fi
 
           pin_only=false
-          if [ "$all" = false ] && [ "$docs_only" = false ] && [ "$workflow_only" = false ]; then
-            notpin=$(printf '%s\n' "$files" | grep -Ev -- "$PIN_FILES" || true)
+          if [ "$all" = false ] && [ "$docs_only" = false ] && [ "$workflow_only" = false ] \
+             && [ -z "$vendordocs" ]; then
+            notpin=$(printf '%s\n' "$nondocs" | grep -Ev -- "$PIN_FILES" || true)
             if [ -z "$notpin" ]; then
-              if badlines=$(printf '%s' "$resp" | PIN_LINE="$PIN_LINE" jq -r '
+              if badlines=$(printf '%s' "$resp" | PIN_LINE="$PIN_LINE" DOCS="$DOCS" jq -r '
                   .files[]
+                  | select(.filename | test($ENV.DOCS) | not)
                   | if (.patch == null or .patch == "") then "NOPATCH " + .filename
                     else .patch | split("\n")[]
                       | select(startswith("+") or startswith("-") or startswith("\\"))
@@ -283,7 +288,9 @@ jobs:
           elif [ "$workflow_only" = true ]; then
             suite_tests=$WORKFLOW_TESTS phpstan=false db_floor=false schema=false upgrade=false vendor=false pins=false
           elif [ "$pin_only" = true ]; then
-            suite_tests=$PIN_TESTS phpstan=false db_floor=false schema=false upgrade=false vendor=false pins=true
+            suite_tests=$PIN_TESTS
+            if [ "$files" != "$nondocs" ]; then suite_tests="$PIN_TESTS $DOC_TESTS"; fi
+            phpstan=false db_floor=false schema=false upgrade=false vendor=false pins=true
           else
             suite_tests= phpstan=true db_floor=true
             schema=$(bool matches "$SCHEMA")
