@@ -221,18 +221,16 @@ final class V2Name
         return 1 === preg_match('/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/D', $text);
     }
     /**
-     * Whether a name may stand for a field: the letters of its key, in
-     * camelCase.
+     * Whether a text is a field name of v2: camelCase, and an acronym is a
+     * word.
      *
-     * @param string $name The declared name.
-     * @param string $key  The key of the model.
+     * @param string $name The text.
      *
      * @return bool
      */
-    public static function isFieldName($name, $key)
+    public static function isFieldName($name)
     {
-        return 1 === preg_match('/^[a-z][a-z0-9]*([A-Z][a-z0-9]+)*$/D', $name)
-            && strtolower($name) === strtolower(str_replace('_', '', $key));
+        return 1 === preg_match('/^[a-z][a-z0-9]*([A-Z][a-z0-9]+)*$/D', $name);
     }
     /**
      * The words a name shows: broken at an underscore, at a capital after a

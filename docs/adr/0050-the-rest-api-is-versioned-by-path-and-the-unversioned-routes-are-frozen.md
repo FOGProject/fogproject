@@ -431,9 +431,10 @@ data. The create of a host, an image or a snapin then stays one request.
   never lost to a declaration. If two defaults are equal, the first class by name
   keeps it, and the other gets its lowercased class name.
 - A field of a plugin follows `V2Name`. A run-together name has no word breaks to
-  find, so a plugin can declare `v2Fields`: the model's key and the same letters
-  with the breaks. A declaration that changes a letter is logged and not used,
-  because the name is not a translation.
+  find, so a plugin can declare `v2Fields`: the model's key and its v2 name. It is also
+  for a key that is spelled wrong (`userNamAttr` is `userNameAttr`), because the
+  freeze holds a wrong name until v3. A declaration that is not camelCase, or that
+  another field has, is logged and not used.
 
 ### The values of a field
 
@@ -606,8 +607,9 @@ server changes a body.
   `nfsLastMemberId`, `computerDn`.
 - A run-together v1 name is split at its words: `storagegroupID` is
   `storageGroupId`, `lastcheckin` is `lastCheckin`.
-- The name changes in case and word breaks only. It is not a translation of
-  the v1 name, so a reader can map one to the other.
+- The name of a core field changes in case and word breaks only. It is not a
+  translation of the v1 name, so a reader can map one to the other. A plugin can
+  declare a corrected name ("Plugin paths and names").
 - A list of ids of a related resource ends in `Ids`: `snapinIds`.
 - A path segment is the plural noun in kebab-case.
 - An enum value keeps its spelling, except in the two fields that "The values of

@@ -29,7 +29,7 @@ function apiRouteRigHook($db)
         . ' protected $databaseTable = "widget";'
         . ' protected $databaseFields = ["id" => "wID", "name" => "wName", "hostID" => "wHostID",'
         . ' "on" => "wOn", "secret" => "wSecret", "when" => "wWhen", "ratio" => "wRatio", "madeby" => "wMadeBy", "level" => "wLevel"];'
-        . ' protected $databaseFieldsRequired = ["name"]; }'
+        . ' protected $databaseFieldsRequired = ["name", "ratio", "madeby"]; }'
         . ' class WidgetManager extends \FOG\Base\FOGManagerController { public $tablename = "widget"; }'
         . ' class WidgetBoxLink extends Widget {} class WidgetCopy extends Widget {}'
         . ' class WidgetKey extends Widget {} class WidgetAddress extends Widget {}'
@@ -46,7 +46,7 @@ function apiRouteRigHook($db)
         }
         public function policy($arguments)
         {
-            $arguments['policies']['widget'] = ['v2Fields' => ['ratio' => 'factor', 'madeby' => 'madeBy'], 'v2Added' => ['madeBy'],
+            $arguments['policies']['widget'] = ['v2Fields' => ['ratio' => 'factor', 'madeby' => 'madeBy', 'on' => 'name', 'when' => 'When', 'id' => 'widgetId', 'level' => 'etag', 'hostID' => 'owner', 'secret' => 'owner'], 'v2Added' => ['madeBy'],
                 'v2Values' => ['level' => ['one-level' => ['1', ''], 'subtree' => ['2']], 'name' => ['a' => '1'], 'madeby' => ['x' => [1 => 'fog']], 'ratio' => ['x' => ['1']]]];
             $arguments['policies']['widgetboxlink'] = ['v2Path' => 'box-links'];
             $arguments['policies']['widgetcopy'] = ['v2Path' => 'widgets'];
@@ -105,21 +105,28 @@ $call = static function ($method, $path, $body = null, array $env = []) use ($db
     return $r;
 };
 
-$row = ['id' => 1, 'name' => 'a', 'hostId' => 1, 'on' => true, 'when' => '2026-12-01T00:00:00Z', 'ratio' => 1.5, 'madeBy' => 'fog', 'level' => 'one-level'];
+$row = ['id' => 1, 'name' => 'a', 'hostId' => 1, 'on' => true, 'when' => '2026-12-01T00:00:00Z', 'factor' => 1.5, 'madeBy' => 'fog', 'level' => 'one-level'];
 $r = $call('GET', '/ext/widgets/1');
 $t->check('one object is typed and has no secret: ' . $r['body'], $row === array_diff_key($r['json'], ['etag' => 1]) && $r['json']['etag'] === $r['headers']['etag']);
 $r = $call('GET', '/ext/widgets');
 $t->check('so is a list', $row === array_diff_key((array)($r['json']['data'][0] ?? []), ['etag' => 1]) && isset($r['json']['data'][0]['etag']) && 2 === $r['json']['page']['total']);
 $t->check('a filter on the secret is a 422', 422 === $call('GET', '/ext/widgets?filter[secret]=TOPSECRET')['status']);
-$r = $call('PUT', '/ext/widgets/1', ['ratio' => 1.75] + $row);
-$t->check('a PUT works', 200 === $r['status'] && 1.75 === $r['json']['ratio']);
+$r = $call('PUT', '/ext/widgets/1', ['factor' => 1.75] + $row);
+$t->check('a PUT works', 200 === $r['status'] && 1.75 === $r['json']['factor'] && '1.75' === $pdo->query('SELECT `wRatio` FROM `widget` WHERE `wID` = 1')->fetchColumn());
 $t->check('and keeps the secret it left out', 'TOPSECRET' === $pdo->query('SELECT `wSecret` FROM `widget` WHERE `wID` = 1')->fetchColumn());
 // A field that a later release of the plugin added (ADR 0050, the freeze).
 $r = $call('PUT', '/ext/widgets/1', array_diff_key($row, ['madeBy' => 1]));
 $t->check('a PUT may leave out a field added later, and keeps it: ' . $r['body'], 200 === $r['status'] && 'fog' === ($r['json']['madeBy'] ?? null));
-$r = $call('PUT', '/ext/widgets/1', array_diff_key($row, ['ratio' => 1]));
-$t->check('but no other field', 422 === $r['status'] && ['ratio'] === array_column($r['json']['errors'] ?? [], 'field'));
-$r = $call('POST', '/ext/widgets', ['name' => 'c', 'secret' => 'TOPSECRET']);
+$r = $call('PUT', '/ext/widgets/1', array_diff_key($row, ['factor' => 1]));
+$t->check('but no other field', 422 === $r['status'] && ['factor'] === array_column($r['json']['errors'] ?? [], 'field'));
+$r = $call('POST', '/ext/widgets', ['name' => 'c', 'madeBy' => 'fog']);
+$t->check('a refusal names the v2 field: ' . $r['status'] . $r['body'], 422 === $r['status'] && ['factor'] === array_column($r['json']['errors'] ?? [], 'field') && false === strpos($r['body'], '"ratio"'));
+// The write service refuses a blank, by the model's key (V2Entity::renameProblem()).
+$r = $call('POST', '/ext/widgets', ['name' => 'c', 'factor' => 1, 'madeBy' => ' ']);
+$t->check('a refusal of the write service too: ' . $r['status'] . $r['body'], 422 === $r['status'] && ['madeBy'] === array_column($r['json']['errors'] ?? [], 'field') && false === strpos($r['body'], 'madeby'));
+$r = $call('GET', '/ext/widgets?fields=ratio');
+$t->check('and so does a refused field list: ' . $r['status'] . $r['body'], 422 === $r['status'] && false !== strpos($r['body'], 'factor'));
+$r = $call('POST', '/ext/widgets', ['name' => 'c', 'secret' => 'TOPSECRET', 'factor' => 1, 'madeBy' => 'fog']);
 $t->check('a create works', 201 === $r['status'] && '/fog/api/v2/ext/widgets/3' === ($r['headers']['location'] ?? ''));
 // A column that holds a code (v2Values). A map of another shape is not used.
 $r = $call('PATCH', '/ext/widgets/2', ['level' => 'subtree']);
@@ -137,10 +144,14 @@ foreach (['/ext/box-links' => 'the declared path', '/ext/widget-copies' => 'a ta
     $t->check("$what: $path", isset($doc['paths'][$path]));
 }
 // ratio is a number: the type check below fails if its map is used.
-$t->check('a declared name cannot be another word', isset($schema['ratio']) && !isset($schema['factor']));
+$t->check('a declared name can be another word', isset($schema['factor']) && !isset($schema['ratio']));
+$t->check('but not the name of another field, and only camelCase', isset($schema['on'], $schema['when']) && !isset($schema['When']) && 'string' === ($schema['name']['type'] ?? ''));
+$t->check('nor of the tag, nor one name twice, and the id keeps its own', isset($schema['id'], $schema['level'], $schema['hostId']) && !isset($schema['widgetId']) && !isset($schema['owner']));
+$r = $call('GET', '/ext/widgets?filter[factor][gt]=2&sort=-factor');
+$t->check('a filter and a sort take the declared name: ' . $r['body'], [2] === array_column($r['json']['data'] ?? [], 'id'));
 $t->check(
     'the document says the same of a PUT',
-    ['name', 'hostId', 'on', 'when', 'ratio', 'level'] === ($doc['components']['schemas']['ExtWidgetReplace']['required'] ?? null)
+    ['name', 'hostId', 'on', 'when', 'factor', 'level'] === ($doc['components']['schemas']['ExtWidgetReplace']['required'] ?? null)
 );
 $level = $schema['level'] ?? [];
 $level = isset($level['$ref']) ? $doc['components']['schemas'][basename($level['$ref'])] : $level;
@@ -149,7 +160,7 @@ $t->check('a map of another shape leaves the field a text', [] === preg_grep('/e
 $t->check('the document has the path', isset($doc['paths']['/ext/widgets/{id}']['patch']));
 $t->check(
     'and the types',
-    'number' === ($schema['ratio']['type'] ?? '') && 'boolean' === ($schema['on']['type'] ?? '')
+    'number' === ($schema['factor']['type'] ?? '') && 'boolean' === ($schema['on']['type'] ?? '')
     && !isset($schema['secret']) && true === ($doc['components']['schemas']['ExtWidgetPatch']['properties']['secret']['writeOnly'] ?? null)
 );
 
