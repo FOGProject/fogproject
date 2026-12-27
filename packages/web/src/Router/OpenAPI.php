@@ -7084,9 +7084,11 @@ class OpenAPI extends FOGBase
                         'version' => ['type' => 'string', 'example' => 'v1'],
                         'stability' => [
                             'type' => 'string',
+                            // No enum: a new value in a closed list would be
+                            // a breaking change (ADR 0050, section 5).
                             'description' => _('`stable`: the version changes only by additions. '
-                                . '`preview`: it can still change.'),
-                            'enum' => ['stable', 'preview']
+                                . '`preview`: it can still change. Other values can be added.'),
+                            'example' => 'stable'
                         ]
                     ]
                 ]
