@@ -5232,7 +5232,7 @@ msgid "Delete generation {generation} of this image? It cannot be restored after
 msgstr "このイメージの第 {generation} 世代を削除しますか？削除後は復元できません。"
 
 msgid "Delete manufacturer failed!"
-msgstr "メーカー情報の削除に失敗しました！"
+msgstr "製造元の削除に失敗しました！"
 
 msgid "Delete permanently"
 msgstr "完全に削除"
@@ -5258,7 +5258,7 @@ msgid "Delete the script %s? This cannot be undone."
 msgstr "スクリプト %s を削除しますか？この操作は元に戻せません。"
 
 msgid "Delete this manufacturer and its aliases?"
-msgstr "このメーカーとその別名をすべて削除しますか？"
+msgstr "この製造元とその別名をすべて削除しますか？"
 
 msgid "Delete this server? Its images stay on this server as local images."
 msgstr ""
@@ -5284,7 +5284,7 @@ msgid "Deleted Menu Items"
 msgstr "削除済みメニュー項目"
 
 msgid "Deleted Menu Items Failed"
-msgstr "メニュー項目の削除に失敗しました"
+msgstr "削除済みメニュー項目を表示できませんでした"
 
 #, php-format
 msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
@@ -10050,7 +10050,7 @@ msgid "Maintained by the server. It may be sent back unchanged, but a request th
 msgstr "この値はサーバーが管理します。変更せずにそのまま送信することはできますが、値を変更するリクエストは拒否されます。"
 
 msgid "Make and model"
-msgstr "メーカーとモデル"
+msgstr "製造元とモデル"
 
 msgid "Make default"
 msgstr "既定に設定"
@@ -12989,7 +12989,7 @@ msgid "Post-download Scripts"
 msgstr "ダウンロード後スクリプト"
 
 msgid "Post-download Scripts (runs as root on every deploy)"
-msgstr "ダウンロード後スクリプト（デプロイのたびに root 権限で実行）"
+msgstr "ダウンロード後スクリプト（展開のたびに root 権限で実行）"
 
 msgid "Post-init"
 msgstr "初期化後"
@@ -20993,7 +20993,7 @@ msgid "Update firmware first"
 msgstr "%s を更新"
 
 msgid "Update manufacturer failed!"
-msgstr "メーカー情報の更新に失敗しました！"
+msgstr "製造元の更新に失敗しました！"
 
 msgid "Update not required"
 msgstr "更新は不要です"
