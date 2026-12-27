@@ -1361,7 +1361,7 @@ class Route extends FOGBase
      *                  default is the plural of the class name. Checked by
      *                  V2Routes, which knows the other paths.
      *   v2Fields       the model's key => its v2 name, for a key whose words
-     *                  run together. Checked by V2Entity, which knows the
+     *                  run together or that is spelled wrong. Checked by V2Entity, which knows the
      *                  model.
      *   v2Added        the v2 names of the writable fields that a later
      *                  release of the plugin added. A PUT may leave them
