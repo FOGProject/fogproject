@@ -356,6 +356,10 @@ class Page extends FOGBase
             } else {
                 $filepaths = "js/fog/{$node}/fog.{$node}.{$subset}.js";
             }
+            // Both nodes show one page, on every sub that draws one (#4043).
+            if (in_array($node, ['service', 'module'], true)) {
+                $filepaths = 'js/fog/service/fog.service.overview.js';
+            }
             $jscolorNodeSubArray = [
                 'about' => ['settings'],
                 'storagenode' => [

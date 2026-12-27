@@ -46,7 +46,6 @@ $names = [
     'host' => 'host',
     'image' => 'image',
     'ipxe' => 'iPXE menu item',
-    'module' => 'module',
     'printer' => 'printer',
     'regprofile' => 'registration profile',
     'role' => 'role',

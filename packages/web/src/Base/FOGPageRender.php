@@ -105,6 +105,11 @@ trait FOGPageRender
      *                          bundle is outside the user's sites.
      *                          Presentation only: the server refuses the
      *                          add, remove and edit either way.
+     * @param bool   $allowAdd  whether the tab has "Add selected". False for a
+     *                          user who may see the rows and not change them,
+     *                          together with $allowRemove (#4043).
+     * @param string $action    the address the buttons post to; '' for the
+     *                          tab's own address on this node.
      *
      * @return void
      */
@@ -119,7 +124,9 @@ trait FOGPageRender
         $noun = '',
         $allowRemove = true,
         $assocHeader = '',
-        $locked = false
+        $locked = false,
+        $allowAdd = true,
+        $action = ''
     ) {
         $this->headerData = [
             $colHeader,
@@ -130,15 +137,16 @@ trait FOGPageRender
             ['width' => 16]
         ];
         $props = ' method="post" action="'
-            . self::makeTabUpdateURL(
-                $tabSlug,
-                $this->obj->get('id')
+            . (
+                '' !== $action
+                ? $action
+                : self::makeTabUpdateURL($tabSlug, $this->obj->get('id'))
             )
             . '" ';
 
         // A locked add carries data-add-locked, which only the assoc tab's
         // script reads, so a row selection does not enable the button again.
-        $buttons = self::makeButton(
+        $buttons = !$allowAdd ? '' : self::makeButton(
             "$tabSlug-send",
             _('Add selected'),
             $sendClass,
@@ -1536,7 +1544,7 @@ trait FOGPageRender
      * a tab-update form tag, a single card with the pre-rendered fields in the
      * body, and a footer holding the action buttons plus the delete modal.
      *
-     * @param string $idBase   id base (e.g. 'module' -> 'module-general-form')
+     * @param string $idBase   id base (e.g. 'site' -> 'site-general-form')
      * @param string $rendered pre-rendered form fields (self::formFields(...))
      * @param string $buttons  the footer action buttons markup
      * @param string $enctype  form enctype, default urlencoded

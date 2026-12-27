@@ -58,6 +58,7 @@ return array(
     'FOG\\Auth\\ScopeMissException' => $baseDir . '/src/Auth/ScopeMissException.php',
     'FOG\\Auth\\SiteScope' => $baseDir . '/src/Auth/SiteScope.php',
     'FOG\\Auth\\TokenScope' => $baseDir . '/src/Auth/TokenScope.php',
+    'FOG\\Base\\ClientModulesPage' => $baseDir . '/src/Base/ClientModulesPage.php',
     'FOG\\Base\\Event' => $baseDir . '/src/Base/Event.php',
     'FOG\\Base\\EventManager' => $baseDir . '/src/Base/EventManager.php',
     'FOG\\Base\\FOGBase' => $baseDir . '/src/Base/FOGBase.php',

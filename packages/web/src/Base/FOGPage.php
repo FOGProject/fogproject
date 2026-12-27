@@ -741,10 +741,6 @@ abstract class FOGPage extends FOGBase
                 _('Printers'),
                 'fas fa-print'
             ],
-            'module' => [
-                _('Modules'),
-                'fas fa-sliders'
-            ],
             'task' => [
                 _('Tasks'),
                 'fas fa-bars-progress'
@@ -896,7 +892,7 @@ abstract class FOGPage extends FOGBase
                 'fas fa-satellite-dish'
             ],
             'service' => [
-                _('Client Settings'),
+                _('Agent/Client Settings'),
                 'fas fa-gears'
             ],
             'client' => [
@@ -923,6 +919,9 @@ abstract class FOGPage extends FOGBase
             array_filter($menu),
             SORT_REGULAR
         );
+        // The same page and the same entry (#4043). buildMainMenuItems() keeps
+        // one of the two. Added after array_unique(), which would drop it.
+        self::arrayInsertAfter('service', $menu, 'module', $menu['service']);
 
         $hookMenu = [];
 
@@ -999,6 +998,10 @@ abstract class FOGPage extends FOGBase
             if (!Authorization::can($perm)) {
                 unset($hookMenu[$menuNode]);
             }
+        }
+        // One page, one entry. A user with only module.view keeps node=module.
+        if (isset($menu['service'])) {
+            unset($menu['module']);
         }
 
         foreach ($hookMenu as $key => &$value) {
@@ -1394,7 +1397,9 @@ abstract class FOGPage extends FOGBase
         foreach (self::MENU_SUB_NODE[$link] ?? [] as $key => $target) {
             $otherNode[$key] = $target[0];
         }
-        $activelink = ($node == $link || in_array($node, $otherNode, true));
+        $activelink = ($node == $link || in_array($node, $otherNode, true))
+            // node=module shows the page of node=service.
+            || ('service' === $link && 'module' === $node);
         $subItems = array_filter(
             self::_buildSubMenuItems($link)
         );
@@ -1593,9 +1598,6 @@ abstract class FOGPage extends FOGBase
                 return ['overview' => _('Overview'),
                         'list' => _('List All WinPE Boot Media'),
                         'add' => _('Create New WinPE Boot Media')];
-            case 'module':
-                return ['list' => _('List All Modules'),
-                        'add' => _('Create New Module')];
             case 'printer':
                 return ['list' => _('List All Printers'),
                         'add' => _('Create New Printer')];
@@ -1720,7 +1722,7 @@ abstract class FOGPage extends FOGBase
      * The nodes are the ones that got an export and import pair before,
      * and the English text is unchanged. Nodes whose menu a later switch in
      * _buildSubMenuItems() replaces outright (home, task, report, plugin,
-     * client, service) are left out, because their pair never showed.
+     * client, service, module) are left out, because their pair never shows.
      * A node not listed gets none.
      *
      * @param string $node lowercase node name
@@ -1739,9 +1741,6 @@ abstract class FOGPage extends FOGBase
             case 'image':
                 return ['export' => _('Export Image'),
                         'import' => _('Import Image')];
-            case 'module':
-                return ['export' => _('Export Module'),
-                        'import' => _('Import Module')];
             case 'printer':
                 return ['export' => _('Export Printer'),
                         'import' => _('Import Printer')];
@@ -1834,8 +1833,9 @@ abstract class FOGPage extends FOGBase
             case 'client':
             case 'schema':
             case 'service':
+            case 'module':
             case 'hwinfo':
-                // A single read-only page, not a managed entity. Without this it
+                // A single page, not a managed entity. Without this it
                 // takes the default list/add pair above and advertises "List All
                 // Apidocss" and "Create New Apidocs" -- two subs that do not
                 // exist, on a node with nothing to list or create.
@@ -4630,8 +4630,6 @@ abstract class FOGPage extends FOGBase
                 return _('Confirm you would like to delete this image');
             case 'ipxe':
                 return _('Confirm you would like to delete this iPXE menu item');
-            case 'module':
-                return _('Confirm you would like to delete this module');
             case 'printer':
                 return _('Confirm you would like to delete this printer');
             case 'regprofile':

@@ -109,7 +109,9 @@ foreach (glob($src . '/Pages/*.php') as $file) {
     $body = $fns['addPost'];
     $ok = false !== strpos($body, 'savePlainInsert(')
         || false !== strpos($body, '$this->saveNewWithSite(')
-        || false !== strpos($body, 'Snapin::uploadAndCreate(');
+        || false !== strpos($body, 'Snapin::uploadAndCreate(')
+        // The page of the client modules refuses a create (#4043).
+        || false !== strpos($body, '$this->_notOffered();');
     // The Manufacturers page sets plainInsert() on the new row itself and
     // answers the DuplicateKey as a 409 through HardwareCatalogJson::failure()
     // (savePlainInsert() would turn that into a 400). A plainInsert() before
