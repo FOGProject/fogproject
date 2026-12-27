@@ -393,7 +393,8 @@ class HardwareModelManagement extends FOGPage
         return self::makeButton(
             'hardwaremodel-apply',
             _('Apply rules now'),
-            'btn btn-warning float-end'
+            // Amber: it can change the model of many hosts.
+            'btn btn-warning float-start'
         );
     }
     /**
@@ -900,29 +901,27 @@ class HardwareModelManagement extends FOGPage
         $mayAdd = self::mayPost('hardwaremodel', 'addrule');
         $mayEdit = self::mayPost('hardwaremodel', 'editrule');
         $mayRemove = self::mayPost('hardwaremodel', 'deleterule');
-        // Add is emitted first: of two bare float-end siblings the first
-        // lands rightmost, and the destructive button sits on the left.
         $buttons = '';
-        if ($mayAdd) {
-            $buttons .= self::makeButton(
-                'hardwaremodel-rule-add',
-                _('Add rule'),
-                'btn btn-primary float-end'
-            );
-        }
-        if ($mayEdit) {
-            $buttons .= self::makeButton(
-                'hardwaremodel-rule-edit',
-                _('Edit selected'),
-                'btn btn-secondary float-end'
-            );
-        }
-        $buttons .= self::_applyButton();
         if ($mayRemove) {
             $buttons .= self::makeButton(
                 'hardwaremodel-rule-remove',
                 _('Remove selected'),
                 'btn btn-danger float-start'
+            );
+        }
+        $buttons .= self::_applyButton();
+        if ($mayEdit) {
+            $buttons .= self::makeButton(
+                'hardwaremodel-rule-edit',
+                _('Edit selected'),
+                'btn btn-secondary float-start'
+            );
+        }
+        if ($mayAdd) {
+            $buttons .= self::makeButton(
+                'hardwaremodel-rule-add',
+                _('Add rule'),
+                'btn btn-primary float-end'
             );
         }
         $this->render(
@@ -2132,27 +2131,26 @@ class HardwareModelManagement extends FOGPage
         ];
         $this->attributes = [[], [], [], [], [], []];
         // Assign model to selected (#3205) acts on the ticked hosts and
-        // writes the host, so it needs host.edit. It is the second button:
-        // only the rightmost one is primary.
+        // writes the host, so it needs host.edit.
         $canAssign = Authorization::can('host.edit');
         // Create rule posts to sub=addrule.
         $mayAdd = self::mayPost('hardwaremodel', 'addrule');
-        // Create is emitted first: of two bare float-end siblings the first
-        // lands rightmost, and the primary button is the rightmost one.
+        // Create rule needs a ticked row, but it makes a new rule, so it is
+        // on the right.
         $this->render(
             12,
             'hardwaremodel-unassigned-table',
-            ($mayAdd ? self::makeButton(
-                'hardwaremodel-create-rule',
-                _('Create rule from selected'),
-                'btn btn-primary float-end'
-            ) : '')
+            self::_applyButton()
             . ($canAssign ? self::makeButton(
                 'hardwaremodel-assign',
                 _('Assign model to selected'),
-                'btn btn-secondary float-end'
+                'btn btn-secondary float-start'
             ) : '')
-            . self::_applyButton(),
+            . ($mayAdd ? self::makeButton(
+                'hardwaremodel-create-rule',
+                _('Create rule from selected'),
+                'btn btn-primary float-end'
+            ) : ''),
             'display table table-bordered table-striped',
             false
         );

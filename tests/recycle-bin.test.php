@@ -911,9 +911,9 @@ $t->check(
         && false === strpos((string)file_get_contents($web . '/src/Hooks/SubMenuData.php'), "'recentlydeleted'")
 );
 $t->check(
-    'the buttons follow the house rule: delete left in danger, restore right in primary',
+    'the buttons follow the house rule: both left, delete in danger, restore in secondary',
     false !== strpos($methodBody('recentlydeleted'), "'btn btn-danger float-start'")
-        && false !== strpos($methodBody('recentlydeleted'), "'btn btn-primary float-end'")
+        && false !== strpos($methodBody('recentlydeleted'), "'btn btn-secondary float-start'")
 );
 
 $t->finish();

@@ -22,6 +22,9 @@
   function disableActions(disable) {
     enableBtn.prop('disabled', disable);
     disableBtn.prop('disabled', disable);
+    if (table) {
+      fogSyncActionBox(table);
+    }
   }
   disableActions(true);
 
