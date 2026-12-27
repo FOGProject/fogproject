@@ -168,7 +168,8 @@ foreach ($paths as $version => list($images)) {
         $r = $send('GET', "$images/$id");
         $got = json_encode($r['json']['captureFacts'] ?? null);
         $t->check("$version: image $id answers $want (got {$r['status']} $got)", 200 === $r['status'] && $want === $got);
-        $t->check("$version: image $id reads the facts once, and a WIM image never", (3 === $id ? 0 : 1) === $r['reads']);
+        $t->check("$version: image $id reads the facts, and a WIM image never", (3 === $id ? 0 : 1) === $r['reads']);
+        $t->check("$version: image $id does not read them twice", 0 === $send('GET', "$images/$id", null, 1)['reads']);
     }
 }
 
@@ -183,6 +184,7 @@ foreach (['' => $all, '?limit=2' => array_slice($all, 0, 2, true), '?fields=capt
 }
 $r = $send('GET', 'api/v2/images?fields=name&limit=1');
 $t->check('v2: a list with ?fields=name: ' . $r['body'], [['id' => 1, 'name' => 'image1']] === ($r['json']['data'] ?? null));
+$t->check('v2: and it does not read the facts', 0 === $r['reads']);
 
 // ---- no other answer. The image is in it, so the check has something to miss.
 foreach ($paths as $version => list($images, $hosts)) {
@@ -216,11 +218,15 @@ $t->check('v2: ?fields=name of one image: ' . $r['body'], ['id' => 1, 'name' => 
 $forged = ['known' => true, 'disks' => []];
 foreach (['unversioned', 'v1'] as $version) {
     $r = $send('PUT', $paths[$version][0] . '/1', ['description' => "by $version", 'captureFacts' => $forged]);
-    $t->check("$version: a PUT with facts does not change them (got {$r['status']})", $before === $stored());
-    $r = $send('PUT', $paths[$version][0] . '/1', ['description' => "by $version"]);
+    $t->check(
+        "$version: a PUT with facts changes the rest (got {$r['status']})",
+        200 === $r['status'] && "by $version" === $pdo->query('SELECT `imageDesc` FROM `images` WHERE `imageID` = 1')->fetchColumn()
+    );
+    $t->check("$version: and it does not change the facts", $before === $stored());
+    $r = $send('PUT', $paths[$version][0] . '/1', ['description' => "again by $version"]);
     $t->check(
         "$version: the answer of a PUT has the stored facts (got {$r['status']})",
-        200 === $r['status'] && "by $version" === $r['json']['description'] && $known === json_encode($r['json']['captureFacts'] ?? null)
+        200 === $r['status'] && "again by $version" === $r['json']['description'] && $known === json_encode($r['json']['captureFacts'] ?? null)
     );
 }
 $image = $send('GET', 'api/v2/images/1')['json'];

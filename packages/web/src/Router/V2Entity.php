@@ -730,7 +730,7 @@ final class V2Entity extends FOGBase
     {
         $ctx = RoutePrefixShim::_v1Context();
         $lists = self::_relatedValues($class, array_column($rows, 'id'), $only);
-        $rows = V2Service::shape($class, $rows);
+        $rows = V2Service::shape($class, $rows, $only);
         $out = [];
         foreach ($rows as $row) {
             // The one strip for every secret, a masked setting included. A

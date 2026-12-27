@@ -300,16 +300,21 @@ final class V2Service extends FOGBase
     /**
      * Puts the computed values in stored rows.
      *
-     * @param string $class The lowercased class.
-     * @param array  $rows  The rows, keyed by the model's names.
+     * @param string     $class The lowercased class.
+     * @param array      $rows  The rows, keyed by the model's names.
+     * @param array|null $only  The v2 names to answer, or null for all.
      *
      * @return array
      */
-    public static function shape($class, array $rows)
+    public static function shape($class, array $rows, $only = null)
     {
         switch ($class) {
             case 'image':
-                // One query for the whole page.
+                // The facts can be large, so read them only when they are
+                // wanted, with one query for the whole page.
+                if (null !== $only && !in_array('captureFacts', $only, true)) {
+                    break;
+                }
                 $facts = RouteRead::_captureFacts(array_column($rows, 'engine', 'id'));
                 foreach ($rows as &$row) {
                     $row['captureFacts'] = $facts[(int)$row['id']];

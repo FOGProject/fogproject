@@ -151,6 +151,7 @@ class OpenAPI extends FOGBase
      * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
      * And those of #3829: `order`, and the first match wins (amended 2026-12-25).
      * And `apiVersions` on system/info (#4020).
+     * And `captureFacts` on the read of one image (#4032).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
