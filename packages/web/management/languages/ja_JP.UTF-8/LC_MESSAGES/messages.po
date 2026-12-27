@@ -813,9 +813,9 @@ msgstr ""
 msgid "(deleted host %d)"
 msgstr "（削除済みホスト %d）"
 
-#, fuzzy, php-format
+#, php-format
 msgid "(deleted image) #%d"
-msgstr "（削除済みホスト %d）"
+msgstr "（削除済みイメージ）#%d"
 
 msgid "(deleted user)"
 msgstr "（削除済みユーザー）"
@@ -825,7 +825,7 @@ msgstr "（すべて空欄）"
 
 #, php-format
 msgid "(ended) #%d"
-msgstr ""
+msgstr "（終了済み）#%d"
 
 msgid "(none)"
 msgstr "（なし）"
@@ -1629,7 +1629,7 @@ msgid "A user signing in through this server receives every role and user group 
 msgstr "このサーバー経由でサインインするユーザーには、所属するディレクトリグループに付与されたすべてのロールとユーザーグループが適用されます。グループを選択すると、そのグループが付与する権限を変更できます。"
 
 msgid "A user with the Reveal PIN permission can show it again from Boot PINs, while it is still active."
-msgstr ""
+msgstr "PIN が有効な間は、再表示権限を持つユーザーが「ブート PIN」画面で再表示できます。"
 
 msgid "A username already exists with this name!"
 msgstr "このユーザー名は既に存在します！"
@@ -3061,7 +3061,7 @@ msgid "At most the first %d problems."
 msgstr "最初のデバイスから起動します"
 
 msgid "At the menu, pick Deploy Image by PIN and type the PIN."
-msgstr ""
+msgstr "メニューで「Deploy Image by PIN」を選択し、PIN を入力してください。"
 
 msgid "Attempting to perform"
 msgstr "実行を試行しています"
@@ -3274,7 +3274,7 @@ msgid "Boot PIN"
 msgstr "ブート PIN"
 
 msgid "Boot PIN Failed"
-msgstr "ブート PIN の発行に失敗"
+msgstr "ブート PIN の操作に失敗しました"
 
 msgid "Boot PIN issued."
 msgstr "ブート PIN を発行しました。"
@@ -4364,7 +4364,7 @@ msgid "Connection history"
 msgstr "実行履歴"
 
 msgid "Consecutive Dead"
-msgstr "連続配信失敗件数（再試行終了分）"
+msgstr "連続配信失敗件数（再試行終了後）"
 
 msgid "Contains"
 msgstr ""
@@ -5344,7 +5344,7 @@ msgid "Deploy Complete"
 msgstr "展開が完了しました"
 
 msgid "Deploy Image by PIN"
-msgstr ""
+msgstr "PIN でイメージを展開"
 
 #, fuzzy
 msgid "Deploy after registration"
@@ -5977,7 +5977,7 @@ msgid "Every API token on this server. Tokens are stored hashed &mdash; a token 
 msgstr "このサーバー上のすべての API トークンを表示します。トークンはハッシュ化して保存されるため、発行後に再表示することはできません。このページからトークンを失効させることはできますが、元の値を復元することはできません。"
 
 msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so a multicast session PIN cannot be shown again after it is requested. An image PIN can be shown again, by a user with the Reveal PIN permission, if the server kept a copy and the PIN is still active. Request a session PIN from Task Management, on the Active Multi-Cast Tasks tab, or an image PIN from the Boot PIN tab of an image."
-msgstr ""
+msgstr "マルチキャストセッションやイメージ用に発行された PIN の一覧です。PIN はハッシュ化して保存されるため、セッション用の PIN は発行後に再表示できません。イメージ用の PIN は、サーバーにコピーが保存されていて、かつ PIN が有効な場合に限り、PIN の再表示権限を持つユーザーが再表示できます。セッション用の PIN は「タスク管理」の「実行中のマルチキャストタスク」タブから、イメージ用の PIN は各イメージの「ブート PIN」タブから発行できます。"
 
 msgid "Every attempt, newest first."
 msgstr ""
@@ -8755,9 +8755,8 @@ msgstr "Intel 32 ビット"
 msgid "Intel 64 Bit"
 msgstr "Intel 64 ビット"
 
-#, fuzzy
 msgid "Interactive"
-msgstr "インターフェイス"
+msgstr "対話式"
 
 msgid "Interface"
 msgstr "インターフェイス"
@@ -11678,9 +11677,8 @@ msgstr "未記録"
 msgid "Not recorded by the installer"
 msgstr "インストール後に再起動"
 
-#, fuzzy
 msgid "Not recoverable"
-msgstr "未記録"
+msgstr "再表示不可"
 
 msgid "Not replicated: Replicate is off for this image."
 msgstr ""
@@ -12424,9 +12422,8 @@ msgstr "%s が存在しません。FOG インストーラーを再実行して�
 msgid "PHP has no mail command. Set sendmail_path in php.ini."
 msgstr ""
 
-#, fuzzy
 msgid "PIN"
-msgstr "API"
+msgstr "PIN"
 
 #, fuzzy
 msgid "PKI"
@@ -13996,9 +13993,8 @@ msgstr ""
 msgid "Requested"
 msgstr "要求済み"
 
-#, fuzzy
 msgid "Requested By"
-msgstr "要求済み"
+msgstr "申請者"
 
 #, fuzzy
 msgid "Requested."
@@ -14240,9 +14236,8 @@ msgstr ""
 msgid "Returns the token exactly once; only its hash is stored. An expiry is required. uses is how many enrollments it approves, or -1 for unlimited until it expires. Audited as agent.token."
 msgstr "トークンが返されるのは発行時の 1 回だけで、保存されるのはハッシュ値のみです。有効期限の指定は必須です。uses は承認可能な登録回数を表し、-1 を指定すると有効期限まで回数無制限になります。監査ログには agent.token として記録されます。"
 
-#, fuzzy
 msgid "Reveal"
-msgstr "逆順"
+msgstr "再表示"
 
 msgid "Reverse"
 msgstr "逆順"
@@ -14273,9 +14268,8 @@ msgstr "選択した項目を失効させる"
 msgid "Revoke {0} {node}"
 msgstr "{node}を {0} 件失効させる"
 
-#, fuzzy
 msgid "Revoked"
-msgstr "失効させました。"
+msgstr "失効済み"
 
 msgid "Revoked selected tokens."
 msgstr "選択したトークンを失効させました。"
@@ -16474,7 +16468,7 @@ msgid "Taking away a role or a user group that gives a permission or a site the 
 msgstr ""
 
 msgid "Target"
-msgstr ""
+msgstr "対象"
 
 msgid "Target computer account"
 msgstr ""
@@ -16583,7 +16577,7 @@ msgid "Task can never run and was marked failed"
 msgstr "このタスクは実行できないため、失敗として記録しました"
 
 msgid "Task canceled"
-msgstr "タスクのキャンセル"
+msgstr "タスクキャンセル"
 
 msgid "Task completed"
 msgstr "タスク完了"
@@ -20534,10 +20528,10 @@ msgid "Type the password again to change the node address, user, SSH port or FTP
 msgstr ""
 
 msgid "Type this PIN at the iPXE menu, under Deploy Image by PIN. It deploys this image only."
-msgstr ""
+msgstr "iPXE メニューで「Deploy Image by PIN」を選択し、この PIN を入力してください。展開できるのはこのイメージだけです。"
 
 msgid "Type this PIN at the iPXE menu, under Join Multicast Session by PIN. It opens this session only."
-msgstr ""
+msgstr "iPXE メニューで「Join Multicast Session by PIN」を選択し、この PIN を入力してください。参加できるのはこのセッションだけです。"
 
 #, php-format
 msgid "U-Boot TFTP sync: %s is not in %s, so a board booting over TFTP cannot fetch it"
@@ -20693,9 +20687,8 @@ msgstr "キャプチャしたイメージを所定の場所へ移動できませ
 msgid "Unassigned"
 msgstr "未割り当て"
 
-#, fuzzy
 msgid "Unattended"
-msgstr "帰属先不明"
+msgstr "無人展開"
 
 msgid "Unattended deploy: skip the image confirmation"
 msgstr "無人展開：イメージの確認画面を省略"
@@ -22024,24 +22017,21 @@ msgstr "アクティビティの情報源を参照する権限がありません
 msgid "You do not have permission to read the AD defaults."
 msgstr "グループを作成する権限がありません。"
 
-#, fuzzy
 msgid "You do not have permission to request a PIN."
-msgstr "API トークンを失効させる権限がありません。"
+msgstr "PIN を発行する権限がありません。"
 
 #, fuzzy
 msgid "You do not have permission to restore iPXE menu items."
 msgstr "API トークンを失効させる権限がありません。"
 
-#, fuzzy
 msgid "You do not have permission to reveal boot PINs."
-msgstr "API トークンを失効させる権限がありません。"
+msgstr "ブート PIN を再表示する権限がありません。"
 
 msgid "You do not have permission to revoke API tokens."
 msgstr "API トークンを失効させる権限がありません。"
 
-#, fuzzy
 msgid "You do not have permission to revoke boot PINs."
-msgstr "API トークンを失効させる権限がありません。"
+msgstr "ブート PIN を失効させる権限がありません。"
 
 #, fuzzy
 msgid "You do not have permission to send a test email."
@@ -22061,9 +22051,8 @@ msgstr "OAuth クライアントを表示する権限がありません。"
 msgid "You do not have permission to view Windows keys."
 msgstr "API トークンを表示する権限がありません。"
 
-#, fuzzy
 msgid "You do not have permission to view boot PINs."
-msgstr "API トークンを表示する権限がありません。"
+msgstr "ブート PIN の一覧を表示する権限がありません。"
 
 #, fuzzy
 msgid "You do not have permission to view deleted iPXE menu items."
