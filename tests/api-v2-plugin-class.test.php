@@ -29,7 +29,7 @@ function apiRouteRigHook($db)
         . ' protected $databaseTable = "widget";'
         . ' protected $databaseFields = ["id" => "wID", "name" => "wName", "hostID" => "wHostID",'
         . ' "on" => "wOn", "secret" => "wSecret", "when" => "wWhen", "ratio" => "wRatio", "madeby" => "wMadeBy", "level" => "wLevel"];'
-        . ' protected $databaseFieldsRequired = ["name"]; }'
+        . ' protected $databaseFieldsRequired = ["name", "ratio", "madeby"]; }'
         . ' class WidgetManager extends \FOG\Base\FOGManagerController { public $tablename = "widget"; }'
         . ' class WidgetBoxLink extends Widget {} class WidgetCopy extends Widget {}'
         . ' class WidgetKey extends Widget {} class WidgetAddress extends Widget {}'
@@ -46,7 +46,7 @@ function apiRouteRigHook($db)
         }
         public function policy($arguments)
         {
-            $arguments['policies']['widget'] = ['v2Fields' => ['ratio' => 'factor', 'madeby' => 'madeBy', 'on' => 'name', 'when' => 'When'], 'v2Added' => ['madeBy'],
+            $arguments['policies']['widget'] = ['v2Fields' => ['ratio' => 'factor', 'madeby' => 'madeBy', 'on' => 'name', 'when' => 'When', 'id' => 'widgetId', 'level' => 'etag', 'hostID' => 'owner', 'secret' => 'owner'], 'v2Added' => ['madeBy'],
                 'v2Values' => ['level' => ['one-level' => ['1', ''], 'subtree' => ['2']], 'name' => ['a' => '1'], 'madeby' => ['x' => [1 => 'fog']], 'ratio' => ['x' => ['1']]]];
             $arguments['policies']['widgetboxlink'] = ['v2Path' => 'box-links'];
             $arguments['policies']['widgetcopy'] = ['v2Path' => 'widgets'];
@@ -119,7 +119,14 @@ $r = $call('PUT', '/ext/widgets/1', array_diff_key($row, ['madeBy' => 1]));
 $t->check('a PUT may leave out a field added later, and keeps it: ' . $r['body'], 200 === $r['status'] && 'fog' === ($r['json']['madeBy'] ?? null));
 $r = $call('PUT', '/ext/widgets/1', array_diff_key($row, ['factor' => 1]));
 $t->check('but no other field', 422 === $r['status'] && ['factor'] === array_column($r['json']['errors'] ?? [], 'field'));
-$r = $call('POST', '/ext/widgets', ['name' => 'c', 'secret' => 'TOPSECRET']);
+$r = $call('POST', '/ext/widgets', ['name' => 'c', 'madeBy' => 'fog']);
+$t->check('a refusal names the v2 field: ' . $r['status'] . $r['body'], 422 === $r['status'] && ['factor'] === array_column($r['json']['errors'] ?? [], 'field') && false === strpos($r['body'], '"ratio"'));
+// The write service refuses a blank, by the model's key (V2Entity::renameProblem()).
+$r = $call('POST', '/ext/widgets', ['name' => 'c', 'factor' => 1, 'madeBy' => ' ']);
+$t->check('a refusal of the write service too: ' . $r['status'] . $r['body'], 422 === $r['status'] && ['madeBy'] === array_column($r['json']['errors'] ?? [], 'field') && false === strpos($r['body'], 'madeby'));
+$r = $call('GET', '/ext/widgets?fields=ratio');
+$t->check('and so does a refused field list: ' . $r['status'] . $r['body'], 422 === $r['status'] && false !== strpos($r['body'], 'factor'));
+$r = $call('POST', '/ext/widgets', ['name' => 'c', 'secret' => 'TOPSECRET', 'factor' => 1, 'madeBy' => 'fog']);
 $t->check('a create works', 201 === $r['status'] && '/fog/api/v2/ext/widgets/3' === ($r['headers']['location'] ?? ''));
 // A column that holds a code (v2Values). A map of another shape is not used.
 $r = $call('PATCH', '/ext/widgets/2', ['level' => 'subtree']);
@@ -139,6 +146,7 @@ foreach (['/ext/box-links' => 'the declared path', '/ext/widget-copies' => 'a ta
 // ratio is a number: the type check below fails if its map is used.
 $t->check('a declared name can be another word', isset($schema['factor']) && !isset($schema['ratio']));
 $t->check('but not the name of another field, and only camelCase', isset($schema['on'], $schema['when']) && !isset($schema['When']) && 'string' === ($schema['name']['type'] ?? ''));
+$t->check('nor of the tag, nor one name twice, and the id keeps its own', isset($schema['id'], $schema['level'], $schema['hostId']) && !isset($schema['widgetId']) && !isset($schema['owner']));
 $r = $call('GET', '/ext/widgets?filter[factor][gt]=2&sort=-factor');
 $t->check('a filter and a sort take the declared name: ' . $r['body'], [2] === array_column($r['json']['data'] ?? [], 'id'));
 $t->check(
