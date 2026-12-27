@@ -279,6 +279,7 @@ foreach (V2Routes::all() as $route) {
 $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'ImageVerificationFailuresItem', 'ImageVerificationFailuresItemProblem',
     'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued',
     'HardwareModelRuleCondition',
+    'ImageCaptureFacts', 'ImageCaptureFactsDisk', 'ImageCaptureFactsDiskPartition', 'ImageListField', 'ImageListItem',
     'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated',
     'FirmwareMinimum', 'FirmwareMinimumChange', 'FirmwareMinimumList',
     'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged',
@@ -306,7 +307,7 @@ foreach ($schemas as $name => $schema) {
         $ref = (string)substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
         if ('' !== $ref && !isset($schemas[$ref]['enum']) && $ref !== $name . 'Data'
             && $ref !== $name . V2Name::pascal($field)
-            && !in_array($ref, ['ImageEngineJob', 'ImageVerificationFailures', 'Page', 'PageLinks'], true)
+            && !in_array($ref, ['ImageCaptureFacts', 'ImageEngineJob', 'ImageVerificationFailures', 'Page', 'PageLinks'], true)
         ) {
             $wrong[] = "$name.$field is $ref";
         }
@@ -857,8 +858,12 @@ foreach (V2Routes::all() as $route) {
         continue;
     }
     $noun = V2Routes::noun($route['class']);
-    if (false === strpos((string)($schemas[$noun]['description'] ?? ''), 'Without the `fields` parameter the answer holds every property.')) {
-        $said[] = $noun;
+    // The rows of some lists have a schema of their own.
+    $item = substr((string)$schemas[$noun . 'List']['properties']['data']['items']['$ref'], strlen('#/components/schemas/'));
+    foreach (array_unique([$noun, $item]) as $name) {
+        if (false === strpos((string)($schemas[$name]['description'] ?? ''), 'Without the `fields` parameter the answer holds every property.')) {
+            $said[] = $name;
+        }
     }
     // The answer of a row that holds nothing but its id has every property.
     // Null columns, and the one hidden column a computed field reads.
@@ -866,10 +871,14 @@ foreach (V2Routes::all() as $route) {
     foreach (\FOG\Router\V2Entity::fields($route['class']) as $def) {
         $stored += [$def['key'] => null];
     }
-    $row = \FOG\Router\V2Entity::rows($route['class'], [$stored], null, [1 => '"tag"'])[0];
-    $diff = array_diff(array_keys($schemas[$noun]['properties']), array_keys($row));
-    if ($diff) {
-        $missing[] = $noun . ':' . implode('/', $diff);
+    foreach ([[$noun, false], [$item, true]] as list($name, $list)) {
+        $row = \FOG\Router\V2Entity::rows($route['class'], [$stored], null, [1 => '"tag"'], $list)[0];
+        $have = array_keys($row);
+        $want = array_keys($schemas[$name]['properties']);
+        $diff = array_merge(array_diff($want, $have), array_diff($have, $want));
+        if ($diff) {
+            $missing[] = $name . ':' . implode('/', $diff);
+        }
     }
 }
 $t->check(count($said) . ' object schemas do not say it: ' . implode(', ', array_slice($said, 0, 3)), [] === $said);

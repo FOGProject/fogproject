@@ -189,6 +189,25 @@ function cfxBuild()
 }
 
 /**
+ * Gives each image partition facts of its current files, so a walk checks the
+ * schema of `captureFacts` with a value: one partition known, one not.
+ *
+ * @param \PDO $pdo The scratch connection.
+ *
+ * @return void
+ */
+function cfxCaptureFacts(\PDO $pdo)
+{
+    $unknown = ['number' => 2, 'size' => null, 'fs' => null, 'encryption' => 'unknown', 'method' => null, 'reason' => '', 'resize' => null, 'encrypted' => null];
+    $partition = ['number' => 1, 'size' => 510000000000, 'fs' => 'ntfs', 'encryption' => 'none', 'method' => 'used', 'reason' => '', 'resize' => true, 'encrypted' => false];
+    $disks = [['number' => 1, 'size' => 512110190592, 'partitions' => [$partition, $unknown]]];
+    $set = $pdo->prepare('UPDATE `images` SET `imageCaptureFacts` = ? WHERE `imageID` = ?');
+    foreach ($pdo->query('SELECT `imageID`, `imageGeneration`, `imagePath` FROM `images`')->fetchAll(\PDO::FETCH_NUM) as list($id, $generation, $path)) {
+        $set->execute([json_encode(['generation' => (int)$generation, 'path' => $path, 'disks' => $disks]), $id]);
+    }
+}
+
+/**
  * Applies the foreign keys the way an installed server has them.
  *
  * SchemaReconciler::applyConstraints() with the shipped map, through the

@@ -614,14 +614,18 @@ of the contract.
 - The v1 class names are not used. They have no word breaks
   (`Macaddressassociation`), and a generator cannot find them again.
 - A schema is the noun, or the noun and `List`, `Create`, `Replace`, `Patch` or
-  `TaskStart`.
+  `TaskStart`. When the answer of one object has a field that no list has
+  (`V2Service::SINGLE`), the rows of the list are the noun and `ListItem`, with
+  no such field (`ImageListItem`, #4032).
 - An `operationId` is `<Noun>_<Action>`, as in the v1 document. A generator
   splits it at the underscore: the noun names the group of commands and the
   action names the command. The action of an `/actions/` path is its last
   segment (`Host_CancelTask`).
 - Every body and every enum is a named component. A field enum is
-  `<Noun><Field>`. `ProblemCode` holds the codes of `ProblemCode::all()`. The
-  list is open: a client accepts a code it does not know.
+  `<Noun><Field>`. The names that `fields` takes are `<Noun>Field`. A list whose
+  rows are a `ListItem` has its own, `<Noun>ListField`. `ProblemCode` holds the
+  codes of `ProblemCode::all()`. The list is open: a client accepts a code it
+  does not know.
 - The document has no extension of one generator. Every `x-` key is `x-fog-`.
 - `tests/fixtures/api-v2-operations.txt` pins the core operations, so a rename
   shows in a diff.

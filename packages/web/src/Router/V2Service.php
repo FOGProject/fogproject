@@ -198,6 +198,12 @@ final class V2Service extends FOGBase
         'installType' => 'FOG_install_type',
     ];
     /**
+     * The computed keys that only the answer of one object has: class => keys.
+     * V2Entity::rows() asks single() for them, so a list neither reads nor
+     * answers them, and its rows have a schema without them.
+     */
+    const SINGLE = ['image' => ['captureFacts']];
+    /**
      * The fields whose answer is not the stored value: key => its schema, or
      * null for the type of the column with null for "not shown". A key that is
      * no field of the model has no column at all.
@@ -212,6 +218,8 @@ final class V2Service extends FOGBase
     public static function computed($class)
     {
         switch ($class) {
+            case 'image':
+                return ['captureFacts' => OpenAPI::captureFacts()];
             case 'plugin':
                 return ['icon' => null];
             case 'webhookendpoint':
@@ -384,6 +392,20 @@ final class V2Service extends FOGBase
         }
 
         return $rows;
+    }
+    /**
+     * The values of the SINGLE keys of one object.
+     *
+     * @param string $class The lowercased class.
+     * @param array  $row   The row, keyed by the model's names.
+     *
+     * @return array key => value
+     */
+    public static function single($class, array $row)
+    {
+        return 'image' === $class
+            ? ['captureFacts' => RouteRead::_captureFacts($row['id'], $row['engine'])]
+            : [];
     }
     /**
      * The current generation of some images: id => generation.

@@ -769,14 +769,16 @@ final class V2OpenAPI extends FOGBase
     private static function _fieldParameters($class, $op, array &$schemas)
     {
         $noun = V2Routes::noun($class);
-        $readable = V2Entity::readable($class);
+        $readable = V2Entity::readable($class, 'list' === $op);
+        // Two sets of names where only the object has a field.
+        $names = 'list' === $op && isset(V2Service::SINGLE[$class]) ? 'ListField' : 'Field';
         $out = [
             self::_listParameter(
                 'fields',
                 'The fields to answer, separated by commas. The id is always there.',
                 self::_enum(
                     $schemas,
-                    $noun . 'Field',
+                    $noun . $names,
                     array_merge($readable, array_keys(V2Entity::relations($class))),
                     true
                 )
@@ -1098,9 +1100,18 @@ final class V2OpenAPI extends FOGBase
             $replaced[] = $field;
         }
         $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
+        $item = $name;
+        if (isset(V2Service::SINGLE[$class])) {
+            $single = array_filter(V2Entity::fields($class), static function (array $field) {
+                return isset($field['single']);
+            });
+            $item .= 'ListItem';
+            $schemas[$item] = self::_object(array_diff_key($read, $single), ['id'])
+                + ['description' => self::EVERY_PROPERTY . ' A read of one object also has: ' . implode(', ', array_keys($single)) . '.'];
+        }
         $schemas[$name . 'List'] = self::_object(
             [
-                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $name]],
+                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $item]],
                 'page' => ['$ref' => '#/components/schemas/Page'],
                 'links' => ['$ref' => '#/components/schemas/PageLinks'],
             ],

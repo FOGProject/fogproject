@@ -8,7 +8,8 @@
  * reason, so a new route cannot ship without a check. For each class:
  *
  * - the list, its next page and the way back; each row holds every field the
- *   document names, and equals the answer of the single GET;
+ *   document names, and equals the answer of the single GET, which also has
+ *   the fields that the document gives to one object only;
  * - If-None-Match answers 304;
  * - PUT of the object as it was read changes nothing;
  * - PATCH with a stale If-Match answers 412, and with an unknown field 422;
@@ -138,6 +139,7 @@ $canaries = cfxCanaries($pdo);
 // image as missing on every version, so give it one.
 $pdo->exec('UPDATE `images` SET `imageOSID` = (SELECT MIN(`osID`) FROM `os`) WHERE `imageOSID` IS NULL');
 v2fSeed($pdo);
+cfxCaptureFacts($pdo);
 // No class of v1 has the PINs, so the fixture seeds none. $bodyless needs one.
 $pdo->exec("INSERT INTO `bootPins` (`bpID`, `bpHash`, `bpScope`, `bpTargetID`, `bpCreatedBy`, `bpExpires`) VALUES (1, 'walk', 'image', 1, 1, '2099-01-01 00:00:00')");
 $pdo->prepare('INSERT INTO `peerExportIdentity` VALUES (1, ?)')->execute([bin2hex(random_bytes(16))]);
@@ -301,8 +303,10 @@ $reads = static function ($base, $class) use ($send, $names, $note, $doc) {
     $row = $rows[0];
     $have = array_keys($row);
     sort($have);
-    if ($have !== $names($class)) {
-        $note("$base: a row does not hold every field: " . implode(',', array_merge(array_diff($names($class), $have), array_diff($have, $names($class)))));
+    // The rows of some lists have a schema of their own.
+    $item = $names(substr($doc['components']['schemas'][$class . 'List']['properties']['data']['items']['$ref'], strlen('#/components/schemas/')));
+    if ($have !== $item) {
+        $note("$base: a row does not hold every field: " . implode(',', array_merge(array_diff($item, $have), array_diff($have, $item))));
     }
     $id = $row['id'];
     yield from $send('GET', $base, 0, '?start=1');
@@ -316,7 +320,8 @@ $reads = static function ($base, $class) use ($send, $names, $note, $doc) {
         return;
     }
     $get = yield from $send('GET', $one, $id);
-    if ($get['array'] !== $row) {
+    $single = array_flip(array_diff($names($class), $item));
+    if (array_diff_key($get['array'], $single) !== $row || array_diff_key($single, $get['array'])) {
         $note("$one: the object is not the row of the list");
     }
     $tag = (string)($get['headers']['etag'] ?? '');

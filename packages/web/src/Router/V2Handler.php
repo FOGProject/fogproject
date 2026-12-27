@@ -471,7 +471,7 @@ final class V2Handler extends FOGBase
         RouteEntityWrite::_recordETag($scope, $entity, $class, 'indiv');
         $list = ReadScope::forRoute('list', $class);
         $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);
-        $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only, [$id => $scope->entityTag]);
+        $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only, [$id => $scope->entityTag], false);
         if (!count($rows)) {
             $scope->entityTag = null;
             throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
@@ -491,7 +491,7 @@ final class V2Handler extends FOGBase
     private static function _list(ReadScope $scope, $class, array $query)
     {
         $limit = self::_limit($query);
-        $only = self::_fieldList($class, $query);
+        $only = self::_fieldList($class, $query, true);
         $filter = self::_filter($class, $query['filter'] ?? []);
         // The order in which a client writes them says nothing.
         $bind = [$filter, array_unique((array)$only)];
@@ -866,15 +866,16 @@ final class V2Handler extends FOGBase
      *
      * @param string $class The lowercased class.
      * @param array  $query The query.
+     * @param bool   $list  Whether a list is read.
      *
      * @return array|null
      */
-    private static function _fieldList($class, array $query)
+    private static function _fieldList($class, array $query, $list = false)
     {
         if (!isset($query['fields'])) {
             return null;
         }
-        $valid = array_merge(V2Entity::readable($class), array_keys(V2Entity::relations($class)));
+        $valid = array_merge(V2Entity::readable($class, $list), array_keys(V2Entity::relations($class)));
         $names = explode(',', self::_text($query, 'fields'));
         foreach ($names as $name) {
             if (!in_array($name, $valid, true)) {
