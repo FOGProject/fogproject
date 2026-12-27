@@ -145,7 +145,24 @@ backupImages() {
     imageLocation=${STORAGE_image_share_path}
     [[ ! -d $imageLocation ]] && handleError "Images location:$imageLocation does not exist on this server" 15
     dots "Backing up images"
-    cp -auv "$imageLocation" "$backupDir/images/" 2>>"$backupDir/logs/error.log" 1>>"$backupDir/logs/progress.log" 2>&1
+    # .fog-pools-<id> is an NFSv4 alias: the root of an additional storage pool,
+    # mounted a second time (ImageChunker::POOL_ALIAS_PREFIX).
+    if compgen -G "$imageLocation/.fog-pools-*" >/dev/null; then
+        (
+            # --parents gives the copy of the image folder itself its owner and
+            # mode, and touch its times, as the plain copy below does.
+            to=$(realpath "$backupDir/images") && cd "$(dirname "$imageLocation")" || exit 1
+            images=$(basename "$imageLocation")
+            shopt -s dotglob
+            entries=()
+            for entry in "$images"/*; do
+                [[ $entry == */.fog-pools-* ]] || entries+=("$entry")
+            done
+            cp -auv --parents -- "${entries[@]}" "$to/" && touch -r "$images" -- "$to/$images"
+        ) 2>>"$backupDir/logs/error.log" 1>>"$backupDir/logs/progress.log" 2>&1
+    else
+        cp -auv "$imageLocation" "$backupDir/images/" 2>>"$backupDir/logs/error.log" 1>>"$backupDir/logs/progress.log" 2>&1
+    fi
     stat=$?
     if [[ ! $stat -eq 0 ]]; then
         echo "Failed"
