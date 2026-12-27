@@ -2465,9 +2465,8 @@ msgstr ""
 msgid "API v1 requires HTTPS on this server. Open API Documentation over HTTPS to use API v1."
 msgstr ""
 
-#, fuzzy
-msgid "API v2 (preview)"
-msgstr "um zu überprüfen."
+msgid "API v2"
+msgstr ""
 
 msgid "API?"
 msgstr "API?"
@@ -2973,7 +2972,7 @@ msgstr "Erweitert"
 msgid "Advanced Tasks"
 msgstr "Erweitert"
 
-msgid "After a deploy of the whole image, FOS removes a UEFI boot entry when this deploy removed its partition, or when its boot file is missing from the disk. It keeps every other entry, such as one that an earlier deploy left. It does nothing on a computer that starts in BIOS mode."
+msgid "After a deploy of the whole image, FOS removes a UEFI boot entry when this deploy removed its partition, or when its boot file is missing from the disk. The additional choice also removes known system loader entries for partitions on no connected disk. This includes a system on a disk unplugged during the deploy. The setting does nothing in BIOS mode."
 msgstr ""
 
 msgid "After an import, choose the edition of each of these images again."
@@ -3296,6 +3295,9 @@ msgid "Also reachable as /list and /all. Filter with ?filter= or the trailing pa
 msgstr ""
 
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
+msgstr ""
+
+msgid "Also remove known OS entries on disconnected disks"
 msgstr ""
 
 #, fuzzy
@@ -4151,6 +4153,10 @@ msgstr ""
 msgid "Archive sweep started for %s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive work in storage pools skipped"
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
 msgid "Archive: {kept} kept, {size}; {pending} waiting"
 msgstr ""
 
@@ -4918,6 +4924,10 @@ msgstr "Standard-Bildwiederholrate"
 msgid "Call"
 msgstr "Aufruf"
 
+#, fuzzy
+msgid "Can Be Resized"
+msgstr "Standard-Bildwiederholrate"
+
 msgid "Can be a comma seperated list."
 msgstr ""
 
@@ -5151,9 +5161,6 @@ msgstr "Export vollständig"
 #, fuzzy
 msgid "Captured"
 msgstr "Erstellt"
-
-msgid "Capturing to an additional pool is unavailable while this image keeps archived generations"
-msgstr ""
 
 #, fuzzy
 msgid "Case Asset"
@@ -5685,6 +5692,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Chunk index stopped: the service is gone"
+msgstr "Tmp-Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "Chunk index sweep of the storage pools skipped"
 msgstr "Tmp-Datei konnte nicht gelesen werden."
 
 #, fuzzy
@@ -7706,6 +7717,10 @@ msgstr ""
 msgid "Disk"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Disk %1$d (%2$s)"
+msgstr "Dieser Host ist bereits vorhanden."
+
 msgid "Disk Health"
 msgstr ""
 
@@ -7726,6 +7741,10 @@ msgstr "Hostliste"
 
 msgid "Disk issues"
 msgstr ""
+
+#, fuzzy
+msgid "Disks and Partitions"
+msgstr "Client-Version"
 
 msgid "Disks with an issue"
 msgstr ""
@@ -8114,6 +8133,10 @@ msgstr "Aktiviert"
 #, fuzzy
 msgid "Enabled?"
 msgstr "Aktiviert"
+
+#, fuzzy
+msgid "Encryption"
+msgstr "Beschreibung"
 
 msgid "Encryption Data Reset"
 msgstr ""
@@ -8915,6 +8938,9 @@ msgstr ""
 msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
 
+msgid "FOG records this at the next capture, with a FOS version that sends it."
+msgstr ""
+
 msgid "FOG refuses a deploy of a disabled image."
 msgstr ""
 
@@ -8942,7 +8968,7 @@ msgstr ""
 msgid "FOG replaces the files that differ on the selected nodes."
 msgstr ""
 
-msgid "FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now."
+msgid "FOG resets the image manager, the compression, the WIM compression, the recovery partition option, the boot entry cleanup, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now."
 msgstr ""
 
 msgid "FOG sends a signed message to this URL when a task ends. The next window shows the signing secret once."
@@ -9384,6 +9410,10 @@ msgstr ""
 #, fuzzy
 msgid "File Path to delete was"
 msgstr "Löschen der Datei fehlgeschlagen"
+
+#, fuzzy
+msgid "File System"
+msgstr "System Tools"
 
 msgid "File System Information"
 msgstr "Dateisystem-Informationen"
@@ -10506,6 +10536,9 @@ msgstr "Hilfe und Anleitung"
 msgid "Hidden"
 msgstr ""
 
+msgid "Hidden notices"
+msgstr ""
+
 #, fuzzy
 msgid "Hide for a week"
 msgstr "Image wird nicht synchronisiert"
@@ -10799,9 +10832,6 @@ msgstr ""
 
 msgid "Host has queued snapins. Let them finish, or cancel them, before a capture."
 msgstr ""
-
-msgid "Host is already a member of an active task"
-msgstr "Host ist bereits Mitglied eines aktiven Tasks"
 
 msgid "Host is not valid"
 msgstr "Host ist nicht gültig"
@@ -13132,6 +13162,10 @@ msgstr ""
 msgid "Lines"
 msgstr "Zeilen"
 
+#, fuzzy
+msgid "Lines and order"
+msgstr "Standarddrucker aktualisieren"
+
 msgid "Link"
 msgstr ""
 
@@ -13510,6 +13544,10 @@ msgstr "Log-Viewer"
 msgid "Log out and sign in as an administrator"
 msgstr ""
 
+#, fuzzy
+msgid "Log viewer"
+msgstr "Log-Viewer"
+
 msgid "Logged on"
 msgstr ""
 
@@ -13675,6 +13713,9 @@ msgid "Manage the organization logo in FOG Configuration."
 msgstr ""
 
 msgid "Manage the reservations on the Reservations page."
+msgstr ""
+
+msgid "Managed archive takeover skipped"
 msgstr ""
 
 #, fuzzy
@@ -14972,6 +15013,10 @@ msgstr ""
 msgid "No paired FOG servers."
 msgstr "Es gibt keine Snapins auf diesem Server."
 
+#, fuzzy
+msgid "No partitions"
+msgstr "Partition"
+
 msgid "No password imported; set one before this user can sign in"
 msgstr ""
 
@@ -15228,6 +15273,9 @@ msgstr "Storage Node"
 #, fuzzy
 msgid "No storage nodes assigned to this storage group"
 msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
+
+msgid "No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool."
+msgstr ""
 
 #, fuzzy
 msgid "No storagegroups assigned to this image"
@@ -15661,6 +15709,10 @@ msgid "Not in your sites"
 msgstr ""
 
 #, fuzzy
+msgid "Not known"
+msgstr "Icon-Datei nicht gefunden"
+
+#, fuzzy
 msgid "Not listening"
 msgstr "Nicht synchronisieren"
 
@@ -15874,6 +15926,10 @@ msgstr ""
 #, fuzzy
 msgid "Nothing is listening on the port."
 msgstr "Es gibt keine Snapins auf diesem Server."
+
+#, fuzzy
+msgid "Nothing is saved."
+msgstr "Speicherknotenname"
 
 #, fuzzy
 msgid "Nothing is written."
@@ -16720,6 +16776,10 @@ msgid "Partimage"
 msgstr "Partimage"
 
 #, fuzzy
+msgid "Partition"
+msgstr "Partition"
+
+#, fuzzy
 msgid "Pass"
 msgstr "Passwort"
 
@@ -17278,6 +17338,10 @@ msgstr "Plugin-Name"
 
 #, fuzzy
 msgid "Plugins installed!"
+msgstr "Plugin-Name"
+
+#, fuzzy
+msgid "Plugins need a database update"
 msgstr "Plugin-Name"
 
 msgid "Plugins uninstalled!"
@@ -17869,6 +17933,10 @@ msgstr ""
 #, fuzzy
 msgid "Ratio"
 msgstr "Dauer"
+
+#, fuzzy
+msgid "Raw copy"
+msgstr "Standorte"
 
 msgid "Re-Transmit Hello Interval"
 msgstr ""
@@ -18693,6 +18761,10 @@ msgstr "Ausgewählte entfernen "
 msgid "Reserve the current lease address of every host in a group. A row that is already reserved or that cannot be reserved is not added."
 msgstr ""
 
+#, fuzzy
+msgid "Reset"
+msgstr "Service"
+
 msgid "Reset Encryption Data"
 msgstr ""
 
@@ -18706,6 +18778,16 @@ msgstr "Rolle erfolgreich erstellt"
 #, fuzzy
 msgid "Reset Token"
 msgstr "Token zurücksetzen"
+
+#, fuzzy
+msgid "Reset all preferences"
+msgstr "Ausgewählte löschen"
+
+msgid "Reset all preferences? This removes every hidden notice, every table layout, the log viewer options and everything else in this list. Theme, language, time zone and time format also go back to the server default."
+msgstr ""
+
+msgid "Reset all table layouts"
+msgstr ""
 
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
 msgstr ""
@@ -18824,6 +18906,14 @@ msgstr "Registrierte Hosts"
 
 #, php-format
 msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
+msgstr ""
+
+#, fuzzy
+msgid "Restores from storage pools skipped"
+msgstr "bildet ab zu einer Speichergruppe"
+
+#, php-format
+msgid "Restores from the pool %1$s (ID %2$d) of node ID %3$d wait: %4$s"
 msgstr ""
 
 #, fuzzy
@@ -19352,6 +19442,9 @@ msgstr ""
 msgid "Saved filters for one grid"
 msgstr ""
 
+msgid "Saved for you"
+msgstr ""
+
 msgid "Saved."
 msgstr ""
 
@@ -19867,6 +19960,10 @@ msgid "Select image generation"
 msgstr "Imagebeschreibung"
 
 #, fuzzy
+msgid "Select one PIN that can be revealed"
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, fuzzy
 msgid "Select one client to rotate."
 msgstr "Host Snapinverlauf"
 
@@ -19874,8 +19971,23 @@ msgstr "Host Snapinverlauf"
 msgid "Select one deleted item."
 msgstr "Host Snapinverlauf"
 
+#, fuzzy
+msgid "Select one host only"
+msgstr "Wählen Sie einen Crontyp"
+
+#, fuzzy
+msgid "Select one image that is not a WIM image"
+msgstr "Abbild ist nicht aktiv"
+
 msgid "Select one or more compared settings."
 msgstr ""
+
+msgid "Select one or more rows first"
+msgstr ""
+
+#, fuzzy
+msgid "Select one webhook"
+msgstr "Neue %s erstellen"
 
 #, fuzzy
 msgid "Select the index to import."
@@ -19883,6 +19995,10 @@ msgstr "Host Snapinverlauf"
 
 msgid "Select the secret and copy it by hand."
 msgstr ""
+
+#, fuzzy
+msgid "Select two or more hosts"
+msgstr "Host erstellen fehlgeschlagen"
 
 #, fuzzy
 msgid "Selectable on"
@@ -20412,6 +20528,9 @@ msgid "Short Name"
 msgstr "Host-Name"
 
 msgid "Show"
+msgstr ""
+
+msgid "Show again"
 msgstr ""
 
 #, fuzzy
@@ -21669,10 +21788,6 @@ msgstr "Pfad ist nicht verfügbar"
 msgid "Storage path %s overlaps an existing pool"
 msgstr ""
 
-#, php-format
-msgid "Storage pool %s is not ready to provision"
-msgstr ""
-
 #, fuzzy
 msgid "Storage pools must be removed on the main server"
 msgstr "Es gibt keine Gruppen auf diesem Server."
@@ -21681,6 +21796,9 @@ msgid "Store one of your preferences"
 msgstr ""
 
 msgid "Store one of your preferences (PUT)"
+msgstr ""
+
+msgid "Stored Data Encrypted"
 msgstr ""
 
 #, fuzzy
@@ -21977,6 +22095,9 @@ msgstr "TX"
 msgid "Table"
 msgstr "Aktiviert"
 
+msgid "Table layouts"
+msgstr ""
+
 #, fuzzy
 msgid "Table not defined for this class"
 msgstr "Keine Datenbank-Tabelle für diese Klasse definiert"
@@ -21996,6 +22117,10 @@ msgid "Take theirs"
 msgstr ""
 
 msgid "Take theirs (discard my change)"
+msgstr ""
+
+#, php-format
+msgid "Takeover of the waiting copy %1$s of node ID %2$d, pool ID %3$d failed: %4$s"
 msgstr ""
 
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
@@ -22530,6 +22655,9 @@ msgstr "Es gibt keine Gruppen auf diesem Server."
 msgid "The API token is not valid."
 msgstr "Task-Typ ist nicht gültig"
 
+msgid "The API versions this server has, oldest first. Use the version your client was written for."
+msgstr ""
+
 msgid "The API-only setting must be 0 or 1."
 msgstr ""
 
@@ -22985,6 +23113,10 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 msgid "The archive must hold exactly one plugin directory."
 msgstr ""
 
+#, php-format
+msgid "The archive step of the storage pool %1$s (ID %2$d) waits: %3$s"
+msgstr ""
+
 #, fuzzy
 msgid "The archive storage path is unavailable."
 msgstr "Es gibt keine Gruppen auf diesem Server."
@@ -23092,6 +23224,10 @@ msgstr ""
 #, fuzzy
 msgid "The boot directory cannot be read."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, fuzzy
+msgid "The boot entry cleanup must be 0, 1 or 2."
+msgstr "konnte nicht gespeichert werden"
 
 #, fuzzy
 msgid "The boot file check could not read its data"
@@ -23204,7 +23340,7 @@ msgid "The capture destination overlaps a mount point: %s"
 msgstr ""
 
 #, php-format
-msgid "The capture placement or archive policy changed. The upload remains in %s and Current was not moved."
+msgid "The capture placement changed. The upload remains in %s and Current was not moved."
 msgstr ""
 
 msgid "The capture pool and its SFTP alias do not name the same folder"
@@ -23324,6 +23460,10 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "The command took too long on the node, and the share could not be turned off again. Turn it off here."
 msgstr ""
+
+#, fuzzy
+msgid "The computer reported this at the capture."
+msgstr "Schnittstelle"
 
 msgid "The configured LDAPS CA path cannot be read by the web server, so it is being ignored and the system trust store used instead; verification against a private CA will fail until the path is readable"
 msgstr ""
@@ -23472,7 +23612,7 @@ msgstr ""
 msgid "The deploy task could not be saved."
 msgstr "wurde abgebrochen"
 
-msgid "The deploy turns off Fast Startup in the deployed Windows, so a shutdown there is a full shutdown. A capture does not change the source computer."
+msgid "The deploy turns off Fast Startup in the deployed Windows, so a shutdown there is a full shutdown. This affects Windows images only. It changes the deployed computer, not the image and not the source computer. A Partclone deploy needs a FOS that knows this option."
 msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
@@ -23585,8 +23725,9 @@ msgstr ""
 msgid "The expiry date must be a date after today, written YYYY-MM-DD."
 msgstr ""
 
-msgid "The field names in the data FOG sends. API v2 is a preview and can change."
-msgstr ""
+#, fuzzy
+msgid "The field names in the data FOG sends."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr ""
@@ -24258,6 +24399,10 @@ msgstr "Abbild ist nicht aktiv"
 
 #, fuzzy
 msgid "The image path must be one folder name, without a /."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, fuzzy
+msgid "The image path uses the reserved NFS pool alias folder."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 #, fuzzy
@@ -25549,12 +25694,27 @@ msgid "The resource is not in a cancellable state."
 msgstr ""
 
 #, fuzzy
+msgid "The restore is no longer placing"
+msgstr "läuft nicht mehr"
+
+#, fuzzy
+msgid "The restore placement changed"
+msgstr "Images"
+
+#, fuzzy
+msgid "The restore storage pool is unavailable"
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
+#, fuzzy
 msgid "The restore was interrupted"
 msgstr "Keine Datei wurde hochgeladen"
 
 #, fuzzy
 msgid "The restored host would be outside your sites."
 msgstr "Kein valides Image für diesen Host definiert"
+
+msgid "The restored image has a different storage placement"
+msgstr ""
 
 msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A verified row whose files were last read (`readAt`) before the validity period of IMAGEVERIFYVALIDDAYS days is expired. A node the service has not seen has state notverified."
 msgstr ""
@@ -25659,6 +25819,10 @@ msgstr "Pfad ist nicht verfügbar"
 #, fuzzy
 msgid "The saved item is outside your scope."
 msgstr "Kein valides Image für diesen Host definiert"
+
+#, fuzzy
+msgid "The saved preferences cannot be read."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 #, fuzzy
 msgid "The saved token cannot be read."
@@ -26395,6 +26559,9 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "The storage address is not local to this machine"
 msgstr "Diese Methode ist nicht vorhanden"
 
+msgid "The storage folder uses the reserved NFS pool alias path."
+msgstr ""
+
 msgid "The storage group needs a local master with a snapin directory."
 msgstr ""
 
@@ -26413,6 +26580,10 @@ msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
 #, fuzzy
 msgid "The storage master changed during the download."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, php-format
+msgid "The storage node %s cannot keep older generations on an additional pool yet. Update the node and try again."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The storage node %s could not be read over SSH. Nothing was changed."
@@ -26449,6 +26620,14 @@ msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 #, fuzzy, php-format
 msgid "The storage path %s has a .. folder."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, fuzzy
+msgid "The storage pool is disabled"
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
+#, fuzzy
+msgid "The storage pool is not mounted"
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 msgid "The stored answer cannot be opened: the key of the server changed. The first request did run."
@@ -27244,6 +27423,14 @@ msgstr " | Dies ist nicht der Master-Knoten"
 msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
 msgstr ""
 
+msgid "This host already has an active task. Wait for it to end, or cancel it under Tasks, Active Tasks."
+msgstr ""
+
+#. translators: 1: task type, 2: task state, 3: date and time
+#, php-format
+msgid "This host already has an active task: %1$s (%2$s), created %3$s. Wait for it to end, or cancel it under Tasks, Active Tasks."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "This host failed imaging %1$s: %2$s"
 msgstr "Dieser Host ist bereits vorhanden."
@@ -27551,6 +27738,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "This machine already registered as %s"
 msgstr "Bereits registriert als"
+
+#, fuzzy
+msgid "This machine does not own the archive folder"
+msgstr "Diese Methode ist nicht vorhanden"
 
 msgid "This machine is not the host its MAC belongs to"
 msgstr ""
@@ -28366,6 +28557,10 @@ msgid "UTC, with a Z."
 msgstr ""
 
 #, fuzzy
+msgid "UUID only"
+msgstr "Images"
+
+#, fuzzy
 msgid "Unable to cancel task"
 msgstr "Fehler beim Aktualisieren des Tasks"
 
@@ -29147,6 +29342,13 @@ msgid "Used Memory"
 msgstr "Verwendeten Speicher"
 
 #, fuzzy
+msgid "Used blocks"
+msgstr "Verwendeten Speicher"
+
+msgid "Used blocks and raw copy"
+msgstr ""
+
+#, fuzzy
 msgid "Used by"
 msgstr "Verwendeten Speicher"
 
@@ -29803,6 +30005,9 @@ msgid "What"
 msgstr ""
 
 msgid "What FOG does now, or why it waits or stopped."
+msgstr ""
+
+msgid "What FOG remembers for you. After a reset, the page loads again when you close this dialog."
 msgstr ""
 
 msgid "What Setup Mode means (firmware usually calls it \"Custom\")"
@@ -30549,6 +30754,9 @@ msgid "`resource.duplicate`: a snapin names one of the files in the same place (
 msgstr ""
 
 msgid "`snapintransfer.no_serving_node`: no server can serve this snapin over HTTPS."
+msgstr ""
+
+msgid "`stable`: the version changes only by additions. `preview`: it can still change. Other values can be added."
 msgstr ""
 
 msgid "`true` when the answer is the stored answer of an earlier request with the same `Idempotency-Key`, and this request ran nothing."
@@ -31548,6 +31756,10 @@ msgstr ""
 msgid "per host"
 msgstr "per Host"
 
+#, fuzzy
+msgid "permanently"
+msgstr "Löschen fehlgeschlagen"
+
 msgid "please see the hosts service settings section."
 msgstr "nutzen Sie bitte die Host Service Settings."
 
@@ -31953,6 +32165,10 @@ msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
 msgid "unrecorded"
 msgstr "(empfohlen)"
 
+#, php-format
+msgid "until %s"
+msgstr ""
+
 msgid "up"
 msgstr ""
 
@@ -32130,6 +32346,10 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 #, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "Eine Rolle mit diesem Namen ist bereits vorhanden!"
+
+#, fuzzy
+#~ msgid "API v2 (preview)"
+#~ msgstr "um zu überprüfen."
 
 #~ msgid "Access Control Management"
 #~ msgstr "Zugriffssteuerung"
@@ -32780,6 +33000,9 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 #, fuzzy
 #~ msgid "Host Update Site Fail"
 #~ msgstr "Host-Update fehlgeschlagen"
+
+#~ msgid "Host is already a member of an active task"
+#~ msgstr "Host ist bereits Mitglied eines aktiven Tasks"
 
 #, fuzzy
 #~ msgid "Hostext Create Fail"
