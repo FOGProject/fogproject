@@ -94,35 +94,39 @@ $t->check('a field named description is captured', $text !== OpenApiFrozen::text
 // schema of one is closed, and none is oneOf, where an open page fits twice.
 // The contract walk closes the schemas, so it cannot see this.
 $v2 = json_decode($documents['v2'], true);
-$reached = $strict = [];
-$reach = static function ($node) use (&$reach, &$reached, &$strict, $v2) {
-    foreach ((array)$node as $key => $value) {
-        if ('$ref' === $key && 0 === strpos($value, '#/components/schemas/') && !isset($reached[$value])) {
-            $reached[$value] = $v2['components']['schemas'][basename($value)];
-            $reach($reached[$value]);
-        } elseif ('oneOf' === $key || ('additionalProperties' === $key && false === $value)) {
-            $strict[] = $key . ' in ' . substr((string)json_encode($node), 0, 120);
-        } elseif (is_array($value)) {
-            $reach($value);
+/** The component schemas that the nodes reach, and what is strict on the way. */
+$reach = static function (array $todo) use ($v2) {
+    $reached = $strict = [];
+    while ($todo) {
+        $node = array_pop($todo);
+        foreach ($node as $key => $value) {
+            if ('$ref' === $key && 0 === strpos($value, '#/components/schemas/') && !isset($reached[$value])) {
+                $todo[] = $reached[$value] = $v2['components']['schemas'][basename($value)];
+            } elseif ('oneOf' === $key || ('additionalProperties' === $key && false === $value)) {
+                $strict[] = $key . ' in ' . substr((string)json_encode($node), 0, 120);
+            }
+            if (is_array($value)) {
+                $todo[] = $value;
+            }
         }
     }
+
+    return [$reached, $strict];
 };
+$answers = [$v2['webhooks']];
+$requests = [];
 foreach ($v2['paths'] as $item) {
-    $reach(array_column($item, 'responses'));
+    $answers[] = array_column($item, 'responses');
+    $requests[] = array_column($item, 'parameters');
+    $requests[] = array_column($item, 'requestBody');
 }
-$reach($v2['webhooks']);
+list($reached, $strict) = $reach($answers);
 $t->check('a new field fits every answer and webhook of v2, but not: ' . implode(', ', $strict), count($reached) > 100 && [] === $strict);
 // The other way round, an unknown field of a request is a 422.
-$open = $reached = [];
-foreach ($v2['paths'] as $item) {
-    $reach(array_column($item, 'parameters'));
-    $reach(array_column($item, 'requestBody'));
-}
-foreach ($reached as $name => $schema) {
-    if (isset($schema['properties']) && false !== ($schema['additionalProperties'] ?? null)) {
-        $open[] = $name;
-    }
-}
+list($reached) = $reach($requests);
+$open = array_keys(array_filter($reached, static function ($schema) {
+    return isset($schema['properties']) && false !== ($schema['additionalProperties'] ?? null);
+}));
 $t->check('every request of v2 is closed, but not: ' . implode(', ', $open), count($reached) > 100 && [] === $open);
 
 // The rule must catch a change. Each case edits this small document.
