@@ -322,7 +322,7 @@ final class V2Entity extends FOGBase
                 continue;
             }
             $flag = in_array($key, self::FLAGS[$class] ?? [], true);
-            $names = self::NAMED[$class][$key] ?? null;
+            $names = self::NAMED[$class][$key] ?? Route::apiClassPolicy($class)['v2Values'][$key] ?? null;
             $mode = $shown[$key] ?? self::MODES[$class][$key] ?? self::WRITABLE;
             $serverOwned = in_array($key, $server, true);
             if (in_array($key, $secret, true)) {
