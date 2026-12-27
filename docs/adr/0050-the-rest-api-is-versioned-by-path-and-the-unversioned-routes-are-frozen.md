@@ -143,6 +143,17 @@ document of core has none. The freeze covers them in three parts:
 To capture the plugins in core was rejected: a plugin has its own releases, so
 each change of one would need a pull request here too.
 
+### Changed after the freeze, before the release
+
+FOG 1.9 is the first release with v2, so no released client used these. The
+maintainer approved each one:
+
+- **A client module is not made, renamed or deleted** (2026-12-27, #4044). The
+  modules are a fixed list in the code of FOG and of the client. A new row does
+  nothing, a rename breaks the settings of the module, and a delete drops its host
+  links. `/modules` keeps `GET`, `PUT` and `PATCH`, and only `isDefault` can
+  change. `/module-associations` and v1 do not change.
+
 ### Changed on the day of the freeze
 
 The review before the freeze found three breaks of the rules, which could not
