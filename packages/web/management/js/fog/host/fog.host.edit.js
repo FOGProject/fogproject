@@ -203,13 +203,19 @@
     }
     function disableMacButtons(disable) {
         macImageIgnoreBtn.prop('disabled', disable);
-        macImageIgnoreBtn.next('button').prop('disabled', disable);
         macImageUnignoreBtn.prop('disabled', disable);
         macClientIgnoreBtn.prop('disabled', disable);
         macClientUnignoreBtn.prop('disabled', disable);
         macPendingBtn.prop('disabled', disable);
         macUnpendingBtn.prop('disabled', disable);
         macDeleteBtn.prop('disabled', disable);
+        if (macsTable) {
+            fogSyncActionBox(macsTable);
+        }
+    }
+    // After a request: on only for the rows that are still ticked.
+    function resetMacButtons() {
+        onMacsSelect(macsTable.rows({selected: true}));
     }
     var macsTable = macTable.registerTable(onMacsSelect, {
         order: [
@@ -385,7 +391,7 @@
                     primary: id
                 };
             $.apiCall(method,action,opts,function(err) {
-                disableMacButtons(false);
+                resetMacButtons();
                 if (err) {
                     return;
                 }
@@ -424,7 +430,7 @@
                 pending: pending
             };
         $.apiCall(method,action,opts,function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -442,7 +448,7 @@
                 removeMacs: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -459,7 +465,7 @@
                 markimageignore: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -476,7 +482,7 @@
                 markimageunignore: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -493,7 +499,7 @@
                 markclientignore: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -510,7 +516,7 @@
                 markclientunignore: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -527,7 +533,7 @@
                 markpending: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -544,7 +550,7 @@
                 markunpending: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }

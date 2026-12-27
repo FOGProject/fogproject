@@ -70,6 +70,7 @@
 
   function send(sub, button) {
     button.prop('disabled', true);
+    fogSyncActionBox(table);
     $.apiCall(method, base + sub, {groups: $.getSelectedIds(table)}, function() {
       table.ajax.reload(null, false);
     });

@@ -1061,21 +1061,21 @@ class HostManagement extends FOGPage
         // Approve posts to sub=pending, Delete selected to sub=deletemulti.
         $buttons = '';
         if (Authorization::can(
-            Authorization::resolvePagePermission('host', 'pending', true)
-        )) {
-            $buttons .= self::makeButton(
-                'approve',
-                _('Approve selected'),
-                'btn btn-primary float-end'
-            );
-        }
-        if (Authorization::can(
             Authorization::resolvePagePermission('host', 'deletemulti', true)
         )) {
             $buttons .= self::makeButton(
                 'delete',
                 _('Delete selected'),
                 'btn btn-danger float-start'
+            );
+        }
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'pending', true)
+        )) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-secondary float-start'
             );
         }
 
@@ -1248,22 +1248,17 @@ class HostManagement extends FOGPage
             Authorization::resolvePagePermission('host', 'pendingMacs', true)
         )) {
             $buttons .= self::makeButton(
-                'approve',
-                _('Approve selected'),
-                'btn btn-primary float-end'
-            );
-            // Select All can only select the page the browser holds; this
-            // approves every row matching the grid's filter, on the server.
-            $buttons .= self::makeButton(
-                'approveAll',
-                _('Approve all matching'),
-                'btn btn-secondary float-end'
-            );
-            $buttons .= self::makeButton(
                 'delete',
                 _('Delete selected'),
                 'btn btn-danger float-start'
             );
+            // Select All can only select the page the browser holds;
+            // approveAll approves every row matching the grid's filter, on
+            // the server, so it needs no ticked row.
+            $buttons .= self::makeActionGroup([
+                ['id' => 'approve', 'text' => _('Approve selected')],
+                ['id' => 'approveAll', 'text' => _('Approve all matching')]
+            ], 'left');
         }
 
         $modalApprovalBtns = self::makeButton(
@@ -1493,14 +1488,14 @@ class HostManagement extends FOGPage
         $buttons = '';
         if (self::mayPost('host', 'pendingAgents')) {
             $buttons .= self::makeButton(
-                'approve',
-                _('Approve selected'),
-                'btn btn-primary float-end'
-            );
-            $buttons .= self::makeButton(
                 'deny',
                 _('Deny selected'),
                 'btn btn-danger float-start'
+            );
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-secondary float-start'
             );
         }
 
@@ -1741,18 +1736,18 @@ class HostManagement extends FOGPage
         ];
 
         $buttons = '';
-        if (self::mayPost('host', 'createAgentToken')) {
-            $buttons .= self::makeButton(
-                'mint',
-                _('Create token'),
-                'btn btn-primary float-end'
-            );
-        }
         if (self::mayPost('host', 'deleteAgentTokens')) {
             $buttons .= self::makeButton(
                 'revoke',
                 _('Revoke selected'),
                 'btn btn-danger float-start'
+            );
+        }
+        if (self::mayPost('host', 'createAgentToken')) {
+            $buttons .= self::makeButton(
+                'mint',
+                _('Create token'),
+                'btn btn-primary float-end'
             );
         }
 
@@ -3955,13 +3950,19 @@ class HostManagement extends FOGPage
         );
 
         // MAC Address Table
-        // Two float-end siblings, not one group around both: the split button
-        // is a group itself, and the stylesheet joins siblings only. The first
-        // emitted lands rightmost.
-        $buttons = self::makeSplitButton(
-            'macaddress-table-update-image',
-            _('Mark selected image ignore'),
+        $buttons = self::makeButton(
+            'macaddress-table-delete',
+            _('Delete selected'),
+            'btn btn-danger float-start',
+            $props
+        );
+        $buttons .= self::makeActionGroup(
             [
+                [
+                    'id' => 'macaddress-table-update-image',
+                    'text' => _('Mark selected image ignore'),
+                    'props' => $props
+                ],
                 [
                     'id' => 'macaddress-table-update-unimage',
                     'text' => _('Unmark selected image ignore'),
@@ -3988,25 +3989,12 @@ class HostManagement extends FOGPage
                     'props' => $props
                 ]
             ],
-            'right',
-            'primary',
-            $props
+            'left'
         );
-        // Secondary, not primary: this sits immediately LEFT of the primary
-        // split button, and two blues touching read as one wide button. The
-        // split button acts on the selected rows and stays the primary;
-        // adding a new address supports it. Same relationship as "Create New
-        // X" sitting left of "Add selected" on association tabs.
         $buttons .= self::makeButton(
             'macaddress-add',
             _('Add New MAC Address'),
-            'btn btn-secondary float-end'
-        );
-        $buttons .= self::makeButton(
-            'macaddress-table-delete',
-            _('Delete selected'),
-            'btn btn-danger float-start',
-            $props
+            'btn btn-primary float-end'
         );
         $this->headerData = [
             _('MAC Address'),

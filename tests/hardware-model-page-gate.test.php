@@ -131,7 +131,7 @@ function hmgChild($case)
             // The edit page draws the Hosts tab only with host.view.
             'hosttab' => false !== strpos($out, 'hardwaremodel-hosts-tab'),
             // The Rules tab draws Edit selected only with hardwaremodel.edit.
-            'ruleedit' => 1 === preg_match('/<button id="hardwaremodel-rule-edit" class="btn btn-secondary float-end"/', $out),
+            'ruleedit' => 1 === preg_match('/<button id="hardwaremodel-rule-edit" class="btn btn-secondary float-start"/', $out),
             // The policy select of the edit page, to check its disabled state.
             'select' => preg_match('/<select[^>]*id="firmwarePolicy"[^>]*>/', $out, $sel)
                 ? $sel[0] : '',

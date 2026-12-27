@@ -198,9 +198,9 @@ $t->check(
     false === strpos($pinJs, 'bootpin-reveal') && false === strpos($pinJs, '<button')
 );
 $t->check(
-    'Reveal PIN is a primary button below the rows, off until one revealable PIN is selected',
+    'Reveal PIN is a gray button on the left below the rows, off until one revealable PIN is selected',
     false !== strpos($pinPhp, "'bootpinReveal',")
-    && false !== strpos($pinPhp, "'btn btn-primary float-end'")
+    && 1 === preg_match("/'bootpinReveal',\s*_\('Reveal PIN'\),\s*'btn btn-secondary float-start'/", $pinPhp)
     && false !== strpos($pinJs, 'selected.count() === 1')
     && false !== strpos($pinJs, '!row.canReveal')
 );
@@ -295,8 +295,8 @@ $t->check(
     && false !== strpos($whEditJs, "closest('td.select-checkbox')")
 );
 $t->check(
-    'Redeliver selected is below the rows, primary, and posts remitems with the open webhookid',
-    1 === preg_match("/'webhookRedeliverSelected',\s*_\('Redeliver selected'\),\s*'btn btn-primary float-end'/", $whPhp)
+    'Redeliver selected is below the rows, gray on the left, and posts remitems with the open webhookid',
+    1 === preg_match("/'webhookRedeliverSelected',\s*_\('Redeliver selected'\),\s*'btn btn-secondary float-start'/", $whPhp)
     && 1 === preg_match('/webhookid: webhookID, remitems: \$\.getSelectedIds\(deliveries\)/', $whEditJs)
 );
 $logTable = (string)substr(

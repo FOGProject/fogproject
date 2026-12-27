@@ -80,32 +80,26 @@ class FirmwareManagement extends FOGPage
         ];
         $this->attributes = [[], [], [], [], [], [], [], [], []];
         $buttons = '';
-        if (self::mayPost('firmware', 'approve')) {
-            $buttons .= self::makeButton(
-                'firmware-approve',
-                _('Approve selected'),
-                'btn btn-primary float-end'
-            );
-        }
-        if (self::mayPost('firmware', 'exclude')) {
-            $buttons .= self::makeButton(
-                'firmware-exclude',
-                _('Exclude selected'),
-                'btn btn-secondary float-end'
-            );
-        }
-        if (self::mayPost('firmware', 'fetchapproved')) {
-            $buttons .= self::makeButton(
-                'firmware-fetch-approved',
-                _('Fetch approved firmware'),
-                'btn btn-secondary float-end'
-            );
-        }
         if (self::mayPost('firmware', 'clear')) {
             $buttons .= self::makeButton(
                 'firmware-clear',
                 _('Clear selected'),
                 'btn btn-danger float-start'
+            );
+        }
+        $decide = [];
+        if (self::mayPost('firmware', 'approve')) {
+            $decide[] = ['id' => 'firmware-approve', 'text' => _('Approve selected')];
+        }
+        if (self::mayPost('firmware', 'exclude')) {
+            $decide[] = ['id' => 'firmware-exclude', 'text' => _('Exclude selected')];
+        }
+        $buttons .= self::makeActionGroup($decide, 'left');
+        if (self::mayPost('firmware', 'fetchapproved')) {
+            $buttons .= self::makeButton(
+                'firmware-fetch-approved',
+                _('Fetch approved firmware'),
+                'btn btn-primary float-end'
             );
         }
         echo self::makeFormTag(
