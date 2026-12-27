@@ -43,6 +43,22 @@ final class ApiVersion
      */
     private static $_v2 = false;
     /**
+     * The versions this server has, oldest first, each with its stability.
+     *
+     * A client reads them on system/status, so a new version must be added
+     * here. There is no "latest" path on purpose: a script on it would get
+     * another contract on the day a new version is released (ADR 0050).
+     *
+     * @return array List of ['version' => 'v1', 'stability' => 'stable'].
+     */
+    public static function available()
+    {
+        return [
+            ['version' => 'v1', 'stability' => 'stable'],
+            ['version' => 'v2', 'stability' => self::V2_STABILITY]
+        ];
+    }
+    /**
      * Records whether the request is on /api/v2.
      *
      * @param bool $v2 Whether it is.

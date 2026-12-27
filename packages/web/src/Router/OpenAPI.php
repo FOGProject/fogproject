@@ -149,6 +149,7 @@ class OpenAPI extends FOGBase
      * 1.2.0 also holds the hardware model rules of #3584: the sources sysserial
      * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
      * And those of #3829: `order`, and the first match wins (amended 2026-12-25).
+     * And `apiVersions` on system/info (#4020).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -7066,6 +7067,33 @@ class OpenAPI extends FOGBase
         $unisearchSchema = self::$_v1
             ? ['$ref' => '#/components/schemas/UnisearchResult']
             : ['type' => 'object'];
+        $status = [
+            'version' => ['type' => 'string'],
+            'paging' => self::_pagingSchema(),
+            'msg' => ['type' => 'string']
+        ];
+        // The unversioned document is frozen, so only v1 describes the key.
+        if (self::$_v1) {
+            $status['apiVersions'] = [
+                'type' => 'array',
+                'description' => _('The API versions this server has, oldest first. '
+                    . 'Use the version your client was written for.'),
+                'items' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'version' => ['type' => 'string', 'example' => 'v1'],
+                        'stability' => [
+                            'type' => 'string',
+                            // No enum: a new value in a closed list would be
+                            // a breaking change (ADR 0050, section 5).
+                            'description' => _('`stable`: the version changes only by additions. '
+                                . '`preview`: it can still change. Other values can be added.'),
+                            'example' => 'stable'
+                        ]
+                    ]
+                ]
+            ];
+        }
         return [
             '/system/info' => [
                 'get' => self::_op(
@@ -7079,11 +7107,7 @@ class OpenAPI extends FOGBase
                     $json(
                         [
                             'type' => 'object',
-                            'properties' => [
-                                'version' => ['type' => 'string'],
-                                'paging' => self::_pagingSchema(),
-                                'msg' => ['type' => 'string']
-                            ]
+                            'properties' => $status
                         ],
                         _('Version information and paging bounds.')
                     )
