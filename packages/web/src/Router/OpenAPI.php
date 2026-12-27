@@ -3070,10 +3070,19 @@ class OpenAPI extends FOGBase
      * The schema of `captureFacts` of an image (#4032), for the documents of
      * every API version. RouteRead::_captureFacts() makes the value.
      *
+     * @param bool $closed Whether an unknown property is refused. Only v2 asks
+     *                     for it: a request sends the value back there, and
+     *                     V2OpenAPI opens the answers.
+     *
      * @return array
      */
-    public static function captureFacts()
+    public static function captureFacts($closed = false)
     {
+        // Every property is always there.
+        $object = static function (array $properties) use ($closed) {
+            return ['type' => 'object', 'properties' => $properties, 'required' => array_keys($properties)]
+                + ($closed ? ['additionalProperties' => false] : []);
+        };
         $words = static function (array $known) {
             return 'One of: ' . implode(', ', $known) . '. A newer server can answer another word, so a '
                 . 'client must accept a word it does not know.';
@@ -3119,10 +3128,10 @@ class OpenAPI extends FOGBase
         $disk = [
             'number' => $number + ['description' => 'The number of the disk.'],
             'size' => $size,
-            'partitions' => ['type' => 'array', 'items' => self::_factObject($partition)],
+            'partitions' => ['type' => 'array', 'items' => $object($partition)],
         ];
 
-        return self::_factObject([
+        return $object([
             'known' => [
                 'type' => 'boolean',
                 'description' => 'Whether the server has the facts of the current files of the image. It is '
@@ -3130,29 +3139,13 @@ class OpenAPI extends FOGBase
             ],
             'disks' => [
                 'type' => 'array',
-                'items' => self::_factObject($disk),
+                'items' => $object($disk),
                 'description' => 'The disks that were captured. Empty when `known` is false.',
             ],
         ]) + [
             'readOnly' => true,
             'description' => 'Returned on a single GET only. What the last capture stored for each disk and '
                 . 'partition. The computer that was captured supplied the facts, so use them for display only.',
-        ];
-    }
-    /**
-     * An object of captureFacts(): every property is always there.
-     *
-     * @param array $properties The properties.
-     *
-     * @return array
-     */
-    private static function _factObject(array $properties)
-    {
-        return [
-            'type' => 'object',
-            'properties' => $properties,
-            'required' => array_keys($properties),
-            'additionalProperties' => false,
         ];
     }
     /**

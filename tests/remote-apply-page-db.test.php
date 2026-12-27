@@ -379,7 +379,7 @@ $pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageEnabled,imageGe
     VALUES (404,'mapped fixture','mapped',1,34),(505,'local choice','local-choice',1,2)");
 $wire['host'] = [$wire['host'][0]];
 $wire['macaddressassociation'] = [$wire['macaddressassociation'][0]];
-$wire['host'][0]['imageAssignment'] = ['id' => 17, 'generation' => 12];
+$wire['host'][0]['imageAssignment'] = ['id' => 17, 'generation' => 12, 'futureField' => 'a newer source'];
 $applyImage = static fn (): array => $call('applyexportPost', ['id' => 4, 'imageAssignments' => 1]);
 $hostImage = static fn (): int => (int)$pdo->query('SELECT hostImage FROM hosts WHERE hostID=11')->fetchColumn();
 [$status] = $applyImage();

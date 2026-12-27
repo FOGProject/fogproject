@@ -69,6 +69,12 @@ foreach ($documents as $version => $document) {
     $fields = array_map($read, $partition['properties'] ?? []);
     $t->check("$version: the key is a read-only object", 'object' === ($facts['type'] ?? '') && true === ($facts['readOnly'] ?? null));
     $t->check("$version: of a single read only", false !== strpos($facts['description'] ?? '', 'Returned on a single GET only.'));
+    $t->check(
+        "$version: a later version can add a fact, so no object of the answer is closed",
+        !in_array(false, array_map(static function (array $object) {
+            return $object['additionalProperties'] ?? null;
+        }, [$facts, $disk, $partition]), true)
+    );
     $t->check("$version: known and disks are always there", ['known', 'disks'] === ($facts['required'] ?? []) && !$nullable($facts));
     $t->check(
         "$version: a partition has its fields",
@@ -93,19 +99,25 @@ foreach ($documents as $version => $document) {
 }
 $v2 = json_decode((string)json_encode($documents['v2']), true);
 $schemas = $v2['components']['schemas'];
-$item = substr((string)$schemas['ImageList']['properties']['data']['items']['$ref'], strlen('#/components/schemas/'));
+$item = $schemas['ImageList']['properties']['data']['items'];
 $t->check(
-    "v2: the rows of the list ($item) differ from the object by the key only",
-    ['captureFacts'] === array_keys(array_diff_key($schemas['Image']['properties'], $schemas[$item]['properties']))
-    && !array_diff_key($schemas[$item]['properties'], $schemas['Image']['properties'])
+    'v2: a row of the list is an Image that never has the key',
+    '#/components/schemas/Image' === $item['$ref'] && ['captureFacts' => ['not' => []]] === $item['properties']
+);
+$t->check(
+    'v2: and `not` is an object',
+    false !== strpos((string)json_encode($documents['v2'], JSON_UNESCAPED_SLASHES), '"properties":{"captureFacts":{"not":{}}}')
 );
 $t->check('v2: the parameters of the list do not name it', false === strpos((string)json_encode($v2['paths']['/images']['get']['parameters']), 'captureFacts'));
 $names = static function ($path) use ($v2) {
     foreach ($v2['paths'][$path]['get']['parameters'] as $parameter) {
         if ('fields' === ($parameter['name'] ?? '')) {
-            $ref = substr($parameter['schema']['items']['$ref'], strlen('#/components/schemas/'));
+            $found = [];
+            foreach ($parameter['schema']['items']['anyOf'] ?? [$parameter['schema']['items']] as $part) {
+                $found = array_merge($found, $v2['components']['schemas'][basename($part['$ref'])]['enum']);
+            }
 
-            return $v2['components']['schemas'][$ref]['enum'];
+            return $found;
         }
     }
 

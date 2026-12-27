@@ -200,7 +200,7 @@ final class V2Service extends FOGBase
     /**
      * The computed keys that only the answer of one object has: class => keys.
      * V2Entity::rows() asks single() for them, so a list neither reads nor
-     * answers them, and its rows have a schema without them.
+     * answers them, and the schema of its rows refuses them.
      */
     const SINGLE = ['image' => ['captureFacts']];
     /**
@@ -219,7 +219,7 @@ final class V2Service extends FOGBase
     {
         switch ($class) {
             case 'image':
-                return ['captureFacts' => OpenAPI::captureFacts()];
+                return ['captureFacts' => OpenAPI::captureFacts(true)];
             case 'plugin':
                 return ['icon' => null];
             case 'webhookendpoint':

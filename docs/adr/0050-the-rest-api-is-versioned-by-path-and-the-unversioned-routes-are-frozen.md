@@ -57,6 +57,93 @@ an exact match does not beat the other modes any more. The old sentence would
 make the frozen document false. A cursor sort on `order` is refused, because
 the column can be null.
 
+Amended 2026-12-27: **v2 is frozen.** See the next section.
+
+## Amended 2026-12-27 — v2 is frozen
+
+The maintainer approved the freeze on 2026-12-27. Both conditions of the freeze
+rule are met: `tests/openapi-contract-v2.test.php` walks every operation of the
+v2 document, so every group that `V2Routes` names, and the maintainer approves.
+v2 is frozen from the commit that adds this section.
+
+Every v2 answer sends `FOG-API-Stability: stable`. `x-fog-stability` in the v2
+document and `apiVersions` in `system/status` say `stable` too. v1 stays
+supported beside it.
+
+### The change policy of a frozen v2
+
+For v2 this replaces the table of section 5.
+
+**Allowed without an approval:**
+
+- a new route;
+- a new optional request field or query parameter;
+- a new response field. The document leaves the schemas of answers open for it;
+- a new problem `code`, and a new optional header;
+- a new enum value. Every enum of v2 is open, and `info.description` says so. A
+  client, and each SDK, must accept a value it does not know;
+- a looser validation rule;
+- a server fix that makes v2 do what its document says;
+- a 5xx that becomes the documented 4xx.
+
+**Allowed as a document fix.** The document is wrong, and the server has always
+sent something else. An example is a field documented as a string that the
+server always sends as an integer. Correct the document to match the server,
+generate the SDKs again, and put it in the release notes. The wire does not
+change, so no client that reads the wire breaks.
+
+**Needs the approval of the maintainer.** It is recorded here as an amendment
+with the reason, and it gets a release note:
+
+- a change on the wire to fix a bug: the type of a field, the meaning of a
+  field, or a status code that a client may rely on. A status code that the
+  operation did not document is one too. Prefer a new field, and
+  deprecate the old one, when that fixes the bug;
+- a security fix that must refuse input v2 accepted, or hide a value it
+  answered. It cannot wait for a new version.
+
+**Needs a v3:**
+
+- removing a route or a field;
+- renaming a field;
+- a new required request field;
+- a stricter validation rule on existing input, but not the security fix above.
+
+### What holds the policy
+
+- `tests/openapi-versioned-frozen.test.php` compares the v1 and the v2 document
+  with a captured copy, and fails on a change that is not an addition. The
+  unversioned document had such a test, and v1 had none. A captured copy changes
+  only for an addition, or for a change this policy allows.
+- **An addition is frozen from the pull request that adds it.** The test also
+  fails while the captured copy does not hold it, so the capture is a part of the
+  addition and no step of a release. The copy is text with a line for each
+  operation and each field, so git merges the additions of two pull requests.
+- The test reads the document. A change on the wire that the document does not
+  show is for the contract walk and the review.
+- **A new writable field needs an entry in `V2Entity::ADDED`.** `PUT` names every
+  writable field, so a new one would break every client that sends a `PUT`. A
+  field with an entry can be left out and keeps its value. It does not help a
+  create: a new field that a `POST` must hold needs a v3. A plugin lists its
+  own fields as `v2Added` in `API_CLASS_POLICY`. The captured document has no
+  plugin class, so no test of core checks a plugin.
+
+### Changed on the day of the freeze
+
+The review before the freeze found three breaks of the rules, which could not
+be corrected later:
+
+- Seven on or off fields were numbers or text, against "A flag is a boolean": `protected`
+  of an image and of a snapin, `isDefault` of a module, `isDebug` of a task and
+  `default` of a boot menu item, `success` and `failure` of an iPXE entry. They
+  are booleans now. `isDd` of a multicast
+  session is no flag: it holds the id of the image type.
+- The schema of each answer was closed, so a new field broke a client that checks
+  an answer. Only a request is closed now. A schema that both used has a copy
+  for the request, `<Name>Input`.
+- The Remote FOG puller refused an export with a field it did not know. It leaves
+  such a field out now.
+
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 
 This closes the open points of the v2 preview, amended below on the same day.
@@ -339,8 +426,8 @@ The column of some fields holds a text that a client cannot read without the
 source. v2 answers a value that says what it is. The stored values do not
 change, and v1 answers them as before.
 
-- **A flag is a boolean.** `V2Entity::FLAGS` lists the text columns that hold
-  on or off. The empty text, `0` and `NULL` are `false`, and any other text is
+- **A flag is a boolean.** `V2Entity::FLAGS` lists the columns that hold on or
+  off and are no `tinyint(1)`. The empty text, `0` and `NULL` are `false`, and any other text is
   `true`. A write stores `1` or `0`, as the web form does. A filter finds every
   stored spelling of a value.
 - **A code has a name.** `V2Entity::NAMED` lists the fields.
@@ -393,6 +480,8 @@ server, in any language, implements the v2 contract.
 date is decided. v2 adds no `Deprecation` header to a v1 answer.
 
 ### Stability
+
+Superseded 2026-12-27: v2 is frozen, see above. This was the state before.
 
 - v2 is a **preview**. Every v2 answer sends `FOG-API-Stability: preview`, and
   the v2 document sets `x-fog-stability: preview` in `info`.
@@ -615,17 +704,17 @@ of the contract.
   (`Macaddressassociation`), and a generator cannot find them again.
 - A schema is the noun, or the noun and `List`, `Create`, `Replace`, `Patch` or
   `TaskStart`. When the answer of one object has a field that no list has
-  (`V2Service::SINGLE`), the rows of the list are the noun and `ListItem`, with
-  no such field (`ImageListItem`, #4032).
+  (`V2Service::SINGLE`), the rows of the list still name the noun, and a
+  `not: {}` beside the `$ref` says that a row never has the field (#4032).
 - An `operationId` is `<Noun>_<Action>`, as in the v1 document. A generator
   splits it at the underscore: the noun names the group of commands and the
   action names the command. The action of an `/actions/` path is its last
   segment (`Host_CancelTask`).
 - Every body and every enum is a named component. A field enum is
-  `<Noun><Field>`. The names that `fields` takes are `<Noun>Field`. A list whose
-  rows are a `ListItem` has its own, `<Noun>ListField`. `ProblemCode` holds the
-  codes of `ProblemCode::all()`. The list is open: a client accepts a code it
-  does not know.
+  `<Noun><Field>`. The names that `fields` takes are `<Noun>Field`. The read of
+  one object also takes `<Noun>SingleField`, when only it has a field.
+  `ProblemCode` holds the codes of `ProblemCode::all()`. The list is open: a
+  client accepts a code it does not know.
 - The document has no extension of one generator. Every `x-` key is `x-fog-`.
 - `tests/fixtures/api-v2-operations.txt` pins the core operations, so a rename
   shows in a diff.
@@ -913,6 +1002,9 @@ stability (`stable` or `preview`; other values can be added).
 redirect instead while the API is off or a schema update waits.
 
 ### 5. Breaking versus additive
+
+This is the table of v1. A frozen v2 has its own policy, see "The change policy
+of a frozen v2".
 
 | Additive (any 1.x release, no new version) | Breaking (needs `v2`) |
 |---|---|

@@ -178,7 +178,7 @@ $send = static function ($method, $template, $id = 0, $query = '', $body = null,
     };
     $r['json'] = json_decode($r['body'], false);
     $r['array'] = json_decode($r['body'], true);
-    if ('preview' !== ($r['headers']['fog-api-stability'] ?? '')) {
+    if ('stable' !== ($r['headers']['fog-api-stability'] ?? '')) {
         $find('no FOG-API-Stability header');
     }
     if (1 !== preg_match('/^[0-9a-f]{32}$/', (string)($r['headers']['fog-request-id'] ?? ''))) {
@@ -236,7 +236,9 @@ $load = (static function () use ($send, $validator, $doc, &$defsId, $t) {
     $r = yield from $send('GET', '/openapi');
     $doc->exchangeArray((array)$r['array']);
     $t->check('the document is served (' . $r['status'] . ')', 200 === $r['status'] && isset($doc['paths']));
-    $defsId = openapi_contract_register($validator, openapi_contract_defs($doc->getArrayCopy()));
+    // An answer schema is open to a client, and closed here: a field that the
+    // document does not name is a finding.
+    $defsId = openapi_contract_register($validator, openapi_contract_defs($doc->getArrayCopy(), true));
     // The first tag of an install makes its key. One request does it here, so
     // the parallel ones below do not each make their own.
     foreach ($doc['paths'] as $template => $item) {
@@ -251,7 +253,7 @@ if (!isset($doc['paths'])) {
     $t->finish();
 }
 $t->check('it is OpenAPI 3.1', 0 === strpos((string)$doc['openapi'], '3.1.'));
-$t->check('it says preview', 'preview' === ($doc['info']['x-fog-stability'] ?? ''));
+$t->check('it says stable', 'stable' === ($doc['info']['x-fog-stability'] ?? ''));
 
 /** The names a schema has, sorted. */
 $names = static function ($schema) use ($doc) {
@@ -303,8 +305,9 @@ $reads = static function ($base, $class) use ($send, $names, $note, $doc) {
     $row = $rows[0];
     $have = array_keys($row);
     sort($have);
-    // The rows of some lists have a schema of their own.
-    $item = $names(substr($doc['components']['schemas'][$class . 'List']['properties']['data']['items']['$ref'], strlen('#/components/schemas/')));
+    // The items of some lists name the fields that no row has.
+    $single = $doc['components']['schemas'][$class . 'List']['properties']['data']['items']['properties'] ?? [];
+    $item = array_values(array_diff($names($class), array_keys($single)));
     if ($have !== $item) {
         $note("$base: a row does not hold every field: " . implode(',', array_merge(array_diff($item, $have), array_diff($have, $item))));
     }
@@ -320,7 +323,6 @@ $reads = static function ($base, $class) use ($send, $names, $note, $doc) {
         return;
     }
     $get = yield from $send('GET', $one, $id);
-    $single = array_flip(array_diff($names($class), $item));
     if (array_diff_key($get['array'], $single) !== $row || array_diff_key($single, $get['array'])) {
         $note("$one: the object is not the row of the list");
     }

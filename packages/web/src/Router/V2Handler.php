@@ -457,7 +457,7 @@ final class V2Handler extends FOGBase
      */
     private static function _get(ReadScope $scope, $class, $id, array $query)
     {
-        $only = self::_fieldList($class, $query);
+        $only = self::_fieldList($class, $query, false);
         // The tag first, and only for a row the caller may see. A change
         // between the two reads then gives an old tag, which If-Match
         // refuses. The other order gives an old body with a new tag.
@@ -870,12 +870,15 @@ final class V2Handler extends FOGBase
      *
      * @return array|null
      */
-    private static function _fieldList($class, array $query, $list = false)
+    private static function _fieldList($class, array $query, $list)
     {
         if (!isset($query['fields'])) {
             return null;
         }
-        $valid = array_merge(V2Entity::readable($class, $list), array_keys(V2Entity::relations($class)));
+        $valid = array_diff(
+            array_merge(V2Entity::readable($class), array_keys(V2Entity::relations($class))),
+            $list ? V2Entity::single($class) : []
+        );
         $names = explode(',', self::_text($query, 'fields'));
         foreach ($names as $name) {
             if (!in_array($name, $valid, true)) {

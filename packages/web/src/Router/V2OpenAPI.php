@@ -207,6 +207,7 @@ final class V2OpenAPI extends FOGBase
         }
         $schemas += self::_bootPinSchemas();
         $webhooks = self::_webhooks($schemas);
+        $schemas = self::_openAnswers($schemas, $paths, $webhooks);
         ksort($schemas);
 
         return OpenAPI::to31(
@@ -217,9 +218,11 @@ final class V2OpenAPI extends FOGBase
                     'version' => '2.0.0',
                     'x-fog-stability' => ApiVersion::V2_STABILITY,
                     'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
-                    'description' => 'Version 2 of the FOG API. It is a '
-                        . 'preview: it can change without a deprecation '
-                        . 'period. Version 1 stays supported.',
+                    'description' => 'Version 2 of the FOG API. It is '
+                        . 'stable: it changes by additions. A client must '
+                        . 'accept a field, and a value of an enum, that it does '
+                        . 'not know. The release notes name each bug fix that '
+                        . 'changes an answer. Version 1 stays supported.',
                     'license' => ['name' => 'GPL-3.0', 'identifier' => 'GPL-3.0-only'],
                 ],
                 'servers' => [['url' => V2Router::base()]],
@@ -769,19 +772,23 @@ final class V2OpenAPI extends FOGBase
     private static function _fieldParameters($class, $op, array &$schemas)
     {
         $noun = V2Routes::noun($class);
-        $readable = V2Entity::readable($class, 'list' === $op);
-        // Two sets of names where only the object has a field.
-        $names = 'list' === $op && isset(V2Service::SINGLE[$class]) ? 'ListField' : 'Field';
+        $single = V2Entity::single($class);
+        $readable = array_diff(V2Entity::readable($class), $single);
+        $names = self::_enum(
+            $schemas,
+            $noun . 'Field',
+            array_merge($readable, array_keys(V2Entity::relations($class))),
+            true
+        );
+        // The names that only the read of one object takes.
+        if ($single && 'list' !== $op) {
+            $names = ['anyOf' => [$names, self::_enum($schemas, $noun . 'SingleField', $single)]];
+        }
         $out = [
             self::_listParameter(
                 'fields',
                 'The fields to answer, separated by commas. The id is always there.',
-                self::_enum(
-                    $schemas,
-                    $noun . $names,
-                    array_merge($readable, array_keys(V2Entity::relations($class))),
-                    true
-                )
+                $names
             )
         ];
         if ('list' !== $op) {
@@ -987,7 +994,7 @@ final class V2OpenAPI extends FOGBase
     private static function _classSchemas($class, array &$schemas)
     {
         $name = V2Routes::noun($class);
-        $read = $create = $update = $replaced = [];
+        $read = $create = $update = [];
         $hidden = RouteFieldPolicy::_hiddenValueFields($class);
         foreach (V2Entity::fields($class) as $field => $def) {
             $schema = $def['schema'] ?? self::_fieldSchema($class, $field, $def);
@@ -1076,9 +1083,6 @@ final class V2OpenAPI extends FOGBase
                 // Not the v1 text: v1 ignores another value, v2 refuses it.
                 $update[$field] = ['readOnly' => true, 'description' => self::CREATE_ONLY_TEXT] + $update[$field];
             }
-            if (V2Entity::WRITABLE === $def['mode']) {
-                $replaced[] = $field;
-            }
         }
         foreach (V2Entity::relations($class) as $field => $relation) {
             $list = [
@@ -1097,21 +1101,21 @@ final class V2OpenAPI extends FOGBase
                 continue;
             }
             $read[$field] = $create[$field] = $update[$field] = $list;
-            $replaced[] = $field;
         }
         $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
-        $item = $name;
-        if (isset(V2Service::SINGLE[$class])) {
-            $single = array_filter(V2Entity::fields($class), static function (array $field) {
-                return isset($field['single']);
-            });
-            $item .= 'ListItem';
-            $schemas[$item] = self::_object(array_diff_key($read, $single), ['id'])
-                + ['description' => self::EVERY_PROPERTY . ' A read of one object also has: ' . implode(', ', array_keys($single)) . '.'];
+        $item = ['$ref' => '#/components/schemas/' . $name];
+        $single = V2Entity::single($class);
+        if ($single) {
+            // Beside the $ref, which is frozen: a row never has these.
+            $item += [
+                'properties' => array_fill_keys($single, ['not' => new \stdClass()]),
+                'description' => 'A row of the list does not have: ' . implode(', ', $single) . '.',
+            ];
+            $schemas[$name]['description'] .= ' Only the answer of one object has: ' . implode(', ', $single) . '.';
         }
         $schemas[$name . 'List'] = self::_object(
             [
-                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $item]],
+                'data' => ['type' => 'array', 'items' => $item],
                 'page' => ['$ref' => '#/components/schemas/Page'],
                 'links' => ['$ref' => '#/components/schemas/PageLinks'],
             ],
@@ -1119,7 +1123,7 @@ final class V2OpenAPI extends FOGBase
         );
         $ops = V2Routes::operations($class);
         if (in_array('replace', $ops, true)) {
-            $schemas[$name . 'Replace'] = self::_object($update, $replaced);
+            $schemas[$name . 'Replace'] = self::_object($update, V2Entity::neededByPut($class));
             $schemas[$name . 'Patch'] = self::_object($update, []);
         }
         if (isset(V2Service::SECRETS[$class])) {
@@ -1407,6 +1411,86 @@ final class V2OpenAPI extends FOGBase
         }
 
         return self::_object($properties, ['taskTypeId']);
+    }
+    /**
+     * Opens the schemas of answers. A new field of an answer is no break
+     * (ADR 0050), but a client that checks an answer against a closed schema
+     * would refuse it. A request stays closed: an unknown field is a 422. A
+     * closed schema that both use gets a copy for the request, <Name>Input.
+     *
+     * @param array $schemas The components.
+     * @param array $paths   The paths, which get the names of the copies.
+     * @param array $answers The webhooks: what they send is read like an answer.
+     *
+     * @return array The components.
+     */
+    private static function _openAnswers(array $schemas, array &$paths, array $answers)
+    {
+        $prefix = '#/components/schemas/';
+        $find = static function ($node, array &$found) use (&$find, $schemas, $prefix) {
+            foreach ((array)$node as $key => $value) {
+                if (is_array($value)) {
+                    $find($value, $found);
+                } elseif ('$ref' === $key) {
+                    $name = substr((string)$value, strlen($prefix));
+                    if (isset($schemas[$name]) && !isset($found[$name])) {
+                        $found[$name] = true;
+                        $find($schemas[$name], $found);
+                    }
+                }
+            }
+        };
+        $sent = $answered = [];
+        $find($answers, $answered);
+        foreach ($paths as $item) {
+            // A filter is a request too, and is in the parameters.
+            $find(array_column($item, 'parameters'), $sent);
+            $find(array_column($item, 'requestBody'), $sent);
+            $find(array_column($item, 'responses'), $answered);
+        }
+        $copies = [];
+        foreach (array_keys(array_intersect_key($sent, $answered)) as $name) {
+            if (false === ($schemas[$name]['additionalProperties'] ?? null)) {
+                $copies[$prefix . $name] = self::_component($schemas, $name . 'Input', $schemas[$name])['$ref'];
+                $sent[substr($copies[$prefix . $name], strlen($prefix))] = true;
+                unset($sent[$name]);
+            }
+        }
+        $rename = static function (array $node) use (&$rename, $copies) {
+            foreach ($node as $key => $value) {
+                if (is_array($value)) {
+                    $node[$key] = $rename($value);
+                } elseif ('$ref' === $key) {
+                    $node[$key] = $copies[$value] ?? $value;
+                }
+            }
+
+            return $node;
+        };
+        foreach ($paths as $path => $item) {
+            foreach ($item as $method => $operation) {
+                foreach (['parameters', 'requestBody'] as $part) {
+                    if (isset($operation[$part])) {
+                        $paths[$path][$method][$part] = $rename($operation[$part]);
+                    }
+                }
+            }
+        }
+        $open = static function (array $schema) use (&$open) {
+            if (false === ($schema['additionalProperties'] ?? null)) {
+                unset($schema['additionalProperties']);
+            }
+            if (isset($schema['properties'])) {
+                $schema['properties'] = array_map($open, $schema['properties']);
+            }
+            if (isset($schema['items'])) {
+                $schema['items'] = $open($schema['items']);
+            }
+
+            return $schema;
+        };
+
+        return array_map($rename, array_intersect_key($schemas, $sent)) + array_map($open, array_diff_key($schemas, $sent));
     }
     /**
      * A closed object schema.
@@ -1802,8 +1886,9 @@ final class V2OpenAPI extends FOGBase
             $page['inventoryObservations'] = $observationVersion;
             $page['data']['items'] = ['$ref' => '#/components/schemas/PeerInventoryObservation'];
             $schemas['PeerInventoryObservationPage'] = self::_object($page, array_keys($page));
+            // Not oneOf: a page is open, so an empty one fits both.
             $schemas['PeerExportInventoryResponse'] = [
-                'oneOf' => [
+                'anyOf' => [
                     ['$ref' => '#/components/schemas/' . $record . 'Page'],
                     ['$ref' => '#/components/schemas/PeerInventoryObservationPage'],
                 ],
@@ -1869,7 +1954,7 @@ final class V2OpenAPI extends FOGBase
             'Location' => $header('The path of the new object.'),
             'CacheControl' => $header('`no-store`: the answer holds a secret.'),
             'RequestId' => $header('The id of this request, for support.'),
-            'Stability' => $header('`preview`: version 2 can change without notice.'),
+            'Stability' => $header('`stable`: version 2 changes by additions, and the release notes name each bug fix that changes an answer.'),
             'WWWAuthenticate' => $header('`Bearer`. With `error="invalid_token"` when a token was sent and refused (RFC 6750 section 3).'),
             'RetryAfter' => [
                 'description' => 'Seconds to wait before the same request is tried again.',
