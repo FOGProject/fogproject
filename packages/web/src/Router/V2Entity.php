@@ -316,6 +316,7 @@ final class V2Entity extends FOGBase
             V2Service::REQUIRED[$class] ?? (array)($vars['databaseFieldsRequired'] ?? []),
             RouteFieldPolicy::EXPLICIT_NONE[$class] ?? []
         );
+        $keys = array_keys((array)$vars['databaseFields']);
         $fields = [];
         foreach ((array)$vars['databaseFields'] as $key => $column) {
             if ((null !== $shown && !isset($shown[$key])) || in_array($key, self::HIDDEN[$class] ?? [], true)) {
@@ -334,7 +335,7 @@ final class V2Entity extends FOGBase
             }
             $definition = (string)self::columnType($table, (string)$column);
             $names = self::NAMED[$class][$key] ?? self::_declaredValues($class, $key, $definition);
-            $name = self::_name($class, $key);
+            $name = self::_name($class, $key, $keys);
             if (isset($fields[$name])) {
                 // Only a plugin model can get here: a test pins the core names.
                 error_log(sprintf('FOG API v2: two fields of %s have the name %s. The second is %s.', $class, $name, strtolower($key)));
@@ -364,7 +365,7 @@ final class V2Entity extends FOGBase
         }
         // A computed value with no column of its own.
         foreach (array_diff_key($computed, (array)$vars['databaseFields']) as $key => $schema) {
-            $fields[self::_name($class, $key)] = [
+            $fields[self::_name($class, $key, $keys)] = [
                 'key' => $key, 'definition' => '', 'mode' => self::READ_ONLY, 'schema' => $schema, 'computed' => true,
                 'flag' => false, 'names' => null, 'nullable' => false, 'parent' => null, 'required' => false,
             ];
@@ -456,32 +457,39 @@ final class V2Entity extends FOGBase
     }
     /**
      * The v2 name of a field: the one a plugin declares for it, else the one
-     * V2Name makes.
+     * V2Name makes. The id keeps its name, and a declaration cannot take the
+     * key or a name of another field, or the name of the tag.
      *
      * @param string $class The lowercased class.
      * @param string $key   The key of the model.
+     * @param array  $keys  Every key of the model.
      *
      * @return string
      */
-    private static function _name($class, $key)
+    private static function _name($class, $key, array $keys)
     {
-        $declared = Route::apiClassPolicy($class)['v2Fields'][$key] ?? null;
-        if (null === $declared) {
-            return V2Name::field($key);
+        $name = V2Name::field($key);
+        $all = Route::apiClassPolicy($class)['v2Fields'];
+        $declared = $all[$key] ?? null;
+        if (null === $declared || $name === $declared) {
+            return $name;
         }
-        if (is_string($declared) && V2Name::isFieldName($declared, $key)) {
+        $others = array_diff($keys, [$key]);
+        unset($all[$key]);
+        $taken = array_merge([self::TAG_FIELD], $others, array_map([V2Name::class, 'field'], $others), array_values($all));
+        if ('id' !== $key && is_string($declared) && V2Name::isFieldName($declared) && !in_array($declared, $taken, true)) {
             return $declared;
         }
         error_log(
             sprintf(
-                'FOG API v2: the v2Fields name of %s.%s is not used: %s does not have the letters of the key in camelCase.',
+                'FOG API v2: the v2Fields name of %s.%s is not used: %s is not camelCase, or another field has it. The id keeps its name.',
                 $class,
                 $key,
                 json_encode($declared)
             )
         );
 
-        return V2Name::field($key);
+        return $name;
     }
     /**
      * The declared foreign keys of a table: column => [table, column].
@@ -1490,13 +1498,19 @@ final class V2Entity extends FOGBase
             $names[$relation['body']] = $name;
         }
         $v2 = '' === $class ? [] : self::fields($class) + self::relations($class);
+        foreach ($v2 as $name => $field) {
+            // A name that a plugin declared. V2Name makes the others.
+            if (isset($field['key']) && $name !== V2Name::field($field['key'])) {
+                $names[$field['key']] = $name;
+            }
+        }
         foreach (['errors', 'valid'] as $member) {
             foreach ((array)($problem[$member] ?? []) as $i => $entry) {
                 $old = (string)(is_array($entry) ? ($entry['field'] ?? '') : $entry);
                 if ('' === $old || isset($v2[$old])) {
                     continue;
                 }
-                $new = $names[$old] ?? self::_name($class, $old);
+                $new = $names[$old] ?? V2Name::field($old);
                 if (!is_array($entry)) {
                     $problem[$member][$i] = $new;
                     continue;
