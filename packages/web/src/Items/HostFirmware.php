@@ -17,6 +17,7 @@ use FOG\Base\FOGController;
 use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\FirmwareCompliance;
 
 /**
  * One firmware device reported for a host (#2457).
@@ -62,6 +63,7 @@ class HostFirmware extends FOGController
     const MAX_NAME = 255;
     const MAX_VENDOR = 255;
     const MAX_VERSION = 128;
+    const MAX_VERSION_FORMAT = 32;
     const MAX_PLUGIN = 64;
     const MAX_GUID = 64;
     /**
@@ -96,7 +98,8 @@ class HostFirmware extends FOGController
         'plugin' => 'hfPlugin',
         'guids' => 'hfGuids',
         'updatable' => 'hfUpdatable',
-        'date' => 'hfDate'
+        'date' => 'hfDate',
+        'versionFormat' => 'hfVersionFormat'
     ];
     /**
      * The required fields.
@@ -151,8 +154,73 @@ class HostFirmware extends FOGController
         ) {
             return null;
         }
+        return self::_deviceRows($data['Devices'], $offers);
+    }
+
+    /**
+     * Parse a scan submitted for final verification. A device or GUID that
+     * would be dropped from the display snapshot could share a required GUID
+     * with another device, so the evaluator needs the complete list.
+     * The caller still has to verify the task and its current report token.
+     *
+     * @param string $json the fwupdtool scan without offers
+     *
+     * @return array|null device rows accepted for evaluation, or no evidence
+     */
+    public static function parseVerification(string $json): ?array
+    {
+        if (strlen($json) > self::MAX_BODY) {
+            return null;
+        }
+        $data = json_decode($json, true);
+        $devices = $data['Devices'] ?? null;
+        if (!is_array($devices) || !$devices || count($devices) > self::MAX_DEVICES
+            || array_values($devices) !== $devices
+        ) {
+            return null;
+        }
+        $devicesWithGuids = [];
+        foreach ($devices as $device) {
+            if (!is_array($device) || array_key_exists('Releases', $device)) {
+                return null;
+            }
+            $guids = array_key_exists('Guid', $device) ? $device['Guid'] : [];
+            if (!is_array($guids) || count($guids) > self::MAX_GUIDS || array_values($guids) !== $guids) {
+                return null;
+            }
+            foreach ($guids as $guid) {
+                if (!is_string($guid) || !FirmwareCompliance::isGuid($guid)) {
+                    return null;
+                }
+            }
+            // fwupd can list devices with no model or firmware identity.
+            // A device without a GUID cannot match a configured minimum.
+            if ($guids) {
+                // The name decides nothing here, so a device without one
+                // must not void the scan. Its ID stands in.
+                if ('' === HostDiskHealth::cleanText($device['Name'] ?? null, self::MAX_NAME)) {
+                    $device['Name'] = $device['DeviceId'] ?? null;
+                }
+                $devicesWithGuids[] = $device;
+            }
+        }
+        $offers = null;
+        $rows = self::_deviceRows($devicesWithGuids, $offers);
+        return $rows && count($rows) === count($devicesWithGuids) ? $rows : null;
+    }
+
+    /**
+     * Normalize the device and offer rows used by both scan consumers.
+     *
+     * @param array      $devices the decoded fwupdtool device list
+     * @param array|null $offers  the offered releases when present
+     *
+     * @return array the device rows
+     */
+    private static function _deviceRows(array $devices, ?array &$offers): array
+    {
         $rows = [];
-        foreach ($data['Devices'] as $device) {
+        foreach ($devices as $device) {
             if (count($rows) >= self::MAX_DEVICES) {
                 break;
             }
@@ -185,6 +253,18 @@ class HostFirmware extends FOGController
                 }
             }
             $flags = $device['Flags'] ?? [];
+            $reportedVersion = $device['Version'] ?? null;
+            $version = HostDiskHealth::cleanText($reportedVersion, self::MAX_VERSION);
+            $format = $device['VersionFormat'] ?? null;
+            // The format describes the original version, which may have
+            // needed cleaning or truncation for the inventory display.
+            if ('' === $version || $reportedVersion !== $version
+                || !is_string($format)
+                || strlen($format) > self::MAX_VERSION_FORMAT
+                || 1 !== preg_match('/^[a-z][a-z0-9-]*$/D', $format)
+            ) {
+                $format = '';
+            }
             $row = [
                 'deviceID' => strtolower($deviceID),
                 'name' => $name,
@@ -192,10 +272,8 @@ class HostFirmware extends FOGController
                     $device['Vendor'] ?? null,
                     self::MAX_VENDOR
                 ),
-                'version' => HostDiskHealth::cleanText(
-                    $device['Version'] ?? null,
-                    self::MAX_VERSION
-                ),
+                'version' => $version,
+                'versionFormat' => $format,
                 'plugin' => HostDiskHealth::cleanText(
                     $device['Plugin'] ?? null,
                     self::MAX_PLUGIN

@@ -49,16 +49,6 @@ function bad(string $m): void
 const GLOBALS_OK = ['Exception', 'DateTime', 'DateTimeZone', 'PDO', 'stdClass'];
 
 /**
- * Provided by a bundled plugin, so absent from a plugins-free checkout -- which
- * is what CI runs, because packages/web/lib/plugins is fetched rather than
- * tracked. Listed explicitly, with the plugin, so that an entry point taking a
- * NEW plugin dependency is a deliberate edit here rather than a silent pass.
- */
-const PLUGIN_PROVIDED = [
-    'CaponeTasking' => 'capone',
-];
-
-/**
  * Entry points that reference a class this tree does not contain.
  *
  * Empty, and meant to stay that way. It held four orphans of 565caa40c
@@ -113,10 +103,6 @@ foreach ($files as $file) {
     foreach (array_unique($m[1]) as $name) {
         $seen++;
         if (in_array($name, GLOBALS_OK, true)) {
-            continue;
-        }
-        if (isset(PLUGIN_PROVIDED[$name])) {
-            ok("$rel -> $name (from the " . PLUGIN_PROVIDED[$name] . ' plugin)');
             continue;
         }
         if (isset(KNOWN_MISSING[$rel]) && KNOWN_MISSING[$rel] === $name) {

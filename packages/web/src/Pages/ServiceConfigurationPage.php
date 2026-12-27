@@ -331,7 +331,14 @@ class ServiceConfigurationPage extends FOGPage
                     '60',
                     'number',
                     'updatewarn',
-                    $warn
+                    $warn,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    // Below 5 minutes no one is logged out, so no one is
+                    // warned.
+                    self::fieldWhen(['updatetme' => ['min' => 5]])
                 )
             ]
         );

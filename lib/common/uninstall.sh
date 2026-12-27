@@ -279,8 +279,102 @@ _removeAllBut() {
     return $st
 }
 
+# The SMB and NFS shares that an administrator made with bin/fog-share.sh
+# (#3808). That script knows its files, so it names and removes them. It is
+# sourced in a subshell: it sets -u and has names of its own.
+_fogShareScript="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../bin" 2>/dev/null && pwd)/fog-share.sh"
+# Print the script to use. The one in the checkout has the version of this file.
+# The copy that the installer made (#3817) is for a checkout without it.
+_fogShareSource() {
+    local f
+    for f in "$_fogShareScript" "$fogprogramdir/bin/fog-share"; do
+        [[ -r $f ]] && echo "$f" && return 0
+    done
+    return 1
+}
+_fogShareFiles() {
+    local script
+    script=$(_fogShareSource) || return 0
+    (
+        . "$script"
+        [[ -f $SMB_SHARES ]] && echo "     $SMB_SHARES, and its include line in $SMB_CONF"
+        [[ -f $NFS_SHARES ]] && echo "     $NFS_SHARES"
+        offFiles | sed 's/^/     /'
+    )
+}
+# The copies of the Samba configuration from before the first share. They are the
+# administrator's configuration, so the uninstaller only names them.
+_fogShareCopies() {
+    local script
+    script=$(_fogShareSource) || return 0
+    (
+        . "$script"
+        copies=$(smbCopies)
+        [[ -z $copies ]] && return 0
+        echo "   The following will be LEFT in place:"
+        echo
+        echo "$copies" | sed 's/^ */     /'
+        echo
+    )
+}
+_removeFogShares() {
+    local script st
+    script=$(_fogShareSource) || return 0
+    # Shown after the step, so it does not land in the middle of its line.
+    fogShareText=$( . "$script"; removeAllShares 2>&1)
+    st=$?
+    [[ -z $fogShareText ]] || echo "$fogShareText" >>$error_log
+    if [[ -n $fogprogramdir ]]; then
+        rm -f "$fogprogramdir/bin/fog-share" >>$error_log 2>&1 || st=1
+        # Only when it is empty: a master has more commands there.
+        rmdir "$fogprogramdir/bin" >/dev/null 2>&1
+    fi
+    return $st
+}
+
+# The authorized_keys file with the line of the pool read key (#3995).
+_poolReadKeysFile() {
+    local file
+    file="$(getent passwd "${SVC_user}" | cut -d: -f6)/.ssh/authorized_keys"
+    grep -q '/bin/fog-pool-read"' "$file" 2>/dev/null && echo "$file"
+    return 0
+}
+# The line first: without it the key cannot sign in. A line that stays does not
+# stop the uninstall, because the script that it starts is gone. $poolReadLeft
+# then names its file.
+_removePoolRead() {
+    local file
+    poolReadLeft=""
+    file=$(_poolReadKeysFile)
+    if [[ -n $file ]]; then
+        _writePoolReadLine "${file%/.ssh/authorized_keys}" "" || poolReadLeft="$file"
+    fi
+    rm -f "$fogprogramdir/bin/fog-pool-read" >>$error_log 2>&1
+}
+
+# Print the exports files of the additional image storage pools, one per line:
+# the active file, and the copy that suspendManagedStoragePoolExports sets
+# aside. Only a file that the installer wrote: an administrator can manage the
+# pool exports by hand, under the same name.
+_fogPoolExports() {
+    local f="${nfsfogexports%.exports}-pools.exports"
+    _installerOwnsPoolExports "$f" && echo "$f"
+    _installerOwnsPoolExports "$f.inactive" && echo "$f.inactive"
+    return 0
+}
+
+# Make a running NFS server drop the exports whose files are gone. exportfs
+# also answers non-zero for a fault in an export that is not FOG's, so a
+# failure goes to the log and never stops the uninstall.
+_applyExports() {
+    command -v exportfs >/dev/null 2>&1 || return 0
+    exportfs -ra >>$error_log 2>&1 ||
+        echo "exportfs -ra failed. Restart the NFS server to end FOG's exports." >>$error_log
+    return 0
+}
+
 uninstallFOG() {
-    local reply st plan_db plan_images plan_snapins plan_ssl plan_user treeWhere
+    local reply st plan_db plan_images plan_snapins plan_ssl plan_user treeWhere poolExports
     # A storage node uses the database of the main server. It has no right to
     # dump that database, and it must never drop it (#3971).
     local onNode=0 dbWhere=""
@@ -345,6 +439,11 @@ uninstallFOG() {
     _ifPresent "/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "/usr/etc/nfs.conf.d/fog-nfs.conf"
     _ifPresent "$nfsfogexports"
+    _fogPoolExports | sed 's/^/     /'
+    _fogShareFiles
+    _ifPresent "$fogprogramdir/bin/fog-share"
+    _ifPresent "$fogprogramdir/bin/fog-pool-read"
+    _poolReadKeysFile | sed 's/^/     the fog-pool-read line in /'
     # $etcconf is FOG's own vhost on most distros (fog.conf / 001-fog.conf) but
     # on Alpine it is /etc/nginx/http.d/default.conf -- the distro's default
     # config. Deleting that would leave nginx with no server block at all, so
@@ -366,6 +465,7 @@ uninstallFOG() {
     esac
     echo "     (the current versions are kept as <file>.fog-uninstall.$timestamp)"
     echo
+    _fogShareCopies
 
     plan_db="KEPT"; plan_images="KEPT"; plan_snapins="KEPT"
     plan_ssl="KEPT"; plan_user="KEPT"
@@ -517,13 +617,25 @@ uninstallFOG() {
 
     dots "Removing FOG system entries"
     st=0
-    _removeEtcFog /etc/fog || st=1
     if [[ -L /var/log/fog ]]; then
         rm -f /var/log/fog >>$error_log 2>&1 || st=1
     fi
+    # Only on a systemd install: $systemctl is "no" on OpenRC and SysV.
+    if [[ $systemctl == yes ]] && autoUpdateSystemdAvailable; then
+        systemctl disable --now fog-update.timer >>$error_log 2>&1
+    fi
+    rm -f "${autoUpdateUnitDir%/}/fog-update.service" "${autoUpdateUnitDir%/}/fog-update.timer" >>$error_log 2>&1 || st=1
     rm -f /etc/cron.d/fog_reporting >>$error_log 2>&1 || st=1
     rm -f /etc/nfs.conf.d/fog-nfs.conf /usr/etc/nfs.conf.d/fog-nfs.conf >>$error_log 2>&1
     rm -f "$nfsfogexports" >>$error_log 2>&1
+    while IFS= read -r poolExports; do
+        rm -f "$poolExports" >>$error_log 2>&1 || st=1
+    done < <(_fogPoolExports)
+    # Before the shares, which remove the bin folder when it is empty.
+    _removePoolRead || st=1
+    _removeFogShares || st=1
+    # After the shares: /etc/fog has the definitions of the ones that are off.
+    _removeEtcFog /etc/fog || st=1
     case $(basename "$etcconf" 2>/dev/null) in
         fog.conf|001-fog.conf)
             rm -f "$etcconf" >>$error_log 2>&1 || st=1
@@ -537,9 +649,14 @@ uninstallFOG() {
         rm -rf "${tftpdirdst:?}"/* >>$error_log 2>&1
     fi
     errorStat $st
+    if [[ -n $poolReadLeft ]]; then
+        echo " * The line with fog-pool-read in $poolReadLeft was not removed. Remove it by hand."
+    fi
+    if [[ -n $fogShareText ]]; then echo "$fogShareText" | sed 's/^/     /'; fi
 
     echo " * Restoring pre-FOG configuration files"
     restorePreFogConfig "$nfsconfig"
+    _applyExports
     restorePreFogConfig "$ftpconfig"
     [[ -n $dhcpconfig ]] && restorePreFogConfig "$dhcpconfig"
     removeDnsmasqEngine

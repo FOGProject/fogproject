@@ -228,22 +228,12 @@
         });
     });
 
-    // The Custom permission list shows only for the Custom access mode.
-    function syncScopeRow() {
-        $('#newtokenscopes-row').toggleClass(
-            'd-none',
-            $('input[name="newtokenmode"]:checked').val() !== 'custom'
-        );
-    }
-    $('input[name="newtokenmode"]').on('change', syncScopeRow);
-
     issueTokenBtn.on('click', function(e) {
         e.preventDefault();
         $('#newtokenname').val('');
-        $('#newtokenmode-full').prop('checked', true);
+        $('#newtokenmode-full').prop('checked', true).trigger('change');
         $.resetScopeMatrix($('#newtokenscopes'));
         $('#newtokenexpires').val('');
-        syncScopeRow();
         issueModal.modal('show');
     });
 
@@ -434,21 +424,11 @@
         });
     });
 
-    // The Custom permission grid shows only for the Custom access mode.
-    function syncClientScopeRow() {
-        $('#newclientscopes-row').toggleClass(
-            'd-none',
-            $('input[name="newclientmode"]:checked').val() !== 'custom'
-        );
-    }
-    $('input[name="newclientmode"]').on('change', syncClientScopeRow);
-
     oauthCreateBtn.on('click', function(e) {
         e.preventDefault();
         $('#newclientname').val('');
-        $('#newclientmode-full').prop('checked', true);
+        $('#newclientmode-full').prop('checked', true).trigger('change');
         $.resetScopeMatrix($('#newclientscopes'));
-        syncClientScopeRow();
         oauthCreateModal.modal('show');
     });
 

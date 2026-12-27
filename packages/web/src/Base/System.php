@@ -45,8 +45,8 @@ class System
         // must not be in the merge surface.
         //
         // It was tracked until GH-1513, and that is what made a busy
-        // afternoon unworkable. FOG_VERSION is `git rev-list master..HEAD
-        // --count`, so it differs per branch while living on one line: any
+        // afternoon unworkable. FOG_VERSION ends in a commit
+        // count, so it differs per branch while living on one line: any
         // two branches open at once conflicted on it. The quantity is also
         // self-perturbing -- bringing a branch up to date adds a commit,
         // which moves the count, which earns another rewrite, which has to be
@@ -121,7 +121,7 @@ class System
         // permanently "up to date" from the updater's point of view and will
         // never run another indexed step, whatever this constant says.
         define('FOG_SCHEMA', 570);
-        define('FOG_BCACHE_VER', 370);
+        define('FOG_BCACHE_VER', 371);
         define('FOG_CLIENT_VERSION', '0.13.0');
         // GH-959: iPXE lives in FOGProject/fog-ipxe and its binaries arrive as
         // a release asset. Pinned here rather than tracked as "latest" so a
@@ -134,7 +134,7 @@ class System
         // installer reads this to pick which release to download, so a given
         // FOG release ships a known set of plugins rather than whatever the
         // default branch held on the day someone installed.
-        define('FOG_PLUGINS_VERSION', 'v1.6.49');
+        define('FOG_PLUGINS_VERSION', 'v1.6.56');
         // The udpcast source lives in FOGProject/udpcast. The installer
         // builds udp-sender from this release (configureUDPCast).
         define('FOG_UDPCAST_VERSION', 'v20250223-fog.1');

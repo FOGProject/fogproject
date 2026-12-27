@@ -11,6 +11,7 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Boot\FosTlsPin;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\StorageNode;
 use FOG\Managers\StorageNodeManager;
@@ -18,6 +19,7 @@ use FOG\Net\NodeRecordRules;
 use FOG\Router\Route;
 use FOG\Service\FOGService;
 use FOG\Service\NodeRegisterClient;
+use FOG\Util\StoragePaths;
 
 /**
  * Creates or updates nodes.
@@ -41,10 +43,19 @@ use FOG\Service\NodeRegisterClient;
 // installer has always sent them, now plain text with no base64):
 //
 //   newNode    name path ftppath snapinpath sslpath ip maxClients user pass
-//              interface bandwidth webroot storagegroupID
+//              interface bandwidth webroot storagegroupID filesystemUUID
 //   nodePass   ip user pass
 //   nodeIp     oldip ip interface
 //   listGroups (no fields)
+//   poolPlan   ip mode (local installer export and send configuration)
+//   replacePoolUuid nodeID poolID expectedUUID filesystemUUID (root on main server)
+//
+// poolPlan prints one line for each additional pool, and the installer checks
+// each line again:
+//   <id><TAB><path>                      a pool that is ready
+//   skip<TAB><id><TAB><code><TAB><path>  one that is not. The code is path,
+//                                        folder, uuid, mount or name. The path
+//                                        is empty for the code path.
 //
 // --pass=- takes the password from stdin (all of it, trimmed) instead of the
 // argument list.
@@ -71,10 +82,10 @@ register_shutdown_function(function () {
 require __DIR__ . '/../commons/base.inc.php';
 define('FOG_MAINTENANCE_BOOTED', true);
 
-$usage = "usage: create_update_node.php newNode|nodePass|nodeIp|listGroups"
+$usage = "usage: create_update_node.php newNode|nodePass|nodeIp|listGroups|poolPlan|replacePoolUuid"
     . " [--field=value ...]\n";
 $command = $argv[1] ?? '';
-if (!in_array($command, ['newNode', 'nodePass', 'nodeIp', 'listGroups'], true)) {
+if (!in_array($command, ['newNode', 'nodePass', 'nodeIp', 'listGroups', 'poolPlan', 'replacePoolUuid'], true)) {
     fwrite(STDERR, $usage);
     exit(2);
 }
@@ -237,7 +248,12 @@ function moveNodeAddress($oldip, $ip, $interface, $holdsIp)
 function registerNewNode(array $stripped)
 {
     $ip = $stripped['ip'] ?? '';
+    $uuid = (string)($stripped['filesystemUUID'] ?? '');
+    $path = (string)($stripped['path'] ?? '');
     if ((new StorageNodeManager())->exists($ip, '', 'ip')) {
+        if ('' !== $uuid) {
+            StoragePaths::recordInstallerUuid($ip, $path, $uuid);
+        }
         return [200, ''];
     }
     $groupIDs = array_map('intval', (array) Route::getIds('storagegroup', false));
@@ -267,6 +283,9 @@ function registerNewNode(array $stripped)
         // No posted value in the reason: $ip is not validated here, and a
         // '<' in the body reads to the installer as an interception.
         return [500, 'failed: the master did not save the new node record'];
+    }
+    if ('' !== $uuid) {
+        StoragePaths::recordInstallerUuid($ip, $path, $uuid);
     }
     return [200, ''];
 }
@@ -417,7 +436,117 @@ function askMaster($command, array $fields)
 $ip = $stripped['ip'] ?? '';
 $user = $stripped['user'] ?? '';
 $pass = $stripped['pass'] ?? '';
-if ('newNode' === $command) {
+if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
+    // base.inc.php buffers the output through Initiator::sanitizeOutput(),
+    // which makes one space of two. Root would then export another folder than
+    // the one checked here, so every buffer is closed before the answer.
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    try {
+        if ('poolPlan' === $command) {
+            if (!holdsAddress($ip)) {
+                throw new \RuntimeException(_('The storage address is not local to this machine'));
+            }
+            $paths = [];
+            $skips = [];
+            $manual = ($stripped['mode'] ?? '') === 'manual';
+            foreach (StoragePaths::installerPools($ip, true) as $pool) {
+                $id = (int)$pool['snpID'];
+                $path = rtrim($pool['snpPath'], '/');
+                if ($path === rtrim($pool['ngmRootPath'], '/')) {
+                    continue;
+                }
+                $isUnknown = !empty($pool['unknown']);
+                // The same rule as _storagePoolPlanLineValid() in the
+                // installer. A path that fails it is never printed: a line
+                // break in it would make a second line, and root would
+                // export the folder that line names.
+                if (!preg_match('~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D', $path)
+                    || array_intersect(['.', '..'], explode('/', $path))
+                ) {
+                    if (!$isUnknown) {
+                        printf("skip\t%d\tpath\t\n", $id);
+                    }
+                    continue;
+                }
+                // Mostly the pool of another node. The installer drops the
+                // line unless it exported this folder before.
+                if ($isUnknown) {
+                    if (!$manual) {
+                        $skips[$path] = $skips[$path] ?? [$id, 'name'];
+                    }
+                    continue;
+                }
+                if (!$manual) {
+                    $uuid = (string)$pool['snpFilesystemUUID'];
+                    // The disk comes before the folder: a dead disk takes its
+                    // folder with it, and the disk is what needs the repair.
+                    // So ask the nearest folder that is still there. Through a
+                    // symbolic link that is another disk, and then the link is
+                    // what needs the repair.
+                    $there = $path;
+                    while ('/' !== $there && !is_dir($there)) {
+                        $there = dirname($there);
+                    }
+                    $code = '';
+                    if ('' === $uuid) {
+                        $code = 'uuid';
+                    } elseif (realpath($there) === $there && StoragePaths::filesystemUuid($there) !== $uuid) {
+                        $code = 'mount';
+                    } elseif (realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev'
+                        || !is_dir($path . '/dev') || StoragePaths::filesystemUuid($path . '/dev') !== $uuid
+                    ) {
+                        $code = 'folder';
+                    }
+                    if ('' !== $code) {
+                        $skips[$path] = [$id, $code];
+                        continue;
+                    }
+                }
+                $paths[$path] = $paths[$path] ?? $id;
+            }
+            // Two records of one machine can name one folder. It is not
+            // skipped when one of them exports it.
+            foreach (array_diff_key($skips, $paths) as $path => [$id, $code]) {
+                printf("skip\t%d\t%s\t%s\n", $id, $code, $path);
+            }
+            foreach ($paths as $path => $id) {
+                printf("%d\t%s\n", $id, $path);
+            }
+        } else {
+            if (!function_exists('posix_geteuid') || 0 !== posix_geteuid() || FOGService::onStorageNodeInstall()) {
+                throw new \RuntimeException(_('Replace a storage pool UUID as root on the main server'));
+            }
+            $nodeID = (int)($stripped['nodeID'] ?? 0);
+            $poolID = (int)($stripped['poolID'] ?? 0);
+            $expected = $stripped['expectedUUID'] ?? '';
+            $observed = $stripped['filesystemUUID'] ?? '';
+            $node = new StorageNode($nodeID);
+            if (!$node->wasFound() || $poolID < 1) {
+                throw new \RuntimeException(_('The selected storage pool could not be found'));
+            }
+            if (FosTlsPin::isLocalHost((string)$node->get('ip'))) {
+                $matches = array_filter(
+                    StoragePaths::installerPools((string)$node->get('ip')),
+                    static function (array $pool) use ($poolID) {
+                        return (int)$pool['snpID'] === $poolID;
+                    }
+                );
+                if (!$matches) {
+                    throw new \RuntimeException(_('The selected local storage pool is unavailable'));
+                }
+                $path = (string)reset($matches)['snpPath'];
+                StoragePaths::assertFilesystem($path, strtolower($observed));
+            }
+            StoragePaths::replaceFilesystemUuid($nodeID, $poolID, $expected, $observed);
+        }
+    } catch (\Exception $e) {
+        echo $e->getMessage();
+        exit(1);
+    }
+    exit(0);
+} elseif ('newNode' === $command) {
     $result = askMaster('newNode', $stripped) ?? registerNewNode($stripped);
 } elseif ('nodePass' === $command) {
     $result = askMaster('nodePass', ['ip' => $ip, 'user' => $user, 'pass' => $pass])

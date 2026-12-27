@@ -99,7 +99,7 @@ class SubMenuData extends Hook
                 break;
             case 'about':
                 $arguments['menu'] = [
-                    'home' => _('Home'),
+                    'home' => _('Versions & Updates'),
                     'certificates' => _('Certificates'),
                     'customizepxe' => _('iPXE Menu Item Settings'),
                     'newMenu' => _('iPXE New Menu Entry'),

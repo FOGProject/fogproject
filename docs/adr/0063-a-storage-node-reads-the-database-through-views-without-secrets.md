@@ -89,8 +89,9 @@ the scheduler, the status page and `content.php`.
   route" for every record on a node, and the PXE boot and image verify of the
   node failed.
 - **D12. The views cover the boot menu.** The tables of the PXE boot menu
-  (`pxeMenu`, `pxeMenuPasswords`, `pxeMenuScopes`, `regProfiles`) and the MAC
-  vendor table `oui` have views. `pxeMenuPasswords` returns `pmpHash` as an empty
+  (`pxeMenu`, `pxeMenuPasswords`, `pxeMenuScopes`, `regProfiles`, since #3584
+  `hardwareModelImageAssoc`, and since #3148 `hardwareModelFirmwareMinimums`)
+  and the MAC vendor table `oui` have views. `pxeMenuPasswords` returns `pmpHash` as an empty
   string: a node knows which items have a password and never verifies one.
   `pxeMenu` returns `pxeParams` as an empty string for an item that has a
   password, and for every item inside a protected submenu at any depth: the
@@ -102,6 +103,80 @@ the scheduler, the status page and `content.php`.
   fails when a boot, content or service read asks for an installer setting that
   is neither listed nor held. `TaskQueue::_moveUpload()` takes the login of the
   node from `TFTP_FTP_*` on a node, as `BootFileMirror` does.
+- **D14. The view of `deletedObjects` holds deleted images and snapins only.**
+  The archive sweep of a node keeps the archives of images in Recently Deleted
+  (#3523). The view builds `doSnapshot` again from the saved `imageArchive`
+  rows, the image ID and the image path. A copy that cannot be read stays
+  unreadable, so the sweep stops. For a snapin, `doSnapshot` is empty.
+  `doFilePath` and `doFileGroups` hold the image path or the snapin file, and
+  the IDs of the storage groups. A node reads them before it sends or pulls
+  files, so that a copy never replaces what a restore needs (#3834). The views
+  of `images` and `snapins` show the same of a live item. The view returns
+  `doName` as an empty string and `doDeletedBy` as NULL. The rest of the saved
+  copy, and the rows of every other type, stay on the main server.
+
+  The view has one column that the table does not have: `doNodePlaces`, always
+  1. A view that an older main server made has no snapins and no `doFilePath`,
+  and a read of it says that no entry needs the files. A node reads the marker
+  with each list of entries. Without the marker the read fails, and the node
+  copies no image and no snapin. The reason on the image page and in the
+  Storage Sync overview says what to do. Update the main server first. If it
+  is up to date, run its installer again, which makes the views again. A node
+  that reads the main database, because there is no node database, goes on
+  without the marker: it reads the table itself, which has every entry.
+
+- **D15. A master confirms a managed replica file through a signed request.**
+  The master uses its enrolled node identity over pinned HTTPS. It sends its
+  image ID, the destination node ID and a relative file name. The destination
+  checks the enrolled master and its registered source address. The master's
+  group must hold the image, and the destination must be a node that this
+  master copies the image to: a node of its own group, or the enabled master
+  of another group of the image. An image with no storage group is refused, and
+  so is a request during which a database read fails. The destination then
+  resolves the local image pool. It returns the size and whole-file SHA-256
+  from the same file. The file name is relative to the image folder. The name
+  `.` means the image path itself, and only when that path is one file. The
+  operation has its own access checks. The legacy status probes and signed
+  pull operations keep their existing contracts.
+  [Maintainer decision](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8073951061)
+
+  FOGImageVerify computes the hash in the background. Until a result for the
+  same placement and file identity (path, device, inode, size, mtime, ctime) is
+  ready, the operation reports pending and the size that the file has now. The
+  image generation is not part of that identity: the answer is about bytes, and
+  the source compares them with its own generation. A file whose mtime or ctime
+  is less than 60 seconds old is not hashed yet, because a write in the same
+  second can leave both as they are. An mtime in the future is ignored. With a
+  ctime in the future, the 60 seconds count from the first request for the file
+  in that state.
+
+  The source compares with its generation manifest when it has that file, and
+  with its own cached hash otherwise. It reads its own file only when no answer
+  is missing. A size that differs decides at once: that file is sent again,
+  while the files that wait stay as they are. A file that exists only on the
+  target is deleted without a hash, but not while another file waits. A
+  source file that does not match its own manifest stops the pass for that
+  target. A result that is not available prevents deletion and hand-back, and
+  the log names the reason once for each image, node and pass.
+
+  Upgrading the receiving node prepares `replica-hash/queue` and
+  `replica-hash/results` under the FOG program directory. The web service
+  writes requests to the queue and FOGImageVerify publishes results, once a
+  minute and between two images of a pass. The worker applies
+  `IMAGEVERIFYREADLIMIT` when reading a queued file. At most 1,000 requests
+  wait for one image. The worker removes a request or a result that nobody
+  asked for in 30 days, and one of an image or a node that is gone. During a
+  rolling upgrade, a managed replica on a receiver without this operation
+  remains unconfirmed, and it gets no new capture of an image that it already
+  has until it is updated. Keep FOGImageVerify running on upgraded receivers so
+  they can finish queued comparisons.
+
+  The main server signs too, when it is the master of a group. On each run the
+  installer makes its node key and enrolls it for the node records at its own
+  address (`maintenance/main_node_key.php`, ADR 0059 D9). When that fails, the
+  installer prints the reason, and the copies stay unconfirmed until a run that
+  works. A main server whose node record holds another address than the one the
+  installer uses gets no key: correct that record first.
 
 ## Gaps
 

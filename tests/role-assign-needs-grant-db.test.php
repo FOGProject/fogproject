@@ -323,6 +323,30 @@ $t->check(
     'a new setting row cannot name the admin role, got ' . $r['status'],
     403 === $r['status'] && 0 === $count('globalSettings', "`settingKey` LIKE 'fog_plugin_ldap_user_role'")
 );
+// v2 writes these links from the lists of its own objects, by token only.
+$pdo->prepare('UPDATE `apiTokens` SET `atScopes` = ?')
+    ->execute(['["user.*","usergroup.*","role.*","host.view"]']);
+foreach ([
+    ['roles/1', ['userIds' => [1, 2]], 'roleUserAssoc', '`ruaUserID` = 2'],
+    ['user-groups/1', ['userIds' => [2]], 'userGroupMembers', '`ugmGroupID` = 1'],
+    ['user-groups/2', ['roleIds' => [1]], 'roleUserGroupAssoc', '`rugGroupID` = 2'],
+] as list($path, $body, $table, $where)) {
+    $reset();
+    $pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (1, 1)');
+    $r = wsafeRequest(
+        __FILE__,
+        $db,
+        'PATCH',
+        '/fog/api/v2/' . $path,
+        json_encode($body),
+        ['HTTP_AUTHORIZATION' => 'Bearer fog_assign_narrow', 'HTTPS' => 'on'],
+        false
+    );
+    $t->check(
+        "v2 PATCH $path " . json_encode($body) . ' is refused, got ' . $r['status'] . ' ' . substr($r['body'], 0, 300),
+        403 === $r['status'] && 0 === $count($table, $where) && 1 === $count('auditLog', "`alType` = 'guard.assign'")
+    );
+}
 
 // The OIDC callback is a public route. The browser can still hold the session
 // of another account, whose permissions say nothing about the new grant.

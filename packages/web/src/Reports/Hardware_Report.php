@@ -71,12 +71,14 @@ class Hardware_Report extends ReportManagement
     {
         $this->title = self::reportTitle();
 
+        $otherTagHeadings = [_('Other Primary'), _('Other Secondary')];
+        [$otherLabel1, $otherLabel2] = self::otherTagLabels($otherTagHeadings);
         $this->headerData = [
             _('Host Name'),
             // User set information
             _('Primary User'),
-            _('Other Primary'),
-            _('Other Secondary'),
+            \Initiator::e($otherLabel1),
+            \Initiator::e($otherLabel2),
             // System
             _('System Manufacturer'),
             _('System Product'),
