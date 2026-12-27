@@ -279,7 +279,7 @@ foreach (V2Routes::all() as $route) {
 $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'ImageVerificationFailuresItem', 'ImageVerificationFailuresItemProblem',
     'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued',
     'HardwareModelRuleCondition', 'HardwareModelRuleConditionInput',
-    'ImageCaptureFacts', 'ImageCaptureFactsDisk', 'ImageCaptureFactsDiskPartition', 'ImageSingleField',
+    'ImageCaptureFacts', 'ImageCaptureFactsDisk', 'ImageCaptureFactsDiskPartition',
     'ImageCaptureFactsInput', 'ImageCaptureFactsDiskInput', 'ImageCaptureFactsDiskPartitionInput',
     'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated',
     'FirmwareMinimum', 'FirmwareMinimumChange', 'FirmwareMinimumList',
@@ -308,7 +308,7 @@ foreach ($schemas as $name => $schema) {
         $ref = (string)substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
         if ('' !== $ref && !isset($schemas[$ref]['enum']) && $ref !== $name . 'Data'
             && $ref !== $name . V2Name::pascal($field)
-            && !in_array($ref, ['ImageCaptureFacts', 'ImageCaptureFactsInput', 'ImageEngineJob', 'ImageVerificationFailures', 'Page', 'PageLinks'], true)
+            && !in_array($ref, ['ImageCaptureFactsInput', 'ImageEngineJob', 'ImageVerificationFailures', 'Page', 'PageLinks'], true)
         ) {
             $wrong[] = "$name.$field is $ref";
         }
@@ -401,11 +401,7 @@ $objects = [];
 $nested = static function ($node, $at) use (&$nested, &$objects) {
     foreach ($node as $key => $value) {
         if (is_array($value)) {
-            // A $ref may name the fields that are never there (V2Service::SINGLE).
-            $never = isset($value['$ref']) && [] === array_filter($value['properties'] ?? [], static function ($property) {
-                return '{"not":{}}' !== json_encode($property);
-            });
-            if (isset($value['properties']) && 'properties' !== $key && !$never) {
+            if (isset($value['properties']) && 'properties' !== $key) {
                 $objects[] = "$at/$key";
             }
             $nested($value, "$at/$key");
@@ -872,16 +868,10 @@ foreach (V2Routes::all() as $route) {
     foreach (\FOG\Router\V2Entity::fields($route['class']) as $def) {
         $stored += [$def['key'] => null];
     }
-    // The items of some lists name the fields that no row has.
-    $never = $schemas[$noun . 'List']['properties']['data']['items']['properties'] ?? [];
-    foreach ([[$noun, false, []], [$noun . 'List', true, $never]] as list($name, $list, $without)) {
-        $row = \FOG\Router\V2Entity::rows($route['class'], [$stored], null, [1 => '"tag"'], $list)[0];
-        $have = array_keys($row);
-        $want = array_keys(array_diff_key($schemas[$noun]['properties'], $without));
-        $diff = array_merge(array_diff($want, $have), array_diff($have, $want));
-        if ($diff) {
-            $missing[] = $name . ':' . implode('/', $diff);
-        }
+    $row = \FOG\Router\V2Entity::rows($route['class'], [$stored], null, [1 => '"tag"'])[0];
+    $diff = array_diff(array_keys($schemas[$noun]['properties']), array_keys($row));
+    if ($diff) {
+        $missing[] = $noun . ':' . implode('/', $diff);
     }
 }
 $t->check(count($said) . ' object schemas do not say it: ' . implode(', ', array_slice($said, 0, 3)), [] === $said);

@@ -3070,18 +3070,18 @@ class OpenAPI extends FOGBase
      * The schema of `captureFacts` of an image (#4032), for the documents of
      * every API version. RouteRead::_captureFacts() makes the value.
      *
-     * @param bool $closed Whether an unknown property is refused. Only v2 asks
-     *                     for it: a request sends the value back there, and
-     *                     V2OpenAPI opens the answers.
+     * @param bool $v2 Whether it is for v2. A list has the field there. A
+     *                 request sends the value back, so an unknown property is
+     *                 refused, and V2OpenAPI opens the answers.
      *
      * @return array
      */
-    public static function captureFacts($closed = false)
+    public static function captureFacts($v2 = false)
     {
         // Every property is always there.
-        $object = static function (array $properties) use ($closed) {
+        $object = static function (array $properties) use ($v2) {
             return ['type' => 'object', 'properties' => $properties, 'required' => array_keys($properties)]
-                + ($closed ? ['additionalProperties' => false] : []);
+                + ($v2 ? ['additionalProperties' => false] : []);
         };
         $words = static function (array $known) {
             return 'One of: ' . implode(', ', $known) . '. A newer server can answer another word, so a '
@@ -3144,8 +3144,8 @@ class OpenAPI extends FOGBase
             ],
         ]) + [
             'readOnly' => true,
-            'description' => 'Returned on a single GET only. What the last capture stored for each disk and '
-                . 'partition. The computer that was captured supplied the facts, so use them for display only.',
+            'description' => ($v2 ? '' : 'Returned on a single GET only. ')
+                . 'What the last capture stored for each disk and partition. The computer that was captured supplied the facts, so use them for display only.',
         ];
     }
     /**

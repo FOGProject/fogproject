@@ -281,8 +281,7 @@ final class V2Entity extends FOGBase
      * parent (the table and column a declared foreign key points at),
      * required (a create must send it), computed (the answer is not the stored
      * value), schema (its JSON schema, when the column does not say it), flag
-     * (whether FLAGS has it), names (its entry of NAMED, or null) and single
-     * (only there, and true, for a field that no list has: V2Service::SINGLE).
+     * (whether FLAGS has it) and names (its entry of NAMED, or null).
      *
      * A service class shows only the fields V2Service::SHOWN lists.
      *
@@ -369,7 +368,7 @@ final class V2Entity extends FOGBase
             $fields[self::_name($class, $key, $keys)] = [
                 'key' => $key, 'definition' => '', 'mode' => self::READ_ONLY, 'schema' => $schema, 'computed' => true,
                 'flag' => false, 'names' => null, 'nullable' => false, 'parent' => null, 'required' => false,
-            ] + (in_array($key, V2Service::SINGLE[$class] ?? [], true) ? ['single' => true] : []);
+            ];
         }
         // Only where If-Match is read (V2Routes::hasTag()).
         if (V2Routes::hasTag($class)) {
@@ -620,8 +619,7 @@ final class V2Entity extends FOGBase
         return self::RELATIONS[$class] ?? [];
     }
     /**
-     * The v2 names `fields` may use: every field a client can read. A list
-     * does not have the ones of single().
+     * The v2 names `fields` may use: every field a client can read.
      *
      * @param string $class The lowercased class.
      *
@@ -634,24 +632,6 @@ final class V2Entity extends FOGBase
                 self::fields($class),
                 static function (array $field) {
                     return self::WRITE_ONLY !== $field['mode'];
-                }
-            )
-        );
-    }
-    /**
-     * The v2 names of the fields that only the answer of one object has.
-     *
-     * @param string $class The lowercased class.
-     *
-     * @return string[]
-     */
-    public static function single($class)
-    {
-        return array_keys(
-            array_filter(
-                self::fields($class),
-                static function (array $field) {
-                    return isset($field['single']);
                 }
             )
         );
@@ -741,12 +721,10 @@ final class V2Entity extends FOGBase
      * @param array|null $only  The v2 names to answer, or null for all.
      * @param array      $tags  What tags() answered. A row that is not in it
      *                          has no tag field.
-     * @param bool       $list  False for the answer of one object, which also
-     *                          has the fields of V2Service::SINGLE.
      *
      * @return array A list of objects, in the order of the rows.
      */
-    public static function rows($class, array $rows, $only = null, array $tags = [], $list = true)
+    public static function rows($class, array $rows, $only = null, array $tags = [])
     {
         $ctx = RoutePrefixShim::_v1Context();
         $lists = self::_relatedValues($class, array_column($rows, 'id'), $only);
@@ -756,11 +734,9 @@ final class V2Entity extends FOGBase
             // The one strip for every secret, a masked setting included. A
             // key it removes answers null.
             $row = RouteFieldPolicy::stripSensitive($class, (array)$row);
-            $row += $list ? [] : V2Service::single($class, $row);
             $object = [];
             foreach (self::fields($class) as $name => $field) {
                 if (self::WRITE_ONLY === $field['mode']
-                    || ($list && isset($field['single']))
                     || (null !== $only && !in_array($name, $only, true))
                 ) {
                     continue;
@@ -996,7 +972,7 @@ final class V2Entity extends FOGBase
             $row[$key] = RouteFieldPolicy::shownValue($class, $entity, $key);
         }
 
-        return self::rows($class, [$row], null, $tags, false)[0];
+        return self::rows($class, [$row], null, $tags)[0];
     }
     /**
      * The related values of many objects, with one query for each list.

@@ -8,8 +8,7 @@
  * reason, so a new route cannot ship without a check. For each class:
  *
  * - the list, its next page and the way back; each row holds every field the
- *   document names, and equals the answer of the single GET, which also has
- *   the fields that the document gives to one object only;
+ *   document names, and equals the answer of the single GET;
  * - If-None-Match answers 304;
  * - PUT of the object as it was read changes nothing;
  * - PATCH with a stale If-Match answers 412, and with an unknown field 422;
@@ -305,11 +304,8 @@ $reads = static function ($base, $class) use ($send, $names, $note, $doc) {
     $row = $rows[0];
     $have = array_keys($row);
     sort($have);
-    // The items of some lists name the fields that no row has.
-    $single = $doc['components']['schemas'][$class . 'List']['properties']['data']['items']['properties'] ?? [];
-    $item = array_values(array_diff($names($class), array_keys($single)));
-    if ($have !== $item) {
-        $note("$base: a row does not hold every field: " . implode(',', array_merge(array_diff($item, $have), array_diff($have, $item))));
+    if ($have !== $names($class)) {
+        $note("$base: a row does not hold every field: " . implode(',', array_merge(array_diff($names($class), $have), array_diff($have, $names($class)))));
     }
     $id = $row['id'];
     yield from $send('GET', $base, 0, '?start=1');
@@ -323,7 +319,7 @@ $reads = static function ($base, $class) use ($send, $names, $note, $doc) {
         return;
     }
     $get = yield from $send('GET', $one, $id);
-    if (array_diff_key($get['array'], $single) !== $row || array_diff_key($single, $get['array'])) {
+    if ($get['array'] !== $row) {
         $note("$one: the object is not the row of the list");
     }
     $tag = (string)($get['headers']['etag'] ?? '');

@@ -772,23 +772,17 @@ final class V2OpenAPI extends FOGBase
     private static function _fieldParameters($class, $op, array &$schemas)
     {
         $noun = V2Routes::noun($class);
-        $single = V2Entity::single($class);
-        $readable = array_diff(V2Entity::readable($class), $single);
-        $names = self::_enum(
-            $schemas,
-            $noun . 'Field',
-            array_merge($readable, array_keys(V2Entity::relations($class))),
-            true
-        );
-        // The names that only the read of one object takes.
-        if ($single && 'list' !== $op) {
-            $names = ['anyOf' => [$names, self::_enum($schemas, $noun . 'SingleField', $single)]];
-        }
+        $readable = V2Entity::readable($class);
         $out = [
             self::_listParameter(
                 'fields',
                 'The fields to answer, separated by commas. The id is always there.',
-                $names
+                self::_enum(
+                    $schemas,
+                    $noun . 'Field',
+                    array_merge($readable, array_keys(V2Entity::relations($class))),
+                    true
+                )
             )
         ];
         if ('list' !== $op) {
@@ -1103,19 +1097,9 @@ final class V2OpenAPI extends FOGBase
             $read[$field] = $create[$field] = $update[$field] = $list;
         }
         $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
-        $item = ['$ref' => '#/components/schemas/' . $name];
-        $single = V2Entity::single($class);
-        if ($single) {
-            // Beside the $ref, which is frozen: a row never has these.
-            $item += [
-                'properties' => array_fill_keys($single, ['not' => new \stdClass()]),
-                'description' => 'A row of the list does not have: ' . implode(', ', $single) . '.',
-            ];
-            $schemas[$name]['description'] .= ' Only the answer of one object has: ' . implode(', ', $single) . '.';
-        }
         $schemas[$name . 'List'] = self::_object(
             [
-                'data' => ['type' => 'array', 'items' => $item],
+                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $name]],
                 'page' => ['$ref' => '#/components/schemas/Page'],
                 'links' => ['$ref' => '#/components/schemas/PageLinks'],
             ],

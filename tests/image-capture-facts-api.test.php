@@ -1,17 +1,18 @@
 <?php
 /**
- * The API answers the partition facts of one image, and of no list (#4032).
+ * The API answers the partition facts of an image (#4032).
  *
- *  1. The three documents describe `captureFacts`: of a single read only, with
- *     the words left open and null for not known. The v2 list has a schema
- *     without it, and `fields`, `sort` and `filter` of the list do not name it.
+ *  1. The three documents describe `captureFacts`, with the words left open and
+ *     null for not known. Before v2 it is of a single read only. In v2 `fields`
+ *     takes it, and `sort` and `filter` do not name it.
  *  2. GET of one image answers the facts on the unversioned path, v1 and v2.
  *     No facts, the facts of another generation, and a WIM image: not known.
- *  3. An image inside a host, and each list, has no key and runs no query for
- *     the facts. SNAP_RACE_MATCH counts the requests that read the column.
- *  4. v2 refuses a filter, a sort and a list field by the key. No write changes
- *     the stored facts, and v2 takes back the value that it answered, also
- *     when the same write makes the facts old.
+ *  3. A v2 list answers the same facts, with one query for the page. An image
+ *     inside a host, and each other list, has no key and runs no query for the
+ *     facts. SNAP_RACE_MATCH sees the query that reads the column.
+ *  4. v2 refuses a filter and a sort by the key. No write changes the stored
+ *     facts, and v2 takes back the value that it answered, also when the same
+ *     write makes the facts old.
  *
  * Part 1 needs no database. The rest needs FOG_TEST_DSN and php-cgi. The
  * scratch database is per run: wsafeSetup() names it with getmypid().
@@ -68,7 +69,10 @@ foreach ($documents as $version => $document) {
     $partition = $read($read($disk['properties']['partitions'] ?? [])['items'] ?? []);
     $fields = array_map($read, $partition['properties'] ?? []);
     $t->check("$version: the key is a read-only object", 'object' === ($facts['type'] ?? '') && true === ($facts['readOnly'] ?? null));
-    $t->check("$version: of a single read only", false !== strpos($facts['description'] ?? '', 'Returned on a single GET only.'));
+    $t->check(
+        "$version: of a single read only, but not in v2",
+        ('v2' !== $version) === (false !== strpos($facts['description'] ?? '', 'Returned on a single GET only.'))
+    );
     $t->check(
         "$version: a later version can add a fact, so no object of the answer is closed",
         !in_array(false, array_map(static function (array $object) {
@@ -99,35 +103,9 @@ foreach ($documents as $version => $document) {
 }
 $v2 = json_decode((string)json_encode($documents['v2']), true);
 $schemas = $v2['components']['schemas'];
-$item = $schemas['ImageList']['properties']['data']['items'];
-$t->check(
-    'v2: a row of the list is an Image that never has the key',
-    '#/components/schemas/Image' === $item['$ref'] && ['captureFacts' => ['not' => []]] === $item['properties']
-);
-$t->check(
-    'v2: and `not` is an object',
-    false !== strpos((string)json_encode($documents['v2'], JSON_UNESCAPED_SLASHES), '"properties":{"captureFacts":{"not":{}}}')
-);
-$t->check('v2: the parameters of the list do not name it', false === strpos((string)json_encode($v2['paths']['/images']['get']['parameters']), 'captureFacts'));
-$names = static function ($path) use ($v2) {
-    foreach ($v2['paths'][$path]['get']['parameters'] as $parameter) {
-        if ('fields' === ($parameter['name'] ?? '')) {
-            $found = [];
-            foreach ($parameter['schema']['items']['anyOf'] ?? [$parameter['schema']['items']] as $part) {
-                $found = array_merge($found, $v2['components']['schemas'][basename($part['$ref'])]['enum']);
-            }
-
-            return $found;
-        }
-    }
-
-    return [];
-};
-$t->check(
-    'v2: `fields` takes it for one image and not for the list',
-    in_array('captureFacts', $names('/images/{id}'), true) && in_array('name', $names('/images'), true)
-    && !in_array('captureFacts', $names('/images'), true)
-);
+$t->check('v2: `fields` takes it', in_array('captureFacts', $schemas['ImageField']['enum'], true));
+// The parameters of the list name the enum of `fields` by its $ref.
+$t->check('v2: `sort` and `filter` do not name it', false === strpos((string)json_encode([$schemas['ImageSortField'], $v2['paths']['/images']['get']['parameters']]), 'captureFacts'));
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP the requests of image capture facts: FOG_TEST_DSN not set\n";
@@ -163,14 +141,15 @@ $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`) VALUES (1, '
 $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (1, '02:00:00:00:00:01', '1')");
 $pdo->exec('CREATE TABLE `factReads` (`at` INT) ENGINE=MyISAM');
 
-/** One request. `reads` is whether it asked for the stored facts. */
-$send = static function ($method, $path, $body = null) use ($db, $pdo) {
+/** One request. `reads` is whether it asked for the stored facts more than $skip times. */
+$send = static function ($method, $path, $body = null, $skip = 0) use ($db, $pdo) {
     $pdo->exec('DELETE FROM `factReads`');
     $r = wsafeRequest(__FILE__, $db, $method, '/fog/' . $path, null === $body ? '' : (string)json_encode($body), [
         'HTTPS' => 'on',
         'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER,
         'SNAP_RACE_MATCH' => '/`imageCaptureFacts`/',
         'SNAP_RACE_SQL' => 'INSERT INTO `factReads` VALUES (1)',
+        'SNAP_RACE_SKIP' => (string)$skip,
     ], false);
     $r['json'] = json_decode($r['body'], true);
     $r['reads'] = (int)$pdo->query('SELECT COUNT(*) FROM `factReads`')->fetchColumn();
@@ -193,11 +172,23 @@ foreach ($paths as $version => list($images)) {
     }
 }
 
+// ---- a list of v2.
+$all = [1 => $known, 2 => $none, 3 => $none, 4 => $none];
+foreach (['' => $all, '?limit=2' => array_slice($all, 0, 2, true), '?fields=captureFacts' => $all] as $query => $want) {
+    $r = $send('GET', "api/v2/images$query");
+    $got = array_map('json_encode', array_column($r['json']['data'] ?? [], 'captureFacts', 'id'));
+    $t->check("v2: the list '$query' answers the facts of each image (got {$r['status']} " . json_encode($got) . ')', 200 === $r['status'] && $want === $got);
+    $t->check("v2: the list '$query' reads the facts", 1 === $r['reads']);
+    $t->check("v2: the list '$query' reads them with one query", 0 === $send('GET', "api/v2/images$query", null, 1)['reads']);
+}
+$r = $send('GET', 'api/v2/images?fields=name&limit=1');
+$t->check('v2: a list with ?fields=name: ' . $r['body'], [['id' => 1, 'name' => 'image1']] === ($r['json']['data'] ?? null));
+
 // ---- no other answer. The image is in it, so the check has something to miss.
 foreach ($paths as $version => list($images, $hosts)) {
-    $others = ["$images", "$images?" . ('v2' === $version ? 'limit=2' : 'length=2'), "$hosts/1", $hosts];
+    $others = ["$hosts/1", $hosts];
     if ('v2' !== $version) {
-        array_push($others, "$images/search/image", "$images?expand=all", "$hosts/1?expand=image", "$hosts?expand=image");
+        array_push($others, $images, "$images?length=2", "$images/search/image", "$images?expand=all", "$hosts/1?expand=image", "$hosts?expand=image");
     }
     foreach ($others as $path) {
         $r = $send('GET', $path);
@@ -211,8 +202,8 @@ foreach ($paths as $version => list($images, $hosts)) {
     }
 }
 
-// ---- v2 refuses the key in a list.
-foreach (['filter[captureFacts]=x', 'filter[captureFacts][ne]=x', 'sort=captureFacts', 'sort=-captureFacts', 'fields=captureFacts'] as $query) {
+// ---- v2 refuses a filter and a sort by the key.
+foreach (['filter[captureFacts]=x', 'filter[captureFacts][ne]=x', 'sort=captureFacts', 'sort=-captureFacts'] as $query) {
     $r = $send('GET', 'api/v2/images?' . $query);
     $t->check("v2: ?$query is refused (got {$r['status']})", 422 === $r['status'] && 0 === $r['reads']);
 }

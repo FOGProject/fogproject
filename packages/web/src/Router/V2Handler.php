@@ -457,7 +457,7 @@ final class V2Handler extends FOGBase
      */
     private static function _get(ReadScope $scope, $class, $id, array $query)
     {
-        $only = self::_fieldList($class, $query, false);
+        $only = self::_fieldList($class, $query);
         // The tag first, and only for a row the caller may see. A change
         // between the two reads then gives an old tag, which If-Match
         // refuses. The other order gives an old body with a new tag.
@@ -471,7 +471,7 @@ final class V2Handler extends FOGBase
         RouteEntityWrite::_recordETag($scope, $entity, $class, 'indiv');
         $list = ReadScope::forRoute('list', $class);
         $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);
-        $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only, [$id => $scope->entityTag], false);
+        $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only, [$id => $scope->entityTag]);
         if (!count($rows)) {
             $scope->entityTag = null;
             throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
@@ -491,7 +491,7 @@ final class V2Handler extends FOGBase
     private static function _list(ReadScope $scope, $class, array $query)
     {
         $limit = self::_limit($query);
-        $only = self::_fieldList($class, $query, true);
+        $only = self::_fieldList($class, $query);
         $filter = self::_filter($class, $query['filter'] ?? []);
         // The order in which a client writes them says nothing.
         $bind = [$filter, array_unique((array)$only)];
@@ -866,19 +866,15 @@ final class V2Handler extends FOGBase
      *
      * @param string $class The lowercased class.
      * @param array  $query The query.
-     * @param bool   $list  Whether a list is read.
      *
      * @return array|null
      */
-    private static function _fieldList($class, array $query, $list)
+    private static function _fieldList($class, array $query)
     {
         if (!isset($query['fields'])) {
             return null;
         }
-        $valid = array_diff(
-            array_merge(V2Entity::readable($class), array_keys(V2Entity::relations($class))),
-            $list ? V2Entity::single($class) : []
-        );
+        $valid = array_merge(V2Entity::readable($class), array_keys(V2Entity::relations($class)));
         $names = explode(',', self::_text($query, 'fields'));
         foreach ($names as $name) {
             if (!in_array($name, $valid, true)) {

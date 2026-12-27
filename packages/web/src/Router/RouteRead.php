@@ -2237,7 +2237,8 @@ final class RouteRead extends FOGBase
             );
             // Here and not in getter(), which also makes an embedded image.
             if ('image' === $classname) {
-                $data['captureFacts'] = self::_captureFacts($class->get('id'), $class->get('engine'));
+                $id = (int)$class->get('id');
+                $data['captureFacts'] = self::_captureFacts([$id => $class->get('engine')])[$id];
             }
             self::$HookManager->processEvent(
                 'API_INDIVDATA_MAPPING',
@@ -2255,20 +2256,23 @@ final class RouteRead extends FOGBase
         }
     }
     /**
-     * What the last capture of one image stored, as every API version answers
+     * What the last capture of some images stored, as every API version answers
      * it. The schema is OpenAPI::captureFacts().
      *
-     * @param mixed $id     The image id.
-     * @param mixed $engine The imaging engine of the image.
+     * @param array $engines The imaging engine of each image: id => engine.
      *
-     * @return array
+     * @return array id => facts
      */
-    public static function _captureFacts($id, $engine)
+    public static function _captureFacts(array $engines)
     {
         // An image that changed its engine can still have the facts of the old one.
-        $disks = ImagingEngine::WIM === $engine ? null : (CaptureFacts::forImages([$id])[(int)$id] ?? null);
+        $disks = CaptureFacts::forImages(array_keys(array_diff($engines, [ImagingEngine::WIM])));
+        $facts = [];
+        foreach (array_keys($engines) as $id) {
+            $facts[$id] = ['known' => isset($disks[$id]), 'disks' => $disks[$id] ?? []];
+        }
 
-        return ['known' => null !== $disks, 'disks' => $disks ?? []];
+        return $facts;
     }
     /**
      * Flattens Plugin::activationBlockers() into one readable sentence.
