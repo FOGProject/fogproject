@@ -292,6 +292,15 @@ cmp -s "$WORK/pools.exports" "$WORK/pools.exports.new" && ok 'repeat provisionin
         cmp -s "$WORK/spaced-guard.exports" "$WORK/spaced-repeat.exports"
 ) && ok 'spaced mount paths use a stable guard while preserving export paths and IDs' || bad 'a spaced mount path did not get a stable guard'
 (
+    # A bind mount from the disk of its parent folder. mountd takes it for a
+    # plain folder and would refuse the pool.
+    mkdir -p "$WORK/bound/dev"
+    findmnt() { printf '%s\n' "$WORK/bound"; }
+    _guardStoragePoolMounts=yes renderStoragePoolExports $'42\t'"$WORK/bound" "$WORK/none.exports" > "$WORK/bound.exports" &&
+        [[ $(grep -c "^$WORK/bound" "$WORK/bound.exports") == 2 ]] &&
+        ! grep -q 'mountpoint=' "$WORK/bound.exports"
+) && ok 'a bind mount from the same disk keeps its export, with no mount guard' || bad 'a bind mount from the same disk got a guard that mountd refuses'
+(
     storagePoolSkips=()
     findmnt() {
         case "$5" in

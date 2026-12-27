@@ -9335,11 +9335,19 @@ _storagePoolHasExportID() {
     done
     return 1
 }
+# Print the value for the mountpoint= option of an export: mountd refuses the
+# export while nothing is mounted there. Print nothing when the option cannot be
+# used. mountd sees a mount only when its device differs from the one of its
+# parent folder, so it would refuse a bind mount from the disk of that folder.
 _storagePoolExportMountpoint() {
-    local path="$1" guardDir="$2" target key link
+    local path="$1" guardDir="$2" target key link device
     target=$(findmnt -nl -o TARGET --target "$path") || return 1
     [[ $target == /* && $target != *$'\n'* &&
         ( $path == "$target" || $path == "${target%/}/"* ) ]] || return 1
+    if [[ $target != / ]] && device=$(stat -L -c '%d' -- "$target" 2>/dev/null) &&
+        [[ $device == "$(stat -L -c '%d' -- "$target/.." 2>/dev/null)" ]]; then
+        return 0
+    fi
     if [[ $target =~ ^/([A-Za-z0-9._/-]*[A-Za-z0-9._-])?$ ]]; then
         printf '%s\n' "$target"
         return
@@ -9439,8 +9447,10 @@ renderStoragePoolExports() {
                 exportpath+=/dev
                 opts='rw,async,no_wdelay,subtree_check,all_squash'
             fi
-            if [[ -n $rootMount ]]; then
-                if [[ $offset == root ]]; then opts+=",mountpoint=$rootMount"; else opts+=",mountpoint=$devMount"; fi
+            if [[ $offset == root ]]; then
+                opts+="${rootMount:+,mountpoint=$rootMount}"
+            else
+                opts+="${devMount:+,mountpoint=$devMount}"
             fi
             if [[ ${kept[$exportpath]+set} ]]; then
                 fsid=${kept[$exportpath]}
