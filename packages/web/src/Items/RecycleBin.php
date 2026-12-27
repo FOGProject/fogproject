@@ -330,9 +330,10 @@ class RecycleBin extends FOGBase
                 } catch (\PDOException $e) {
                     throw $e;
                 } catch (\Exception $e) {
-                    // The path is refused. Many items can be selected.
+                    // The path is refused. Many items can be selected. The page
+                    // writes the answer as text, so the name is not escaped.
                     throw new \Exception(
-                        \Initiator::e($row[RecyclePolicy::registry()[$type]['name']]) . ': ' . $e->getMessage()
+                        $row[RecyclePolicy::registry()[$type]['name']] . ': ' . $e->getMessage()
                     );
                 }
             }

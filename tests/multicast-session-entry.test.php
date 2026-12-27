@@ -101,18 +101,20 @@ foreach (
 ) {
     $as('image', 'list', $perms);
     $list = $bare(ImageManagement::class)->queueTaskActions();
+    $list['html'] = ImageManagement::makeActionGroup($list['items'], 'right', 'success');
     $t->check(
         "$who: the list button",
-        $want === (false !== strpos($list['quick'], 'id="quicktask-8"'))
+        $want === (false !== strpos($list['html'], 'id="quicktask-8"'))
     );
     $t->check("$who: the list dialog", $want === (false !== strpos($list['modal'], 'id="session-create-modal"')));
-    $t->check("$who: the list draws no form", false === strpos($list['quick'] . $list['modal'], 'session-create-form'));
+    $t->check("$who: the list draws no form", false === strpos($list['html'] . $list['modal'], 'session-create-form'));
 }
 $as('image', 'list', $may);
 $list = $bare(ImageManagement::class)->queueTaskActions();
+$list['html'] = ImageManagement::makeActionGroup($list['items'], 'right', 'success');
 $t->check(
     'the list button starts disabled and carries the task type name',
-    1 === preg_match('#<button id="quicktask-8"[^>]* disabled="disabled"[^>]*>.*Multi-Cast</button>#', $list['quick'])
+    1 === preg_match('#^<button id="quicktask-8"[^>]* disabled="disabled"[^>]*>.*Multi-Cast</button>$#', $list['html'])
 );
 
 // The Tasks tab: Create session is the one primary button, rightmost.

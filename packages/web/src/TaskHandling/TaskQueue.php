@@ -43,13 +43,13 @@ use FOG\Router\Route;
 use FOG\Service\MulticastManager;
 use FOG\Service\NodeWrites;
 use FOG\Util\ArchiveUnicast;
+use FOG\Util\CaptureFacts;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareCompliance;
 use FOG\Util\FirmwareHold;
 use FOG\Util\FirmwareObservation;
-use FOG\Util\ImageGenerations;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Util\StoragePaths;
@@ -69,6 +69,13 @@ use FOG\Util\ImagingEngine;
  */
 class TaskQueue extends TaskingElement
 {
+    /**
+     * What FOS says that this capture stored, checked, or null (#4025).
+     * checkout() sets it and _moveUpload() stores it. Display only.
+     *
+     * @var array|null
+     */
+    private $_captureFacts = null;
     /**
      * Idempotent completion ack.
      *
@@ -1968,7 +1975,31 @@ class TaskQueue extends TaskingElement
         return [$archived ? $pendingAbs : $from, $error];
     }
     /**
+     * The pool IDs of the store that this capture writes to, as the archive
+     * rows name it: an extra storage pool, or 0 and the pool records of the
+     * node's own folder. The disk is not looked at: this runs on the main
+     * server, often for another node.
+     *
+     * @return int[] empty when the pool of the task is not at the root of this
+     *               capture any more
+     */
+    private function _captureStoreIDs(): array
+    {
+        $nodeID = (int)$this->StorageNode->get('id');
+        $poolID = (int)$this->Task->get('capturePathID');
+        $pools = StoragePaths::archivePools([$nodeID]);
+        $own = $pools['own'][$nodeID] ?? [];
+        if ($poolID < 1 || in_array($poolID, $own, true)) {
+            return array_merge([0], $own);
+        }
+        $root = rtrim((string)$this->StorageNode->get('ftppath'), '/');
+        return isset($pools['extra'][$root][$poolID]) ? [$poolID] : [];
+    }
+    /**
      * Deletes the oldest copies of the image beyond its keep number (#3494).
+     *
+     * Only in the store of this capture: a waiting copy in another store of
+     * the node is not below this root (#4000).
      *
      * The copies that wait for the service and those kept beside the image
      * count together, so a copy the archive could not take never lowers the
@@ -2000,7 +2031,8 @@ class TaskQueue extends TaskingElement
         foreach (
             $archives->waitingCopies(
                 (int)$this->Image->get('id'),
-                (int)$this->StorageNode->get('id')
+                (int)$this->StorageNode->get('id'),
+                $this->_captureStoreIDs()
             ) as $row
         ) {
             // Only a path in this server's pending folder, and not the copy
@@ -2339,15 +2371,23 @@ class TaskQueue extends TaskingElement
                 ? _('The upload is kept in the capture folder. Nothing was moved or deleted.')
                 /* translators: %s is a folder */
                 : sprintf(_('The upload is kept in %s. Nothing was moved or deleted.'), $this->_uploadFolder($root));
-            throw new \Exception($why . ' ' . $kept, 0, $e);
+            // Not every reason ends with a period. U+3002 is the one of a
+            // Japanese or Chinese text.
+            $stop = preg_match('/[.\x{3002}]$/Du', $why) ? ' ' : '. ';
+            throw new \Exception($why . $stop . $kept, 0, $e);
         }
     }
 
     /**
      * Recheck the store of a capture while the landing lock is held. The
      * caller read the image after it got the lock, for a capture with no pin.
+     *
+     * The keep number of the image can change while the capture runs, so the
+     * node is asked again whether it can archive on a pool (#4001).
+     *
+     * @param bool $isConnected Is the SSH session to the node open?
      */
-    private function _checkCapturePool(): ?array
+    private function _checkCapturePool(bool $isConnected = false): ?array
     {
         $pin = (int)$this->Task->get('capturePathID');
         if (!$pin) {
@@ -2371,12 +2411,25 @@ class TaskQueue extends TaskingElement
             || $pool['path'] !== $this->StorageNode->get('path')
             || $pool['ftppath'] !== $this->StorageNode->get('ftppath')
             || $pin !== $placed
-            || ImageGenerations::keepFor($this->Image) > 0
         ) {
             throw new \RuntimeException(sprintf(
-                _('The capture placement or archive policy changed. The upload remains in %s and Current was not moved.'),
+                _('The capture placement changed. The upload remains in %s and Current was not moved.'),
                 $this->_uploadFolder($pool['ftppath'])
             ));
+        }
+        if (StoragePaths::needsPoolArchive($this->Image, $this->StorageNode)) {
+            $this->_askStore(function () use ($isConnected): void {
+                try {
+                    if (!$isConnected) {
+                        $this->_connectNode();
+                    }
+                    StoragePaths::assertPoolArchive($this->StorageNode, self::$FOGSSH);
+                } finally {
+                    if (!$isConnected) {
+                        self::$FOGSSH->disconnect();
+                    }
+                }
+            });
         }
         return $pool;
     }
@@ -2503,7 +2556,7 @@ class TaskQueue extends TaskingElement
         // Check before touching either the destination or its recovery copy.
         try {
             if ((int)$this->Task->get('capturePathID') > 0) {
-                $pool = $this->_checkCapturePool();
+                $pool = $this->_checkCapturePool(true);
                 if (!$pool || !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
                     throw new \RuntimeException(sprintf(
                         _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s.'),
@@ -2787,6 +2840,25 @@ class TaskQueue extends TaskingElement
                     sprintf('Image captured; its generation settings were not recorded: %s', $e->getMessage())
                 );
             }
+            if (null !== $this->_captureFacts) {
+                try {
+                    CaptureFacts::record(
+                        (int)$this->Image->get('id'),
+                        $generation,
+                        (string)$this->Image->get('path'),
+                        $this->_captureFacts
+                    );
+                } catch (\Throwable $e) {
+                    // Not fatal: the capture has landed.
+                    self::logFault(
+                        sprintf(
+                            'The partition facts of image %d were not stored: %s',
+                            (int)$this->Image->get('id'),
+                            $e->getMessage()
+                        )
+                    );
+                }
+            }
         }
         // Deliberately NOT fatal, for the reason of the previous copy above:
         // the capture has landed. A failure here is marked PARTIAL.
@@ -2957,6 +3029,20 @@ class TaskQueue extends TaskingElement
                 $this->_checkCapturePool();
                 $this->_assertNoImageInside();
                 $landGroup = (int)$this->StorageNode->get('storagegroupID');
+                // The partition facts go into the image record, so they need
+                // the report token of this task (#2549, #4025). Checked here,
+                // because the task is Complete later. A refusal is silent, as
+                // in service/diskhealth.php, and the capture goes on.
+                $facts = (string)filter_input(INPUT_POST, 'capturefacts');
+                if ('' !== $facts
+                    && ImagingEngine::WIM !== $this->Image->get('engine')
+                    && '' === ReportToken::refusalForHash(
+                        (string)$this->Task->get('reportTokenHash'),
+                        ReportToken::posted()
+                    )
+                ) {
+                    $this->_captureFacts = CaptureFacts::parse($facts);
+                }
             }
             // What the task was, so a capture whose upload cannot be moved
             // can be put back below.

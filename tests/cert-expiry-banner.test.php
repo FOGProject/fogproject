@@ -61,15 +61,24 @@ $ttl = C::CACHE_TTL;
 $calls = 0;
 $fetch = function () use (&$calls) {
     $calls++;
-    return 5000;
+    return 5000000;
 };
 $none = null;
 $a = C::cached($fetch, $file, 100, $none);
 $b = C::cached($fetch, $file, 100 + $ttl - 1, $none);
-$t->check('first call reads once', 5000 === $a && 1 === $calls);
-$t->check('a second call inside the lifetime does not fetch', 5000 === $b && 1 === $calls);
+$t->check('first call reads once', 5000000 === $a && 1 === $calls);
+$t->check('a second call inside the lifetime does not fetch', 5000000 === $b && 1 === $calls);
 $c = C::cached($fetch, $file, 100 + $ttl, $none);
-$t->check('a call after the lifetime fetches again', 5000 === $c && 2 === $calls);
+$t->check('a call after the lifetime fetches again', 5000000 === $c && 2 === $calls);
+// While the certificate shows a notice, its end time is kept a minute.
+$short = C::CACHE_TTL_PROBLEM;
+$end = 5000000 - 86400;
+$before = $calls;
+C::cached($fetch, $file, $end, $none);
+C::cached($fetch, $file, $end + $short - 1, $none);
+$t->check('an end time that shows a notice is kept for a minute', 1 === $calls - $before);
+C::cached($fetch, $file, $end + $short, $none);
+$t->check('and is read again after it', 2 === $calls - $before);
 $nul = function () use (&$calls) {
     $calls++;
     return null;
@@ -101,7 +110,7 @@ if (0 !== posix_geteuid()) {
     $y = C::cached($fetch, $ro . '/c.json', 200, $sess);
     $t->check(
         'with an unwritable directory, a second call inside the lifetime is served from the session',
-        5000 === $x && 5000 === $y && 1 === $calls - $before
+        5000000 === $x && 5000000 === $y && 1 === $calls - $before
         && 100 === ($sess['cert_expiry']['ts'] ?? null)
     );
     $before = $calls;

@@ -44,6 +44,20 @@ final class CertExpiry
      */
     const CACHE_TTL = 3600;
     /**
+     * How long they keep a read that shows a notice, in seconds. A new
+     * certificate, also one from the installer or the renewal helper, must
+     * end the notice soon.
+     *
+     * @var int
+     */
+    const CACHE_TTL_PROBLEM = 60;
+    /**
+     * The session key of the second cache.
+     *
+     * @var string
+     */
+    const SESSION_KEY = 'cert_expiry';
+    /**
      * The end time (Unix seconds) of the certificate the HTTPS port serves.
      *
      * @param NetworkServices $ns       the services reader
@@ -122,13 +136,19 @@ final class CertExpiry
      */
     private static function _fresh($data, int $now): bool
     {
-        return is_array($data)
-            && isset($data['ts'])
-            && is_int($data['ts'])
-            && $data['ts'] <= $now
-            && $now - $data['ts'] < self::CACHE_TTL
-            && array_key_exists('validTo', $data)
-            && (null === $data['validTo'] || is_int($data['validTo']));
+        if (!is_array($data)
+            || !isset($data['ts'])
+            || !is_int($data['ts'])
+            || $data['ts'] > $now
+            || !array_key_exists('validTo', $data)
+            || (null !== $data['validTo'] && !is_int($data['validTo']))
+        ) {
+            return false;
+        }
+        $ttl = null === self::banner(self::daysLeft($data['validTo'], $now))
+            ? self::CACHE_TTL
+            : self::CACHE_TTL_PROBLEM;
+        return $now - $data['ts'] < $ttl;
     }
     /**
      * The end time through a file cache, with the session as a second tier.
@@ -167,8 +187,8 @@ final class CertExpiry
         if (self::_fresh($data, $now)) {
             return $data['validTo'];
         }
-        if (self::_fresh($session['cert_expiry'] ?? null, $now)) {
-            return $session['cert_expiry']['validTo'];
+        if (self::_fresh($session[self::SESSION_KEY] ?? null, $now)) {
+            return $session[self::SESSION_KEY]['validTo'];
         }
         $validTo = $fetch();
         $entry = ['ts' => $now, 'validTo' => $validTo];
@@ -189,7 +209,7 @@ final class CertExpiry
         // process will not trust (no POSIX extension to read its owner), and
         // without this every page load would connect again.
         if (null !== $session) {
-            $session['cert_expiry'] = $entry;
+            $session[self::SESSION_KEY] = $entry;
         }
         return $validTo;
     }

@@ -426,10 +426,16 @@ $t->check(
 );
 
 // Delete: a manufacturer no rule names goes, with its aliases.
+$pdo->exec("UPDATE `hardwareManufacturers` SET `hwfName` = 'H&P <b>' WHERE `hwfID` = 3");
 list($status, $body) = $call('delete', 3, ['confirmdel' => 1]);
 $t->check(
     "delete of HP (no rule) is 200 and removes it and its aliases (status $status, " . json_encode($body) . ')',
     200 === $status && ['DELL TECHNOLOGIES', 'LENOVO'] === $names() && !in_array(30, $aliasIDs(), true)
+);
+// The toast writes the message as text, so the name in it is not escaped.
+$t->check(
+    'the message names it as typed, got ' . json_encode($body['msg'] ?? null),
+    'Successfully deleted: H&P <b>' === ($body['msg'] ?? null)
 );
 list($status, $body) = $call('deletemulti', 1, ['remitems' => [1]]);
 $t->check(

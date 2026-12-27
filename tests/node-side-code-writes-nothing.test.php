@@ -98,10 +98,12 @@ const WIDENED = [
     'web/src/Net/NodeReportEndpoint.php' => [1, false, 'nodereport.php, main server'],
     'web/src/Net/NodeReportOps.php' => [8, false, 'nodereport.php, main server: the writes a node asks for'],
     'web/src/Net/NodeShares.php' => [4, false, 'main server: nodereport.php, the storage node page, and the share worker, which sends a report on a node (#3818)'],
+    'web/src/Net/NodeSshHostKeys.php' => [1, false, 'main server: nodereport.php and maintenance/main_node_key.php (#3995)'],
     'web/src/Net/NodeCreds.php' => [1, false, 'nodereport.php, main server: nodeCreds mints the ngmKey of the asking node (ADR 0063)'],
     'web/src/Boot/FosTlsPin.php' => [1, false, 'nodecert.php, main server: saves the pin of a node'],
     'web/src/Agent/Snapins.php' => [9, false, 'the agent API, main server; markInProgress() runs through ContentEndpoint snapinStart on a node'],
     // The rules that the services, the pages and the endpoints share.
+    'web/src/Util/CaptureFacts.php' => [1, false, 'record(): the FOS check-out of a capture, main server'],
     'web/src/Util/SyncNow.php' => [5, false, 'main server: nodereport.php; the replicator and the verify service of a node send the signed operation syncNow (#3848)'],
     'web/src/Util/ImageSource.php' => [8, false, 'handBack() and handBackVerified(): the replicator of the main server (checked below); promote(), landed(), revert(): the FOS check-out and the pull, main server; confirmLanding(), usePrimaryCopy(): the web UI'],
     'web/src/Util/DeployPolicy.php' => [1, false, 'warnIfUnverified(): the task log line of a FOS check-in, main server; the multicast daemon passes no task'],

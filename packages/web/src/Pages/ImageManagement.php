@@ -150,9 +150,8 @@ class ImageManagement extends FOGPage
      *
      * A WIM image (#3029) has no image type, partition, Image Manager or
      * compression. FOS never deploys it, so it has no boot entry cleanup
-     * (#3567). WIM Compression (#3384), the recovery partition option (#3578)
-     * and the Fast Startup option (#3790) are only for a WIM image. A hidden
-     * field still posts its value.
+     * (#3567). WIM Compression (#3384) and the recovery partition option
+     * (#3578) are only for a WIM image. A hidden field still posts its value.
      *
      * @param string $engine ImagingEngine::PARTCLONE or ImagingEngine::WIM
      *
@@ -163,7 +162,7 @@ class ImageManagement extends FOGPage
         return self::fieldWhen(['engine' => [$engine]]);
     }
     /**
-     * The label and tooltip of the cleanBootEntries checkbox, the same on the
+     * The label and tooltip of the cleanBootEntries setting, the same on the
      * add and edit forms (#3567).
      *
      * @param string $labelClass the label class of the form
@@ -183,13 +182,56 @@ class ImageManagement extends FOGPage
                 _(
                     'After a deploy of the whole image, FOS removes a UEFI'
                     . ' boot entry when this deploy removed its partition, or'
-                    . ' when its boot file is missing from the disk. It keeps'
-                    . ' every other entry, such as one that an earlier deploy'
-                    . ' left. It does nothing on a computer that starts in'
-                    . ' BIOS mode.'
+                    . ' when its boot file is missing from the disk. The'
+                    . ' additional choice also removes known system loader'
+                    . ' entries for partitions on no connected disk. This'
+                    . ' includes a system on a disk unplugged during the'
+                    . ' deploy. The setting does nothing in BIOS mode.'
                 )
             )
         );
+    }
+
+    /**
+     * The boot entry cleanup select shared by the image forms.
+     *
+     * @param int    $selected the cleanup setting
+     * @param string $extra    additional field attributes
+     *
+     * @return string
+     */
+    private static function _cleanBootEntriesSelect($selected, $extra = '')
+    {
+        $labels = [
+            _('Off'),
+            _('Remove dead UEFI boot entries'),
+            _('Also remove known OS entries on disconnected disks'),
+        ];
+        // Disabled too, not only hidden, so a WIM image posts no value and
+        // stores Off.
+        $when = ['engine' => [ImagingEngine::PARTCLONE]];
+        $select = '<select id="cleanBootEntries" name="cleanBootEntries" class="form-control"'
+            . $extra . self::fieldWhen($when, [], $when) . '>';
+        foreach ($labels as $value => $label) {
+            $select .= '<option value="' . $value . '"'
+                . ($value === $selected ? ' selected' : '')
+                . '>' . $label . '</option>';
+        }
+        return $select . '</select>';
+    }
+
+    /**
+     * Read the form mode, including the empty value of the old checkbox.
+     *
+     * @return int
+     */
+    private static function _postedCleanBootEntries(): int
+    {
+        $value = $_POST['cleanBootEntries'] ?? null;
+        if ('2' === $value) {
+            return 2;
+        }
+        return (int)in_array($value, ['', '1', 'on'], true);
     }
     /**
      * The WIM Compression select of the add and edit forms (#3384).
@@ -247,7 +289,8 @@ class ImageManagement extends FOGPage
     }
     /**
      * The label and tooltip of the wimFastStartupOff checkbox, the same on the
-     * add and edit forms (#3790).
+     * add and edit forms (#3790). Both engines have it (#4014). The field name
+     * keeps "wim" because the API has it.
      *
      * @param string $labelClass the label class of the form
      *
@@ -265,8 +308,10 @@ class ImageManagement extends FOGPage
                 'image-wim-fast-startup-off-info',
                 _(
                     'The deploy turns off Fast Startup in the deployed Windows,'
-                    . ' so a shutdown there is a full shutdown. A capture does'
-                    . ' not change the source computer.'
+                    . ' so a shutdown there is a full shutdown. This affects'
+                    . ' Windows images only. It changes the deployed computer,'
+                    . ' not the image and not the source computer. A Partclone'
+                    . ' deploy needs a FOS that knows this option.'
                 )
             )
         );
@@ -539,13 +584,7 @@ class ImageManagement extends FOGPage
                 'wimFastStartupOff',
                 '',
                 'checkbox',
-                'wimFastStartupOff',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                self::_forEngine(ImagingEngine::WIM)
+                'wimFastStartupOff'
             ),
             self::makeLabel(
                 $labelClass,
@@ -620,19 +659,7 @@ class ImageManagement extends FOGPage
                 ''
             ),
             // Off by default: a deploy leaves the firmware entries alone.
-            self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
-                'imagecleanbootentries-input',
-                'cleanBootEntries',
-                '',
-                'checkbox',
-                'cleanBootEntries',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                self::_forEngine(ImagingEngine::PARTCLONE)
-            )
+            self::_cleanBootEntriesLabel($labelClass) => self::_cleanBootEntriesSelect(0)
         ];
     }
     /**
@@ -735,7 +762,7 @@ class ImageManagement extends FOGPage
                 $isEnabled = (int)isset($_POST['isEnabled']);
                 $toReplicate = (int)isset($_POST['toReplicate']);
                 $allowRemotePull = (int)isset($_POST['allowRemotePull']);
-                $cleanBootEntries = (int)isset($_POST['cleanBootEntries']);
+                $cleanBootEntries = self::_postedCleanBootEntries();
                 $wimRecovery = (int)isset($_POST['wimRecovery']);
                 $wimFastStartupOff = (int)isset($_POST['wimFastStartupOff']);
                 $compress = (int)trim(
@@ -894,11 +921,9 @@ class ImageManagement extends FOGPage
             isset($_POST['allowRemotePull']) ? 'checked' :
             ($this->obj->get('allowRemotePull') ? 'checked' : '')
         );
-        // Only 1 is on, as BootMenuBase::cleanBootEntriesArg() reads it.
-        $cleanboot = (
-            isset($_POST['cleanBootEntries']) ? 'checked' :
-            (1 === (int)$this->obj->get('cleanBootEntries') ? 'checked' : '')
-        );
+        $cleanboot = isset($_POST['cleanBootEntries'])
+            ? self::_postedCleanBootEntries()
+            : (int)$this->obj->get('cleanBootEntries');
         $compression = (int)(
             filter_input(INPUT_POST, 'compress') ?:
             ($this->obj->get('compress') ?: '')
@@ -974,8 +999,8 @@ class ImageManagement extends FOGPage
         $labelClass = 'col-sm-3 col-form-label';
 
         // A save cannot change the engine, and a change of it (changeengine())
-        // loads the page again. So only a WIM image gets these rows (#3384,
-        // #3578, #3790).
+        // loads the page again. So only a WIM image gets the WIM Compression
+        // and recovery partition rows (#3384, #3578).
         $engine = $this->obj->get('engine') ?: ImagingEngine::PARTCLONE;
         // The card of a change that runs has its own buttons (#3643).
         $engineJob = $this->_engineJob();
@@ -1008,26 +1033,11 @@ class ImageManagement extends FOGPage
                 . self::fogField('wimRecovery')
                 . self::_forEngine(ImagingEngine::WIM)
             );
-            $wimfaststartupoff = (
-                isset($_POST['wimFastStartupOff']) ? 'checked' :
-                ($this->obj->get('wimFastStartupOff') ? 'checked' : '')
-            );
-            $wimFields[self::_wimFastStartupOffLabel($labelClass)] = self::makeInput(
-                'imagewimfaststartupoff-input',
-                'wimFastStartupOff',
-                '',
-                'checkbox',
-                'wimFastStartupOff',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                $wimfaststartupoff
-                . self::fogField('wimFastStartupOff')
-                . self::_forEngine(ImagingEngine::WIM)
-            );
         }
+        $wimfaststartupoff = (
+            isset($_POST['wimFastStartupOff']) ? 'checked' :
+            ($this->obj->get('wimFastStartupOff') ? 'checked' : '')
+        );
 
         $fields = [
             // Input/Textarea elements
@@ -1169,6 +1179,20 @@ class ImageManagement extends FOGPage
                     : ''
                 )
         ] + $wimFields + [
+            self::_wimFastStartupOffLabel($labelClass) => self::makeInput(
+                'imagewimfaststartupoff-input',
+                'wimFastStartupOff',
+                '',
+                'checkbox',
+                'wimFastStartupOff',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $wimfaststartupoff
+                . self::fogField('wimFastStartupOff')
+            ),
             self::makeLabel(
                 $labelClass,
                 'imagemanage',
@@ -1288,20 +1312,9 @@ class ImageManagement extends FOGPage
                 -1,
                 $allowpull . self::fogField('allowRemotePull')
             ),
-            self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
-                'imagecleanbootentries-input',
-                'cleanBootEntries',
-                '',
-                'checkbox',
-                'cleanBootEntries',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                $cleanboot
-                . self::fogField('cleanBootEntries')
-                . self::_forEngine(ImagingEngine::PARTCLONE)
+            self::_cleanBootEntriesLabel($labelClass) => self::_cleanBootEntriesSelect(
+                $cleanboot,
+                self::fogField('cleanBootEntries')
             )
         ];
 
@@ -1584,7 +1597,7 @@ class ImageManagement extends FOGPage
                 _('Do not copy files into the folder of this image while the change runs. FOG can delete them.'),
                 _('FOG deletes archived generations on a disabled storage node when that node is enabled again.')
             ],
-            'reset' => _('FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.'),
+            'reset' => _('FOG resets the image manager, the compression, the WIM compression, the recovery partition option, the boot entry cleanup, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.'),
             'unsaved' => _('Unsaved changes on this page are lost.'),
             'schedules' => _('These schedules cannot run with the new engine. They stay, and FOG refuses them:'),
             'notChecked' => _('Not checked, because they are disabled: %s. Old files can still be there. Delete them before you enable the node again.'),
@@ -1744,7 +1757,7 @@ class ImageManagement extends FOGPage
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
         $allowRemotePull = (int)isset($_POST['allowRemotePull']);
-        $cleanBootEntries = (int)isset($_POST['cleanBootEntries']);
+        $cleanBootEntries = self::_postedCleanBootEntries();
         self::_assertRequiredFields($image, $path, $osID, $itID, $iptID);
         $exists = (new ImageManager())->exists($image);
         $compress = (int)trim(
@@ -1766,10 +1779,9 @@ class ImageManagement extends FOGPage
             $this->obj->set('wimCompress', filter_input(INPUT_POST, 'wimCompress'));
         }
         // A clear box posts nothing, so the engine says whether the form had
-        // it (#3578, #3790).
+        // it (#3578).
         if (ImagingEngine::WIM === $this->obj->get('engine')) {
             $this->obj->set('wimRecovery', (int)isset($_POST['wimRecovery']));
-            $this->obj->set('wimFastStartupOff', (int)isset($_POST['wimFastStartupOff']));
         }
         $this->obj
             ->set('name', $image)
@@ -1786,7 +1798,8 @@ class ImageManagement extends FOGPage
             ->set('isEnabled', $isEnabled)
             ->set('toReplicate', $toReplicate)
             ->set('allowRemotePull', $allowRemotePull)
-            ->set('cleanBootEntries', $cleanBootEntries);
+            ->set('cleanBootEntries', $cleanBootEntries)
+            ->set('wimFastStartupOff', (int)isset($_POST['wimFastStartupOff']));
     }
     /**
      * Display image storage groups.
@@ -2208,14 +2221,14 @@ class ImageManagement extends FOGPage
      */
     public function queueTaskActions()
     {
-        $quick = self::quickTaskButtons(
+        $items = self::quickTaskItems(
             Authorization::resolvePagePermission('image', 'multicast', true),
-            [TaskType::MULTICAST]
+            [TaskType::MULTICAST],
+            [TaskType::MULTICAST => _('Select one image that is not a WIM image')]
         );
         return [
-            'quick' => $quick,
-            'button' => '',
-            'modal' => '' === $quick ? '' : self::sessionCreateDialog()
+            'items' => $items,
+            'modal' => [] === $items ? '' : self::sessionCreateDialog()
         ];
     }
     /**

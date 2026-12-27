@@ -215,6 +215,13 @@ class ImageVerify extends FOGService
      */
     protected $archiveDeletePending = [];
     /**
+     * When _archivePoolWaits() last logged each storage pool (#3999): pool ID
+     * => unix time. In memory only, one line per ImageArchiveStore::CLAIM_RETRY.
+     *
+     * @var int[]
+     */
+    protected $archivePoolLogged = [];
+    /**
      * When the last archive-claim child of each ftppath failed (#2857):
      * ftppath => unix time. The claim is not started again before
      * ImageArchiveStore::CLAIM_RETRY has passed, so the log gets one line per
@@ -282,8 +289,8 @@ class ImageVerify extends FOGService
      */
     protected $placeStarts = [];
     /**
-     * The ftppath of the last archive job, so the ftppaths of one machine
-     * take turns.
+     * The key of the store of the last archive job (_archiveStores()), so the
+     * stores of one machine take turns.
      *
      * @var string
      */
@@ -298,8 +305,9 @@ class ImageVerify extends FOGService
     protected $restoreFollow = null;
     /**
      * The nodes of this pass with every index current, which are due a
-     * sweep: node id => ['ftppath' => string, 'label' => the node label,
-     * escaped]. The sweep starts at the end
+     * sweep: node id => pool id => ['ftppath' => string, 'label' => the label
+     * of the log, escaped]. Pool 0 is the node's own folder, and each extra
+     * storage pool has its own index (#4000). The sweep starts at the end
      * of the pass, so the sweep of one node never keeps the next node of the
      * same machine from its index child.
      *
@@ -307,11 +315,12 @@ class ImageVerify extends FOGService
      */
     private $_chunkSweepDue = [];
     /**
-     * The node id of the last sweep, so the nodes of one machine take turns.
+     * The node id and the pool id of the last sweep, so the folders and the
+     * pools of one machine take turns.
      *
-     * @var int
+     * @var int[]
      */
-    private $_chunkSweepLast = 0;
+    private $_chunkSweepLast = [0, 0];
     /**
      * True once "needs 64-bit PHP" is logged.
      *
@@ -1382,8 +1391,8 @@ class ImageVerify extends FOGService
                 || $path !== $placement['path']
                 || $candidate['generation'] !== $placement['generation']
             ) {
-                // The sweep reads the legacy root only, so an image with a
-                // pool of its own does not stop it.
+                // The sweep of the own folder reads the legacy root only, so
+                // an image with a pool of its own does not stop it.
                 $deferred = $deferred || !StoragePaths::isAssigned($imageID, $nodeID);
                 continue;
             }
@@ -1407,28 +1416,49 @@ class ImageVerify extends FOGService
                     array_merge(['index-checked', $target['path']], $target['files']),
                     self::_chunkIndexLog($nodeLabel, addcslashes($target['path'], "\0..\37\177"), $imageID),
                     $nodeID,
-                    $imageID
+                    $imageID,
+                    null,
+                    null,
+                    $placement['uuid']
                 );
             } finally {
                 $this->startingIndex = null;
             }
             return;
         }
-        // The sweep only knows the legacy root, and an unresolved placement
-        // does not prove that root is due. A pool keeps its index in its own
-        // root, which the sweep never reads.
+        // The sweep of the own folder only knows the legacy root, and an
+        // unresolved placement does not prove that root is due. A pool keeps
+        // its index in its own root, which has a sweep of its own (#4000).
         unset($this->chunkIndexFailed[$nodeID]);
         if (!$deferred) {
-            $this->_chunkSweepDue[$nodeID] = [
+            $this->_chunkSweepDue[$nodeID][0] = [
                 'ftppath' => $ftppath,
                 'label' => $nodeLabel
             ];
         }
+        // An error here must not stop the rest of the pass.
+        try {
+            foreach (StoragePaths::archivePools([$nodeID])['extra'] as $root => $pools) {
+                foreach (array_keys($pools) as $poolID) {
+                    $this->_chunkSweepDue[$nodeID][$poolID] = [
+                        'ftppath' => (string)$root,
+                        'label' => $nodeLabel . ', ' . addcslashes((string)$root, "\0..\37\177")
+                    ];
+                }
+            }
+        } catch (\Throwable $error) {
+            self::outall(sprintf(
+                ' * %s: %s',
+                _('Chunk index sweep of the storage pools skipped'),
+                addcslashes($error->getMessage(), "\0..\37\177")
+            ));
+        }
     }
     /**
      * Starts one sweep at the end of a full pass (#2487): for a node of this
-     * pass with every index current, and only when no child runs. The nodes
-     * of one machine take turns, by node id.
+     * pass with every index current, and only when no child runs. The own
+     * folders and the storage pools of one machine take turns, by node id and
+     * pool id. A pool that cannot be used now gives its turn to the next one.
      *
      * @return void
      */
@@ -1445,36 +1475,60 @@ class ImageVerify extends FOGService
         if (null !== $this->chunkIndexProc) {
             return;
         }
-        ksort($due, SORT_NUMERIC);
-        $nodeID = (int)key($due);
-        foreach (array_keys($due) as $id) {
-            if ((int)$id > $this->_chunkSweepLast) {
-                $nodeID = (int)$id;
-                break;
+        $turns = [];
+        foreach ($due as $nodeID => $stores) {
+            foreach ($stores as $poolID => $store) {
+                $turns[] = ['id' => [(int)$nodeID, (int)$poolID]] + $store;
             }
         }
-        $this->_chunkSweepLast = $nodeID;
-        $this->startChunkIndex(
-            $due[$nodeID]['ftppath'],
-            ['sweep'],
-            self::_chunkIndexLog($due[$nodeID]['label']),
-            $nodeID,
-            0
-        );
+        // Those after the last one come first.
+        $last = $this->_chunkSweepLast;
+        usort($turns, static function (array $a, array $b) use ($last): int {
+            return [$a['id'] <= $last, $a['id']] <=> [$b['id'] <= $last, $b['id']];
+        });
+        foreach ($turns as $turn) {
+            [$nodeID, $poolID] = $turn['id'];
+            $uuid = null;
+            if ($poolID > 0) {
+                // This logs why a pool cannot be used.
+                $store = $this->_poolStore($turn['ftppath'], [$poolID => $nodeID]);
+                if (null === $store) {
+                    continue;
+                }
+                $uuid = $store['uuid'];
+            }
+            $this->_chunkSweepLast = $turn['id'];
+            $this->startChunkIndex(
+                $turn['ftppath'],
+                ['sweep'],
+                self::_chunkIndexLog($turn['label']),
+                $nodeID,
+                0,
+                null,
+                null,
+                $uuid
+            );
+            return;
+        }
     }
     /**
      * The archive tier's step of a full pass (#2331, S2).
      *
-     * The work is per distinct ftppath of this machine's nodes, never per
-     * node row: two node rows of one machine can share one ftppath, and the
-     * store and the recipes belong to the ftppath. For each, the database
+     * The work is per store (_archiveStores()): a distinct ftppath of this
+     * machine's nodes, or a storage pool (#3999). It is never per node row:
+     * two node rows of one machine can share one ftppath, and the store and
+     * the recipes belong to the ftppath. For each, the database
      * is first brought in line with the files (_archiveSettle()), then one
      * archive child may start (_archiveStart()), then the store statistics
      * of the last sweep are copied (_archiveStats()). The child shares the one
      * place of the chunk index ($chunkIndexProc), so at most one child runs
      * on the machine, and at most one archive job starts per pass. The
-     * ftppaths take turns. Only reads and the database here: every file is
+     * stores take turns. Only reads and the database here: every file is
      * written by the child, as the storage account.
+     *
+     * A pool is used only while its recorded disk is mounted (_poolStore()).
+     * Its restores and takeovers run before the stores, in _managedRestores()
+     * and _takeOverManagedArchives().
      *
      * @param array $nodes The node objects this machine is.
      *
@@ -1493,12 +1547,6 @@ class ImageVerify extends FOGService
         foreach ($nodes as $StorageNode) {
             $paths[(string)$StorageNode->ftppath][] = (int)$StorageNode->id;
         }
-        $names = array_map('strval', array_keys($paths));
-        sort($names, SORT_STRING);
-        $last = $this->_archiveLast;
-        $after = array_filter($names, function ($name) use ($last) {
-            return strcmp($name, $last) > 0;
-        });
         $archives = new ImageArchiveManager();
         // Everything the archive writes lives in one folder per FOG server,
         // .chunks/fog-<ID>, <ID> from FOG_UUID. No ID, no machine id: no
@@ -1561,8 +1609,24 @@ class ImageVerify extends FOGService
                 );
             }
         }
-        foreach (array_unique(array_merge($after, $names)) as $ftppath) {
+        $stores = $this->_archiveStores($paths);
+        $names = array_map('strval', array_keys($stores));
+        sort($names, SORT_STRING);
+        $last = $this->_archiveLast;
+        $after = array_filter($names, function ($name) use ($last) {
+            return strcmp($name, $last) > 0;
+        });
+        foreach (array_unique(array_merge($after, $names)) as $name) {
+            $store = $stores[$name];
+            $ftppath = $store['root'];
+            $isPool = [] !== $store['pools'];
             try {
+                if ($isPool) {
+                    $store = $this->_poolStore($ftppath, $store['pools']);
+                    if (null === $store) {
+                        continue;
+                    }
+                }
                 // Only one machine sweeps a folder. When the owner file
                 // names another machine, this ftppath gets no archive work
                 // at all: no row change, no child. Two FOG servers cloned
@@ -1577,16 +1641,16 @@ class ImageVerify extends FOGService
                 $claim = ImageArchiveStore::claimedBy($ftppath, $serverDir, $machineId);
                 $emptyOwner = $archiveOn && ImageArchiveStore::ownerEmpty($ftppath, $serverDir);
                 if (null !== $claim && !$emptyOwner) {
-                    self::outall(
-                        sprintf(
-                            ' * %s',
-                            sprintf(
-                                _('Archive folder claimed by another FOG server (%1$s): %2$s'),
-                                addcslashes($claim, "\0..\37\177"),
-                                addcslashes($ftppath, "\0..\37\177")
-                            )
-                        )
+                    $reason = sprintf(
+                        _('Archive folder claimed by another FOG server (%1$s): %2$s'),
+                        addcslashes($claim, "\0..\37\177"),
+                        addcslashes($ftppath, "\0..\37\177")
                     );
+                    if ($isPool) {
+                        $this->_archivePoolWaits($store['poolIDs'][0], $ftppath, $reason);
+                    } else {
+                        self::outall(sprintf(' * %s', $reason));
+                    }
                     continue;
                 }
                 // #2857: the claim comes before any other archive work. With
@@ -1601,40 +1665,49 @@ class ImageVerify extends FOGService
                     // installer's mount marker (.mntcheck, which FOS also
                     // needs) must be there, or the claim would make the
                     // folder on the disk under an empty mountpoint. Nothing
-                    // starts; one line per ftppath per hour says why.
-                    if (!$this->_archiveMounted($ftppath)) {
+                    // starts; one line per ftppath per hour says why. A
+                    // claim that is not due is asked first and logs nothing.
+                    if (!$this->_isArchiveClaimDue($archives, $store) || !$this->_archiveMounted($ftppath)) {
                         continue;
                     }
-                    if ($this->_archiveClaim($ftppath, $serverDir, $uuid, $paths[$ftppath][0])) {
-                        $this->_archiveLast = $ftppath;
+                    if ($this->_archiveClaim($store, $serverDir, $uuid)) {
+                        $this->_archiveLast = $name;
                     }
                     continue;
                 }
-                $this->_archiveTakeOver(
-                    $archives,
-                    $ftppath,
-                    $serverDir,
-                    min($paths[$ftppath]),
-                    array_merge(...array_values($paths))
-                );
-                $this->_archiveSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                if (!$isPool) {
+                    $this->_archiveTakeOver(
+                        $archives,
+                        $ftppath,
+                        $serverDir,
+                        min($store['nodeIDs']),
+                        array_merge(...array_values($paths))
+                    );
+                }
+                $this->_archiveSettle($archives, $store, $serverDir);
                 // The main server takes a manifest from a storage node only for
                 // the current generation, and these are older (ADR 0059).
                 if (!static::isStorageNodeInstall()) {
-                    $this->_archiveManifests($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                    $this->_archiveManifests($archives, $store, $serverDir);
                 }
                 // The restart rules (S3): only with no child running, so
                 // no live job can be mistaken for a dead one.
-                if (null === $this->chunkIndexProc) {
-                    $this->_restoreSettle($ftppath, $serverDir, $paths[$ftppath]);
+                if (!$isPool && null === $this->chunkIndexProc) {
+                    $this->_restoreSettle($ftppath, $serverDir, $store['nodeIDs']);
                 }
                 if (null === $this->chunkIndexProc
-                    && $this->_archiveStart($archives, $ftppath, $serverDir, $uuid, $paths[$ftppath])
+                    && $this->_archiveStart($archives, $store, $serverDir, $uuid)
                 ) {
-                    $this->_archiveLast = $ftppath;
+                    $this->_archiveLast = $name;
                 }
                 // Last, so a statistics error never holds up the archive.
-                $this->_archiveStats($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                // Each pool has a row of its own (#4000).
+                if (!$isPool) {
+                    $this->_archiveStats($archives, $store, $serverDir, $store['nodeIDs']);
+                }
+                foreach ($store['pools'] as $poolID => $nodeID) {
+                    $this->_archiveStats($archives, $store, $serverDir, [$nodeID], $poolID);
+                }
             } catch (\Throwable $e) {
                 self::outall(
                     sprintf(
@@ -1648,6 +1721,167 @@ class ImageVerify extends FOGService
                 );
             }
         }
+    }
+
+    /**
+     * The archive stores of this machine (#3999): each ftppath of its nodes,
+     * and each storage pool that is not the own folder of its node. The key is
+     * the root, and the stores take turns in the order of the keys.
+     *
+     * A store is ['root' => string, 'nodeIDs' => int[], 'poolIDs' => int[] (0
+     * for a row that names no pool), 'pools' => [pool ID => node ID], empty in
+     * the own folder, 'uuid' => string|null, null in the own folder]. A pool
+     * is not checked here: _poolStore() gives its nodes, pool IDs and UUID
+     * when its turn comes.
+     *
+     * @param array $paths ftppath => the IDs of its nodes on this machine.
+     *
+     * @return array<string, array>
+     */
+    private function _archiveStores(array $paths): array
+    {
+        $pools = ['own' => [], 'extra' => []];
+        try {
+            $pools = StoragePaths::archivePools(array_merge([], ...array_values($paths)));
+        } catch (\Throwable $error) {
+            // The own folders go on with the rows that name no pool.
+            self::outall(sprintf(
+                ' * %s: %s',
+                _('Archive work in storage pools skipped'),
+                addcslashes($error->getMessage(), "\0..\37\177")
+            ));
+        }
+        $stores = [];
+        foreach ($paths as $ftppath => $nodeIDs) {
+            $own = array_intersect_key($pools['own'], array_flip($nodeIDs));
+            $stores[$ftppath] = [
+                'root' => (string)$ftppath,
+                'nodeIDs' => $nodeIDs,
+                'poolIDs' => array_merge([0], ...array_values($own)),
+                'pools' => [],
+                'uuid' => null
+            ];
+        }
+        foreach ($pools['extra'] as $root => $nodeOf) {
+            // The pool of one node can be the own folder of another one here.
+            $stores[isset($stores[$root]) ? $root . "\0" : $root] = [
+                'root' => (string)$root,
+                'nodeIDs' => [],
+                'poolIDs' => [],
+                'pools' => $nodeOf,
+                'uuid' => null
+            ];
+        }
+        return $stores;
+    }
+
+    /**
+     * The store of a storage pool, when its recorded disk is mounted there now
+     * (#3999). Two node records of one machine can have a pool at one root:
+     * they share the store. A pool that cannot be used is left out, and the log
+     * says why.
+     *
+     * @param string          $root  The SFTP root.
+     * @param array<int, int> $pools Pool ID => node ID of the pools there.
+     *
+     * @return array|null As in _archiveStores(); null when no pool can be used.
+     */
+    private function _poolStore(string $root, array $pools): ?array
+    {
+        $here = [];
+        $uuid = null;
+        // realpath() and stat() must not answer from before an unmount.
+        clearstatcache(true);
+        foreach ($pools as $poolID => $nodeID) {
+            try {
+                $store = StoragePaths::archiveStore($nodeID, $poolID, true, true);
+            } catch (\PDOException $error) {
+                throw $error;
+            } catch (\RuntimeException $error) {
+                $this->_archivePoolWaits($poolID, $root, $error->getMessage());
+                continue;
+            }
+            // Else the paths changed during the pass: the next one sees it.
+            if ($poolID === $store['poolID'] && $root === $store['ftppath']) {
+                $here[$poolID] = $nodeID;
+                $uuid = $store['uuid'];
+            }
+        }
+        return $here ? [
+            'root' => $root,
+            'nodeIDs' => array_values(array_unique($here)),
+            'poolIDs' => array_keys($here),
+            'pools' => $here,
+            'uuid' => $uuid
+        ] : null;
+    }
+
+    /**
+     * Whether what is there now, or missing, is that of the store. In a pool it
+     * is only while the disk of the start of the turn is still mounted (#3999).
+     *
+     * @param array $store The store (_archiveStores()).
+     * @param array $row   Only its 'poolID' is read: a row from
+     *                     ImageArchiveManager::rowsInState(), or just that key.
+     *
+     * @return bool
+     */
+    private function _isArchiveStoreHere(array $store, array $row): bool
+    {
+        if (!$store['pools']) {
+            return true;
+        }
+        $poolID = (int)$row['poolID'];
+        $here = $this->_poolStore($store['root'], [$poolID => $store['pools'][$poolID]]);
+        return null !== $here && $here['uuid'] === $store['uuid'];
+    }
+
+    /**
+     * Logs that a storage pool waits (#3999), once per pool and
+     * ImageArchiveStore::CLAIM_RETRY.
+     *
+     * @param int    $poolID The pool.
+     * @param string $root   Its SFTP root.
+     * @param string $reason Why.
+     *
+     * @return void
+     */
+    private function _archivePoolWaits(int $poolID, string $root, string $reason): void
+    {
+        if (time() - ($this->archivePoolLogged[$poolID] ?? 0) < ImageArchiveStore::CLAIM_RETRY) {
+            return;
+        }
+        $this->archivePoolLogged[$poolID] = time();
+        self::outall(
+            sprintf(
+                ' * %s',
+                sprintf(
+                    _('The archive step of the storage pool %1$s (ID %2$d) waits: %3$s'),
+                    addcslashes($root, "\0..\37\177"),
+                    $poolID,
+                    addcslashes($reason, "\0..\37\177")
+                )
+            )
+        );
+    }
+
+    /**
+     * Whether a store that nobody owns may be claimed. A disabled pool starts
+     * no new work (#3999): it is claimed only when a copy already waits there.
+     *
+     * @param ImageArchiveManager $archives The rows.
+     * @param array               $store    The store (_archiveStores()).
+     *
+     * @return bool
+     */
+    private function _isArchiveClaimDue($archives, array $store): bool
+    {
+        foreach ($store['pools'] as $poolID => $nodeID) {
+            if (in_array($poolID, StoragePaths::enabledPools($nodeID), true)) {
+                return true;
+            }
+        }
+        return !$store['pools'] || $archives->rowsInState($store['nodeIDs'], 'pending', $store['poolIDs']);
     }
 
     /**
@@ -1728,7 +1962,8 @@ class ImageVerify extends FOGService
             $imageID = (int)$row['iaImageID'];
             $generation = (int)$row['iaGeneration'];
             try {
-                $path = $this->_deploymentRoot($row);
+                $store = $this->_deploymentRoot($row);
+                $path = $store['ftppath'];
                 if (!is_file(rtrim($path, '/') . '/.mntcheck')
                     || !ImageArchiveStore::ownerExists($path, $serverDir)
                     || null !== ImageArchiveStore::claimedBy($path, $serverDir, $machine)
@@ -1739,7 +1974,16 @@ class ImageVerify extends FOGService
                 // its files has no manifest yet (#3525). A storage node cannot
                 // record it: see _archivePass().
                 if (!static::isStorageNodeInstall()) {
-                    $this->_archiveManifest($path, $serverDir, [$nodeID], $imageID, $generation);
+                    $this->_archiveManifest(
+                        $path,
+                        $serverDir,
+                        [$nodeID],
+                        $imageID,
+                        $generation,
+                        function () use ($row, $store): bool {
+                            return $store === $this->_deploymentRoot($row);
+                        }
+                    );
                 }
                 $manifest = (new ImageManifestFileManager())->forGeneration($imageID, $generation);
                 if (!$manifest) {
@@ -1765,15 +2009,17 @@ class ImageVerify extends FOGService
                 $nodeID,
                 0,
                 ['kind' => 'deploy-prepare', 'id' => $id, 'nodeID' => $nodeID, 'poolID' => $poolID],
-                $payload
+                $payload,
+                $store['uuid']
             );
             return;
         }
-        $paths = StoragePaths::ftpPathsForNodes($nodeIDs);
+        $roots = [];
         foreach ($nodes as $node) {
-            $paths[] = (string)$node->ftppath;
+            $roots[(string)$node->ftppath] = [];
         }
-        foreach (array_unique($paths) as $path) {
+        foreach ($roots + StoragePaths::archivePools($nodeIDs)['extra'] as $path => $pools) {
+            $path = (string)$path;
             if (!is_file(rtrim($path, '/') . '/.mntcheck')
                 || !ImageArchiveStore::ownerExists($path, $serverDir)
                 || null !== ImageArchiveStore::claimedBy($path, $serverDir, $machine)
@@ -1784,10 +2030,19 @@ class ImageVerify extends FOGService
                 if ($archives->deploymentSourceOpen($id)) {
                     continue;
                 }
+                $store = $pools ? $this->_poolStore($path, $pools) : ['uuid' => null];
+                if (null === $store) {
+                    break;
+                }
                 $this->startChunkIndex(
                     $path,
                     ['archive-deploy-drop', $serverDir, $uuid, $id],
-                    self::_deploymentLog($id, true)
+                    self::_deploymentLog($id, true),
+                    0,
+                    0,
+                    null,
+                    null,
+                    $store['uuid']
                 );
                 return;
             }
@@ -1795,9 +2050,11 @@ class ImageVerify extends FOGService
     }
 
     /**
-     * The current local storage alias for the source's pinned root.
+     * The current local store for the source's pinned root.
+     *
+     * @return array{path: string, ftppath: string, poolID: ?int, uuid: ?string}
      */
-    private function _deploymentRoot(array $source): string
+    private function _deploymentRoot(array $source): array
     {
         $image = new Image((int)$source['iaImageID']);
         if ((int)$image->get('id') < 1 || 'archived' !== $source['iaState']) {
@@ -1812,7 +2069,7 @@ class ImageVerify extends FOGService
         if ($root['path'] !== $source['idsRoot'] || false === $local || $local !== realpath($root['ftppath'])) {
             throw new \RuntimeException(_('The archived deployment storage is unavailable'));
         }
-        return $root['ftppath'];
+        return $root;
     }
 
     /**
@@ -1831,20 +2088,20 @@ class ImageVerify extends FOGService
         ];
     }
     /**
-     * Starts the archive-claim child for an ftppath, if it may (#2857): no
-     * child runs, and the last claim of this ftppath did not fail within
+     * Starts the archive-claim child for a store, if it may (#2857): no
+     * child runs, and the last claim of this root did not fail within
      * ImageArchiveStore::CLAIM_RETRY. The child writes the owner file as the
      * storage account; this parent writes no file.
      *
-     * @param string $ftppath  The node's ftppath.
+     * @param array  $store     The store (_archiveStores()).
      * @param string $serverDir The per-server archive folder.
-     * @param string $uuid     The FOG_UUID setting.
-     * @param int    $nodeID   A node of the ftppath.
+     * @param string $uuid      The FOG_UUID setting.
      *
      * @return bool True when the child started
      */
-    private function _archiveClaim($ftppath, $serverDir, $uuid, $nodeID)
+    private function _archiveClaim(array $store, $serverDir, $uuid)
     {
+        $ftppath = $store['root'];
         if (null !== $this->chunkIndexProc
             || time() - ($this->archiveClaimFailed[$ftppath] ?? 0) < ImageArchiveStore::CLAIM_RETRY
         ) {
@@ -1868,9 +2125,11 @@ class ImageVerify extends FOGService
                     $path
                 )
             ],
-            $nodeID,
+            $store['nodeIDs'][0],
             0,
-            ['kind' => 'claim', 'ftppath' => $ftppath]
+            ['kind' => 'claim', 'ftppath' => $ftppath],
+            null,
+            $store['uuid']
         );
         // The child is not busy here (checked above), so a false return is a
         // start failure: it waits the hour too, like a failed child.
@@ -1880,29 +2139,35 @@ class ImageVerify extends FOGService
         return $started;
     }
     /**
-     * Copies the store statistics of one ftppath into imageArchiveStats
+     * Copies the store statistics of one store into imageArchiveStats
      * (S6). The sweep child writes stats.json; the reap reads no database,
      * so the copy happens here. Each of this machine's node rows on the
      * ftppath gets one row, since they share the one store; node rows of
-     * other machines are not this machine's to write. Nothing is written
-     * while every row already has the file's `at`.
+     * other machines are not this machine's to write. A storage pool gets a
+     * row of its own, and only from its recorded disk (#4000). Nothing is
+     * written while every row already has the file's `at`.
      *
      * @param ImageArchiveManager $archives  The rows.
-     * @param string              $ftppath   The ftppath.
+     * @param array               $store     The store (_archiveStores()).
      * @param string              $serverDir The per-server archive folder.
      * @param int[]               $nodeIDs   Its nodes on this machine.
+     * @param int|null            $poolID    The pool; null for the own folder.
      *
      * @return void
      */
-    private function _archiveStats($archives, $ftppath, $serverDir, array $nodeIDs, ?int $poolID = null)
+    private function _archiveStats($archives, array $store, $serverDir, array $nodeIDs, ?int $poolID = null)
     {
-        $stats = ImageArchiveStore::readStats($ftppath, $serverDir);
+        $stats = ImageArchiveStore::readStats($store['root'], $serverDir);
         if (null === $stats) {
             return;
         }
         $at = $archives->statsAt($nodeIDs, $poolID ?? 0);
         foreach ($nodeIDs as $nodeID) {
             if (($at[(int)$nodeID] ?? null) !== $stats['at']) {
+                // Another disk here can have numbers of its own.
+                if (!$this->_isArchiveStoreHere($store, ['poolID' => $poolID])) {
+                    return;
+                }
                 $writes = static::archiveWrites($nodeIDs);
                 $writes->stats($nodeIDs, $stats, $poolID);
                 $writes->flush();
@@ -1941,7 +2206,7 @@ class ImageVerify extends FOGService
         return ImageArchiveStore::localMachineId();
     }
     /**
-     * Brings the archive rows of one ftppath in line with its files.
+     * Brings the archive rows of one store in line with its files.
      *
      * - A broken row whose waiting copy or .done is there goes back to pending
      *   (#3494). The copy is whole (ImageArchiveManager::brokenPaths()): a
@@ -1956,20 +2221,25 @@ class ImageVerify extends FOGService
      * - A pending row with no .done and no pending folder is broken.
      * - A deleting row whose recipe folder the sweep removed loses its
      *   manifest rows and its archive row. Its waiting copy must go first,
-     *   and the storage must be mounted (.mntcheck).
+     *   and the storage must be mounted (.mntcheck). A copy that
+     *   _archiveHeld() keeps does not hold the row, unless its check failed.
      *
-     * @param ImageArchiveManager $archives The rows.
-     * @param string              $ftppath   The ftppath.
+     * In a pool, a row changes to archived, broken or gone only while the disk
+     * of the start of the turn is still there (_isArchiveStoreHere()).
+     *
+     * @param ImageArchiveManager $archives  The rows.
+     * @param array               $store     The store (_archiveStores()).
      * @param string              $serverDir The per-server archive folder.
-     * @param int[]               $nodeIDs   Its nodes on this machine.
      *
      * @return void
      */
-    private function _archiveSettle($archives, $ftppath, $serverDir, array $nodeIDs)
+    private function _archiveSettle($archives, array $store, $serverDir)
     {
+        $ftppath = $store['root'];
+        $nodeIDs = $store['nodeIDs'];
         $label = addcslashes($ftppath, "\0..\37\177");
         $writes = static::archiveWrites($nodeIDs);
-        foreach ($archives->rowsInState($nodeIDs, 'broken', [0]) as $row) {
+        foreach ($archives->rowsInState($nodeIDs, 'broken', $store['poolIDs']) as $row) {
             if ('' === $row['pendingPath']) {
                 // A restore marked it broken: it was archived long ago.
                 continue;
@@ -2004,7 +2274,7 @@ class ImageVerify extends FOGService
                 );
             }
         }
-        foreach ($archives->rowsInState($nodeIDs, 'pending', [0]) as $row) {
+        foreach ($archives->rowsInState($nodeIDs, 'pending', $store['poolIDs']) as $row) {
             $done = ImageArchiveStore::readDone(
                 $ftppath,
                 $serverDir,
@@ -2012,6 +2282,12 @@ class ImageVerify extends FOGService
                 $row['generation']
             );
             if (null !== $done) {
+                // Another disk here can have a .done of the same generation.
+                // An archived row names no copy, so the sweep would delete
+                // the real one (#4000).
+                if (!$this->_isArchiveStoreHere($store, $row)) {
+                    continue;
+                }
                 // The main server also trims the image to its keep number
                 // (the image's own number, else the global setting, S5).
                 // The line is logged when the write took: at once on the
@@ -2036,7 +2312,8 @@ class ImageVerify extends FOGService
                                 )
                             )
                         );
-                    }
+                    },
+                    $row['poolID']
                 );
                 unset($this->archiveFailed[$row['id']]);
                 // A new generation is due a sweep even when the inputs
@@ -2051,8 +2328,9 @@ class ImageVerify extends FOGService
             // missing folder says nothing: the row waits.
             if (ImageArchiveStore::pendingRootExists($ftppath, $serverDir)
                 && !ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])
+                && $this->_isArchiveStoreHere($store, $row)
             ) {
-                $writes->broken($row['id']);
+                $writes->broken($row['id'], $row['poolID']);
                 self::outall(
                     sprintf(
                         ' * %s',
@@ -2069,7 +2347,7 @@ class ImageVerify extends FOGService
         // With the storage not mounted nothing is there, which says nothing:
         // the deleting rows wait. Asked before and after the looks at a row,
         // so a mount that comes or goes during them is seen too.
-        $deleting = $archives->rowsInState($nodeIDs, 'deleting', [0]);
+        $deleting = $archives->rowsInState($nodeIDs, 'deleting', $store['poolIDs']);
         if ($deleting && !$this->_archiveMounted($ftppath)) {
             $deleting = [];
         }
@@ -2082,13 +2360,23 @@ class ImageVerify extends FOGService
             // ever, so the sweep takes the copy first.
             if ('' !== $row['pendingPath']
                 && ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])
-                && !$this->_archiveHeld($ftppath, $row['pendingPath'], $row['imageID'])
             ) {
-                $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
-                continue;
+                $isKnown = true;
+                if (!$this->_archiveHeld($ftppath, $row['pendingPath'], $row['imageID'], $isKnown)) {
+                    $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
+                    continue;
+                }
+                // Only a copy that is really held lets the row go (#4000).
+                // After a failed check the next pass asks again.
+                if (!$isKnown) {
+                    continue;
+                }
             }
             if (!$this->_archiveMounted($ftppath)) {
                 break;
+            }
+            if (!$this->_isArchiveStoreHere($store, $row)) {
+                continue;
             }
             $gen = $row['generation'];
             $imageID = $row['imageID'];
@@ -2119,17 +2407,18 @@ class ImageVerify extends FOGService
      * hold up the pass. Only the main server runs this.
      *
      * @param ImageArchiveManager $archives  The rows.
-     * @param string              $ftppath   The ftppath.
+     * @param array               $store     The store (_archiveStores()).
      * @param string              $serverDir The per-server archive folder.
-     * @param int[]               $nodeIDs   Its nodes on this machine.
      *
      * @return void
      */
-    private function _archiveManifests($archives, $ftppath, $serverDir, array $nodeIDs)
+    private function _archiveManifests($archives, array $store, $serverDir)
     {
+        $ftppath = $store['root'];
+        $nodeIDs = $store['nodeIDs'];
         $manifests = new ImageManifestFileManager();
         $left = ImageArchiveStore::MANIFESTS_PER_PASS;
-        foreach (array_reverse($archives->rowsInState($nodeIDs, 'archived', [0])) as $row) {
+        foreach (array_reverse($archives->rowsInState($nodeIDs, 'archived', $store['poolIDs'])) as $row) {
             $key = $row['imageID'] . '/' . $row['generation'];
             if (isset($this->archiveNoManifest[$key])
                 || $manifests->hasGeneration($row['imageID'], $row['generation'])
@@ -2140,8 +2429,21 @@ class ImageVerify extends FOGService
                 return;
             }
             try {
-                $this->_archiveManifest($ftppath, $serverDir, $nodeIDs, $row['imageID'], $row['generation']);
+                $this->_archiveManifest(
+                    $ftppath,
+                    $serverDir,
+                    $nodeIDs,
+                    $row['imageID'],
+                    $row['generation'],
+                    function () use ($store, $row): bool {
+                        return $this->_isArchiveStoreHere($store, $row);
+                    }
+                );
             } catch (\Throwable $e) {
+                // The disk of a pool went away: the next pass tries again.
+                if (!$this->_isArchiveStoreHere($store, $row)) {
+                    return;
+                }
                 // Not fatal: a restore uses the .done, and a deployment of
                 // the generation tries again.
                 $this->archiveNoManifest[$key] = true;
@@ -2177,12 +2479,13 @@ class ImageVerify extends FOGService
      * @param int[]  $nodeIDs    Its nodes on this machine.
      * @param int    $imageID    The image.
      * @param int    $generation The generation, in the state `archived`.
+     * @param callable $isHere   Whether the disk is still the one of the row.
      *
      * @return void
      *
      * @throws \RuntimeException when it has no manifest and none was recorded
      */
-    private function _archiveManifest($ftppath, $serverDir, array $nodeIDs, $imageID, $generation)
+    private function _archiveManifest($ftppath, $serverDir, array $nodeIDs, $imageID, $generation, callable $isHere)
     {
         $nodeID = (int)min($nodeIDs);
         $manifests = static::archiveWrites($nodeIDs)->manifests($nodeID);
@@ -2213,6 +2516,11 @@ class ImageVerify extends FOGService
         if ($done !== ImageArchiveStore::readDone($ftppath, $serverDir, $imageID, $generation)) {
             throw new \RuntimeException(_('The archived generation changed while its checksums were read'));
         }
+        // Another disk here can have the same generation, with other checksums.
+        // They would stay, because rows that exist are never replaced (#4000).
+        if (!$isHere()) {
+            throw new \RuntimeException(_('The archived deployment storage is unavailable'));
+        }
         $manifests->replace($imageID, $generation, $files);
         self::auditBaseline(
             $imageID,
@@ -2234,7 +2542,7 @@ class ImageVerify extends FOGService
         );
     }
     /**
-     * Starts one archive child for an ftppath, if one is due: the ingest of
+     * Starts one archive child for a store, if one is due: the ingest of
      * the oldest pending generation (lowest generation, then row id), or
      * else a sweep. A row whose last ingest failed waits until the ftppath
      * has nothing else to ingest; that pass sweeps instead, and the next
@@ -2244,24 +2552,29 @@ class ImageVerify extends FOGService
      * The sweep runs only when the per-server folder has an archive, store
      * or pending folder, so a node that never archived gets no folder and no
      * child. It keeps the recipe folder of every row of every node row with
-     * this ftppath (enabled or not) but the `deleting` ones, and of each
-     * image in Recently Deleted (#3158; it does not sweep when those cannot
-     * be read), and deletes the pending folders of completed rows plus the
-     * leftovers of _archiveOrphans(). It does not run again with the same
-     * inputs (see $archiveSwept).
+     * this ftppath or a storage pool on this disk (enabled or not) but the
+     * `deleting` ones, and of each image in Recently Deleted (#3158; it does
+     * not sweep when those cannot be read), and deletes the pending folders
+     * of completed rows plus the leftovers of _archiveOrphans(). It does not
+     * run again with the same inputs (see $archiveSwept).
      *
-     * @param ImageArchiveManager $archives The rows.
-     * @param string              $ftppath   The ftppath.
+     * _managedRestores() starts the restores of a storage pool. A sweep of a
+     * pool starts only when the pool passes StoragePaths::archiveStore() again
+     * and the owner file is ours, right before the child (#4000).
+     *
+     * @param ImageArchiveManager $archives  The rows.
+     * @param array               $store     The store (_archiveStores()).
      * @param string              $serverDir The per-server archive folder.
      * @param string              $uuid      The FOG_UUID setting.
-     * @param int[]               $nodeIDs   Its nodes on this machine.
      *
      * @return bool True when a child started
      */
-    private function _archiveStart($archives, $ftppath, $serverDir, $uuid, array $nodeIDs)
+    private function _archiveStart($archives, array $store, $serverDir, $uuid)
     {
+        $ftppath = $store['root'];
+        $nodeIDs = $store['nodeIDs'];
         $nodeID = (int)min($nodeIDs);
-        $pending = $archives->rowsInState($nodeIDs, 'pending', [0]);
+        $pending = $archives->rowsInState($nodeIDs, 'pending', $store['poolIDs']);
         // Only a row whose folder is there: with the storage not mounted,
         // _archiveSettle() leaves the row pending, and no child can ingest it.
         $ready = array_values(
@@ -2295,7 +2608,9 @@ class ImageVerify extends FOGService
                     'generation' => (int)$row['generation'],
                     'ftppath' => $ftppath,
                     'serverDir' => $serverDir
-                ]
+                ],
+                null,
+                $store['uuid']
             );
         }
         // Nothing else to ingest: the failed rows get another try next pass.
@@ -2303,7 +2618,9 @@ class ImageVerify extends FOGService
             unset($this->archiveFailed[$row['id']]);
         }
         // A restore (S3) takes the place before the sweep, as an ingest does.
-        if ($this->_restoreStart($archives, $ftppath, $serverDir, $uuid, $nodeIDs)) {
+        // The restores of a pool had their turn: the restores of the node's
+        // own folder have no files below a pool.
+        if (!$store['pools'] && $this->_restoreStart($archives, $ftppath, $serverDir, $uuid, $nodeIDs)) {
             return true;
         }
         if (!ImageArchiveStore::hasTree($ftppath, $serverDir)) {
@@ -2323,7 +2640,11 @@ class ImageVerify extends FOGService
         // in between is then in one of the lists (#3523).
         $named = $keep = [];
         try {
-            $sharing = array_values(array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath))));
+            $sharing = array_values(array_unique(array_merge(
+                $nodeIDs,
+                $archives->nodeIDsWithPath($ftppath),
+                $archives->nodeIDsWithDisk($ftppath, $store['uuid'])
+            )));
             $changing = [$archives->changingImagesForSweep(), []];
             foreach ($archives->rowsInState($sharing, 'deleting') as $row) {
                 $changing[1][$row['imageID'] . '/' . $row['generation']] = true;
@@ -2400,6 +2721,19 @@ class ImageVerify extends FOGService
         ) {
             return false;
         }
+        // The lists take time to read. The pool must be what it was at the
+        // start of the turn, and this machine must own its archive folder.
+        if ($store['pools']) {
+            if ($store !== $this->_poolStore($ftppath, $store['pools'])) {
+                return false;
+            }
+            if (!ImageArchiveStore::ownerExists($ftppath, $serverDir)
+                || null !== ImageArchiveStore::claimedBy($ftppath, $serverDir, static::_archiveMachineId())
+            ) {
+                $this->_archivePoolWaits($store['poolIDs'][0], $ftppath, _('This machine does not own the archive folder'));
+                return false;
+            }
+        }
         $started = $this->startChunkIndex(
             $ftppath,
             array_merge(
@@ -2412,7 +2746,9 @@ class ImageVerify extends FOGService
             self::_archiveLog($ftppath),
             $nodeID,
             0,
-            ['kind' => 'sweep', 'ftppath' => $ftppath]
+            ['kind' => 'sweep', 'ftppath' => $ftppath],
+            null,
+            $store['uuid']
         );
         if ($started) {
             $this->archiveSwept[$ftppath] = $inputs;
@@ -2626,10 +2962,11 @@ class ImageVerify extends FOGService
      * @param string $rel     The folder, relative to it.
      * @param int    $imageID The image that the copy is of. Its own kept copies
      *                        do not count.
+     * @param bool   $isKnown Becomes false when the check failed.
      *
      * @return bool
      */
-    private function _archiveHeld($ftppath, $rel, $imageID)
+    private function _archiveHeld($ftppath, $rel, $imageID, &$isKnown = true)
     {
         $folder = $ftppath . '/' . $rel;
         try {
@@ -2640,6 +2977,7 @@ class ImageVerify extends FOGService
             }
             $why = _('Waiting copy kept, a kept copy of another image is inside it: %s');
         } catch (\Throwable $e) {
+            $isKnown = false;
             if (!isset($this->archiveKept[$folder])) {
                 // Not in the log line: the cause can name an image.
                 self::logFault(sprintf('Check of the waiting copy %s for a kept copy of another image: %s', $folder, $e->getMessage()));
@@ -3096,11 +3434,21 @@ class ImageVerify extends FOGService
      * @param string              $serverDir The per-server archive folder.
      * @param string              $uuid      The FOG_UUID setting.
      * @param int[]               $nodeIDs   Its nodes on this machine.
+     * @param int|null            $poolID    The pool of the restores; null for
+     *                                       those that name none.
+     * @param string|null         $poolUuid  As for startChunkIndex().
      *
      * @return bool True when a child started
      */
-    private function _restoreStart($archives, $ftppath, $serverDir, $uuid, array $nodeIDs, ?int $poolID = null)
-    {
+    private function _restoreStart(
+        $archives,
+        $ftppath,
+        $serverDir,
+        $uuid,
+        array $nodeIDs,
+        ?int $poolID = null,
+        ?string $poolUuid = null
+    ) {
         $restores = new ImageRestoreManager();
         $writes = static::archiveWrites($nodeIDs);
         $nodeID = (int)min($nodeIDs);
@@ -3142,7 +3490,9 @@ class ImageVerify extends FOGService
                 self::_restoreLog($ftppath, $row),
                 $nodeID,
                 0,
-                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir, 'poolID' => $poolID]
+                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir, 'poolID' => $poolID],
+                null,
+                $poolUuid
             );
             // Only a child that started counts: no run-as account for a few
             // passes is not an interrupted place.
@@ -3185,7 +3535,9 @@ class ImageVerify extends FOGService
                 self::_restoreLog($ftppath, $row),
                 $nodeID,
                 0,
-                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir, 'poolID' => $poolID]
+                ['kind' => 'place', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir, 'poolID' => $poolID],
+                null,
+                $poolUuid
             );
             if (!$started) {
                 $writes->restoreMove($row['id'], 'placing', 'running', '', $row['nodeID'], $poolID);
@@ -3240,7 +3592,8 @@ class ImageVerify extends FOGService
                 $nodeID,
                 0,
                 ['kind' => 'restore', 'id' => $row['id'], 'ftppath' => $ftppath, 'serverDir' => $serverDir, 'poolID' => $poolID],
-                (string)json_encode($list, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)
+                (string)json_encode($list, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
+                $poolUuid
             );
             if (!$started) {
                 $writes->restoreMove($row['id'], 'running', 'queued', '', $row['nodeID'], $poolID);
@@ -3350,12 +3703,7 @@ class ImageVerify extends FOGService
                     throw new \RuntimeException(_('This machine does not own the archive folder'));
                 }
                 $this->_restoreSettle($root, $serverDir, [$nodeID], $poolID);
-                // The pool of the node's own folder has no store of its own:
-                // the pass of that folder records its statistics.
-                if (null !== $store['poolID']) {
-                    $this->_archiveStats($archives, $root, $serverDir, [$nodeID], $poolID);
-                }
-                if ($this->_restoreStart($archives, $root, $serverDir, $uuid, [$nodeID], $poolID)) {
+                if ($this->_restoreStart($archives, $root, $serverDir, $uuid, [$nodeID], $poolID, $store['uuid'])) {
                     return;
                 }
             } catch (\Throwable $error) {
@@ -3613,6 +3961,10 @@ class ImageVerify extends FOGService
      * @param array|null $job     The archive job; null for the chunk index.
      * @param string|null $stdin  The child's standard input (the restore's
      *                            expected list); null for /dev/null.
+     * @param string|null $poolUuid The recorded filesystem UUID of the storage
+     *                            pool that $ftppath is (#3999). The child does
+     *                            nothing on another disk. Null in the node's
+     *                            own folder.
      *
      * @return bool True when the child started
      */
@@ -3623,7 +3975,8 @@ class ImageVerify extends FOGService
         $nodeID = 0,
         $imageID = 0,
         $job = null,
-        $stdin = null
+        $stdin = null,
+        ?string $poolUuid = null
     ) {
         // One child per service. A handle not reaped yet, running or ended,
         // holds the place, so its stderr is always read before the next.
@@ -3680,7 +4033,8 @@ class ImageVerify extends FOGService
                 null,
                 // The worker's own pid: a child whose worker died before it
                 // first read its parent sees another parent and stops at once.
-                static::_runAsEnv($runAs) + ['FOG_CHUNK_PARENT' => (string)getmypid()]
+                (null === $poolUuid ? [] : ['FOG_POOL_UUID' => $poolUuid])
+                    + static::_runAsEnv($runAs) + ['FOG_CHUNK_PARENT' => (string)getmypid()]
             );
         } finally {
             if (null !== $guard) {
@@ -4302,7 +4656,8 @@ class ImageVerify extends FOGService
      * The node-local placement of eligible image work, including the observed mount.
      *
      * @return array{root: string, folder: ?string, path: string, engine: string,
-     *               generation: int, mount: array, managed: bool, alias: string}|null
+     *               generation: int, mount: array, managed: bool, alias: string,
+     *               uuid: ?string}|null
      */
     protected function imageWorkPlacement(Image $image, object $node): ?array
     {
@@ -4348,7 +4703,8 @@ class ImageVerify extends FOGService
             'generation' => (int)$image->get('generation'),
             'mount' => false === $stat ? [] : [$stat['dev'], $stat['ino']],
             'managed' => $pool['managed'],
-            'alias' => $pool['ftppath']
+            'alias' => $pool['ftppath'],
+            'uuid' => $pool['uuid']
         ];
     }
 

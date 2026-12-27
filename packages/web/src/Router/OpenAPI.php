@@ -149,6 +149,7 @@ class OpenAPI extends FOGBase
      * 1.2.0 also holds the hardware model rules of #3584: the sources sysserial
      * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
      * And those of #3829: `order`, and the first match wins (amended 2026-12-25).
+     * And `apiVersions` on system/info (#4020).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -3547,20 +3548,24 @@ class OpenAPI extends FOGBase
                         . 'image ignores it.'
                 ],
                 'wimfaststartupoff' => [
-                    'description' => 'Whether a WIM deploy turns Fast Startup '
-                        . 'off in the deployed Windows. Off by default: the '
-                        . 'deploy then does not change that setting. A '
-                        . 'partclone image ignores it.'
+                    'description' => 'Whether a deploy turns Fast Startup off '
+                        . 'in the deployed Windows. Off by default: the '
+                        . 'deploy then does not change that setting. It '
+                        . 'applies to both engines; the name keeps `wim` for '
+                        . 'compatibility. The deploy of a partclone image '
+                        . 'sends FOS the kernel argument `faststartupoff=1`, '
+                        . 'and a FOS that does not know it ignores it. A wim '
+                        . 'image sends `wimfaststartupoff` to WinPE.'
                 ],
                 'cleanbootentries' => [
-                    'description' => 'Whether FOS removes dead UEFI boot '
-                        . 'entries after a deploy of this image (1) or not '
-                        . '(0). An entry is dead when this deploy removed its '
-                        . 'partition, or when its boot file is missing from '
-                        . 'the disk. An entry that an earlier deploy left '
-                        . 'stays. An image created without it uses 0. A wim '
-                        . 'image and a deploy of only some partitions ignore '
-                        . 'it.'
+                    'enum' => ImagingEngine::CLEAN_BOOT_ENTRIES,
+                    'description' => 'UEFI boot entry cleanup after a full '
+                        . 'deploy. 0 is off (the default). 1 removes entries '
+                        . 'whose partition this deploy removed or whose boot '
+                        . 'file is missing from the disk. 2 also removes '
+                        . 'known OS entries whose partition is on no connected '
+                        . 'disk, including a disk unplugged during the deploy. '
+                        . 'A WIM image and a partial image deploy ignore it.'
                 ],
                 // Route::$serverOwnedFields marks both readOnly (#3574).
                 'wimindex' => [
@@ -7062,6 +7067,33 @@ class OpenAPI extends FOGBase
         $unisearchSchema = self::$_v1
             ? ['$ref' => '#/components/schemas/UnisearchResult']
             : ['type' => 'object'];
+        $status = [
+            'version' => ['type' => 'string'],
+            'paging' => self::_pagingSchema(),
+            'msg' => ['type' => 'string']
+        ];
+        // The unversioned document is frozen, so only v1 describes the key.
+        if (self::$_v1) {
+            $status['apiVersions'] = [
+                'type' => 'array',
+                'description' => _('The API versions this server has, oldest first. '
+                    . 'Use the version your client was written for.'),
+                'items' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'version' => ['type' => 'string', 'example' => 'v1'],
+                        'stability' => [
+                            'type' => 'string',
+                            // No enum: a new value in a closed list would be
+                            // a breaking change (ADR 0050, section 5).
+                            'description' => _('`stable`: the version changes only by additions. '
+                                . '`preview`: it can still change. Other values can be added.'),
+                            'example' => 'stable'
+                        ]
+                    ]
+                ]
+            ];
+        }
         return [
             '/system/info' => [
                 'get' => self::_op(
@@ -7075,11 +7107,7 @@ class OpenAPI extends FOGBase
                     $json(
                         [
                             'type' => 'object',
-                            'properties' => [
-                                'version' => ['type' => 'string'],
-                                'paging' => self::_pagingSchema(),
-                                'msg' => ['type' => 'string']
-                            ]
+                            'properties' => $status
                         ],
                         _('Version information and paging bounds.')
                     )

@@ -107,6 +107,18 @@ $fog-row-hover:           #eef4f9; // table-hover rows
 .btn-actionbox {
   margin: 10px 0;
   overflow: visible;
+
+  // Bootstrap gives a button that is off no pointer events, so its title (what
+  // to select first) never shows. The icon in it gets none, so a click on the
+  // icon is a click on the button.
+  :is(.btn, .dropdown-item):disabled {
+    pointer-events: auto;
+    cursor: not-allowed;
+
+    > * {
+      pointer-events: none;
+    }
+  }
 }
 
 .box-footer {
@@ -400,9 +412,8 @@ $fog-run-end: '#{$fog-run-member}.float-end:not(#{$fog-hidden})';
 
 // Two solid buttons of one color that touch read as one wide button. When a
 // run holds two or more grays (or two or more reds), each is drawn as an
-// outline: the colored edge separates them, as it does for the host list's
-// Deploy, Capture and Multi-Cast. A split button's toggle is the same button,
-// so it does not count. The text is the body color, because gray text on the
+// outline: the colored edge separates them. A split button's toggle is the same
+// button, so it does not count. The text is the body color, because gray text on the
 // dark card is too faint.
 @mixin fog-run-outline($name, $text) {
   $same: '.btn-#{$name}:not(.dropdown-toggle-split, #{$fog-hidden})';
@@ -411,10 +422,27 @@ $fog-run-end: '#{$fog-run-member}.float-end:not(#{$fog-hidden})';
     :not(.modal-footer):has(> #{$same}.#{$side} ~ #{$same}.#{$side}) > .btn-#{$name}.#{$side} {
       @include fog-outline-colors($name, $text);
     }
+    // The same for a split button in the run: its two buttons sit one level
+    // deeper, in a group. The neighbor is a button or another split button.
+    $group: '.btn-group.#{$side}:not(#{$fog-hidden})';
+    $later: ':has(~ #{$same}.#{$side}, ~ #{$group} > #{$same})';
+    $earlier: ':is(#{$same}.#{$side}, #{$group}:has(> #{$same}))';
+
+    :not(.modal-footer) > #{$group}#{$later} > .btn-#{$name},
+    :not(.modal-footer) > #{$earlier} ~ #{$group} > .btn-#{$name},
+    :not(.modal-footer) > .btn-#{$name}.#{$side}:has(~ #{$group} > #{$same}),
+    :not(.modal-footer) > #{$group}:has(> #{$same}) ~ .btn-#{$name}.#{$side} {
+      @include fog-outline-colors($name, $text);
+    }
   }
   .btn-group:is(.float-start, .float-end):has(> #{$same} ~ #{$same}) > .btn-#{$name} {
     @include fog-outline-colors($name, $text);
   }
+}
+// The menu of a split button is as wide as the button, or as its longest item.
+// Bootstrap's 10rem reached under the next button.
+.dropdown-toggle-split + .dropdown-menu {
+  min-width: 100%;
 }
 @mixin fog-outline-colors($name, $text) {
   --bs-btn-color: #{$text};
@@ -983,6 +1011,12 @@ dd {
   }
 }
 
+// The name of the signed-in user when it is not a link. A span takes the text
+// color of the page, which is dark on dark in the light theme.
+.app-sidebar span.fog-user {
+  color: var(--bs-body-color);
+}
+
 // Placeholder of an empty multi-select (#3709). select2 measures the width of
 // the box when it builds it. In a dialog that is not open yet that width is 0,
 // so the placeholder did not show. With nothing selected, the search field is
@@ -1139,6 +1173,12 @@ dd {
   .input-group-text {
     font-size: 0.875rem;
     padding: 0.3rem 0.625rem;
+  }
+  // The arrow of a select is drawn in its right padding, so that side keeps
+  // Bootstrap's width. Else the arrow lies on the text of a select that is as
+  // wide as its longest option.
+  .form-select {
+    padding-right: 2.25rem;
   }
   // Labels stay vertically centered against the shorter controls.
   .col-form-label {
@@ -2021,6 +2061,15 @@ table.dataTable {
   .fog-task-progress-col {
     width: 32rem;
     min-width: 32rem !important;
+  }
+}
+
+// The Name column of the Storage Sync lists holds a name of 30 characters.
+// The width, !important and the phone limit: as for the Progress column above.
+@media (min-width: 768px) {
+  .fog-syncpath-name-col {
+    width: 16rem;
+    min-width: 16rem !important;
   }
 }
 

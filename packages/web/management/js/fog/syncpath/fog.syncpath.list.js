@@ -40,7 +40,7 @@
         ],
         rowId: 'id',
         columnDefs: [
-            {responsivePriority: -1, targets: 0},
+            {className: 'fog-syncpath-name-col', responsivePriority: -1, targets: 0},
             {render: flag('isEnabled'), targets: 3},
             {render: flag('toReplicate'), targets: 4},
             // Built by the page, not a column of the table.
@@ -76,7 +76,7 @@
             columns: columns,
             rowId: 'id',
             columnDefs: [
-                {responsivePriority: -1, targets: 0},
+                {className: 'fog-syncpath-name-col', responsivePriority: -1, targets: 0},
                 {render: flag('isEnabled'), targets: 2},
                 {render: flag('toReplicate'), targets: 3},
                 // Built by the page, not a column of the table.

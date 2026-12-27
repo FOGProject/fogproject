@@ -257,7 +257,7 @@ $t->check(
     $after($html, 'id="hardwaremodel-rule-edit"')
         && 1 === preg_match('/<button id="hardwaremodel-rule-edit" class="btn btn-secondary float-end"/', $html)
         && $before($html, 'id="hardwaremodel-rule-add"', 'id="hardwaremodel-rule-edit"')
-        && 1 === preg_match('/<div class="btn-actionbox">(.*?)<\/div>/s', $html, $box)
+        && 1 === preg_match('/<div class="btn-actionbox"[^>]*>(.*?)<\/div>/s', $html, $box)
         && 1 === substr_count($box[1], 'btn-primary')
 );
 $t->check(
@@ -503,7 +503,7 @@ $t->check(
 $t->check('list: the shared confirm modal is on the page', false !== strpos($html, 'id="deleteModal"'));
 $t->check(
     'list: Apply rules now stays in the same actionbox on the right',
-    1 === preg_match('/<div class="btn-actionbox">.*id="deleteSelected".*id="hardwaremodel-apply".*<\/div>/s', $html)
+    1 === preg_match('/<div class="btn-actionbox"[^>]*>.*id="deleteSelected".*id="hardwaremodel-apply".*<\/div>/s', $html)
         && 1 === preg_match('/<button[^>]*btn btn-warning float-end[^>]*id="hardwaremodel-apply"|<button[^>]*id="hardwaremodel-apply"[^>]*btn btn-warning float-end/', $html)
 );
 

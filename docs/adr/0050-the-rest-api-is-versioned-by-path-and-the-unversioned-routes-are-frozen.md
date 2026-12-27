@@ -105,7 +105,7 @@ route that is not in it.
 | `POST /image/{id}/engine/cancel` | `POST /images/{id}/actions/cancel-engine-change` |
 | `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
 | `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
-| `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract |
+| `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract. `apiVersions` stays on the public v1 route, because a client asks before it picks a version |
 
 **Covered by a v2 rule**
 
@@ -899,6 +899,14 @@ the PHP error log.
 
 The OpenAPI document marks a deprecated operation, parameter or property
 with `deprecated: true`, and names its replacement in the description.
+
+**There is no `/api/latest`** (amended 2026-12-26, #4020). A script on such a
+path would get another contract on the day a new version is released, with no
+change of its own. A client asks instead: the public `system/status` and
+`system/info` answers list the versions in `apiVersions`, each with its
+stability (`stable` or `preview`; other values can be added).
+`ApiVersion::available()` is the list. It needs no login, but both routes
+redirect instead while the API is off or a schema update waits.
 
 ### 5. Breaking versus additive
 

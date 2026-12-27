@@ -922,6 +922,21 @@ foreach (['5', '', 'zstd', null, 5] as $value) {
 $r = $call('PUT', '/images/9710', $call('GET', '/images/9710')['json']);
 $t->check('a PUT of what was read leaves the empty column: ' . $r['status'], 200 === $r['status'] && null === $format(9710));
 
+// Image.cleanBootEntries is 0, 1 or 2 (#3989).
+$clean = static function () use ($one) {
+    return (string)$one('SELECT `imageCleanBootEntries` FROM `images` WHERE `imageID` = 9713');
+};
+foreach ([1, 2, 0, 2] as $value) {
+    $r = $call('PATCH', '/images/9713', ['cleanBootEntries' => $value]);
+    $t->check("the cleanup $value is stored and answered: " . $r['status'], 200 === $r['status'] && $value === $r['json']['cleanBootEntries'] && (string)$value === $clean());
+}
+foreach ([3, -1, '2', true, null] as $value) {
+    $r = $call('PATCH', '/images/9713', ['cleanBootEntries' => $value]);
+    $refused('the cleanup ' . json_encode($value), $r, 422, 'validation.invalid');
+    $t->check('names cleanBootEntries', 'cleanBootEntries' === ($r['json']['errors'][0]['field'] ?? '') && '2' === $clean());
+}
+$t->check('its filter takes the number', [9713] === $ids('/images', 'filter[cleanBootEntries]=2', array_keys($formats)));
+
 // HardwareModel.firmwarePolicy: '' is inherit.
 $policy = static function () use ($one) {
     return $one('SELECT `hwmFirmwarePolicy` FROM `hardwareModels` WHERE `hwmID` = 1');

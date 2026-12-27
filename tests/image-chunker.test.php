@@ -874,6 +874,8 @@ eval(
     . "class StorageNode { public static function lockImageFiles(...\$args) { return static function () {}; } }\n"
     . "class PDODB { public static function isConnected() { return true; } }\n"
     . "class ImageVerificationManager { public function dbNow() { return ''; } }\n"
+    // The sweep of a pool: tests/image-archive-pool-sweep-db.test.php.
+    . "class StoragePaths { public static function archivePools(array \$ids) { return ['own' => [], 'extra' => []]; } }\n"
     . "class Svc {\n"
     . "    const IDLE_TICK_CAP = 5;\n"
     . "    public function waitDbReady() {}\n"
@@ -883,7 +885,7 @@ eval(
     . "    public \$chunkIndexFailed = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$_chunkSweepDue = [];\n"
-    . "    public \$_chunkSweepLast = 0;\n"
+    . "    public \$_chunkSweepLast = [0, 0];\n"
     . "    public \$_chunk32Logged = false;\n"
     . "    public static \$log = [];\n"
     . "    public static \$runAs = null;\n"
@@ -906,7 +908,7 @@ eval(
     // The archive step (#2331) has its own test, image-archive-ingest.
     . "    private function _archivePass(array \$n) { }\n"
     . "    protected function chunkIndexImages(\$nodeID, array \$ids) { foreach (self::\$nodes as \$n) { if (\$n->id === \$nodeID && isset(self::\$targets[\$n->ftppath])) { \$target = self::\$targets[\$n->ftppath]; return [\$target['id'] => ['path' => \$target['path'], 'generation' => 1]]; } } return []; }\n"
-    . "    protected function imageWorkPlacement(\$image, \$node) { \$path = self::\$targets[\$node->ftppath]['path']; return ['root' => \$node->ftppath, 'folder' => \$node->ftppath . '/' . \$path, 'path' => \$path, 'managed' => false, 'generation' => 1]; }\n"
+    . "    protected function imageWorkPlacement(\$image, \$node) { \$path = self::\$targets[\$node->ftppath]['path']; return ['root' => \$node->ftppath, 'folder' => \$node->ftppath . '/' . \$path, 'path' => \$path, 'managed' => false, 'generation' => 1, 'uuid' => null]; }\n"
     . "    public static function chunkIndexTarget(\$ftppath, array \$images) { return self::\$targets[\$ftppath] ?? null; }\n"
     . "    public static function logFor(...\$a) { return self::_chunkIndexLog(...\$a); }\n"
     . "    public function pass() { \$this->_commonOutput(); }\n"

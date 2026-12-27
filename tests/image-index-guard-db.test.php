@@ -184,10 +184,11 @@ mkdir($bin);
 register_shutdown_function('widRemove', $bin);
 $uuid = findmntStub($bin);
 // Drops the options of setpriv. The child gives up on a silent socket read
-// after 1 second.
+// after 1 second. The environment of the child is a clean one, so the stub of
+// findmnt goes into its path here.
 file_put_contents(
     $bin . '/setpriv',
-    "#!/bin/sh\nwhile [ \"\$1\" != '--' ]; do shift; done\nshift\nphp=\$1\nshift\n"
+    "#!/bin/sh\nPATH='$bin':\$PATH\nwhile [ \"\$1\" != '--' ]; do shift; done\nshift\nphp=\$1\nshift\n"
     . "exec \"\$php\" -d default_socket_timeout=1 \"\$@\"\n"
 );
 chmod($bin . '/setpriv', 0755);

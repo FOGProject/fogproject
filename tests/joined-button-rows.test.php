@@ -76,5 +76,13 @@ $check(
     'the built stylesheet outlines two grays in one run',
     1 === preg_match('/:has\(>\s*\.btn-secondary[^{]*~\s*\.btn-secondary[^{]*\{[^}]*--bs-btn-bg:\s*transparent/', $css)
 );
+$check(
+    'the built stylesheet outlines the grays of two split buttons in one run, the first and the second',
+    1 === preg_match(
+        '/\.btn-group\.float-start:not\([^)]*\):has\(~[^{]*~\s*\.btn-group\.float-start[^{]*>\s*\.btn-secondary,'
+        . '[^{]*\)\s*~\s*\.btn-group\.float-start[^{]*\{[^}]*--bs-btn-bg:\s*transparent/',
+        $css
+    )
+);
 
 exit($failed > 0 ? 1 : 0);

@@ -140,6 +140,34 @@ class Notices extends FOGBase
         );
     }
     /**
+     * Drops what is kept about the served certificate. Called after a new one
+     * is in use, so the next page load reads it.
+     *
+     * @param array $session the session
+     *
+     * @return void
+     */
+    public static function forgetCertificate(array &$session): void
+    {
+        foreach (array_keys((array)($session[self::SESSION_KEY] ?? [])) as $userID) {
+            unset($session[self::SESSION_KEY][$userID]['https-certificate']);
+        }
+        unset($session[CertExpiry::SESSION_KEY]);
+        $file = self::_certificateFile();
+        if (is_file($file)) {
+            @unlink($file);
+        }
+    }
+    /**
+     * The file that keeps the end time of the served certificate.
+     *
+     * @return string
+     */
+    private static function _certificateFile(): string
+    {
+        return FOG_CACHE_DIR . DS . 'cert-expiry.cache.json';
+    }
+    /**
      * The names of notices, for the list of the hidden ones (#3975): the core
      * notices, and those that plugins raise now.
      *
@@ -296,8 +324,8 @@ class Notices extends FOGBase
     /**
      * Whether the served HTTPS certificate is near its end or past it (#2590).
      *
-     * CertExpiry keeps the end time for an hour, so a fresh check opens no
-     * connection to this server. With no HTTPS listener, or a certificate
+     * CertExpiry keeps the end time for an hour, or for a minute while it
+     * shows this notice, so most checks open no connection to this server. With no HTTPS listener, or a certificate
      * that cannot be read, the check cannot tell.
      *
      * @param array $session the session, the second cache of CertExpiry
@@ -310,7 +338,7 @@ class Notices extends FOGBase
             static function () {
                 return CertExpiry::servedExpiry(new NetworkServices());
             },
-            FOG_CACHE_DIR . DS . 'cert-expiry.cache.json',
+            self::_certificateFile(),
             time(),
             $session
         );

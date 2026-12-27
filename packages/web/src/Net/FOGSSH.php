@@ -677,8 +677,20 @@ class FOGSSH
         return strtolower($this->_captureProbe($command)) === strtolower($uuid);
     }
 
-    /** Read the installed node's live capability over the existing SSH session. */
+    /** Whether the installed node can take a capture into a storage pool. */
     public function supportsPinnedCapture(string $webroot): bool
+    {
+        return $this->_sendsHeader($webroot, 'X-FOG-Capture-Pool: 1');
+    }
+
+    /** Whether the installed node stores and sweeps older generations in a storage pool (#4000). */
+    public function supportsPoolArchive(string $webroot): bool
+    {
+        return $this->_sendsHeader($webroot, 'X-FOG-Archive-Pool: 1');
+    }
+
+    /** Read the installed node's live capability over the existing SSH session. */
+    private function _sendsHeader(string $webroot, string $header): bool
     {
         foreach (['http', 'https'] as $scheme) {
             $url = escapeshellarg(ContentToken::serviceUrl($scheme, '127.0.0.1', $webroot, 'service/content.php'));
@@ -686,9 +698,9 @@ class FOGSSH
             // Do not follow redirects into another web site.
             $headers = $this->_captureProbe(
                 "curl -ksS --noproxy '*' --max-time 4 -o /dev/null -D - $url"
-                . " | tr -d '\\r' | grep -ix 'X-FOG-Capture-Pool: 1'"
+                . " | tr -d '\\r' | grep -ix " . escapeshellarg($header)
             );
-            if (0 === strcasecmp($headers, 'X-FOG-Capture-Pool: 1')) {
+            if (0 === strcasecmp($headers, $header)) {
                 return true;
             }
         }

@@ -20,8 +20,10 @@
  *    and no task row, no update
  *  - the same call with no other capture: created
  *  - a deploy of the image while a capture runs: created
- *  - host 1 already has an active task: the message stays "Host is already a
- *    member of an active task", even with another host's capture present
+ *  - host 1 already has an active task: that refusal wins, even with another
+ *    host's capture present. It names the task's type, state and creation
+ *    time, the time as the task list shows it, and drops the details it
+ *    cannot read (#4015)
  *  - the refusal is a plain \Exception, which the TaskScheduler logs as
  *    "Skipping scheduled task" and goes on to the next task
  *
@@ -30,7 +32,11 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Base\FOGManagerController;
 use FOG\Items\Host;
+use FOG\Items\Task;
+use FOG\Items\TaskState;
+use FOG\Items\TaskType;
 use FOG\Router\Route;
 
 require __DIR__ . '/lib/fog-test-harness.php';
@@ -195,8 +201,10 @@ $db->responder = function ($sql, $params) use ($fixture, &$inserts, &$updates) {
             $live = array_merge(
                 row('TaskType', ['ttID' => 2, 'ttName' => 'Capture', 'ttIcon' => 'c.png',
                     'ttType' => 'up', 'ttIsAccess' => 'host']),
+                row('TaskState', ['tsID' => 1, 'tsName' => 'Queued']),
                 row('Task', ['taskID' => 9, 'taskHostID' => 1, 'taskStateID' => 1,
-                    'taskTypeID' => 2, 'taskName' => 'live'])
+                    'taskTypeID' => 2, 'taskName' => 'live',
+                    'taskCreateTime' => '2026-12-26 20:05:12'])
             );
             // The Task load reads one row; the id list reads a list.
             return 0 === strpos($sql, 'SELECT `tasks`.*') ? $live : [$live];
@@ -299,16 +307,56 @@ check('the refusal wrote no task row and made no update', 0 === $written && 0 ==
 list($e, $written, $updated) = taskHost($deploy);
 check('a deploy while a capture runs is not refused (got: ' . ($e ? $e->getMessage() : '') . ')', null === $e && 1 === $written, $fails, $checks);
 
-// 4. The same host already has an active task: that message wins.
+// 4. The same host already has an active task: that message wins. The time is
+// stored in UTC and FOG's time zone is Chicago.
+FogTestHarness::setStatic('StorageEpoch', '_row', ['seBoundary' => '2000-01-01 00:00:00', 'seZone' => 'UTC']);
+FogTestHarness::setStatic('FOGBase', 'TimeZone', 'America/Chicago');
+$details = static function ($type, $state, $time) {
+    return "This host already has an active task: $type ($state), created $time."
+        . ' Wait for it to end, or cancel it under Tasks, Active Tasks.';
+};
+// The cell the Active Tasks list shows for the same stored value.
+$listed = FOGManagerController::displayDates(
+    [['createdTime' => '2026-12-26 20:05:12']],
+    'tasks',
+    [['dt' => 'createdTime', 'db' => 'taskCreateTime']]
+)[0]['createdTime__display'] ?? '';
+check("control: the list shows the time in Chicago (got: $listed)", false !== strpos($listed, '2:05:12 PM CST'), $fails, $checks);
 $GLOBALS['hostBusy'] = true;
 list($e, $written, $updated) = taskHost($capture);
 check(
-    're-tasking the same host keeps "already a member of an active task" (got: ' . ($e ? $e->getMessage() : 'no exception') . ')',
-    null !== $e && 'Host is already a member of an active task' === $e->getMessage() && 0 === $written,
+    're-tasking the same host names the task, its state and its time as listed (got: ' . ($e ? $e->getMessage() : 'no exception') . ')',
+    null !== $e && $details('Capture', 'Queued', $listed) === $e->getMessage() && 0 === $written,
     $fails,
     $checks
 );
 $GLOBALS['hostBusy'] = false;
+
+// 5. The text for tasks that the database does not hand out.
+$text = static function ($type, $state, $created) {
+    $Task = (new Task())
+        ->set('type', (new TaskType())->set('name', $type))
+        ->set('state', (new TaskState())->set('name', $state))
+        ->set('createdTime', $created);
+    return Host::activeTaskMessage($Task);
+};
+$plain = 'This host already has an active task. Wait for it to end, or cancel it under Tasks, Active Tasks.';
+$odd = 'Dep\'loy "100%" %s <b>';
+check(
+    'a type name with quotes, % and markup comes through unchanged (got: ' . $text($odd, 'Queued', '2026-12-26 20:05:12') . ')',
+    $details($odd, 'Queued', $listed) === $text($odd, 'Queued', '2026-12-26 20:05:12'),
+    $fails,
+    $checks
+);
+foreach ([
+    'a missing task type' => ['', 'Queued', '2026-12-26 20:05:12'],
+    'a missing task state' => ['Deploy', '', '2026-12-26 20:05:12'],
+    'an empty created time' => ['Deploy', 'Queued', ''],
+    'a zero created time' => ['Deploy', 'Queued', '0000-00-00 00:00:00'],
+    'an unreadable created time' => ['Deploy', 'Queued', 'not a date'],
+] as $what => $args) {
+    check("$what gives the text without details (got: " . $text(...$args) . ')', $plain === $text(...$args), $fails, $checks);
+}
 
 $GLOBALS['reported'] = true;
 if ($fails) {

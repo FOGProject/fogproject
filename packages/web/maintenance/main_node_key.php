@@ -12,6 +12,7 @@
  */
 
 use FOG\Net\NodeIdentity;
+use FOG\Net\NodeSshHostKeys;
 use FOG\Router\Route;
 use FOG\Service\FOGService;
 
@@ -30,6 +31,9 @@ use FOG\Service\FOGService;
  * Only the node records at that address get the key, and only when this
  * machine holds the address. A different key that is already trusted stays,
  * and the new one waits for an admin (NodeIdentity::enroll()).
+ *
+ * With a trusted key it also stores the SSH host keys of this machine, which a
+ * storage node reports in node_creds.php (#3995, NodeSshHostKeys).
  *
  * Exit status: 0 done, or nothing to do (a storage node), 1 refused or failed,
  * 2 bad usage. One line on stdout says what happened, and it never holds a
@@ -116,6 +120,20 @@ try {
 }
 if ('approved' === $state) {
     echo 'The node key of this server is trusted.';
+    try {
+        $hostKeys = NodeSshHostKeys::ofThisMachine();
+        if (count($hostKeys) < 1) {
+            $why = 'were not found';
+        } elseif (!NodeSshHostKeys::store(array_map('intval', $nodeIDs), NodeIdentity::fingerprint($pem), $hostKeys)) {
+            $why = 'were not stored';
+        }
+    } catch (\Exception $e) {
+        error_log('FOG main node key: ' . $e->getMessage());
+        $why = 'were not stored (see the error log)';
+    }
+    if (isset($why)) {
+        echo " Its SSH host keys $why, so FOG cannot read the state of its storage folders.";
+    }
     exit(0);
 }
 if ('pending' === $state) {

@@ -635,6 +635,18 @@ Hand-edit `openapi.class.php` in the same commit:
 | added or renamed a route alias, or an optional trailing segment | the prose on the affected operation — aliases are collapsed to one documented path deliberately |
 | added a field to a special request body (e.g. the task body) | the literal property list in `_classPaths()` |
 
+**A change to the v2 document must also be known to fog-sdk.** On a `working-*` pull
+request, the advisory check `fog-sdk knows the v2 API` runs fog-sdk's generator (branch
+`dev`) on the new document. It does not block the merge. It is red in three cases:
+
+- The generator refuses a new item.
+- A new route does not reach a client (TypeScript, Python or PowerShell).
+- A new field does not reach the TypeScript or Python client. PowerShell has no types for fields.
+
+When it is red, teach `spec/generators/v2` in FOGProject/fog-sdk as part of the same work.
+Merge that to fog-sdk's `dev`, then run the check again. A gap that is merged stops
+fog-sdk's nightly spec update.
+
 Two standing rules:
 
 - If a commit touches `route.class.php` and not `openapi.class.php`, say in the message why no
@@ -820,6 +832,13 @@ and it skips hidden buttons. So put no `ms-*` or `me-*` on such a button
 `.btn-group` in another. Two or more grays in one run, or two or more reds,
 are drawn as outlines by the same rule: keep `btn-secondary` and `btn-danger`
 in the markup.
+
+**A list groups related actions under one button.** `FOGPage::makeActionGroup()`
+takes the actions that the user may use: the first is the button, the rest are its
+menu. On the left: Delete selected alone, then Edit (what changes the ticked rows).
+On the right: Deploy (the tasks) beside Add. Do not add one more button beside them.
+Draw the row with `FOGPage::actionBox()`, which adds the "Select one or more rows
+first" hint; an action that needs another selection carries its own `data-hint`.
 
 Watch the emission order, and check what the *container* is first — **floats do
 nothing inside a flex container**, and most of the containers here are flex:

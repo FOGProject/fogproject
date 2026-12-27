@@ -4110,7 +4110,9 @@ listPackages() {
     [[ $(_ipxeRebuildBeforeModeApplied) == yes ]] && FOG_packages="${FOG_packages} $(_ipxeBuildPackages)"
     case ${FOG_os_id} in
         1)
-            FOG_packages="${FOG_packages} php-bcmath bc"
+            # The main server reads the storage folders with ssh (#3995). Here
+            # for the reason sudo is: an upgrade reuses the recorded list.
+            FOG_packages="${FOG_packages} php-bcmath bc openssh-clients"
             if [[ ${FOG_install_lang} == yes ]]; then
                 FOG_packages="${FOG_packages} php-intl"
                 for i in fr de eu es pt zh en ja; do
@@ -7272,7 +7274,9 @@ installPackages() {
     dots "Adjusting repository (can take a long time for cleanup)"
     case ${FOG_os_id} in
         1)
-            FOG_packages="${FOG_packages} php-bcmath bc"
+            # The main server reads the storage folders with ssh (#3995). Here
+            # for the reason sudo is: an upgrade reuses the recorded list.
+            FOG_packages="${FOG_packages} php-bcmath bc openssh-clients"
             if [[ ${FOG_install_lang} == yes ]]; then
                 FOG_packages="${FOG_packages} php-intl"
                 for i in fr de eu es pt zh en ja; do
@@ -9306,8 +9310,56 @@ _storagePoolPlanLineValid() {
     [[ $path =~ ^(/[A-Za-z0-9._\ -]+)+$ ]] || return 1
     [[ /$path/ != */./* && /$path/ != */../* ]]
 }
+# One pool gets no export and no web server entry. The other pools go on.
+# configureAdditionalStoragePools prints the warning when it knows the result.
+#
+# $1 the pool ID, checked by the caller. $2 its path, empty when the installer
+# does not accept it: then the ID names the pool. $3 the reason, and what to do
+# about it. The path is stored text, so it is only printed with %q.
+_skipStoragePool() {
+    local name="with ID $1"
+    [[ -z $2 ]] || printf -v name '%q' "$2"
+    storagePoolSkips[$1]="Storage pool $name is not exported: $3 and run the installer again."
+}
+# One pool that create_update_node.php poolPlan says is not ready. $1 is its
+# plan line without the word skip: "<id><TAB><code><TAB><path>". Fails when the
+# line does not parse.
+_skipStoragePoolLine() {
+    local id code path why
+    IFS=$'\t' read -r id code path <<< "$1"
+    case $code in
+        path)
+            [[ -z $path && $id =~ ^[1-9][0-9]*$ ]] || return 1
+            _skipStoragePool "$id" '' 'its path has characters that the installer does not accept. Correct the path'
+            return
+            ;;
+        folder) why='its folder or its dev folder is missing, is a symbolic link, is on another disk or is closed to the web server. Correct the folder' ;;
+        uuid) why='no filesystem UUID is on record for its disk. Remove the pool, add it again' ;;
+        mount) why='its disk is not mounted. Mount it' ;;
+        name) why='the name of its storage node does not resolve, so FOG cannot tell if it is this machine. Correct the name or DNS' ;;
+        *) return 1 ;;
+    esac
+    _storagePoolPlanLineValid "$id" "$path" || return 1
+    # Any node whose name does not resolve. Only a pool that this machine has
+    # exported is worth a warning, and keeps its IDs.
+    [[ $code != name ]] || _storagePoolHasExportID "$path" || return 0
+    _skipStoragePool "$id" "$path" "$why"
+}
+# True when the previous pool exports file of the installer has the root $1, as
+# an export or as a reservation.
+_storagePoolHasExportID() {
+    local file exports="${nfsfogexports%.exports}-pools.exports"
+    for file in "$exports" "$exports.inactive"; do
+        _installerOwnsPoolExports "$file" || continue
+        root="${1// /\\040}" awk '{ sub(/^# Reserved: /, "") } $1 == ENVIRON["root"] { found = 1 } END { exit !found }' "$file" && return 0
+    done
+    return 1
+}
 # Render extra pools separately from the legacy export pair. Keep the IDs in
-# the previous managed file and reserve IDs named by the administrator.
+# the previous managed file and reserve IDs named by the administrator. A pool
+# that an export of the administrator already names is skipped.
+#
+# Not in a subshell: _skipStoragePool sets a variable of the caller.
 renderStoragePoolExports() {
     local plan="$1" old="$2" id path escaped offset fsid
     shift 2
@@ -9340,11 +9392,11 @@ renderStoragePoolExports() {
     if [[ -f $old ]]; then
         while IFS=$'\t' read -r path fsid; do
             previous[$path]=$fsid
-        done < <(awk '!/^#/ && match($0, /fsid=[0-9]+/) { printf "%s\t%s\n", $1, substr($0,RSTART+5,RLENGTH-5)+0 }' "$old")
+        done < <(awk '{ sub(/^# Reserved: /, "") } !/^#/ && match($0, /fsid=[0-9]+/) { printf "%s\t%s\n", $1, substr($0,RSTART+5,RLENGTH-5)+0 }' "$old")
     fi
     # Reserve existing IDs before allocating new ones, even if a new path
     # happens to come first in the database order.
-    local -A kept=()
+    local -A kept=() written=()
     for path in "${!previous[@]}"; do
         fsid=${previous[$path]}
         if [[ ! ${used[$fsid]+set} ]]; then
@@ -9354,17 +9406,18 @@ renderStoragePoolExports() {
     done
     local uid gid
     uid=$(id -u "$SVC_user") && gid=$(id -g "$SVC_user") || return 1
-    printf '# Written by the FOG installer for additional storage pools.\n'
+    printf '# Written by the FOG installer for additional storage pools.\n' || return 1
     while IFS=$'\t' read -r id path; do
         [[ -n $id ]] || continue
         if ! _storagePoolPlanLineValid "$id" "$path"; then
             printf 'Refused storage pool plan line: %q %q\n' "$id" "$path" >&2
             return 1
         fi
+        [[ ! ${storagePoolSkips[$id]+set} ]] || continue
         escaped=${path// /\\040}
         if [[ ${adminPaths[$path]+set} || ${adminPaths[$path/dev]+set} ]]; then
-            printf 'An existing NFS export already uses storage pool %s\n' "$path" >&2
-            return 1
+            _skipStoragePool "$id" "$path" 'another NFS export already names it, and that export stays. Remove the export or the pool'
+            continue
         fi
         for offset in root dev; do
             local opts='ro,sync,no_wdelay,subtree_check,insecure_locks,all_squash'
@@ -9380,9 +9433,20 @@ renderStoragePoolExports() {
                 while [[ ${used[$fsid]+set} ]]; do ((fsid+=1)); done
                 used[$fsid]=1
             fi
-            printf '%s *(%s,anonuid=%s,anongid=%s,fsid=%s)\n' "$exportpath" "$opts" "$uid" "$gid" "$fsid"
+            printf '%s *(%s,anonuid=%s,anongid=%s,fsid=%s)\n' "$exportpath" "$opts" "$uid" "$gid" "$fsid" || return 1
+            written[$exportpath]=1
         done
     done <<< "$plan"
+    # A skipped pool gets its IDs again when it is back, and no other pool gets
+    # them until then: a client that still has it mounted would reach the other
+    # pool. The next run reads these comments. The paths come from the previous
+    # file of the installer, never from the plan.
+    if [[ ${#storagePoolSkips[@]} -gt 0 ]]; then
+        for path in "${!kept[@]}"; do
+            [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}" || return 1
+        done
+    fi
+    return 0
 }
 
 # These fragments are included by the regular installer-generated vhost.
@@ -9393,6 +9457,7 @@ renderStoragePoolSend() {
     while IFS=$'\t' read -r id path; do
         [[ -n $id ]] || continue
         _storagePoolPlanLineValid "$id" "$path" || return 1
+        [[ ! ${storagePoolSkips[$id]+set} ]] || continue
         encoded=$(printf '%s' "$path" | base64 | tr -d '\n') || return 1
         entries+="${entries:+,}$id:$encoded"
         printf 'location ^~ /fog-internal-images-%s/ {\n    internal;\n    alias "%s/";\n}\n' "$id" "$path" >> "$nginxLocations" || return 1
@@ -9407,12 +9472,15 @@ renderStoragePoolSend() {
 # FOS checks the same marker after mounting a read-only pool root or a
 # writable dev export. Create missing markers as the storage account, just
 # as for the legacy share. Only the UUID-validated automatic plan calls this.
+# A pool where the storage account cannot write is skipped.
+#
+# Not in a subshell: _skipStoragePool sets a variable of the caller.
 _prepareStoragePoolMountChecks() {
     local plan="$1" id path
     while IFS=$'\t' read -r id path; do
         [[ -n $id ]] || continue
         _storagePoolPlanLineValid "$id" "$path" || return 1
-        _asSvc /bin/sh -s -- "$path" "$path/dev" <<'EOF' || return 1
+        _asSvc /bin/sh -s -- "$path" "$path/dev" <<'EOF' ||
 for dir do
     marker="$dir/.mntcheck"
     # The caller's warning points at the log, so name the path and the reason.
@@ -9421,7 +9489,11 @@ for dir do
     [ ! -e "$marker" ] || { printf 'Refused storage pool mount marker %s: it is not a regular file\n' "$marker" >&2; exit 1; }
     (umask 022; set -C; : > "$marker") || { printf 'Could not create storage pool mount marker %s\n' "$marker" >&2; exit 1; }
 done
+# The markers of an earlier run do not show that the disk is read-only now.
+# touch asks the disk itself, also when the disk is full.
+touch "$2" || { printf 'Storage pool folder %s is not writable\n' "$2" >&2; exit 1; }
 EOF
+            _skipStoragePool "$id" "$path" "the storage account cannot write its .mntcheck marker or its dev folder (see $error_log). Correct that"
     done <<< "$plan"
 }
 
@@ -9431,7 +9503,9 @@ configureStoragePools() {
     local plan="$1" dir="${2:-/etc/fog}"
     local exports="${nfsfogexports%.exports}-pools.exports"
     local oldExports="$exports"
-    _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"
+    # A live file is there when it could not be set aside. It is the one to
+    # replace, so its pools are not exports of the administrator.
+    [[ ! -e $exports ]] && _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"
     local -a files=("$exports" "$dir/fog-pools-nginx-location.conf" "$dir/fog-pools-nginx-php.conf" "$dir/fog-pools-apache.conf")
     [[ -n $plan || -e $oldExports ]] || return 0
     if [[ -e $exports ]] && ! _installerOwnsPoolExports "$exports"; then
@@ -9459,9 +9533,10 @@ configureStoragePools() {
         fi
     done
     if [[ $rc -eq 0 ]]; then
-        renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
-            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" &&
-            _prepareStoragePoolMountChecks "$plan" >> "$error_log" 2>&1 || rc=1
+        # The two writers leave out each pool that an earlier step skipped.
+        _prepareStoragePoolMountChecks "$plan" >> "$error_log" 2>&1 &&
+            renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
+            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" || rc=1
     fi
     if [[ $rc -eq 0 ]]; then
         for i in "${!files[@]}"; do
@@ -9533,7 +9608,8 @@ _storagePoolExportsWithdrawn() {
 }
 
 configureAdditionalStoragePools() {
-    local plan id path paths='' mode=auto
+    local plan id path paths='' mode=auto ready='' refused='' line others=' The other pools are unaffected.'
+    local -a storagePoolSkips=()
     [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || mode=manual
     if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="${NET_fog_server_ip}" --mode="$mode"); then
         if _storagePoolExportsWithdrawn; then
@@ -9545,24 +9621,37 @@ configureAdditionalStoragePools() {
         printf 'Additional storage pool provisioning skipped. %s\n' "$plan" >> "$error_log"
         return 0
     fi
-    if [[ $mode == manual ]]; then
-        while IFS=$'\t' read -r id path; do
-            [[ -n $id ]] || continue
-            _storagePoolPlanLineValid "$id" "$path" || continue
+    # The plan runs as the web user, so check each line. One that does not parse
+    # refuses the whole plan. The manual mode exports nothing, so there it is
+    # only left out of the list. Only the lines of ready pools go on.
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        if [[ $id == skip ]]; then
+            _skipStoragePoolLine "$path" && continue
+        elif _storagePoolPlanLineValid "$id" "$path"; then
+            ready+="$id"$'\t'"$path"$'\n'
             printf -v paths '%s %q' "$paths" "$path"
-        done <<< "$plan"
+            continue
+        fi
+        printf 'Refused storage pool plan line: %q %q\n' "$id" "$path" >> "$error_log"
+        refused=1
+    done <<< "$plan"
+    if [[ $mode == manual ]]; then
         if [[ -n $paths ]]; then
             printf 'Manually export the root and dev directory for these additional pools:%s\n' "$paths"
         fi
-        return 0
-    fi
-    if ! configureStoragePools "$plan"; then
+    elif [[ -n $refused ]] || ! configureStoragePools "$ready"; then
+        others=''
         if _storagePoolExportsWithdrawn; then
             printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. See %s.\n' "$error_log"
         else
             printf 'Warning: additional storage pool provisioning failed. See %s.\n' "$error_log"
         fi
     fi
+    for line in "${storagePoolSkips[@]}"; do
+        printf 'Warning: %s\n' "$line$others"
+        printf '%s\n' "$line$others" >> "$error_log"
+    done
     return 0
 }
 
@@ -10346,6 +10435,184 @@ _setupFogSshKey() {
     fi
     return 0
 }
+# Is $1 the one form of a pool read key that is written to authorized_keys: one
+# line, the type and base64? So nothing in it can add an option or a line.
+_poolReadKeyValid() {
+    [[ $1 =~ ^ecdsa-sha2-nistp256\ [A-Za-z0-9+/]+={0,2}$ ]]
+}
+# Make $2 the only line for fog-pool-read in the authorized_keys of the storage
+# account, or remove that line when $2 is empty. $1 is the home of the account.
+#
+# As the storage account and not as root: that account owns the folder, and can
+# put a link there (see _asSvc). The new file is complete before it takes the
+# place of the old one, so a full disk costs no line.
+#
+# A line is ours when it starts the script, or holds the same key: sshd uses the
+# first line that has the key. The comment of a line does not count.
+_writePoolReadLine() {
+    local home="$1" line="$2" key
+    key="${line% fog-pool-read}"
+    key="${key##* }"
+    _asSvc /bin/sh -s -- "$home/.ssh" "$line" "$key" >>$error_log 2>&1 <<'EOF'
+umask 077
+if [ ! -d "$1" ]; then
+    [ -n "$2" ] || exit 0
+    mkdir "$1" || exit 1
+fi
+file=$(readlink -f "$1/authorized_keys") || exit 1
+if [ ! -e "$file" ]; then
+    [ -n "$2" ] || exit 0
+    : >"$file" || exit 1
+fi
+tmp=$(mktemp "$file.XXXXXX") || exit 1
+trap 'rm -f "$tmp"' EXIT
+awk -v key="$3" '
+    /^[ \t]*#/ { print; next }
+    index($0, "/bin/fog-pool-read\"") { next }
+    key != "" && index($0, key) { next }
+    { print }
+' "$file" >"$tmp" || exit 1
+if [ -n "$2" ]; then
+    printf '%s\n' "$2" >>"$tmp" || exit 1
+fi
+cmp -s "$tmp" "$file" && exit 0
+mv -f "$tmp" "$file" || exit 1
+if command -v restorecon >/dev/null 2>&1; then restorecon "$file"; fi
+exit 0
+EOF
+}
+# Let pool read key $1 start fog-pool-read on this machine, and nothing else
+# (#3995). `restrict` stops a terminal and every kind of forwarding. An sshd
+# that does not know it refuses the key. On a failure, prints one warning.
+#
+# A ForceCommand in sshd_config wins over the command of the line. With
+# `ForceCommand internal-sftp` this key would read and write files, so the line
+# goes. It also goes when sshd does not tell its settings.
+_authorizePoolReadKey() {
+    local home sshd cfg="" cmd="${fogprogramdir%/}/bin/fog-pool-read" why=""
+    local run="${sshdRunDir:-/run/sshd}"
+    home=$(getent passwd "${SVC_user}" | cut -d: -f6)
+    home="${home%/}"
+    sshd=$(PATH="$PATH:${sshdSearchDirs:-/usr/sbin:/usr/local/sbin:/sbin}" command -v sshd 2>/dev/null)
+    if [[ -n $sshd ]]; then
+        # On Debian and Ubuntu this folder is made when ssh starts, and sshd
+        # does not tell its settings without it. With ssh.socket, ssh starts
+        # at the first sign-in after a boot.
+        if [[ $("$sshd" -T 2>&1) == *"Missing privilege separation directory: $run"* ]]; then
+            mkdir -m 0755 "$run" >>$error_log 2>&1
+        fi
+        cfg=$("$sshd" -T -C "user=${SVC_user},host=localhost,addr=${ipaddress:-127.0.0.1}" 2>>$error_log) || cfg=""
+    fi
+    if [[ -z $cfg ]]; then
+        why="the settings of sshd could not be read, see ${error_log}"
+    elif grep -i '^forcecommand ' <<<"$cfg" | grep -vix 'forcecommand none' >/dev/null; then
+        why="sshd has a ForceCommand for ${SVC_user}, which the key would start"
+    fi
+    if [[ -n $why ]]; then
+        [[ -z $home ]] || _writePoolReadLine "$home" "" \
+            || why="$why. An old line for fog-pool-read is still in $home/.ssh/authorized_keys"
+    elif ! _poolReadKeyValid "$1"; then
+        why="there is no usable key"
+    # The login shell of the account reads this path, so only a space needs
+    # a backslash in it, and nothing can end the quoted text of the line.
+    elif [[ ! $cmd =~ ^/[A-Za-z0-9._/\ -]+$ ]]; then
+        why="the path of the FOG folder has a character that is not supported"
+    elif [[ -z $home ]] || ! _writePoolReadLine "$home" \
+        "restrict,command=\"${cmd// /\\ }\" $1 fog-pool-read"; then
+        why="the key was not added for ${SVC_user}, see ${error_log}"
+    else
+        why=$(_poolReadSshdProblem "$home" "$cfg")
+    fi
+    [[ -z $why ]] || _warnPoolRead "$why"
+    return 0
+}
+# One warning for each reason in a run of the installer.
+_warnPoolRead() {
+    [[ ${poolReadWarned:-} != *"|$1|"* ]] || return 0
+    poolReadWarned="${poolReadWarned:-}|$1|"
+    echo " * The main server cannot read the state of the storage folders here: $1."
+}
+# The main server is old, or has no pool read key. An old one fails in two
+# places, so both use the same text.
+_warnPoolReadMainNotReady() {
+    _warnPoolRead "it is not ready for that. Update it and run its installer, then run the installer here again"
+}
+# Print why sshd, with settings $2 from sshd -T, does not use the
+# authorized_keys in home $1; nothing when it does. _warnSshPasswordAuth asks
+# only while the password sign-in is off.
+_poolReadSshdProblem() {
+    local cfg="$2" entry files
+    if grep -qix 'pubkeyauthentication no' <<<"$cfg"; then
+        echo "sshd does not allow a sign-in with a key for ${SVC_user}"
+        return 0
+    fi
+    files=$(awk 'tolower($1) == "authorizedkeysfile" { $1 = ""; print }' <<<"$cfg")
+    for entry in $files; do
+        entry="${entry//%h/$1}"
+        entry="${entry//%u/$SVC_user}"
+        [[ $entry == /* ]] || entry="$1/$entry"
+        [[ $entry == "$1/.ssh/authorized_keys" ]] && return 0
+    done
+    echo "AuthorizedKeysFile of sshd does not name ~/.ssh/authorized_keys"
+}
+# Create the pool read key pair on the main server, and trust it here
+# (#3995, ADR 0070).
+#
+# With this key the main server can only start fog-pool-read on a node. The
+# private key belongs to the web user, mode 0600. It is not root 0640 like
+# fog_ssh_key: ssh refuses a key that it owns and that a group can read, so a
+# service of root could not use it. root reads the key of the web user.
+#
+# A key that is there is never made again, because each node trusts it. ECDSA
+# P-256 also works where only FIPS algorithms are allowed.
+_setupPoolReadKey() {
+    local dir="/etc/fog/ssh" key st=0
+    key="${dir}/fog_pool_read_key"
+    dots "Setting up the storage folder read key"
+    mkdir -p "$dir" >>$error_log 2>&1 || st=1
+    if [[ $st -eq 0 && ! -f $key ]]; then
+        # A half-made key must not stay: the next run would keep it.
+        ssh-keygen -q -t ecdsa -b 256 -N '' -C fog-pool-read -f "$key" >>$error_log 2>&1 \
+            || { rm -f "$key" "${key}.pub" >>$error_log 2>&1; st=1; }
+    fi
+    if [[ $st -eq 0 && ! -s ${key}.pub ]]; then
+        ssh-keygen -y -f "$key" >"${key}.pub" 2>>$error_log || st=1
+    fi
+    if [[ $st -eq 0 ]]; then
+        chown "root:${apacheuser}" "$dir" >>$error_log 2>&1 || st=1
+        chmod 0750 "$dir" >>$error_log 2>&1 || st=1
+        chown "${apacheuser}:${apacheuser}" "$key" >>$error_log 2>&1 || st=1
+        chmod 0600 "$key" >>$error_log 2>&1 || st=1
+        chown "root:${apacheuser}" "${key}.pub" >>$error_log 2>&1 || st=1
+        chmod 0644 "${key}.pub" >>$error_log 2>&1 || st=1
+    fi
+    if [[ $st -ne 0 ]]; then
+        echo "Failed"
+        _warnPoolRead "the key was not made, see ${error_log}"
+        return 0
+    fi
+    echo "Done"
+    # The main server is a storage node of itself.
+    _authorizePoolReadKey "$(awk 'NR == 1 { print $1 " " $2 }' "${key}.pub")"
+}
+# Trust the pool read key of the main server, as a storage node. $1 is the nonce
+# of the request to nodesshkey.php and $2 its answer. The signed text starts with
+# "poolkey", so nobody can pass the other key of the answer off as this one.
+_installPoolReadKey() {
+    local nonce="$1" key mac want
+    key=$(echo "$2" | jq -r '.poolKey // empty' 2>/dev/null)
+    mac=$(echo "$2" | jq -r '.poolHmac // empty' 2>/dev/null)
+    if [[ -z $key || -z $mac ]]; then
+        _warnPoolReadMainNotReady
+        return 0
+    fi
+    want=$(_fogHmacHex "${DB_password}" "poolkey"$'\n'"${nonce}"$'\n'"${key}")
+    if [[ -z $want || $want != "$mac" ]]; then
+        _warnPoolRead "the key was not signed by the main server"
+        return 0
+    fi
+    _authorizePoolReadKey "$key"
+}
 # Fetch the master's public SSH key, as a storage node, and trust it.
 #
 # Any failure leaves the node on password authentication and returns 0: a node
@@ -10412,6 +10679,8 @@ _fetchFogSshKey() {
         echo " * FOG keeps using the password for this node. Update the master"
         echo "   and re-run the installer here to switch to the SSH key."
     fi
+    # No key at all: the reason is above.
+    [[ -z $key ]] || _installPoolReadKey "$nonce" "$resp"
     return 0
 }
 # Where this host keeps admin-supplied trust anchors, and what re-reads them.
@@ -11762,6 +12031,20 @@ installUtilities() {
     install -o root -g root -m 0755 "$workingdir/../bin/fog-share.sh" \
         "$fogprogramdir/bin/fog-share" >>$error_log 2>&1 || st=1
     errorStat $st
+    _installPoolReadScript
+}
+# The one command of the pool read key (#3995). The storage account runs it, so
+# that account must not be able to change it or its folder. A failure is one
+# warning, and leaves no script for the key.
+_installPoolReadScript() {
+    local bin="$fogprogramdir/bin"
+    chown root:root "$bin" >>$error_log 2>&1 \
+        && chmod go-w "$bin" >>$error_log 2>&1 \
+        && install -o root -g root -m 0755 "$workingdir/../bin/fog-pool-read.sh" \
+            "$bin/fog-pool-read" >>$error_log 2>&1 && return 0
+    rm -f "$bin/fog-pool-read" >>$error_log 2>&1
+    _warnPoolRead "fog-pool-read was not installed, see ${error_log}"
+    return 0
 }
 linkOptFogDir() {
     # GH-850: guard on `! -e` rather than the old `! -h`, and go through

@@ -1248,7 +1248,7 @@ class UserManagement extends FOGPage
         echo '<div class="card-body">';
         echo $body;
         echo $table;
-        echo '<div class="btn-actionbox">' . $buttons . '</div>';
+        echo self::actionBox($buttons);
         echo '</div>';
         echo '</div>';
         echo $modals;
@@ -1518,7 +1518,7 @@ class UserManagement extends FOGPage
         echo '<div class="card-body">';
         echo $body;
         echo $table;
-        echo '<div class="btn-actionbox">' . $buttons . '</div>';
+        echo self::actionBox($buttons);
         echo '</div>';
         echo '</div>';
         echo $modals;

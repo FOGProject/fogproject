@@ -437,6 +437,9 @@ function cfxOverrides($table)
             'imageWimCompress' => static function ($k) {
                 return 'max';
             },
+            'imageCleanBootEntries' => static function ($k) {
+                return $k % 3;
+            },
             'imageWimIndex' => static function ($k) {
                 return 1;
             },

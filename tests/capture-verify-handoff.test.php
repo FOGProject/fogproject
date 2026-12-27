@@ -128,7 +128,7 @@ eval(
     . 'class Q {'
     . '  public static $events = []; public static $due = []; public static $settings = [];'
     . '  public static $FOGSSH; public static $Host; public static $DB;'
-    . '  public $Task; public $Image; public $StorageNode;'
+    . '  public $Task; public $Image; public $StorageNode; private $_captureFacts = null;'
     . '  public static function getSetting($k) { return self::$settings[$k] ?? ""; }'
     . '  public static function hasRequestParam($k) { return true; }'
     . '  public static function requestParam($k) { return "aa:bb:cc:dd:ee:ff"; }'

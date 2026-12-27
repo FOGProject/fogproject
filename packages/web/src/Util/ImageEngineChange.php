@@ -1333,7 +1333,7 @@ class ImageEngineChange extends FOGBase
     }
     /**
      * The fields that belong to the files or to the engine, as a new image
-     * has them.
+     * has them. wimFastStartupOff is not here: both engines use it (#4014).
      *
      * @param int $generation The new generation.
      *
@@ -1349,7 +1349,6 @@ class ImageEngineChange extends FOGBase
             'cleanBootEntries' => 0,
             'wimCompress' => ImagingEngine::WIM_COMPRESS_DEFAULT,
             'wimRecovery' => 0,
-            'wimFastStartupOff' => 0,
             'wimIndex' => 1,
             'wimAppliedBytes' => 0,
             'size' => '',

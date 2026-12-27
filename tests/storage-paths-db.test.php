@@ -109,9 +109,47 @@ $t->check('native UUID stored once', 'abcd-1234' === $pdo->query(
 )->fetchColumn());
 $t->check('only pools at the requested native installer address are listed',
     1 === count(StoragePaths::installerPools('192.0.2.10')) && [] === StoragePaths::installerPools('192.0.2.20'));
+
+// A record by name is this machine only with proof (#3997). The .invalid names
+// never resolve, so only the extra address of the record can tell.
+$pdo->exec(
+    'INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmRootPath, ngmFTPPath, '
+    . "ngmHostname, ngmIsExternal, ngmUser) VALUES (90, 'by name', 2, '/n90', '/n90', 'node90.invalid', 0, 'test'), "
+    . "(91, 'cannot tell', 2, '/n91', '/n91', 'node91.invalid', 0, 'test'), "
+    . "(92, 'other machine', 2, '/n92', '/n92', '192.0.2.92', 0, 'test'), "
+    . "(93, 'external by name', 2, '/n93', '/n93', 'node93.invalid', 1, 'test'), "
+    . "(94, 'host name', 2, '/n94', '/n94', 'localhost', 0, 'test')"
+);
+$pdo->exec(
+    'INSERT INTO nodeAddresses (naStorageNodeID, naAddress, naFamily) '
+    . "VALUES (90, '192.0.2.10', 4), (93, '192.0.2.10', 4)"
+);
+$pdo->exec(
+    'INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpEnabled) '
+    . "VALUES (90, '/p90', '/p90', 1), (90, '/p90-off', '/p90-off', 0), (91, '/p91', '/p91', 1), "
+    . "(92, '/p92', '/p92', 1), (93, '/p93', '/p93', 1), (94, '/p94', '/p94', 1)"
+);
+$t->check('a record by name with the address of the machine is listed, one that nobody can tell is not',
+    ['/legacy/images/', '/p90'] === array_column(StoragePaths::installerPools('192.0.2.10'), 'snpPath'));
+$t->check('the one that nobody can tell is marked as unknown when the caller asks for it',
+    ['/legacy/images/' => false, '/p90' => false, '/p91' => true]
+        === array_column(StoragePaths::installerPools('192.0.2.10', true), 'unknown', 'snpPath'));
+$t->check('a record with the host name of the machine is listed',
+    ['/p94'] === array_column(StoragePaths::installerPools('127.0.0.1'), 'snpPath'));
+$pdo->exec('RENAME TABLE nodeAddresses TO nodeAddressesGone');
+try {
+    StoragePaths::installerPools('192.0.2.11');
+    $t->check('a failed read of the addresses is an error, not a shorter list', false);
+} catch (\PDOException $e) {
+    $t->check('a failed read of the addresses is an error, not a shorter list', true);
+}
+$pdo->exec('RENAME TABLE nodeAddressesGone TO nodeAddresses');
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpNodeID BETWEEN 90 AND 94');
+$pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID BETWEEN 90 AND 94');
 $legacyPool = (int)$pdo->query('SELECT snpID FROM storageNodePaths WHERE snpNodeID = 1')->fetchColumn();
 $t->check('a pool with the legacy FTP root canonicalizes to a NULL archive pin',
-    ['path' => '/legacy/images/', 'ftppath' => '/ftp/images', 'poolID' => null] === StoragePaths::archiveStore(1, $legacyPool));
+    ['path' => '/legacy/images/', 'ftppath' => '/ftp/images', 'poolID' => null, 'uuid' => null]
+        === StoragePaths::archiveStore(1, $legacyPool));
 StoragePaths::replaceFilesystemUuid(1, $legacyPool, 'ABCD-1234', 'ABCD-5678');
 $t->check('intentional replacement records the new UUID for that pool', 'abcd-5678' === $pdo->query(
     'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1'
@@ -346,8 +384,10 @@ $pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (6
 $copy = new Image(6);
 $target = new StorageNode(3);
 $t->check('the same image has independently resolved sender and receiver paths and transport aliases',
-    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true] === StoragePaths::placement($copy, $node)
-    && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true] === StoragePaths::placement($copy, $target));
+    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true, 'uuid' => 'abcd-9012']
+        === StoragePaths::placement($copy, $node)
+    && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true, 'uuid' => '0123-abcd']
+        === StoragePaths::placement($copy, $target));
 
 $capturePool = StoragePaths::addPool(1, '/capture-pool', 'abcd-7551');
 $pdo->exec('ALTER TABLE tasks ADD CONSTRAINT fk_tasks_taskCapturePathID '
@@ -413,7 +453,8 @@ $pdo->exec(
 $pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaPathID) VALUES (905, 1, 1, 'archived', $archivePool)");
 \FOG\Db\SchemaReconciler::applyConstraints(17);
 $t->check('a historical archive resolves its recorded pool independently of Current',
-    ['path' => '/archive-history', 'ftppath' => '/archive-history', 'poolID' => $archivePool] === StoragePaths::archiveStore(1, $archivePool));
+    ['path' => '/archive-history', 'ftppath' => '/archive-history', 'poolID' => $archivePool, 'uuid' => 'abcd-7553']
+        === StoragePaths::archiveStore(1, $archivePool));
 $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $archivePool");
 foreach ([[1, false], [1, true], [3, false]] as [$owner, $local]) {
     try {

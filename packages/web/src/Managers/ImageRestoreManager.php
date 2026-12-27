@@ -302,8 +302,7 @@ class ImageRestoreManager extends FOGManagerController
         $checked,
         ?int $nodeID = null,
         ?int $poolID = null
-    )
-    {
+    ) {
         $db = self::$DB->link();
         $sourceID = null;
         if (null !== $poolID) {

@@ -1290,7 +1290,12 @@ final class V2Entity extends FOGBase
             case V1Shape::BOOL:
                 return is_bool($value) ? ['', $value ? 1 : 0] : [_('This field takes true or false.'), null];
             case V1Shape::INT:
-                return is_int($value) ? ['', $value] : [_('This field takes a whole number.'), null];
+                if (!is_int($value)) {
+                    return [_('This field takes a whole number.'), null];
+                }
+                $values = OpenAPI::versionedFieldSchema($class, $field['key'], $definition)['enum'] ?? null;
+
+                return null === $values || in_array($value, $values, true) ? ['', $value] : [self::_oneOf($values), null];
             case V1Shape::DATE:
                 return is_string($value) && $value === V1Shape::dateOut($value)
                     ? ['', $value]

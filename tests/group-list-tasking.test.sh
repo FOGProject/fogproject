@@ -262,6 +262,51 @@ $('#tasking-send').trigger('click');
 check('1,200 groups post every ticked id',
   field(posts[3], 'groupIDs') === many.join(','));
 
+// The buttons below a list: what to select, and the arrow of a split button.
+$('body').append('<div id="wrap"></div><div class="btn-actionbox" data-select-hint="rows first">'
+  + '<button id="main" disabled></button><button id="arrow" class="dropdown-toggle-split"></button>'
+  + '<ul class="dropdown-menu"><li><button id="one" class="dropdown-item" disabled data-hint="two rows"></button></li>'
+  + '<li><button id="any" class="dropdown-item" disabled></button></li></ul>'
+  + '<button id="own" title="mine" disabled></button><button id="add"></button></div>');
+const boxTable = {table: function() { return {container: function() { return $('#wrap')[0]; }}; }, rows: table.rows};
+const titles = () => ['main', 'one', 'any', 'own', 'add'].map(id => $('#' + id).attr('title') || '-').join();
+ticked = [];
+w.fogSyncActionBox(boxTable);
+check('no row: a button that is off says what to select', titles() === 'rows first,two rows,rows first,mine,-', titles());
+check('no row: the arrow is off, as every action in its menu', $('#arrow').prop('disabled'));
+ticked = ['7'];
+$('#main, #any').prop('disabled', false);
+w.fogSyncActionBox(boxTable);
+check('one row: only the action that needs more says so', titles() === '-,two rows,-,mine,-', titles());
+check('one row: the arrow is on, as one action of its menu is', !$('#arrow').prop('disabled'));
+
+// A draw that takes the ticked rows away sends no deselect event.
+let sync, seen = [];
+const later = w.setTimeout;
+w.setTimeout = f => f();
+w.fogWatchActionBox(Object.assign({on: (e, f) => { sync = f; }}, boxTable), rows => {
+  seen.push(rows.count());
+  $('#main, #any').prop('disabled', !rows.count());
+});
+check('at the start the page is not asked', seen.length === 0);
+ticked = [];
+sync({type: 'draw'});
+check('a draw that drops the ticked row turns the buttons and the arrow off',
+  seen.join() === '0' && $('#main').prop('disabled') && $('#arrow').prop('disabled') && titles().indexOf('rows first') === 0,
+  seen.join() + ' ' + titles());
+sync({type: 'draw'});
+check('a draw that changes no tick does not ask the page', seen.length === 1);
+// A dialog that closes turns the buttons on that its opening turned off.
+$('body').append('<div class="modal" id="ask"></div>');
+$('#main, #any').prop('disabled', false);
+$('#ask').data('fogReenableOnHide', $('#main').get()).trigger('hidden.bs.modal');
+check('a dialog that closes with no row ticked leaves the buttons off',
+  $('#main').prop('disabled') && $('#any').prop('disabled') && $('#arrow').prop('disabled'), titles());
+ticked = ['7'];
+$('#ask').data('fogReenableOnHide', $('#main').get()).trigger('hidden.bs.modal');
+check('a dialog that closes with a row ticked turns them on', !$('#main').prop('disabled') && !$('#arrow').prop('disabled'));
+w.setTimeout = later;
+
 if (failures) {
   console.log(failures + ' check(s) failed');
   process.exit(1);

@@ -158,7 +158,7 @@ class NodeReportEndpoint extends FOGBase
         foreach ($doc['ops'] as $op) {
             try {
                 $results[] = is_array($op)
-                    ? self::_run($op, $nodes, $writes)
+                    ? self::_run($op, $nodes, $writes, $fp)
                     : NodeReportOps::no('bad operation');
             } catch (\Throwable $e) {
                 $results[] = NodeReportOps::no('refused');
@@ -173,10 +173,11 @@ class NodeReportEndpoint extends FOGBase
      * @param array     $op     The operation.
      * @param int[]     $nodes  The acting set N.
      * @param ArchiveWrites $writes The writer.
+     * @param string    $fp     The node key that signed the request.
      *
      * @return array
      */
-    private static function _run(array $op, array $nodes, ArchiveWrites $writes)
+    private static function _run(array $op, array $nodes, ArchiveWrites $writes, string $fp)
     {
         switch ((string)($op['op'] ?? '')) {
             case 'archived':
@@ -203,7 +204,7 @@ class NodeReportEndpoint extends FOGBase
                 return self::_pin($op, $nodes);
         }
         // The writes that replace a storage node's own (#2988, ADR 0062).
-        return NodeReportOps::run($op, $nodes) ?? NodeReportOps::no('unknown operation');
+        return NodeReportOps::run($op, $nodes, $fp) ?? NodeReportOps::no('unknown operation');
     }
 
     /**
@@ -465,7 +466,10 @@ class NodeReportEndpoint extends FOGBase
             if (null === $poolID || 1 !== count($ints)) {
                 return NodeReportOps::no('refused');
             }
-            if (StoragePaths::archiveStore((int)$ints[0], $poolID)['poolID'] !== $poolID) {
+            // An extra pool of the node, also a disabled one: the sweep still
+            // deletes there, and its numbers change (#4000).
+            $extra = array_replace([], ...array_values(StoragePaths::archivePools($ints)['extra']));
+            if (!isset($extra[$poolID])) {
                 return NodeReportOps::no('refused');
             }
         }

@@ -853,7 +853,8 @@ class HardwareManufacturerManagement extends FOGPage
             }
             $hook = 'HARDWAREMANUFACTURER_DELETE_SUCCESS';
             list($code, $msg) = HardwareCatalogJson::done(
-                _('Successfully deleted') . ': ' . \Initiator::e($name),
+                // Not escaped: the toast writes the message as text.
+                _('Successfully deleted') . ': ' . $name,
                 _('Delete Success')
             );
         } catch (\Throwable $e) {

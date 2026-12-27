@@ -145,5 +145,5 @@
     });
     $('.slider').slider();
     // The path follows the name until the user changes the path.
-    $('#image').mirror('#path', /[^\w+\/\.-]/g);
+    $('#image').mirror('#path', /[^\w+\.-]/g);
 })(jQuery);

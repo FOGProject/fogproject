@@ -121,9 +121,9 @@ final class DeploymentWorkerFixture extends ImageVerify
         self::$messages[] = $string;
     }
 
-    protected function startChunkIndex($ftppath, array $args, array $log, $nodeID = 0, $imageID = 0, $job = null, $stdin = null)
+    protected function startChunkIndex($ftppath, array $args, array $log, $nodeID = 0, $imageID = 0, $job = null, $stdin = null, ?string $poolUuid = null)
     {
-        $this->starts[] = ['root' => $ftppath, 'args' => $args, 'job' => $job, 'stdin' => $stdin];
+        $this->starts[] = ['root' => $ftppath, 'args' => $args, 'job' => $job, 'stdin' => $stdin, 'uuid' => $poolUuid];
         return true;
     }
 }
@@ -275,6 +275,8 @@ if ((new \ReflectionClass($sources))->hasMethod('readyDeployment')) {
         null !== $sources->readyDeployment('task', 106, 1, $workerRoot)
         && 'archive-deploy-drop' === ($worker->starts[1]['args'][0] ?? null)
         && 900 === ($worker->starts[1]['args'][3] ?? null));
+    $t->check("the node's own folder passes no UUID to its children",
+        [null, null] === array_column($worker->starts, 'uuid'));
     $pdo->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = 5');
     $pdo->exec('DELETE FROM tasks WHERE taskID = 106');
 } else {
@@ -326,6 +328,43 @@ $t->check(
 );
 $r = ownOne('A', ['op' => 'drop', 'id' => 4]);
 $t->check('drop again answers ok with no change', true === $r['ok'] && false === $r['changed']);
+
+// ---- archived, broken and drop on a row of a storage pool (#3999) -----------
+$pooled = $pdo->prepare(
+    'INSERT INTO `imageArchive` (`iaID`, `iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`, `iaPendingPath`, `iaPathID`)'
+    . " VALUES (?, 10, ?, 1, ?, 'p', 71)"
+);
+foreach ([[41, 'pending'], [42, 'pending'], [43, 'deleting']] as [$id, $rowState]) {
+    $pooled->execute([$id, $id, $rowState]);
+}
+$rowOf = static function (int $id) use ($pdo): array {
+    return (array)$pdo->query('SELECT * FROM `imageArchive` WHERE `iaID` = ' . $id)->fetch(\PDO::FETCH_ASSOC);
+};
+foreach ([[['op' => 'archived', 'id' => 41, 'bytes' => 77], 'archived'], [['op' => 'broken', 'id' => 42], 'broken'],
+    [['op' => 'drop', 'id' => 43], null]] as [$op, $after]) {
+    $was = $rowOf($op['id']);
+    foreach ([
+        'another pool' => ['A', ['poolID' => 72]],
+        'no pool' => ['A', []],
+        'a null pool' => ['A', ['poolID' => null]],
+        'the pool, from another node' => ['B', ['poolID' => 71]],
+    ] as $label => [$who, $pool]) {
+        $t->check(
+            $op['op'] . ' of a row of a pool is refused with ' . $label . ', and the row stays',
+            false === ownOne($who, $op + $pool)['ok'] && $was === $rowOf($op['id'])
+        );
+    }
+    $r = ownOne('A', $op + ['poolID' => 71]);
+    $t->check(
+        $op['op'] . ' of a row of a pool works with its pool',
+        true === $r['ok'] && true === $r['changed'] && $after === ($rowOf($op['id'])['iaState'] ?? null)
+    );
+}
+$pdo->exec('DELETE FROM `imageArchive` WHERE `iaPathID` = 71');
+$t->check(
+    'archived of a row with no pool is refused with a pool',
+    false === ownOne('A', ['op' => 'archived', 'id' => 5, 'bytes' => 5, 'poolID' => 71])['ok']
+);
 
 // ---- stats -----------------------------------------------------------------
 $r = ownOne('A', ['op' => 'stats', 'nodeIDs' => [1, 2], 'chunks' => 1, 'bytes' => 1, 'logical' => 1, 'at' => 1]);

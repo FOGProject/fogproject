@@ -232,4 +232,7 @@ fi
 # what the Debian paths want, and the two must not be conflated.
 [[ -z $phpfpm ]] && phpfpm="php-fpm${php_apk}"
 [[ -z ${WEB_server_engine} ]] && WEB_server_engine="nginx"
-FOG_packages="${FOG_packages} ${WEB_server_engine}"
+# findmnt: BusyBox does not have it, and fog-pool-read names the disk of a
+# storage folder with it (#3995). Here and not in the list above, because an
+# upgrade reuses the recorded list.
+FOG_packages="${FOG_packages} findmnt ${WEB_server_engine}"

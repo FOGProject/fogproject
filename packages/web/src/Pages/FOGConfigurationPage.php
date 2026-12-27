@@ -36,6 +36,7 @@ use FOG\Service\RemotePull;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
+use FOG\Util\Notices;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
 use FOG\Util\UpdateInformation;
@@ -1761,6 +1762,7 @@ class FOGConfigurationPage extends FOGPage
                 $res['out'] ?: _('That certificate was refused')
             );
         }
+        Notices::forgetCertificate($_SESSION);
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_SUCCESS,
             [
@@ -1872,6 +1874,7 @@ class FOGConfigurationPage extends FOGPage
                 $res['out'] ?: _('That certificate was refused')
             );
         }
+        Notices::forgetCertificate($_SESSION);
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_SUCCESS,
             [
@@ -2141,6 +2144,7 @@ class FOGConfigurationPage extends FOGPage
                 $res['out'] ?: _('That certificate was refused')
             );
         }
+        Notices::forgetCertificate($_SESSION);
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_SUCCESS,
             [
@@ -5281,6 +5285,8 @@ class FOGConfigurationPage extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Import failed!'));
                 }
+                // The settings are now those of the imported database.
+                self::clearSettingsCache();
                 $code = HTTPResponseCodes::HTTP_ACCEPTED;
                 $hook = 'CONFIG_IMPORT_SUCCESS';
                 $msg = json_encode(

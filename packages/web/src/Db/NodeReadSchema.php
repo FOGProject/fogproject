@@ -148,6 +148,8 @@ class NodeReadSchema
      */
     const MASK = [
         'nfsGroupMembers' => ['ngmPass', 'ngmKey'],
+        // Only the main server signs in to a node (#3995).
+        'nodeIdentities' => ['niSshHostKeys'],
         // Arguments an admin types: they can hold a secret (a license key, a
         // password for an installer). Only the host agent endpoints on the
         // main server read them (Snapins::queue(), SoftwareSet::desired());

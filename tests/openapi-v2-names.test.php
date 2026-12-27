@@ -518,6 +518,11 @@ $t->check(
     && '#/components/schemas/ImageFormat' === ($schemas['Image']['properties']['format']['$ref'] ?? '')
     && !isset($schemas['ImagePatch']['properties']['format']['maxLength'])
 );
+$t->check(
+    'the boot entry cleanup of an image is 0, 1 or 2',
+    ['type' => 'integer', 'enum' => [0, 1, 2]] === ($schemas['ImageCleanBootEntries'] ?? null)
+    && '#/components/schemas/ImageCleanBootEntries' === ($schemas['ImagePatch']['properties']['cleanBootEntries']['$ref'] ?? '')
+);
 $text = (string)($schemas['HardwareModelPatch']['properties']['firmwarePolicy']['description'] ?? '');
 $t->check(
     'a firmware policy has a name for the setting: ' . $text,

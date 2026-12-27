@@ -140,7 +140,8 @@ class BootPinManagement extends FOGPage
                 'bootpinReveal',
                 _('Reveal PIN'),
                 'btn btn-primary float-end',
-                ' type="button" disabled="disabled"'
+                ' type="button" disabled="disabled" data-hint="'
+                    . \Initiator::e(_('Select one PIN that can be revealed')) . '"'
             );
         }
 

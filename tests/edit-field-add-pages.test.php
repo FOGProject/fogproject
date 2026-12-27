@@ -123,9 +123,13 @@ const PINNED = [
     // checkbox row (#3578): with the new row cut out, both pages still give
     // the pins from before that row. Then again because the allowRemotePull
     // box lost that attribute: both engines have it (#3577). And for the
-    // wimFastStartupOff checkbox row (#3790), checked the same way.
-    'image add' => '87bf0fa8b2dab5ef581db56d2b15f7f7b3d2a4cb:9172:0',
-    'image addModal' => 'f9a4c823b8afd515e27291473b849cc34b2e577b:8843:0',
+    // wimFastStartupOff checkbox row (#3790), checked the same way. The boot
+    // entry cleanup row now has a third choice and updated help text (#3989).
+    // It is also disabled for a WIM image, so that image stores Off. The
+    // wimFastStartupOff box lost the data-show-when attribute, because both
+    // engines have it, and its help text says more (#4014).
+    'image add' => 'c56ab79370a7d45f5cadff14b2f53b1bfb5ee93a:9480:0',
+    'image addModal' => 'cc29455037d1293a4712db00ca3baecb973c62a2:9151:0',
     'snapin add' => 'af6a3bd2e1b89620cede8fb5f74dfe27308f0c2e:11296:0',
     'snapin addModal' => '330e5abfcfa8d583504139f47390222267c519c7:10964:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),

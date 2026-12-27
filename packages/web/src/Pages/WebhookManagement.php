@@ -281,7 +281,8 @@ class WebhookManagement extends FOGPage
                 'webhookViewDeliveries',
                 _('View deliveries'),
                 'btn btn-secondary float-end',
-                ' type="button" disabled="disabled"'
+                ' type="button" disabled="disabled" data-hint="'
+                    . \Initiator::e(_('Select one webhook')) . '"'
             );
         }
 

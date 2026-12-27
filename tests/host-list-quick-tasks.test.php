@@ -156,7 +156,7 @@ $emit = static function (array $perms) use ($page, $items) {
     );
     FogTestHarness::setStatic('Authorization', '_registry', null);
 
-    return (string)$items->invoke($page);
+    return HostManagement::makeActionGroup($items->invoke($page), 'right', 'success');
 };
 
 // -------------------------------------------------------------------------
@@ -172,18 +172,18 @@ $t->check(
 );
 $t->check(
     'host.task with tasktype.* is enough',
-    false !== strpos($emit(['host.task', 'tasktype.*']), 'class="btn btn-outline-success quicktask"')
+    false !== strpos($emit(['host.task', 'tasktype.*']), 'quicktask"')
 );
 $t->check(
     'a role granted only Deploy is offered only Deploy',
     1 === substr_count(
         $emit(['host.task', 'tasktype.' . TaskType::DEPLOY]),
-        'class="btn btn-outline-success quicktask"'
+        ' quicktask"'
     )
 );
 $t->check(
     'and so is a wildcard',
-    false !== strpos($emit(['*']), 'class="btn btn-outline-success quicktask"')
+    false !== strpos($emit(['*']), 'quicktask"')
 );
 
 // -------------------------------------------------------------------------
@@ -192,9 +192,9 @@ $t->check(
 $markup = $emit(['*']);
 
 preg_match_all(
-    '/<button id="quicktask-\d+" class="btn btn-outline-success quicktask"\s+'
-    . 'type="button" disabled="disabled" data-type="(\d+)" '
-    . 'data-access="([^"]*)" data-name="([^"]*)"><i class="fas fa-([^"]*)">'
+    '/<button type="button" class="(?:btn btn-success|dropdown-item) quicktask" id="quicktask-\d+"\s+'
+    . 'disabled="disabled" data-type="(\d+)" '
+    . 'data-access="([^"]*)" data-name="([^"]*)"(?: data-hint="[^"]*")?\s*><i class="fas fa-fw fa-([^"]*)">'
     . '<\/i> /',
     $markup,
     $m,

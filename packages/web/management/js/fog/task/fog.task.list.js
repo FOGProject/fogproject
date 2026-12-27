@@ -1004,7 +1004,7 @@
           pane.table.draw(false);
           pane.table.rows({selected: true}).deselect();
         } else {
-          cancelSelected.prop('disabled', false);
+          cancelSelected.prop('disabled', !pane.table.rows({selected: true}).count());
         }
       });
     });

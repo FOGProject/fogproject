@@ -1105,7 +1105,7 @@ $pinJoin($id, new Host(102));
 list($said, $rows, $told) = $pinJoin($id, new Host(102));
 $checks->check("boot PIN: a host with a task is audited as refused; got $told $said",
     1 === count($rows) && 'denied' === $rows[0][1]
-    && false !== strpos($rows[0][2], 'the join was refused: Host is already a member of an active task;'));
+    && false !== strpos($rows[0][2], 'the join was refused: This host already has an active task'));
 $clear();
 // The PIN session is sent from another group. In the host's own group the
 // name finds one that has started.

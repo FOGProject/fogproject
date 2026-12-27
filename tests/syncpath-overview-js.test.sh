@@ -82,7 +82,7 @@ function cut(start, end) {
     return common.slice(from, to + end.length);
 }
 const helpers = cut('$.escapeHtml = function(', '\n}\n') + cut('$.getSelectedIds = function(', '\n};\n')
-    + cut('$.itemSwitch = function(', '\n};\n') + cut('$.registerItemSwitch = function(', '\n};\n')
+    + cut('$.itemSwitch = function(', '\n};\n') + cut('function fogMenuToggle(', '\n}\n') + cut('$.registerItemSwitch = function(', '\n};\n')
     + cut('$.registerCreateModal = function(', '\n};\n') + cut('$.registerListPage = function(', '\n};\n');
 
 const i18n = {master: 'Master', member: 'Member', noRows: 'None.', states: {insync: 'In sync'}, notChecked: 'Not checked', cycle: '%s', noCycle: '-'};

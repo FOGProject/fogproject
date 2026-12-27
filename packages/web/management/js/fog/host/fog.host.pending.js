@@ -61,8 +61,10 @@
                 pending: toApprove
             };
         $.apiCall(method,action,opts,function(err) {
-            approveSelected.prop('disabled', false);
-            $('#delete').prop('disabled', false);
+            // On only for the rows that are still ticked.
+            var none = !table.rows({selected: true}).count();
+            approveSelected.prop('disabled', none);
+            $('#delete').prop('disabled', none);
             if (err) {
                 return;
             }

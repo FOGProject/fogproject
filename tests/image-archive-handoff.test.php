@@ -105,6 +105,7 @@ eval(
     // tests/filedeleter-snapin-shared-file-db.test.php.
     . 'class StoragePaths {'
     . '  public static $folders = [];'
+    . '  public static function archivePools(array $nodeIDs) { return ["own" => [], "extra" => []]; }'
     . '  public static function folderNeededBy($node, $root, $f, $except, array &$bin, $kept = true) {'
     . '    return !$kept && in_array($f, self::$folders, true) ? ["id" => 9, "name" => "other", "deleted" => false] : null;'
     . '  }'
@@ -128,8 +129,8 @@ eval(
     // delete. The real SQL runs in tests/image-archive-ingest.test.php.
     . '  public static $old = []; public static $asked = []; public static $dropped = [];'
     . '  public static $back = []; public static $onBroken = null; public static $has = [];'
-    . '  public function waitingCopies($imageID, $nodeID) {'
-    . '    self::$asked[] = [$imageID, $nodeID]; return self::$old;'
+    . '  public function waitingCopies($imageID, $nodeID, array $storeIDs) {'
+    . '    self::$asked[] = [$imageID, $nodeID, $storeIDs]; return self::$old;'
     . '  }'
     . '  public function hasGeneration($imageID, $gen) { return in_array($gen, self::$has, true); }'
     . '  public function putBack($id) { self::$back[] = $id; return true; }'
@@ -271,7 +272,7 @@ eval(
     . '  public static $settings = []; public static $faults = [];'
     . '  public static function logFault($message) { self::$faults[] = $message; }'
     . '  public static $FOGSSH; public static $Host;'
-    . '  public $Task; public $Image; public $StorageNode;'
+    . '  public $Task; public $Image; public $StorageNode; private $_captureFacts = null;'
     . '  public static function getSetting($k) { return self::$settings[$k] ?? ""; }'
     . '  public static function hasRequestParam($k) { return true; }'
     . '  public static function requestParam($k) { return "aa:bb:cc:dd:ee:ff"; }'
@@ -291,6 +292,7 @@ eval(
     . FogTestHarness::liftMethod($queue, '_leftText')
     . FogTestHarness::liftMethod($queue, '_settleCopies')
     . FogTestHarness::liftMethod($queue, '_archiveCopy')
+    . FogTestHarness::liftMethod($queue, '_captureStoreIDs')
     . FogTestHarness::liftMethod($queue, '_trimCopies')
     // The test calls the private method through this.
     . '  public function run() { $this->_moveUpload(); }'
@@ -604,8 +606,8 @@ $unclaimed = ['/etc/machine-id' => "node-machine-1\n"];
 ];
 $error = runArchive(1, [$old], [], $unclaimed);
 $t->check(
-    'the bound, no owner file: image 7 on node 3 is asked for; with keep 1 the old folder and its row are deleted',
-    '' === $error && [[7, 3]] === \FOGTest\ImageArchiveManager::$asked
+    'the bound, no owner file: image 7 on node 3, in its own folder, is asked for; with keep 1 the old folder and its row are deleted',
+    '' === $error && [[7, 3, [0]]] === \FOGTest\ImageArchiveManager::$asked
         && !isset(\FOGTest\Ssh::$paths[$old]) && [51] === \FOGTest\ImageArchiveManager::$dropped
         && [] === \FOGTest\Audit::$outcomes
 );

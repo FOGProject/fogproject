@@ -124,8 +124,8 @@ class Image extends FOGController
         // ImagingEngine::WIM_COMPRESS_LEVELS. A Partclone image ignores it.
         'wimCompress' => 'imageWimCompress',
         // Whether FOS removes dead UEFI boot entries after a deploy (#3567).
-        // Only 1 is on, and a WIM image ignores it. A new field goes after it,
-        // so no grid column position moves.
+        // One of ImagingEngine::CLEAN_BOOT_ENTRIES, and a WIM image ignores it.
+        // A new field goes after it, so no grid column position moves.
         'cleanBootEntries' => 'imageCleanBootEntries',
         // #3574: the index and the applied size of an imported WIM file.
         // wimAppliedBytes 0 means a FOG capture. WimImport writes both, so
@@ -144,9 +144,9 @@ class Image extends FOGController
         // set this field, and a capture, a WIM import or a remote pull clears
         // it.
         'dataState' => 'imageDataState',
-        // Whether a WIM deploy turns Fast Startup off in the deployed Windows
-        // (#3790): 0 or 1. A Partclone image ignores it. Last, so no grid
-        // column position moves.
+        // Whether a deploy turns Fast Startup off in the deployed Windows: 0
+        // or 1. For both engines (#3790, #4014). The name keeps "wim" because
+        // the API has it. Last, so no grid column position moves.
         'wimFastStartupOff' => 'imageWimFastStartupOff'
     ];
     /**
@@ -717,6 +717,9 @@ class Image extends FOGController
         }
         if (array_key_exists('wimCompress', $this->dirty)) {
             ImagingEngine::assertWimCompress($this->data['wimCompress']);
+        }
+        if (array_key_exists('cleanBootEntries', $this->dirty)) {
+            ImagingEngine::assertCleanBootEntries($this->data['cleanBootEntries']);
         }
         if (array_key_exists('wimRecovery', $this->dirty)) {
             ImagingEngine::assertWimRecovery($this->data['wimRecovery']);

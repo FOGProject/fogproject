@@ -9982,21 +9982,17 @@ class HostManagement extends FOGPage
         return $html . '</select>';
     }
     /**
-     * The Set hardware model button and its modal for the host list (#3205).
+     * The Set hardware model action and its modal for the host list (#3205).
      * Drawn only for a holder of host.edit, the verb the write needs.
      *
-     * @return array ['button' => string, 'modal' => string]
+     * @return array ['items' => array, 'modal' => string]
      */
     public function hardwareModelActions()
     {
         if (!Authorization::can('host.edit')) {
-            return ['button' => '', 'modal' => ''];
+            return ['items' => [], 'modal' => ''];
         }
-        $button = self::makeButton(
-            'setHardwareModel',
-            _('Set hardware model'),
-            'btn btn-secondary float-start'
-        );
+        $item = ['id' => 'setHardwareModel', 'text' => _('Set hardware model'), 'props' => 'disabled'];
         $modal = self::makeModal(
             'setHardwareModelModal',
             '<h4 class="card-title">' . _('Set hardware model')
@@ -10021,7 +10017,7 @@ class HostManagement extends FOGPage
             '',
             'secondary'
         );
-        return ['button' => $button, 'modal' => $modal];
+        return ['items' => [$item], 'modal' => $modal];
     }
     /**
      * Sets the hardware model of the selected hosts (#3205).
@@ -10567,7 +10563,7 @@ class HostManagement extends FOGPage
         echo '</div>';
     }
     /**
-     * The Mass Edit control for the host list: one button, one modal.
+     * The Mass Edit control for the host list: one action, one modal.
      *
      * Picked up by FOGPage::process() through method_exists, the same seam
      * queueTaskActions() uses, so the generic list toolbar does not learn a
@@ -10578,22 +10574,13 @@ class HostManagement extends FOGPage
      * several hundred host ids do not go in a query string. Rendering it
      * with the page would mean rendering it before anything is ticked.
      *
-     * @return array ['button' => string, 'modal' => string]
+     * @return array ['items' => array, 'modal' => string]
      */
     public static function massEditActions()
     {
-        // Left half of the toolbar, immediately right of "Delete selected".
-        // Both act ON the rows already ticked, which is the distinction the
-        // toolbar is split on -- the right-hand group brings something new
-        // into existence instead. Secondary rather than danger because it
-        // edits records rather than removing them, and deliberately not the
-        // green Queue Task shares a group with: this changes records, it
-        // does not start work on machines.
-        $button = self::makeButton(
-            'massEditSelected',
-            _('Mass edit'),
-            'btn btn-secondary float-start'
-        );
+        // The list calls it Edit: it is the first action of the button that
+        // holds everything that edits the ticked rows.
+        $item = ['id' => 'massEditSelected', 'text' => _('Edit'), 'props' => 'disabled'];
 
         $modal = self::makeModal(
             'massEditModal',
@@ -10617,11 +10604,11 @@ class HostManagement extends FOGPage
             'modal-lg'
         );
 
-        return ['button' => $button, 'modal' => $modal];
+        return ['items' => [$item], 'modal' => $modal];
     }
 
     /**
-     * The Queue Task control for the host list: one button, one modal.
+     * The task actions for the host list, and the Queue Task modal.
      *
      * Called by FOGPage::process() when the page defines it, the same way
      * addModal() is picked up, so the generic list toolbar stays generic.
@@ -10635,7 +10622,7 @@ class HostManagement extends FOGPage
      * `ttIsAccess = 'group'`) and Capture only when exactly one is (it is
      * `ttIsAccess = 'host'`).
      *
-     * @return array ['button' => string, 'modal' => string]
+     * @return array ['items' => array, 'modal' => string]
      */
     public function queueTaskActions()
     {
@@ -10670,20 +10657,6 @@ class HostManagement extends FOGPage
             }
         );
 
-        // Green, not gray. Tasking is a genuinely different operation from
-        // the two edit actions beside it -- it starts work on machines
-        // rather than changing a record -- and the convention for that is
-        // btn-success, the same reason image replication's Resume Reload is
-        // green next to a blue Create. It also stops the toolbar reading as
-        // two identical gray buttons: the cluster is now
-        // [Queue Task (success)][Add to group (secondary)][Add (primary)],
-        // three distinguishable actions with the commit still rightmost.
-        $button = self::makeButton(
-            'queueTask',
-            _('Queue Task'),
-            'btn btn-success'
-        );
-
         $modal = self::queueTaskModal(
             _('Queue task on selected hosts')
             . '<span class="queue-task-name"></span>',
@@ -10697,9 +10670,8 @@ class HostManagement extends FOGPage
         );
 
         return [
-            'button' => $button,
-            'modal' => $modal,
-            'quick' => $this->_quickTaskItems()
+            'items' => array_merge($this->_quickTaskItems(), [self::queueTaskItem()]),
+            'modal' => $modal
         ];
     }
     /**
@@ -10878,15 +10850,19 @@ class HostManagement extends FOGPage
      * construction. 'host' shows only for one selected row (Capture),
      * 'group' only for two or more (Multi-Cast), 'both' for any (Deploy).
      *
-     * @return string
+     * @return array
      */
     private function _quickTaskItems()
     {
         // ?node=host&sub=deployMulti resolves to host.task
         // (Authorization::_subToAction maps the 'deploy' prefix).
-        return self::quickTaskButtons(
+        return self::quickTaskItems(
             'host.task',
-            [TaskType::DEPLOY, TaskType::CAPTURE, TaskType::MULTICAST]
+            [TaskType::DEPLOY, TaskType::CAPTURE, TaskType::MULTICAST],
+            [
+                TaskType::CAPTURE => _('Select one host only'),
+                TaskType::MULTICAST => _('Select two or more hosts')
+            ]
         );
     }
     /**

@@ -579,15 +579,17 @@ $actions = static function (array $perms) use ($pdo) {
     efdRequest('group', '', []);
     $GLOBALS['sub'] = 'list';
     unset($GLOBALS['id']);
-    return (new GltPage())->queueTaskActions();
+    $actions = (new GltPage())->queueTaskActions();
+    $actions['html'] = GltPage::makeActionGroup($actions['items'], 'right', 'success');
+    return $actions;
 };
 $all = $actions(['*']);
 $t->check(
     'buttons: Deploy then Multi-Cast, disabled',
-    1 === preg_match('/id="quicktask-1".*id="quicktask-8"/s', $all['quick'])
-    && 2 === substr_count($all['quick'], 'disabled="disabled"')
+    1 === preg_match('/id="quicktask-1".*id="quicktask-8".*id="queueTask"/s', $all['html'])
+    && 2 === substr_count($all['html'], 'disabled="disabled"')
 );
-$t->check('buttons: Queue Task starts disabled', false !== strpos($all['button'], 'disabled'));
+$t->check('buttons: Queue Task starts disabled', 1 === preg_match('/id="queueTask"[^>]* disabled/', $all['html']));
 $t->check(
     'picker: no Capture',
     false === strpos($all['modal'], 'data-type="2"')
@@ -598,12 +600,12 @@ $t->check('the task modal is printed', false !== strpos($all['modal'], 'id="task
 $some = $actions(['group.task', 'tasktype.1']);
 $t->check(
     'a type not held is not offered',
-    false !== strpos($some['quick'], 'quicktask-1')
-    && false === strpos($some['quick'], 'quicktask-8')
+    false !== strpos($some['html'], 'quicktask-1')
+    && false === strpos($some['html'], 'quicktask-8')
     && false === strpos($some['modal'], 'data-type="8"')
 );
 $none = $actions(['group.view', 'tasktype.1', 'tasktype.8']);
-$t->check('without group.task there is no quick button', '' === $none['quick']);
+$t->check('without group.task there is no quick button', ['queueTask'] === array_column($none['items'], 'id'));
 
 $events = new GltEvents();
 FogTestHarness::setStatic('FOGBase', 'HookManager', $events);
