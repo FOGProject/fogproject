@@ -40,6 +40,7 @@ use FOG\Managers\RemoteImageManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\CaptureFacts;
 use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageEngineJob;
 use FOG\Util\ImageGenerations;
@@ -3927,12 +3928,136 @@ class ImageManagement extends FOGPage
         $this->jsonSend($code, $msg);
     }
     /**
+     * The card "Disks and Partitions" of the Information tab (#4031): what the
+     * last capture reported. FOS does not capture a WIM image, so it has no
+     * such report. An edition has the engine of its owner.
+     *
+     * @return void
+     */
+    private function _disksCard(): void
+    {
+        if (ImagingEngine::WIM === $this->obj->get('engine')) {
+            return;
+        }
+        $id = (int)$this->obj->get('id');
+        $disks = CaptureFacts::forImages([$id])[$id] ?? [];
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo _('Disks and Partitions');
+        echo '</h4>';
+        echo '<div class="card-tools float-end">';
+        echo self::$FOGCollapseBox;
+        echo self::$FOGCloseBox;
+        echo '</div>';
+        echo '</div>';
+        echo '<div class="card-body table-responsive">';
+        if (!$disks) {
+            echo '<span class="text-muted">';
+            echo _('Not known');
+            echo ' &mdash; ';
+            echo _('FOG records this at the next capture, with a FOS version that sends it.');
+            echo '</span>';
+        } else {
+            echo '<table class="table table-sm table-striped mb-0">';
+            echo '<thead><tr>';
+            foreach (
+                [
+                    _('Partition'),
+                    _('Size'),
+                    _('File System'),
+                    _('Encryption'),
+                    _('Capture'),
+                    _('Can Be Resized'),
+                    _('Stored Data Encrypted')
+                ] as $heading
+            ) {
+                echo '<th>' . \Initiator::e($heading) . '</th>';
+            }
+            echo '</tr></thead><tbody>';
+            foreach (self::_byNumber($disks) as $disk) {
+                self::_diskRows($disk);
+            }
+            echo '</tbody></table>';
+            echo '<p class="form-text mb-0">';
+            echo _('The computer reported this at the capture.');
+            echo '</p>';
+        }
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * The heading row of one disk, and a row for each of its partitions.
+     *
+     * @param array $disk the disk, from CaptureFacts::forImages()
+     *
+     * @return void
+     */
+    private static function _diskRows(array $disk): void
+    {
+        $unknown = _('Not known');
+        $size = static function (?int $bytes) use ($unknown): string {
+            return null === $bytes ? $unknown : self::formatByteSize($bytes);
+        };
+        $flag = static function (?bool $value) use ($unknown): string {
+            return null === $value ? $unknown : ($value ? _('Yes') : _('No'));
+        };
+        $encryption = [
+            'bitlocker' => 'BitLocker',
+            'luks' => 'LUKS',
+            'none' => _('None'),
+            'unknown' => _('Unknown')
+        ];
+        $method = [
+            'used' => _('Used blocks'),
+            'raw' => _('Raw copy'),
+            'mixed' => _('Used blocks and raw copy'),
+            'uuid' => _('UUID only')
+        ];
+        echo '<tr><th colspan="7">';
+        echo \Initiator::e(sprintf(_('Disk %1$d (%2$s)'), $disk['number'], $size($disk['size'])));
+        echo '</th></tr>';
+        if (!$disk['partitions']) {
+            echo '<tr><td colspan="7" class="text-muted">' . _('No partitions') . '</td></tr>';
+        }
+        foreach (self::_byNumber($disk['partitions']) as $part) {
+            $reason = '' === $part['reason']
+                ? ''
+                : '<div class="text-muted">' . \Initiator::e($part['reason']) . '</div>';
+            echo '<tr>';
+            echo '<td>' . \Initiator::e($part['number']) . '</td>';
+            echo '<td>' . \Initiator::e($size($part['size'])) . '</td>';
+            echo '<td>' . \Initiator::e($part['fs'] ?? $unknown) . '</td>';
+            echo '<td>' . \Initiator::e($encryption[(string)$part['encryption']] ?? $unknown) . '</td>';
+            echo '<td>' . \Initiator::e($method[(string)$part['method']] ?? $unknown) . $reason . '</td>';
+            echo '<td>' . \Initiator::e($flag($part['resize'])) . '</td>';
+            echo '<td>' . \Initiator::e($flag($part['encrypted'])) . '</td>';
+            echo '</tr>';
+        }
+    }
+    /**
+     * Disks or partitions in the order of their numbers. The report can have
+     * them in another order.
+     *
+     * @param array $rows the disks or the partitions
+     *
+     * @return array
+     */
+    private static function _byNumber(array $rows): array
+    {
+        usort($rows, static function (array $a, array $b): int {
+            return $a['number'] <=> $b['number'];
+        });
+        return $rows;
+    }
+    /**
      * Creates the image information tab.
      *
      * @return void
      */
     public function imageInformation()
     {
+        $this->_disksCard();
         // Architecture. Read-only HERE -- it is stamped from the capturing
         // host by TaskQueue::_moveUpload(), so what this tab shows is an
         // observation. The picker on the General tab is for the other case:
