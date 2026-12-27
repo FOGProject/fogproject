@@ -119,7 +119,13 @@ function bffChild($role)
     FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
 
     $tmp = tempnam(sys_get_temp_dir(), 'bff-');
-    file_put_contents($tmp, BFF_SENTINEL);
+    if ('1' === getenv('BFF_FRESH')) {
+        // A download that has not run yet: _downloadBootFile() refuses to
+        // replace a finished one.
+        unlink($tmp);
+    } else {
+        file_put_contents($tmp, BFF_SENTINEL);
+    }
     $_SESSION[\FOG\Auth\CSRF::SESSION_KEY] = BFF_TOKEN;
     $_SESSION['kernel' === $role ? 'allow_ajax_kdl' : 'allow_ajax_idl'] = true;
     $_SESSION["dest-$role-file"] = 'bffboot';
@@ -163,14 +169,16 @@ if (isset($_GET['case'])) {
  * @param string      $method the request method
  * @param string      $msg    dl or tftp
  * @param string|null $token  the X-CSRF-Token header, or null for none
+ * @param bool        $fresh  true when the download has not run yet
  *
  * @return array what the child reported; code 0 when it did not report
  */
-function bffRun($role, $method, $msg, $token)
+function bffRun($role, $method, $msg, $token, $fresh = false)
 {
     $env = [
         'REQUEST_METHOD' => $method,
         'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+        'BFF_FRESH' => $fresh ? '1' : '0',
     ];
     if (null !== $token) {
         $env['HTTP_X_CSRF_TOKEN'] = $token;
@@ -208,7 +216,7 @@ foreach (['kernel', 'initrd'] as $role) {
         }
     }
 
-    $r = bffRun($role, 'POST', 'dl', BFF_TOKEN);
+    $r = bffRun($role, 'POST', 'dl', BFF_TOKEN, true);
     $t->check(
         "{$role}fetch dl with the token: downloads to the temporary file (" . json_encode($r) . ')',
         200 === ($r['code'] ?? 0) && 1 === ($r['http'] ?? null) && 1048578 === ($r['size'] ?? null)

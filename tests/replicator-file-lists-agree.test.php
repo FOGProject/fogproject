@@ -33,22 +33,40 @@
 
 require_once __DIR__ . '/lib/replicate-items-harness.php';
 
+// The key of this node, which signs the question about a managed copy.
+$pki = sys_get_temp_dir() . '/fog-rfl-pki-' . bin2hex(random_bytes(6));
+define('FOG_PKI_DIR', $pki);
+
 FogTestHarness::boot('replicator-file-lists-agree');
+register_shutdown_function(static function () use ($pki) {
+    exec('rm -rf ' . escapeshellarg($pki));
+});
+\FOG\Net\NodeIdentity::ensureKey();
 
 ReplicateItemsHarness::load(
     <<<'PHP'
     public static $owner = '1000     1000    ';
     public $deleted = [];
     public $_link;
+    private $cwd;
+    // The folder that is "/" for the FTP account (chroot_local_user).
+    public static $chroot = '';
+    public static $afterList = null;
+    public function chdirStub($path) {
+        $real = realpath(self::$chroot . $path);
+        $this->cwd = false === $real ? false : (substr($real, strlen(self::$chroot)) ?: '/');
+        return false !== $real;
+    }
+    public function pwdStub() { return $this->cwd; }
     public function connect() { $this->_link = $this; return true; }
     public function lastFailure() { return ''; }
-    public function size($p) { return is_file($p) ? filesize($p) : 0; }
-    public function mdtm($p) { return is_file($p) ? filemtime($p) : -1; }
+    public function size($p) { $p = self::$chroot . $p; return is_file($p) ? filesize($p) : 0; }
+    public function mdtm($p) { $p = self::$chroot . $p; return is_file($p) ? filemtime($p) : -1; }
     public function delete($p) { $this->deleted[] = $p; }
     // Without -a vsftpd leaves out every name that starts with a dot.
     public function rawlist($arg) {
         $all = 0 === strpos($arg, '-a ');
-        $dir = $all ? substr($arg, 3) : $arg;
+        $dir = self::$chroot . ($all ? substr($arg, 3) : $arg);
         $lines = [];
         foreach (is_dir($dir) ? scandir($dir) : [] as $name) {
             if (!$all && '.' === $name[0]) { continue; }
@@ -75,6 +93,7 @@ ReplicateItemsHarness::load(
                 'l' === $type ? ' -> ' . readlink($full) : ''
             );
         }
+        if (null !== self::$afterList) { (self::$afterList)($dir); }
         return $lines;
     }
 PHP
@@ -99,17 +118,18 @@ register_shutdown_function(function () use ($work) {
  *
  * @param string $root  The node's ftppath.
  * @param array  $files The files, name => bytes.
+ * @param string $image The image folder name.
  *
  * @return void
  */
-function putImage($root, array $files)
+function putImage($root, array $files, $image = 'img1')
 {
-    exec('rm -rf ' . escapeshellarg("$root/img1"));
-    mkdir("$root/img1");
+    exec('rm -rf ' . escapeshellarg("$root/$image"));
+    mkdir("$root/$image");
     foreach ($files as $name => $bytes) {
-        @mkdir(dirname("$root/img1/$name"), 0777, true);
-        file_put_contents("$root/img1/$name", $bytes);
-        touch("$root/img1/$name", 1700000000);
+        @mkdir(dirname("$root/$image/$name"), 0777, true);
+        file_put_contents("$root/$image/$name", $bytes);
+        touch("$root/$image/$name", 1700000000);
     }
 }
 
@@ -120,11 +140,13 @@ function putImage($root, array $files)
  * @param array         $there  The files of the target, name => bytes.
  * @param bool          $delete Delete a file that only the target has.
  * @param callable|null $extra  Changes the two folders before the run.
+ * @param array         $assignments Placement for each node.
+ * @param callable|null $run Extends the standard one-image pass.
  *
  * @return array [count of lftp runs, deleted names, missing names]; the log
  *               is in FOGTest\Svc::$out
  */
-function compare(array $here, array $there, $delete = true, $extra = null)
+function compare(array $here, array $there, $delete = true, $extra = null, array $assignments = [], $run = null)
 {
     global $mdir, $tdir;
     putImage($mdir, $here);
@@ -147,7 +169,8 @@ function compare(array $here, array $there, $delete = true, $extra = null)
             'id' => $id, 'name' => "node$id", 'ip' => "10.0.0.$id",
             'online' => true, 'isMaster' => $master, 'storagegroupID' => 1,
             'ftpport' => 0, 'bandwidth' => 0, 'user' => 'u', 'pass' => 'p',
-            'ftppath' => $ftp, 'snapinpath' => $ftp
+            'ftppath' => $ftp, 'snapinpath' => $ftp,
+            'webroot' => 'fog', 'tlsPin' => ReplicateItemsHarness::PIN
         ];
     };
     \FOGTest\Route::$nodes = [1 => $mk(1, true, $mdir), 2 => $mk(2, false, $tdir)];
@@ -157,9 +180,18 @@ function compare(array $here, array $there, $delete = true, $extra = null)
     \FOGTest\Svc::$out = [];
     \FOGTest\Svc::$syncCalls = 0;
     $svc = new \FOGTest\Svc();
+    $svc->selectedPools = $assignments;
+    // A managed target answers about the file below its FTP alias.
+    ReplicateItemsHarness::serveReplicas(static function (int $node, string $path) use ($svc) {
+        $alias = $svc->selectedPools[$node]['ftppath'];
+        return ('/' === $alias ? \FOGTest\Ftp::$chroot : $alias) . '/img1/' . $path;
+    });
     $item = new \FOGTest\Item('Image', ['name' => 'img1', 'path' => 'img1']);
-    try {
+    $run = $run ?? function ($svc, $item, $delete) {
         @$svc->replicateItems(1, 1, $item, false, $delete);
+    };
+    try {
+        $run($svc, $item, $delete);
     } catch (\Throwable $e) {
         return ['EXCEPTION: ' . $e->getMessage()];
     }
@@ -349,5 +381,146 @@ if (0 !== posix_geteuid()) {
         );
     }
 }
+
+$otherHere = $work . '/source-pool';
+$otherThere = $work . '/target-alias';
+mkdir($otherHere);
+mkdir($otherThere);
+putImage($otherHere, ['assigned.img' => 'assigned source']);
+putImage($otherThere, ['assigned.img' => 'stale destination']);
+$placements = [
+    1 => ['path' => $otherHere, 'ftppath' => '/sender-alias', 'managed' => true],
+    2 => ['path' => '/destination-root', 'ftppath' => $otherThere, 'managed' => true]
+];
+$t->check(
+    'the push skips an unavailable assigned receiver even when its legacy folder is usable',
+    [0, [], []] === compare(['legacy.img' => 'source'], ['legacy.img' => 'target'], true, null, $placements)
+        && 1 === logged('/assigned storage pool is unavailable/')
+);
+touch($otherThere . '/.mntcheck');
+$t->check(
+    'the push compares the selected source and target instead of same-named legacy content',
+    1 === compare(['legacy.img' => 'same'], ['legacy.img' => 'same'], false, null, $placements)[0]
+);
+$t->check(
+    'a missing explicit source never runs a push using the legacy tree',
+    [0, [], []] === compare(['legacy.img' => 'from'], ['legacy.img' => 'to'], false, null, [1 => false])
+);
+// An FTP account whose root is the pool: the alias is "/", and PWD says "/".
+\FOGTest\Ftp::$chroot = $otherThere;
+$rooted = $placements;
+$rooted[2]['ftppath'] = '/';
+$ran = compare(['legacy.img' => 'same'], ['legacy.img' => 'same'], false, null, $rooted);
+$t->check(
+    'the push accepts a pool whose FTP alias is "/": ' . json_encode($ran),
+    1 === ($ran[0] ?? null) && 0 === logged('/Not syncing/')
+);
+unlink($otherThere . '/.mntcheck');
+$t->check(
+    'the alias "/" still needs the .mntcheck file',
+    0 === compare(['legacy.img' => 'same'], ['legacy.img' => 'same'], false, null, $rooted)[0]
+        && 1 === logged('/assigned storage pool is unavailable/')
+);
+touch($otherThere . '/.mntcheck');
+\FOGTest\Ftp::$chroot = '';
+// The folder is there, but it is a link to a folder that FOG does not expect.
+symlink($otherThere, $work . '/linked-alias');
+$linked = $placements;
+$linked[2]['ftppath'] = $work . '/linked-alias';
+$t->check(
+    'the push refuses a linked pool root, and names the folder it expected and the one the server reported',
+    0 === compare(['legacy.img' => 'same'], ['legacy.img' => 'same'], false, null, $linked)[0]
+        && 1 === logged(
+            '#expected the storage pool folder ' . preg_quote($work . '/linked-alias', '#')
+            . ', but the server reported ' . preg_quote((string)realpath($otherThere), '#') . '$#'
+        )
+);
+
+// A missing mount marker defers only the image assigned to that pool.
+unlink($otherThere . '/.mntcheck');
+putImage($mdir, ['independent.img' => 'independent source'], 'img2');
+putImage($tdir, [], 'img2');
+$started = [];
+$run = function ($svc, $item, $delete) use ($placements, $otherThere, &$started) {
+    @$svc->replicateItems(1, 1, $item, false, $delete);
+    $started[] = count($svc->started);
+
+    $svc->selectedPools = [];
+    $other = new \FOGTest\Item('Image', ['id' => 2, 'name' => 'img2', 'path' => 'img2']);
+    @$svc->replicateItems(2, 1, $other, false, $delete);
+    $started[] = count($svc->started);
+
+    $svc->selectedPools = $placements;
+    touch($otherThere . '/.mntcheck');
+    @$svc->replicateItems(1, 1, $item, false, $delete);
+    $started[] = count($svc->started);
+};
+$result = compare(['legacy.img' => 'source'], ['legacy.img' => 'target'], false, null, $placements, $run);
+$t->check(
+    'an unavailable target defers its image while another can replicate, and a later pass resumes the deferred image',
+    [0, 1, 2] === $started && 2 === $result[0]
+        && 'assigned source' === file_get_contents($otherHere . '/img1/assigned.img')
+        && 'source' === file_get_contents($mdir . '/img1/legacy.img')
+        && 'target' === file_get_contents($tdir . '/img1/legacy.img')
+);
+
+// Each destination selects its own managed path, even in the same push pass.
+$thirdLegacy = $work . '/third-legacy';
+$thirdAlias = $work . '/third-alias';
+foreach ([$thirdLegacy, $thirdAlias] as $dir) {
+    mkdir($dir);
+    putImage($dir, ['assigned.img' => 'third decoy']);
+}
+touch($thirdAlias . '/.mntcheck');
+$bothTargets = $placements + [3 => ['path' => '/third-root', 'ftppath' => $thirdAlias, 'managed' => true]];
+$commands = [];
+$run = function ($svc, $item, $delete) use ($thirdLegacy, &$commands) {
+    $third = clone \FOGTest\Route::$nodes[2];
+    $third->id = 3;
+    $third->ip = '10.0.0.3';
+    $third->name = 'node3';
+    $third->ftppath = $thirdLegacy;
+    \FOGTest\Route::$nodes[3] = $third;
+    @$svc->replicateItems(1, 1, $item, false, $delete);
+    $commands = $svc->startedStdin;
+};
+$result = compare(['legacy.img' => 'source'], ['legacy.img' => 'target'], false, null, $bothTargets, $run);
+$t->check(
+    'the push starts one transfer per managed receiver with its own destination alias',
+    2 === $result[0] && 2 === count($commands)
+        && false !== strpos($commands[0], $otherHere . '/img1')
+        && false !== strpos($commands[1], $otherHere . '/img1')
+        && false !== strpos($commands[0], $otherThere . '/img1')
+        && false !== strpos($commands[1], $thirdAlias . '/img1')
+        && 'target' === file_get_contents($tdir . '/img1/legacy.img')
+        && 'third decoy' === file_get_contents($thirdLegacy . '/img1/assigned.img')
+);
+
+// A reassignment during the compare must prevent deleting from the old pool.
+$replacement = $work . '/replacement';
+mkdir($replacement);
+$changed = false;
+$run = function ($svc, $item, $delete) use ($otherThere, $replacement, &$changed) {
+    \FOGTest\Ftp::$afterList = function ($dir) use ($svc, $otherThere, $replacement, &$changed) {
+        if (!$changed && $otherThere . '/img1' === rtrim($dir, '/')) {
+            $svc->selectedPools[2]['path'] = $replacement;
+            $svc->selectedPools[2]['ftppath'] = $replacement;
+            $changed = true;
+        }
+    };
+    try {
+        @$svc->replicateItems(1, 1, $item, false, $delete);
+    } finally {
+        \FOGTest\Ftp::$afterList = null;
+    }
+};
+putImage($otherThere, ['assigned.img' => 'stale destination', 'target-only.img' => 'keep this']);
+$result = compare(['legacy.img' => 'source'], ['legacy.img' => 'target'], true, null, $placements, $run);
+$t->check(
+    'a pool reassignment during comparison prevents deletion and transfer to the former pool',
+    $changed && [0, [], []] === $result
+        && 'keep this' === file_get_contents($otherThere . '/img1/target-only.img')
+        && 'assigned source' === file_get_contents($otherHere . '/img1/assigned.img')
+);
 
 $t->finish();

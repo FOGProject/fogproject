@@ -207,6 +207,18 @@ class Snapin
     }
 }
 
+/**
+ * The snapins in Recently Deleted (#3834): none here. The real check runs in
+ * tests/node-copy-keeps-deleted-items-db.test.php.
+ */
+class RecycleBin
+{
+    public static function itemNeedsPath($type, $path, array &$read, $skipLost)
+    {
+        return false;
+    }
+}
+
 class Node
 {
     private $f;
@@ -246,6 +258,7 @@ class Svc
     public static $FOGFTP;
     public static $FOGURLRequests;
     public $procRef = [];
+    protected $binNeeds = [];
 
     // Is this a storage node install (#2998)? A node takes the login of a
     // push target from the credential cache of nodeCreds.
@@ -312,6 +325,7 @@ class Svc
     public static $out = [];
     private function _transferRunning($t, $n, $i) { return self::$running; }
     public function getPID($p) { return 4242; }
+    protected function mayChangeTarget() { return true; }
 HARNESS;
 
 $harness .= "\n" . $method . "\n}\n";

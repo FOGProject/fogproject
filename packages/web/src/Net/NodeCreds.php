@@ -15,6 +15,7 @@ namespace FOG\Net;
 
 use FOG\Agent\Snapins;
 use FOG\Base\FOGBase;
+use FOG\Util\StoredSecret;
 
 /**
  * The signed operation nodeCreds of NodeReportEndpoint (ADR 0063). A storage
@@ -86,9 +87,14 @@ class NodeCreds extends FOGBase
             $st->execute([$id]);
             $row = $st->fetch(\PDO::FETCH_ASSOC);
             $st->closeCursor();
-            return false === $row ? null : trim((string)$row['ngmKey']);
+            // The stored key is sealed (#3156): the node gets the plain one.
+            return false === $row
+                ? null
+                : trim((string)StoredSecret::open((string)$row['ngmKey']));
         };
         $key = $read();
+        // A key that is stored but does not open reads '' and is never
+        // replaced: the UPDATE below only writes an empty column.
         if (null === $key || '' !== $key) {
             return (string)$key;
         }
@@ -100,7 +106,7 @@ class NodeCreds extends FOGBase
         // Only an empty column: two first requests agree on one value.
         $db->prepare(
             "UPDATE `nfsGroupMembers` SET `ngmKey` = ? WHERE `ngmID` = ? AND (`ngmKey` IS NULL OR `ngmKey` = '')"
-        )->execute([$candidate, $id]);
+        )->execute([StoredSecret::seal($candidate), $id]);
         return (string)$read();
     }
 
@@ -147,7 +153,7 @@ class NodeCreds extends FOGBase
             foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
                 $out[(string)(int)$row['ngmID']] = [
                     'user' => (string)$row['ngmUser'],
-                    'pass' => (string)$row['ngmPass']
+                    'pass' => (string)StoredSecret::open((string)$row['ngmPass'])
                 ];
             }
             $st->closeCursor();

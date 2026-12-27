@@ -157,6 +157,7 @@ const EFN_KEY = [
     'serveHttps' => 'serveHttps',
     'pullHttps' => 'pullHttps',
     'acceptUpload' => 'acceptUpload',
+    'isExternal' => 'isExternal',
     'graphcolor' => 'graphcolor',
     'interface' => 'interface',
     'bandwidth' => 'bandwidth',

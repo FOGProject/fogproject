@@ -113,7 +113,7 @@
                     return;
                 }
                 // The seat list is rendered by PHP, so reload the page.
-                window.location.reload();
+                $.reloadKeepingToasts();
             }
         );
     });
@@ -713,46 +713,10 @@
                     $('.task-name').text(taskName);
                     // END: Hide modal loading
 
-                    var scheduleType = $('input[name="scheduleType"]'),
-                        hostDeployForm = '#host-deploy-form',
-                        minutes = $('#cronMin', $(hostDeployForm)),
-                        hours = $('#cronHour', $(hostDeployForm)),
-                        dom = $('#cronDom', $(hostDeployForm)),
-                        month = $('#cronMonth', $(hostDeployForm)),
-                        dow = $('#cronDow', $(hostDeployForm)),
-                        createTaskBtn = $('#tasking-send');
+                    var hostDeployForm = '#host-deploy-form';
                     Common.iCheck('#task-form-holder input');
+                    $.wireTaskSchedule($(hostDeployForm));
 
-                    $('#checkdebug').on('change', function(e) {
-                        if (!this.checked) {
-                            return;
-                        }
-                        $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
-                        $('.instant').prop('checked', true).trigger('change');
-                    }).on('change', function(e) {
-                        if (this.checked) {
-                            return;
-                        }
-                        $('.hideFromDebug').removeClass('d-none');
-                    });
-                    $('input[name="scheduleType"]').on('change', function(e) {
-                        // A scheduled task cannot carry Update firmware first.
-                        $('#firmwarefirst', $(hostDeployForm)).prop('disabled', this.value !== 'instant');
-                        switch (this.value) {
-                            case 'instant':
-                                $('.delayedinput,.croninput').addClass('d-none');
-                                break;
-                            case 'single':
-                                $('.delayedinput').removeClass('d-none');
-                                $('.croninput').addClass('d-none');
-                                $('#delayedinput').datetimepicker('show');
-                                break;
-                            case 'cron':
-                                $('.delayedinput').addClass('d-none');
-                                $('.croninput').removeClass('d-none');
-                                break;
-                        }
-                    });
                     $('#tasking-send').on('click', function(e) {
                         e.stopImmediatePropagation();
                         $(hostDeployForm).processForm(function(err) {
@@ -765,18 +729,6 @@
                     taskModal.on('hidden.bs.modal', function(e) {
                         $(hostDeployForm).remove();
                         $('#task-form-holder').empty();
-                    });
-                    $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-                    $('.fogcron').cron({
-                        initial: '* * * * *',
-                        onChange: function() {
-                            var vals = $(this).cron('value').split(' ');
-                            minutes.val(vals[0]);
-                            hours.val(vals[1]);
-                            dom.val(vals[2]);
-                            month.val(vals[3]);
-                            dow.val(vals[4]);
-                        }
                     });
                 },
                 error: function(jqXHR, textStatus, errorThrown) {
@@ -1126,13 +1078,19 @@
     });
 
     // ---------------------------------------------------------------
-    // INSTALLED SOFTWARE TAB (read only)
+    // INSTALLED SOFTWARE TAB
     //
     // hsInstallDate/hsFirstSeen/hsLastSeen are nullable and hsPublisher/
     // hsArch can be '' -- $.escapedColumn already turns a null into '',
     // same as every other column here, so no per-column handling is needed.
-    var hostInstalledSoftwareTable = $('#host-installed-software-table').registerTable(null, {
-        columns: [
+    var removalModal = $('#installed-software-removal'),
+        removalPicker = $('#installed-software-removal-package'),
+        removalConfirm = $('#installed-software-removal-confirm'),
+        removalHint = $('#installed-software-removal-hint'),
+        removalPlaceholder = removalPicker.find('option').text(),
+        removalRequest = 0,
+        removalRow = null,
+        installedSoftwareColumns = [
             // OS first: a dual-boot host reports one list per seat, and
             // the column search filters by it.
             $.escapedColumn('os'),
@@ -1144,7 +1102,21 @@
             $.escapedColumn('installed'),
             $.escapedColumn('firstSeen'),
             $.escapedColumn('lastSeen')
-        ],
+        ];
+    if (removalModal.length) {
+        installedSoftwareColumns.push({
+            data: null,
+            orderable: false,
+            searchable: false,
+            render: function(data, type) {
+                if (type !== 'display') return '';
+                return '<button type="button" class="btn btn-sm btn-outline-danger installed-software-remove">'
+                    + $.escapeHtml(removalConfirm.text()) + '</button>';
+            }
+        });
+    }
+    var hostInstalledSoftwareTable = $('#host-installed-software-table').registerTable(null, {
+        columns: installedSoftwareColumns,
         // Still by name, now column 1.
         order: [
             [1, 'asc']
@@ -1160,6 +1132,70 @@
                 + Common.id,
             type: 'post'
         }
+    });
+
+    $('#host-installed-software-table').on('click', '.installed-software-remove', function() {
+        var row = hostInstalledSoftwareTable.row($(this).closest('tr')).data();
+        if (!row) return;
+        var request = ++removalRequest;
+        removalRow = row.id;
+        removalConfirm.prop('disabled', true);
+        removalPicker.empty().append(new Option(removalPlaceholder, '')).prop('disabled', true);
+        removalHint.text('');
+        $('#installed-software-removal-item').text(row.name + ' (' + row.os + ')');
+        removalModal.modal('show');
+        $.apiCall(
+            'get',
+            '../management/index.php?node=host&sub=getInstalledSoftwareRemoval&id=' + Common.id,
+            {row: removalRow},
+            function(err, data) {
+                if (request !== removalRequest || err) return;
+                var eligible = false;
+                data.choices.forEach(function(choice) {
+                    var option = new Option(
+                        choice.reason ? choice.name + ' — ' + choice.reason : choice.name,
+                        choice.id,
+                        false,
+                        choice.suggested
+                    );
+                    option.disabled = !!choice.reason;
+                    removalPicker.append(option);
+                    eligible = eligible || !choice.reason;
+                    if (choice.suggested) removalHint.text(removalHint.attr('data-suggested'));
+                });
+                removalPicker.prop('disabled', data.choices.length === 0);
+                if (!eligible) removalHint.text(removalHint.attr('data-empty'));
+                removalConfirm.prop('disabled', !removalPicker.val());
+            }
+        );
+    });
+    removalPicker.on('change', function() {
+        removalConfirm.prop('disabled', !this.value);
+        removalHint.text('');
+    });
+    removalModal.on('hidden.bs.modal', function() {
+        removalRequest++;
+        removalRow = null;
+    });
+    removalConfirm.on('click', function() {
+        if (!removalRow || !removalPicker.val()) return;
+        var request = removalRequest;
+        removalConfirm.prop('disabled', true);
+        removalPicker.prop('disabled', true);
+        $.apiCall(
+            'post',
+            '../management/index.php?node=host&sub=removeInstalledSoftware&id=' + Common.id,
+            {row: removalRow, software: removalPicker.val()},
+            function(err) {
+                if (request !== removalRequest) return;
+                if (!err) {
+                    $.hideModal(removalModal);
+                    return;
+                }
+                removalConfirm.prop('disabled', false);
+                removalPicker.prop('disabled', false);
+            }
+        );
     });
 
     // ---------------------------------------------------------------
@@ -1822,7 +1858,10 @@
             {data: 'createdTime'},
             {data: 'statename'},
             {data: 'taskTypeName'},
-            {data: 'imageName'}
+            {data: 'imageName'},
+            // The report text of a warning or an error. A machine on the
+            // network wrote it, so it is escaped.
+            {data: 'text', render: $.fn.dataTable.render.text()}
         ],
         order: [
             [1, 'desc']

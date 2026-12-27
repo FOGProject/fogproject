@@ -514,9 +514,9 @@ foreach ($ways as $who => $way) {
         traSeed($pdo);
         foreach ([
             $way,
-            "UPDATE `users` SET `uAllowAPI` = 1, `uAPIToken` = 'usertoken' WHERE `uId` = 1",
+            "UPDATE `users` SET `uAllowAPI` = 1, `uAPIToken` = 'sha256:" . hash('sha256', 'usertoken') . "' WHERE `uId` = 1",
             'REPLACE INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES '
-                . "('FOG_API_ENABLED', '', '1', ''), ('FOG_API_TOKEN', '', 'servertoken', ''), ('FOG_WEB_ROOT', '', '/fog/', '')",
+                . "('FOG_API_ENABLED', '', '1', ''), ('FOG_API_TOKEN', '', 'sha256:" . hash('sha256', 'servertoken') . "', ''), ('FOG_WEB_ROOT', '', '/fog/', '')",
             // 8 is of the south and has a south host.
             "INSERT INTO `multicastSessions` (`msID`, `msName`, `msState`, `msNFSGroupID`, `msSiteID`) VALUES (8, 'south-host', 1, 1, 11)",
             'INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES (18, 2, 1, 8)',

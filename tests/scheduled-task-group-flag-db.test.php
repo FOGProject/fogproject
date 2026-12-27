@@ -109,6 +109,18 @@ foreach (['y', '1'] as $stored) {
         );
     }
 }
+// v2 takes the flag as a boolean, so the stored text is the risk there.
+foreach (['y', '1'] as $stored) {
+    foreach ([['hostId' => 903], ['isGroupTask' => false, 'hostId' => 903], ['isActive' => false]] as $body) {
+        $put(1, $stored, 901);
+        $r = $call('PATCH', '/fog/api/v2/scheduled-tasks/1', $body, $scoped);
+        $t->check(
+            "v2 PATCH by a site user of a mixed group's stored $stored with " . json_encode($body)
+            . ': 403 and unchanged, got ' . $r['status'] . ' ' . $row(1) . ' ' . substr((string)$r['body'], 0, 200),
+            403 === $r['status'] && "was|$stored|901" === $row(1)
+        );
+    }
+}
 $new = ['name' => 'was', 'type' => 'S', 'taskTypeID' => 1];
 foreach (
     [

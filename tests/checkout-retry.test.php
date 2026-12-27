@@ -88,6 +88,7 @@ require __DIR__ . '/lib/multicast-session-tables.php';
 
 FogTestHarness::boot('checkout-retry');
 $db = FogTestHarness::fakeDb();
+hostlessUsePdoImageLock($db);
 $db->pdo->countValue = 0;
 $db->pdo->rowCount = 0;
 // Everything but deprecations: core's own dynamic-property deprecations

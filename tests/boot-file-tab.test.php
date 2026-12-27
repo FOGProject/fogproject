@@ -282,7 +282,7 @@ $t->check(
 );
 $t->check(
     'a successful action re-reads the page rather than patching the row',
-    false !== strpos($js, 'location.reload();')
+    false !== strpos($js, '$.reloadKeepingToasts();')
 );
 
 $t->finish();
