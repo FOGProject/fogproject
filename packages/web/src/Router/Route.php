@@ -1355,7 +1355,7 @@ class Route extends FOGBase
      *                  today, so for a plugin class it is a 405 for
      *                  consistency.
      *
-     * Three more optional keys describe the class on /api/v2 (ADR 0050):
+     * Four more optional keys describe the class on /api/v2 (ADR 0050):
      *
      *   v2Path         the path segment under /ext/, in kebab-case. The
      *                  default is the plural of the class name. Checked by
@@ -1366,6 +1366,9 @@ class Route extends FOGBase
      *   v2Added        the v2 names of the writable fields that a later
      *                  release of the plugin added. A PUT may leave them
      *                  out, so a client of the older release still works.
+     *   v2Values       the model's key => the name v2 uses for a value => the
+     *                  stored texts it stands for, for a column that holds a
+     *                  code. Checked by V2Entity.
      *
      * A class that declares nothing keeps the unmapped fallback: admin-only,
      * with the log line. A core class (a key of
@@ -1378,7 +1381,7 @@ class Route extends FOGBase
      *
      * @return array ['adminOnly' => bool, 'readDeleteOnly' => bool,
      *               'v2Path' => string, 'v2Fields' => array,
-     *               'v2Added' => string[]]
+     *               'v2Added' => string[], 'v2Values' => array]
      */
     public static function apiClassPolicy($class)
     {
@@ -1417,13 +1420,14 @@ class Route extends FOGBase
                     'v2Path' => is_string($policy['v2Path'] ?? null) ? $policy['v2Path'] : '',
                     'v2Fields' => is_array($policy['v2Fields'] ?? null) ? $policy['v2Fields'] : [],
                     'v2Added' => array_filter((array)($policy['v2Added'] ?? []), 'is_string'),
+                    'v2Values' => is_array($policy['v2Values'] ?? null) ? $policy['v2Values'] : [],
                 ];
             }
             self::$_classPolicies = $policies;
         }
         $class = strtolower(trim((string)$class));
         return self::$_classPolicies[$class]
-            ?? ['adminOnly' => false, 'readDeleteOnly' => false, 'v2Path' => '', 'v2Fields' => [], 'v2Added' => []];
+            ?? ['adminOnly' => false, 'readDeleteOnly' => false, 'v2Path' => '', 'v2Fields' => [], 'v2Added' => [], 'v2Values' => []];
     }
     /**
      * The classes whose create, update, join and import routes are refused.

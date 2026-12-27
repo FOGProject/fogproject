@@ -323,7 +323,6 @@ final class V2Entity extends FOGBase
                 continue;
             }
             $flag = in_array($key, self::FLAGS[$class] ?? [], true);
-            $names = self::NAMED[$class][$key] ?? null;
             $mode = $shown[$key] ?? self::MODES[$class][$key] ?? self::WRITABLE;
             $serverOwned = in_array($key, $server, true);
             if (in_array($key, $secret, true)) {
@@ -335,6 +334,7 @@ final class V2Entity extends FOGBase
                 $mode = self::READ_ONLY;
             }
             $definition = (string)self::columnType($table, (string)$column);
+            $names = self::NAMED[$class][$key] ?? self::_declaredValues($class, $key, $definition);
             $name = self::_name($class, $key);
             if (isset($fields[$name])) {
                 // Only a plugin model can get here: a test pins the core names.
@@ -415,6 +415,45 @@ final class V2Entity extends FOGBase
                 Route::apiClassPolicy($class)['v2Added']
             )
         );
+    }
+    /**
+     * The names a plugin declares for the values of a column (v2Values), in
+     * the shape of NAMED. A declaration that cannot be read, written and
+     * filtered is logged and not used.
+     *
+     * @param string $class      The class.
+     * @param string $key        The model's key.
+     * @param string $definition The definition of the column.
+     *
+     * @return array|null
+     */
+    private static function _declaredValues($class, $key, $definition)
+    {
+        $map = Route::apiClassPolicy($class)['v2Values'][$key] ?? null;
+        if (null === $map) {
+            return null;
+        }
+        // PHP makes a number of the key '1', so a name cannot be one.
+        $valid = is_array($map) && [] !== $map && 1 === preg_match('/^(var)?char|^enum|text/i', $definition);
+        $seen = [];
+        foreach ($valid ? $map : [] as $name => $texts) {
+            $valid = $valid && is_string($name) && '' !== $name && is_array($texts) && [] !== $texts
+                && $texts === array_values(array_filter($texts, 'is_string')) && [] === array_intersect($texts, $seen);
+            $seen = array_merge($seen, (array)$texts);
+        }
+        if (!$valid) {
+            error_log(
+                sprintf(
+                    'FOG API v2: the v2Values of %s of %s is not used: each name is a word with a list of stored texts, no text has two names, and the column holds text.',
+                    $key,
+                    $class
+                )
+            );
+
+            return null;
+        }
+
+        return $map;
     }
     /**
      * The v2 name of a field: the one a plugin declares for it, else the one

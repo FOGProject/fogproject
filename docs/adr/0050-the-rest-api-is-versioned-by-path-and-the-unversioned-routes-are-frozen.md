@@ -125,8 +125,23 @@ with the reason, and it gets a release note:
   writable field, so a new one would break every client that sends a `PUT`. A
   field with an entry can be left out and keeps its value. It does not help a
   create: a new field that a `POST` must hold needs a v3. A plugin lists its
-  own fields as `v2Added` in `API_CLASS_POLICY`. The captured document has no
-  plugin class, so no test of core checks a plugin.
+  own fields as `v2Added` in `API_CLASS_POLICY`.
+
+### Plugins
+
+A plugin adds its routes only on a server where it is on, so the captured
+document of core has none. The freeze covers them in three parts:
+
+- **Core owns how `/ext/` works:** the paths, lists, errors, `PUT` and `ETag`.
+  The freeze of core covers it.
+- **fog-plugins owns the fields of the plugins in it.** They follow this policy. A
+  test there turns every plugin on, builds the document and compares the `/ext/`
+  part with a captured copy. The fields are frozen when that test merges, before
+  FOG 1.9 is released (FOGProject/fog-plugins#102).
+- **The author of another plugin owns its fields.** FOG cannot hold them.
+
+To capture the plugins in core was rejected: a plugin has its own releases, so
+each change of one would need a pull request here too.
 
 ### Changed on the day of the freeze
 
@@ -430,7 +445,8 @@ change, and v1 answers them as before.
   off and are no `tinyint(1)`. The empty text, `0` and `NULL` are `false`, and any other text is
   `true`. A write stores `1` or `0`, as the web form does. A filter finds every
   stored spelling of a value.
-- **A code has a name.** `V2Entity::NAMED` lists the fields.
+- **A code has a name.** `V2Entity::NAMED` lists the fields. A plugin declares its
+  own with `v2Values` in `API_CLASS_POLICY`.
 
   | Field | Stored | v2 |
   |---|---|---|
