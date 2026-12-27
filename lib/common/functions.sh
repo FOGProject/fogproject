@@ -9335,13 +9335,39 @@ _storagePoolHasExportID() {
     done
     return 1
 }
+_storagePoolExportMountpoint() {
+    local path="$1" guardDir="$2" target key link
+    target=$(findmnt -nl -o TARGET --target "$path") || return 1
+    [[ $target == /* && $target != *$'\n'* &&
+        ( $path == "$target" || $path == "${target%/}/"* ) ]] || return 1
+    if [[ $target =~ ^/([A-Za-z0-9._/-]*[A-Za-z0-9._-])?$ ]]; then
+        printf '%s\n' "$target"
+        return
+    fi
+
+    # exportfs writes the option value unescaped into etab. Use an immutable
+    # link for a path that cannot be written there. The trailing /. makes
+    # mountd inspect the real mount and its parent, even when it uses lstat.
+    [[ $guardDir =~ ^/[A-Za-z0-9._/-]+$ ]] && _rootControlledDir "${guardDir%/*}" || return 1
+    [[ ! -L $guardDir ]] || return 1
+    mkdir -p -m 755 -- "$guardDir" || return 1
+    _rootControlledDir "$guardDir" || return 1
+    key=$(printf '%s' "$target" | sha256sum) || return 1
+    link="$guardDir/${key%% *}"
+    if [[ ! -e $link && ! -L $link ]]; then
+        ln -sT -- "$target" "$link" || [[ -L $link ]] || return 1
+    fi
+    [[ -L $link && $(readlink -- "$link") == "$target" ]] || return 1
+    printf '%s/.\n' "$link"
+}
+
 # Render extra pools separately from the legacy export pair. Keep the IDs in
 # the previous managed file and reserve IDs named by the administrator. A pool
 # that an export of the administrator already names is skipped.
 #
 # Not in a subshell: _skipStoragePool sets a variable of the caller.
 renderStoragePoolExports() {
-    local plan="$1" old="$2" id path escaped offset fsid
+    local plan="$1" old="$2" id path escaped offset fsid rootMount devMount
     shift 2
     local -A used=([0]=1 [1]=1) previous=() adminPaths=()
     local input
@@ -9399,12 +9425,22 @@ renderStoragePoolExports() {
             _skipStoragePool "$id" "$path" 'another NFS export already names it, and that export stays. Remove the export or the pool'
             continue
         fi
+        rootMount= devMount=
+        if [[ ${_guardStoragePoolMounts:-no} == yes ]] &&
+            ! { rootMount=$(_storagePoolExportMountpoint "$path" "${_storagePoolMountGuardDir:-}") &&
+                devMount=$(_storagePoolExportMountpoint "$path/dev" "${_storagePoolMountGuardDir:-}"); }; then
+            _skipStoragePool "$id" "$path" 'its mount point cannot be used in an NFS export option. Check its mount point'
+            continue
+        fi
         for offset in root dev; do
             local opts='ro,sync,no_wdelay,subtree_check,insecure_locks,all_squash'
             local exportpath="$escaped"
             if [[ $offset == dev ]]; then
                 exportpath+=/dev
                 opts='rw,async,no_wdelay,subtree_check,all_squash'
+            fi
+            if [[ -n $rootMount ]]; then
+                if [[ $offset == root ]]; then opts+=",mountpoint=$rootMount"; else opts+=",mountpoint=$devMount"; fi
             fi
             if [[ ${kept[$exportpath]+set} ]]; then
                 fsid=${kept[$exportpath]}
@@ -9515,6 +9551,7 @@ configureStoragePools() {
     if [[ $rc -eq 0 ]]; then
         # The two writers leave out each pool that an earlier step skipped.
         _prepareStoragePoolMountChecks "$plan" >> "$error_log" 2>&1 &&
+            _guardStoragePoolMounts=yes _storagePoolMountGuardDir="$dir/fog-pool-mounts" \
             renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
             renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" || rc=1
     fi
