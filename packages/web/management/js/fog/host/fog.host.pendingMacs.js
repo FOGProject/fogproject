@@ -89,6 +89,7 @@
         opts.length = -1;
         opts.approveall = 1;
         approveAll.prop('disabled', true);
+        fogSyncActionBox(table);
         confirmApprove.prop('disabled', true);
         $.apiCall(method,action,opts,function() {
             confirmApprove.prop('disabled', false);

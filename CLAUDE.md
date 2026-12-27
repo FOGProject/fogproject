@@ -815,8 +815,10 @@ button stand out — pick the one that matches what kind of action it is.
 |---|---|---|
 | Create / Update / Add / commit the card | `btn btn-primary float-end` | **right** |
 | Destructive (Delete, Remove selected, Cancel task) | `btn btn-danger float-start` | **left** |
+| Breaks something that works now (Rotate secret, Apply rules now) | `btn btn-warning float-start` | **left**, after the destructive button. A button of its own, never in a menu |
+| Acts on the ticked rows of a table (Enable, Approve, Edit selected) | `btn btn-secondary float-start` | **left**, after the amber one |
 | Cancel / dismiss in a modal | `btn btn-outline-secondary float-start` | left |
-| Genuinely different operation (Resume, Pause, Reset token) | `btn btn-success` / `btn-warning` | per case |
+| Genuinely different operation (Resume, Pause, Reset token beside its field) | `btn btn-success` / `btn-warning` | per case |
 | File "Browse" prefix inside an `input-group` | `btn btn-info` (via `makeLabel`) | n/a |
 
 **Why destructive goes left:** most people click with their right hand, so
@@ -827,8 +829,7 @@ deliberate travel. Being explicit and purposeful is the point.
 Anything sitting to its left is `btn btn-secondary`. Two blues touching read as
 one wide button, so the supporting action must be visibly a lesser one. The
 reference pair is an association tab: `[Create New X (secondary)][Add selected
-(primary)]`, and the host MAC table repeats it: `[Add New MAC Address
-(secondary)][Mark selected… (primary split)]`.
+(primary)]`.
 
 **The buttons on one side of a row are joined.** They touch, and only the outer
 corners of the run are round. "Joined button rows" in `fog-default-ui.scss`
@@ -845,6 +846,14 @@ menu. On the left: Delete selected alone, then Edit (what changes the ticked row
 On the right: Deploy (the tasks) beside Add. Do not add one more button beside them.
 Draw the row with `FOGPage::actionBox()`, which adds the "Select one or more rows
 first" hint; an action that needs another selection carries its own `data-hint`.
+
+**A table in a card or a tab follows the same rule.** The right side holds only what
+makes or fetches something new. The host MAC table is the reference: `[Delete selected
+(danger)][Mark selected image ignore | v (secondary group)]` on the left, `[Add New MAC
+Address (primary)]` on the right. A user's OAuth Clients table has the amber button too:
+`[Delete selected][Rotate secret][Enable selected | v]` and `[Create Client]`. A script that
+turns these buttons off or on outside a table event calls `fogSyncActionBox(table)` after
+it, which sets the arrow of the menu. `tests/card-table-buttons.test.php` pins each row.
 
 Watch the emission order, and check what the *container* is first — **floats do
 nothing inside a flex container**, and most of the containers here are flex:

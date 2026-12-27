@@ -15,9 +15,9 @@
  *  - Bundles tab: the same. A caller who may not change a grant sees no
  *    buttons and no modals, and the sub still refuses it (403).
  *  - Model list: rows are selectable. Delete selected sits after the table,
- *    on the left, with Apply rules now on the right.
+ *    on the left, with Apply rules now next to it.
  *  - Hosts With No Model: no button column. Create rule from selected sits
- *    after the table, rightmost, with Apply rules now next to it.
+ *    after the table on the right, and Apply rules now on the left.
  *
  * The world: models 1 and 2. Model 1 has rules 11, 12, 13 and grants 21, 22.
  * Model 2 has rule 14 and grant 23.
@@ -143,10 +143,9 @@ $t->check(
         && 1 === preg_match('/<button[^>]*btn btn-danger float-start[^>]*id="hardwaremodel-rule-remove"|<button[^>]*id="hardwaremodel-rule-remove"[^>]*btn btn-danger float-start/', $html)
 );
 $t->check(
-    'rules: Add rule is btn-primary float-end after the rows, emitted before Remove so it lands rightmost',
+    'rules: Add rule is btn-primary float-end after the rows',
     $after($html, 'id="hardwaremodel-rule-add"')
         && 1 === preg_match('/<button[^>]*btn btn-primary float-end[^>]*id="hardwaremodel-rule-add"|<button[^>]*id="hardwaremodel-rule-add"[^>]*btn btn-primary float-end/', $html)
-        && $before($html, 'id="hardwaremodel-rule-add"', 'id="hardwaremodel-rule-remove"')
 );
 $t->check(
     'rules: the Add form is a modal with the rule fields and a Cancel and an Add rule button, not a card',
@@ -253,16 +252,16 @@ $pdo->exec("DELETE FROM `hardwareModelRules` WHERE `hwrPattern` = 'ANY 1'");
 
 // --- Rules: Edit selected and the ways to apply (#3827) --------------------------
 $t->check(
-    'rules: Edit selected is btn-secondary float-end after the rows, left of Add rule, and no second primary',
+    'rules: Edit selected is btn-secondary float-start after the rows, and Add rule is the one primary',
     $after($html, 'id="hardwaremodel-rule-edit"')
-        && 1 === preg_match('/<button id="hardwaremodel-rule-edit" class="btn btn-secondary float-end"/', $html)
-        && $before($html, 'id="hardwaremodel-rule-add"', 'id="hardwaremodel-rule-edit"')
+        && 1 === preg_match('/<button id="hardwaremodel-rule-edit" class="btn btn-secondary float-start"/', $html)
         && 1 === preg_match('/<div class="btn-actionbox"[^>]*>(.*?)<\/div>/s', $html, $box)
         && 1 === substr_count($box[1], 'btn-primary')
 );
 $t->check(
-    'rules: Apply rules now is on the tab, left of Edit selected, with the confirm text of the list page',
-    $before($html, 'id="hardwaremodel-rule-edit"', 'id="hardwaremodel-apply"')
+    'rules: Apply rules now is on the tab, between Remove selected and Edit selected, with the confirm text of the list page',
+    $before($html, 'id="hardwaremodel-rule-remove"', 'id="hardwaremodel-apply"')
+        && $before($html, 'id="hardwaremodel-apply"', 'id="hardwaremodel-rule-edit"')
         && false !== strpos($html, 'data-confirm-apply="Run the rules now over every host that is set to Automatic?"')
 );
 $t->check(
@@ -502,9 +501,9 @@ $t->check(
 );
 $t->check('list: the shared confirm modal is on the page', false !== strpos($html, 'id="deleteModal"'));
 $t->check(
-    'list: Apply rules now stays in the same actionbox on the right',
+    'list: Apply rules now stays in the same actionbox, on the left after Delete selected',
     1 === preg_match('/<div class="btn-actionbox"[^>]*>.*id="deleteSelected".*id="hardwaremodel-apply".*<\/div>/s', $html)
-        && 1 === preg_match('/<button[^>]*btn btn-warning float-end[^>]*id="hardwaremodel-apply"|<button[^>]*id="hardwaremodel-apply"[^>]*btn btn-warning float-end/', $html)
+        && 1 === preg_match('/<button[^>]*btn btn-warning float-start[^>]*id="hardwaremodel-apply"|<button[^>]*id="hardwaremodel-apply"[^>]*btn btn-warning float-start/', $html)
 );
 
 // --- Hosts With No Model ---------------------------------------------------------
@@ -514,10 +513,10 @@ $t->check(
     0 === $emptyTh($html) && 6 === $th($html)
 );
 $t->check(
-    'unassigned: Create rule from selected is btn-primary float-end after the rows, rightmost',
+    'unassigned: Create rule from selected is btn-primary float-end after the rows, and Apply rules now comes first',
     $after($html, 'id="hardwaremodel-create-rule"')
         && 1 === preg_match('/<button[^>]*btn btn-primary float-end[^>]*id="hardwaremodel-create-rule"|<button[^>]*id="hardwaremodel-create-rule"[^>]*btn btn-primary float-end/', $html)
-        && $before($html, 'id="hardwaremodel-create-rule"', 'id="hardwaremodel-apply"')
+        && $before($html, 'id="hardwaremodel-apply"', 'id="hardwaremodel-create-rule"')
 );
 $t->check(
     'unassigned: the rule modal is still on the page',
