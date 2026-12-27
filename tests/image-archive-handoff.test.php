@@ -272,7 +272,7 @@ eval(
     . '  public static $settings = []; public static $faults = [];'
     . '  public static function logFault($message) { self::$faults[] = $message; }'
     . '  public static $FOGSSH; public static $Host;'
-    . '  public $Task; public $Image; public $StorageNode;'
+    . '  public $Task; public $Image; public $StorageNode; private $_captureFacts = null;'
     . '  public static function getSetting($k) { return self::$settings[$k] ?? ""; }'
     . '  public static function hasRequestParam($k) { return true; }'
     . '  public static function requestParam($k) { return "aa:bb:cc:dd:ee:ff"; }'

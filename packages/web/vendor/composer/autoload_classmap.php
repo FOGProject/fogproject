@@ -622,6 +622,7 @@ return array(
     'FOG\\Util\\ArchiveUnicast' => $baseDir . '/src/Util/ArchiveUnicast.php',
     'FOG\\Util\\BackgroundOperationOverview' => $baseDir . '/src/Util/BackgroundOperationOverview.php',
     'FOG\\Util\\BackgroundOperationProvider' => $baseDir . '/src/Util/BackgroundOperationProvider.php',
+    'FOG\\Util\\CaptureFacts' => $baseDir . '/src/Util/CaptureFacts.php',
     'FOG\\Util\\ChunkIndexOverview' => $baseDir . '/src/Util/ChunkIndexOverview.php',
     'FOG\\Util\\DebugSshKeys' => $baseDir . '/src/Util/DebugSshKeys.php',
     'FOG\\Util\\DeployPolicy' => $baseDir . '/src/Util/DeployPolicy.php',

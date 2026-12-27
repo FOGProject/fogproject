@@ -43,6 +43,7 @@ use FOG\Router\Route;
 use FOG\Service\MulticastManager;
 use FOG\Service\NodeWrites;
 use FOG\Util\ArchiveUnicast;
+use FOG\Util\CaptureFacts;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\FirmwareApproval;
@@ -68,6 +69,13 @@ use FOG\Util\ImagingEngine;
  */
 class TaskQueue extends TaskingElement
 {
+    /**
+     * What FOS says that this capture stored, checked, or null (#4025).
+     * checkout() sets it and _moveUpload() stores it. Display only.
+     *
+     * @var array|null
+     */
+    private $_captureFacts = null;
     /**
      * Idempotent completion ack.
      *
@@ -2832,6 +2840,25 @@ class TaskQueue extends TaskingElement
                     sprintf('Image captured; its generation settings were not recorded: %s', $e->getMessage())
                 );
             }
+            if (null !== $this->_captureFacts) {
+                try {
+                    CaptureFacts::record(
+                        (int)$this->Image->get('id'),
+                        $generation,
+                        (string)$this->Image->get('path'),
+                        $this->_captureFacts
+                    );
+                } catch (\Throwable $e) {
+                    // Not fatal: the capture has landed.
+                    self::logFault(
+                        sprintf(
+                            'The partition facts of image %d were not stored: %s',
+                            (int)$this->Image->get('id'),
+                            $e->getMessage()
+                        )
+                    );
+                }
+            }
         }
         // Deliberately NOT fatal, for the reason of the previous copy above:
         // the capture has landed. A failure here is marked PARTIAL.
@@ -3002,6 +3029,20 @@ class TaskQueue extends TaskingElement
                 $this->_checkCapturePool();
                 $this->_assertNoImageInside();
                 $landGroup = (int)$this->StorageNode->get('storagegroupID');
+                // The partition facts go into the image record, so they need
+                // the report token of this task (#2549, #4025). Checked here,
+                // because the task is Complete later. A refusal is silent, as
+                // in service/diskhealth.php, and the capture goes on.
+                $facts = (string)filter_input(INPUT_POST, 'capturefacts');
+                if ('' !== $facts
+                    && ImagingEngine::WIM !== $this->Image->get('engine')
+                    && '' === ReportToken::refusalForHash(
+                        (string)$this->Task->get('reportTokenHash'),
+                        ReportToken::posted()
+                    )
+                ) {
+                    $this->_captureFacts = CaptureFacts::parse($facts);
+                }
             }
             // What the task was, so a capture whose upload cannot be moved
             // can be put back below.
