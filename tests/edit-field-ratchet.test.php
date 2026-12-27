@@ -111,7 +111,6 @@ const RECORD = [
     // Ipxe 13 -> 0 and StorageNode 30 -> 0 (#2748 slice 3b). StorageNode keeps
     // its two unrendered tabs: neither holds an input (RATCHET_UNRENDERED).
     'Ipxe' => [0, 'edit', []],
-    'Module' => [0, 'edit', []],
     'Printer' => [0, 'edit', []],
     'RegProfile' => [0, 'edit', []],
     // Role 6 -> 7 -> 0 and User 9 -> 0 (#2748 slice 4c). The 7 is the tasktype[]
@@ -863,15 +862,6 @@ function ratchetScanPlans()
                 'FOG\\Pages\\BundleManagement'
             ],
             ['edit', 'bundleGeneral', '_fieldsFor']
-        ],
-        'Module' => [
-            [
-                ['edit'],
-                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
-                [],
-                'FOG\\Pages\\ModuleManagement'
-            ],
-            ['edit', 'moduleGeneral']
         ],
         'Site' => [
             [
@@ -1848,6 +1838,14 @@ $classes = ratchetDerive();
 // renderEditTabs(). A scan that silently finds nothing, or the wrong pages,
 // cannot pass all of these.
 $viaTabs = ratchetDerive('edit', 'renderEditTabs');
+// ModuleManagement saves only the hosts of a module and draws no edit form
+// (#4043), so it has no input to count. edit-field-module-db.test.php sends the
+// fields of its old form and proves that they write nothing.
+$t->check(
+    'Module still saves through handleEditPost(), and still has no edit tabs',
+    array_key_exists('Module', $classes) && !array_key_exists('Module', $viaTabs)
+);
+unset($classes['Module']);
 $t->check(
     'the class set (editPost calls handleEditPost) equals the set whose'
     . ' edit() calls renderEditTabs',
@@ -2170,7 +2168,6 @@ foreach ($classes as $class => $model) {
         'Ipxe' => ['name', 'description', 'params', 'args', 'regMenu', 'default',
             'hotkey', 'keysequence', 'order', 'submenu', 'parent'],
         'Bundle' => ['name', 'description'],
-        'Module' => ['name', 'description', 'shortName', 'isDefault'],
         'Site' => ['name', 'description'],
         'StorageGroup' => ['name', 'description', 'trustedcidrs'],
         'SyncPath' => ['name', 'path', 'isEnabled', 'toReplicate'],

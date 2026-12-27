@@ -119,6 +119,8 @@ const TABLE = [
     'FOGPageRender' => 'Base',
     // The box and the button of WimReadiness, a trait of two pages (#3670).
     'WimReadinessPage' => 'Base',
+    // The page of the client modules, a trait of two pages (#4043).
+    'ClientModulesPage' => 'Base',
     'Page' => 'Base',
     'Hook' => 'Base',
     'Event' => 'Base',

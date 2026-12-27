@@ -190,7 +190,7 @@ $db->responder = static function ($sql) {
 };
 foreach (
     [
-        '_modules' => [(object)['id' => 1, 'name' => 'Snapinclient', 'isDefault' => 1]],
+        '_modules' => [(object)['id' => 1, 'name' => 'Snapinclient', 'shortName' => 'snapinclient', 'isDefault' => 1]],
         '_moduleName' => ['snapinclient' => 1],
         '_modNames' => ['snapinclient' => 'x']
     ] as $name => $value
@@ -242,7 +242,7 @@ $rows = [
     ['about', 'settings', 'FOGConfigurationPage', 'settings', [], 'id="settings-cache-flush"', ['settings.edit'], ['settings.view']],
     ['about', 'settings', 'FOGConfigurationPage', 'settings', [], 'id="settings-cache-refresh"', ['settings.edit'], ['settings.view']],
     ['about', 'settings', 'FOGConfigurationPage', 'settings', [], '<fieldset>', ['settings.edit'], ['settings.view']],
-    ['service', 'list', 'ServiceConfigurationPage', '_renderModuleTab', ['snapinclient', 'snapinclient', 'sc', 'X'], 'id="snapinclient-update"', ['service.edit'], ['service.view']],
+    ['service', 'list', 'ServiceConfigurationPage', '_renderModuleTab', ['snapinclient', 'sc', 'X'], 'id="snapinclient-update"', ['service.edit'], ['service.view']],
     ['network', 'netsettings', 'NetworkManagement', '_netSettingsView', [['DHCP_enabled' => 'yes', 'DHCP_engine' => 'kea'], [], [], ''], '<button type="submit"', ['settings.edit'], ['settings.view']],
     ['host', 'edit', 'HostManagement', '_legacyClientVouchPanel', [], 'id="approve-client"', ['host.edit'], ['host.view', 'host.create']],
 ];

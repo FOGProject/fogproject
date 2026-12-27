@@ -95,6 +95,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Auth\\ScopeMissException' => __DIR__ . '/../..' . '/src/Auth/ScopeMissException.php',
         'FOG\\Auth\\SiteScope' => __DIR__ . '/../..' . '/src/Auth/SiteScope.php',
         'FOG\\Auth\\TokenScope' => __DIR__ . '/../..' . '/src/Auth/TokenScope.php',
+        'FOG\\Base\\ClientModulesPage' => __DIR__ . '/../..' . '/src/Base/ClientModulesPage.php',
         'FOG\\Base\\Event' => __DIR__ . '/../..' . '/src/Base/Event.php',
         'FOG\\Base\\EventManager' => __DIR__ . '/../..' . '/src/Base/EventManager.php',
         'FOG\\Base\\FOGBase' => __DIR__ . '/../..' . '/src/Base/FOGBase.php',

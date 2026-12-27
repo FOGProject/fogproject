@@ -81,6 +81,7 @@ class SubMenuData extends Hook
             case 'report':
             case 'schema':
             case 'service':
+            case 'module':
             case 'hwinfo':
             case 'license':
             case 'apitokens':

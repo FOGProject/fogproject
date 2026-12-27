@@ -246,7 +246,14 @@ $fragments = [
     'scopesSite' => $call($network, '_scopeModals', ['NET_interface' => 'no-such-if'], [], [], true)
 ];
 $fragments['autologout'] = $capture(function () use ($page) {
-    $page(\FOG\Pages\ServiceConfigurationPage::class, 'service')->serviceAutologout();
+    $settings = $page(\FOG\Pages\ServiceConfigurationPage::class, 'service');
+    // The page finds a module by its short name (#4043).
+    FogTestHarness::setStatic(
+        \FOG\Pages\ServiceConfigurationPage::class,
+        '_modules',
+        [(object)['id' => 1, 'name' => 'Any name', 'shortName' => 'autologout', 'isDefault' => 1]]
+    );
+    $settings->serviceAutologout();
 });
 $role = (new \FOG\Items\Role())->set('id', 2)->set('name', 'r');
 $fragments['roleperm'] = $capture(function () use ($page, $role) {

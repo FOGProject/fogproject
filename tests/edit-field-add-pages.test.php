@@ -144,8 +144,6 @@ const PINNED = [
     // Taken from dev-branch before slice 4a.
     'bundle add' => 'd59f525d59768b715d9f93b84af9b803fee871fd:1080:0',
     'bundle addModal' => '05ce1a7350be9fe2f74f8dc0df991b32f7aa09bd:748:0',
-    'module add' => 'e958d2f6a949043976b175634dfa5c4052466eba:1643:0',
-    'module addModal' => 'b63092f0b44f71e764eac0802c2ed1ae94ce1f2c:1311:0',
     'site add' => 'c90330c28afa4408586949c751a9f5046cb22d68:1075:0',
     'site addModal' => '9333057723d0fc63b1949dbef319556edd70d844:749:0',
     'storagegroup add' => '85f6ef2c3ddde77f10210ac1e9e35b2f066c2918:1560:0',
@@ -188,8 +186,6 @@ $pages = [
     'storagenode addModal' => ['FOG\\Pages\\StorageNodeManagement', 'storagenode', 'addModal'],
     'bundle add' => ['FOG\\Pages\\BundleManagement', 'bundle', 'add'],
     'bundle addModal' => ['FOG\\Pages\\BundleManagement', 'bundle', 'addModal'],
-    'module add' => ['FOG\\Pages\\ModuleManagement', 'module', 'add'],
-    'module addModal' => ['FOG\\Pages\\ModuleManagement', 'module', 'addModal'],
     'site add' => ['FOG\\Pages\\SiteManagement', 'site', 'add'],
     'site addModal' => ['FOG\\Pages\\SiteManagement', 'site', 'addModal'],
     'storagegroup add' => ['FOG\\Pages\\StorageGroupManagement', 'storagegroup', 'add'],
