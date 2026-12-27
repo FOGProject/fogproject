@@ -47,7 +47,7 @@ function apiRouteRigHook($db)
         public function policy($arguments)
         {
             $arguments['policies']['widget'] = ['v2Fields' => ['ratio' => 'factor', 'madeby' => 'madeBy'], 'v2Added' => ['madeBy'],
-                'v2Values' => ['level' => ['one-level' => ['1', ''], 'subtree' => ['2']], 'name' => ['a' => '1'], 'madeby' => ['x' => ['1'], 'y' => ['1']]]];
+                'v2Values' => ['level' => ['one-level' => ['1', ''], 'subtree' => ['2']], 'name' => ['a' => '1'], 'madeby' => ['x' => [1 => 'fog']], 'ratio' => ['x' => ['1']]]];
             $arguments['policies']['widgetboxlink'] = ['v2Path' => 'box-links'];
             $arguments['policies']['widgetcopy'] = ['v2Path' => 'widgets'];
             $arguments['policies']['widgetkey'] = ['v2Path' => 'Widget_Key'];
@@ -136,6 +136,7 @@ $schema = $doc['components']['schemas']['ExtWidget']['properties'] ?? [];
 foreach (['/ext/box-links' => 'the declared path', '/ext/widget-copies' => 'a taken path is refused', '/ext/widget-keys' => 'a path that is not kebab-case is refused', '/ext/widget-addresses' => 'the default has word breaks'] as $path => $what) {
     $t->check("$what: $path", isset($doc['paths'][$path]));
 }
+// ratio is a number: the type check below fails if its map is used.
 $t->check('a declared name cannot be another word', isset($schema['ratio']) && !isset($schema['factor']));
 $t->check(
     'the document says the same of a PUT',
@@ -144,7 +145,7 @@ $t->check(
 $level = $schema['level'] ?? [];
 $level = isset($level['$ref']) ? $doc['components']['schemas'][basename($level['$ref'])] : $level;
 $t->check('the document has the names: ' . json_encode($level), ['one-level', 'subtree'] === ($level['enum'] ?? null));
-$t->check('a map of another shape leaves the field a text', !isset($schema['name']['enum'], $schema['name']['$ref']) && !isset($schema['madeBy']['enum'], $schema['madeBy']['$ref']));
+$t->check('a map of another shape leaves the field a text', [] === preg_grep('/enum|ref/', array_merge(array_keys($schema['name']), array_keys($schema['madeBy']))));
 $t->check('the document has the path', isset($doc['paths']['/ext/widgets/{id}']['patch']));
 $t->check(
     'and the types',
