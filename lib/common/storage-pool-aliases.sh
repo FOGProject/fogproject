@@ -30,7 +30,17 @@ _poolAliasBind() (
         _poolAliasUuidMatches "$source" "$3" &&
             _poolAliasSameDirectory "$source" "/proc/$pid/fd/$sourceFd" || return 1
     fi
-    mount --no-canonicalize --bind "/proc/$pid/fd/$sourceFd" "/proc/$pid/fd/$fd"
+    # libmount's new mount API cannot use these procfd targets. The classic
+    # API resolves the pinned directory in the kernel.
+    LIBMOUNT_FORCE_MOUNT2=always mount --no-canonicalize --bind "/proc/$pid/fd/$sourceFd" "/proc/$pid/fd/$fd"
+)
+
+_makePoolAliasPrivate() (
+    local target="$1" id="$2" fd pid="$BASHPID"
+    exec {fd}< "$target/." || return 1
+    [[ $(readlink "/proc/$pid/fd/$fd") == "$target" &&
+        $(awk '$1 == "mnt_id:" { print $2 }' "/proc/$pid/fdinfo/$fd") == "$id" ]] || return 1
+    LIBMOUNT_FORCE_MOUNT2=always mount --no-canonicalize --make-private "/proc/$pid/fd/$fd"
 )
 
 _restorePoolAliases() {
@@ -71,7 +81,9 @@ _restorePoolAliasMount() {
         live=$(_poolAliasMountId "$target") || return 1
         printf '%s %s\n' "$boot" "$live" > "$record" || return 1
     fi
-    _poolAliasSameDirectory "$source" "$target"
+    # A bind cloned from a shared pool can itself be shared. Isolate it
+    # before mounting dev below it so the child does not propagate back.
+    _poolAliasSameDirectory "$source" "$target" && _makePoolAliasPrivate "$target" "$live"
 }
 
 # Read all matching mounts, including binds on the same filesystem.
@@ -191,10 +203,14 @@ _installPoolAliasBootService() {
         cat > "$service" <<'EOF' || return 1
 #!/sbin/openrc-run
 # Managed by FOG for NFSv4 pool aliases.
-command=/etc/fog/storage-pool-aliases/restore
 depend() {
     need localmount
     before nfs
+}
+start() {
+    ebegin "Restoring FOG NFSv4 pool aliases"
+    /etc/fog/storage-pool-aliases/restore
+    eend $?
 }
 EOF
         chmod 755 "$service" && rc-update add fog-pool-aliases default
@@ -324,15 +340,28 @@ configureAdditionalPoolAliases() {
 
 # Called before the uninstaller removes any configuration or image data.
 _removePoolAliases() (
-    local state=/etc/fog/storage-pool-aliases namespace="$1" service recorded
+    local state=/etc/fog/storage-pool-aliases namespace="$1" service recorded reload=no
+    local poolExports="${nfsfogexports%.exports}-pools.exports"
     if [[ -d $state && ! -L $state ]]; then
         exec 9> "$state/lock" || return 1
         flock 9 || return 1
         : > "$state/disabled" || return 1
+        if _installerOwnsPoolExports "$poolExports"; then
+            if [[ -e $poolExports.inactive || -L $poolExports.inactive ]] &&
+                ! _installerOwnsPoolExports "$poolExports.inactive"; then
+                printf 'FOG cannot set aside %s: %s is administrator-managed.\n' "$poolExports" "$poolExports.inactive" >&2
+                return 1
+            fi
+            mv -f -- "$poolExports" "$poolExports.inactive" || return 1
+            reload=yes
+        fi
         if [[ -f $state/export-link ]] && _installerOwnsPoolAliasLink "$(< "$state/export-link")"; then
             _clearPoolAliasExports /run/fog-pool-aliases || return 1
-            # nfsd can keep a mount busy even after its clients disconnected.
-            # Withdraw only these exports before attempting to unmount them.
+            reload=yes
+        fi
+        if [[ $reload == yes ]]; then
+            # nfsd can retain a mount through either protocol. Withdraw the
+            # managed pool exports before attempting to unmount the aliases.
             if command -v exportfs >/dev/null && ! exportfs -ra; then
                 printf 'FOG could not refresh the export table before unmounting pool aliases.\n' >&2
             fi

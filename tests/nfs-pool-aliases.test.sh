@@ -46,10 +46,17 @@ _poolAliasSameDirectory() {
 }
 
 _poolAliasBind() {
+    if [[ $2 == */dev ]] && ! grep -Fxq '11' "$work/private"; then
+        return 1
+    fi
     printf '%s\n' "$1" >> "$work/binds"
     local id=11
     [[ $2 == */dev ]] && id=12
     printf '%s\t%s\n' "$id" "$2" >> "$work/mounts"
+}
+
+_makePoolAliasPrivate() {
+    printf '%s\n' "$2" >> "$work/private"
 }
 
 umount() {
@@ -73,6 +80,7 @@ check() {
 check _restorePoolAliases "$state" "$namespace"
 check _restorePoolAliases "$state" "$namespace"
 check test "$(wc -l < "$work/binds")" -eq 2
+check grep -Fx '12' "$work/private"
 cat > "$state/exports" <<EOF
 # Written by the FOG installer for additional storage pools.
 ${namespace}42 *(ro,fsid=41)

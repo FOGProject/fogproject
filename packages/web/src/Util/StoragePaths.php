@@ -816,8 +816,34 @@ class StoragePaths extends FOGBase
             return null;
         }
         $lines = [];
-        exec('findmnt -rn -o UUID --target ' . escapeshellarg($path) . ' 2>/dev/null', $lines, $status);
-        return 0 === $status && 1 === count($lines) ? self::normalizeUuid(trim($lines[0])) : null;
+        $target = escapeshellarg($path) . ' 2>/dev/null';
+        exec('findmnt -rn -o UUID --target ' . $target, $lines, $status);
+        if (0 === $status && 1 === count($lines)) {
+            $uuid = self::normalizeUuid(trim($lines[0]));
+            if (null !== $uuid) {
+                return $uuid;
+            }
+        }
+
+        // The web user may be unable to probe block devices. The kernel's
+        // mount source and the device manager's UUID links are readable.
+        $sources = [];
+        exec('findmnt -rn -v -o SOURCE --target ' . $target, $sources, $status);
+        if (0 !== $status || 1 !== count($sources) || 0 !== strpos($sources[0], '/dev/')) {
+            return null;
+        }
+        $device = realpath($sources[0]);
+        if (false === $device || 'block' !== @filetype($device)) {
+            return null;
+        }
+        $links = glob('/dev/disk/by-uuid/*');
+        $matches = [];
+        foreach (false === $links ? [] : $links as $link) {
+            if (is_link($link) && realpath($link) === $device) {
+                $matches[] = self::normalizeUuid(basename($link));
+            }
+        }
+        return 1 === count($matches) ? $matches[0] : null;
     }
 
     /**
