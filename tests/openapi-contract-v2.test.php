@@ -138,6 +138,7 @@ $canaries = cfxCanaries($pdo);
 // image as missing on every version, so give it one.
 $pdo->exec('UPDATE `images` SET `imageOSID` = (SELECT MIN(`osID`) FROM `os`) WHERE `imageOSID` IS NULL');
 v2fSeed($pdo);
+cfxCaptureFacts($pdo);
 // No class of v1 has the PINs, so the fixture seeds none. $bodyless needs one.
 $pdo->exec("INSERT INTO `bootPins` (`bpID`, `bpHash`, `bpScope`, `bpTargetID`, `bpCreatedBy`, `bpExpires`) VALUES (1, 'walk', 'image', 1, 1, '2099-01-01 00:00:00')");
 $pdo->prepare('INSERT INTO `peerExportIdentity` VALUES (1, ?)')->execute([bin2hex(random_bytes(16))]);

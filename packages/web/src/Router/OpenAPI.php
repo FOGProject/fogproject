@@ -19,6 +19,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
 use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
+use FOG\Util\CaptureFacts;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\ImageGenerations;
@@ -150,6 +151,7 @@ class OpenAPI extends FOGBase
      * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
      * And those of #3829: `order`, and the first match wins (amended 2026-12-25).
      * And `apiVersions` on system/info (#4020).
+     * And `captureFacts` on the read of one image (#4032).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -3066,6 +3068,88 @@ class OpenAPI extends FOGBase
         ];
     }
     /**
+     * The schema of `captureFacts` of an image (#4032), for the documents of
+     * every API version. RouteRead::_captureFacts() makes the value.
+     *
+     * @param bool $v2 Whether it is for v2. A list has the field there. A
+     *                 request sends the value back, so an unknown property is
+     *                 refused, and V2OpenAPI opens the answers.
+     *
+     * @return array
+     */
+    public static function captureFacts($v2 = false)
+    {
+        // Every property is always there.
+        $object = static function (array $properties) use ($v2) {
+            return ['type' => 'object', 'properties' => $properties, 'required' => array_keys($properties)]
+                + ($v2 ? ['additionalProperties' => false] : []);
+        };
+        $words = static function (array $known) {
+            return 'One of: ' . implode(', ', $known) . '. A newer server can answer another word, so a '
+                . 'client must accept a word it does not know.';
+        };
+        $number = ['type' => 'integer', 'minimum' => 1];
+        $size = $number + ['nullable' => true, 'description' => 'The size in bytes. null is not known.'];
+        $partition = [
+            'number' => $number + ['description' => 'The number of the partition.'],
+            'size' => $size,
+            'fs' => [
+                'type' => 'string',
+                'nullable' => true,
+                'description' => 'The file system, for example ntfs. The list of words is open, so a client '
+                    . 'must accept a word it does not know. null is not known.',
+            ],
+            'encryption' => [
+                'type' => 'string',
+                'description' => 'The encryption that the capture found. ' . $words(CaptureFacts::ENCRYPTION),
+            ],
+            'method' => [
+                'type' => 'string',
+                'nullable' => true,
+                'description' => 'How the capture stored the partition: used blocks only, raw, mixed (LVM with '
+                    . 'some volumes raw), or the UUID only (swap). ' . $words(CaptureFacts::METHODS)
+                    . ' null is not known.',
+            ],
+            'reason' => [
+                'type' => 'string',
+                'description' => 'Why the capture used this method, or an empty string. The computer that was '
+                    . 'captured supplied this text. It is not trusted: escape it before you show it.',
+            ],
+            'resize' => [
+                'type' => 'boolean',
+                'nullable' => true,
+                'description' => 'Whether a deploy can resize the partition. null is not known.',
+            ],
+            'encrypted' => [
+                'type' => 'boolean',
+                'nullable' => true,
+                'description' => 'Whether the stored data is encrypted. null is not known.',
+            ],
+        ];
+        $disk = [
+            'number' => $number + ['description' => 'The number of the disk.'],
+            'size' => $size,
+            'partitions' => ['type' => 'array', 'items' => $object($partition)],
+        ];
+
+        return $object([
+            'known' => [
+                'type' => 'boolean',
+                'description' => 'Whether the server has the facts of the current files of the image. It is '
+                    . 'false for a WIM image.',
+            ],
+            'disks' => [
+                'type' => 'array',
+                'items' => $object($disk),
+                'description' => 'The disks that were captured. Empty when `known` is false.',
+            ],
+        ]) + [
+            'readOnly' => true,
+            'description' => ($v2 ? '' : 'Returned on a single GET only. ')
+                . 'What the last capture stored for each disk and partition. The computer that was captured supplied the facts, so use them for display only.',
+        ];
+    }
+    /**
      * What Route::getter() changes on a single GET, beyond the columns.
      *
      * GH-1953. getter() merges extras over the row for a few classes, and
@@ -3166,6 +3250,9 @@ class OpenAPI extends FOGBase
             $shape['retype']['conditions'] = self::ruleConditions(
                 'An edit that leaves the field out or sends null keeps them. An empty list removes them.'
             );
+        }
+        if ('image' === $class) {
+            $shape['fields']['captureFacts'] = ['x-fog-computed' => true] + self::captureFacts();
         }
         if ('scheduledtask' === $class) {
             $shape['retype']['isActive'] = [

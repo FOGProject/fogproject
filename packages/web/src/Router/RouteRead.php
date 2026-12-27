@@ -38,7 +38,9 @@ use FOG\Items\UserTracking;
 use FOG\Webhook\EntityEvents;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Net\Ping;
+use FOG\Util\CaptureFacts;
 use FOG\Util\FOGCron;
+use FOG\Util\ImagingEngine;
 use FOG\Util\StoredSecret;
 use FOG\Util\WimEdition;
 
@@ -2233,6 +2235,11 @@ final class RouteRead extends FOGBase
                 $class,
                 $data
             );
+            // Here and not in getter(), which also makes an embedded image.
+            if ('image' === $classname) {
+                $id = (int)$class->get('id');
+                $data['captureFacts'] = self::_captureFacts([$id => $class->get('engine')])[$id];
+            }
             self::$HookManager->processEvent(
                 'API_INDIVDATA_MAPPING',
                 [
@@ -2247,6 +2254,25 @@ final class RouteRead extends FOGBase
                 $scope->endNarrow();
             }
         }
+    }
+    /**
+     * What the last capture of some images stored, as every API version answers
+     * it. The schema is OpenAPI::captureFacts().
+     *
+     * @param array $engines The imaging engine of each image: id => engine.
+     *
+     * @return array id => facts
+     */
+    public static function _captureFacts(array $engines)
+    {
+        // An image that changed its engine can still have the facts of the old one.
+        $disks = CaptureFacts::forImages(array_keys(array_diff($engines, [ImagingEngine::WIM])));
+        $facts = [];
+        foreach (array_keys($engines) as $id) {
+            $facts[$id] = ['known' => isset($disks[$id]), 'disks' => $disks[$id] ?? []];
+        }
+
+        return $facts;
     }
     /**
      * Flattens Plugin::activationBlockers() into one readable sentence.
