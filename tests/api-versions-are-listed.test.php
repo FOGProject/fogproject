@@ -25,7 +25,7 @@ $t = new FogChecks();
 
 $segments = [];
 foreach ([FOG\Router\Route::class, FOG\Router\ApiVersion::class] as $class) {
-    foreach ((new ReflectionClass($class))->getConstants() as $name => $value) {
+    foreach ((new \ReflectionClass($class))->getConstants() as $name => $value) {
         if (1 === preg_match('/^(API_)?V\d+_SEGMENT$/', $name)) {
             $segments[] = $value;
         }
