@@ -356,6 +356,9 @@ final class OpenApiFrozen
 
             return;
         }
+        if (self::REQUEST === $direction && isset($now->anyOf) && $this->_fitsAnyOf($was, $now, $ptr)) {
+            return;
+        }
         if ($direction & self::REQUEST && isset($now->properties) && !isset($was->properties)) {
             $this->_misses[] = "$ptr/properties: a request that took any field now has rules for some";
         }
@@ -443,7 +446,7 @@ final class OpenApiFrozen
      */
     private function _type(array $was, array $now, $ptr, $direction)
     {
-        if (self::REQUEST === $direction && in_array('number', $now, true)) {
+        if (self::REQUEST === $direction && $was && in_array('number', $now, true)) {
             // A whole number is a number.
             $was = array_diff($was, ['integer']) ?: ['number'];
         }
@@ -451,6 +454,42 @@ final class OpenApiFrozen
         if (array_diff($was, $now) && $now || (!$was && $now) || ($wider && self::REQUEST !== $direction)) {
             $this->_misses[] = "$ptr: " . json_encode($was) . ' became ' . json_encode($now);
         }
+    }
+    /**
+     * Whether a request that was right still fits a choice of schemas, so that
+     * the choice only adds.
+     *
+     * @param \stdClass $was The captured schema, or its own choice.
+     * @param \stdClass $now The current choice.
+     * @param string    $ptr The JSON pointer.
+     *
+     * @return bool
+     */
+    private function _fitsAnyOf(\stdClass $was, \stdClass $now, $ptr)
+    {
+        $only = static function (\stdClass $schema) {
+            return ['anyOf'] === array_values(array_diff(array_keys((array)$schema), self::PROSE));
+        };
+        if (!$only($now)) {
+            return false;
+        }
+        $misses = $this->_misses;
+        foreach ($only($was) ? $was->anyOf : [$was] as $part) {
+            $fits = false;
+            foreach ($now->anyOf as $choice) {
+                $this->_misses = [];
+                $this->_schema($part, $choice, $ptr, self::REQUEST);
+                $fits = $fits || [] === $this->_misses;
+            }
+            if (!$fits) {
+                $this->_misses = $misses;
+
+                return false;
+            }
+        }
+        $this->_misses = $misses;
+
+        return true;
     }
     /**
      * Any other keyword of a schema.
@@ -469,13 +508,14 @@ final class OpenApiFrozen
         if (('readOnly' === $key && !$now) || ('deprecated' === $key && $now)) {
             return;
         }
-        if (self::REQUEST === $direction && '$ref' !== $key && 'default' !== $key && null !== $was) {
-            if (null === $now
-                || (in_array($key, self::UPPER, true) && $now >= $was)
-                || (in_array($key, self::LOWER, true) && $now <= $was)
-            ) {
-                return;
-            }
+        // A looser limit is no break, also for a field that an answer shows.
+        if (null !== $was && (in_array($key, self::UPPER, true) || in_array($key, self::LOWER, true))
+            && (null === $now || (in_array($key, self::UPPER, true) ? $now >= $was : $now <= $was))
+        ) {
+            return;
+        }
+        if (self::REQUEST === $direction && '$ref' !== $key && 'default' !== $key && null !== $was && null === $now) {
+            return;
         }
         $this->_same($was, $now, $ptr);
     }

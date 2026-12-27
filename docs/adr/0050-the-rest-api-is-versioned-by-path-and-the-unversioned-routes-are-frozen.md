@@ -133,12 +133,14 @@ with the reason, and it gets a release note:
 The review before the freeze found three breaks of the rules, which could not
 be corrected later:
 
-- Five on or off fields were integers, against "A flag is a boolean": `protected`
+- Seven on or off fields were numbers or text, against "A flag is a boolean": `protected`
   of an image and of a snapin, `isDefault` of a module, `isDebug` of a task and
-  `default` of a boot menu item. They are booleans now. `isDd` of a multicast
+  `default` of a boot menu item, `success` and `failure` of an iPXE entry. They
+  are booleans now. `isDd` of a multicast
   session is no flag: it holds the id of the image type.
 - The schema of each answer was closed, so a new field broke a client that checks
-  an answer. Only a request is closed now.
+  an answer. Only a request is closed now. A schema that both used has a copy
+  for the request, `<Name>Input`.
 - The Remote FOG puller refused an export with a field it did not know. It leaves
   such a field out now.
 

@@ -1590,6 +1590,15 @@
 "type": "object"
 },
 "HardwareModelRuleCondition": {
+"properties": {
+"mode": {"type":"string"},
+"pattern": {"type":"string"},
+"source": {"type":"string"}
+},
+"required": ["source","mode","pattern"],
+"type": "object"
+},
+"HardwareModelRuleConditionInput": {
 "additionalProperties": false,
 "properties": {
 "mode": {"type":"string"},
@@ -1602,7 +1611,7 @@
 "HardwareModelRuleCreate": {
 "additionalProperties": false,
 "properties": {
-"conditions": {"items":{"$ref":"#/components/schemas/HardwareModelRuleCondition"},"maxItems":4,"type":["array","null"]},
+"conditions": {"items":{"$ref":"#/components/schemas/HardwareModelRuleConditionInput"},"maxItems":4,"type":["array","null"]},
 "manufacturerId": {"type":["integer","null"]},
 "mode": {"$ref":"#/components/schemas/HardwareModelRuleMode","maxLength":10},
 "modelId": {"type":"integer"},
@@ -1633,7 +1642,7 @@
 "HardwareModelRulePatch": {
 "additionalProperties": false,
 "properties": {
-"conditions": {"items":{"$ref":"#/components/schemas/HardwareModelRuleCondition"},"maxItems":4,"type":["array","null"]},
+"conditions": {"items":{"$ref":"#/components/schemas/HardwareModelRuleConditionInput"},"maxItems":4,"type":["array","null"]},
 "etag": {"type":"string"},
 "id": {"readOnly":true,"type":"integer"},
 "manufacturerId": {"type":["integer","null"]},
@@ -1648,7 +1657,7 @@
 "HardwareModelRuleReplace": {
 "additionalProperties": false,
 "properties": {
-"conditions": {"items":{"$ref":"#/components/schemas/HardwareModelRuleCondition"},"maxItems":4,"type":["array","null"]},
+"conditions": {"items":{"$ref":"#/components/schemas/HardwareModelRuleConditionInput"},"maxItems":4,"type":["array","null"]},
 "etag": {"type":"string"},
 "id": {"readOnly":true,"type":"integer"},
 "manufacturerId": {"type":["integer","null"]},
@@ -3622,13 +3631,13 @@
 "IpxeEntry": {
 "properties": {
 "etag": {"readOnly":true,"type":"string"},
-"failure": {"maxLength":2,"type":"string"},
+"failure": {"type":"boolean"},
 "file": {"type":"string"},
 "id": {"readOnly":true,"type":"integer"},
 "mac": {"maxLength":17,"type":"string"},
 "manufacturer": {"type":"string"},
 "product": {"type":"string"},
-"success": {"maxLength":2,"type":"string"},
+"success": {"type":"boolean"},
 "version": {"type":"string"}
 },
 "required": ["id"],
@@ -3637,12 +3646,12 @@
 "IpxeEntryCreate": {
 "additionalProperties": false,
 "properties": {
-"failure": {"maxLength":2,"type":"string"},
+"failure": {"type":"boolean"},
 "file": {"type":"string"},
 "mac": {"maxLength":17,"type":"string"},
 "manufacturer": {"type":"string"},
 "product": {"type":"string"},
-"success": {"maxLength":2,"type":"string"},
+"success": {"type":"boolean"},
 "version": {"type":"string"}
 },
 "type": "object"
@@ -3664,13 +3673,13 @@
 "additionalProperties": false,
 "properties": {
 "etag": {"type":"string"},
-"failure": {"maxLength":2,"type":"string"},
+"failure": {"type":"boolean"},
 "file": {"type":"string"},
 "id": {"readOnly":true,"type":"integer"},
 "mac": {"maxLength":17,"type":"string"},
 "manufacturer": {"type":"string"},
 "product": {"type":"string"},
-"success": {"maxLength":2,"type":"string"},
+"success": {"type":"boolean"},
 "version": {"type":"string"}
 },
 "type": "object"
@@ -3679,13 +3688,13 @@
 "additionalProperties": false,
 "properties": {
 "etag": {"type":"string"},
-"failure": {"maxLength":2,"type":"string"},
+"failure": {"type":"boolean"},
 "file": {"type":"string"},
 "id": {"readOnly":true,"type":"integer"},
 "mac": {"maxLength":17,"type":"string"},
 "manufacturer": {"type":"string"},
 "product": {"type":"string"},
-"success": {"maxLength":2,"type":"string"},
+"success": {"type":"boolean"},
 "version": {"type":"string"}
 },
 "required": ["product","manufacturer","mac","success","failure","file","version"],
@@ -4530,7 +4539,7 @@
 "type": "object"
 },
 "PeerExportInventoryResponse": {
-"oneOf": [{"$ref":"#/components/schemas/PeerExportInventoryPage"},{"$ref":"#/components/schemas/PeerInventoryObservationPage"}]
+"anyOf": [{"$ref":"#/components/schemas/PeerExportInventoryPage"},{"$ref":"#/components/schemas/PeerInventoryObservationPage"}]
 },
 "PeerExportMacAddressAssociation": {
 "properties": {
@@ -7796,7 +7805,7 @@
 "put": {"operationId":"Inventory_Replace","parameters":[{"$ref":"#/components/parameters/Id"},{"$ref":"#/components/parameters/IfMatch"}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/InventoryReplace"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Inventory"}}},"headers":{"ETag":{"$ref":"#/components/headers/ETag"},"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"400":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"401":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"WWW-Authenticate":{"$ref":"#/components/headers/WWWAuthenticate"}}},"403":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"404":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"409":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"412":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"422":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"429":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"},"Retry-After":{"$ref":"#/components/headers/RetryAfter"}}},"500":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"503":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"},"Retry-After":{"$ref":"#/components/headers/RetryAfter"}}}},"security":[{"bearerAuth":[]},{"clientCredentials":["host.edit"]}],"tags":["hosts"],"x-fog-permission":"host.edit"}
 },
 "/ipxe-entries": {
-"get": {"operationId":"IpxeEntry_List","parameters":[{"$ref":"#/components/parameters/Limit"},{"$ref":"#/components/parameters/Cursor"},{"explode":false,"in":"query","name":"fields","schema":{"items":{"$ref":"#/components/schemas/IpxeEntryField"},"type":"array"},"style":"form"},{"explode":false,"in":"query","name":"sort","schema":{"items":{"$ref":"#/components/schemas/IpxeEntrySortField"},"type":"array"},"style":"form"},{"explode":true,"in":"query","name":"filter","schema":{"additionalProperties":false,"properties":{"failure":{"$ref":"#/components/schemas/TextFilter"},"file":{"$ref":"#/components/schemas/TextFilter"},"id":{"$ref":"#/components/schemas/IntegerFilter"},"mac":{"$ref":"#/components/schemas/TextFilter"},"manufacturer":{"$ref":"#/components/schemas/TextFilter"},"product":{"$ref":"#/components/schemas/TextFilter"},"success":{"$ref":"#/components/schemas/TextFilter"},"version":{"$ref":"#/components/schemas/TextFilter"}},"type":"object"},"style":"deepObject"}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/IpxeEntryList"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"401":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"WWW-Authenticate":{"$ref":"#/components/headers/WWWAuthenticate"}}},"403":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"422":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"429":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"},"Retry-After":{"$ref":"#/components/headers/RetryAfter"}}},"500":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"503":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}}},"security":[{"bearerAuth":[]},{"clientCredentials":["ipxe.view"]}],"tags":["boot"],"x-fog-permission":"ipxe.view"},
+"get": {"operationId":"IpxeEntry_List","parameters":[{"$ref":"#/components/parameters/Limit"},{"$ref":"#/components/parameters/Cursor"},{"explode":false,"in":"query","name":"fields","schema":{"items":{"$ref":"#/components/schemas/IpxeEntryField"},"type":"array"},"style":"form"},{"explode":false,"in":"query","name":"sort","schema":{"items":{"$ref":"#/components/schemas/IpxeEntrySortField"},"type":"array"},"style":"form"},{"explode":true,"in":"query","name":"filter","schema":{"additionalProperties":false,"properties":{"failure":{"$ref":"#/components/schemas/BooleanFilter"},"file":{"$ref":"#/components/schemas/TextFilter"},"id":{"$ref":"#/components/schemas/IntegerFilter"},"mac":{"$ref":"#/components/schemas/TextFilter"},"manufacturer":{"$ref":"#/components/schemas/TextFilter"},"product":{"$ref":"#/components/schemas/TextFilter"},"success":{"$ref":"#/components/schemas/BooleanFilter"},"version":{"$ref":"#/components/schemas/TextFilter"}},"type":"object"},"style":"deepObject"}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/IpxeEntryList"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"401":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"WWW-Authenticate":{"$ref":"#/components/headers/WWWAuthenticate"}}},"403":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"422":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"429":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"},"Retry-After":{"$ref":"#/components/headers/RetryAfter"}}},"500":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"503":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}}},"security":[{"bearerAuth":[]},{"clientCredentials":["ipxe.view"]}],"tags":["boot"],"x-fog-permission":"ipxe.view"},
 "post": {"operationId":"IpxeEntry_Create","parameters":[{"$ref":"#/components/parameters/IdempotencyKey"}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/IpxeEntryCreate"}}},"required":true},"responses":{"201":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/IpxeEntry"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"Idempotent-Replayed":{"$ref":"#/components/headers/IdempotentReplayed"},"Location":{"$ref":"#/components/headers/Location"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"400":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"Idempotent-Replayed":{"$ref":"#/components/headers/IdempotentReplayed"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"401":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"WWW-Authenticate":{"$ref":"#/components/headers/WWWAuthenticate"}}},"403":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"Idempotent-Replayed":{"$ref":"#/components/headers/IdempotentReplayed"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"409":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"Idempotent-Replayed":{"$ref":"#/components/headers/IdempotentReplayed"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"},"Retry-After":{"$ref":"#/components/headers/RetryAfter"}}},"422":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"Idempotent-Replayed":{"$ref":"#/components/headers/IdempotentReplayed"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"429":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"},"Retry-After":{"$ref":"#/components/headers/RetryAfter"}}},"500":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}},"503":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}},"headers":{"FOG-API-Stability":{"$ref":"#/components/headers/Stability"},"FOG-Request-Id":{"$ref":"#/components/headers/RequestId"},"RateLimit":{"$ref":"#/components/headers/RateLimit"},"RateLimit-Policy":{"$ref":"#/components/headers/RateLimitPolicy"}}}},"security":[{"bearerAuth":[]},{"clientCredentials":["ipxe.create"]}],"tags":["boot"],"x-fog-permission":"ipxe.create"}
 },
 "/ipxe-entries/{id}": {

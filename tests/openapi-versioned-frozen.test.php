@@ -90,6 +90,29 @@ $t->check('other words need no capture', $text === OpenApiFrozen::text($held));
 $held->components->schemas->A->properties->description->type = 'integer';
 $t->check('a field named description is captured', $text !== OpenApiFrozen::text($held));
 
+// A client can check an answer, so a new field of an answer has to fit: no
+// schema of one is closed, and none is oneOf, where an open page fits twice.
+// The contract walk closes the schemas, so it cannot see this.
+$v2 = json_decode($documents['v2'], true);
+$reached = [];
+$reach = static function ($node) use (&$reach, &$reached, $v2) {
+    foreach ((array)$node as $key => $value) {
+        if ('$ref' === $key && 0 === strpos($value, '#/components/schemas/') && !isset($reached[$value])) {
+            $reached[$value] = $v2['components']['schemas'][basename($value)];
+            $reach($reached[$value]);
+        } elseif (is_array($value)) {
+            $reach($value);
+        }
+    }
+};
+foreach ($v2['paths'] as $item) {
+    $reach(array_column($item, 'responses'));
+}
+$strict = array_filter($reached, static function ($schema) {
+    return isset($schema['oneOf']) || false !== strpos((string)json_encode($schema), '"additionalProperties":false');
+});
+$t->check('a new field fits every answer of v2, but not: ' . implode(', ', array_keys($strict)), count($reached) > 100 && [] === $strict);
+
 // The rule must catch a change. Each case edits this small document.
 $base = <<<'JSON'
 {
@@ -124,10 +147,13 @@ $base = <<<'JSON'
         "kind": {"$ref": "#/components/schemas/Kind"},
         "seen": {"type": "string", "readOnly": true},
         "size": {"type": "integer"},
+        "any": {},
+        "pick": {"anyOf": [{"type": "string"}, {"type": "null"}]},
         "free": {"type": "object"}
       }},
       "Out": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {
         "id": {"type": "integer"},
+        "name": {"type": "string", "maxLength": 10},
         "description": {"type": "string"},
         "kind": {"$ref": "#/components/schemas/Kind"},
         "state": {"type": "string", "enum": ["a"], "description": "A client must accept a value it does not know."},
@@ -181,6 +207,15 @@ $additions = [
     },
     'a limit of a request that is gone' => static function ($d, $s) {
         unset($s->In->properties->name->maxLength);
+    },
+    'a looser limit of a field that an answer shows too' => static function ($d, $s) {
+        $s->In->properties->name->maxLength = $s->Out->properties->name->maxLength = 20;
+    },
+    'one more choice for a request' => static function ($d, $s) {
+        array_unshift($s->In->properties->pick->anyOf, (object)['type' => 'integer']);
+    },
+    'a request field that may now be null' => static function ($d, $s) {
+        $s->In->properties->kind = (object)['anyOf' => [$s->In->properties->kind, (object)['type' => 'null']]];
     },
     'a request field that takes more numbers' => static function ($d, $s) {
         $s->In->properties->size->type = 'number';
@@ -245,6 +280,18 @@ $breaks = [
     },
     'an answer with another choice of types' => static function ($d, $s) {
         array_pop($s->Out->properties->when->anyOf);
+    },
+    'a choice of a request that is gone' => static function ($d, $s) {
+        array_pop($s->In->properties->pick->anyOf);
+    },
+    'a choice of a request that got tighter' => static function ($d, $s) {
+        $s->In->properties->pick->anyOf[0]->maxLength = 5;
+    },
+    'an answer that got a choice' => static function ($d, $s) {
+        $s->Out->properties->id = (object)['anyOf' => [$s->Out->properties->id, (object)['type' => 'null']]];
+    },
+    'a type for a request field that took any' => static function ($d, $s) {
+        $s->In->properties->any->type = 'number';
     },
     'an enum value that is gone' => static function ($d, $s) {
         array_shift($s->Kind->enum);

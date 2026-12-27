@@ -1397,33 +1397,62 @@ final class V2OpenAPI extends FOGBase
         return self::_object($properties, ['taskTypeId']);
     }
     /**
-     * Opens the schemas that only an answer uses. A new field of an answer is
-     * no break (ADR 0050), but a client that checks an answer against a closed
-     * schema would refuse it. A request stays closed: an unknown field is a 422.
+     * Opens the schemas of answers. A new field of an answer is no break
+     * (ADR 0050), but a client that checks an answer against a closed schema
+     * would refuse it. A request stays closed: an unknown field is a 422. A
+     * closed schema that both use gets a copy for the request, <Name>Input.
      *
      * @param array $schemas The components.
-     * @param array $paths   The paths.
+     * @param array $paths   The paths, which get the names of the copies.
      *
      * @return array The components.
      */
-    private static function _openAnswers(array $schemas, array $paths)
+    private static function _openAnswers(array $schemas, array &$paths)
     {
-        $sent = [];
-        $find = static function ($node) use (&$find, &$sent, $schemas) {
+        $prefix = '#/components/schemas/';
+        $find = static function ($node, array &$found) use (&$find, $schemas, $prefix) {
             foreach ((array)$node as $key => $value) {
                 if (is_array($value)) {
-                    $find($value);
+                    $find($value, $found);
                 } elseif ('$ref' === $key) {
-                    $name = substr((string)$value, strlen('#/components/schemas/'));
-                    if (isset($schemas[$name]) && !isset($sent[$name])) {
-                        $sent[$name] = true;
-                        $find($schemas[$name]);
+                    $name = substr((string)$value, strlen($prefix));
+                    if (isset($schemas[$name]) && !isset($found[$name])) {
+                        $found[$name] = true;
+                        $find($schemas[$name], $found);
                     }
                 }
             }
         };
+        $sent = $answered = [];
         foreach ($paths as $item) {
-            $find(array_column($item, 'requestBody'));
+            $find(array_column($item, 'requestBody'), $sent);
+            $find(array_column($item, 'responses'), $answered);
+        }
+        $copies = [];
+        foreach (array_keys(array_intersect_key($sent, $answered)) as $name) {
+            if (false === ($schemas[$name]['additionalProperties'] ?? null)) {
+                $copies[$prefix . $name] = self::_component($schemas, $name . 'Input', $schemas[$name])['$ref'];
+                $sent[substr($copies[$prefix . $name], strlen($prefix))] = true;
+                unset($sent[$name]);
+            }
+        }
+        $rename = static function (array $node) use (&$rename, $copies) {
+            foreach ($node as $key => $value) {
+                if (is_array($value)) {
+                    $node[$key] = $rename($value);
+                } elseif ('$ref' === $key) {
+                    $node[$key] = $copies[$value] ?? $value;
+                }
+            }
+
+            return $node;
+        };
+        foreach ($paths as $path => $item) {
+            foreach ($item as $method => $operation) {
+                if (isset($operation['requestBody'])) {
+                    $paths[$path][$method]['requestBody'] = $rename($operation['requestBody']);
+                }
+            }
         }
         $open = static function (array $schema) use (&$open) {
             if (false === ($schema['additionalProperties'] ?? null)) {
@@ -1439,7 +1468,7 @@ final class V2OpenAPI extends FOGBase
             return $schema;
         };
 
-        return array_intersect_key($schemas, $sent) + array_map($open, array_diff_key($schemas, $sent));
+        return array_map($rename, array_intersect_key($schemas, $sent)) + array_map($open, array_diff_key($schemas, $sent));
     }
     /**
      * A closed object schema.
@@ -1835,8 +1864,9 @@ final class V2OpenAPI extends FOGBase
             $page['inventoryObservations'] = $observationVersion;
             $page['data']['items'] = ['$ref' => '#/components/schemas/PeerInventoryObservation'];
             $schemas['PeerInventoryObservationPage'] = self::_object($page, array_keys($page));
+            // Not oneOf: a page is open, so an empty one fits both.
             $schemas['PeerExportInventoryResponse'] = [
-                'oneOf' => [
+                'anyOf' => [
                     ['$ref' => '#/components/schemas/' . $record . 'Page'],
                     ['$ref' => '#/components/schemas/PeerInventoryObservationPage'],
                 ],

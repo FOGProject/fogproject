@@ -108,6 +108,7 @@ final class V2Entity extends FOGBase
     const FLAGS = [
         'host' => ['useAD'],
         'image' => ['protected'],
+        'ipxe' => ['success', 'failure'],
         'module' => ['isDefault'],
         'plugin' => ['state', 'installed'],
         'pxemenuoptions' => ['default'],

@@ -827,6 +827,7 @@ foreach (
         'host' => ['/hosts', ['useAD' => 'useAd']],
         'plugin' => ['/plugins', ['state' => 'state', 'installed' => 'installed']],
         'image' => ['/images', ['protected' => 'protected']],
+        'ipxe' => ['/ipxe-entries', ['success' => 'success', 'failure' => 'failure']],
         'module' => ['/modules', ['isDefault' => 'isDefault']],
         'pxemenuoptions' => ['/pxe-menu-options', ['default' => 'default']],
         'snapin' => ['/snapins', ['reboot' => 'reboot', 'protected' => 'protected']],
