@@ -637,11 +637,14 @@ Hand-edit `openapi.class.php` in the same commit:
 
 **A change to the v2 document must also be known to fog-sdk.** On a `working-*` pull
 request, the advisory check `fog-sdk knows the v2 API` runs fog-sdk's generator (branch
-`dev`) on the new document. It is red when the generator refuses a new item, or when a new
-route does not reach the TypeScript, Python or PowerShell client. It does not block the
-merge. When it is red, teach `spec/generators/v2` in FOGProject/fog-sdk as part of the same
-work, merge that to `dev`, and run the check again. A gap that is merged stops fog-sdk's
-nightly spec update.
+`dev`) on the new document. It does not block the merge. It is red in two cases:
+
+- The generator refuses a new item.
+- A new route or field does not reach a client (TypeScript, Python or PowerShell).
+
+When it is red, teach `spec/generators/v2` in FOGProject/fog-sdk as part of the same work.
+Merge that to fog-sdk's `dev`, then run the check again. A gap that is merged stops
+fog-sdk's nightly spec update.
 
 Two standing rules:
 

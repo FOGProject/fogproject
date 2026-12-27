@@ -19,6 +19,7 @@ on:
       - 'packages/web/src/**'
       - 'packages/web/commons/**'
       - 'tests/lib/fog-test-harness.php'
+      - 'tests/lib/portable-create.php'
       - '.github/workflows/sdk-generator.yml'
 
 permissions:
