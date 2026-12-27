@@ -152,6 +152,10 @@ if [[ -z ${FOG_packages} ]]; then
     # dead on every current release. FOG already knows how to drive Kea (GH-730).
     FOG_packages="${FOG_packages} kea kea-dhcp4"
 fi
+
+# Alpine splits the mount tooling into separate packages. Add it on every
+# run, including upgrades that reuse the saved package list.
+FOG_packages="$FOG_packages findmnt mount umount"
 [[ -z $packageinstaller ]] && packageinstaller="apk add"
 [[ -z $packagelist ]] && packagelist="apk info"
 # This was "apk update && apk upgrade". These are run as $packageupdater with

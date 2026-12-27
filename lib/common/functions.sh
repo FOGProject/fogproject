@@ -7831,6 +7831,13 @@ installSELinuxModule() {
     rm -rf "$workdir"
     errorStat 0
 }
+_storagePoolAliasName() {
+    local name class="${BASH_SOURCE[0]%/*}/../../packages/web/src/Util/ImageChunker.php"
+    name=$(sed -nE "s/^[[:space:]]*public const POOL_ALIAS_PREFIX = '([.a-z-]+)';$/\1/p" "$class") || return 1
+    [[ $name =~ ^\.[a-z][a-z-]*-$ ]] || return 1
+    printf '%s\n' "$name"
+}
+
 setSELinuxContext() {
     # setSELinuxContext <directory> <type-to-register> <acceptable-type>...
     #
@@ -7856,6 +7863,14 @@ setSELinuxContext() {
     command -v selinuxenabled >>$error_log 2>&1 || return 0
     selinuxenabled || return 0
     [[ -d $dir ]] || return 0
+    local -a excluded=()
+    local alias aliasName
+    if [[ $register == fog_share_t ]]; then
+        aliasName=$(_storagePoolAliasName) || return 1
+        for alias in "${dir%/}/$aliasName"*; do
+            [[ $alias != "${dir%/}/$aliasName*" ]] && excluded+=(-e "$alias")
+        done
+    fi
     # No path in the label: dots() pads to a fixed 60 columns, and a relocated
     # $tftpdirdst -- the very case this branch exists for -- can overflow it and
     # collide with the OK/Failed. The failure output below names the path.
@@ -7886,7 +7901,12 @@ setSELinuxContext() {
             # always a stock type; now that FOG registers fog_share_t, a
             # module that failed to load makes chcon fail outright and
             # reporting OK would hide it.
-            chcon -R -t "$register" "$dir" >>$error_log 2>&1
+            if [[ ${#excluded[@]} -gt 0 ]]; then
+                find "$dir" -name "$aliasName*" -prune -o ! -type l \
+                    -exec chcon -h -t "$register" {} + >>$error_log 2>&1
+            else
+                chcon -R -t "$register" "$dir" >>$error_log 2>&1
+            fi
             local chconis=$(ls -Zd "$dir" 2>>$error_log | awk '{print $1}' | cut -d: -f3)
             if [[ $acceptable == *" $chconis "* ]]; then
                 echo "OK"
@@ -7901,7 +7921,7 @@ setSELinuxContext() {
             return 0
         fi
     fi
-    restorecon -RF "$dir" >>$error_log 2>&1
+    restorecon -RF "${excluded[@]}" "$dir" >>$error_log 2>&1
     # Check the post-condition rather than the exit code. restorecon returns 0
     # when it has no rule to apply, which is indistinguishable from success and
     # would report a still-unreadable directory as done -- the exact silence
@@ -9379,12 +9399,16 @@ renderStoragePoolExports() {
     shift 2
     local -A used=([0]=1 [1]=1) previous=() adminPaths=()
     local input
-    for input in "$@"; do
+    # The caller sets storagePoolAliasExports to the saved NFSv4 alias exports.
+    # Their live copy is empty while the installer runs.
+    for input in "$@" "${storagePoolAliasExports:-}"; do
         [[ -f $input && $input != "$old" ]] || continue
         while IFS=$'\t' read -r path fsid; do
             if [[ -n $path ]]; then adminPaths[$path]=1; fi
             if [[ -n $fsid ]]; then used[$fsid]=1; fi
         done < <(awk '
+            # The other pool file reserves this ID. It does not export the path.
+            /^# Reserved: / && match($0, /fsid=[0-9]+/) { printf "-\t%d\n", substr($0,RSTART+5,RLENGTH-5)+0; next }
             /^[[:space:]]*($|#)/ { next }
             {
                 path = $1
@@ -9463,15 +9487,13 @@ renderStoragePoolExports() {
             written[$exportpath]=1
         done
     done <<< "$plan"
-    # A skipped pool gets its IDs again when it is back, and no other pool gets
-    # them until then: a client that still has it mounted would reach the other
-    # pool. The next run reads these comments. The paths come from the previous
-    # file of the installer, never from the plan.
-    if [[ ${#storagePoolSkips[@]} -gt 0 ]]; then
-        for path in "${!kept[@]}"; do
-            [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}" || return 1
-        done
-    fi
+    # A pool that is skipped or removed gets its IDs again when it is back, and
+    # no other pool ever gets them: a client that still has it mounted would
+    # reach the other pool. The next run reads these comments. The paths come
+    # from the previous file of the installer, never from the plan.
+    for path in "${!kept[@]}"; do
+        [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}" || return 1
+    done
     return 0
 }
 
@@ -9529,6 +9551,7 @@ configureStoragePools() {
     local plan="$1" dir="${2:-/etc/fog}"
     local exports="${nfsfogexports%.exports}-pools.exports"
     local oldExports="$exports"
+    local storagePoolAliasExports="$dir/storage-pool-aliases/exports"
     # A live file is there when it could not be set aside. It is the one to
     # replace, so its pools are not exports of the administrator.
     [[ ! -e $exports ]] && _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"

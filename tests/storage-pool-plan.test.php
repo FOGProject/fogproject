@@ -311,6 +311,16 @@ foreach ([[poolRow(7, $good), poolRow(12, $good, 'u-old')], [poolRow(12, $good, 
     check('auto: a root that another record exports has no skip line', null === $err && "7\t$good\n" === $out);
 }
 
+// The boot plan carries the verified UUID without changing the v3 plan.
+[$out, $err] = runPlan([poolRow(7, $good), poolRow(12, $good)], 'aliases');
+check('aliases: retain the canonical id and its verified UUID', null === $err && "7\t$good\tu-1\n" === $out);
+StoragePaths::$mounted["$good/dev"] = 'u-other';
+[$out, $err] = runPlan([poolRow(7, $good)], 'aliases');
+check('aliases: omit both rows when dev has a different UUID', null === $err && '' === $out);
+[$out, $err] = runPlan([poolRow(7, $good), poolRow(8, $real)], 'aliases');
+check('aliases: emit only the healthy pool without v3 skip records', null === $err && "8\t$real\tu-1\n" === $out);
+StoragePaths::$mounted["$good/dev"] = 'u-1';
+
 // Manual mode.
 [$out, $err] = runPlan([poolRow(7, $good), poolRow(8, $link), poolRow(9, $nodev), poolRow(10, $nouuid, null)], 'manual');
 check(

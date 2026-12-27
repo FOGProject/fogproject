@@ -27,6 +27,11 @@ $t = new FogChecks();
  */
 class FakeSizeFs extends \FOG\Net\FOGSSH
 {
+    public function sftp_realpath($path)
+    {
+        return $path;
+    }
+
     /** @var array path => int size | 'dir' */
     public $tree = [];
 

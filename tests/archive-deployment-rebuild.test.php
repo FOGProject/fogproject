@@ -80,6 +80,12 @@ mkdir($deploy . '/10');
 mkdir($deploy . '/unrelated');
 $test->check('orphan scan merges staging and published paths and ignores other directories',
     [10] === ImageArchiveStore::deploymentDirectories($root, $server));
+$alias = $root . '/.fog-pools-42';
+symlink($root, $alias);
+$test->check('orphan scan rejects a reserved pool alias root',
+    [] === ImageArchiveStore::deploymentDirectories($alias, $server));
+$test->check('archive placement rejects a reserved alias in the target path',
+    !ImageArchiveStore::validNewPath('nested/.fog-pools-42/image'));
 // No archived deploy yet: the deploy folder does not exist (#3493).
 $bare = $root . '/bare';
 mkdir($bare . '/.chunks/' . $server, 0755, true);

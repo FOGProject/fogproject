@@ -617,7 +617,7 @@ is "$(grep "^$T/other" "$POOLS" | grep -o 'fsid=[0-9]*' | tr '\n' ' ')" 'fsid=6 
 poolStep "6"$'\t'"$B"$'\n'"7"$'\t'"$G"
 is "$(grep "^${B// /\\\\040}" "$POOLS" | grep -o 'fsid=[0-9]*' | tr '\n' ' ')" 'fsid=2 fsid=3 ' 'the name resolves again: the pool has its old IDs'
 poolStep "skip"$'\t'"9"$'\t'"name"$'\t'"/pool of another node"$'\n'"6"$'\t'"$B"$'\n'"7"$'\t'"$G"
-is "$(cat "$T/screen")$(grep Reserved "$POOLS")" '' 'a pool that this machine never exported: no warning and no reservation'
+is "$(cat "$T/screen")$(grep 'another' "$POOLS")" '' 'a pool that this machine never exported: no warning and no reservation'
 
 # A disk that went read-only after the earlier run made the markers. Only root
 # can mount one, so the touch of the shell child answers as on such a disk.
@@ -656,10 +656,18 @@ is "$(grep "^$T/new" "$POOLS" | grep -o 'fsid=[0-9]*' | tr '\n' ' ')" 'fsid=6 fs
 poolStep "6"$'\t'"$B"$'\n'"7"$'\t'"$G"$'\n'"8"$'\t'"$T/new"
 is "$(grep -o 'fsid=[0-9]*' "$POOLS" | tr '\n' ' ')" 'fsid=2 fsid=3 fsid=4 fsid=5 fsid=6 fsid=7 ' 'the dead pool is back: each pool has its own IDs'
 poolStep "7"$'\t'"$G"
-is "$(cat "$POOLS")" '# Written by the FOG installer for additional storage pools.'$'\n'"$goodLines" \
-    'two pools are removed and none is skipped: no ID stays reserved'
+gone="# Reserved: $T/new fsid=6"$'\n'"# Reserved: $T/new/dev fsid=7"
+gone+=$'\n'"# Reserved: ${B// /\\040} fsid=2"$'\n'"# Reserved: ${B// /\\040}/dev fsid=3"
+is "$(sort "$POOLS")" "$(sort <<< '# Written by the FOG installer for additional storage pools.'$'\n'"$goodLines"$'\n'"$gone")" \
+    'two pools are removed: their IDs stay reserved'
+mkdir -p "$T/later/dev"
+poolStep "7"$'\t'"$G"$'\n'"9"$'\t'"$T/later"
+is "$(grep "^$T/later" "$POOLS" | grep -o 'fsid=[0-9]*' | tr '\n' ' ')" 'fsid=8 fsid=9 ' 'a new pool does not get the IDs of a removed one'
 poolStep ''
-is "$(cat "$POOLS")" '# Written by the FOG installer for additional storage pools.' 'the last pool is removed: the file as before'
+is "$(grep -v '^#' "$POOLS")" '' 'the last pool is removed: no pool export'
+is "$(grep -c '^# Reserved: ' "$POOLS") $(grep -cv '^# ' "$POOLS")" '8 0' 'the last pool is removed: the file has the header and the reserved IDs'
+poolStep "7"$'\t'"$G"
+is "$(grep -v '^#' "$POOLS")" "$goodLines" 'a removed pool is back: it has its old IDs'
 rm -f "$POOLS" "$T"/web/*
 poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"
 is "$(ls "$T/web" "$T/etc/exports.d" | grep pools)" '' 'no pool ready, and none before: no file is written'

@@ -12,6 +12,8 @@
  */
 namespace FOG\Net;
 
+use FOG\Util\SyncPathRules;
+
 /**
  * The send path of ADR 0046, step 1: PHP decides, the web server sends.
  *
@@ -133,6 +135,7 @@ class ContentSender
             return false;
         }
         if ($real === false
+            || SyncPathRules::isPoolAliasPath($real)
             || strpos($real, $root . '/') !== 0
             || !is_file($real)
             || !is_readable($real)

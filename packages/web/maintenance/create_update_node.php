@@ -450,7 +450,9 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
             }
             $paths = [];
             $skips = [];
-            $manual = ($stripped['mode'] ?? '') === 'manual';
+            $mode = $stripped['mode'] ?? '';
+            $manual = $mode === 'manual';
+            $aliases = $mode === 'aliases';
             foreach (StoragePaths::installerPools($ip, true) as $pool) {
                 $id = (int)$pool['snpID'];
                 $path = rtrim($pool['snpPath'], '/');
@@ -465,7 +467,7 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
                 if (!preg_match('~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D', $path)
                     || array_intersect(['.', '..'], explode('/', $path))
                 ) {
-                    if (!$isUnknown) {
+                    if (!$isUnknown && !$aliases) {
                         printf("skip\t%d\tpath\t\n", $id);
                     }
                     continue;
@@ -504,15 +506,21 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
                         continue;
                     }
                 }
-                $paths[$path] = $paths[$path] ?? $id;
+                $paths[$path] = $paths[$path] ?? [$id, $pool['snpFilesystemUUID']];
             }
             // Two records of one machine can name one folder. It is not
             // skipped when one of them exports it.
-            foreach (array_diff_key($skips, $paths) as $path => [$id, $code]) {
-                printf("skip\t%d\t%s\t%s\n", $id, $code, $path);
+            if (!$aliases) {
+                foreach (array_diff_key($skips, $paths) as $path => [$id, $code]) {
+                    printf("skip\t%d\t%s\t%s\n", $id, $code, $path);
+                }
             }
-            foreach ($paths as $path => $id) {
-                printf("%d\t%s\n", $id, $path);
+            foreach ($paths as $path => [$id, $uuid]) {
+                if ($aliases) {
+                    printf("%d\t%s\t%s\n", $id, $path, $uuid);
+                } else {
+                    printf("%d\t%s\n", $id, $path);
+                }
             }
         } else {
             if (!function_exists('posix_geteuid') || 0 !== posix_geteuid() || FOGService::onStorageNodeInstall()) {

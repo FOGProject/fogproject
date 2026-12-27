@@ -45,6 +45,17 @@ final class SyncPathRules
     public const SNAPIN_PICK_STAGE = '.fog-snapin-pick';
 
     /**
+     * Whether a FOG file operation names a reserved NFSv4 pool alias.
+     *
+     * @param string $path Absolute or relative path.
+     * @return bool
+     */
+    public static function isPoolAliasPath(string $path): bool
+    {
+        return ImageChunker::isPoolAliasPath($path);
+    }
+
+    /**
      * One folder name. The first character refuses `.`, `..`, a dot-folder
      * and a leading `-`. The class refuses a space, a quote, a glob
      * character, a backslash and non-ASCII.

@@ -626,6 +626,9 @@ class Image extends FOGController
      */
     private function _assertPathFree(string $path)
     {
+        if (SyncPathRules::isPoolAliasPath($path)) {
+            throw new \InvalidArgumentException(_('The image path uses the reserved NFS pool alias folder.'), 400);
+        }
         $mine = StorageNode::plainPath($path);
         if ('' === $mine) {
             throw new \InvalidArgumentException(

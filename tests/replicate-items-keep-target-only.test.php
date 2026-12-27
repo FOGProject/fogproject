@@ -58,9 +58,12 @@ $ftpBody = str_replace(
 require_once __DIR__ . '/lib/file-hash-fakes.php';
 FileHashFakes::install();
 require_once $root . '/Service/FileHashCache.php';
+require_once $root . '/Util/SyncPathRules.php';
+require_once $root . '/Util/ImageChunker.php';
 
 $harness = "namespace FOGTest;\n"
     . "use FOG\\Service\\FileHashCache;\n"
+    . "use FOG\\Util\\SyncPathRules;\n"
     . "class SyncPath { const EXCLUDED_REGEX = '.srvprivate'; }\n"
     . "class Route {\n"
     . "    public static \$nodes = [];\n"
@@ -103,6 +106,7 @@ $harness = "namespace FOGTest;\n"
     . "    public \$remote = [];\n"
     . "    public \$deleted = [];\n"
     . "    public function connect() { return true; }\n"
+    . "    public function realDir(\$path) { return rtrim(\$path, '/'); }\n"
     . "    public function lastFailure() { return ''; }\n"
     . "    public function delete(\$p) { \$this->deleted[] = \$p; }\n"
     . "    public function size(\$p) { return \$this->remote[basename(\$p)] ?? null; }\n"
