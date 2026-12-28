@@ -1115,8 +1115,10 @@ class Task extends TaskType
                     if ((int)$this->get('id') < 1) {
                         $Image = new Image($imageID);
                         ImagingEngine::assertWimMedia($Image);
-                        if (!$type->isCapture()) {
-                            StoragePaths::assertDeployable($Image, (int)$this->get('storagegroupID'));
+                        if ($type->isMulticast()) {
+                            StoragePaths::assertMulticast($Image, (int)$this->get('storagegroupID'));
+                        } elseif (!$type->isCapture()) {
+                            StoragePaths::assertDeployable($Image, (int)$this->get('storagegroupID'), (int)$this->get('storagenodeID'));
                         }
                     }
                 }

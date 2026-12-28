@@ -2080,7 +2080,7 @@ class Group extends FOGController
                 );
                 if (null === $archiveGeneration) {
                     // Before anything is canceled or written.
-                    StoragePaths::assertDeployable($Image, ...array_map(static function (array $bucket): int {
+                    StoragePaths::assertMulticast($Image, ...array_map(static function (array $bucket): int {
                         return (int)$bucket['group']->get('id');
                     }, array_values($buckets)));
                 }
@@ -2374,8 +2374,23 @@ class Group extends FOGController
                 foreach (array_filter(array_unique(array_column($rowImages, 'imageID'))) as $rowImageID) {
                     $RowImage = new Image($rowImageID);
                     ImagingEngine::assertWimMedia($RowImage);
-                    if ($TaskType->isDeploy) {
+                    if (!$TaskType->isDeploy) {
+                        continue;
+                    }
+                    if (!self::$HookManager->hasListeners('HOST_NEW_SETTINGS')) {
                         StoragePaths::assertDeployable($RowImage);
+                        continue;
+                    }
+                    // A location can give each host its own storage. Asked for
+                    // each host only when a pool of the image is out.
+                    if (!StoragePaths::isPartlyServed($RowImage)) {
+                        continue;
+                    }
+                    foreach ($imageMap as $rowHostID => $hostImageID) {
+                        if ((int)$rowImages[$hostImageID]['imageID'] === (int)$rowImageID) {
+                            $type = $TaskType;
+                            (new Host($rowHostID))->assertDeployTarget($RowImage, $type);
+                        }
                     }
                 }
                 // Past the one-host check: cancel the leftover snapins of the

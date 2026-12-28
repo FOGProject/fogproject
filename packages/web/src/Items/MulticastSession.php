@@ -152,7 +152,11 @@ class MulticastSession extends FOGController
             ImagingEngine::assertAllowed($this->getImage(), true);
             // Not the session of a site: its parent passed this.
             if ((int)$this->get('parentID') < 1) {
-                StoragePaths::assertDeployable($this->getImage(), (int)$this->get('storagegroupID'));
+                // With no group of its own it is in the one of the image.
+                StoragePaths::assertMulticast(
+                    $this->getImage(),
+                    (int)$this->get('storagegroupID') ?: (int)$this->getImage()->getStorageGroup()->get('id')
+                );
             }
         }
         return parent::save();
@@ -2961,7 +2965,7 @@ class MulticastSession extends FOGController
         // Under Require Verified the master needs a verified copy (#2429),
         // refused before anything is canceled.
         DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
-        StoragePaths::assertDeployable($Image, (int)$StorageGroup->get('id'));
+        StoragePaths::assertMulticast($Image, (int)$StorageGroup->get('id'));
         // Read before anything is canceled too (#3535).
         $siteID = $this->_retrySite($hostIDs);
         // Past every check: a Deploy starts clean, so cancel the snapins an

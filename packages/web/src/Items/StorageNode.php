@@ -47,6 +47,14 @@ class StorageNode extends FOGController
      */
     public $location_url = '';
     /**
+     * True when StorageGroup::getOptimalStorageNode() chose this node without
+     * knowing the image, for example for a location with no node of its own. Then
+     * another node of the group is as good (#4172).
+     *
+     * @var bool
+     */
+    public $isGroupPick = false;
+    /**
      * How long imagingBudgetMbps() keeps a link speed above 0, in seconds.
      *
      * @var int
@@ -1225,15 +1233,11 @@ class StorageNode extends FOGController
      */
     public function getClientLoad()
     {
-        if ($this->getUsedSlotCount() + $this->getQueuedSlotCount() < 0) {
-            return 0;
-        }
         if ($this->get('maxClients') < 1) {
             return 0;
         }
-        return (float) (
-            $this->getUsedSlotCount() + $this->getQueuedSlotCount()
-        ) / $this->get('maxClients');
+        // Each count is a query, so each is read once.
+        return (float)($this->getUsedSlotCount() + $this->getQueuedSlotCount()) / $this->get('maxClients');
     }
     /**
      * Load used tasks.

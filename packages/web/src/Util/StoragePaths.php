@@ -44,6 +44,12 @@ class StoragePaths extends FOGBase
      */
     const FACTS_AGE = 3600;
     /**
+     * The order of selections(): the masters first.
+     *
+     * @var string
+     */
+    private const MASTERS_FIRST = 'ORDER BY n.ngmIsMasterNode DESC, n.ngmID';
+    /**
      * The answer of lockPlaces() before the first save of asOneChange().
      *
      * @var array|null
@@ -828,7 +834,7 @@ class StoragePaths extends FOGBase
     {
         return self::statement(
             'SELECT n.ngmID AS nodeID, n.ngmGroupID AS groupID, n.ngmMemberName AS nodeName, n.ngmHostname AS nodeAddress, '
-            . 'n.ngmIsEnabled AS nodeEnabled, n.ngmMaxClients AS maxClients, n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacyFtpPath, n.ngmIsExternal AS isExternal, '
+            . 'n.ngmIsEnabled AS nodeEnabled, n.ngmIsMasterNode AS isMaster, n.ngmMaxClients AS maxClients, n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacyFtpPath, n.ngmIsExternal AS isExternal, '
             . 'i.ionImageID AS imageID, i.ionMoving AS moving, i.ionPathID AS poolID, '
             . 'p.snpPath AS poolPath, p.snpFtpPath AS poolFtpPath, p.snpEnabled AS poolEnabled, p.snpFilesystemUUID AS poolUuid, '
             . 'd.snpID AS defaultID, d.snpPath AS defaultPath, d.snpFtpPath AS defaultFtpPath, d.snpEnabled AS defaultEnabled, '
@@ -1226,59 +1232,196 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * The nodes that can serve an image now, or that nobody knows about, in the
+     * order given (#4172). The choice of a node asks this, and the admission of
+     * a deploy follows the same rule, whyNotServed().
+     *
+     * One read, and no node is asked. When that read fails, every node stays:
+     * the check of the chosen node then says what is wrong.
+     *
+     * @param int[] $nodeIDs
+     *
+     * @return int[] empty when none can serve
+     */
+    public static function servableNodes(int $imageID, array $nodeIDs): array
+    {
+        $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
+        if ($imageID < 1 || !$nodeIDs) {
+            return $nodeIDs;
+        }
+        try {
+            $rows = self::selections($imageID, 'WHERE n.ngmID IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ')', $nodeIDs);
+        } catch (\PDOException $e) {
+            self::logFault($e->getMessage());
+            return $nodeIDs;
+        }
+        $refused = [];
+        foreach ($rows as $row) {
+            if ('' !== self::whyNotServed($row)) {
+                $refused[] = (int)$row['nodeID'];
+            }
+        }
+        return array_values(array_diff($nodeIDs, $refused));
+    }
+
+    /**
+     * Is there a node, in any storage group, that cannot serve an image now?
+     *
+     * @param object $image The image that holds the files.
+     *
+     * @throws \PDOException when the read fails
+     */
+    public static function isPartlyServed($image): bool
+    {
+        foreach (self::selections((int)$image->get('id'), '', []) as $row) {
+            if ('' !== self::whyNotServed($row)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Refuse a deploy before its task is made, when no storage node can serve
      * the image: each copy is in a storage pool that is turned off, or is not
-     * mounted (#4172). Each writer of a new deploy of the current generation
-     * asks this.
+     * mounted (#4172). Each writer of a new unicast deploy of the current
+     * generation asks this.
      *
      * One copy that can serve, or that nobody knows about, lets the deploy
      * start. The computer still asks its own node at its boot, and that check
      * decides. This one asks no node over SSH.
      *
-     * @param object $image       The image that holds the files.
-     * @param int    ...$groupIDs The storage groups of the deploy. A location
-     *                            can choose one that the image is not in. An ID
-     *                            below 1 is none.
+     * @param object $image   The image that holds the files.
+     * @param int    $groupID The storage group of the task, 0 for none. It
+     *                        counts besides the groups of the image.
+     * @param int    $nodeID  The storage node of the task, 0 for none. It counts
+     *                        also when it is disabled or has no client slots,
+     *                        because a location can send a host there.
      *
      * @throws DeployRefused code 400
      * @throws \PDOException when a read fails, so nothing starts
      */
-    public static function assertDeployable($image, int ...$groupIDs): void
+    public static function assertDeployable($image, int $groupID = 0, int $nodeID = 0): void
     {
         $imageID = (int)$image->get('id');
-        if ($imageID < 1) {
-            return;
-        }
         // Plain SQL: a list of the API leaves out the nodes that the user
         // cannot see, and a computer can still get the image from those. An
         // image with no group row is on the lowest group.
-        $rows = self::selections(
+        self::refuseUnserved($image, self::selections(
             $imageID,
             'WHERE n.ngmGroupID IN (SELECT igaStorageGroupID FROM imageGroupAssoc WHERE igaImageID = ?) '
             . 'OR (n.ngmGroupID = (SELECT MIN(ngID) FROM nfsGroups) '
             . 'AND NOT EXISTS (SELECT 1 FROM imageGroupAssoc WHERE igaImageID = ?)) '
-            . ($groupIDs ? 'OR n.ngmGroupID IN (' . implode(',', array_fill(0, count($groupIDs), '?')) . ') ' : '')
-            . 'ORDER BY n.ngmIsMasterNode DESC, n.ngmID',
-            array_merge([$imageID, $imageID], array_values($groupIDs))
+            . 'OR n.ngmGroupID = ? OR n.ngmID = ? ' . self::MASTERS_FIRST,
+            [$imageID, $imageID, $groupID, $nodeID]
+        ), 'any', $nodeID);
+    }
+
+    /**
+     * assertDeployable() for a host that a listener, such as the Location
+     * plugin, sends to one storage node or to one storage group. No other node
+     * counts then.
+     *
+     * @param object      $image The image that holds the files.
+     * @param object|null $node  The storage node, null when only the group is set.
+     * @param object|null $group The storage group.
+     *
+     * @throws DeployRefused code 400
+     * @throws \PDOException when a read fails, so nothing starts
+     */
+    public static function assertDeployableFrom($image, $node, $group): void
+    {
+        if (null === $node && null === $group) {
+            self::assertDeployable($image);
+            return;
+        }
+        $rows = self::selections(
+            (int)$image->get('id'),
+            (null !== $node ? 'WHERE n.ngmID = ? ' : 'WHERE n.ngmGroupID = ? ') . self::MASTERS_FIRST,
+            [(int)(null !== $node ? $node : $group)->get('id')]
         );
-        // As StorageGroup::deployNodeIDs(): the enabled nodes of a group with
-        // client slots, or every node when it has none.
+        self::refuseUnserved($image, $rows, 'host');
+    }
+
+    /**
+     * Refuse a multicast deploy when the node that sends it cannot serve the
+     * image. Only the master of the storage group sends, so a copy on another
+     * node does not help.
+     *
+     * @param object $image       The image that holds the files.
+     * @param int    ...$groupIDs The storage group of each session.
+     *
+     * @throws DeployRefused code 400
+     * @throws \PDOException when a read fails, so nothing starts
+     */
+    public static function assertMulticast($image, int ...$groupIDs): void
+    {
+        if (!$groupIDs) {
+            return;
+        }
+        $rows = self::selections(
+            (int)$image->get('id'),
+            'WHERE n.ngmGroupID IN (' . implode(',', array_fill(0, count($groupIDs), '?')) . ') ' . self::MASTERS_FIRST,
+            array_values($groupIDs)
+        );
+        foreach (array_unique(array_column($rows, 'groupID')) as $groupID) {
+            // As StorageGroup::getMasterStorageNode(), without its probe: the
+            // enabled masters, or the first node of a group with none.
+            $nodes = self::usableRows(array_values(array_filter($rows, static function (array $row) use ($groupID): bool {
+                return $row['groupID'] === $groupID;
+            })));
+            $masters = array_filter($nodes, static function (array $row): bool {
+                return 1 === (int)$row['nodeEnabled'] && 1 === (int)$row['isMaster'];
+            });
+            self::refuseUnserved($image, $masters ?: array_slice($nodes, 0, 1), 'multicast');
+        }
+    }
+
+    /**
+     * The nodes that a deploy can choose from, as StorageGroup::deployNodeIDs():
+     * the enabled nodes of a group with client slots, or every node of a group
+     * that has none.
+     *
+     * @param list<array<string, mixed>> $rows   Rows of selections().
+     * @param int                        $nodeID A node that counts in any case.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function usableRows(array $rows, int $nodeID = 0): array
+    {
         $isUsable = static function (array $row): bool {
             return 1 === (int)$row['nodeEnabled'] && (int)$row['maxClients'] > 0;
         };
         $served = array_column(array_filter($rows, $isUsable), 'groupID', 'groupID');
+        return array_values(array_filter($rows, static function (array $row) use ($isUsable, $served, $nodeID): bool {
+            return !isset($served[$row['groupID']]) || $isUsable($row) || $nodeID === (int)$row['nodeID'];
+        }));
+    }
+
+    /**
+     * @param object                     $image The image.
+     * @param list<array<string, mixed>> $rows  The nodes of the deploy, from
+     *                                          selections().
+     * @param string                     $kind  See deployRefusal().
+     * @param int                        $nodeID See usableRows().
+     *
+     * @throws DeployRefused code 400, when none of these nodes can serve
+     */
+    private static function refuseUnserved($image, array $rows, string $kind, int $nodeID = 0): void
+    {
+        $serving = [];
         $refusal = '';
-        foreach ($rows as $row) {
-            if (isset($served[$row['groupID']]) && !$isUsable($row)) {
-                continue;
-            }
+        foreach (self::usableRows($rows, $nodeID) as $row) {
             $why = self::whyNotServed($row);
             if ('' === $why) {
-                return;
+                $serving[] = (int)$row['nodeID'];
+            } else {
+                $refusal = $refusal ?: self::deployRefusal($image, $row, $why, $kind);
             }
-            $refusal = $refusal ?: self::deployRefusal($image, $row, $why);
         }
-        if ('' !== $refusal) {
+        // Under Require Verified a copy that is not verified cannot serve
+        // either. Asked only when a pool is out.
+        if ('' !== $refusal && (!$serving || !DeployPolicy::filterCandidates((int)$image->get('id'), $serving))) {
             throw new DeployRefused($refusal, HTTPResponseCodes::HTTP_BAD_REQUEST);
         }
     }
@@ -1333,22 +1476,38 @@ class StoragePaths extends FOGBase
      * @param object               $image The image.
      * @param array<string, mixed> $row   A row of selections().
      * @param string               $why   From whyNotServed().
+     * @param string               $kind  'any' node, only the nodes of the 'host',
+     *                                    or 'multicast', which has one sender.
      */
-    private static function deployRefusal($image, array $row, string $why): string
+    private static function deployRefusal($image, array $row, string $why, string $kind): string
     {
         $name = WimEdition::shownName((int)$image->get('id'), (string)$image->get('name'));
         if (!self::canName((int)$row['nodeID'])) {
-            return sprintf(
-                _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.'),
-                $name
-            );
+            $texts = [
+                'any' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.'),
+                'host' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node for this host can serve it.'),
+                'multicast' => _('The image %s cannot be deployed. Its storage pool on the storage node that sends the multicast is turned off, or its disk is not mounted.')
+            ];
+            return sprintf($texts[$kind], $name);
         }
         $texts = [
-            'off' => _('The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node can serve it.'),
-            'gone' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node can serve it.'),
-            'recorded' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
+            'any' => [
+                'off' => _('The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node can serve it.'),
+                'gone' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node can serve it.'),
+                'recorded' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
+            ],
+            'host' => [
+                'off' => _('The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node for this host can serve it.'),
+                'gone' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node for this host can serve it.'),
+                'recorded' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node for this host can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
+            ],
+            'multicast' => [
+                'off' => _('The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and its storage pool %2$s is turned off.'),
+                'gone' => _('The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and the disk of its storage pool %2$s is not mounted.'),
+                'recorded' => _('The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and the disk of its storage pool %2$s was not mounted at the last check. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
+            ]
         ];
-        return sprintf($texts[$why], $name, $row[self::selectedPool($row) . 'Path'], $row['nodeName']);
+        return sprintf($texts[$kind][$why], $name, $row[self::selectedPool($row) . 'Path'], $row['nodeName']);
     }
 
     /**

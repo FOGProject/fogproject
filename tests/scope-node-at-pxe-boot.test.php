@@ -382,6 +382,34 @@ $results[] = [
     'a full plugin node is still moved by the overflow step'
 ];
 
+// The storage pool of the image is off on the idler site node (#4172).
+$out = renderScope(
+    $base + ['host' => scopeTask($deploy), 'nodeLoads' => [2 => 0.0, 3 => 0.9], 'storagePoolRoots' => [2 => null]]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/') && $has($out, '#harness-task-node 3'),
+    'a site node whose storage pool is off is no candidate'
+];
+$out = renderScope(
+    $base + ['host' => scopeTask($deploy), 'storagePoolRoots' => [2 => null, 3 => null]]
+);
+$results[] = [
+    !$has($out, 'storage=10.0.0.2:') && !$has($out, 'storage=10.0.0.3:') && $has($out, 'storage=10.0.0.'),
+    'with the storage pool off on each site node the pick of the group is used'
+];
+// A plugin node keeps its place, and the boot refuses it.
+$out = renderScope($hook + ['storagePoolRoots' => [3 => null]]);
+$results[] = [
+    !$has($out, 'storage=10.0.0.') && $has($out, 'Assigned storage path is unavailable'),
+    'a node that a plugin sets is not replaced when its storage pool is off'
+];
+// A location with no node of its own gives the pick of its group.
+$out = renderScope($hook + ['storagePoolRoots' => [3 => null], 'groupPicks' => [3]]);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/') && $has($out, '#harness-task-node 1'),
+    'a node that a pick without the image gave is picked again when its storage pool is off'
+];
+
 // Every site node is full: the chosen one stays, and the overflow step is
 // not asked, so the client waits at check-in instead of crossing the WAN.
 $out = renderScope(

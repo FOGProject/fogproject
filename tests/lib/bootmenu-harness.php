@@ -583,6 +583,16 @@ class StorageGroup extends StubModel
         $ids = self::$eligible[(int)$this->get('id')] ?? [];
         return in_array($nodeID, $ids, true) ? new StorageNode($nodeID) : null;
     }
+    /** @var int[] The nodes that a hook got from a pick without the image. */
+    public static $groupPicks = [];
+    /** The rule is tests/deploy-pool-admission-db.test.php's. */
+    public static function repick($node, int $imageID)
+    {
+        $id = (int)$node->get('id');
+        return !in_array($id, self::$groupPicks, true) || StoragePaths::servableNodes($imageID, [$id])
+            ? $node
+            : (new self($node->getStorageGroup()->get('id')))->getOptimalStorageNode($imageID);
+    }
     /**
      * The node a deploy reads from.
      *
@@ -2685,6 +2695,14 @@ class StoragePaths
         }
         return self::resolve($image, $node, $checkLocalMount)
             + ['managed' => array_key_exists((int)$node->get('id'), self::$roots)];
+    }
+
+    /** The nodes whose store is there: a refused root is a pool that is off. */
+    public static function servableNodes(int $imageID, array $nodeIDs): array
+    {
+        return array_values(array_filter(array_map('intval', $nodeIDs), static function (int $id): bool {
+            return !array_key_exists($id, self::$roots) || null !== self::$roots[$id];
+        }));
     }
 
     /** @var array<int, int|string|false> The pool of the image, 'off', or false for a database fault, by node ID. */

@@ -2469,22 +2469,14 @@ class Host extends FOGController
      * @throws \Exception When the group is not valid, does not hold the image,
      *                    or has no node.
      *
-     * @return array group (StorageGroup) and node (StorageNode).
+     * @return array group (StorageGroup), node (StorageNode), and limit: the
+     *               node and the group that a listener set, each null when it
+     *               set none.
      */
     public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, ?int $archiveGeneration = null, bool $archivedMulticast = false)
     {
         $isCapture = $TaskType->isCapture;
-        $Host = $this;
-        $StorageGroup = $StorageNode = null;
-        self::$HookManager->processEvent(
-            'HOST_NEW_SETTINGS',
-            [
-                'Host' => &$Host,
-                'StorageNode' => &$StorageNode,
-                'StorageGroup' => &$StorageGroup,
-                'TaskType' => &$TaskType
-            ]
-        );
+        [$StorageNode, $StorageGroup] = $this->_listenerTarget($TaskType);
         $sourceNodes = null === $archiveGeneration ? null
             : (new ImageArchiveManager())->deploymentNodeIDs((int)$Image->get('id'), $archiveGeneration);
         // An archived generation (#3332): the host's own node, the one a
@@ -2508,6 +2500,7 @@ class Host extends FOGController
             $StorageGroup instanceof StorageGroup
             && $StorageGroup->isValid()
         );
+        $limit = self::_deployLimit($StorageNode, $StorageGroup);
         if (!$hookGroup) {
             $StorageGroup = $Image->getStorageGroup();
         }
@@ -2545,7 +2538,7 @@ class Host extends FOGController
             if (!$isCapture && !$archivedMulticast) {
                 DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
             }
-            return ['group' => $StorageGroup, 'node' => $StorageNode];
+            return ['group' => $StorageGroup, 'node' => $StorageNode, 'limit' => $limit];
         }
         // The creation layer of the deploy policy (#2429): a clear reason when
         // the task is made. One filtered pick does it for a node this method
@@ -2577,6 +2570,7 @@ class Host extends FOGController
             }
         } elseif (!$isCapture && null === $sourceNodes) {
             // A node a listener chose has not been through the pick above.
+            $StorageNode = StorageGroup::repick($StorageNode, (int)$Image->get('id'));
             DeployPolicy::assertNodeVerified($Image, $StorageNode);
         }
         if (null !== $sourceNodes && !self::_canServeArchive($StorageNode, $sourceNodes)) {
@@ -2597,7 +2591,66 @@ class Host extends FOGController
             // storage group checks above, not as a server fault.
             throw null === $archiveGeneration ? new \Exception($msg) : new DeployRefused($msg);
         }
-        return ['group' => $StorageGroup, 'node' => $StorageNode];
+        return ['group' => $StorageGroup, 'node' => $StorageNode, 'limit' => $limit];
+    }
+    /**
+     * The storage node and group that a listener, such as the Location plugin,
+     * gives this host.
+     *
+     * @param object $TaskType The task type. By reference, as the listener gets
+     *                         it that way.
+     *
+     * @return array [node, group] as the listener left them, null when it set none
+     */
+    private function _listenerTarget(&$TaskType): array
+    {
+        $Host = $this;
+        $StorageGroup = $StorageNode = null;
+        self::$HookManager->processEvent(
+            'HOST_NEW_SETTINGS',
+            [
+                'Host' => &$Host,
+                'StorageNode' => &$StorageNode,
+                'StorageGroup' => &$StorageGroup,
+                'TaskType' => &$TaskType
+            ]
+        );
+        return [$StorageNode, $StorageGroup];
+    }
+    /**
+     * The storage that a deploy cannot leave: the node that a listener set, or
+     * its group when a pick chose the node (StorageNode::$isGroupPick).
+     *
+     * @param object|null $StorageNode  From _listenerTarget().
+     * @param object|null $StorageGroup From _listenerTarget().
+     *
+     * @return array [node, group], each null for no limit
+     */
+    private static function _deployLimit($StorageNode, $StorageGroup): array
+    {
+        if ($StorageNode instanceof StorageNode && $StorageNode->isValid()) {
+            return $StorageNode->isGroupPick ? [null, $StorageNode->getStorageGroup()] : [$StorageNode, null];
+        }
+        return [null, $StorageGroup instanceof StorageGroup && $StorageGroup->isValid() ? $StorageGroup : null];
+    }
+    /**
+     * Refuse a unicast deploy to this host when no storage node that it can use
+     * can serve the image (#4172). For the group deploy, which picks no node.
+     *
+     * @param Image  $Image    The image that holds the files.
+     * @param object $TaskType The task type.
+     *
+     * @throws DeployRefused code 400, and it names the host
+     *
+     * @return void
+     */
+    public function assertDeployTarget($Image, $TaskType): void
+    {
+        try {
+            StoragePaths::assertDeployableFrom($Image, ...self::_deployLimit(...$this->_listenerTarget($TaskType)));
+        } catch (DeployRefused $e) {
+            throw new DeployRefused(sprintf('%s: %s', $this->get('name'), $e->getMessage()), $e->getCode(), $e);
+        }
     }
     /**
      * Whether a node can serve an archived generation: it holds the
@@ -3103,8 +3156,10 @@ class Host extends FOGController
                 // The last refusal before the first write (#3973). An
                 // archived generation is Partclone, whatever the image is now.
                 if (null === $archiveGeneration && null === $multicastGeneration && !$archivedJoin) {
-                    if (!$isCapture) {
-                        StoragePaths::assertDeployable($Image, (int)$StorageGroup->get('id'));
+                    if ($TaskType->isMulticast) {
+                        StoragePaths::assertMulticast($Image, (int)$StorageGroup->get('id'));
+                    } elseif (!$isCapture) {
+                        StoragePaths::assertDeployableFrom($Image, ...$target['limit']);
                     }
                     ImagingEngine::assertWimMedia($Image);
                 }

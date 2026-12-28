@@ -20,10 +20,13 @@ use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
+use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\User;
 use FOG\Router\MetricsCache;
 use FOG\Router\Route;
+use FOG\Util\DeployPolicy;
 use FOG\Util\StoragePaths;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
@@ -143,9 +146,9 @@ $thrown = static function (callable $run): ?array {
     }
     return null;
 };
-$ask = static function (int $image = 1, int ...$groups) use ($thrown): ?array {
-    return $thrown(static function () use ($image, $groups): void {
-        StoragePaths::assertDeployable(new Image($image), ...$groups);
+$ask = static function (int $image = 1, int $group = 0, int $node = 0) use ($thrown): ?array {
+    return $thrown(static function () use ($image, $group, $node): void {
+        StoragePaths::assertDeployable(new Image($image), $group, $node);
     });
 };
 $off = static function (string $ids = '10, 20') use ($pdo): void {
@@ -241,8 +244,13 @@ foreach ($cases as $what => list($text, $change)) {
 }
 $seed();
 $off();
-$t->check('a location can choose a group that the image is not in: ' . json_encode($ask(1, 2)), null === $ask(1, 2) && null === $ask(1, 0, 2));
+$t->check('a location can choose a group that the image is not in: ' . json_encode($ask(1, 2)), null === $ask(1, 2) && null === $ask(1, 0, 3));
 $t->check('an image in no pool asks no disk', null === $ask(2) && !file_exists($work . '/asked'));
+
+$seed();
+$off('10');
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0', `ngmMaxClients` = 0 WHERE `ngmID` = 2");
+$t->check('the node of the task counts when it is disabled and has no slots', $refused($offText) === $ask() && null === $ask(1, 1, 2));
 
 // This machine: the disk of now counts, not a record of it.
 $local = static function () use ($pdo, $work): void {
@@ -274,9 +282,8 @@ FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.task']]);
 $got = $ask();
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
-$t->check('no name for a user who cannot see the node: ' . json_encode($got), $refused(
-    'The image img1 cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.'
-) === $got);
+$shortText = 'The image img1 cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.';
+$t->check('no name for a user who cannot see the node: ' . json_encode($got), $refused($shortText) === $got);
 $pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');
 $got = $ask();
 $pdo->exec('RENAME TABLE `gone_imageOnNode` TO `imageOnNode`');
@@ -321,7 +328,10 @@ $writers = [
         (new Task())->set('name', 't')->set('hostID', 1)->set('typeID', 1)->set('imageID', 1)->set('stateID', 1)->save();
     }
 ];
+$sendText = 'The image img1 cannot be deployed. Multicast sends from the storage node n1, and its storage pool /pool is turned off.';
+$sends = ['a multicast of one host', 'a multicast of a group', 'a session of the image page and of the API'];
 foreach ($writers as $what => $write) {
+    $wantText = in_array($what, $sends, true) ? $sendText : $offText;
     foreach (['off' => true, 'on' => false] as $switch => $isOff) {
         $seed();
         $pdo->exec('INSERT INTO `snapinJobs` (`sjID`, `sjHostID`, `sjStateID`) VALUES (1, 1, 1)');
@@ -332,7 +342,7 @@ foreach ($writers as $what => $write) {
         $t->check(
             "$what, pools $switch: " . json_encode([$got, $after]),
             $isOff
-                ? $offText === ($got[2] ?? '') && $before === $after
+                ? $wantText === ($got[2] ?? '') && $before === $after
                 : null === $got && $before !== $after
         );
     }
@@ -353,7 +363,7 @@ foreach (['off' => true, 'on' => false] as $switch => $isOff) {
     $after = $written();
     $t->check(
         "a retry of a session, pools $switch: " . json_encode([$got, $after]),
-        $isOff ? $offText === ($got[2] ?? '') && $before === $after : null === $got && $before !== $after
+        $isOff ? $sendText === ($got[2] ?? '') && $before === $after : null === $got && $before !== $after
     );
 }
 // A stored task can still be saved, so that it can end.
@@ -364,6 +374,101 @@ $id = (int)$pdo->query('SELECT MAX(`taskID`) FROM `tasks`')->fetchColumn();
 $t->check('a stored task can still be saved', null === $thrown(static function () use ($id) {
     (new Task($id))->set('stateID', 5)->save();
 }));
+
+// ---------------------------------------------- 2b. The choice of the node
+
+/** The node of the task that was made last. */
+$nodeOf = static function () use ($pdo): int {
+    return (int)$pdo->query('SELECT `taskNFSMemberID` FROM `tasks` ORDER BY `taskID` DESC LIMIT 1')->fetchColumn();
+};
+// Node 2 is busy, so node 1 is the pick.
+$busy = static function () use ($pdo): void {
+    $pdo->exec("INSERT INTO `tasks` (`taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskNFSGroupID`, `taskNFSMemberID`) VALUES ('b', 2, 3, 1, 1, 2)");
+};
+foreach (['on' => 1, 'off' => 2] as $switch => $want) {
+    $seed();
+    $busy();
+    'off' === $switch && $off('10');
+    $got = (int)(new StorageGroup(1))->getOptimalStorageNode(1)->get('id');
+    $thrown($writers['a host']);
+    $t->check("the pick with the pool of node 1 $switch: $got, " . $nodeOf(), $want === $got && $want === $nodeOf());
+}
+$seed();
+$busy();
+$off();
+$t->check('no node can serve: the pick stays', 1 === (int)(new StorageGroup(1))->getOptimalStorageNode(1)->get('id'));
+$t->check('servableNodes keeps the order, and an image in no pool has every node', [] === StoragePaths::servableNodes(1, [2, 1])
+    && [2, 1] === StoragePaths::servableNodes(2, [2, 1]));
+
+// Multicast sends from the master only, so a copy on node 2 does not help.
+foreach (['a multicast of one host', 'a multicast of a group', 'a session of the image page and of the API'] as $what) {
+    foreach (['10' => $sendText, '20' => null] as $ids => $want) {
+        $seed();
+        $off((string)$ids);
+        $before = $written();
+        $got = $thrown($writers[$what]);
+        $t->check("$what, only the pool $ids off: " . json_encode($got), $want === ($got[2] ?? null) && (null === $want) === ($before !== $written()));
+    }
+}
+$seed();
+$off('10');
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '1' WHERE `ngmID` = 2");
+$t->check('a group with a second master that can send', null === $thrown(static function () {
+    StoragePaths::assertMulticast(new Image(1), 1);
+}));
+
+// A location: [node, group] by host. A node of 'pick' is chosen as the Location
+// plugin does it for a location with no node of its own.
+$GLOBALS['dpaPlace'] = [];
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register('HOST_NEW_SETTINGS', static function ($arguments): void {
+    list($node, $group) = $GLOBALS['dpaPlace'][(int)$arguments['Host']->get('id')] ?? [null, null];
+    if (null !== $group) {
+        $arguments['StorageGroup'] = new StorageGroup($group);
+    }
+    if (null !== $node) {
+        $arguments['StorageNode'] = 'pick' === $node ? (new StorageGroup($group))->getOptimalStorageNode() : new StorageNode($node);
+    }
+});
+$hostText = 'The image img1 cannot be deployed. Its storage pool /pool on the storage node n1 is turned off, and no other storage node for this host can serve it.';
+foreach ([
+    'the node of the location cannot serve' => [[1, 1], '10', $hostText, null],
+    'the node of the location can serve' => [[2, 1], '10', null, 2],
+    'the group of the location can serve' => [[null, 1], '10', null, 2],
+    'the location has no node of its own, and its pick cannot serve' => [['pick', 1], '10', null, 2],
+    'no node of the group of the location can serve' => [['pick', 1], '10, 20', $hostText, null]
+] as $what => list($where, $ids, $want, $node)) {
+    foreach (['a host', 'a group'] as $writer) {
+        $seed();
+        $busy();
+        // Another group of the image can serve it, but the location has this one.
+        $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`) VALUES (1, 2)');
+        $off($ids);
+        $GLOBALS['dpaPlace'] = [1 => $where];
+        $before = $written();
+        $got = $thrown($writers[$writer]);
+        $isRight = null === $want
+            ? null === $got && $before !== $written() && ('a host' !== $writer || json_encode($node) === json_encode($nodeOf()))
+            : ('a host' === $writer ? $want : "h1: $want") === ($got[2] ?? '') && $before === $written();
+        $t->check("$writer, $what: " . json_encode([$got, $nodeOf()]), $isRight);
+    }
+}
+// The reviewed case: the location names a node that is off and has no slots.
+$seed();
+$off('10');
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0', `ngmMaxClients` = 0 WHERE `ngmID` = 2");
+$GLOBALS['dpaPlace'] = [1 => [2, 1]];
+$got = $thrown($writers['a host']);
+$t->check('a location that names a disabled node with no slots: ' . json_encode([$got, $nodeOf()]), null === $got && 2 === $nodeOf());
+$GLOBALS['dpaPlace'] = [];
+
+// Require Verified: a node that is not verified is no other node.
+$seed();
+$off('10');
+FogTestHarness::callStatic('FOGBase', 'setSetting', [DeployPolicy::SETTING, DeployPolicy::REQUIRE]);
+$isRequired = DeployPolicy::isRequired();
+$got = $ask();
+FogTestHarness::callStatic('FOGBase', 'setSetting', [DeployPolicy::SETTING, DeployPolicy::OFF]);
+$t->check('Require Verified, and the node that can serve has no verified copy: ' . json_encode([$isRequired, $got]), $isRequired && $refused($offText) === $got);
 
 // ------------------------------------------------------------ 3. The API
 
@@ -380,6 +485,7 @@ foreach ([
     ['/fog/api/v2/multicast-sessions', ['name' => 's', 'image' => '1', 'port' => 50000, 'storageGroupId' => 1], 400]
 ] as list($uri, $body, $status)) {
     $isV2 = false !== strpos($uri, '/v2/');
+    $wantText = false !== strpos($uri, 'multicast') || 8 === ($body['taskTypeID'] ?? 0) ? $sendText : $offText;
     foreach (['off' => true, 'on' => false] as $switch => $isOff) {
         $seed();
         $isOff && $off();
@@ -389,7 +495,7 @@ foreach ([
         $t->check(
             "POST $uri " . json_encode($body) . ", pools $switch: " . $r['status'] . ' ' . json_encode($after) . ' ' . substr($r['body'], 0, 900),
             $isOff
-                ? $status === $r['status'] && false !== strpos(stripslashes($r['body']), $offText) && $before === $after
+                ? $status === $r['status'] && false !== strpos(stripslashes($r['body']), $wantText) && $before === $after
                 : $r['status'] < 300 && $before !== $after
         );
     }

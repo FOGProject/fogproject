@@ -686,6 +686,11 @@ abstract class BootMenuBase extends FOGBase
         } elseif ($archiveMulticast) {
             [$StorageNode, $StorageGroup] = self::_archiveSender($MulticastSession);
         }
+        // A location with no node of its own gets a pick that does not know the
+        // image. It is picked again when it cannot serve the image (#4172).
+        if (!$archived && 'getOptimalStorageNode' === $getter && null !== $deployImageID) {
+            $StorageNode = StorageGroup::repick($StorageNode, $deployImageID);
+        }
         // The node chosen here is the node the client images from:
         // getTasking() puts it in `storage=`, and FOS never asks again.
         // So a unicast deploy whose node is over capacity moves now,
@@ -893,6 +898,8 @@ abstract class BootMenuBase extends FOGBase
             $seen[] = (int)$groupID;
             $groups[] = new StorageGroup($groupID);
         }
+        // An archived generation is not in the store of the Current image.
+        $servable = $archivedMulticast ? array_map('intval', $siteNodeIDs) : null;
         $best = null;
         $bestLoad = 0.0;
         $bestPreferred = null;
@@ -901,6 +908,12 @@ abstract class BootMenuBase extends FOGBase
             foreach ($siteNodeIDs as $nodeID) {
                 $node = $group->preferredNode($nodeID);
                 if (!$node) {
+                    continue;
+                }
+                // Nor a node whose storage pool cannot serve it (#4172). Read
+                // once, and only when a site node is eligible.
+                $servable = $servable ?? StoragePaths::servableNodes((int)$Image->get('id'), $siteNodeIDs);
+                if (!in_array((int)$nodeID, $servable, true)) {
                     continue;
                 }
                 if (null !== $accept && !$accept($group, $node)) {
