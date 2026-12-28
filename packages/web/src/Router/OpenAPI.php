@@ -6692,8 +6692,9 @@ class OpenAPI extends FOGBase
     private static function _idempotencyKeyReused()
     {
         return _('The Idempotency-Key was already used by this user for a '
-            . 'request with another method, path or body '
-            . '(`idempotency.key_reused`).');
+            . 'request with another method, path or body, or with other '
+            . 'permissions, sites or token scopes '
+            . '(`idempotency.key_reused`). The first request may have run.');
     }
     /**
      * The 503 text for a request whose idempotency store cannot be used.
@@ -11336,9 +11337,12 @@ class OpenAPI extends FOGBase
                     . 'user runs; a repeat with the same method, path and '
                     . 'body gets the stored answer with `Idempotent-Replayed: '
                     . 'true`. The same key with another request answers 422 '
-                    . '`idempotency.key_reused`; a repeat while the first '
+                    . '`idempotency.key_reused`, and so does a repeat by a '
+                    . 'caller with other permissions, sites or token scopes; '
+                    . 'a repeat while the first '
                     . 'still runs answers 409 `idempotency.in_progress`. A '
-                    . '5xx is not stored, so that request may be retried. A '
+                    . '5xx of a request that changed nothing is not stored, '
+                    . 'so that request may be retried. A '
                     . 'stored answer is kept 24 hours. The store fails '
                     . 'closed: if it cannot be used, a request that sends '
                     . 'this header answers 503 `server.unavailable` and does '

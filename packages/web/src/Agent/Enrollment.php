@@ -24,6 +24,7 @@ use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Managers\HostManager;
 use FOG\Net\NodeCertIssuer;
+use FOG\Router\Idempotency;
 use FOG\Router\Route;
 use FOG\Service\RemotePull;
 
@@ -357,6 +358,8 @@ class Enrollment extends FOGBase
             if ($row->get('state') !== AgentEnrollment::STATE_PENDING) {
                 throw new \RuntimeException('enrollment is not pending', 409);
             }
+            // For the COMMIT below: changed() waits for it.
+            Idempotency::changed();
             return $work($row);
         });
     }

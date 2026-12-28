@@ -20,6 +20,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\Router\Idempotency;
 use FOG\Router\Route;
 
 /**
@@ -795,5 +796,6 @@ class ImageIntegrity extends FOGBase
                 ':pendingagain' => self::PENDING
             ]
         );
+        Idempotency::changed();
     }
 }

@@ -22,6 +22,7 @@ use FOG\Exception\UploadException;
 use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Idempotency;
 use FOG\Router\Route;
 use FOG\Util\StoragePaths;
 use FOG\Util\SyncPathRules;
@@ -636,6 +637,8 @@ class Snapin extends FOGController
                 throw $e;
             }
         }
+        // Here, because a failure above takes the row off again.
+        Idempotency::changed();
         self::setPrimaryGroup($storagegroup, $Snapin->get('id'));
         return $Snapin;
     }
@@ -1349,6 +1352,7 @@ class Snapin extends FOGController
             self::takeBackDeletes(array_column($transfers, 'basename'), $storagegroup, $StorageNode);
             foreach ($staged as $tmp => $dest) {
                 self::_replaceFile($tmp, $dest);
+                Idempotency::changed();
                 unset($staged[$tmp]);
             }
         } finally {

@@ -18,6 +18,7 @@ use FOG\Base\FOGBase;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\WebhookEndpoint;
 use FOG\Router\ETag;
+use FOG\Router\Idempotency;
 
 /**
  * The webhook endpoint service: what the REST routes and the page both do.
@@ -665,6 +666,7 @@ class Endpoints extends FOGBase
                 'server.internal'
             );
         }
+        Idempotency::changed();
     }
 
     /**
@@ -866,6 +868,8 @@ class Endpoints extends FOGBase
                         ':at' => $when->format('Y-m-d H:i:s')
                     ]
                 );
+                // For the COMMIT below: changed() waits for it.
+                Idempotency::changed();
                 return (int)self::$DB->insertId();
             }
         );
@@ -1035,6 +1039,7 @@ class Endpoints extends FOGBase
                 'request.conflict'
             );
         }
+        Idempotency::changed();
     }
 
     /**

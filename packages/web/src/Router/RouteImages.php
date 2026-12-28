@@ -270,6 +270,7 @@ final class RouteImages extends FOGBase
         } catch (\Exception $e) {
             throw self::_refusal($e);
         }
+        Idempotency::changed();
         Audit::record(WimImport::auditRow((int)$id, (string)(new Image((int)$id))->get('name'), $index));
 
         return $body;
@@ -317,6 +318,7 @@ final class RouteImages extends FOGBase
         } catch (\Exception $e) {
             throw self::_refusal($e);
         }
+        Idempotency::changed();
         Audit::record(WimEdition::auditRow($newID, trim($name), $index));
 
         return ['id' => $newID];
@@ -425,6 +427,7 @@ final class RouteImages extends FOGBase
             } catch (\Exception $e) {
                 throw self::_refusal($e);
             }
+            Idempotency::changed();
             Audit::record(
                 ImageEngineJob::auditRow(
                     Audit::IMAGE_ENGINE_DELETE_REQUESTED,
@@ -442,6 +445,7 @@ final class RouteImages extends FOGBase
         } catch (\Exception $e) {
             throw self::_refusal($e);
         }
+        Idempotency::changed();
         Audit::record(
             ImageEngineChange::auditRow(
                 (int)$id,
@@ -471,6 +475,7 @@ final class RouteImages extends FOGBase
         } catch (\Exception $e) {
             throw self::_refusal($e);
         }
+        Idempotency::changed();
         Audit::record(
             ImageEngineJob::auditRow(
                 Audit::IMAGE_ENGINE_DELETE_RETRIED,
@@ -507,6 +512,7 @@ final class RouteImages extends FOGBase
         } catch (\Exception $e) {
             throw self::_refusal($e);
         }
+        Idempotency::changed();
         Audit::record(
             ImageEngineJob::auditRow(
                 Audit::IMAGE_ENGINE_DELETE_CANCELED,
@@ -669,6 +675,8 @@ final class RouteImages extends FOGBase
         } catch (\Exception $e) {
             throw self::_refusal($e);
         }
+        // Here, because a restore that fails removes what it wrote.
+        Idempotency::changed();
         Audit::record($audit((int)$id, $Image->get('name'), (int)$gen));
 
         return $body;

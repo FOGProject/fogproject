@@ -35,6 +35,7 @@ use FOG\Managers\HostManager;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
+use FOG\Router\Idempotency;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
@@ -2448,11 +2449,7 @@ class Group extends FOGController
                     $batchTask[0][] = $capturePoolID;
                 }
                 if (count($batchTask ?: []) > 0) {
-                    $stat = (new TaskManager())
-                        ->insertBatch(
-                            $batchFields,
-                            $batchTask
-                        );
+                    $stat = self::_insertBatch(new TaskManager(), $batchFields, $batchTask);
                 }
                 unset(
                     $hostCount,
@@ -2504,8 +2501,7 @@ class Group extends FOGController
                 ];
             }
             if (count($batchTask ?: []) > 0) {
-                $stat = (new TaskManager())
-                    ->insertBatch($batchFields, $batchTask);
+                $stat = self::_insertBatch(new TaskManager(), $batchFields, $batchTask);
             }
         } else {
             if ($TaskType->id != TaskType::WAKE_UP) {
@@ -2591,8 +2587,7 @@ class Group extends FOGController
                     ];
                 }
                 // One row for each host, and $hostIDs holds at least one.
-                $stat = (new TaskManager())
-                    ->insertBatch($batchFields, $batchTask);
+                $stat = self::_insertBatch(new TaskManager(), $batchFields, $batchTask);
             }
         }
         if ($wol) {
@@ -2677,7 +2672,37 @@ class Group extends FOGController
         if ($cancelIDs && !(new TaskManager())->cancel($cancelIDs)) {
             throw new ServerFault(_('Unable to update task'));
         }
+        if ($cancelIDs) {
+            Idempotency::changed();
+        }
         return $hostids;
+    }
+    /**
+     * Inserts the rows of a tasking, and records that the request changed
+     * something, so that a retry with its key does not insert them again.
+     *
+     * @param TaskManager|SnapinJobManager $manager The manager of the rows.
+     * @param array                        $fields  The fields.
+     * @param array                        $rows    The rows.
+     *
+     * @throws \Exception when an insert is refused.
+     *
+     * @return array What insertBatch() returns.
+     */
+    private static function _insertBatch($manager, array $fields, array $rows)
+    {
+        try {
+            $stat = $manager->insertBatch($fields, $rows);
+        } catch (\Throwable $e) {
+            // One statement holds 500 rows, so the first ones can be stored.
+            if (count($rows) > 500) {
+                Idempotency::changed();
+            }
+            throw $e;
+        }
+        Idempotency::changed();
+
+        return $stat;
     }
     /**
      * Perform wake on lan to the group's member hosts the user can reach
@@ -2799,16 +2824,16 @@ class Group extends FOGController
             // The exact id of every job, from the batch insert. Not
             // range(first, first + rows - 1): that is wrong across insert
             // chunks and when auto_increment_increment is above 1.
-            $ids = (new SnapinJobManager())
-                ->insertBatch(
-                    [
-                        'hostID',
-                        'stateID',
-                        'abortOnFail',
-                        'createdTime',
-                    ],
-                    $snapinJobs
-                )['ids'];
+            $ids = self::_insertBatch(
+                new SnapinJobManager(),
+                [
+                    'hostID',
+                    'stateID',
+                    'abortOnFail',
+                    'createdTime',
+                ],
+                $snapinJobs
+            )['ids'];
             $snapinTasks = [];
             foreach (array_keys($snapins) as $i => $hostID) {
                 // Only insert against a job id we actually got back.

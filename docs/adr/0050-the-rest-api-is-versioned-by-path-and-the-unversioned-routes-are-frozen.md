@@ -67,6 +67,33 @@ column is new in 1.9, so no release has sent the field.
 Amended 2026-12-27: v2 lists the kernels and initrds of the FOS releases and the
 log files of a storage node. See "Three live lists".
 
+Amended 2026-12-28 (#4143): a stored `Idempotency-Key` answer goes only to a
+caller with the same access. See the amendment below.
+
+## Amended 2026-12-28 — a stored answer needs the same access (#4143)
+
+The key is read before the handler runs, so a check inside a handler did not
+guard a replay. A caller who lost a permission still got the stored answer. These
+rules hold for the unversioned routes, v1 and v2:
+
+- **The request hash covers the access of the caller:** the scope list of the
+  token, the permissions and the sites. After a change of one of them the key
+  answers 422 `idempotency.key_reused`, and nothing runs. When the access is
+  back, so is the answer. If the access cannot be read, the answer is a 503.
+- **The object of the path is checked again.** If the caller may not see it now,
+  the replay is the refusal of a new request. Three v2 creates have no object in
+  the path: a boot PIN, an image restore and a webhook. Their replay asks for the
+  object that they made, and answers a 422 if the caller may not see it.
+- **A row whose hash has no access answers 422.** The release that adds this rule
+  finds such rows for up to 24 hours. Their requests do not run again.
+- **A 401, a 403 and a 404 are not stored.** Such a request changed nothing, and
+  the caller can get the access later.
+- **A 5xx after a change is stored.** Any other 5xx is not. If the request died
+  after the change and has no answer, the key answers 409 for 24 hours. A second
+  run would do the work again.
+
+This is a security fix. No documented key or status code is removed.
+
 ## Amended 2026-12-27 — v2 is frozen
 
 The maintainer approved the freeze on 2026-12-27. Both conditions of the freeze
@@ -359,11 +386,12 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
   their answer encrypted by `SecretBox`, whose key file is not in the
   database, for the same 24 hours.
   - The same secret goes only to the same caller: the request hash also covers
-    the OAuth client id or the user id, and the scope list of the token.
-    Another client of the same user gets the 422 `idempotency.key_reused`.
-  - Amended 2026-12-25: the request hash of every other v2 `POST` covers the
-    scope list too. The preview of an engine change shows more to a token with
-    `image.delete`, so a narrower token must not get the stored answer.
+    the OAuth client id or the user id. Another client of the same user gets the
+    422 `idempotency.key_reused`.
+  - Amended 2026-12-28 (#4143): the request hash of every `POST` covers the
+    access of the caller, on every version. The preview of an engine change
+    shows more to a caller with `image.delete`, so a caller without it must not
+    get the stored answer. See the amendment of #4143 below.
   - A server with no key file answers 503 before the operation runs. An answer
     that cannot be sealed is not stored.
   - v1 still ignores the header on its routes that answer a secret.
@@ -1251,7 +1279,8 @@ shapes. The build fixed these points.
   422. An empty datetime operand is 422. A `date` column takes `YYYY-MM-DD`.
 - **Idempotency.** On v1 and v2 the request fingerprint carries the version. A key
   reused across the unversioned prefix and v1 is 422
-  `idempotency.key_reused`. An unversioned key keeps its old fingerprint. A
+  `idempotency.key_reused`. An unversioned fingerprint carries no version. Every
+  fingerprint covers the access of the caller (amended 2026-12-28, #4143). A
   replay of a create rebuilds `Location`.
 - **OpenAPI (P3-9).** The server serves two documents. The one under
   `/api/v1` has the v1 server only and the v1 schemas. It types a boolean

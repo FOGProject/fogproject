@@ -41,6 +41,7 @@ use FOG\Net\NetworkScopes;
 use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Idempotency;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
@@ -2122,6 +2123,9 @@ class Host extends FOGController
                 '',
                 ['stateID' => self::getCancelledState()]
             );
+        if ($SnapinJobs || array_diff((array)$AllTasks, (array)$MyTask)) {
+            Idempotency::changed();
+        }
         // The host keeps $MyTask, so its U-Boot file is written again.
         UbootTftpSync::removeMany($fileHosts);
     }
@@ -2240,6 +2244,9 @@ class Host extends FOGController
                     ['stateID' => self::getCancelledState()]
                 );
         }
+        if ($SnapinTasks || $SnapinJobs) {
+            Idempotency::changed();
+        }
         UbootTftpSync::removeMany($fileHosts);
     }
     /**
@@ -2292,12 +2299,14 @@ class Host extends FOGController
                 if (!$SnapinJob->save()) {
                     throw new ServerFault(_('Failed to create Snapin Job'));
                 }
+                Idempotency::changed();
             } elseif ((int)$SnapinJob->get('abortOnFail')
                 !== (int)(bool)$abortOnFailure
             ) {
                 $SnapinJob
                     ->set('abortOnFail', (int)(bool)$abortOnFailure)
                     ->save();
+                Idempotency::changed();
             }
             $insert_fields = ['jobID', 'stateID', 'snapinID', 'sequence'];
             $insert_values = [];
@@ -2349,6 +2358,7 @@ class Host extends FOGController
                         $insert_fields,
                         $insert_values
                     );
+                Idempotency::changed();
             }
         } catch (\Exception $e) {
             if ($error) {
@@ -2930,6 +2940,7 @@ class Host extends FOGController
                                 $serverFault = true;
                                 throw new \Exception(_('Unable to update task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                             }
+                            Idempotency::changed();
                         }
                         break;
                     case TaskType::ALL_SNAPINS:
@@ -3372,6 +3383,7 @@ class Host extends FOGController
                             $serverFault = true;
                             throw new \Exception(_('Failed to create multicast task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                         }
+                        Idempotency::changed();
                         return $Session;
                     }
                 );
@@ -3393,6 +3405,9 @@ class Host extends FOGController
                 if ($staleTask && !$staleTask->cancel()) {
                     $serverFault = true;
                     throw new ServerFault(_('Unable to update task'));
+                }
+                if ($staleTask) {
+                    Idempotency::changed();
                 }
                 if ($TaskType->isDeploy || ($TaskType->isCapture && $cancelSnapins)) {
                     self::cancelQueuedSnapins([(int)$this->get('id')], $serverFault);
@@ -3538,6 +3553,8 @@ class Host extends FOGController
                     $serverFault = true;
                     throw new \Exception(_('Failed to create task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                 }
+                // A step below can fail, and a second run would add a task.
+                Idempotency::changed();
                 $newTask = $Task;
                 $this->set('task', $Task);
                 // Best-effort: a wget-less U-Boot board can only find its

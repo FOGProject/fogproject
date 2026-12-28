@@ -17,6 +17,8 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
+use FOG\Items\BootPin;
 use FOG\Webhook\SecretBox;
 
 /**
@@ -39,7 +41,8 @@ use FOG\Webhook\SecretBox;
  *     stores the status, the Content-Type and the body. A 5xx deletes the row
  *     instead, so the client may retry. So does a 401, a 403 or a 404: the
  *     request changed nothing, and the caller can get the access later. A
- *     route that changed something first says so with changed().
+ *     handler that committed something first says so with changed(). Then every
+ *     answer is stored, a 5xx too: a second run would do the work again.
  *  4. The row existed. A different hash answers 422 `idempotency.key_reused`.
  *     An object of the path that the caller may not see now answers the
  *     refusal of a new request. A NULL status answers 409
@@ -72,9 +75,12 @@ use FOG\Webhook\SecretBox;
  *    see _hidden(). It finds what is not about the caller: a host that moved
  *    to another site, a webhook with another owner, and a plugin that refuses
  *    one object (OBJECT_SCOPE_CHECK).
- * An object that only the body names is not checked again. A row from before
- * this rule has a hash without the access, so it answers 422 until it is 24
- * hours old. Its request does not run a second time.
+ * Three creates of v2 name their object only in the body, or give a secret of an
+ * object that can change its owner. Their replay asks for the object that the
+ * stored answer names: see _lost(). Other creates do not ask. The creator of a
+ * host that is in no site yet must get the stored answer on a retry.
+ *
+ * A row whose hash has no access answers 422. Its request does not run again.
  *
  * RETENTION. 24 hours. Every insert first deletes up to 500 older rows, so
  * there is no daemon. begin() also treats a row older than 24 hours that the
@@ -83,7 +89,8 @@ use FOG\Webhook\SecretBox;
  * A REQUEST THAT DIES. A process that ends without an answer (a fatal error,
  * or an exit that does not go through sendResponse) would leave a NULL row
  * and the key would answer 409 for 24 hours. A shutdown function deletes the
- * row of a request that was never finished.
+ * row of a request that was never finished. It keeps the row of a request that
+ * changed something, so that key does answer 409: nobody knows how it ended.
  *
  * A MISSING OBJECT. On v2 a POST whose path names no object the caller may see
  * is a 404, and it never owns a key (#3769). A repeat of a request that ran
@@ -123,6 +130,10 @@ class Idempotency extends FOGBase
      * How many old rows one insert deletes at most.
      */
     const PRUNE_LIMIT = 500;
+    /**
+     * The v2 creates whose replay asks for the new object: see _lost().
+     */
+    const ASKED_CREATES = ['bootpin', 'imagerestore', 'webhookendpoint'];
     /**
      * The id of the row this request owns, or null.
      *
@@ -199,7 +210,10 @@ class Idempotency extends FOGBase
             $sites = SiteScope::userSiteIDs($user);
             sort($sites);
         }
-        if (Authorization::permissionsUnreadable($user) || SiteScope::sitesUnreadable($user)) {
+        if (Authorization::permissionsUnreadable($user)
+            || SiteScope::sitesUnreadable($user)
+            || SiteScope::boundaryUnreadable($user)
+        ) {
             throw new \RuntimeException('the access of the caller could not be read');
         }
         sort($held);
@@ -213,7 +227,9 @@ class Idempotency extends FOGBase
      * The class and the id of the object that the path of this request names.
      *
      * A v1 route with a class in its path is judged before the key, by the
-     * gates of Route::runMatches(), so only the fixed routes have one here.
+     * gates of Route::runMatches(), so only the fixed routes of v1 have one
+     * here. A create has none on any version, because its path names no
+     * object. See _lost() for the creates that need a check.
      *
      * @return array [class, id], or ['', 0] for none.
      */
@@ -268,16 +284,86 @@ class Idempotency extends FOGBase
         return $there;
     }
     /**
-     * Records that this request changed something. Its answer is stored then,
-     * also a 404: a route that reads back what it made answers one when
-     * another request removed it in between. Without the row a repeat would
-     * make it again.
+     * The refusal of a stored create of v2, when the caller may not see the
+     * object that it made.
+     *
+     * A boot PIN is judged by its image or its session, and a restore by its
+     * image. The refusal is the one of a new request: the body names an object
+     * that is not there. A webhook is judged by its owner. Its body names no
+     * object, so its refusal is the one of a changed access.
+     *
+     * @param array  $existing The stored row, with the body in clear.
+     * @param string $body     The raw body of this request.
+     *
+     * @return RouteProblem|null Null when the answer can be sent again.
+     */
+    private static function _lost(array $existing, $body)
+    {
+        $params = (array)(Route::$matches['params'] ?? []);
+        $class = (string)($params['class'] ?? '');
+        if (!ApiVersion::isV2()
+            || (int)($params['id'] ?? 0) > 0
+            || !in_array($class, self::ASKED_CREATES, true)
+            || HTTPResponseCodes::HTTP_CREATED !== (int)$existing['ikStatus']
+        ) {
+            return null;
+        }
+        $id = json_decode((string)$existing['ikBody'], true)['id'] ?? null;
+        $given = (array)json_decode((string)$body, true);
+        // visible() keeps a session PIN for its creator when a host of another
+        // site is in the session, so that they can end it (#3535). A new PIN
+        // is refused then, so the stored one is too.
+        if (is_int($id)
+            && V2Scope::visible($class, $id)
+            && ('bootpin' !== $class
+            || !isset($given['multicastSessionId'])
+            || BootPin::mayUseSession($given['multicastSessionId']))
+        ) {
+            return null;
+        }
+        foreach (['imageId', 'multicastSessionId', 'sourceImageId'] as $name) {
+            if (is_int($given[$name] ?? null)) {
+                return V2Entity::refuse([V2Entity::noReference($name, $given[$name])]);
+            }
+        }
+
+        return RouteProblem::coded(
+            HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+            'idempotency.key_reused',
+            self::_reusedText()
+        );
+    }
+    /**
+     * The text of the 422 `idempotency.key_reused`.
+     *
+     * @return string
+     */
+    private static function _reusedText()
+    {
+        return _('This Idempotency-Key was used for a different request, or with other access rights. This request did not run. The first request with this key may have run.');
+    }
+    /**
+     * Records that this request committed something. Every answer is stored
+     * then. A route that reads back what it made answers a 404 when another
+     * request removed it, and a 500 when the read fails. Without the row a
+     * repeat would make it again.
+     *
+     * Call it right after the commit. In an open transaction() it waits for
+     * the COMMIT, and a rollback cancels it.
      *
      * @return void
      */
     public static function changed()
     {
-        self::$_changed = true;
+        if (null === self::$_row) {
+            return;
+        }
+        $record = static function () {
+            self::$_changed = true;
+        };
+        if (!PDODB::afterCommit($record)) {
+            $record();
+        }
     }
     /**
      * Starts the request: refuses it, replays it, or lets it run as the owner
@@ -369,7 +455,7 @@ class Idempotency extends FOGBase
             Route::refuse(
                 HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
                 'idempotency.key_reused',
-                _('This Idempotency-Key was used for a different request, or with other access rights. This request did not run.')
+                self::_reusedText()
             );
         }
         if ($hidden) {
@@ -379,8 +465,9 @@ class Idempotency extends FOGBase
             }
             // What the handler of a v1 route answers a new request. The
             // webhook routes answer 404 `webhook.not_found` for both classes.
+            // The removal of a seat looks for the host in a list first.
             $isWebhook = 0 === strpos($class, 'webhook');
-            if (!$isWebhook) {
+            if (!$isWebhook && ('host' !== $class || count(Route::getIds('host', ['id' => $id], 'id')))) {
                 Authorization::requireApiObjectScope($class, $id);
             }
             Route::sendResponse(
@@ -406,6 +493,11 @@ class Idempotency extends FOGBase
                     _('The stored answer cannot be opened: the key of the server changed. The first request did run.')
                 );
             }
+        }
+        $lost = self::_lost($existing, $body);
+        if (null !== $lost) {
+            // V2Router sends it.
+            throw $lost;
         }
         // A boot PIN and an agent token have no URL of their own.
         $located = !$sealed || V2Routes::hasTag((string)(Route::$matches['params']['class'] ?? ''));
@@ -550,6 +642,7 @@ class Idempotency extends FOGBase
     private static function _own($id)
     {
         self::$_row = $id;
+        self::$_changed = false;
         if (self::$_registered) {
             return;
         }
@@ -558,12 +651,16 @@ class Idempotency extends FOGBase
             static function () {
                 // finish() clears the row. A row still held here means no
                 // answer went through sendResponse(): delete it so the key is
-                // not stuck on 409 for a day.
+                // not stuck on 409 for a day. The row of a request that
+                // changed something stays: a repeat would do it again.
                 if (null === self::$_row) {
                     return;
                 }
                 $id = self::$_row;
                 self::$_row = null;
+                if (self::$_changed) {
+                    return;
+                }
                 try {
                     self::_forget($id);
                 } catch (\Throwable $e) {
@@ -576,9 +673,9 @@ class Idempotency extends FOGBase
      * Stores the answer of the request that owns a key.
      *
      * Called by Route::sendResponse() just before the answer is sent, after
-     * a problem body is built. A 5xx deletes the row so the client may retry,
-     * and so does a refusal of the caller or of the object (401, 403, 404)
-     * that changed nothing. Any other status is stored: a retry of a request
+     * a problem body is built. For a request that changed nothing, a 5xx
+     * deletes the row so the client may retry, and so does a refusal of the
+     * caller or of the object (401, 403, 404). Any other answer is stored: a retry of a request
      * that the server refused with a 400 or a 409 gets the same refusal.
      *
      * @param int    $status      The status being sent.
@@ -601,7 +698,7 @@ class Idempotency extends FOGBase
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 HTTPResponseCodes::HTTP_NOT_FOUND
             ];
-            if ((int)$status >= 500 || (!self::$_changed && in_array((int)$status, $refusals, true))) {
+            if (!self::$_changed && ((int)$status >= 500 || in_array((int)$status, $refusals, true))) {
                 self::_forget($id);
 
                 return;

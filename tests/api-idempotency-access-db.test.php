@@ -4,8 +4,10 @@
  * one that made it (#4143), through the REAL router on a REAL database.
  *
  * begin() runs before the handler, so a check inside the handler does not
- * guard a replay. The table $routes has each route with such a check. Each is
- * asked on the unversioned API, on v1 and on v2:
+ * guard a replay. The table $routes has each route with such a check. One is
+ * not there: storagepoolcreate makes its check before the key is read, and
+ * tests/api-storage-pools-db.test.php asks it. Each is asked on the
+ * unversioned API, on v1 and on v2:
  *
  *  1. The request with a key, by a user with full access to it. Its stored
  *     answer is then replaced by a marker, so any answer with the marker is
@@ -16,8 +18,10 @@
  *     Never the marker, and the stored row stays as it was: nothing ran.
  *  4. The access is back: the marker again.
  *
- * Then what is not stored, a row from before this rule, the Location of a
- * replay, and the storage group of an upload.
+ * Then the creates of v2 that name their object only in the body, what is not
+ * stored, a request that fails after its commit, a row whose hash has no
+ * access, an access that cannot be read, the Location of a replay, and the
+ * storage group of an upload.
  *
  * Usage: FOG_TEST_DSN=mysql:host=127.0.0.1;port=3306 php tests/api-idempotency-access-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -79,7 +83,7 @@ $delivery = (int)$one('SELECT MIN(`wdlID`) FROM `webhookDeliveries`');
 $endpoint = (int)$one("SELECT `wdlEndpointID` FROM `webhookDeliveries` WHERE `wdlID` = $delivery");
 
 // ---- who asks.
-$held = ['agent.approve', 'agent.revoke', 'filter.global', 'tasktype.4', 'setting.view', 'setting.edit'];
+$held = ['agent.approve', 'agent.revoke', 'filter.global', 'plugin.install','tasktype.1', 'tasktype.4', 'tasktype.8', 'setting.view', 'setting.edit'];
 foreach (['image', 'host', 'group', 'webhook', 'storagegroup', 'storagenode', 'snapin', 'task', 'os'] as $node) {
     foreach (['view', 'create', 'edit', 'delete', 'task'] as $verb) {
         $held[] = "$node.$verb";
@@ -118,6 +122,8 @@ $routes = [
     'savedfilters' => ['', '/system/savedfilters', '{"x":1}', 'filter.global', null, null],
     'create' => ['host', '/host', '{"x":1}', 'image.view', null, null],
     'task' => ['host', '/host/1/task', '{"taskTypeID":4}', 'image.view', 'host:1', $moved],
+    // The handler asks no plugin for its object, so there is none to hide.
+    'pluginInstall' => ['plugin', '/plugin/1/install', '', 'image.view', null, null],
 ];
 // The path of each on v2, from the route list.
 $v2 = [];
@@ -247,13 +253,12 @@ $back = static function ($what) use ($t, $each, $plain, $isStored) {
 };
 
 // The first use of a hook event writes its name: one request alone first.
-$first = [];
 foreach ($cases as $label => $case) {
     // The request takes the seat away, so each API has its own.
     $pdo->exec("INSERT IGNORE INTO `hostAgents` (`haHostID`, `haOS`, `haFingerprint`) VALUES (1, 'linux', 'iac-seat')");
-    $first[$label] =$send($case[0], $case[1], $case[2]);
+    $r = $send($case[0], $case[1], $case[2]);
     $t->check(
-        "$label: the first request has an answer that is stored: " . $first[$label]['status'] . ' ' . $first[$label]['body'],
+        "$label: the first request has an answer that is stored: " . $r['status'] . ' ' . $r['body'],
         '1' === $one("SELECT COUNT(*) FROM `apiIdempotencyKeys` WHERE `ikKey` = '" . $case[2] . "' AND `ikStatus` IS NOT NULL")
     );
 }
@@ -291,11 +296,6 @@ foreach ($fresh as $label => $r) {
         $t->check("$label: the replay is a missing webhook: " . $old[$label]['code'], 'webhook.not_found' === $old[$label]['code']);
         continue;
     }
-    if ('agentseatremove unversioned' === $label) {
-        // The handler looks for the host in a list first, so it answers 404.
-        $t->check("$label: both are refused: " . $r['status'], 404 === $r['status'] && 403 === $old[$label]['status']);
-        continue;
-    }
     $t->check(
         "$label: the refusal is the one of a new request: " . $r['status'] . ' ' . $r['code'] . ' and ' . $old[$label]['status'] . ' ' . $old[$label]['code'],
         [$r['status'], $r['code']] === [$old[$label]['status'], $old[$label]['code']]
@@ -307,15 +307,25 @@ foreach ($fresh as $label => $r) {
 }
 foreach ([$moved, $owned] as $sql) {
     $pdo->exec($sql[0]);
-    $refused('an object that went to somebody else', $each(static function ($case) use ($sql) {
-        return $sql === $case[6] ? [] : null;
-    }), [403, 404]);
+    $gone = static function ($suffix) use ($sql) {
+        return static function ($case) use ($sql, $suffix) {
+            return $sql === $case[6] ? ['suffix' => $suffix] : null;
+        };
+    };
+    $old = $each($gone(''));
+    $refused('an object that went to somebody else', $old, [403, 404]);
+    foreach ($each($gone('-moved')) as $label => $r) {
+        $t->check(
+            "$label: after the move the refusal is the one of a new request: " . $r['status'] . ' ' . $r['code'] . ' and ' . $old[$label]['status'] . ' ' . $old[$label]['code'],
+            [$r['status'], $r['code']] === [$old[$label]['status'], $old[$label]['code']]
+        );
+    }
     $pdo->exec($sql[1]);
 }
 $back('the object');
 
 // Full access has one mark: a change under it is no change.
-$t->check('a caller with full access did not make the row', 422 === $send($cases['create v1'][0], $cases['create v1'][1], $cases['create v1'][2], ['SNAP_PERMS' => '*'])['status']);
+$t->check('a row made with limited access answers 422 to full access',422 === $send($cases['create v1'][0], $cases['create v1'][1], $cases['create v1'][2], ['SNAP_PERMS' => '*'])['status']);
 $all = ['SNAP_PERMS' => '*'];
 $send('/fog/os', '{"name":"iac-full"}', 'iac-full', $all);
 $pdo->exec('DELETE FROM `siteUserMembers` WHERE `sumUserID` = 1');
@@ -341,6 +351,61 @@ foreach (['/fog/host' => 200, '/fog/api/v1/host' => 201, '/fog/api/v2/hosts' => 
     $t->check("$uri: a narrower token gets a 422: " . $less['body'], 422 === $less['status'] && 'idempotency.key_reused' === $less['code']);
     $t->check("$uri: there is one host", '1' === $one("SELECT COUNT(*) FROM `hosts` WHERE `hostName` = '$name'"));
 }
+
+// ---- three creates of v2 name their object only in the body. The replay asks
+// for the object that they made. The first two answer as a new request does.
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`) VALUES (8, 'Multi-Cast', 'x', 'fog')");
+$pdo->exec("UPDATE `images` SET `imageEnabled` = '1' WHERE `imageID` = 1");
+$pdo->exec(
+    'INSERT INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msImage`, `msClients`, `msInterface`, `msState`, `msNFSGroupID`) '
+    . "SELECT 921, 'ours', 51002, 1, 2, 'lo', 1, MIN(`ngID`) FROM `nfsGroups`"
+);
+$pdo->exec("INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES (9031, 'f', 1, 8, 1, 921)");
+$pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msaID`, `msID`, `tID`) VALUES (9061, 921, 9031)');
+foreach (
+    [
+        'a session PIN' => ['/boot-pins', '{"multicastSessionId":921}', $moved, [], 'multicastSessionId', 'bootPins'],
+        'an image PIN' => ['/boot-pins', '{"imageId":1}', null, ['SNAP_HIDE' => 'image:1'], 'imageId', 'bootPins'],
+        'a restore' => ['/image-restores', '{"sourceImageId":1,"generation":2}', null, ['SNAP_HIDE' => 'image:1'], 'sourceImageId', 'imageRestore'],
+        'a webhook' => [
+            '/webhooks', '{"url":"https://192.0.2.50/iac"}',
+            ["UPDATE `webhookEndpoints` SET `wepOwnerID` = 3 WHERE `wepURL` LIKE '%/iac'", "UPDATE `webhookEndpoints` SET `wepOwnerID` = 1 WHERE `wepURL` LIKE '%/iac'"],
+            [], null, 'webhookEndpoints',
+        ],
+    ] as $what => list($path, $body, $sql, $env, $field, $table)
+) {
+    $uri = '/fog/api/v2' . $path;
+    $key = "iac-made-$what";
+    $made = $send($uri, $body, $key);
+    $t->check("$what is made: " . $made['status'], 201 === $made['status']);
+    $t->check("$what: the repeat is the same answer", $made['body'] === $send($uri, $body, $key)['body']);
+    $rows = $one("SELECT COUNT(*) FROM `$table`");
+    $pdo->exec($sql[0] ?? 'DO 1');
+    $lost = $send($uri, $body, $key, $env);
+    $t->check("$what: a lost object gives no stored answer: " . $lost['status'] . ' ' . $lost['code'], 422 === $lost['status'] && !isset($lost['headers']['idempotent-replayed']));
+    if (null === $field) {
+        $t->check("$what: the refusal is the one of a changed access", 'idempotency.key_reused' === $lost['code']);
+    } else {
+        $new = $send($uri, $body, "$key-new", $env);
+        $t->check(
+            "$what: the refusal is the one of a new request, and names $field: " . $lost['body'] . ' and ' . $new['body'],
+            [$field] === array_column((array)(json_decode($lost['body'], true)['errors'] ?? []), 'field')
+            && (json_decode($lost['body'], true)['errors'] ?? 1) === (json_decode($new['body'], true)['errors'] ?? 2)
+        );
+    }
+    $pdo->exec($sql[1] ?? 'DO 1');
+    $t->check("$what: nothing ran", $rows === $one("SELECT COUNT(*) FROM `$table`"));
+    $r = $send($uri, $body, $key);
+    $t->check("$what: the object is back, and so is the answer: " . $r['status'], $made['body'] === $r['body'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''));
+}
+// The new host is in no site, so its creator does not see it. The retry of the
+// create is honest, and it gets its answer.
+$made = $send('/fog/api/v2/hosts', '{"name":"iac-nosite"}', 'iac-nosite');
+$id = (int)(json_decode($made['body'], true)['id'] ?? 0);
+$t->check('a caller with a site makes a host: ' . $made['status'] . ' ' . $made['body'], 201 === $made['status'] && $id > 0);
+$pdo->exec("DELETE FROM `siteHostMembers` WHERE `shmHostID` = $id");
+$r = $send('/fog/api/v2/hosts', '{"name":"iac-nosite"}', 'iac-nosite');
+$t->check('its repeat is the stored answer: ' . $r['status'] . ' ' . $r['body'], $made['body'] === $r['body'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''));
 
 // ---- a refusal that changed nothing is not stored: with the access, the same
 // key runs.
@@ -369,7 +434,56 @@ $r = $send('/fog/os', '{"name":"iac-raced"}', 'iac-raced', $all);
 $t->check('its repeat is that 404: ' . $r['body'], 404 === $r['status'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''));
 $t->check('and it made no second object', '0' === $one("SELECT COUNT(*) FROM `os` WHERE `osName` = 'iac-raced'"));
 
-// ---- a row from before the rule has a hash without the access.
+// ---- a create that fails at each of its statements in turn, or that ends
+// there without an answer. Whatever the first request did, the repeat makes no
+// second object. A failure after the commit is what the repeat gets.
+foreach (['/fog/scheduledtask' => 'hostID', '/fog/api/v2/scheduled-tasks' => 'hostId'] as $uri => $host) {
+    foreach (['a failed statement' => 'iac broken statement', 'an end' => 'EXIT'] as $what => $sql) {
+        $tries = [];
+        for ($skip = 0; $skip < 60; $skip++) {
+            $name = "iac-$what-$skip-" . strlen($uri);
+            $body = 'hostID' === $host
+                ? ['hostID' => 1, 'name' => $name, 'type' => 'S', 'taskTypeID' => 1]
+                : ['hostId' => 1, 'name' => $name, 'type' => 'S', 'taskTypeId' => 1];
+            $tries[$name] = [$uri, json_encode($body), $name];
+        }
+        $rows = static function () use ($pdo) {
+            return $pdo->query('SELECT `stName`, COUNT(*) FROM `scheduledTasks` GROUP BY `stName`')->fetchAll(\PDO::FETCH_KEY_PAIR);
+        };
+        $firsts = [];
+        foreach ($tries as $name => $try) {
+            $env = ['SNAP_RACE_MATCH' => '/./', 'SNAP_RACE_SQL' => $sql, 'SNAP_RACE_SKIP' => (string)count($firsts)];
+            $firsts[$name] = $ask($try[0], $try[1], $try[2], $all + $env);
+        }
+        $firsts = $run($firsts);
+        $made = $rows();
+        $repeats = [];
+        foreach ($tries as $name => $try) {
+            $repeats[$name] = $ask($try[0], $try[1], $try[2], $all);
+        }
+        $repeats = $run($repeats);
+        $after = $rows();
+        $late = 0;
+        foreach ($tries as $name => $try) {
+            $first = $firsts[$name];
+            $r = $repeats[$name];
+            $t->check("$uri: $name makes at most one object: " . $first['status'] . ', then ' . $r['status'] . ' ' . $r['body'], ($after[$name] ?? 0) <= 1);
+            $failed = 'EXIT' === $sql ? '' === $first['body'] : $first['status'] >= 500;
+            if ($failed && 1 === (int)($made[$name] ?? 0)) {
+                $late++;
+                $t->check(
+                    "$uri: $name gets the failure again, or a 409: " . $r['status'] . ' ' . $r['body'],
+                    409 === $r['status'] || ($first['body'] === $r['body'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''))
+                );
+            }
+        }
+        // v2 reads the new object back before its commit, so a failed
+        // statement rolls the create back.
+        $t->check("$uri: $what came after the commit in $late cases", $late > 0 || ('hostId' === $host && 'EXIT' !== $sql));
+    }
+}
+
+// ---- a row whose hash has no access answers 422.
 $legacy = $pdo->prepare('INSERT INTO `apiIdempotencyKeys` (`ikUserID`, `ikKey`, `ikRequestHash`, `ikStatus`, `ikContentType`, `ikBody`) VALUES (1, ?, ?, 202, ?, ?)');
 foreach (
     [
@@ -379,7 +493,7 @@ foreach (
 ) {
     $legacy->execute(["iac-legacy$uri", $hash, 'application/json', IAC_MARKER]);
     $r = $send($uri, '{"name":"iac-legacy"}', "iac-legacy$uri", $all);
-    $t->check("$uri: a row from before the update is not sent: " . $r['body'], 422 === $r['status'] && 'idempotency.key_reused' === $r['code']);
+    $t->check("$uri: a row whose hash has no access answers 422:" . $r['body'], 422 === $r['status'] && 'idempotency.key_reused' === $r['code']);
     $t->check("$uri: and nothing runs", '0' === $one("SELECT COUNT(*) FROM `os` WHERE `osName` = 'iac-legacy'"));
 }
 
@@ -401,5 +515,33 @@ foreach (['/fog/storagegroup/%d/uploadsnapinfiles' => 403, '/fog/api/v1/storageg
     unset($noKey['env']['SNAP_HIDE']);
     $r = $run([$noKey])[0];
     $t->check("$uri: one that is seen is asked for its files: " . $r['status'] . ' ' . $r['body'], 400 === $r['status']);
+}
+
+// ---- an access that cannot be read is a 503, and not another access. Each
+// setup is one where a failed read gives a wrong answer. The last one deletes
+// the sites, so this part is the last.
+$pdo->exec('DELETE FROM `sites` WHERE `siteCatchAll` IS NOT NULL');
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`, `siteCatchAll`) VALUES (903, 'all sites', 1)");
+foreach (
+    [
+        'the catch-all site' => ['INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (903, 1)', '/COUNT.*siteCatchAll` IS NOT NULL.*siteID` IN/s'],
+        'the use of sites' => ['DELETE FROM `sites` WHERE `siteCatchAll` IS NULL', '/COUNT.*siteCatchAll` IS NULL/s'],
+    ] as $what => list($sql, $match)
+) {
+    if ('the use of sites' === $what) {
+        $pdo->exec('DELETE FROM `siteUserMembers`');
+        $pdo->exec('DELETE FROM `siteHostMembers`');
+        $pdo->exec('DELETE FROM `siteGroupMembers`');
+    }
+    $pdo->exec($sql);
+    // The name of an os has 30 characters at most.
+    $key = "iac $what";
+    $body = json_encode(['name' => $key]);
+    $made = $send('/fog/os', $body, $key);
+    $r = $send('/fog/os', $body, $key, ['SNAP_RACE_MATCH' => $match, 'SNAP_RACE_SQL' => 'iac broken statement']);
+    $t->check("$what cannot be read: " . $r['status'] . ' ' . $r['body'], 503 === $r['status'] && 'server.unavailable' === $r['code']);
+    $r = $send('/fog/os', $body, $key);
+    $t->check("$what is read, and the answer is there: " . $r['body'], $made['body'] === $r['body'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''));
+    $t->check("$what: there is one object", '1' === $one('SELECT COUNT(*) FROM `os` WHERE `osName` = ' . $pdo->quote($key)));
 }
 $t->finish(' in ' . $timing['n'] . ' requests');

@@ -122,6 +122,7 @@ final class RoutePreferences extends FOGBase
                     : HTTPResponseCodes::HTTP_BAD_REQUEST);
             throw self::_filterProblem($code, $error, 'create');
         }
+        Idempotency::changed();
         return [
             'filters' => $manager->listFor(
                 $userID,
@@ -423,6 +424,7 @@ final class RoutePreferences extends FOGBase
                 )
             );
         }
+        Idempotency::changed();
         // Into the session now, so the reload after Save is already in the
         // new language. Cleared means the install default again.
         //

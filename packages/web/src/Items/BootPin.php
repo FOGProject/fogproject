@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Idempotency;
 use FOG\Router\Route;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PkiSecret;
@@ -543,6 +544,7 @@ class BootPin extends FOGController
                 return false;
             }
             $id = (int)self::$DB->insertId();
+            Idempotency::changed();
             self::audit(
                 Audit::BOOTPIN_ISSUED,
                 $scope,

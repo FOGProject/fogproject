@@ -18,6 +18,7 @@ use FOG\Base\FOGBase;
 use FOG\Items\AgentEnrollment;
 use FOG\Items\Host;
 use FOG\Managers\HostManager;
+use FOG\Router\Idempotency;
 
 /**
  * fog-agent seats: one agent binding per OS on a host.
@@ -448,6 +449,7 @@ class Seat extends FOGBase
             self::$DB->query('ROLLBACK');
             throw $e;
         }
+        Idempotency::changed();
 
         Audit::record(
             [
