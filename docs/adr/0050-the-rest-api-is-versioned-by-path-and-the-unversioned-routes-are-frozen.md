@@ -76,23 +76,37 @@ v1 and the unversioned route refuse it with a 404. The operation documents a 422
 already, so the document does not change. The answer does not name the node.
 Approved by the maintainer on 2026-12-28.
 
-Amended 2026-12-28 (#4165) [approval pending]: v1 and v2 refuse more writes that
-they accepted. Each one matters only when a plugin hides a record from the caller.
+Amended 2026-12-28 (#4165): v1 and v2 refuse more writes that they accepted. Each
+one matters only when a plugin hides a record from the caller. The approval above
+covers the create of an image on v2 only. The rest follows the same rule, as a
+security correction that only refuses more.
 
-- A write that adds an image to a storage group, or makes a group its primary one,
-  is refused when the caller cannot see that group or its master node. It covers
-  an edit of the image, the image associations, the v1 bulk update and the
-  restore of a copy. An image that loses its last group goes to the default
-  group, so the rule covers that too.
-- v1 answers a 404 with the code `storage_pool.not_found`, as its create does. The
-  unversioned routes answer the same 404. v2 answers a 422 on `storageGroupIds`,
-  on `primary` of an image association, or on `sourceImageId` of an image restore.
+- A write that puts an image or a snapin in a storage group, or makes a group its
+  primary one, is refused when the caller cannot see that group or its master
+  node. It covers a create, an edit, the associations, the v1 bulk update, the
+  upload of a snapin, the restore of a copy, and an import. A create checks every
+  group that it names.
+- An item that loses its last group goes to the default group, so the rule covers
+  that too. It covers the delete of an association. The delete of a storage group
+  is refused with a 409 when it would move an item to a hidden default group.
+- An image or a snapin that comes back from Recently Deleted to the groups it had
+  is not refused, also when a master node is hidden: that is no new place. It is
+  refused when none of its groups came back and the default group is hidden.
+- v1 answers a hidden group that the body names as a group that does not exist:
+  a 422 on `storagegroups` or `storagegroupID`. The unversioned routes answer their
+  400. When only the master node is hidden, or the body does not name the group,
+  both answer a 404 with the code `storage_pool.not_found`.
+- v2 answers a 422 on `storageGroupIds`, on `primary` of an association, or on
+  `sourceImageId` of an image restore.
 - On v2, every field that names an object now refuses one that a plugin hides
   through `OBJECT_SCOPE_CHECK` alone. The answer is the 422 of an ID that does not
   exist. A reference that the object has already is not checked.
+- A v2 `PUT` can write twice, when another user changes the object at the same
+  time. The second write does not refuse. A hidden group that the other user took
+  away stays away.
 
 A write that does not change the groups still works. The user can still remove a
-visible group. When it was the primary one, another group of the image takes its
+visible group. When it was the primary one, another group of the item takes its
 place, also a hidden one. The documents do not change.
 
 ## Amended 2026-12-27 — v2 is frozen

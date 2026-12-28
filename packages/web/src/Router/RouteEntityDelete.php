@@ -1137,6 +1137,9 @@ final class RouteEntityDelete extends FOGBase
         // no entry there: a delete that matches none of them is not an error
         // (#3346). It ignores every class it has no rule for.
         Authorization::assertAdminRemainsAfterDelete($classname, $ids);
+        if ('storagegroup' === $classname) {
+            StoragePools::assertGroupsDeletable($ids);
+        }
         // One list: a class whose delete is refused when it matches nothing,
         // and the guard of its own, if it has one.
         $guards = [

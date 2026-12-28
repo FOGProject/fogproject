@@ -869,13 +869,18 @@ class ImageManagement extends FOGPage
                          * This will set it to be the primary master.
                          */
                         Image::setPrimaryGroup($storagegroup, $New->get('id'));
-                        // Also with no pool: it checks the storage group.
                         $newID = (int)$New->get('id');
-                        list($groupIDs, $nodeID) = StoragePools::groupsAndMaster($newID);
-                        StoragePools::assignNewImage($newID, $groupIDs, $nodeID, $poolID ?: null);
+                        StoragePools::assertItemSeen($newID);
+                        if ($poolID) {
+                            list($groupIDs, $nodeID) = StoragePools::groupsAndMaster($newID);
+                            StoragePools::assignNewImage($newID, $groupIDs, $nodeID, $poolID);
+                        }
                         return $New;
                     });
                 } catch (\PDOException $e) {
+                    if (StoragePools::isGroupMissing()) {
+                        throw StoragePools::groupNotFound($e);
+                    }
                     // The driver's text names the SQL, so it goes to the log.
                     Problem::logInternal($e, 'image add');
                     throw new ServerFault(_('Add image failed!'), 0, $e);

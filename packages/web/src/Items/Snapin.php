@@ -514,8 +514,13 @@ class Snapin extends FOGController
         // normalization regex, which let '.' through (035 / 2.3.1).
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
         // Before the name is checked on the group, or a node is asked (#4165).
+        // A group that does not exist gets the answer of a hidden one.
+        $StorageGroup = new StorageGroup($storagegroup);
+        if ($storagegroup > 0 && !$StorageGroup->isValid()) {
+            throw StoragePools::groupNotFound();
+        }
         StoragePools::assertGroupsSeen([$storagegroup]);
-        $StorageNode = $verifiedFile === null ? (new StorageGroup($storagegroup))->getMasterStorageNode() : null;
+        $StorageNode = $verifiedFile === null ? $StorageGroup->getMasterStorageNode() : null;
         if ($uploadfile) {
             // Scorecard row 22: another snapin row that names this file on
             // this group owns the bytes at $dest. Refuse before any node

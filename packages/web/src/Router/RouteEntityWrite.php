@@ -72,7 +72,7 @@ final class RouteEntityWrite extends FOGBase
      * The classes whose image a host gets: the host, and the two sources of a
      * quick registration (#3571). See _assertEditionInScope().
      */
-    private const GIVES_IMAGE = ['host', 'regprofile', 'setting'];
+    public const GIVES_IMAGE = ['host', 'regprofile', 'setting'];
     /**
      * The classes whose write can put an image or a snapin in a storage group:
      * the class of the item, and the field with its ID (#4165).
@@ -3055,7 +3055,7 @@ final class RouteEntityWrite extends FOGBase
                     // Store the data and recreate.
                     // If failed present so.
                     if (self::_saveEdited($class, $endedTasks, $stateBefore)) {
-                        self::_assertPlacesSeen($classname, $placesBefore);
+                        self::_assertPlacesSeen($classname, $placesBefore, $vars);
                         // An object that does not read back answers 404, so it is
                         // checked before the COMMIT.
                         RouteTasking::_requireFound(new $class($id));
@@ -4175,17 +4175,47 @@ final class RouteEntityWrite extends FOGBase
      *
      * @param string     $classname The lowercased class name.
      * @param array|null $before    What StoragePools::places() gave.
+     * @param mixed      $vars      The body, null for a delete.
      *
-     * @throws RouteProblem 404, on v2 422
+     * @throws RouteProblem as _assertGroupsSeen()
      *
      * @return void
      */
-    public static function _assertPlacesSeen($classname, ?array $before): void
+    public static function _assertPlacesSeen($classname, ?array $before, $vars = null): void
     {
+        self::_assertGroupsSeen($classname, StoragePools::newGroups($before), $vars);
+    }
+    /**
+     * StoragePools::assertGroupsSeen(), with the answer of this API version. A
+     * hidden group that the body names gets the answer of a group that does not
+     * exist. V2Entity::missing() does that on v2.
+     *
+     * @param string $classname The lowercased class name.
+     * @param int[]  $groupIDs  The groups.
+     * @param mixed  $vars      The body.
+     *
+     * @throws RouteProblem 400 or 404, on v2 422
+     *
+     * @return void
+     */
+    private static function _assertGroupsSeen($classname, array $groupIDs, $vars): void
+    {
+        $hidden = StoragePools::hiddenGroup($groupIDs);
+        if (null === $hidden) {
+            return;
+        }
+        $isItem = 'id' === self::PLACED[$classname][1];
+        $field = $isItem ? 'storagegroups' : 'storagegroupID';
+        if ('storagegroup' === $hidden[0]
+            && !ApiVersion::isV2()
+            && in_array($hidden[1], array_map('intval', (array)($vars->$field ?? [])), true)
+        ) {
+            self::_sendBadReferences([$field]);
+        }
         try {
-            StoragePools::assertPlacesSeen($before);
+            StoragePools::assertGroupsSeen([$hidden[1]]);
         } catch (\RuntimeException $e) {
-            throw RouteStoragePools::groupRefusal($e, 'id' === self::PLACED[$classname][1] ? 'storageGroupIds' : 'primary');
+            throw RouteStoragePools::groupRefusal($e, $isItem ? 'storageGroupIds' : 'primary');
         }
     }
     /**
@@ -4263,8 +4293,10 @@ final class RouteEntityWrite extends FOGBase
                         Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
                         if ('id' === (self::PLACED[$classname][1] ?? '')) {
+                            if (StoragePools::canHidePlace()) {
+                                self::_assertGroupsSeen($classname, StoragePools::groupsAndMaster((int)$id, $classname)[0], $vars);
+                            }
                             try {
-                                StoragePools::assertItemSeen((int)$id, $classname);
                                 if (null !== $poolID) {
                                     list($groupIDs, $nodeID) = StoragePools::groupsAndMaster((int)$id);
                                     StoragePools::assignNewImage((int)$id, $groupIDs, $nodeID, $poolID);
@@ -4273,7 +4305,7 @@ final class RouteEntityWrite extends FOGBase
                                 throw RouteStoragePools::groupRefusal($e, 'storageGroupIds');
                             }
                         }
-                        self::_assertPlacesSeen($classname, $placesBefore);
+                        self::_assertPlacesSeen($classname, $placesBefore, $vars);
                         if ('host' === $classname && !empty($vars->macs)) {
                             $class->addMAC($vars->macs);
                         }

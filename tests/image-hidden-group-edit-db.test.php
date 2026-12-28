@@ -198,9 +198,14 @@ $say = static function (array $got): string {
 foreach ($adds as $name => list($before, $write, list($status, $mark))) {
     $reset($before);
     $was = $links();
+    list($sent, $code) = [$status, $mark];
     foreach (HiddenGroupPlugin::SECOND as $what) {
         $isGroup = 0 === strpos($what, 'storagegroup');
         $text = $isGroup ? 'This storage group was not found.' : 'This storage node was not found.';
+        list($status, $mark) = [$sent, $code];
+        if ($isGroup && hiddenGroupIsNamed($name)) {
+            list($status, $mark, $text) = [0 === strpos($name, 'v1') ? 422 : 400,'validation.invalid', 'A referenced object does not exist.'];
+        }
         $reset($before);
         $got = $write($what);
         $t->check("$name: refused with a hidden $what" . $say($got), $status === $got[0]);
@@ -355,7 +360,7 @@ foreach ($legacy + ['v2' => 'api/v2/images'] as $version => $path) {
     foreach (array_merge(HiddenGroupPlugin::FIRST, HiddenGroupPlugin::SECOND) as $what) {
         $reset([3 => 1]);
         $got = $api('POST', $path, $body, $what);
-        $t->check("$version: a create in groups 1 and 2, hidden $what: refused" . $say($got), ('v2' === $version ? 422 : 404) === $got[0]
+        $t->check("$version: a create in groups 1 and 2, hidden $what: refused" . $say($got), hiddenGroupCreateStatus($version, $what) === $got[0]
             && 0 === preg_match('/store7|\b7[12]\b/', $got[1]) && ['1:3:1'] === $links() && 1 === $images());
     }
     foreach (['', 'storagenode:73', 'storagegroup:3'] as $what) {

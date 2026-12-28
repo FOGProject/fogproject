@@ -18,6 +18,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Db\PDODB;
 use FOG\Exception\ServerFault;
 use FOG\Items\Image;
 use FOG\Items\RowSnapshot;
@@ -35,12 +36,12 @@ use FOG\Service\NodeWrites;
  *
  * These check who asks: listing(), readStates(), check(), assertCanAdd(), add(),
  * edit() and remove(). assignNewImage(), assertPlacesSeen(), assertGroupsSeen(),
- * assertItemSeen(), writePlaces() and imagePools() ask only which records the
- * user can see. The others check nothing, so their caller does that first. A
- * read that signs in to a node, as facts() does, needs `storagenode.edit`.
- * spaceRefusal() is the one exception, also when copySpaceRefusal() asks it: it
- * takes its paths from the database and returns only free space. lastFacts()
- * and state() sign in nowhere.
+ * assertItemSeen(), assertGroupsDeletable(), writePlaces() and imagePools() ask
+ * only which records the user can see. So does assertRestoredPlace(). The others
+ * check nothing, so their caller does that first. A read that signs in to a node,
+ * as facts() does, needs `storagenode.edit`. spaceRefusal() is the one exception,
+ * also when copySpaceRefusal() asks it: it takes its paths from the database and
+ * returns only free space. lastFacts() and state() sign in nowhere.
  *
  * A refusal is a \RuntimeException with code 400, 404 or 409. A missing
  * permission is the exception of Authorization::assertPermission(), code 403.
@@ -318,7 +319,7 @@ class StoragePools extends FOGBase
         }
         // A server with no storage group gives the image the group 0.
         if (($groupIDs[0] ?? 0) < 1) {
-            throw new \RuntimeException(_('This storage group was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+            throw self::groupNotFound();
         }
         if (null === $nodeID) {
             throw new \RuntimeException(
@@ -395,8 +396,20 @@ class StoragePools extends FOGBase
      */
     public static function assertPlacesSeen(?array $before): void
     {
+        self::assertGroupsSeen(self::newGroups($before));
+    }
+
+    /**
+     * The groups that assertPlacesSeen() checks.
+     *
+     * @param array|null $before What places() gave before the write.
+     *
+     * @return int[]
+     */
+    public static function newGroups(?array $before): array
+    {
         if (null === $before) {
-            return;
+            return [];
         }
         $class = (string)key($before);
         $check = [];
@@ -410,7 +423,7 @@ class StoragePools extends FOGBase
             $made[] = $now['primary'];
             $check = array_merge($check, array_diff($now['groups'], $was['groups']), array_diff($made, $known));
         }
-        self::assertGroupsSeen($check);
+        return $check;
     }
 
     /**
@@ -425,20 +438,125 @@ class StoragePools extends FOGBase
      */
     public static function assertGroupsSeen(array $groupIDs): void
     {
-        if (!self::canHidePlace()) {
-            return;
+        $hidden = self::hiddenGroup($groupIDs);
+        if (null !== $hidden) {
+            throw 'storagegroup' === $hidden[0] ? self::groupNotFound() : self::_notFound();
         }
-        foreach (array_unique($groupIDs) as $groupID) {
-            if ($groupID < 1) {
-                continue;
-            }
+    }
+
+    /**
+     * The first group that assertGroupsSeen() refuses, and which record of it is
+     * hidden. A group comes before a master node, as a missing group does: the
+     * database refuses that one before any check.
+     *
+     * @param int[] $groupIDs The groups. An ID below 1 means no group.
+     *
+     * @return array{0: string, 1: int}|null `storagegroup` or `storagenode`, and
+     *   the group
+     */
+    public static function hiddenGroup(array $groupIDs): ?array
+    {
+        $groupIDs = array_filter(array_unique(array_map('intval', $groupIDs)));
+        if (!$groupIDs || !self::canHidePlace()) {
+            return null;
+        }
+        foreach ($groupIDs as $groupID) {
             if (!self::_isSeen('storagegroup', $groupID)) {
-                throw new \RuntimeException(_('This storage group was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+                return ['storagegroup', $groupID];
             }
+        }
+        foreach ($groupIDs as $groupID) {
             $nodeID = StorageNode::groupMasterID($groupID);
             if (null !== $nodeID && !self::_isSeen('storagenode', $nodeID)) {
-                throw self::_notFound();
+                return ['storagenode', $groupID];
             }
+        }
+        return null;
+    }
+
+    /** The refusal of a storage group that is missing or hidden. */
+    public static function groupNotFound(?\Throwable $e = null): \RuntimeException
+    {
+        return new \RuntimeException(_('This storage group was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND, $e);
+    }
+
+    /** Did the last refused write name a storage group that does not exist? */
+    public static function isGroupMissing(): bool
+    {
+        return 0 === strcasecmp('nfsGroups', (string)(PDODB::$foreignKeyViolation['parent'] ?? ''));
+    }
+
+    /**
+     * Refuse the delete of storage groups when it would move an image or a
+     * snapin to a default group that the user cannot see, or whose master node
+     * the user cannot see (#4165). An item in no group uses the lowest one.
+     *
+     * @param int[] $groupIDs The groups that go.
+     *
+     * @throws \RuntimeException code 409
+     *
+     * @return void
+     */
+    public static function assertGroupsDeletable(array $groupIDs): void
+    {
+        $groupIDs = array_filter(array_unique(array_map('intval', $groupIDs)));
+        if (!$groupIDs || !self::canHidePlace()) {
+            return;
+        }
+        $in = implode(',', $groupIDs);
+        $default = RowSnapshot::rows(
+            "SELECT MIN(`ngID`) AS `old`, MIN(IF(`ngID` IN ($in), NULL, `ngID`)) AS `new` FROM `nfsGroups`"
+        )[0];
+        if (null === self::hiddenGroup([(int)$default['new']])) {
+            return;
+        }
+        // An item in no group moves too when the default group goes. An edition
+        // uses the files of its owner, so it is in no group.
+        $isMoved = in_array((int)$default['old'], $groupIDs, true) ? '' : " AND EXISTS (SELECT 1 FROM `%2\$s` WHERE `%3\$s` = `%1\$s`)";
+        foreach ([
+            'image' => ['images', 'imageID', ' AND `imageWimSourceID` IS NULL', _('Images would lose their last storage group. Put them in another storage group first.')],
+            'snapin' => ['snapins', 'sID', '', _('Snapins would lose their last storage group. Put them in another storage group first.')]
+        ] as $class => list($items, $key, $where, $text)) {
+            list($table, $item, $group) = self::LINKS[$class];
+            if (RowSnapshot::rows(
+                "SELECT 1 FROM `$items` WHERE NOT EXISTS (SELECT 1 FROM `$table` WHERE `$item` = `$key` AND `$group` NOT IN ($in))"
+                . $where . sprintf($isMoved, $key, $table, $item) . ' LIMIT 1'
+            )) {
+                throw new \RuntimeException($text, HTTPResponseCodes::HTTP_CONFLICT);
+            }
+        }
+    }
+
+    /**
+     * Refuse a restore from Recently Deleted when no storage group of the item
+     * came back and the user cannot see the default one, or its master node
+     * (#4165). A group that the item had is no new place, so it is not checked.
+     *
+     * @param string $class    The restored type.
+     * @param int    $id       The restored item.
+     * @param array  $snapshot The saved copy.
+     *
+     * @throws \RuntimeException code 409
+     *
+     * @return void
+     */
+    public static function assertRestoredPlace(string $class, int $id, array $snapshot): void
+    {
+        if (!isset(self::LINKS[$class]) || !self::canHidePlace()) {
+            return;
+        }
+        list($table, $item) = self::LINKS[$class];
+        if (empty($snapshot['tables'][$table])
+            || RowSnapshot::rows("SELECT 1 FROM `$table` WHERE `$item` = :id LIMIT 1", [':id' => $id])
+        ) {
+            return;
+        }
+        $default = (int)RowSnapshot::rows('SELECT MIN(`ngID`) AS `id` FROM `nfsGroups`')[0]['id'];
+        if (null !== self::hiddenGroup([$default])) {
+            throw new \RuntimeException(
+                _('Not restored: none of its storage groups can be used now.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
         }
     }
 
@@ -461,7 +579,8 @@ class StoragePools extends FOGBase
 
     /**
      * Run a write of a page that can move images or snapins, and refuse it as
-     * assertPlacesSeen() does.
+     * assertPlacesSeen() does. A group that does not exist gets the answer of a
+     * hidden one.
      *
      * @param int[]    $ids   The items that the write can move.
      * @param callable $write The write.
@@ -473,17 +592,24 @@ class StoragePools extends FOGBase
      */
     public static function writePlaces(array $ids, callable $write, string $class = 'image'): void
     {
-        if (!self::canHidePlace()) {
-            $write();
-            return;
-        }
+        PDODB::$foreignKeyViolation = null;
         try {
-            self::$DB->transaction(static function () use ($ids, $write, $class): void {
-                $before = self::places($ids, $class);
+            if (!self::canHidePlace()) {
                 $write();
-                self::assertPlacesSeen($before);
-            });
-        } catch (\PDOException $e) {
+            } else {
+                self::$DB->transaction(static function () use ($ids, $write, $class): void {
+                    $before = self::places($ids, $class);
+                    $write();
+                    self::assertPlacesSeen($before);
+                });
+            }
+        } catch (\Exception $e) {
+            if (self::isGroupMissing()) {
+                throw self::groupNotFound($e);
+            }
+            if (!$e instanceof \PDOException || !self::canHidePlace()) {
+                throw $e;
+            }
             // The driver's text names the SQL, so it goes to the log.
             Problem::logInternal($e, "$class storage groups");
             throw new ServerFault(

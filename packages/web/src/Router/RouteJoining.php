@@ -379,7 +379,7 @@ final class RouteJoining extends FOGBase
                             $saveFailed = true;
                             throw new \RuntimeException('save failed');
                         }
-                        RouteEntityWrite::_assertPlacesSeen($classname, $placesBefore);
+                        RouteEntityWrite::_assertPlacesSeen($classname, $placesBefore, $vars);
                         unset($c);
                     }
                 }

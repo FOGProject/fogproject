@@ -653,7 +653,24 @@ final class V2Handler extends FOGBase
                 array_diff_key((array)$body, array_flip(self::SORTED[$class] ?? []))
             );
             if ((array)$again) {
-                self::_write($scope, $class, $id, $now, self::_withSorted($class, $given, $again));
+                $again = self::_withSorted($class, $given, $again);
+                try {
+                    self::_write($scope, $class, $id, $now, $again);
+                } catch (RouteProblem $e) {
+                    // The first write is committed, so do not refuse now. A
+                    // hidden storage group that another writer took away stays
+                    // away (#4165).
+                    $rest = array_diff_key((array)$again, ['storagegroups' => 1, 'storagegroupID' => 1, 'primary' => 1]);
+                    if (HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY !== $e->getCode()
+                        || !isset(RouteEntityWrite::PLACED[$class])
+                        || count($rest) === count((array)$again)
+                    ) {
+                        throw $e;
+                    }
+                    if ($rest) {
+                        self::_write($scope, $class, $id, $now, (object)$rest);
+                    }
+                }
             }
         }
         // Read again, the tag first: see V2Entity::tags().

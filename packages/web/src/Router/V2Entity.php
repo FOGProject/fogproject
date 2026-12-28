@@ -43,6 +43,7 @@ use FOG\Items\WebhookEndpoint;
 use FOG\Net\Ping;
 use FOG\Pages\HostManagement;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\WimEdition;
 use FOG\Webhook\Endpoints;
 
 /**
@@ -539,10 +540,12 @@ final class V2Entity extends FOGBase
      * @param array $parent The table and its id column.
      * @param array $ids    The ids the client sent.
      * @param array $had    The ids that the object had already.
+     * @param array $read   The ids that the first write of this request found
+     *                      there. A refusal now would come after that write.
      *
      * @return int|null
      */
-    public static function missing(array $parent, array $ids, array $had = [])
+    public static function missing(array $parent, array $ids, array $had = [], array $read = [])
     {
         list($table, $column) = $parent;
         $marks = [];
@@ -561,6 +564,7 @@ final class V2Entity extends FOGBase
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $found = array_map('intval', array_column($rows, $column));
         $class = self::_classOf($table);
+        $kept = array_intersect($found, $read);
         if ('' !== $class) {
             $found = V2Scope::visibleIds($class, $found);
             $found = array_filter($found, static function ($id) use ($class) {
@@ -574,7 +578,7 @@ final class V2Entity extends FOGBase
             }
         }
 
-        return array_values(array_diff($marks, $found))[0] ?? null;
+        return array_values(array_diff($marks, $found, $kept))[0] ?? null;
     }
     /**
      * The class that a table holds, or ''.
@@ -1182,7 +1186,7 @@ final class V2Entity extends FOGBase
                 }
                 $relation = self::fields($relations[$name]['class'])[V2Name::field($relations[$name]['value'])];
                 $missing = null !== $relation['parent'] && count($value)
-                    ? self::missing($relation['parent'], $value, (array)($stored[$name] ?? []))
+                    ? self::missing($relation['parent'], $value, (array)($stored[$name] ?? []), (array)($read[$name] ?? []))
                     : null;
                 if (null !== $missing) {
                     $errors[] = self::noReference($name, $missing);
@@ -1232,7 +1236,14 @@ final class V2Entity extends FOGBase
                 $errors[] = self::fieldError($name, 'validation.invalid', $problem);
                 continue;
             }
-            if (null !== $field['parent'] && null !== $converted && null !== self::missing($field['parent'], [$converted])) {
+            if (null !== $field['parent'] && null !== $converted
+                && (null !== self::missing($field['parent'], [$converted], [], (array)($read[$name] ?? []))
+                // An edition whose owner is hidden reads as a hidden image (#3571).
+                || ('images' === $field['parent'][0]
+                && in_array($class, RouteEntityWrite::GIVES_IMAGE, true)
+                && (int)$converted !== (int)($read[$name] ?? 0)
+                && !WimEdition::mayGive((int)$converted)))
+            ) {
                 $errors[] = self::noReference($name, $converted);
                 continue;
             }
