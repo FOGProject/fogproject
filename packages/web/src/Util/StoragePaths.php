@@ -100,12 +100,12 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * A refusal that names a path. Its previous exception has the text without
-     * the path, which screenText() gives to a computer.
+     * A refusal that names a path or a storage node. Its previous exception has
+     * the text without the name, which screenText() gives to a computer.
      */
-    private static function pathProblem(string $text, string $path, string $short): \RuntimeException
+    private static function pathProblem(string $text, string $name, string $short): \RuntimeException
     {
-        return new \RuntimeException(sprintf($text, $path), 0, new \RuntimeException($short));
+        return new \RuntimeException(sprintf($text, $name), 0, new \RuntimeException($short));
     }
 
     /**
@@ -1617,8 +1617,14 @@ class StoragePaths extends FOGBase
             if (!$ssh->connect('', $node->sshPort())) {
                 // A boot menu can show the answer, so the refusal, which has the
                 // address of the node, goes to the log only.
-                $text = _('FOG cannot sign in to the storage node over SSH, so the capture could not be moved to its storage pool. Check the storage account of the node.');
+                $isOff = 'connect' === $ssh->lastFailure();
+                $text = $isOff
+                    ? _('The storage node does not answer over SSH.')
+                    : _('FOG cannot sign in to the storage node over SSH, so the capture cannot start. Check the storage account of the node.');
                 self::logFault(sprintf('Storage node %s: %s', $node->get('name'), $ssh->failureText($text)));
+                if ($isOff && self::canName($nodeID)) {
+                    throw self::pathProblem(_('The storage node %s does not answer over SSH.'), (string)$node->get('name'), $text);
+                }
                 throw new \RuntimeException($text);
             }
             if (!$local && !$ssh->supportsPinnedCapture((string)$node->get('webroot'))) {

@@ -2766,7 +2766,7 @@ class StorageNodeManagement extends FOGPage
                 return self::_poolBadge(
                     'danger',
                     _('Not mounted'),
-                    _('The disk of this pool is not mounted. FOG does not write here. Mount it. An export that was there works again without the installer.')
+                    _('The disk of this pool is not mounted. FOG does not write here. Mount it. If a computer still cannot open it then, restart the NFS server of the node.')
                 );
             case 'notready':
                 return self::_poolBadge('danger', _('Not ready'), ...self::_poolProblem($pool, $account));
