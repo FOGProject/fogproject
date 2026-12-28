@@ -16,7 +16,8 @@
  *  - a failed check (the association table is gone) refuses the delete and
  *    logs it;
  *  - an image item asks about images, never about snapins;
- *  - an image item has the same rule: (f) to (i);
+ *  - an image item stays on every node when another image has its path or one
+ *    in it, for the nodes can use one share (#4176): (f) to (i);
  *  - an image folder stays when another record of the machine has an image path
  *    in it or around it that needs it (#3882): (j) to (m).
  *
@@ -250,15 +251,16 @@ $pdo->exec("SET SESSION sql_mode = ''");
 $both = ['10.9.0.1 /images/win11', '10.9.0.2 /images/win11'];
 
 // (f) image 7 uses the folder on group 2, also in another spelling that a disk
-// can take for the same one, or has its own folder in it: node 2 keeps it,
-// node 1 loses it.
+// can take for the same one, or has its own folder in it: node 2 keeps it, and
+// so does node 1, because the two nodes can use one share (#4176).
 foreach (['win11', '/win11/', '//win11', './win11', 'WIN11', 'win11/office', 'win11//office', 'win11/./office'] as $path) {
     fdSeedImage($pdo, $path);
     list($deleted, $text) = fdRun($ssh, $log);
-    $t->check("(f) $path: only the node of group 1 gets the delete", ['10.9.0.1 /images/win11'] === $deleted);
+    $t->check("(f) $path: no node gets the delete", [] === $deleted);
     $t->check(
         "(f) $path: the log names the folder, node and image",
         false !== strpos($text, 'Not deleting image folder win11 on n2: image keeper (id 7) still uses it.')
+            && false !== strpos($text, "Not deleting image folder /images/win11 on n1: image keeper (id 7) has the image path $path.")
     );
     $states = $pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_COLUMN);
     $t->check("(f) $path: both queue rows are completed", ['4', '4'] === array_map('strval', $states));
@@ -382,7 +384,7 @@ foreach ([
     'two records with one image path' => ['queued' => 'win', 'store' => '/images', 'image' => 'win10'],
     'a store in this one that has another image' => ['image' => 'win10'],
     'a store that only starts the same as the folder' => ['queued' => 'win', 'store' => '/images/wi', 'image' => 'n'],
-    'a folder that only starts the same as the store' => ['queued' => 'win', 'store' => '/images/win2'],
+    'a folder that only starts the same as the store' => ['queued' => 'win', 'store' => '/images/win2', 'image' => 'win10'],
     'the store is on another machine' => ['host' => '10.9.0.2'],
     'the folder is a store of another machine' => ['host' => '10.9.0.2', 'queued' => 'branch'],
     'this server and another machine' => ['on' => '127.0.0.2', 'host' => '10.9.0.2', 'queued' => 'branch'],
