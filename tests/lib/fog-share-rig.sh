@@ -4,10 +4,11 @@
 # SMB and NFS shares (#3808) and writable ones (#3831). Four tests use it, so
 # that they can run at the same time:
 #
-#   tests/fog-share.test.sh           arguments, folders, SMB, NFS
+#   tests/fog-share.test.sh           arguments, names, folders, SMB, NFS
 #   tests/fog-share-off-on.test.sh    off and on, the mark, list --json
 #   tests/fog-share-writable.test.sh  writable shares, and their notes
-#   tests/fog-share-places.test.sh    where a folder is, two at once, uninstall
+#   tests/fog-share-places.test.sh    where a folder is, two at once, the files
+#                                     that a kill leaves, uninstall
 #
 # Each one sources this file, runs its cases and ends with shareVerdict.
 #
@@ -25,7 +26,8 @@
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 script="$root/bin/fog-share.sh"
-work=$(readlink -f "$(mktemp -d /tmp/fog-share.XXXXXX)")
+work=$(mktemp -d /tmp/fog-share.XXXXXX) || exit 1
+work=$(readlink -f "$work") || exit 1
 trap 'rm -rf "$work"' EXIT
 
 pass=0
@@ -66,6 +68,17 @@ expand "$file" | awk -v section="$section" -v param="$param" '
         std["read only"] = std["follow symlinks"] = "Yes"
         std["guest ok"] = std["guest only"] = std["wide links"] = std["printable"] = "No"
     }
+    # A list, as lpcfg_print_parameter() writes it: a space between two names, and
+    # quotes around a name with a space.
+    function list(v,   i, c, name, quoted, all) {
+        for (i = 1; i <= length(v) + 1; i++) {
+            c = substr(v, i, 1)
+            if (c == "\"") quoted = !quoted
+            else if (i <= length(v) && (quoted || c !~ /[ \t,;]/)) name = name c
+            else { if (name != "") all = all (all == "" ? "" : " ") (name ~ / / ? "\"" name "\"" : name); name = "" }
+        }
+        return all
+    }
     function inherited(k) { return (("[global]", k) in val) ? val["[global]", k] : std[k] }
     /^[ \t]*([#;]|$)/ { next }
     /^\[.*\]$/ { s = $0; if (!(s in count)) { order[++n] = s; count[s] = 0 } next }
@@ -83,7 +96,8 @@ expand "$file" | awk -v section="$section" -v param="$param" '
         if (section != "") {
             s = "[" section "]"
             if (!(s in count)) { print "Unknown section " section > "/dev/stderr"; exit 1 }
-            print ((s, param) in val) ? val[s, param] : inherited(param)
+            v = ((s, param) in val) ? val[s, param] : inherited(param)
+            print (param ~ /valid users$/) ? list(v) : v
             exit
         }
         print "# Global parameters"
@@ -163,6 +177,10 @@ EOF
 cat > "$work/bin/getent" <<'EOF'
 #!/bin/bash
 case "$1 $2" in
+    "passwd ")
+        printf '%s\n' 'root:x:0:0::/root:/bin/sh' 'ann:x:1000:0::/:/bin/sh' 'toor:x:0:0::/root:/bin/sh' 'zero user:x:0:7::/:/bin/sh'
+        cat "$STUB/accounts" 2>/dev/null
+        exit 0 ;;
     "passwd toor") echo "toor:x:0:0::/root:/bin/sh"; exit 0 ;;
     "group admins0") echo "admins0:x:0:"; exit 0 ;;
     "passwd zero user") echo "zero user:x:0:0::/root:/bin/sh"; exit 0 ;;

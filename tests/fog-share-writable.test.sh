@@ -24,7 +24,7 @@ is "$rc" 0 "add --writable works"
 has "$out" "Added the SMB share media for $media, writable." "it says that the share is writable"
 is "$(cat "$S/etc/samba/fog-shares.conf")" "${readOnly/read only = yes/read only = no}" "one line differs from a read-only share"
 for n in 'write list =' 'admin users =' 'follow symlinks = no' 'wide links = no' 'guest ok = no' 'guest only = no' \
-    'force user =' 'force group =' 'valid users = ann, @staff' 'hosts deny = ALL'; do
+    'force user =' 'force group =' 'invalid users = root, toor, "zero user"' 'valid users = ann, @staff' 'hosts deny = ALL'; do
     grep -qxF "    $n" "$S/etc/samba/fog-shares.conf" && ok || bad "a writable share has the line: $n"
 done
 has "$(cat "$STUB/log")" "systemctl reload smb" "Samba is reloaded"

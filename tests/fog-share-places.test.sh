@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# bin/fog-share.sh: where a folder really is, two commands at once, and the uninstaller.
+# bin/fog-share.sh: where a folder really is, two commands at once, the files
+# that a kill leaves, and the uninstaller.
 #
 #   tests/fog-share-places.test.sh
 #
@@ -358,6 +359,34 @@ for n in free held; do
     fi
     is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "the include line is out ($n)"
 done
+# One of them cannot be removed. It is the first, and the last one can.
+cannot="$S/etc/samba/fog-shares.conf.fog-share-tmp.aB3dEf"
+stuck='rm() { [[ $* != *fog-shares.conf.fog-share-tmp.* ]] && command rm "$@"; }'
+newServer
+litter
+out=$(eval "$stuck"; error_log="$S/err"; . "$root/lib/common/uninstall.sh"; _removeFogShares; echo "rc=$? $fogShareText")
+is "$out" "rc=1 Could not remove $cannot" "the uninstaller names a leftover that it could not remove"
+is "$(six .fog-share-tmp.aB3dEf | xargs ls 2>/dev/null)" "$cannot" "and removes the others"
+newServer
+litter
+runWith "$stuck" add smb media "$media" --guest
+is "$rc" 0 "add works when a leftover cannot be removed"
+has "$out" "Could not remove $cannot" "and names it"
+# The uninstaller has the lock until everything is out.
+newServer
+run add smb media "$media" --guest
+run add nfs disk "$S/images/media" --network 10.0.0.0/8
+run add smb gone "$media" --guest; run off gone
+out=$(bash -c '. "$1"
+    held() { if (exec 8>"$LOCK_FILE"; /usr/bin/flock -n 8); then echo "free: $1"; else echo "held: $1"; fi >&3; }
+    installFile() { held "${2##*/}"; command mv -f -- "$1" "$2"; }
+    rm() { held "${!#}"; command rm "$@"; }
+    removeAllShares; held after' _ "$script" 3>&1 >/dev/null 2>&1)
+is "${out//"$S/etc/"/}" "held: smb.conf
+held: samba/fog-shares.conf
+held: exports.d/fog-shares.exports
+held: fog/shares-off/gone.share
+free: after" "the lock is held for each file"
 # A signal while the uninstaller has its temporary file.
 for n in HUP INT TERM; do
     newServer
