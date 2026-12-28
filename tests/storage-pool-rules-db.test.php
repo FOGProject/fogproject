@@ -68,36 +68,11 @@ $pdo->exec('ALTER TABLE tasks ADD CONSTRAINT fk_tasks_taskCapturePathID FOREIGN 
 $pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'first'), (2, 'second')");
 
 // ---- The stub of ssh.
-$dir = (string)tempnam(sys_get_temp_dir(), 'fog-pool-rules-');
-unlink($dir);
-mkdir($dir . '/bin', 0700, true);
-$parent = getmypid();
-register_shutdown_function(static function () use ($dir, $parent): void {
-    if (getmypid() === $parent) {
-        exec('rm -rf ' . escapeshellarg($dir));
-    }
-});
-file_put_contents($dir . '/key', 'key');
-file_put_contents($dir . '/bin/ssh', "#!/bin/sh\nexec " . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($dir . '/ssh.php') . "\n");
-chmod($dir . '/bin/ssh', 0755);
-file_put_contents($dir . '/ssh.php', '<?php require ' . var_export(__DIR__ . '/lib/pool-ssh-stub.php', true) . ';'
-    . ' $world = json_decode(file_get_contents(__DIR__ . "/world"), true);'
-    . ' $asked = array_filter(explode("\n", stream_get_contents(STDIN)));'
-    . ' file_put_contents(__DIR__ . "/asked", implode("\n", $asked));'
-    . ' if (null === $world) { exit(255); }'
-    . ' $text = ""; foreach (array_values($asked) as $n => $path) {'
-    . ' $disk = "UUID=\"9999-0000\" TARGET=\"/\" FSTYPE=\"xfs\"";'
-    . ' foreach ($world["disks"] as $target => $uuid) { if (0 === strpos("$path/", "$target/")) {'
-    . ' $disk = "UUID=\"$uuid\" TARGET=\"$target\" FSTYPE=\"ext4\""; } }'
-    . ' $change = $world["folders"][$path] ?? [];'
-    . ' $text .= isset($change["hung"]) ? ($n + 1) . "\thung\tyes\n" : PoolSshStub::folder($n + 1, $path, $change + ["mount" => $disk]); }'
-    . ' echo PoolSshStub::whole($text);');
-putenv('PATH=' . $dir . '/bin:' . getenv('PATH'));
-FogTestHarness::setStatic('FOG\\Net\\PoolReader', '_keyFile', $dir . '/key');
+$dir = PoolSshStub::installWorld();
+PoolSshStub::useWorld($dir);
 /** What the nodes answer. Null: they do not answer. */
 $world = static function (?array $folders = [], array $disks = []) use ($dir): void {
-    $disks += ['/images' => '1111-2222', '/data' => 'abcd-1234', '/more' => 'abcd-5678'];
-    file_put_contents($dir . '/world', json_encode(null === $folders ? null : ['folders' => $folders, 'disks' => $disks]));
+    PoolSshStub::world($dir, $folders, $disks);
 };
 
 // ---- The database.

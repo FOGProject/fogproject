@@ -87,15 +87,19 @@ final class RouteEntityWrite extends FOGBase
             return;
         }
         // v1 only: the collection URL of the logical path's class, which
-        // marks the fingerprint and rebuilds Location on a replayed 201.
+        // marks the fingerprint and rebuilds Location on a replayed 201. Only
+        // these two routes make an object of that class. For another route it
+        // is '', which marks the fingerprint and rebuilds nothing: the ID of
+        // a new storage pool is not the ID of a storage node (#4095).
         $v1Base = null;
         if (Problem::$strict) {
             $rest = (string)substr(
                 Route::$_logicalRequestPath,
                 strlen(Route::$_webrootbase)
             );
-            $v1Base = Route::$_webrootbase . Route::API_V1_SEGMENT . '/'
-                . rawurlencode((string)strtok($rest, '/'));
+            $v1Base = in_array(Route::$matches['name'] ?? '', ['create', 'snapinCreateWithFile'], true)
+                ? Route::$_webrootbase . Route::API_V1_SEGMENT . '/' . rawurlencode((string)strtok($rest, '/'))
+                : '';
         }
         Idempotency::begin(
             'POST',

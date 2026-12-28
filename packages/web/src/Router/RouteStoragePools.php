@@ -6,6 +6,7 @@
  *
  * @category Route
  * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
@@ -25,6 +26,7 @@ use FOG\Util\StoragePools;
  *
  * @category Route
  * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
@@ -55,6 +57,24 @@ final class RouteStoragePools extends FOGBase
     {
         return self::_call(static function () use ($nodeID): array {
             return ['pools' => StoragePools::readStates($nodeID)];
+        });
+    }
+
+    /**
+     * Refuse a caller who cannot add a pool to this node.
+     *
+     * The dispatcher calls it before it reads the Idempotency-Key. A stored
+     * answer is for the user, and not for each of the tokens of that user.
+     *
+     * @param int $nodeID The node.
+     *
+     * @return void
+     */
+    public static function assertCanCreate(int $nodeID): void
+    {
+        self::_call(static function () use ($nodeID): array {
+            StoragePools::assertCanAdd($nodeID);
+            return [];
         });
     }
 
@@ -145,7 +165,7 @@ final class RouteStoragePools extends FOGBase
             }
         }
         if (array_key_exists('minFree', $body) && !is_int($body['minFree'])) {
-            throw self::_invalid(_('The minimum free space is a whole number of bytes, 0 or more.'));
+            throw self::_invalid(StoragePools::minFreeText());
         }
         return $body;
     }
@@ -174,11 +194,14 @@ final class RouteStoragePools extends FOGBase
         try {
             return $call();
         } catch (\Exception $e) {
+            if ($e instanceof \PDOException) {
+                throw RouteProblem::caughtWrite($e);
+            }
             $status = (int)$e->getCode();
             if (HTTPResponseCodes::HTTP_FORBIDDEN === $status) {
                 throw $e;
             }
-            if (!isset($codes[$status]) || $e instanceof \PDOException) {
+            if (!isset($codes[$status])) {
                 // The emitter logs this text and does not send it.
                 throw RouteProblem::coded(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,

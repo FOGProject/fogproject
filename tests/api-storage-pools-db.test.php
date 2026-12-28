@@ -19,11 +19,14 @@
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
  *
+ * FOG_TEST_SERIAL: forces two requests to race for one pool; CPU load from tests running beside it makes the timing flaky.
+ *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/api-storage-pools-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
  */
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
+require_once __DIR__ . '/lib/pool-ssh-stub.php';
 
 /**
  * The rig of a request in a child process.
@@ -35,8 +38,7 @@ require_once __DIR__ . '/lib/api-write-safety-db.php';
  */
 function apiRouteRigHook()
 {
-    putenv('PATH=' . getenv('ASP_DIR') . '/bin:' . getenv('PATH'));
-    FogTestHarness::setStatic('FOG\\Net\\PoolReader', '_keyFile', getenv('ASP_DIR') . '/key');
+    PoolSshStub::useWorld((string)getenv('ASP_DIR'));
     FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
         'OBJECT_SCOPE_CHECK',
         static function ($arguments) {
@@ -95,29 +97,8 @@ foreach ([
 }
 
 // ---- The stub of ssh.
-$dir = (string)tempnam(sys_get_temp_dir(), 'fog-api-pools-');
-unlink($dir);
-mkdir($dir . '/bin', 0700, true);
+$dir = PoolSshStub::installWorld();
 mkdir($dir . '/cache', 0700);
-$parent = getmypid();
-register_shutdown_function(static function () use ($dir, $parent): void {
-    if (getmypid() === $parent) {
-        exec('rm -rf ' . escapeshellarg($dir));
-    }
-});
-file_put_contents($dir . '/key', 'key');
-file_put_contents($dir . '/bin/ssh', "#!/bin/sh\nexec " . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($dir . '/ssh.php') . "\n");
-chmod($dir . '/bin/ssh', 0755);
-file_put_contents($dir . '/ssh.php', '<?php require ' . var_export(__DIR__ . '/lib/pool-ssh-stub.php', true) . ';'
-    . ' file_put_contents(__DIR__ . "/starts", "x\n", FILE_APPEND);'
-    . ' $asked = array_values(array_filter(explode("\n", stream_get_contents(STDIN))));'
-    . ' if (file_exists(__DIR__ . "/down")) { exit(255); }'
-    . ' $disks = ["/images" => "1111-2222", "/data" => "abcd-1234", "/more" => "abcd-5678"]; $text = "";'
-    . ' foreach ($asked as $n => $path) { $disk = "UUID=\"9999-0000\" TARGET=\"/\" FSTYPE=\"xfs\"";'
-    . ' foreach ($disks as $target => $uuid) { if (0 === strpos("$path/", "$target/")) {'
-    . ' $disk = "UUID=\"$uuid\" TARGET=\"$target\" FSTYPE=\"ext4\""; } }'
-    . ' $text .= PoolSshStub::folder($n + 1, $path, ["mount" => $disk]); }'
-    . ' echo PoolSshStub::whole($text);');
 
 // ---- The database.
 /** The nodes 1 and 3 with no pool record, and no kept answer. */
@@ -133,9 +114,8 @@ $reset = static function () use ($pdo, $dir): void {
             ->execute([$id, 'key', hash('sha256', (string)$id),
                 'ssh-ed25519 ' . base64_encode(pack('N', 11) . 'ssh-ed25519' . str_repeat(chr(64 + $id), 32))]);
     }
-    foreach (array_merge((array)glob("$dir/cache/*pool-facts-*"), (array)glob("$dir/down")) as $file) {
-        unlink((string)$file);
-    }
+    PoolSshStub::world($dir);
+    array_map('unlink', (array)glob("$dir/cache/*pool-facts-*"));
 };
 $rows = static function () use ($pdo): array {
     return [
@@ -256,7 +236,7 @@ foreach ($apis as $label => $api) {
 
     // A node that does not answer is no error.
     $reset();
-    touch("$dir/down");
+    PoolSshStub::world($dir, null);
     [$status, $got] = $ask($api, 'GET', '3/pools/state');
     $t->check("$label, a node that does not answer: $status " . json_encode($got), 200 === $status
         && ['unknown', 'unreachable'] === [$got['pools'][0]['state']['key'], $got['pools'][0]['state']['why']]);
@@ -398,6 +378,17 @@ foreach ($apis as $label => $api) {
                 && false === strpos($raw, 'SQLSTATE') && false === stripos($raw, 'auditLog'));
         }
     }
+
+    // The database refuses the pool itself. The add comes last: it is the one
+    // that would leave a row.
+    foreach (['UPDATE' => ['PATCH', "3/pools/$id", ['minFree' => 5]], 'DELETE' => ['DELETE', "3/pools/$id", null],
+        'INSERT' => ['POST', '3/pools', $path]] as $event => [$method, $to, $body]) {
+        $pdo->exec("CREATE TRIGGER asp_no BEFORE $event ON storageNodePaths FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CANARY-SQL'");
+        [$status, $got, , , $raw] = $ask($api, $method, $to, $body);
+        $pdo->exec('DROP TRIGGER asp_no');
+        $t->check("$label, $method that the database refuses: $status $raw", 500 === $status && 'server.database' === $got['code']
+            && false === strpos($raw, 'SQLSTATE') && false === strpos($raw, 'CANARY'));
+    }
     $t->check("$label, none of them changes a thing", $before === $rows());
 }
 
@@ -418,6 +409,42 @@ foreach ($apis as $label => $api) {
     $two = $ask($api, 'POST', '3/pools', $add, 'full', $key);
     $t->check("$label, a repeated add with an Idempotency-Key: $one[0], $two[0]", [201, 201] === [$one[0], $two[0]] && $one[1] === $two[1]
         && 'true' === ($two[3]['idempotent-replayed'] ?? '') && 2 === count($rows()[0]));
+    // There is no route to read one pool.
+    $t->check("$label, neither names a Location", !isset($one[3]['location']) && !isset($two[3]['location']));
+
+    // The stored answer is only for a caller who could add the pool now.
+    $before = $rows();
+    // No node is hidden from a user with full access (objectInScope()), so a
+    // hidden one comes with the loss of access, and the node check is about a
+    // node that is gone.
+    $moveNode = static function (int $from, int $to) use ($pdo): void {
+        $pdo->exec("SET FOREIGN_KEY_CHECKS = 0; UPDATE nfsGroupMembers SET ngmID = $to WHERE ngmID = $from; SET FOREIGN_KEY_CHECKS = 1");
+    };
+    foreach ([
+        'a token with storagenode.edit' => ['edit', [], 403, 'auth.forbidden'],
+        'the user with no full access now' => ['full', $editor, 403, 'auth.forbidden'],
+        'that user, with the node hidden now' => ['full', $editor + ['ASP_HIDDEN' => '3'], 403, 'auth.forbidden'],
+        'the user, with the node gone' => ['full', [], 404, 'storage_pool.not_found']
+    ] as $who => [$token, $env, $want, $code]) {
+        404 === $want && $moveNode(3, 9);
+        [$status, $got, $starts, $headers, $raw] = $ask($api, 'POST', '3/pools', $add, $token, $env + $key);
+        404 === $want && $moveNode(9, 3);
+        $t->check("$label, $who gets no stored answer: $status $raw", $want === $status && $code === $got['code'] && 0 === $starts
+            && !isset($headers['idempotent-replayed']) && false === strpos($raw, '/data/images'));
+    }
+    $t->check("$label, ...and adds nothing", $before === $rows());
+
+    // A refusal is not stored, so it cannot stop a caller who may add it.
+    foreach (['edit' => 403, 'full' => 404] as $token => $want) {
+        $path = ['path' => "/more/$token", 'sharedFilesystem' => true];
+        $refused = ['HTTP_IDEMPOTENCY_KEY' => "asp-refused-$token-$label"];
+        404 === $want && $moveNode(3, 9);
+        [$first] = $ask($api, 'POST', '3/pools', $path, $token, $refused);
+        404 === $want && $moveNode(9, 3);
+        [$status, $got, , $headers] = $ask($api, 'POST', '3/pools', $path, 'full', $refused);
+        $t->check("$label, a refusal ($first), then the same key with full access: $status", $want === $first
+            && 201 === $status && "/more/$token" === $got['path'] && !isset($headers['idempotent-replayed']));
+    }
 
     $both = static function (string $method, string $path, string $body) use ($api, $database, $dir): array {
         $request = [$method, "/fog$api/storagenode/$path", $body, []];

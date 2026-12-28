@@ -2612,6 +2612,14 @@ class Route extends FOGBase
             // After the permission and scope gates, so a refused caller is
             // not told about a canonical path (#3216).
             self::_signalDuplicatePath();
+            // The add of a storage pool needs more than its permission in the
+            // map. Before the key: a stored answer must not go to a caller who
+            // cannot add a pool now, and a refusal must not be stored (#4095).
+            if ('storagepoolcreate' === (self::$matches['name'] ?? '')) {
+                self::_answer(static function () {
+                    RouteStoragePools::assertCanCreate((int)(self::$matches['params']['id'] ?? 0));
+                });
+            }
             // #3216: Idempotency-Key on every state-changing POST, not only
             // create and task (which call it themselves).
             if ('POST' === self::$reqmethod

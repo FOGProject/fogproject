@@ -25,6 +25,7 @@ use FOG\Util\HardwareModelMatcher;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePools;
 use FOG\Util\StoredSecret;
 use FOG\Util\TokenIssueForm;
 
@@ -9968,12 +9969,7 @@ class OpenAPI extends FOGBase
         ];
         $noNode = self::_errorResponse('404', _('`storage_pool.not_found`: no such storage node.'));
         $noPool = self::_errorResponse('404', _('`storage_pool.not_found`: no such storage node, or it has no such pool.'));
-        $minFree = [
-            'type' => 'integer',
-            'format' => 'int64',
-            'minimum' => 0,
-            'description' => _('The minimum of free bytes, 0 for none.')
-        ];
+        $minFree = $pool['properties']['minFree'];
         $id = self::_idParameter();
         $poolID = [
             'name' => 'poolID',
@@ -10136,9 +10132,11 @@ class OpenAPI extends FOGBase
                     'description' => _('True for the pool of an image that has no pool of its own.')
                 ],
                 'enabled' => ['type' => 'boolean'],
+                // The requests take the same definition.
                 'minFree' => [
                     'type' => 'integer',
                     'format' => 'int64',
+                    'minimum' => 0,
                     'description' => _('The minimum of free bytes, 0 for none.')
                 ],
                 'images' => [
@@ -10154,7 +10152,7 @@ class OpenAPI extends FOGBase
                     'properties' => [
                         'key' => [
                             'type' => 'string',
-                            'enum' => ['disabled', 'unknown', 'notmounted', 'notready', 'notexported', 'belowminimum', 'ready']
+                            'enum' => StoragePools::STATES
                         ],
                         'why' => [
                             'type' => 'string',
