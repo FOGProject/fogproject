@@ -24,9 +24,8 @@ use FOG\Router\MetricsCache;
  * the answer means for a pool.
  *
  * Nothing here checks a permission. The caller does that first: a read that
- * signs in to a node (facts()) needs `storagenode.edit`. The one exception is
- * spaceRefusal(). It takes its paths from the database and returns only free
- * space. lastFacts() and state() sign in nowhere.
+ * signs in to a node (facts()) needs `storagenode.edit`. lastFacts() and
+ * state() sign in nowhere.
  *
  * @category StoragePools
  * @package  FOGProject
@@ -43,7 +42,7 @@ final class StoragePools extends FOGBase
     const KEEP = 60;
     /**
      * How many seconds to wait for another reader of the same node. Longer than
-     * its read (PoolReader::SECONDS), so two readers never start two ssh.
+     * its read (PoolReader::$_seconds), so two readers never start two ssh.
      *
      * @var int
      */

@@ -43,6 +43,7 @@ final class PoolSshStub
         file_put_contents($dir . '/bin/ssh', <<<SH
 #!/bin/bash
 cd '$dir' || exit 99
+echo \$\$ >pid
 echo x >>starts
 n=\$(wc -l <starts)
 printf '%s\\n' "\$@" >argv
@@ -90,6 +91,7 @@ SH
         file_put_contents(self::$dir . '/answer', $shell);
         array_map('unlink', array_merge(
             (array)glob(self::$dir . '/st*'),
+            (array)glob(self::$dir . '/pid'),
             (array)glob(self::$dir . '/argv'),
             (array)glob(self::$dir . '/known')
         ));
@@ -106,6 +108,23 @@ SH
     public static function starts(): int
     {
         return count(@file(self::$dir . '/starts') ?: []);
+    }
+
+    /**
+     * Does the last ssh end? A killed process can need a moment. A zombie has
+     * ended, and PHP takes it away later.
+     */
+    public static function isGone(): bool
+    {
+        $pid = (int)(self::lines('pid')[0] ?? 0);
+        for ($i = 0; $pid > 0 && $i < 1000; ++$i) {
+            $stat = (string)@file_get_contents("/proc/$pid/stat");
+            if ('' === $stat || 1 === preg_match('/\) [ZX] [^)]*$/D', $stat)) {
+                return true;
+            }
+            usleep(10000);
+        }
+        return false;
     }
 
     /** A file that the stub wrote, as lines. */

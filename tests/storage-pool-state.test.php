@@ -70,6 +70,7 @@ PoolSshStub::answer('exit 255');
 StoragePools::facts($node, [], true);
 $bad = StoragePools::facts($node, [], false);
 $t->check('a failure is kept', null !== $bad['why'] && 1 === PoolSshStub::starts());
+$t->check('the wait is longer than a read', FogTestHarness::getStatic('FOG\\Net\\PoolReader', '_seconds') < StoragePools::WAIT);
 
 /** Two readers at once: the second starts while the ssh of the first runs. */
 $twoReaders = static function (array $paths) use ($node): array {
@@ -79,7 +80,7 @@ $twoReaders = static function (array $paths) use ($node): array {
         // Not exit(): the end of the test belongs to the parent.
         posix_kill(getmypid(), SIGKILL);
     }
-    while (PoolSshStub::starts() < 1) {
+    for ($i = 0; PoolSshStub::starts() < 1 && $i < 3000; ++$i) {
         usleep(10000);
     }
     $answer = StoragePools::facts($node, $paths, false);

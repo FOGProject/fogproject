@@ -38,12 +38,6 @@ use FOG\Items\StorageNode;
 final class PoolReader extends FOGBase
 {
     /**
-     * The seconds for one read, all sign-ins together.
-     *
-     * @var int
-     */
-    const SECONDS = 15;
-    /**
      * The most bytes that one read takes from ssh.
      *
      * @var int
@@ -68,6 +62,12 @@ final class PoolReader extends FOGBase
      * @var string
      */
     private static $_keyFile = '/etc/fog/ssh/fog_pool_read_key';
+    /**
+     * The seconds for one read, all sign-ins together. A test sets fewer.
+     *
+     * @var int
+     */
+    private static $_seconds = 15;
 
     /**
      * The facts of some folders of a node.
@@ -101,6 +101,10 @@ final class PoolReader extends FOGBase
         $hostKeys = self::_hostKeys($id);
         if (!is_readable(self::$_keyFile)) {
             $answer['why'] = 'nokey';
+        } elseif (!self::_hasSsh()) {
+            // The same action helps: the installer installs the program.
+            error_log("FOG pool read: node $id: this server has no ssh program");
+            $answer['why'] = 'nokey';
         } elseif (false === filter_var($address, FILTER_VALIDATE_IP)) {
             $answer['why'] = 'address';
         } elseif ('' === $hostKeys) {
@@ -119,7 +123,7 @@ final class PoolReader extends FOGBase
                 return $answer;
             }
             $command = self::_command($node, $address, $known);
-            $end = hrtime(true) / 1e9 + self::SECONDS;
+            $end = hrtime(true) / 1e9 + self::$_seconds;
             $room = self::MAX_BYTES;
             foreach (array_chunk(array_keys($asked), self::MAX_PATHS) as $group) {
                 [$lines, $answer['why']] = self::_ask($id, $command, $group, $end, $room);
@@ -140,6 +144,23 @@ final class PoolReader extends FOGBase
             }
         }
         return $answer;
+    }
+
+    /** The folders where ssh is looked for. PHP-FPM can have no PATH. */
+    private static function _searchPath(): string
+    {
+        return getenv('PATH') ?: '/usr/sbin:/usr/bin:/sbin:/bin';
+    }
+
+    /** Is there an ssh program on this server? */
+    private static function _hasSsh(): bool
+    {
+        foreach (explode(':', self::_searchPath()) as $folder) {
+            if (is_file("$folder/ssh") && is_executable("$folder/ssh")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -230,8 +251,9 @@ final class PoolReader extends FOGBase
         } else {
             $why = $isSsh ? 'unreachable' : 'badanswer';
         }
-        // A part of the text can come from the node.
-        $text = substr(trim((string)preg_replace('/[^\x20-\x7e]+/', ' ', $err)), 0, 500);
+        // A part of the text can come from the node. The reason of ssh is at the
+        // end, after a banner.
+        $text = substr(trim((string)preg_replace('/[^\x20-\x7e]+/', ' ', $err)), -500);
         error_log("FOG pool read: node $id: $why" . ($isLate ? ', out of time' : ", ssh status $status") . ('' === $text ? '' : ": $text"));
         return [null, $why];
     }
@@ -252,7 +274,7 @@ final class PoolReader extends FOGBase
             [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
             $pipes,
             '/',
-            ['PATH' => getenv('PATH') ?: '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL' => 'C']
+            ['PATH' => self::_searchPath(), 'LC_ALL' => 'C']
         );
         if (!is_resource($proc)) {
             return ['', 'the ssh program cannot be started', -1, false];

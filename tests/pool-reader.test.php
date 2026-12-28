@@ -10,9 +10,8 @@
  *  - each failure gives its reason, no facts and no exception;
  *  - a cut answer, a missing line or a wrong line never gives half a folder;
  *  - more than 32 folders go in groups, and one odd folder stops no other;
+ *  - no ssh stays behind, also one that hangs;
  *  - the text of the key is in no log, argument or file of the cache.
- *
- * The case of an ssh that hangs waits for the 15 seconds of the limit.
  *
  * Usage: php tests/pool-reader.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -139,6 +138,13 @@ PoolSshStub::$hostKeys = PoolSshStub::hostKey();
 FogTestHarness::setStatic('FOG\\Net\\PoolReader', '_keyFile', PoolSshStub::$dir . '/no-key');
 $t->check('no key', 'nokey' === PoolReader::read($node, ['/images'])['why']);
 FogTestHarness::setStatic('FOG\\Net\\PoolReader', '_keyFile', PoolSshStub::$dir . '/key');
+$path = (string)getenv('PATH');
+$logged();
+putenv('PATH=' . PoolSshStub::$dir . '/none:' . FOG_CACHE_DIR);
+$got = PoolReader::read($node, ['/images']);
+putenv("PATH=$path");
+$text = $logged();
+$t->check("no ssh program: $text", 'nokey' === $got['why'] && $isEmpty($got, ['/images']) && false !== strpos($text, 'no ssh program'));
 $got = PoolReader::read($node, []);
 $t->check('an empty list', null === $got['why'] && [] === $got['facts']);
 $got = PoolReader::read($node, ['/odd;id']);
@@ -179,6 +185,11 @@ PoolSshStub::answer('printf "a\nb\033[31mc" >&2; exit 255');
 PoolReader::read($node, ['/images']);
 $t->check('no control character in the log', 1 === preg_match('/a b \[31mc$/m', $logged()));
 
+PoolSshStub::answer('printf "%02000d" 0 >&2; echo " Connection reset" >&2; exit 255');
+PoolReader::read($node, ['/images']);
+$text = $logged();
+$t->check('a long banner does not hide the end of the text', strlen($text) < 700 && false !== strpos($text, 'Connection reset'));
+
 // The second group fails: the first one keeps its facts.
 PoolSshStub::answer('[[ $n -eq 1 ]] || exit 255; printf "fog-pool-read 1\n"; for i in {1..32}; do printf "$i\thung\tyes\n"; done; echo end');
 $got = PoolReader::read($node, $many);
@@ -207,18 +218,27 @@ $got = PoolReader::read($node, ['/first', '/again', '/images']);
 $t->check('a folder that hangs, at the first and at a later request', ['hung' => true] === $got['facts']['/first']
     && ['hung' => true] === $got['facts']['/again'] && 700 === $got['facts']['/images']['free']);
 
-// ---- a child that stays. A wait for it would take 300 seconds.
+// ---- a child that stays.
 file_put_contents(PoolSshStub::$dir . '/text', PoolSshStub::whole($folder));
-$start = time();
-PoolSshStub::answer('cat text; exec sleep 300');
-$got = PoolReader::read($node, ['/images']);
-$t->check('the read ends at the line end', 700 === $got['facts']['/images']['free'] && time() - $start < 12);
 $logged();
-$start = time();
+// A read that waits for more than the line end lets the stub reach its touch.
+PoolSshStub::answer('cat text; sleep 8; touch stayed; exec sleep 300');
+$got = PoolReader::read($node, ['/images']);
+$t->check('the read ends at the line end', 700 === $got['facts']['/images']['free'] && !file_exists(PoolSshStub::$dir . '/stayed'));
+$t->check('...in time', '' === $logged());
+$t->check('...and ssh is ended', PoolSshStub::isGone());
+$t->check('the limit is 15 seconds', 15 === FogTestHarness::getStatic('FOG\\Net\\PoolReader', '_seconds'));
+FogTestHarness::setStatic('FOG\\Net\\PoolReader', '_seconds', 3);
 PoolSshStub::answer('trap "" TERM; exec sleep 300');
 $got = PoolReader::read($node, ['/images']);
-$t->check('an ssh that hangs', 'unreachable' === $got['why'] && $isEmpty($got, ['/images']) && time() - $start < 100);
+$t->check('an ssh that hangs', 'unreachable' === $got['why'] && $isEmpty($got, ['/images']));
 $t->check('...is in the log', false !== strpos($logged(), 'out of time'));
+$t->check('...and is ended', PoolSshStub::isGone());
+FogTestHarness::setStatic('FOG\\Net\\PoolReader', '_seconds', 15);
+PoolSshStub::answer('exec sleep 300 >/dev/null 2>&1');
+$got = PoolReader::read($node, ['/images']);
+$t->check('an ssh that closes its output and stays is ended', 'badanswer' === $got['why'] && PoolSshStub::isGone());
+$logged();
 
 // ---- the cache folder cannot be written.
 if (0 !== posix_geteuid()) {
