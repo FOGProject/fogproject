@@ -340,12 +340,15 @@ $t->check('removeGroup() does not follow a link in place of the folder', !FosScr
     && is_link($store . '/61') && is_file($target . '/sub/keep.sh'));
 unlink($store . '/61');
 FosScriptStore::ensureGroup(62);
+FosScriptStore::setPending([62, 70]);
 symlink($store, $base . '/linked-store');
 FosScriptStore::useRoot($base . '/linked-store');
 $t->check('removeGroup() does not go through a store that is a link', !FosScriptStore::removeGroup(62) && FosScriptStore::hasGroup(62));
+$t->check('...and does not change the pending list there', [62, 70] === FosScriptStore::pending());
 FosScriptStore::useRoot($base . '/no-store-here');
 $t->check('removeGroup() with no store has nothing to remove', FosScriptStore::removeGroup(62));
 FosScriptStore::useRoot($store);
+FosScriptStore::setPending([]);
 $t->check('removeGroup() refuses group 0 and below', !FosScriptStore::removeGroup(0) && !FosScriptStore::removeGroup(-1) && is_dir($store));
 if (function_exists('posix_geteuid') && 0 === posix_geteuid()) {
     echo "NOTE root ignores the mode of a folder: a folder that cannot be removed is not tested\n";

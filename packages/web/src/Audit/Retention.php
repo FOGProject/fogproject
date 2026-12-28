@@ -530,7 +530,7 @@ class Retention extends FOGBase
                 [':cutoff' => $cutoff, ':maxid' => $maxId]
             );
         }
-        $groups = 'deletedObjects' !== $parent ? [] : RowSnapshot::rows(
+        $groupRows = 'deletedObjects' !== $parent ? [] : RowSnapshot::rows(
             sprintf(
                 "SELECT `doObjectID` FROM `%s` WHERE `doType` = 'storagegroup' AND `%s` < :cutoff AND `%s` <= :maxid",
                 $parent,
@@ -551,7 +551,7 @@ class Retention extends FOGBase
             [':cutoff' => $cutoff, ':maxid' => $maxId]
         );
         $removed = (int)self::$DB->affectedRows();
-        FosScriptStore::forgetGroups(array_column($groups, 'doObjectID'));
+        FosScriptStore::forgetGroups(array_column($groupRows, 'doObjectID'));
 
         return $removed;
     }

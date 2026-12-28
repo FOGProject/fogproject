@@ -22,7 +22,7 @@ Restart=always
 RestartSec=1
 # Like FOGPluginRunner and unlike the other seven, this daemon does not run as
 # root. It needs a database connection, and the script store, which the web user
-# owns (#4185) -- no network, no process control -- so there is no reason for it
+# can write (#4185) -- no network, no process control -- so there is no reason for it
 # to be able to do more than that.
 #
 # FOGWEBUSER is a placeholder installInitScript() rewrites to $apacheuser in

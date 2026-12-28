@@ -50,8 +50,8 @@ use FOG\Audit\Retention;
  *   let somebody answer.
  *
  * Non-root, like FOGPluginRunner and unlike the other seven. It needs a
- * database connection, and the script store, which the web user owns (#4185)
- * -- no network, no process control -- so there is no reason for it to be able
+ * database connection, and the script store, which the web user can write
+ * (#4185) -- no network, no process control -- so there is no reason for it to be able
  * to do more.
  * That is enforced by User=/Group= in the unit file, which installInitScript()
  * rewrites from the FOGWEBUSER placeholder.

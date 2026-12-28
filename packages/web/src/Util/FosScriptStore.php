@@ -314,13 +314,13 @@ final class FosScriptStore
         $forget = static function (bool $committed) use ($groups): void {
             foreach ($committed ? array_unique(array_map('intval', $groups)) : [] as $group) {
                 try {
-                    $isGone = $group < 1 || self::_isKept($group) || self::removeGroup($group);
+                    $isDone = $group < 1 || self::_isKept($group) || self::removeGroup($group);
                     $why = '';
                 } catch (\Throwable $e) {
-                    $isGone = false;
+                    $isDone = false;
                     $why = ' ' . $e->getMessage();
                 }
-                if (!$isGone) {
+                if (!$isDone) {
                     FOGBase::logFault(sprintf(
                         'The storage group %d is deleted, but FOG could not clean up its script folder %s.%s',
                         $group,
@@ -372,14 +372,19 @@ final class FosScriptStore
         clearstatcache();
         $root = self::root();
         $dir = $root . '/' . $group;
-        // From the parent of the store, so that the store is checked too.
-        $st = ScriptTree::lstatChain(dirname($root), [basename($root), (string)$group]);
-        if (null !== $st) {
-            $isGone = ScriptTree::S_DIR === ($st['mode'] & ScriptTree::S_FMT) && self::_removeTree($dir);
-        } else {
-            // No store, or no such folder in a store that can be searched.
-            $isGone = false === @lstat($root) || (false !== @lstat($root . '/.') && false === @lstat($dir));
+        $store = ScriptTree::lstatChain(dirname($root), [basename($root)]);
+        if (null === $store) {
+            return true;
         }
+        if (ScriptTree::S_DIR !== ($store['mode'] & ScriptTree::S_FMT)) {
+            // A link: nothing in it changes, the pending list included.
+            return false === @lstat($dir);
+        }
+        $st = ScriptTree::lstatChain($root, [(string)$group]);
+        // No such folder: only a store that can be searched says so.
+        $isGone = null === $st
+            ? false !== @lstat($root . '/.')
+            : ScriptTree::S_DIR === ($st['mode'] & ScriptTree::S_FMT) && self::_removeTree($dir);
         $pending = self::pending();
         if (in_array($group, $pending, true) && !self::setPending(array_diff($pending, [$group]))) {
             throw new \RuntimeException('The list ' . self::PENDING . ' could not be removed.');
