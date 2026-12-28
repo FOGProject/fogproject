@@ -80,6 +80,39 @@ try {
     $blocked = 1451 === ($e->errorInfo[1] ?? null);
 }
 $t->check('deleting a model cannot silently remove its minimums', $blocked);
+// The devices that the computers of a model reported.
+$pdo->exec('CREATE TABLE `hosts` (`hostID` int NOT NULL PRIMARY KEY, `hostHardwareModelID` int DEFAULT NULL)');
+$pdo->exec('INSERT INTO `hosts` VALUES (11, 1), (12, 1), (13, 2), (14, NULL)');
+$pdo->exec('DELETE FROM `hostFirmware`');
+$report = $pdo->prepare(
+    'INSERT INTO `hostFirmware` (`hfHostID`, `hfDeviceID`, `hfName`, `hfGuids`, `hfVersion`, `hfVersionFormat`) '
+    . 'VALUES (?, ?, ?, ?, ?, ?)'
+);
+$other = '87654321-1111-2222-aaaa-123456789abc';
+foreach ([
+    [11, 'bios', 'System firmware', strtoupper($guid) . "\n" . $other, '1.10.0', 'triplet'],
+    [12, 'bios', 'System firmware', $guid . "\n" . $other, '1.9.0', 'triplet'],
+    [12, 'old', 'No format', $other, '5', ''],
+    [12, 'none', 'No GUID', '', '1.0.0', 'triplet'],
+    [13, 'dock', 'Dock', $other, '3.0.0', 'triplet'],
+    [14, 'tpm', 'TPM', $other, '7.0.0', 'triplet'],
+] as $row) {
+    $report->execute($row);
+}
+$t->check(
+    'a model lists each device once, with its newest version, and none that cannot be compared',
+    [['name' => 'System firmware', 'guids' => [$guid, $other], 'version' => '1.10.0', 'versionFormat' => 'triplet']]
+    === FirmwareCompliance::knownDevices(1)
+);
+$t->check(
+    'the host scope limits what is listed',
+    ['1.9.0'] === array_column(FirmwareCompliance::knownDevices(1, '`hosts`.`hostID` IN (12, 13)'), 'version')
+    && [] === FirmwareCompliance::knownDevices(1, '1 = 0')
+);
+$t->check('a model with no computer lists nothing', [] === FirmwareCompliance::knownDevices(3));
+$pdo->exec('RENAME TABLE `hostFirmware` TO `firmwareAway`');
+$t->check('a failed read lists nothing and does not stop the caller', [] === FirmwareCompliance::knownDevices(1));
+$pdo->exec('RENAME TABLE `firmwareAway` TO `hostFirmware`');
 $read = static function () {
     try {
         return FirmwareCompliance::minimums(2);

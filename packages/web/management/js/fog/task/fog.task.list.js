@@ -171,6 +171,9 @@
       columnDefs: [
         {
           responsivePriority: -1,
+          // The minimum widths of Host, Status and the two times are in
+          // fog-default-ui.scss, as for Progress below.
+          className: 'fog-task-host-col',
           render: function(data, type, row) {
             // A task for an unregistered host has no host row, only the MAC
             // it booted with (forum 18086). Nothing to link to. The server
@@ -184,6 +187,7 @@
         },
         {
           responsivePriority: 2,
+          className: 'fog-task-image-col',
           render: function(data, type, row) {
             return '<a href="../management/index.php?node=image&sub=edit&id=' + row.imageid + '">' + $.escapeHtml(data) + '</a>';
           },
@@ -205,6 +209,7 @@
         },
         {
           responsivePriority: 6,
+          className: 'fog-task-time-col',
           render: function(data, type, row) {
             return data;
           },
@@ -212,6 +217,7 @@
         },
         {
           responsivePriority: 7,
+          className: 'fog-task-time-col',
           render: function(data, type, row) {
             return data;
           },
@@ -229,6 +235,7 @@
         },
         {
           responsivePriority: 1,
+          className: 'fog-task-status-col',
           render: function(data, type, row) {
             // A forced task says so here: it has no column of its own.
             var forced = forceCfg.length && parseInt(row.isForced, 10) > 0

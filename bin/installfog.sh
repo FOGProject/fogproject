@@ -1834,6 +1834,7 @@ while [[ -z $blGo ]]; do
         [Yy]|[Yy][Ee][Ss])
             echo " * Installation Started"
             echo
+            startInstallRecord
             checkInternetConnection
             # Here rather than alongside the questions above: this MUTATES the
             # system, and nothing may do that before the confirmation the admin
@@ -2011,8 +2012,9 @@ while [[ -z $blGo ]]; do
                         if _enrollNodeIdentity; then
                             # #2998: right after the key, so the node holds
                             # its own key before its first daemon pass.
-                            _fetchNodeCreds || echo " * The node credentials are not fetched yet; the first daemon pass or the next installer run retries."
+                            _fetchNodeCreds || { installRetry=1; echo " * The node credentials are not fetched yet; the first daemon pass or the next installer run retries."; }
                         else
+                            installRetry=1
                             echo " * The archive report key is not enrolled yet; the next installer run retries."
                         fi
                     fi
@@ -2029,6 +2031,7 @@ while [[ -z $blGo ]]; do
                     # #3796: after every step that can stop the install, so a
                     # run that fails keeps every backup.
                     pruneInstallBackups
+                    finishInstallRecord
                     echo
                     echo " * Setup complete"
                     echo
@@ -2285,6 +2288,7 @@ while [[ -z $blGo ]]; do
                     _reportNetbootProto
                     # #3796: see the storage branch.
                     pruneInstallBackups
+                    finishInstallRecord
                     echo
                     echo " * Setup complete"
                     echo

@@ -1687,6 +1687,13 @@ class RemoteServerManagement extends FOGPage
                             $Image->set($key, 1);
                         }
                     }
+                    // The boot entry cleanup (#3989) too. A WIM deploy has
+                    // none. Any other value than 1 or 2 stays off here.
+                    if (ImagingEngine::PARTCLONE === $Image->get('engine')
+                        && in_array($definition['cleanBootEntries'] ?? 0, [1, '1', 2, '2'], true)
+                    ) {
+                        $Image->set('cleanBootEntries', (int)$definition['cleanBootEntries']);
+                    }
                     if (!self::savePlainInsert($Image, _('Add image failed!'))) {
                         throw new \Exception(_('Add image failed!'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                     }

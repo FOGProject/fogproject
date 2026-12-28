@@ -484,6 +484,52 @@ activeTaskCount() {
     [[ $n =~ ^[0-9]+$ ]] || return 1
     echo "$n"
 }
+# Returns 0 when an unattended run has nothing to install: the last installer run,
+# by hand or not, finished every step from this commit (finishInstallRecord), the
+# web tree is from it too, the installer's folders are unchanged, and the FOS files
+# are the ones the installer would download.
+# Anything missing, unreadable or malformed returns 1, and the install runs.
+nothingNew() {
+    local head done version web changes body wanted got file branch fos unreleased=0
+    head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>>"$error_log") || return 1
+    [[ $head =~ ^[0-9a-f]{40}$ ]] || return 1
+    [[ -f $installRecordFile && ! -L $installRecordFile \
+        && $(stat -c %u "$installRecordFile") == "$updateOwner" ]] || return 1
+    done=$(cat "$installRecordFile" 2>>"$error_log")
+    [[ $head == "$done" ]] || return 1
+    # A branch deployed by hand leaves another commit here, so it installs again.
+    # The file is read, never run: the web server owns it.
+    [[ -n $webdirdest ]] || return 1
+    web=$(sed -n "s/^define('FOG_COMMIT', '\([0-9a-f]\{40\}\)');\$/\1/p" "${webdirdest%/}/commons/commit.php" 2>>"$error_log")
+    [[ $web == "$head" ]] || return 1
+    changes=$(installerChanges 2>>"$error_log") || return 1
+    [[ -z $changes ]] || return 1
+    # The same choice as downloadfiles(): a release takes the FOS release of its
+    # own tag, unless the channel is latest. Everything else takes FOS Latest, and
+    # so does a branch that only reads as a release (unreleasedCheckout).
+    version=$(fogVersionIn "${FOG_git_path}")
+    if [[ ! -f ${FOG_git_path}/packages/web/commons/version.php ]]; then
+        branch=$(repoGit "${FOG_git_path}" branch --show-current 2>>"$error_log") || return 1
+        [[ -n $branch && $branch != master ]] && unreleased=1
+    fi
+    fos="${sfoschannel:-$BOOT_fos_channel}"
+    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ && $fos != latest ]] \
+        && [[ $unreleased -eq 0 || $fos == release ]]; then
+        wanted="$version"
+    else
+        body=$(curl -sfL --connect-timeout "$inetConnectTimeout" --max-time "$inetMaxTime" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/FOGProject/fos/releases/latest" 2>>"$error_log") || return 1
+        wanted=$(jq -r '.tag_name' <<<"$body" 2>>"$error_log") || return 1
+    fi
+    # The installer stamps the tag with its JSON quotes.
+    wanted=${wanted//\"/}
+    for file in bzImage init.xz; do
+        got=$(attr -q -g tag_name "${webdirdest%/}/service/ipxe/${file}" 2>>"$error_log") || return 1
+        got=${got//\"/}
+        [[ $got =~ ^[A-Za-z0-9._-]+$ && $got != null && $got == "$wanted" ]] || return 1
+    done
+}
 if [[ -n $unattended ]]; then
     updateStartedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     # Without it the update still runs, and the log holds only the result.
@@ -638,6 +684,16 @@ else
     echo
 fi
 
+# A run by hand does not stop for imaging tasks, as an unattended run does, so
+# name them before the question. Also printed with --yes. It never stops the run.
+if [[ -z $unattended ]]; then
+    if ! activeCount=$(activeTaskCount); then
+        echo " * Could not check for active imaging tasks."
+    elif [[ $activeCount -gt 0 ]]; then
+        echo " * ${activeCount} imaging task(s) are active. The update restarts FOG services and can interrupt them."
+    fi
+fi
+
 # Kept even though installfog.sh has a confirmation of its own, and even now
 # that the installer runs interactively and so actually shows it. The two ask
 # different questions at different moments: the checkout is THIS script's own
@@ -707,6 +763,18 @@ if [[ $gitStatus -ne 0 ]]; then
     fi
     echo " * Full log: $error_log"
     exit 1
+fi
+
+# A nightly run does not reinstall what is already installed: the installer
+# restarts the FOG services. Success, because "Last successful update" is what
+# an admin reads.
+if [[ -n $unattended ]] && nothingNew; then
+    updateSay "This server is already up to date; nothing was installed."
+    updateResult=success
+    updateDetail="already up to date"
+    # The git update can have moved the checkout back to what is installed.
+    versionBefore=$(fogVersionIn "${FOG_git_path}")
+    exit 0
 fi
 
 # INTERACTIVE by default, and -Y only when the admin asked for unattended.
