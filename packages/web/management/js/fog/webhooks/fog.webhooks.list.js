@@ -405,8 +405,11 @@
   $('#webhookDeliveriesTable tbody').on('click', 'tr', function(e) {
     var tr = $(this),
       row;
-    // The Redeliver button is its own action.
-    if (!deliveries || $(e.target).closest('button').length > 0) {
+    // The Redeliver button is its own action. So is the control of the folded
+    // columns: it opens the same child row (#4134).
+    if (!deliveries || $(e.target).closest('button').length > 0
+      || fogOnDetailsControl(deliveries, $(e.target).closest('td')[0], e)
+    ) {
       return;
     }
     row = deliveries.row(tr);
