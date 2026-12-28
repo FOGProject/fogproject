@@ -1768,6 +1768,33 @@ table.dataTable {
     margin-top: 0.15em;
     vertical-align: top;
   }
+
+  // The details row holds the folded columns, which the reader opened it to
+  // read. It is not a data row, so it wraps instead of clipping. `tbody` is
+  // there to beat the vendored `div.dts tbody td { white-space: nowrap }`.
+  tbody tr.child > td {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+// Scroller sizes its box from row height x row count, on a filler div beside an
+// absolutely positioned table, so an open details row is not counted and shows
+// through a slot one row high. While one is open, swap the two: the table goes
+// into the flow and sets the height (the inline max-height still caps it), and
+// the filler leaves the flow but still gives the scroll range for the rows not
+// yet drawn. Both positions are inline styles, hence !important. The inline
+// `top` of the table still applies to a relative box.
+div.dts div.dt-scroll-body:has(tr.child) {
+  > table {
+    position: relative !important;
+  }
+
+  > table + div {
+    position: absolute !important;
+  }
 }
 
 // The Active Tasks Progress cell (fog.task.list.js taskProgressBar()).
