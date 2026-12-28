@@ -5748,9 +5748,8 @@ function fogMeasureScroller(dt) {
  *
  * The info line is corrected for the same row. Scroller reads "Showing N" off
  * the scroll position as if everything above it were rows, so the height of a
- * details row put N past the last row ("Showing 13 to 3 of 3"). _info() gets
- * the position with the details taken out; a position inside a details row
- * counts as the row that owns it.
+ * details row put N past the last row ("Showing 13 to 3 of 3"). While a
+ * details row is open, _info() is told the row that is at the top of the box.
  *
  * @return {void}
  */
@@ -5784,31 +5783,40 @@ function fogGuardScroller() {
   };
   var info = Scroller.prototype._info;
   Scroller.prototype._info = function() {
-    var rows = $(this.s.dt.nTBody).children('tr.child'),
-      box = this.dom.scroller,
-      rowH = this.s.heights.row,
+    var rows = this.s.dt.nTBody.children,
+      view = this.dom.scroller.getBoundingClientRect(),
+      place = -1,
+      open = false,
+      first = null,
       last = this.s.lastScrollTop,
       topRow = this.s.topRowFloat,
-      extra = 0;
-    if (!rows.length) {
+      rect, child, i;
+    // Read the first row off the drawn rows, not off the scroll position:
+    // Scroller moves the table by its height, which holds the details too.
+    // A details row belongs to the parent row above it.
+    for (i = 0; i < rows.length; i++) {
+      child = rows[i].classList.contains('child');
+      open = open || child;
+      place += child ? 0 : 1;
+      if (first === null) {
+        rect = rows[i].getBoundingClientRect();
+        if (rect.bottom > view.top + 1 && rect.top < view.bottom) {
+          first = this.s.dt._iDisplayStart + place;
+        }
+      }
+    }
+    // No drawn row in view: a jump that has not been redrawn yet.
+    if (!open || first === null) {
       return info.apply(this, arguments);
     }
-    rows.each(function() {
-      var rect = this.getBoundingClientRect(),
-        top = Math.round(rect.top - box.getBoundingClientRect().top + box.scrollTop),
-        height = Math.round(rect.height);
-      if (box.scrollTop >= top + height) {
-        extra += height;
-      } else if (box.scrollTop > top) {
-        extra += box.scrollTop - top + rowH;
-      }
-    });
     try {
-      // The fractions of a pixel and of a row keep Scroller's floor() from
-      // losing a row to float error. The last number still counts the rows
-      // that fit in the box, the ones the details push out of view included.
-      this.s.lastScrollTop = Math.max(last - extra + 0.001, 0);
-      this.s.topRowFloat = Math.max(topRow - extra / rowH + 0.000001, 0);
+      // Both of Scroller's ways to the first row are pointed at it. The small
+      // fractions keep its floor() from losing a row to float error. The last
+      // number still counts the rows that fit in the box, the ones the details
+      // push out of view included.
+      this.s.lastScrollTop = this.s.baseScrollTop +
+        (first - this.s.baseRowTop) * this.s.heights.row + 0.001;
+      this.s.topRowFloat = first + 0.000001;
       return info.apply(this, arguments);
     } finally {
       this.s.lastScrollTop = last;

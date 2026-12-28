@@ -126,7 +126,7 @@ if ($guard === null) {
 $harness = <<<'JS'
 const m = SOURCE.match(/^function (fogGuardScroller(?:RowHeight)?)\(\) \{[\s\S]*?\n\}/m);
 let childRows = 0, seen, fail = false;
-const body = {};
+const body = { get children() { return drawn; } };
 function Scroller() {}
 Scroller.prototype.measure = function() {
   seen = this.s.autoHeight;
@@ -134,8 +134,34 @@ Scroller.prototype.measure = function() {
 };
 // The info line: Scroller's two ways to the first row, after a jump and after
 // small steps.
-let shown, boom = false, details = [];
-const box = { scrollTop: 0, getBoundingClientRect: () => ({ top: 50 }) };
+let shown, boom = false, drawn = [];
+const box = {
+  scrollTop: 0,
+  getBoundingClientRect: () => ({ top: 50, bottom: 312 }),
+};
+// The drawn rows of this body: `count` rows of 33 px, the table `tableTop` px
+// down the scroll range, and details rows as [after which drawn row, height].
+const draw = (count, tableTop, details) => {
+  const rows = [];
+  let y = tableTop;
+  const add = (child, height) => {
+    const top = y;
+    y += height;
+    rows.push({
+      classList: { contains: (c) => child && c === 'child' },
+      getBoundingClientRect: () => ({
+        top: 50 + top - box.scrollTop,
+        bottom: 50 + top + height - box.scrollTop,
+        height,
+      }),
+    });
+  };
+  for (let i = 0; i < count; i++) {
+    add(false, 33);
+    details.filter(([after]) => after === i).forEach(([, height]) => add(true, height));
+  }
+  return rows;
+};
 Scroller.prototype._info = function() {
   const s = this.s;
   shown = {
@@ -145,15 +171,14 @@ Scroller.prototype._info = function() {
   };
   if (boom) { throw new Error('info'); }
 };
+// The details rows of this body only, as jQuery gives them.
 const $ = (node) => ({
-  // Only the own rows of this body count, so only children() answers.
   children: (sel) => {
     const own = node === body && sel === 'tr.child';
+    const rows = own ? drawn.filter((row) => row.classList.contains('child')) : [];
     return {
-      length: own ? Math.max(childRows, details.length) : 0,
-      each: (fn) => (own ? details : []).forEach(([top, height]) => fn.call({
-        getBoundingClientRect: () => ({ top: 50 + top - box.scrollTop, height }),
-      })),
+      length: own ? Math.max(childRows, rows.length) : 0,
+      each: (fn) => rows.forEach((row) => fn.call(row)),
     };
   },
 });
@@ -179,49 +204,58 @@ s = make();
 s.measure(false);
 check(seen === true, 'a table with no row height yet is not measured');
 
-// [case, details rows as [top, height], scroll position, first row]
+// [case, first drawn row, drawn rows, table top, details, scroll, first row]
 childRows = 0;
 const cases = [
-  ['no details row', [], 330, 11],
-  ['inside the details of the first row', [[33, 594]], 330, 1],
-  ['at the end, inside the details of the first row', [[33, 594]], 424, 1],
-  ['inside the details of a middle row', [[66, 594]], 330, 2],
-  ['inside the details of the last row', [[99, 594]], 407, 3],
-  ['at the end, inside the details of the last row', [[99, 594]], 446, 3],
-  ['below the details', [[33, 105]], 492, 12],
-  ['above the details', [[297, 105]], 66, 3],
-  ['at the top', [[33, 594]], 0, 1],
-  ['below one details row, inside another', [[33, 105], [204, 105]], 250, 3],
+  ['inside the details of the first row', 0, 3, 0, [[0, 594]], 330, 1],
+  ['at the end, inside the details of the first row', 0, 3, 0, [[0, 594]], 424, 1],
+  ['inside the details of a middle row', 0, 3, 0, [[1, 594]], 330, 2],
+  ['inside the details of the last row', 0, 3, 0, [[2, 594]], 407, 3],
+  ['at the end, inside the details of the last row', 0, 3, 0, [[2, 594]], 446, 3],
+  ['below the details', 0, 19, 0, [[0, 105]], 492, 12],
+  ['above the details', 0, 19, 0, [[8, 105]], 66, 3],
+  ['at the top', 0, 3, 0, [[0, 594]], 0, 1],
+  ['below one details row, inside another', 0, 6, 0, [[0, 105], [2, 105]], 250, 3],
+  // The last window of a long list after a redraw: rows 5 to 19 drawn, and
+  // Scroller has moved the table up by the height of the details (132 - 105).
+  ['a later window with the table moved up', 4, 15, 27, [[10, 105]], 510, 16],
 ];
+const set = (scrollType, start, st, baseScrollTop) => {
+  box.scrollTop = st;
+  s = make();
+  s.s.dt._iDisplayStart = start;
+  // A base row that is a fraction, as Scroller has after some scrolls.
+  Object.assign(s.s, { scrollType, lastScrollTop: st, topRowFloat: st / 33,
+    baseScrollTop, baseRowTop: baseScrollTop / 33 });
+  s.dom = { scroller: box };
+};
+const untouched = (st) => shown.last === st && shown.float === st / 33;
+const restored = (st) => s.s.lastScrollTop === st && s.s.topRowFloat === st / 33;
 for (const scrollType of ['jump', 'cont']) {
-  for (const [name, rows, st, first] of cases) {
-    // A base row that is a fraction, as Scroller has after some scrolls.
+  for (const [name, start, count, tableTop, details, st, first] of cases) {
     for (const baseScrollTop of [0, 160]) {
-      details = rows;
-      box.scrollTop = st;
-      s = make();
-      Object.assign(s.s, { scrollType, lastScrollTop: st, topRowFloat: st / 33,
-        baseScrollTop, baseRowTop: baseScrollTop / 33 });
-      s.dom = { scroller: box };
+      drawn = draw(count, tableTop, details);
+      set(scrollType, start, st, baseScrollTop);
       s._info();
       const where = `${scrollType}, ${name}, base ${baseScrollTop}: `;
       check(shown.first === first, where + `first row ${shown.first}, not ${first}`);
-      check(s.s.lastScrollTop === st && s.s.topRowFloat === st / 33, where + 'not restored');
-      if (!rows.length) {
-        check(shown.last === st && shown.float === st / 33, where + 'the values were changed');
-      }
+      check(restored(st), where + 'not restored');
     }
   }
+  drawn = draw(19, 0, []);
+  set(scrollType, 0, 330, 0);
+  s._info();
+  check(untouched(330), scrollType + ', no details row: the values were changed');
+  drawn = draw(10, 0, [[0, 105]]);
+  set(scrollType, 0, 2000, 0);
+  s._info();
+  check(untouched(2000), scrollType + ', no drawn row in view: the values were changed');
 }
-details = [[33, 594]];
-box.scrollTop = 330;
-s = make();
-Object.assign(s.s, { scrollType: 'jump', lastScrollTop: 330, topRowFloat: 10,
-  baseScrollTop: 0, baseRowTop: 0 });
-s.dom = { scroller: box };
+drawn = draw(3, 0, [[0, 594]]);
+set('jump', 0, 330, 0);
 boom = true;
 try { s._info(); } catch (e) {}
-check(s.s.lastScrollTop === 330 && s.s.topRowFloat === 10, 'not restored when _info throws');
+check(restored(330), 'not restored when _info throws');
 process.stdout.write(out.join('\n'));
 JS;
 $node = trim((string)shell_exec('command -v node'));
