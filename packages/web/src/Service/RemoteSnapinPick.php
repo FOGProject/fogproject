@@ -351,7 +351,9 @@ final class RemoteSnapinPick extends FOGBase
             RemoteSnapinSource::download($grant, [$child, 'snapinSend']);
             self::answer($child, 'wrote', dirname($path));
             // Before the transaction: its reads would not see a row that the
-            // delete worker takes meanwhile.
+            // delete worker takes meanwhile. The name is checked first: a
+            // refused pick must leave the old delete in the queue.
+            self::free($config['fields'], $node, $path);
             Snapin::takeBackDeletes([basename($path)], $group, $node);
             self::$DB->transaction(static function () use ($id, $peer, $actor, $group, $config, $node, $path, $child, $source): void {
                 self::paired($peer, $config['pair'], _('The pairing changed during the download.'), true);

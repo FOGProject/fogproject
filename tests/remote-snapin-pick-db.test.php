@@ -619,6 +619,18 @@ foreach ([3 => 'failed', 1 => 'complete'] as $before => $result) {
         $result === $row()[0] && ($before === 3 ? 3 : 5) === $state()
         && ($before === 1) === file_exists($file('Binned')));
 }
+$forget('Binned');
+@unlink($file('Binned'));
+$pick('Binned');
+$control->onDownload = static function () use ($queued, $file): void {
+    $queued(1);
+    file_put_contents($file('Binned'), 'of a snapin deleted meanwhile');
+};
+RemoteSnapinPick::runOne();
+$control->onDownload = null;
+$test->check('a pick that is refused for a taken name leaves the old delete queued ' . json_encode([$row(), $state()]),
+    'failed' === $row()[0] && 1 === $state() && 'of a snapin deleted meanwhile' === @file_get_contents($file('Binned')));
+@unlink($file('Binned'));
 $pdo->exec('DELETE FROM fileDeleteQueue');
 // 13. The files that a stopped worker published stay for a snapin in Recently
 // Deleted (#3910): a restore needs them.
