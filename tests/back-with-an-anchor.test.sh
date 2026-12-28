@@ -28,7 +28,12 @@ fi
 FOG_TEST_ROOT="$ROOT" node <<'NODEEOF'
 const fs = require('fs');
 const root = process.env.FOG_TEST_ROOT;
-const { JSDOM } = require(root + '/tests/lib/find-jsdom.js')(root);
+const jsdom = require(root + '/tests/lib/find-jsdom.js')(root);
+if (!jsdom) {
+  console.log((process.env.CI ? 'FAIL' : 'SKIP') + ': jsdom was not found (set FOG_JSDOM_PATH)');
+  process.exit(process.env.CI ? 1 : 0);
+}
+const { JSDOM } = jsdom;
 const js = root + '/packages/web/management/js/';
 const src = fs.readFileSync(js + 'fog/fog.common.js', 'utf8');
 const from = src.indexOf('  var ajaxPageLoading = false;');

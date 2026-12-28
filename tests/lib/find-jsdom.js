@@ -1,31 +1,31 @@
-/**
- * Finds jsdom for a test: FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
- * global npm root. Without it the test FAILS if CI is set, and skips otherwise.
- *
- * @param {string} root the repo root
- *
- * @return {object} the jsdom module
- */
-const cp = require('child_process');
+'use strict';
+// Loads jsdom for a test's node half, found as in form-disable-state.test.sh:
+// FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the global npm root. null
+// when it is not installed.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const os = require('os');
+const cp = require('child_process');
 
-module.exports = function(root) {
-  const roots = [process.env.FOG_JSDOM_PATH, root].filter(Boolean);
-  const npx = path.join(os.homedir(), '.npm', '_npx');
-  try {
-    fs.readdirSync(npx).forEach((dir) => roots.push(path.join(npx, dir)));
-  } catch (e) { /* no npx cache */ }
-  try {
-    roots.push(cp.execSync('npm root -g', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim());
-  } catch (e) { /* no npm */ }
-  for (const dir of roots) {
+module.exports = function findJsdom(repo) {
+    const roots = [];
+    if (process.env.FOG_JSDOM_PATH) {
+        roots.push(process.env.FOG_JSDOM_PATH);
+        roots.push(path.join(process.env.FOG_JSDOM_PATH, 'node_modules'));
+    }
+    roots.push(repo);
+    const npx = path.join(os.homedir(), '.npm', '_npx');
     try {
-      return require(require.resolve('jsdom', { paths: [dir, path.dirname(dir)] }));
-    } catch (e) { /* try the next root */ }
-  }
-  console.log((process.env.CI ? 'FAIL' : 'SKIP')
-    + ': jsdom was not found (set FOG_JSDOM_PATH, or npm install jsdom)');
-  process.exit(process.env.CI ? 1 : 0);
+        fs.readdirSync(npx).forEach(d => roots.push(path.join(npx, d, 'node_modules')));
+    } catch (e) { /* no npx cache */ }
+    try {
+        roots.push(cp.execSync('npm root -g', {stdio: ['ignore', 'pipe', 'ignore']})
+            .toString().trim());
+    } catch (e) { /* no npm */ }
+    for (const root of roots) {
+        try {
+            return require(require.resolve('jsdom', {paths: [root]}));
+        } catch (e) { /* next */ }
+    }
+    return null;
 };
