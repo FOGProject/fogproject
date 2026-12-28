@@ -34,5 +34,7 @@ define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
 TaskQueue::repeatFirmwareRefusal();
+// A task that is gone is named in a header, so that FOS stops asking.
+TaskQueue::$signalNoTask = true;
 (new TaskQueue())
     ->checkIn();

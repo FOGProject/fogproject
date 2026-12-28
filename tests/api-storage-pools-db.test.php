@@ -159,7 +159,7 @@ $viewer = $userOf('storagenode.view');
 $editor = $userOf('storagenode.view', 'storagenode.edit');
 $size = 53687091200;
 $notice = 'The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk.';
-$noState = ['key' => 'unknown', 'why' => null, 'problem' => null, 'at' => null, 'total' => null, 'used' => null, 'free' => null, 'exported' => null];
+$noState = ['key' => 'unknown', 'why' => null, 'problem' => null, 'detail' => null, 'at' => null, 'total' => null, 'used' => null, 'free' => null, 'exported' => null];
 $poolKeys = ['id', 'nodeID', 'path', 'ftppath', 'own', 'filesystemUUID', 'default', 'enabled', 'minFree', 'images', 'generations', 'state'];
 
 // ==== 1. The routes and their permissions.

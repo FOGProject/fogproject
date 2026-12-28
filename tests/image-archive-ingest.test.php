@@ -1909,6 +1909,7 @@ $queueSrc = $repo . '/packages/web/src/TaskHandling/TaskQueue.php';
 eval(
     "namespace FOGTestHandoff;\n"
     . "use FOG\\Managers\\ImageArchiveManager;\n"
+    . "use FOG\\Net\\UploadToken;\n"
     // The value that the move stores in dataState (#3690).
     . "use FOG\\Util\\ImagingEngine;\n"
     . "class Audit extends \\FOG\\Audit\\Audit {\n"

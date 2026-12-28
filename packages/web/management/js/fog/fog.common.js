@@ -984,6 +984,26 @@ function fogExcelFilename() {
 }
 
 /**
+ * Shows a new name in the page heading and in the browser tab.
+ *
+ * The tab title holds the heading's text with more around it, for example
+ * " | FOG Project". Only the heading's part changes. The browser squeezes the
+ * spaces of document.title, so the heading is compared in the same form. The
+ * replacements are functions: "$&" in a name is text.
+ */
+function fogRenameTitle(oldName, newName) {
+  var heading = $('#pageTitle'),
+    before = heading.text(),
+    after = before.replace(': ' + oldName, function() {
+      return ': ' + newName;
+    });
+  document.title = document.title.replace(before.trim().replace(/\s+/g, ' '), function() {
+    return after;
+  });
+  heading.text(after);
+}
+
+/**
  * The toolbar's Refresh: one request for each click.
  *
  * On a server-side grid every draw is a request, so emptying it first sent
@@ -2662,10 +2682,7 @@ $.registerGeneralTab = function(opts) {
     if (!updateTitle) {
       return;
     }
-    var e = $('#pageTitle'),
-      text = e.text().replace(': ' + originalName, ': ' + newName);
-    document.title = text;
-    e.text(text);
+    fogRenameTitle(originalName, newName);
   }
 
   form.on('submit', function(e) {
@@ -6078,6 +6095,87 @@ $.fn.initPrinterFormUI = function(opts) {
   return this;
 };
 /**
+ * Image create-form UI, shared by the image add page and the create modal of
+ * the image list: the row "Storage pool" and the folder in front of the path.
+ *
+ * The server makes the row, and answers no row for a storage group with only
+ * one pool. The folder is that of the chosen pool.
+ *
+ * @return {jQuery} this
+ */
+$.fn.initImagePoolUI = function() {
+  var root = this,
+    group = root.find('[name="storagegroup"]'),
+    send = $('#send'),
+    loaded = group.val(),
+    asked = 0,
+    // Shown at the storage group while its pools could not be read.
+    unread = $('<p class="form-text" role="status"></p>')
+      .text('The storage pools could not be read. The image goes to the default pool.');
+
+  function pool() {
+    return root.find('[name="storagePoolID"]');
+  }
+  function showPrefix(folder) {
+    var path = root.find('[name="path"]');
+    path.siblings('.input-group-text').remove();
+    if (folder) {
+      $('<span class="input-group-text mw-100 text-wrap text-break text-start"></span>')
+        .text(folder.replace(/\/+$/, '') + '/')
+        .insertBefore(path);
+    }
+  }
+  function showChosen() {
+    if (pool().length) {
+      showPrefix(pool().find('option:selected').attr('data-path'));
+    }
+  }
+  function load() {
+    var mine = ++asked;
+    loaded = group.val();
+    // The pools of the other group must not be sent with this one.
+    pool().closest('.row').remove();
+    // A create before the answer would use the default pool, and nobody chose it.
+    send.prop('disabled', true);
+    $.ajax({
+      url: '../management/index.php?node=image&sub=addPoolChoices',
+      data: {storagegroup: loaded},
+      dataType: 'json'
+    }).done(function(data) {
+      if (mine === asked) {
+        unread.remove();
+        group.closest('.row').after(data.row);
+        showPrefix(data.path);
+      }
+    }).fail(function(jqXHR) {
+      if (mine === asked) {
+        loaded = null;
+        showPrefix('');
+        group.parent().append(unread);
+        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+      }
+    }).always(function() {
+      if (mine === asked) {
+        send.prop('disabled', false);
+      }
+    });
+  }
+
+  group.on('change', load);
+  root.on('change', '[name="storagePoolID"]', showChosen);
+  // The modal resets its form each time it opens, and that fires no change.
+  root.on('reset', function() {
+    setTimeout(function() {
+      if (group.val() === loaded) {
+        showChosen();
+      } else {
+        load();
+      }
+    }, 0);
+  });
+  return this;
+};
+/**
  * Selector required elements.
  */
 $.fn.finishReAuth = function() {
@@ -6842,6 +6940,26 @@ function fogColumnsAligned(dt) {
   }
   return true;
 }
+/**
+ * The top of a node in the window when nothing around it is scrolled.
+ *
+ * getBoundingClientRect() alone answers for the present scroll position, so a
+ * height taken from it grows by the scrolled distance (#4133). The page is not
+ * the only scroller: a modal scrolls by itself, and does not move with the
+ * page behind it.
+ *
+ * @param {Element} node the node to measure
+ *
+ * @return {number} the top in px
+ */
+function fogTopUnscrolled(node) {
+  var top = node.getBoundingClientRect().top;
+  while (window.getComputedStyle(node).position !== 'fixed' && node.parentElement) {
+    node = node.parentElement;
+    top += node.scrollTop;
+  }
+  return top;
+}
 function fogSizeScroller(dt, release) {
   // dt.init() can be null for nodes the table.dataTable selector also matches
   // but that aren't fully-initialized Scroller tables (e.g. the scrollY split
@@ -6887,7 +7005,7 @@ function fogSizeScroller(dt, release) {
   var bodyRect = body[0].getBoundingClientRect(),
     belowBody = outer.getBoundingClientRect().bottom - bodyRect.bottom,
     gap = 20, // breathing room above the window bottom
-    avail = window.innerHeight - bodyRect.top - belowBody - gap;
+    avail = window.innerHeight - fogTopUnscrolled(body[0]) - belowBody - gap;
   if (avail < 150) {
     avail = 150; // sane floor
   }
@@ -7206,6 +7324,137 @@ if ($.fn.dataTable) {
     }
 
     $.notify(tableId, detail || message, 'error');
+  };
+  fogDetailsControl();
+}
+/**
+ * Does a cell show the arrow that opens the details of its row?
+ *
+ * The style sheet of Responsive draws it only while columns are folded.
+ *
+ * @param {Element} cell the cell
+ *
+ * @return {boolean}
+ */
+function fogHasDetailsArrow(cell) {
+  var arrow;
+  if (!$(cell).hasClass('dtr-control')) {
+    return false;
+  }
+  arrow = window.getComputedStyle(cell, '::before');
+  return arrow.content !== 'none' && arrow.display !== 'none';
+}
+/**
+ * Is a click in a cell a click on the control of its details?
+ *
+ * In a list where a click selects no row, the whole cell is the control. In
+ * any other list only the arrow is. The arrow is a ::before of the cell, so it
+ * is never the target of a click: only the position tells. Its part of the
+ * cell is the space up to the start of the text, and at least 24 px, which a
+ * finger can hit. A link or a field in the cell keeps its own click.
+ *
+ * @param {object}  dt    the DataTables API for the table
+ * @param {Element} cell  the cell
+ * @param {Event}   event the click
+ *
+ * @return {boolean}
+ */
+function fogOnDetailsControl(dt, cell, event) {
+  var width = 24,
+    rtl,
+    box,
+    range,
+    text;
+  if (!fogHasDetailsArrow(cell)
+    || $(event.target).closest('a, button, input, select, textarea, label', cell).length
+  ) {
+    return false;
+  }
+  // The style of a table without selection, or with selection by code only.
+  if (dt.select.style() === 'api') {
+    return true;
+  }
+  rtl = window.getComputedStyle(cell).direction === 'rtl';
+  box = cell.getBoundingClientRect();
+  range = document.createRange();
+  range.selectNodeContents(cell);
+  text = $.grep($.makeArray(range.getClientRects()), function(rect) {
+    return rect.width > 0;
+  })[0];
+  if (text) {
+    width = Math.max(width, rtl ? box.right - text.right : text.left - box.left);
+  }
+  return (rtl ? box.right - event.clientX : event.clientX - box.left) < width;
+}
+/**
+ * Make the details arrow of a row open and close the details, and only that.
+ *
+ * Responsive makes the whole first cell of a row the control while columns are
+ * folded, and Select takes a click in the same cell. A row that is selected
+ * by opening its details can be deleted or tasked by mistake (#4134). On a
+ * phone that cell can be the only one, so it must do both: the
+ * arrow is the control, and the rest is a cell like any other. Where a click
+ * selects nothing, the whole cell stays the control.
+ *
+ * Responsive also opens the details on Enter, but it makes the control
+ * focusable before it marks the control on the rows of a new draw. A list that
+ * gets its rows from the server has new rows on each draw, so the keyboard
+ * never reached the control there.
+ *
+ * @return {void}
+ */
+function fogDetailsControl() {
+  // Every table asks before a click selects.
+  $(document).on('user-select.dt', function(e, dt, type, cell, click) {
+    if (fogOnDetailsControl(dt, cell.node(), click)) {
+      e.preventDefault();
+    }
+  });
+  var proto = ($.fn.dataTable.Responsive || {}).prototype,
+    detailsInit = proto && proto._detailsInit,
+    controlClass = proto && proto._controlClass;
+  if (!detailsInit || !controlClass || !proto._tabIndexes) {
+    return;
+  }
+  proto._detailsInit = function() {
+    var responsive = this,
+      dt = this.s.dt;
+    detailsInit.apply(this, arguments);
+    if (this.c.details.type !== 'inline') {
+      return;
+    }
+    function toggle(cell) {
+      var tr = $(cell).closest('tr')[0],
+        row = dt.row(tr);
+      // Not a row of a table inside the details.
+      if (row.any() && row.node() === tr) {
+        responsive._detailsDisplay(row, false);
+      }
+    }
+    // Responsive's own two handlers, with our answer to what the control is.
+    $(dt.table().body()).off('click.dtr keyup.dtr')
+      .on('click.dtr', 'td.dtr-control, th.dtr-control', function(e) {
+        if (fogOnDetailsControl(dt, this, e)) {
+          toggle(this);
+        }
+      })
+      .on('keyup.dtr', 'td, th', function(e) {
+        // Enter on a link or a field in the cell is not for the cell.
+        if (e.keyCode !== 13 || e.target !== this || !$(this).data('dtr-keyboard')) {
+          return;
+        }
+        if (fogHasDetailsArrow(this)) {
+          toggle(this);
+        } else {
+          $(this).trigger('click');
+        }
+      });
+  };
+  proto._controlClass = function() {
+    controlClass.apply(this, arguments);
+    if ($(this.s.dt.table().node()).hasClass('collapsed')) {
+      this._tabIndexes();
+    }
   };
 }
 /**
@@ -10050,21 +10299,37 @@ function clearAllIntervals(){
   // Back and Forward change the address before the page. True from then until
   // a page is shown: the address and the page on the screen do not agree.
   var addressMoved = false;
+  // The address, without its #, of the page on the screen.
+  var shownPage = pageAddress();
+  // A page can also change its own address: an overview page names the
+  // selected item there. It stays the page on the screen.
+  var replaceState = history.replaceState;
+  history.replaceState = function(){
+    replaceState.apply(history, arguments);
+    if(!addressMoved) shownPage = pageAddress();
+  };
 
   reinitialize();
 
+  function pageAddress(){
+    return window.location.pathname + window.location.search;
+  }
+
   window.onpopstate = function(event){
+    // Only the # changed: a jump on the page that is on the screen. A menu
+    // click that still loads goes on. While Back or Forward loads, the screen
+    // is about to change, so the same address loads again.
+    if(!addressMoved && pageAddress() === shownPage) return;
     var target = event.state && event.state.target;
     var targetElement;
     if(target){
       targetElement = $(".ajax-page-link[href='" + target + "']");
     } else {
       // An entry without a target: the first page of this browser tab, or a
-      // jump to an anchor (#), which shows the same page.
-      if(window.location.href.indexOf('#') !== -1) return;
-      target = window.location.pathname + window.location.search;
+      // jump to an anchor (#) on a page that is no longer on the screen.
+      target = pageAddress();
       targetElement = $('.ajax-page-link').filter(function(){
-        return this.href === window.location.href;
+        return this.href === window.location.href.split('#')[0];
       });
     }
     addressMoved = true;
@@ -10149,6 +10414,7 @@ function clearAllIntervals(){
         history.replaceState({ target: landed }, document.title, landed);
       }
       addressMoved = false;
+      shownPage = pageAddress();
 
       // Reinitialize, render and display the new page.
       reinitialize();

@@ -72,16 +72,30 @@ $uploadClear = [
     'UPDATE `tasks` SET `taskUploadTokenHash` = :hash WHERE `taskID` = :id',
     [':hash' => '', ':id' => 17],
 ];
-$threw = false;
-try {
-    UploadToken::forTask($task, $notCapture, null, true, $io);
-} catch (\Exception $e) {
-    $threw = 'Unable to end the upload token of the task' === $e->getMessage();
-}
-$t->check('a requested upload must attempt a clear even with an empty task field', [$uploadClear] === $writer->takeWrites());
-$t->check('failure to clear after an upload request throws', $threw);
-
 $previous = str_repeat('a', 64);
+$capture = new class {
+    public function isCapture(): bool
+    {
+        return true;
+    }
+
+    public function isMulticast(): bool
+    {
+        return false;
+    }
+};
+// A failed clear answers no token and stops nothing.
+$goesOn = function ($type, string $hash) use ($task, $io): bool {
+    $task->set('uploadTokenHash', $hash);
+    return array_fill_keys(UploadToken::NAMES, '') === UploadToken::forTask($task, $type, null, true, $io);
+};
+$t->check('a failed clear of a capture that holds no hash stops nothing', $goesOn($capture, ''));
+$t->check('a requested upload must attempt a clear even with an empty task field', [$uploadClear] === $writer->takeWrites());
+$t->check('a failed clear of a capture that holds a hash stops nothing', $goesOn($capture, $previous));
+$t->check('a failed clear of a deploy that holds a hash stops nothing', $goesOn($notCapture, $previous));
+$t->check('both attempt the clear', [$uploadClear, $uploadClear] === $writer->takeWrites());
+$task->set('uploadTokenHash', '');
+
 $task->set('readTokenHash', $previous);
 $task->set('reportTokenHash', $previous);
 $read = ContentToken::forTask($task, $notCapture, $image, null, false, $io);

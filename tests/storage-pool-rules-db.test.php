@@ -408,6 +408,37 @@ $is('a NAS node keeps one folder', 409, 'NAS', static function () {
     StoragePools::add(1, '/data/images', 0);
 });
 
+// ==== A node key joins two records that were saved apart (#4122).
+$reset();
+$node(4, 'twin', '192.0.2.4', '/data/images/in');
+$pool = StoragePools::add(3, '/data/images', 0);
+$t->check('apart: no pool has a problem', [null, null] === array_column(array_column(StoragePools::readStates(3), 'state'), 'problem'));
+$pdo->exec('UPDATE nodeIdentities SET niFingerprint = (SELECT f FROM (SELECT niFingerprint f FROM nodeIdentities WHERE niNodeID = 3) x) WHERE niNodeID = 4');
+$listed = array_column(StoragePools::listing(3), 'state', 'path');
+$t->check('joined: the pool says which folder it overlaps, and keeps its space: ' . json_encode($listed['/data/images']),
+    ['notready', null, 'overlap'] === [$listed['/data/images']['key'], $listed['/data/images']['why'], $listed['/data/images']['problem']]
+    && false !== strpos((string)$listed['/data/images']['detail'], '/data/images/in of the storage node twin') && null !== $listed['/data/images']['free']);
+$t->check('joined: the own folder of the node has no problem', [null, null] === [$listed['/images/']['problem'], $listed['/images/']['detail']]);
+$other = StoragePools::listing(4)[0];
+$t->check('joined: the other record says it too, and stays unknown before a read', null === $other['id'] && 'unknown' === $other['state']['key'] && 'overlap' === $other['state']['problem']
+    && false !== strpos((string)$other['state']['detail'], '/data/images of the storage node store2'));
+$perms($plain);
+$hidden = [['storagenode', 4]];
+$text = (string)StoragePools::listing(3)[1]['state']['detail'];
+$t->check('joined: a user that cannot see the other record learns no name and no folder: ' . $text, false !== strpos($text, 'another storage node on the same machine')
+    && !preg_match('~twin|/data~', $text));
+$hidden = [];
+$perms(['*']);
+$pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $pool");
+$t->check('joined: a pool that is off says that it is off', 'disabled' === StoragePools::listing(3)[1]['state']['key']);
+$pdo->exec("UPDATE storageNodePaths SET snpEnabled = 1, snpFilesystemUUID = 'dead-0000' WHERE snpID = $pool");
+$state = StoragePools::listing(3)[1]['state'];
+$t->check('joined: a disk that is not mounted is still told, with the overlap: ' . json_encode($state), ['notmounted', 'overlap'] === [$state['key'], $state['problem']]
+    && null !== $state['detail']);
+$reset();
+$node(4, 'twin', '192.0.2.3', '/images');
+$t->check('two records with one own folder and no extra pool are no problem', null === StoragePools::listing(3)[0]['state']['problem']);
+
 // ==== The other records of the machine.
 $others = [
     'the same address' => static function () use ($node) {
@@ -797,6 +828,28 @@ $is('a node with an extra pool cannot become external', 409, 'external', static 
     $save(3, ['isExternal' => 1]);
 });
 $t->check('no refused save is in the database', $before === $column($stored));
+
+// A new FTP path of the node: the record of its own folder follows it (#4122).
+$paths = 'SELECT CONCAT_WS("|", snpPath, snpFtpPath, IFNULL(snpDefault, 0), IFNULL(snpFilesystemUUID, "")) FROM storageNodePaths WHERE snpNodeID = 3 ORDER BY snpID';
+foreach (['the default' => 1, 'not the default' => null] as $name => $default) {
+    $reset();
+    $add = $pdo->prepare("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault, snpEnabled, snpFilesystemUUID) VALUES (3, ?, ?, ?, 1, 'u-1')");
+    $add->execute(['/images', '/ftp/images', $default]);
+    $add->execute(['/data/images', '/data/images', null === $default ? 1 : null]);
+    $t->check("$name: the node takes a new FTP path", $save(3, ['ftppath' => '/ftp/new']));
+    $got = $column($paths);
+    $t->check("$name: its own folder has the new FTP path, and the pool keeps its own: " . json_encode($got),
+        0 === strpos($got[0], '/images|/ftp/new|' . (int)$default . '|') && 0 === strpos($got[1], '/data/images|/data/images|'));
+    $listed = StoragePools::listing(3);
+    $t->check("$name: it is still the own folder, with one row", [true, false] === array_column($listed, 'own'));
+}
+$reset();
+$pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpEnabled) VALUES (3, '/images', '/ftp/images', 1)");
+$save(3, ['path' => '/moved', 'ftppath' => '/ftp/moved']);
+$t->check('a new root path is another folder, so the record stays', ['/images|/ftp/images|0|'] === $column($paths));
+$reset();
+$node(4, 'fourth', '192.0.2.4', '/fourth');
+StoragePools::add(3, '/data/images', 0);
 // Nobody can tell where these are. Only an add of a pool asks for that.
 $t->check('a new record with a name that does not resolve is saved', $new('lost', 'lost.invalid', '/data/images/in'));
 $t->check('a new record with only an IPv6 address, beside a store with only IPv4, is saved', $new('six', '2001:db8::5', '/data/images/in'));
@@ -943,16 +996,31 @@ $hidden = [['storagegroup', 2]];
 $is('assignNewImage: a hidden group and no node', 404, 'storage group was not found', static function () {
     StoragePools::assignNewImage(1, [1, 2], null, null);
 });
+$is('assignNewImage: no group beside a hidden one', 404, 'storage group was not found', static function () {
+    StoragePools::assignNewImage(1, [0, 2], null, null);
+});
 $hidden = [];
+$is('assignNewImage: a pool and no group', 404, 'storage group was not found', static function () use ($one) {
+    StoragePools::assignNewImage(1, [0], null, $one);
+});
+$got = 'accepted';
+try {
+    // A server with no storage group gives an image the group 0.
+    StoragePools::assignNewImage(1, [0], null, null);
+} catch (\RuntimeException $e) {
+    $got = $e->getMessage();
+}
+$t->check("assignNewImage: no group and no pool is accepted, got $got", 'accepted' === $got);
 StoragePools::assignNewImage(1, [1, 2], 3, null);
 StoragePools::assignNewImage(1, [1, 2], null, null);
 $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $two");
 $pdo->exec("INSERT INTO tasks (taskID, taskStateID, taskTypeID, taskImageID) VALUES (1, $live, 2, 2)");
 foreach ([
     'a pool with no node' => [409, 'master node', 1, null, $one],
-    'a pool of another node' => [409, 'another storage node', 1, 3, $foreign],
+    // The same answer for these two: an ID cannot be probed.
+    'a pool of another node' => [404, 'This storage pool was not found on the storage node.', 1, 3, $foreign],
+    'a pool that is not there' => [404, 'This storage pool was not found on the storage node.', 1, 3, 9999],
     'a pool that is off' => [409, 'turned off', 1, 3, $two],
-    'a pool that is not there' => [404, 'storage pool was not found', 1, 3, 9999],
     'an image that is not there' => [404, 'image was not found', 99, 3, $one],
     'an image with data' => [409, 'data or an active task', 8, 3, $one],
     'an image with a task' => [409, 'data or an active task', 2, 3, $one]

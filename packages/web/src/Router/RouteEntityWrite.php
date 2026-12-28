@@ -51,6 +51,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Util\StoredSecret;
 use FOG\Util\UploadLimit;
 use FOG\Util\WimEdition;
@@ -472,6 +473,31 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * Refuses the object of a fixed route when the caller may not see it.
+     *
+     * The unversioned API gets the 403 of the generic routes. On /api/v1 the
+     * route must answer as for a missing object, in its own words. Another
+     * text would tell the caller that the object exists.
+     *
+     * @param string $class The class of the object.
+     * @param int    $id    The id from the path.
+     *
+     * @throws RouteProblem 403 when the prefix is not /api/v1.
+     *
+     * @return bool True when the route must answer that nothing is there.
+     */
+    public static function _refuseHidden($class, $id)
+    {
+        if (Authorization::objectInScope($class, (int)$id)) {
+            return false;
+        }
+        if (!Problem::$strict) {
+            Authorization::assertApiObjectScope($class, (int)$id);
+        }
+
+        return true;
+    }
+    /**
      * Refuses a body whose hosts or groups list names an object outside the
      * caller's scope (#2295).
      *
@@ -856,6 +882,9 @@ final class RouteEntityWrite extends FOGBase
         }
         if ('image' === $classname && property_exists($vars, 'wimFastStartupOff')) {
             ImagingEngine::assertWimFastStartupOff($vars->wimFastStartupOff);
+        }
+        if ('image' === $classname && property_exists($vars, 'storagePoolID')) {
+            self::_assertSamePool($class, $vars->storagePoolID);
         }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
@@ -4074,6 +4103,56 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * The storage pool that a body asks for a new image. An empty value asks
+     * for none.
+     *
+     * @param object $vars The decoded request body.
+     *
+     * @throws RouteProblem 400 when it is not the ID of a pool
+     *
+     * @return int|null
+     */
+    private static function _newImagePool($vars): ?int
+    {
+        $sent = $vars->storagePoolID ?? '';
+        if ('' === $sent) {
+            return null;
+        }
+        if (!self::_isReferenceId($sent)) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'storage_pool.invalid',
+                _('storagePoolID must be the ID of a storage pool, or null for the default pool.')
+            );
+        }
+        return (int)$sent;
+    }
+    /**
+     * Refuses an edit that names another storage pool than the image has. An
+     * edit that sends back what a GET answered changes nothing.
+     *
+     * @param Image $image The loaded image.
+     * @param mixed $sent  The storagePoolID of the body.
+     *
+     * @throws RouteProblem 400
+     *
+     * @return void
+     */
+    private static function _assertSamePool(Image $image, $sent): void
+    {
+        $poolID = $image->storagePoolID();
+        $isSame = null === $poolID
+            ? in_array($sent, [null, ''], true)
+            : self::_isReferenceId($sent) && (int)$sent === $poolID;
+        if (!$isSame) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'storage_pool.invalid',
+                _('An image cannot be moved to another pool.')
+            );
+        }
+    }
+    /**
      * Creates an item.
      *
      * @param string $class The class to work with.
@@ -4139,12 +4218,28 @@ final class RouteEntityWrite extends FOGBase
                     }
                     self::_assertPrinterType($class);
                     $site = self::_newObjectSite($classname, $vars);
+                    $poolID = 'image' === $classname ? self::_newImagePool($vars) : null;
                     // Store the data and recreate.
                     // If failed present so.
                     if ($class->save()) {
                         $id = $class->get('id');
                         Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
+                        // Also with no pool: it checks the storage groups. Not on
+                        // v2, which has no field for the pool: a new refusal of a
+                        // frozen operation needs an approval (ADR 0050).
+                        if ('image' === $classname && !ApiVersion::isV2()) {
+                            try {
+                                StoragePools::assignNewImage(
+                                    (int)$id,
+                                    (array)$class->get('storagegroups'),
+                                    $class->masterNodeID(),
+                                    $poolID
+                                );
+                            } catch (\RuntimeException $e) {
+                                throw RouteStoragePools::refusal($e) ?? $e;
+                            }
+                        }
                         if ('host' === $classname && !empty($vars->macs)) {
                             $class->addMAC($vars->macs);
                         }
@@ -4321,7 +4416,9 @@ final class RouteEntityWrite extends FOGBase
             // segment, so the dispatcher did not ask.
             Authorization::assertApiObjectScope('storagegroup', (int)$id);
             $StorageGroup = new StorageGroup((int)$id);
-            if (!$StorageGroup->isValid()) {
+            if (self::_refuseHidden('storagegroup', $id)
+                || !$StorageGroup->isValid()
+            ) {
                 throw new RouteProblem(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound('storagegroup')
