@@ -440,6 +440,14 @@ foreach ($cases as $name => $case) {
         );
     }
 }
+// v2 is frozen: no field for the pool, and no new refusal.
+$reset();
+$v2 = ['name' => 'Win11', 'path' => 'Win11', 'osId' => 1, 'imageTypeId' => 1, 'imagePartitionTypeId' => 1];
+$r = $send('POST', 'api/v2/images', $v2, $hide('storagenode:1'));
+$t->check('v2: a create answers as before' . $say($r['body']), 201 === $r['status'] && 1 === count($images()) && [] === $pools());
+$reset();
+$r = $send('POST', 'api/v2/images', ['storagePoolId' => POOL_DATA] + $v2);
+$t->check('v2: the field is not known' . $say($r['body']), 422 === $r['status'] && [] === $images());
 // Every group is checked, not only the primary one.
 $reset();
 $r = $create('image', ['storagegroups' => [1, 2]], $hide('storagegroup:2'));

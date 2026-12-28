@@ -4200,8 +4200,10 @@ final class RouteEntityWrite extends FOGBase
                         $id = $class->get('id');
                         Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
-                        // Also with no pool: it checks the storage groups.
-                        if ('image' === $classname) {
+                        // Also with no pool: it checks the storage groups. Not on
+                        // v2, which has no field for the pool: a new refusal of a
+                        // frozen operation needs an approval (ADR 0050).
+                        if ('image' === $classname && !ApiVersion::isV2()) {
                             try {
                                 StoragePools::assignNewImage(
                                     (int)$id,

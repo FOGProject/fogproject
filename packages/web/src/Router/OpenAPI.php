@@ -4155,7 +4155,7 @@ class OpenAPI extends FOGBase
                     . (self::$_v1 ? '' : self::_createRefusedNote($class))
                 )
                 + ('image' === $class ? self::_errorResponse('404', _('`storage_pool.not_found`: no such storage '
-                    . 'group, or its master node has no such storage pool.')) : [])
+                    . 'group or storage pool, or the caller cannot see the master node of the group.')) : [])
                 + self::_errorResponse(
                     '409',
                     self::_nameTaken() . self::_duplicateResource()
