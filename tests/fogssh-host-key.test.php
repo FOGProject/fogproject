@@ -180,14 +180,19 @@ namespace {
             $GLOBALS['hk']['server'][$type] = hkBlob($type, $fill);
         }
     }
+    /** How often login() ran since the last reset. */
+    function hkLogins(): int
+    {
+        return $GLOBALS['hk']['logins'];
+    }
     /** Connects: [signed in, login() ran, passwords sent, lastFailure(), text, client]. */
     function hkConnect(string $host = '10.9.0.1', bool $autologin = true): array
     {
         $GLOBALS['hk']['logins'] = 0;
         $GLOBALS['hk']['passwords'] = [];
         $ssh = new HkSsh();
-        $ssh->username = 'u';
-        $ssh->password = 'the-password';
+        $ssh->__set('username', 'u');
+        $ssh->__set('password', 'the-password');
         $ok = false !== $ssh->connect($host, 22, $autologin);
         return [
             $ok, $GLOBALS['hk']['logins'], count($GLOBALS['hk']['passwords']),
@@ -317,7 +322,7 @@ namespace {
     }
     $t->check(
         'connectTftp() to the address of a node is checked too',
-        $thrown && 0 === $GLOBALS['hk']['logins'] && 'hostkey' === $ssh->lastFailure()
+        $thrown && 0 === hkLogins() && 'hostkey' === $ssh->lastFailure()
     );
 
     // ---- a server that reports no key -----------------------------------------
