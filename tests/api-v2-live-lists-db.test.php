@@ -313,6 +313,13 @@ $list('the way down too', $logs . '?sort=-path', array_reverse($cased), 'path');
 $list('gt agrees with the sort', $logs . '?filter[path][gt]=/var/log/nginx/B', [$cased[1], $cased[2]], 'path');
 $list('an accented text is equal without case', $logs . '?filter[name]=' . rawurlencode('éCOLE.log'), [$cased[2]], 'path');
 $list('and in a like', $logs . '?filter[name][like]=' . rawurlencode('éc*'), [$cased[2]], 'path');
+foreach (['*' => $cased, '**' => $cased, 'z.LOG' => [$cased[1]], 'z.log*log' => [], '\\*' => []] as $like => $found) {
+    $list("like $like", $logs . '?filter[name][like]=' . rawurlencode($like), $found, 'path');
+}
+$greek = '/var/log/nginx/ΑΣΑ.log';
+$serve(['node' => [200, json_encode([$greek])]]);
+$list('a like that ends a part in a sigma', $logs . '?filter[name][like]=' . rawurlencode('ΑΣ*'), [$greek], 'path');
+$serve(['node' => [200, json_encode(array_reverse($cased))]]);
 $r = $call($logs . '?limit=1');
 $cursor = rawurlencode((string)$r['json']['page']['nextCursor']);
 $serve(['node' => [200, json_encode([$cased[1], $cased[2]])]]);

@@ -336,7 +336,7 @@ final class V2LiveList extends FOGBase
                     // the escapes of the database form come off.
                     $parts = array_map(
                         static function ($part) {
-                            return preg_quote(mb_strtolower($part, 'UTF-8'), '/');
+                            return preg_quote(self::_fold($part), '/');
                         },
                         explode('*', (string)preg_replace('/\\\\(.)/s', '$1', $operand))
                     );
@@ -350,7 +350,7 @@ final class V2LiveList extends FOGBase
                         }
                         $pattern .= '.*' . $end;
                     }
-                    if (1 !== preg_match('/\A' . $pattern . '\z/su', mb_strtolower($row[$name], 'UTF-8'))) {
+                    if (1 !== preg_match('/\A' . $pattern . '\z/su', self::_fold($row[$name]))) {
                         return false;
                     }
                     continue;
@@ -390,8 +390,20 @@ final class V2LiveList extends FOGBase
         if ('int' === $kind || 'date' === $kind) {
             return (int)$a <=> (int)$b;
         }
-        $got = strcmp(mb_strtolower($a, 'UTF-8'), mb_strtolower($b, 'UTF-8')) <=> 0;
+        $got = strcmp(self::_fold($a), self::_fold($b)) <=> 0;
 
         return 0 === $got && $exact ? strcmp($a, $b) <=> 0 : $got;
+    }
+    /**
+     * Takes the case off a text. mb_strtolower() reads a letter by its place
+     * in the word (a final sigma), so a part of a `like` would not match.
+     *
+     * @param string $text The text.
+     *
+     * @return string
+     */
+    private static function _fold($text)
+    {
+        return mb_convert_case($text, MB_CASE_FOLD_SIMPLE, 'UTF-8');
     }
 }
