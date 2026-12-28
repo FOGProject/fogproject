@@ -139,7 +139,7 @@ function allEndWith(array $values, $prefix, array $times)
 {
     foreach ($values as $value) {
         $time = substr((string)$value, strlen($prefix));
-        if (0 !== strpos((string)$value, $prefix) || !in_array($time, $times, true)) {
+        if (0 !== strncmp((string)$value, $prefix, strlen($prefix)) || !in_array($time, $times, true)) {
             return false;
         }
     }
