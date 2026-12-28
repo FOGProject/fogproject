@@ -125,7 +125,7 @@ $root = ['mount' => 'UUID="9999-0000" TARGET="/" FSTYPE="xfs"'];
 
 $got = $state();
 $t->check('a good pool: ' . json_encode($got), [
-    'key' => 'ready', 'why' => null, 'problem' => null, 'at' => $got['at'], 'total' => 1000, 'used' => 300, 'free' => 700, 'exported' => true
+    'key' => 'ready', 'why' => null, 'problem' => null, 'detail' => null, 'at' => $got['at'], 'total' => 1000, 'used' => 300, 'free' => 700, 'exported' => true
 ] === $got && is_int($got['at']));
 $is('a UUID in capital letters is equal', ['key' => 'ready'], $state([], ['filesystemUUID' => 'ABCD-1234']));
 $is('...also the one of the node', ['key' => 'ready'], $state(['mount' => 'UUID="ABCD-1234" TARGET="/data" FSTYPE="vfat"']));
@@ -174,7 +174,7 @@ $is('...that is gone', ['key' => 'notmounted'], $state(['realpath' => ''] + $bar
 
 // No facts.
 $pool = ['path' => '/data/images', 'own' => false, 'filesystemUUID' => 'abcd-1234', 'enabled' => true, 'minFree' => 0];
-$nothing = ['key' => 'unknown', 'why' => null, 'problem' => null, 'at' => null] + $noTotals + ['exported' => null];
+$nothing = ['key' => 'unknown', 'why' => null, 'problem' => null, 'detail' => null, 'at' => null] + $noTotals + ['exported' => null];
 $is('not read yet', $nothing, StoragePools::state($pool, null));
 $is('not read yet, and off', ['key' => 'disabled'] + $nothing, StoragePools::state(['enabled' => false] + $pool, null));
 $is('a folder with a bad line', ['key' => 'unknown', 'why' => 'badanswer'] + $noTotals, $state(['size' => null]));
