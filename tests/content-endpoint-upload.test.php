@@ -108,6 +108,9 @@ $tables = [
 ];
 $reads = 0;
 $io = [
+    'readPool' => static function () use ($store): string {
+        return $store;
+    },
     'rows' => function (string $sql, array $binds) use (&$tables, &$reads): array {
         FogFakeDb::assertBindable($sql, $binds);
         $reads++;
@@ -142,6 +145,8 @@ $io = [
     },
     'isLocal' => function (string $host): bool {
         return '10.0.0.5' === $host;
+    },
+    'poolWrite' => static function (): void {
     },
     'liveStates' => function (): array {
         return [0, 1, 2, 3];
@@ -199,6 +204,13 @@ $snap = function (string $d): array {
 };
 
 // --- The good path ---------------------------------------------------------
+$blocked = $put($tok['one'], 'mount-probe.img', 0, 'fixture', [
+    'poolWrite' => static function (int $node, string $path) use ($t, $store): void {
+        $t->check('write guard receives the authorized serving node and configured root', 5 === $node && $store === $path);
+        throw new \RuntimeException('simulated mount identity mismatch');
+    },
+]);
+$t->check('mount identity failure refuses the upload before opening staging', 503 === $blocked['status']);
 $old = umask(077);
 $r = $reset($tok['one']);
 $t->check('reset answers 200', 200 === $r['status']);
@@ -515,5 +527,30 @@ symlink($outside . '/target', $dir . '/in.img');
 $t->check('confined() refuses a path that is now a symlink', false === ContentEndpoint::confined($h, $prefix, $dir . '/in.img'));
 fclose($h);
 unlink($dir . '/in.img');
+
+$poolRoot = $root . '/pool';
+$poolDir = $poolRoot . '/dev-https/001122334455';
+mkdir($poolDir, 0777, true);
+$tables['tasks'][1]['taskCapturePathID'] = 27;
+$checks = [];
+$pinned = [
+    'capturePool' => static function (int $node, int $pool, bool $check) use ($poolRoot, &$checks): array {
+        $checks[] = [$node, $pool, $check];
+        return ['path' => $poolRoot, 'ftppath' => $poolRoot, 'uuid' => 'fake-uuid'];
+    },
+];
+$put($tok['one'], 'pinned.img', 0, 'capture', $pinned);
+$t->check('upload resolves the task pool on its own node with mount verification',
+    [[5, 27, true]] === $checks);
+$t->check('pinned upload writes only to the admitted store',
+    is_file($poolDir . '/pinned.img.part') && !file_exists($dir . '/pinned.img.part'));
+$refused = $put($tok['one'], 'refused.img', 0, 'capture', [
+    'capturePool' => static function (): array {
+        throw new \RuntimeException('pool unavailable');
+    },
+]);
+$t->check('an unavailable pin fails closed without writing to either store',
+    503 === $refused['status']
+    && !file_exists($dir . '/refused.img.part') && !file_exists($poolDir . '/refused.img.part'));
 
 $t->finish();

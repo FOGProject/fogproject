@@ -304,6 +304,7 @@ class_alias(LoadImage::class, 'FOG\\Items\\Image');
 // The real policy and the real rule it reads, over the stubs above.
 require_once dirname(__DIR__) . '/packages/web/src/Exception/DeployRefused.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ImageIntegrity.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/WimEdition.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/DeployPolicy.php';
 require_once dirname(__DIR__) . '/packages/web/src/Items/StorageGroup.php';
 

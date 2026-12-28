@@ -110,11 +110,11 @@ $t->check(
         && in_array($root . '/img7/sub/d1p2.img', $list, true)
 );
 
-// 2. The folder that is listed and mirrored is <ftppath>/<image path>.
+// 2. The mirror stays below the selected image root.
 $t->check(
-    'the folder replicated is <ftppath>/<image path>: $myAdd is the node\'s ftppath joined with the image path, and an image folder mirrors $myAdd',
+    'the folder replicated is the selected root joined with the image path. The node\'s ftppath remains available to the non-image paths',
     1 === preg_match('/\$pathField = \'ftppath\';\s*\$fileField = \'path\';/', $verifySrc)
-        && 1 === preg_match('/\$myDir = \'\/\' \. trim\(\$myStorageNode->\{\$pathField\}, \'\/\'\) \. \'\/\';\s*\$myFile = \$Obj->get\(\$fileField\);\s*\$myAdd = "\{\$myDir\}\{\$myFile\}";/', $verifySrc)
+        && 1 === preg_match('/\$myDir = \'\/\' \. trim\(\$sourcePlacement\[\'path\'\] \?\? \$myStorageNode->\{\$pathField\}, \'\/\'\) \. \'\/\';\s*\$myFile = \$Obj->get\(\$fileField\);\s*\$myAdd = "\{\$myDir\}\{\$myFile\}";/', $verifySrc)
         && 1 === preg_match('/\$myAddItem = \$isSyncItem \? \$realAdd : \$myAdd;/', $verifySrc)
 );
 

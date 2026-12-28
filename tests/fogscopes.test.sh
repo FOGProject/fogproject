@@ -48,6 +48,13 @@ has()   { [[ $1 == *"$2"* ]] && ok "$3" || bad "$3 (not found: '$2')"; }
 hasnt() { [[ $1 != *"$2"* ]] && ok "$3" || bad "$3 (unexpectedly present: '$2')"; }
 skip()  { printf '  SKIP  %s\n' "$1"; }
 
+# A PATH stub for hostnamectl, so a run never reaches the real one (it can raise
+# a polkit prompt on a desktop).
+mkdir -p "$WORK/bin"
+printf '#!/bin/sh\nexit 1\n' > "$WORK/bin/hostnamectl"
+chmod +x "$WORK/bin/hostnamectl"
+PATH="$WORK/bin:$PATH"
+
 error_log="$WORK/error.log"
 : > "$error_log"
 # shellcheck source=/dev/null

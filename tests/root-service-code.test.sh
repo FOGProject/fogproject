@@ -9,8 +9,8 @@
 # run as root. The real functions of the installer build the copy, and the real
 # FOGTaskScheduler starts on it, as root in tests/lib/ns-root.sh. This file runs
 # itself again in there, with the scratch folder as /opt. The code that the
-# service loads is a small fake, which writes down the folder it ran from. One
-# case uses the real packages/web.
+# service loads is a small fake, which writes down the folder it ran from. Two
+# cases use the real packages/web: a service, and main_node_key.php (#3930).
 #
 # Pinned:
 #   1. The order in installfog.sh, for a full server and for a storage node.
@@ -22,7 +22,8 @@
 #      writable for others or reached through a link, and the web folder. It
 #      says so in one line that names the installer: on stderr, and without
 #      systemd in the system log too.
-#   5. A failed build or a failed swap keeps the old copy and is an error.
+#   5. A failed build or a failed swap keeps the old copy and is an error. With
+#      -X, no step of the installer runs a script of that old copy (#3930).
 #   6. Two installers at once leave one complete copy.
 #   7. installUtilities keeps the copy, and its password file stays closed.
 #   8. removeRootCode, for revertfog.sh.
@@ -110,7 +111,7 @@ file_put_contents(getenv('RAN'), 'uid ' . posix_getuid() . ' ran ' . __DIR__ . "
 exit(0);
 PHP
     local f
-    for f in commons/init.php src/Base/System.php vendor/autoload.php lib/plugins/shipped/x.php maintenance/node_creds.php maintenance/other.php; do
+    for f in commons/init.php src/Base/System.php vendor/autoload.php lib/plugins/shipped/x.php maintenance/{node_creds,main_node_key,other}.php; do
         echo '<?php' > "$1/$f"
     done
     echo "$2" > "$1/commons/tag"
@@ -183,7 +184,7 @@ is "$(php -r 'require $argv[1]; echo FOG_WEB_DIR, "|", FOG_BASE_DIR;' "$copy/com
     "/opt/www/fog|/opt/fog" "fogpaths.php in the copy names the web folder"
 [[ -f $copy/lib/plugins/shipped/x.php ]] && ok "the plugins that come with FOG are in it" || bad "a plugin that comes with FOG is missing"
 is "$(ls -A "$copy/maintenance" "$copy/management/languages" | tr '\n' ' ')" \
-    "$copy/maintenance: node_creds.php  $copy/management/languages: " "of the other folders it has only what the services need"
+    "$copy/maintenance: main_node_key.php node_creds.php  $copy/management/languages: " "of the other folders it has only what root needs"
 
 # A checkout can hold the generated files of another server, and links.
 echo "<?php class Config { } // server-x" > /opt/src/commons/config.class.php
@@ -214,6 +215,16 @@ timeout 50 php -d auto_prepend_file=/opt/prepend.php "$servicedst/FOGTaskSchedul
 grep -qxF "$copy/src/Base/LoadGlobals.php" /opt/included && ok "the real boot runs from the copy" \
     || bad "the real boot did not load LoadGlobals from the copy: $(tail -3 /opt/boot)"
 is "$(grep -vE '^(/opt/fog/(lib/web|service)/|/opt/prepend\.php$)' /opt/included)" "" "...and loads no file from anywhere else"
+# The same for the step of the installer that runs a script of the copy (#3930).
+(
+    php() { timeout 50 php -d auto_prepend_file=/opt/prepend.php "$@"; }
+    php_apk=""
+    _enrollMainNodeKey
+) >/opt/boot 2>&1
+grep -qxF "$copy/maintenance/main_node_key.php" /opt/included && grep -qxF "$copy/src/Base/LoadGlobals.php" /opt/included \
+    && ok "the real main_node_key.php runs from the copy" \
+    || bad "the real main_node_key.php did not load LoadGlobals from the copy: $(tail -3 /opt/boot)"
+is "$(grep -vE '^(/opt/fog/lib/web/|/opt/prepend\.php$)' /opt/included)" "" "...and loads no file from anywhere else"
 rebuild
 
 # --- 4. what root refuses ----------------------------------------------------
@@ -310,6 +321,12 @@ no "$out" "went on" "without -X the installer ends there"
 rootCodeStage=""
 out=$(installRootCode 2>&1)
 is "$?|$(state)" "1|$before" "with -X the swap is left out"
+is "$(_rootCodeScript main_node_key.php)" "$copy/maintenance/main_node_key.php" "a step of the installer runs a script of the copy that this run installed"
+is "$(installRootCode >/dev/null 2>&1; _rootCodeScript main_node_key.php; echo "rc $?")" \
+    "$copy/maintenance/main_node_key.php was not installed in this run. Run the installer again"$'\n'"rc 1" \
+    "...and not one of an older copy, after a swap that was left out"
+is "$(rootCodeStage=/opt/gone; _swapRootCode() { return 1; }; installRootCode >/dev/null 2>&1; _rootCodeScript main_node_key.php >/dev/null; echo "rc $?")" \
+    "rc 1" "...or that failed"
 mv /opt/vendor /opt/src/vendor
 mkfifo /opt/src/src/pipe
 out=$(buildRootCode 2>&1); failed $? "a pipe in the source" "/opt/src/src/pipe is a link or a special file"

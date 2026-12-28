@@ -34,5 +34,7 @@ define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
 TaskQueue::ackIfAlreadyComplete();
+// A task that is gone is named in a header, for the FOG WinPE script (#4083).
+TaskQueue::$signalNoTask = true;
 (new TaskQueue())
     ->checkout();

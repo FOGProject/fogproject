@@ -402,7 +402,7 @@ $creates = [
     'group' => [GroupManagement::class, ['group' => 'fresh'], 'groups', 'groupID', 'groupName', 'siteGroupMembers', 'sgmGroupID', 'sgmSiteID'],
     'usergroup' => [UserGroupManagement::class, ['usergroup' => 'fresh'], 'userGroups', 'ugID', 'ugName', 'siteUserGroupMembers', 'sugmUserGroupID', 'sugmSiteID'],
     'host' => [HostManagement::class, ['host' => 'fresh', 'mac' => '02:00:00:00:0f:01'], 'hosts', 'hostID', 'hostName', 'siteHostMembers', 'shmHostID', 'shmSiteID'],
-    'user' => [UserManagement::class, ['user' => 'fresh', 'password' => 'Fresh-Pass-2026!'], 'users', 'uId', 'uName', 'siteUserMembers', 'sumUserID', 'sumSiteID'],
+    'user' => [UserManagement::class, ['user' => 'fresh', 'password' => 'Fresh-Pass-2026!', 'password_name' => 'Fresh-Pass-2026!'],'users', 'uId', 'uName', 'siteUserMembers', 'sumUserID', 'sumSiteID'],
 ];
 foreach ($creates as $node => list($class, $fields, $table, $id, $name, $members, $object, $site)) {
     // [the sites of the new object, its id]

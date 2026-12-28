@@ -21,6 +21,7 @@ use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FosScriptStore;
+use FOG\Util\WimEdition;
 
 /**
  * Storage Group object
@@ -405,9 +406,15 @@ class StorageGroup extends FOGController
      *
      * @return object
      */
-    public function getOptimalStorageNode($imageID = null)
+    public function getOptimalStorageNode($imageID = null, ?array $sourceNodes = null)
     {
         $candidates = $this->deployNodeIDs();
+        if (null !== $sourceNodes) {
+            $candidates = array_values(array_intersect($candidates, $sourceNodes));
+            if (!$candidates) {
+                throw new DeployRefused(_('No eligible storage node has the archived generation'));
+            }
+        }
         if (null !== $imageID) {
             $candidates = DeployPolicy::filterCandidates(
                 (int)$imageID,
@@ -792,21 +799,6 @@ class StorageGroup extends FOGController
         );
     }
     /**
-     * Deletes the storage group.
-     *
-     * Through the one cascade, as Site::destroy() does, so the page delete
-     * and the REST delete clear the same rows (#3727).
-     *
-     * @param string $key the key to match for removing
-     *
-     * @return bool|object
-     */
-    public function destroy($key = 'id')
-    {
-        Route::deletemass('storagegroup', ['id' => $this->get('id')]);
-        return parent::destroy($key);
-    }
-    /**
      * Saves the storage group elements.
      *
      * @return object
@@ -816,6 +808,16 @@ class StorageGroup extends FOGController
         // A new row has no id yet. Read it before the write, because the
         // script store folders are made for a new group only.
         $isNew = (int)$this->get('id') < 1;
+        // Before any write: an edition of a WIM file has no storage group
+        // (#3571).
+        if ($this->isDirty('images')) {
+            WimEdition::assertNoStorageGroup(
+                array_diff(
+                    self::positiveIntIds($this->get('images')),
+                    self::positiveIntIds($this->assocBaseline['images'] ?? [])
+                )
+            );
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
