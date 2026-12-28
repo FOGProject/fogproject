@@ -545,6 +545,11 @@ $is('...and another address of the node', 409, 'changed while FOG read', static 
 });
 
 // ==== The node's own folder.
+$t->check('own folder: both paths are those of the node, with no look at a slash at the end', [true, false, false] === [
+    StoragePaths::isOwnPair('/images', '/ftp/images/', '/images/', '/ftp/images'),
+    StoragePaths::isOwnPair('/images', '/other', '/images', '/ftp/images'),
+    StoragePaths::isOwnPair('/other', '/ftp/images', '/images', '/ftp/images')
+]);
 $reset();
 $image(7);
 $image(20);
