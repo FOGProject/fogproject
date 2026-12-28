@@ -2155,7 +2155,7 @@ class TaskQueue extends TaskingElement
         if (null === $release) {
             throw new \Exception(
                 sprintf(
-                    _('Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder for at least 7 days, and nothing was moved or deleted.'),
+                    _('Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted.'),
                     $folder,
                     $this->StorageNode->get('name')
                 )
@@ -2212,7 +2212,7 @@ class TaskQueue extends TaskingElement
             throw new \Exception(
                 sprintf(
                     /* translators: %s is the sentence that gives the reason */
-                    _('%s This upload is kept in the capture folder for at least 7 days.'),
+                    _('%s This upload is kept in the capture folder for at least 7 days after the upload.'),
                     $e->getMessage()
                 ),
                 0,
@@ -2318,7 +2318,7 @@ class TaskQueue extends TaskingElement
         if (!$image->wasFound()) {
             throw new \Exception(
                 sprintf(
-                    _('Image %s could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder for at least 7 days, and nothing was moved or deleted.'),
+                    _('Image %s could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted.'),
                     $this->Image->get('name')
                 )
             );
@@ -2326,7 +2326,7 @@ class TaskQueue extends TaskingElement
         if ((string)$image->get('path') !== (string)$this->Image->get('path')) {
             throw new \Exception(
                 sprintf(
-                    _('The path of image %s changed while its capture waited. This upload is kept in the capture folder for at least 7 days, and nothing was moved or deleted. The next try uses the new path.'),
+                    _('The path of image %s changed while its capture waited. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted. The next try uses the new path.'),
                     $image->get('name')
                 )
             );
@@ -2334,7 +2334,7 @@ class TaskQueue extends TaskingElement
         if ('' !== ImagingEngine::dataRefusal($image, true)) {
             throw new \Exception(
                 sprintf(
-                    _('The imaging engine of image %s is being changed. This upload is kept in the capture folder for at least 7 days, and nothing was moved or deleted.'),
+                    _('The imaging engine of image %s is being changed. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted.'),
                     $image->get('name')
                 )
             );
@@ -2376,9 +2376,9 @@ class TaskQueue extends TaskingElement
                 $root = '';
             }
             $kept = '' === $root
-                ? _('The upload is kept in the capture folder. Nothing was moved or deleted.')
+                ? _('The upload is kept in the capture folder for at least 7 days after the upload. Nothing was moved or deleted.')
                 /* translators: %s is a folder */
-                : sprintf(_('The upload is kept in %s. Nothing was moved or deleted.'), $this->_uploadFolder($root));
+                : sprintf(_('The upload is kept in %s for at least 7 days after the upload. Nothing was moved or deleted.'), $this->_uploadFolder($root));
             // Not every reason ends with a period. U+3002 is the one of a
             // Japanese or Chinese text.
             $stop = preg_match('/[.\x{3002}]$/Du', $why) ? ' ' : '. ';
@@ -2421,7 +2421,7 @@ class TaskQueue extends TaskingElement
             || $pin !== $placed
         ) {
             throw new \RuntimeException(sprintf(
-                _('The capture placement changed. The upload remains in %s and Current was not moved.'),
+                _('The capture placement changed. The upload remains in %s for at least 7 days after the upload, and Current was not moved.'),
                 $this->_uploadFolder($pool['ftppath'])
             ));
         }
@@ -2567,7 +2567,7 @@ class TaskQueue extends TaskingElement
                 $pool = $this->_checkCapturePool(true);
                 if (!$pool || !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
                     throw new \RuntimeException(sprintf(
-                        _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s.'),
+                        _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s for at least 7 days after the upload.'),
                         $src
                     ));
                 }

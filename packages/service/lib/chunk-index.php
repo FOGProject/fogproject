@@ -121,7 +121,7 @@ if ('capture-drop' === $command && 5 === count($args)) {
         exit(2);
     }
     require $leftoversFile;
-    $why = \FOG\Util\CaptureLeftovers::drop($root, (string)$args[4]);
+    $why = \FOG\Util\CaptureLeftovers::drop($root, (string)$args[4], [$chunker, 'parentGone']);
     if ('' !== $why) {
         fwrite(STDERR, $why . "\n");
         exit(1);

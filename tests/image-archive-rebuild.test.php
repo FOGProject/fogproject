@@ -193,6 +193,7 @@ eval(
     . "    public function follow() { \$this->_restoreFollow(); }\n"
     . \FogTestHarness::liftMethod($serviceSrc, '_runAsEnv') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_chunkerClassFile') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_chunkIndexLaunch') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, 'startChunkIndex') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, 'reapChunkIndex') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_chunkIndexLog') . "\n"

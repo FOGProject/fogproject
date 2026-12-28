@@ -1277,10 +1277,11 @@ class ImageVerify extends FOGService
             if (count($nodes) < 1) {
                 throw new \Exception(_(' | This is not a storage node'));
             }
-            // Before the images: they can take hours to read.
-            $this->_captureSweep($nodes);
             $this->_chunkSweepDue = [];
             $this->_checkDeployments($nodes);
+            // After the deployments, which must not wait for a delete, and
+            // before the images, which can take hours to read.
+            $this->_captureSweep($nodes);
             foreach ($nodes as $StorageNode) {
                 $this->_verifyNode($StorageNode);
             }
@@ -1421,6 +1422,8 @@ class ImageVerify extends FOGService
                 continue;
             }
             $why = $this->_captureDrop($root, $name, $uuid);
+            // Many old folders take time. The next one is looked at after this.
+            $this->serveReplicaHashes();
             if ('' !== $why) {
                 self::outall(sprintf(
                     ' * %s: %s',
@@ -1475,7 +1478,9 @@ class ImageVerify extends FOGService
         return $inUse;
     }
     /**
-     * The name of the host that has a MAC now, for the log.
+     * The name of the host that has a MAC now, for the log only: nothing is
+     * decided by it. So SQL takes the separators out, as UploadToken::macDir()
+     * does, and the MACs of every host are not read here.
      *
      * @param string $name The folder name: the MAC with no separators.
      *
@@ -1494,8 +1499,8 @@ class ImageVerify extends FOGService
      * Deletes one folder as the storage account, never as root, and waits for
      * it: the task list that allows the delete must not get old in a queue.
      *
-     * The launch has the rules of startChunkIndex(). It is not in that one
-     * place, which an archive job can hold for hours.
+     * It does not take the one child place of startChunkIndex(), which an
+     * archive job can hold for hours.
      *
      * @param string      $root The store.
      * @param string      $name The folder name.
@@ -1505,35 +1510,16 @@ class ImageVerify extends FOGService
      */
     private function _captureDrop(string $root, string $name, ?string $uuid): string
     {
-        $runAs = static::_runAsAccount();
-        $setpriv = static::_setprivPath();
-        $script = static::_chunkIndexScript();
-        $classFile = static::_chunkerClassFile();
-        if (!$runAs || 0 === $runAs['uid'] || 0 === $runAs['gid'] || !$setpriv) {
-            return _('no storage account');
-        }
-        if (null === $script || null === $classFile) {
-            return _('the delete could not start');
+        $launch = self::_chunkIndexLaunch($root, ['capture-drop', $name], $uuid);
+        if ('' !== $launch['refusal']) {
+            return 'account' === $launch['refusal'] ? _('no storage account') : _('the delete could not start');
         }
         $proc = proc_open(
-            [
-                $setpriv,
-                '--reuid=' . $runAs['uid'],
-                '--regid=' . $runAs['gid'],
-                '--init-groups',
-                '--',
-                PHP_BINARY,
-                $script,
-                $classFile,
-                $root,
-                'capture-drop',
-                $name
-            ],
+            $launch['cmd'],
             [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             null,
-            (null === $uuid ? [] : ['FOG_POOL_UUID' => $uuid])
-                + static::_runAsEnv($runAs) + ['FOG_CHUNK_PARENT' => (string)getmypid()]
+            $launch['env']
         );
         if (!is_resource($proc)) {
             return _('the delete could not start');
@@ -4225,8 +4211,8 @@ class ImageVerify extends FOGService
         return null;
     }
     /**
-     * Starts chunk-index.php in the background, as the storage account
-     * (#2487). It is never waited for: reapChunkIndex() collects it.
+     * The command and the environment that run chunk-index.php as the storage
+     * account. Every start of that script gets them here.
      *
      * The launch copies every rule of the replication lftp (#2366): the
      * account is STORAGE_FTP_USERNAME (_runAsAccount()), the command is
@@ -4234,6 +4220,54 @@ class ImageVerify extends FOGService
      * shell), and the environment is the clean one of _runAsEnv(). An
      * account that does not resolve, a uid or gid of 0, or no setpriv
      * refuses the start: there is no fallback to root (A19).
+     *
+     * @param string      $ftppath  The root that the script works in.
+     * @param array       $args     The mode and its arguments.
+     * @param string|null $poolUuid As for startChunkIndex().
+     *
+     * @return array{refusal: string, cmd: string[], env: array<string, string>}
+     *               refusal is '' when it may start, 'account' when it cannot
+     *               run as the account, 'script' when a file is not there
+     */
+    private static function _chunkIndexLaunch(string $ftppath, array $args, ?string $poolUuid): array
+    {
+        $runAs = static::_runAsAccount();
+        $setpriv = static::_setprivPath();
+        if (!$runAs || 0 === $runAs['uid'] || 0 === $runAs['gid'] || !$setpriv) {
+            return ['refusal' => 'account', 'cmd' => [], 'env' => []];
+        }
+        $script = static::_chunkIndexScript();
+        $classFile = static::_chunkerClassFile();
+        if (null === $script || null === $classFile) {
+            return ['refusal' => 'script', 'cmd' => [], 'env' => []];
+        }
+        return [
+            'refusal' => '',
+            'cmd' => array_merge(
+                [
+                    $setpriv,
+                    '--reuid=' . $runAs['uid'],
+                    '--regid=' . $runAs['gid'],
+                    '--init-groups',
+                    '--',
+                    PHP_BINARY,
+                    $script,
+                    $classFile,
+                    $ftppath
+                ],
+                array_map('strval', $args)
+            ),
+            // Root's environment must not reach a process that runs as the
+            // account. The worker's own pid: a child whose worker died before
+            // it first read its parent sees another parent and stops at once.
+            'env' => (null === $poolUuid ? [] : ['FOG_POOL_UUID' => $poolUuid])
+                + static::_runAsEnv($runAs) + ['FOG_CHUNK_PARENT' => (string)getmypid()]
+        ];
+    }
+    /**
+     * Starts chunk-index.php in the background, as the storage account
+     * (#2487). It is never waited for: reapChunkIndex() collects it.
+     * _chunkIndexLaunch() has the rules of the launch.
      *
      * @param string     $ftppath The node's ftppath: the root of its index.
      * @param array      $args    ['index', <image path>, <file>...],
@@ -4268,34 +4302,14 @@ class ImageVerify extends FOGService
         if (null !== $this->chunkIndexProc) {
             return false;
         }
-        $runAs = static::_runAsAccount();
-        $setpriv = static::_setprivPath();
-        if (!$runAs || 0 === $runAs['uid'] || 0 === $runAs['gid'] || !$setpriv) {
-            self::outall(sprintf(' * %s', _('Chunk index skipped: no storage account')));
+        $launch = self::_chunkIndexLaunch((string)$ftppath, $args, $poolUuid);
+        if ('' !== $launch['refusal']) {
+            self::outall(sprintf(
+                ' * %s',
+                'account' === $launch['refusal'] ? _('Chunk index skipped: no storage account') : $log['failed']
+            ));
             return false;
         }
-        $script = static::_chunkIndexScript();
-        $classFile = static::_chunkerClassFile();
-        if (null === $script || null === $classFile) {
-            self::outall(sprintf(' * %s', $log['failed']));
-            return false;
-        }
-        $cmd = array_merge(
-            [
-                $setpriv,
-                '--reuid=' . $runAs['uid'],
-                '--regid=' . $runAs['gid'],
-                '--init-groups',
-                '--',
-                PHP_BINARY,
-                $script,
-                $classFile,
-                (string)$ftppath
-            ],
-            array_map('strval', $args)
-        );
-        // Root's environment must not reach a process that runs as the
-        // account.
         $index = $this->startingIndex ?? null;
         $descriptors = [
             0 => null === $stdin ? ['file', '/dev/null', 'r'] : ['pipe', 'r'],
@@ -4312,14 +4326,11 @@ class ImageVerify extends FOGService
         }
         try {
             $proc = proc_open(
-                $cmd,
+                $launch['cmd'],
                 $descriptors,
                 $pipes,
                 null,
-                // The worker's own pid: a child whose worker died before it
-                // first read its parent sees another parent and stops at once.
-                (null === $poolUuid ? [] : ['FOG_POOL_UUID' => $poolUuid])
-                    + static::_runAsEnv($runAs) + ['FOG_CHUNK_PARENT' => (string)getmypid()]
+                $launch['env']
             );
         } finally {
             if (null !== $guard) {

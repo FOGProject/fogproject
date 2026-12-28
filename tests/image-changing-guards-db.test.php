@@ -336,7 +336,7 @@ $t->check("0 another text than a lock is refused: $got", '0 Unknown row lock' ==
 
 // -------------------------------------------------- 1. G1, a landing capture
 
-$landText = 'The imaging engine of image Linux is being changed. This upload is kept in the capture folder for at least 7 days, and nothing was moved or deleted.';
+$landText = 'The imaging engine of image Linux is being changed. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted.';
 $upload = "$root/dev/" . str_replace(':', '', ICG_MAC);
 // The task is a plain INSERT: no save-time guard sees it.
 $capture = static function ($image = 3) use ($pdo, $upload) {
@@ -431,7 +431,7 @@ foreach (['0' => null, '1' => null, '2' => "0 $landText", '3' => "0 $landText", 
 $got = $again(null);
 $t->check(
     "1 the row of the image is gone: the text of today: $got",
-    '0 Image Linux could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder for at least 7 days, and nothing was moved or deleted.' === $got
+    '0 Image Linux could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted.' === $got
 );
 
 // --------------------------------------------------- 2. G2, G2b, an import

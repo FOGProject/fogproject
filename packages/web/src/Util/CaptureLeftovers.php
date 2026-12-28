@@ -10,6 +10,7 @@
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
+declare(strict_types=1);
 
 namespace FOG\Util;
 
@@ -50,6 +51,9 @@ class CaptureLeftovers
     const UNREADABLE = 'unreadable';
     const OTHER_CONTENT = 'other content';
     const YOUNG = 'young';
+    /** Why drop() stopped after look() let the folder go. */
+    const CHANGED = 'the folder changed';
+    const PARENT_GONE = 'the service is gone';
 
     /**
      * Whether the mount marker of the installer is in the store. The mount
@@ -78,7 +82,7 @@ class CaptureLeftovers
         $staging = $root . '/' . self::STAGING;
         clearstatcache();
         // No capture over HTTPS yet, or something that FOG did not make.
-        if (!self::isKind($staging, 0040000)) {
+        if (!self::_isKind($staging, 0040000)) {
             return [];
         }
         $names = @scandir($staging);
@@ -92,12 +96,12 @@ class CaptureLeftovers
      * @param string $root The store.
      * @param string $name The name in the staging folder.
      *
-     * @return array{why: string, files: string[], size: int, age: int}
+     * @return array{why: string, folder: string, files: string[], size: int, age: int}
      *               why is '' when the folder may go, else a constant above
      */
     public static function look(string $root, string $name): array
     {
-        $facts = ['why' => '', 'files' => [], 'size' => 0, 'age' => 0];
+        $facts = ['why' => '', 'folder' => '', 'files' => [], 'size' => 0, 'age' => 0];
         clearstatcache();
         if (!self::isMounted($root)) {
             return ['why' => self::NOT_MOUNTED] + $facts;
@@ -105,8 +109,8 @@ class CaptureLeftovers
         // The names that UploadToken::macDir() gives, and no other.
         $dir = $root . '/' . self::STAGING . '/' . $name;
         if (1 !== preg_match('/\A[0-9a-f]{12}\z/', $name)
-            || !self::isKind(dirname($dir), 0040000)
-            || !self::isKind($dir, 0040000)
+            || !self::_isKind(dirname($dir), 0040000)
+            || !self::_isKind($dir, 0040000)
         ) {
             return ['why' => self::NOT_A_CAPTURE] + $facts;
         }
@@ -115,6 +119,7 @@ class CaptureLeftovers
         if (false === $stat || false === $names) {
             return ['why' => self::UNREADABLE] + $facts;
         }
+        $facts['folder'] = self::_folderID($stat);
         $newest = (int)$stat['mtime'];
         foreach (array_diff($names, ['.', '..']) as $file) {
             $stat = @lstat($dir . '/' . $file);
@@ -138,15 +143,18 @@ class CaptureLeftovers
 
     /**
      * Deletes the files of a folder and then the empty folder, when look()
-     * still lets it go. It stops at the first failure. rmdir() refuses a folder
-     * that got a new file meanwhile.
+     * still lets it go. A folder with many files takes time, so it looks again
+     * before each step, and stops at the first change or failure. rmdir()
+     * refuses a folder that got a new file meanwhile.
      *
-     * @param string $root The store.
-     * @param string $name The name in the staging folder.
+     * @param string   $root       The store.
+     * @param string   $name       The name in the staging folder.
+     * @param callable $parentGone fn(): bool, whether the service that asked
+     *                             the tasks is gone.
      *
      * @return string '' when the folder is gone, else why it is not
      */
-    public static function drop(string $root, string $name): string
+    public static function drop(string $root, string $name, callable $parentGone): string
     {
         $facts = self::look($root, $name);
         if ('' !== $facts['why']) {
@@ -154,15 +162,63 @@ class CaptureLeftovers
         }
         $dir = $root . '/' . self::STAGING . '/' . $name;
         foreach ($facts['files'] as $file) {
+            $why = self::_whyStop($dir, $facts['folder'], $parentGone);
+            if ('' !== $why) {
+                return $why;
+            }
+            $stat = @lstat($dir . '/' . $file);
+            if (false === $stat
+                || 0100000 !== ($stat['mode'] & 0170000)
+                || time() - (int)$stat['mtime'] <= self::MAX_AGE
+            ) {
+                return self::CHANGED;
+            }
             if (!@unlink($dir . '/' . $file)) {
                 return 'cannot delete ' . $file;
             }
         }
+        $why = self::_whyStop($dir, $facts['folder'], $parentGone);
+        if ('' !== $why) {
+            return $why;
+        }
         return @rmdir($dir) ? '' : 'cannot delete the folder';
     }
 
+    /**
+     * Whether a delete must stop now. The age of the folder is not asked: each
+     * delete in it makes it new.
+     *
+     * @param string   $dir        The folder.
+     * @param string   $folder     What look() gave for it.
+     * @param callable $parentGone As for drop().
+     *
+     * @return string '' to go on
+     */
+    private static function _whyStop(string $dir, string $folder, callable $parentGone): string
+    {
+        if ($parentGone()) {
+            return self::PARENT_GONE;
+        }
+        clearstatcache();
+        $stat = @lstat($dir);
+        return false !== $stat && $folder === self::_folderID($stat) ? '' : self::CHANGED;
+    }
+
+    /**
+     * The device and the inode of a folder: another one with the same name has
+     * other numbers.
+     *
+     * @param array<int|string, int> $stat From lstat().
+     *
+     * @return string
+     */
+    private static function _folderID(array $stat): string
+    {
+        return $stat['dev'] . ':' . $stat['ino'];
+    }
+
     /** Whether a path is of a file type (S_IFMT) itself, not through a link. */
-    private static function isKind(string $path, int $type): bool
+    private static function _isKind(string $path, int $type): bool
     {
         $stat = @lstat($path);
         return false !== $stat && $type === ($stat['mode'] & 0170000);

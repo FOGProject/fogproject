@@ -8,7 +8,8 @@
  *     repaired, and the same folder goes. So no case passes for another reason.
  *  3. The tasks: which ones keep a folder, and a read that fails, the first or
  *     the second one.
- *  4. What changes between the look of the service and the delete.
+ *  4. What changes between the look of the service and the delete, and while
+ *     the delete runs.
  *  5. Storage pools, and two nodes on one store.
  *  6. Once a day, from the full pass, and not when the service is turned off.
  *
@@ -41,10 +42,17 @@ class CaptureSweepWorker extends PoolPassWorker
     public $reads = 0;
     /** @var object[] */
     public $mine = [];
+    /** @var int[] how many children had run at each serveReplicaHashes() */
+    public $served = [];
 
     protected function _myNodes()
     {
         return $this->mine;
+    }
+
+    protected function serveReplicaHashes()
+    {
+        $this->served[] = count(PoolWorld::children());
     }
 
     protected function captureFoldersInUse(): array
@@ -140,6 +148,12 @@ $t->check(
     'the log names the MAC, the host, the files, the size and the age: ' . $last(),
     1 === PoolWorld::logged('MAC 0a:1b:2c:3d:4e:5f', 'host lab-one', '2 files', '2.00 KiB', '8 days old')
 );
+$leave($root);
+$leave($root, '0a1b2c3d4e71');
+$service($w)->served = [];
+$sweep($w);
+$t->check('the replica hashes are served between two folders: ' . json_encode($service($w)->served),
+    [1, 2] === $service($w)->served && [$young] === glob($root . '/dev-https/*'));
 $dir = $leave($root, 'feedfacecafe');
 $sweep($w);
 $t->check('a MAC that no host has: it goes, and the log says unknown', !file_exists($dir) && 1 === PoolWorld::logged('MAC fe:ed:fa:ce:ca:fe', 'host unknown'));
@@ -365,6 +379,117 @@ if (0 !== posix_geteuid()) {
 }
 $sweep($w);
 $t->check('...and then the folder goes', !file_exists($dir));
+
+// While drop() runs. It asks whether the service is there before each step, so
+// that question is the hook: 1 is before d1.mbr, 2 before d1p1.img.part, 3
+// before the folder.
+$during = static function (int $step, callable $act) use ($world, $leave): array {
+    $root = $world()->node(1, 'own');
+    $dir = $leave($root);
+    $asked = 0;
+    $why = CaptureLeftovers::drop($root, SWEEP_MAC, static function () use (&$asked, $step, $act, $dir): bool {
+        return ++$asked === $step && true === $act($dir);
+    });
+    clearstatcache();
+    return [$why, $asked, $dir];
+};
+[$why, $asked, $dir] = $during(0, static function (): void {
+});
+$t->check("nothing changes: the folder goes after three questions: $why", '' === $why && 3 === $asked && !file_exists($dir));
+$part = '/d1p1.img.part';
+foreach ([
+    'a new file' => static function (string $dir) use ($part): void {
+        file_put_contents("$dir/new", 'the next capture');
+        rename("$dir/new", $dir . $part);
+    },
+    'a new write to the same file' => static function (string $dir) use ($part): void {
+        file_put_contents($dir . $part, 'more', FILE_APPEND);
+    },
+    'a file from the future' => static function (string $dir) use ($part): void {
+        touch($dir . $part, time() + 30 * SWEEP_DAY);
+    },
+    'an old link to an old file' => static function (string $dir) use ($part, $age): void {
+        rename($dir . $part, dirname($dir, 2) . '/elsewhere');
+        symlink(dirname($dir, 2) . '/elsewhere', $dir . $part);
+        $age($dir . $part, 8 * SWEEP_DAY);
+    }
+] as $what => $act) {
+    [$why, , $dir] = $during(2, $act);
+    $t->check("$what has the name of the second file after the first delete: it stays: $why",
+        'the folder changed' === $why && !file_exists($dir . '/d1.mbr') && false !== @lstat($dir . $part));
+}
+[$why, , $dir] = $during(2, static function (string $dir) use ($part): void {
+    unlink($dir . $part);
+});
+$t->check("the second file is gone after the first delete: the folder stays: $why", 'the folder changed' === $why && is_dir($dir));
+// The new folder holds an old file with the same name: only its inode differs.
+$replace = static function (string $dir) use ($leave): void {
+    rename($dir, $dir . '.moved');
+    $leave(dirname($dir, 2));
+};
+foreach ([1 => 'before the first delete', 2 => 'after the first delete'] as $step => $when) {
+    [$why, , $dir] = $during($step, $replace);
+    $t->check("another folder has the name $when: every file of it stays: $why",
+        'the folder changed' === $why && is_file($dir . '/d1.mbr') && is_file($dir . $part) && is_file($dir . '.moved' . $part));
+}
+[$why, , $dir] = $during(3, static function (string $dir): void {
+    rename($dir, $dir . '.moved');
+    mkdir($dir);
+});
+$t->check("another empty folder has the name before the last step: it stays: $why", 'the folder changed' === $why && is_dir($dir));
+foreach ([1 => [true, true], 2 => [false, true], 3 => [false, false]] as $step => $stays) {
+    [$why, $asked, $dir] = $during($step, static function (): bool {
+        return true;
+    });
+    $t->check("the service is gone at step $step: nothing more is deleted: $why",
+        'the service is gone' === $why && $step === $asked && is_dir($dir) && $stays === [is_file($dir . '/d1.mbr'), is_file($dir . $part)]);
+}
+// The real child. findmnt runs after the child noted its parent and before the
+// delete: here it ends that parent, a shell of this test, and waits until the
+// child has another one.
+$w = $world();
+$pool = $w->pool(5, 1, 'five');
+$dir = $leave($pool);
+$bin = $w->dir . '/bin';
+mkdir($bin);
+file_put_contents($bin . '/findmnt', <<<'SH'
+#!/bin/sh
+if [ -n "$END_PARENT" ]; then
+    kill -9 "$FOG_CHUNK_PARENT"
+    n=0
+    while [ $n -lt 100 ] && [ "$(awk '/^PPid:/ { print $2 }' "/proc/$PPID/status")" = "$FOG_CHUNK_PARENT" ]; do
+        n=$((n + 1))
+        sleep 0.1
+    done
+fi
+echo abcd-1234
+
+SH);
+chmod($bin . '/findmnt', 0755);
+$orphan = static function (string $end) use ($bin, $pool, $w): string {
+    $said = $w->dir . '/said' . $end;
+    // The colon keeps the shell: it must be the parent of php, not become it.
+    $proc = proc_open(
+        ['/bin/sh', '-c', 'FOG_CHUNK_PARENT=$$; export FOG_CHUNK_PARENT; "$@" 2> "$SAID"; :', 'sh', PHP_BINARY,
+            dirname(__DIR__) . '/packages/service/lib/chunk-index.php',
+            (string)realpath(dirname(__DIR__) . '/packages/web/src/Util/ImageChunker.php'), $pool, 'capture-drop', SWEEP_MAC],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+        null,
+        ['PATH' => $bin . ':' . getenv('PATH'), 'FOG_POOL_UUID' => POOLS_DISK, 'SAID' => $said, 'END_PARENT' => $end]
+    );
+    is_resource($proc) && proc_close($proc);
+    for ($until = microtime(true) + 20; '' !== $end && '' === (string)@file_get_contents($said) && microtime(true) < $until; usleep(20000)) {
+        clearstatcache();
+    }
+    clearstatcache();
+    return trim((string)@file_get_contents($said));
+};
+$why = $orphan('1');
+$t->check("the service dies as the real child starts: every file stays: $why",
+    'the service is gone' === $why && is_file($dir . '/d1.mbr') && is_file($dir . $part));
+$why = $orphan('');
+$t->check("...and with the service there the same child deletes the folder: $why", '' === $why && !file_exists($dir));
 
 // ---- 5. Storage pools, and two nodes on one store. --------------------------
 $w = $world();
