@@ -7862,7 +7862,8 @@ class Route extends FOGBase
     }
     /**
      * Answers a refusal of ImageGenerations: its exception code is the status.
-     * A 400 (Image::save() refusing the derived name or path) stays a 400.
+     * A 400 (Image::save() refusing the derived name or path) stays a 400. It
+     * names no problem code, so the answer has the code of its status.
      *
      * @param \Exception $e the refusal
      *
@@ -7871,19 +7872,14 @@ class Route extends FOGBase
     private static function _generationRefusal(\Exception $e)
     {
         $status = (int)$e->getCode();
-        $names = [
-            HTTPResponseCodes::HTTP_BAD_REQUEST => 'bad_request',
-            HTTPResponseCodes::HTTP_NOT_FOUND => 'not_found',
-            HTTPResponseCodes::HTTP_CONFLICT => 'conflict'
-        ];
-        if (!isset($names[$status])) {
+        if (!in_array($status, [
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            HTTPResponseCodes::HTTP_NOT_FOUND,
+            HTTPResponseCodes::HTTP_CONFLICT
+        ], true)) {
             $status = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
         }
-        self::refuse(
-            $status,
-            'imagegeneration.' . ($names[$status] ?? 'failed'),
-            $e->getMessage()
-        );
+        self::sendResponse($status, json_encode(['error' => $e->getMessage()]));
     }
     /**
      * Replaces the leases of one external DHCP server.

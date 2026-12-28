@@ -841,6 +841,13 @@ dd {
     margin-top: 0.25rem;
   }
 
+  // Some headers put a <br> and plain text after the title instead. The line
+  // break is shorter than the floated title, so the first line of the text
+  // started beside the title. Left only: .card-tools floats right.
+  .card-header > .card-title + br {
+    clear: left;
+  }
+
   // displayAlert() emits an un-classed <h4> title inside alerts — and inside
   // callouts when called with $isCallout=true (the dashboard notices use
   // this); unpinned it renders at raw-h4 scale (~1.4rem) against 14px body.
