@@ -197,6 +197,9 @@ foreach (['remoteserver.edit', 'snapin.create'] as $permission) {
 }
 Authorization::resetCache();
 $scope = new class {
+    /** The one record that is hidden, as class:ID. */
+    public string $hide = '';
+
     public function hasListeners($event): bool
     {
         return $event === 'OBJECT_SCOPE_CHECK';
@@ -209,15 +212,50 @@ $scope = new class {
 
     public function processEvent($event, $args = [])
     {
-        if ($event === 'OBJECT_SCOPE_CHECK' && $args['node'] === 'storagegroup') {
+        if ($event === 'OBJECT_SCOPE_CHECK' && $this->hide === $args['node'] . ':' . $args['id']) {
             $args['allowed'] = false;
         }
         return $this;
     }
 };
 $oldHooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+$answer = static function (array $fields) use ($submit): array {
+    try {
+        return $submit(2, $fields + ['name' => 'Hidden', 'file' => 'hidden.bin']);
+    } catch (\RuntimeException $error) {
+        return [$error->getCode(), $error->getMessage()];
+    }
+};
+$test->check('the storage group is offered while nothing hides it', [9] === array_column(RemoteSnapinPick::groups(), 'id'));
 FogTestHarness::setStatic('FOGBase', 'HookManager', $scope);
-$refused('destination storage group outside the scope is refused', static fn () => $submit(2));
+// A hidden group or master node reads as a missing group (#4174).
+$missing = $answer(['group' => '99']);
+foreach (['storagegroup:9', 'storagenode:9'] as $hide) {
+    $scope->hide = $hide;
+    $got = $answer([]);
+    $test->check("hidden $hide: a pick has the answer of a missing group: " . json_encode([$got, $missing]), 409 === $got[0] && $got === $missing
+        && 0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteSnapins WHERE rspServerID=2')->fetchColumn());
+    $test->check("hidden $hide: the group is not offered", [] === RemoteSnapinPick::groups());
+    // Hidden after the request: the worker writes nothing, before or after the download.
+    foreach (['before' => $control->downloads, 'during' => $control->downloads + 1] as $when => $downloads) {
+        $scope->hide = '';
+        $answer([]);
+        if ('before' === $when) {
+            $scope->hide = $hide;
+        } else {
+            $control->onDownload = static function () use ($scope, $hide): void {
+                $scope->hide = $hide;
+            };
+        }
+        RemoteSnapinPick::runOne();
+        $control->onDownload = null;
+        $ended = $pdo->query('SELECT rspState,rspMessage FROM remoteSnapins WHERE rspServerID=2')->fetch(\PDO::FETCH_NUM);
+        $test->check("hidden $hide $when the download: the worker writes no snapin: " . json_encode($ended), ['failed', $missing[1]] === $ended
+            && $downloads === $control->downloads && !file_exists($root . '/snapins/hidden.bin')
+            && 0 === (int)$pdo->query("SELECT COUNT(*) FROM snapins WHERE sName='Hidden'")->fetchColumn());
+        $pdo->exec('DELETE FROM remoteSnapins WHERE rspServerID=2');
+    }
+}
 FogTestHarness::setStatic('FOGBase', 'HookManager', $oldHooks);
 $refused('a local name conflict is refused', static fn () => $submit(2, ['file' => 'new.bin']));
 $refused('an existing file is refused', static fn () => $submit(2, ['name' => 'Another']));

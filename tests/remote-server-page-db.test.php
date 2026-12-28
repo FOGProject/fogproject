@@ -809,8 +809,25 @@ foreach (['storagegroup:1', "storagenode:$node"] as $what) {
     ob_start();
     (new RspPage())->index();
     $t->check("the form does not offer a hidden $what", false === strpos((string)ob_get_clean(), '<option value="1"'));
+    // The list and the images of the source (#4174).
+    list(, $body) = $call('getRemoteServerList');
+    $listed = array_column($body['data'], null, 'id')[1];
+    $isGroup = 'storagegroup:1' === $what;
+    $t->check("list: hidden $what: only a hidden group reads as none: " . json_encode([$listed['groupID'], $listed['group']]), $isGroup
+        ? 0 === $listed['groupID'] && '' === $listed['group']
+        : 1 === $listed['groupID'] && '' !== $listed['group']);
+    mkdir($root . '/win11');
+    $pdo->exec('UPDATE remoteServers SET rsStorageGroupID = NULL WHERE rsID = 1');
+    $missing = $call('getRemoteImages', [], ['id' => 1]);
+    $pdo->exec('UPDATE remoteServers SET rsStorageGroupID = 1 WHERE rsID = 1');
+    $got = $call('getRemoteImages', [], ['id' => 1]);
+    rmdir($root . '/win11');
+    $t->check("images: hidden $what: the rows of a server with no group: " . json_encode($got), 200 === $got[0] && $got === $missing);
 }
 $manager->data = $listeners;
+list(, $body) = $call('getRemoteServerList');
+$listed = array_column($body['data'], null, 'id')[1];
+$t->check('list: a group that the user can see is there', 1 === $listed['groupID'] && '' !== $listed['group']);
 ob_start();
 (new RspPage())->index();
 $t->check('the form offers a group that the user can see', false !== strpos((string)ob_get_clean(), '<option value="1"'));

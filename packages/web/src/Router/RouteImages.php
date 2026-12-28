@@ -32,6 +32,7 @@ use FOG\Util\ImageEngineJob;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePools;
 use FOG\Util\WimEdition;
 use FOG\Util\WimImport;
 
@@ -794,7 +795,9 @@ final class RouteImages extends FOGBase
      * Only a node with a verified row for the image's generation is a
      * candidate, so the query starts at the verified rows. The list asks for
      * every listed image at once, and the grant for one: the data loading is
-     * the only thing that differs between them.
+     * the only thing that differs between them. A node that the caller cannot
+     * see, or whose storage group the caller cannot see, is no candidate
+     * (#4174).
      *
      * @param array $generations Image id => the image's current generation.
      *
@@ -812,9 +815,11 @@ final class RouteImages extends FOGBase
             $binds[':i' . $i] = (int)$imageID;
         }
         $out = [];
+        $canHide = StoragePools::canHidePlace();
+        $seen = [];
         foreach (ContentToken::rows(
             'SELECT DISTINCT `ivImageID`, `ivGeneration`, `ngmID`, '
-            . '`ngmIsMasterNode`, `igaPrimary` '
+            . '`ngmGroupID`, `ngmIsMasterNode`, `igaPrimary` '
             . 'FROM `imageVerifications` '
             . 'JOIN `nfsGroupMembers` ON `ngmID` = `ivNodeID` '
             . 'JOIN `imageGroupAssoc` ON `igaImageID` = `ivImageID` '
@@ -823,6 +828,13 @@ final class RouteImages extends FOGBase
             . 'AND `ivState` = \'verified\' AND `ngmIsEnabled` = \'1\'',
             $binds
         ) as $row) {
+            $nodeID = (int)$row['ngmID'];
+            $seen[$nodeID] = $seen[$nodeID] ?? (!$canHide
+                || (Authorization::objectInScope('storagegroup', (int)$row['ngmGroupID'])
+                    && Authorization::objectInScope('storagenode', $nodeID)));
+            if (!$seen[$nodeID]) {
+                continue;
+            }
             $imageID = (int)$row['ivImageID'];
             // The generation is matched here so one query serves every image.
             if ((int)$row['ivGeneration'] === ($generations[$imageID] ?? null)) {
@@ -1073,6 +1085,13 @@ final class RouteImages extends FOGBase
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('image')
             );
+        }
+        // This cell names the storage groups. No puller reads it, so it is empty
+        // when the caller cannot see one of them (#4174).
+        if (StoragePools::canHidePlace()
+            && 'storagegroup' === (StoragePools::hiddenGroup(StoragePools::groupsAndMaster($id)[0])[0] ?? '')
+        ) {
+            $row['associations'] = '';
         }
         // The export leaves these two out: no client may write them. The
         // puller needs them (#3577). They are from the query that read the

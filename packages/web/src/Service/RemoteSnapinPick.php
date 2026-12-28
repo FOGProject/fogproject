@@ -58,16 +58,14 @@ final class RemoteSnapinPick extends FOGBase
         return $server;
     }
 
-    public static function permissions(int $peer, int $group = 0): void
+    /** It does not ask about the storage group: target() refuses a hidden one. */
+    public static function permissions(int $peer): void
     {
         if (!FOGService::isMainServer() || Authorization::refuses('remoteserver.edit') || Authorization::refuses('snapin.create')
             || !Authorization::objectInScope('remoteserver', $peer)
-            || ($group && !Authorization::objectInScope('storagegroup', $group))
         ) {
             throw new \RuntimeException(_('You do not have permission to pick this snapin into this storage group.'), 403);
         }
-        // Before the download, for the master node (#4165).
-        StoragePools::assertGroupsSeen([$group]);
     }
 
     public static function catalog(int $peer, int $after): array
@@ -81,7 +79,7 @@ final class RemoteSnapinPick extends FOGBase
         $groups = [];
         foreach (RemotePull::rows('SELECT ngID,ngName FROM nfsGroups ORDER BY ngName') as $row) {
             $id = (int)$row['ngID'];
-            if (Authorization::objectInScope('storagegroup', $id) && self::localMaster($id)) {
+            if (self::localMaster($id)) {
                 $groups[] = ['id' => $id, 'name' => $row['ngName']];
             }
         }
@@ -150,8 +148,16 @@ final class RemoteSnapinPick extends FOGBase
         return [$node, $root . '/' . $file];
     }
 
+    /**
+     * The master node of a group on this machine. A group that the user cannot
+     * see, or whose master node the user cannot see, reads as a missing one
+     * (#4174).
+     */
     private static function localMaster(int $group): ?StorageNode
     {
+        if (null !== StoragePools::hiddenGroup([$group])) {
+            return null;
+        }
         $ids = RemotePull::rows(
             'SELECT ngmID FROM nfsGroupMembers WHERE ngmGroupID=? AND ngmIsMasterNode=? AND ngmIsEnabled=? ORDER BY ngmID',
             [$group, '1', '1']
@@ -193,7 +199,7 @@ final class RemoteSnapinPick extends FOGBase
     {
         $settings = self::settings($input);
         $group = $settings['storagegroup'];
-        self::permissions($peer, $group);
+        self::permissions($peer);
         $server = self::server($peer);
         $entry = (new RemoteSnapinSource($server))->grant($source)['snapin'];
         if ($entry['name'] !== ($input['sourceName'] ?? null) || $entry['sha512'] !== ($input['sourceHash'] ?? null)) {
@@ -278,7 +284,7 @@ final class RemoteSnapinPick extends FOGBase
         ), 'rspLocalID'));
     }
 
-    private static function assumeUser(int $user, int $peer, int $group): void
+    private static function assumeUser(int $user, int $peer): void
     {
         $actor = new User($user);
         if (!$actor->isValid() || $actor->isDisabled()) {
@@ -287,7 +293,7 @@ final class RemoteSnapinPick extends FOGBase
         self::$FOGUser = $actor;
         Authorization::resetCache();
         SiteScope::forgetCaches();
-        self::permissions($peer, $group);
+        self::permissions($peer);
     }
 
     /** One cycle under a connection-scoped lock, also used to recover stopped jobs. */
@@ -330,7 +336,7 @@ final class RemoteSnapinPick extends FOGBase
                 throw new \RuntimeException(_('The previous snapin pick was stopped.'));
             }
             RemotePull::write("UPDATE remoteSnapins SET rspState='running' WHERE rspID=?", [$id]);
-            self::assumeUser($actor, $peer, $group);
+            self::assumeUser($actor, $peer);
             [$node, $target] = self::target($group, $config['fields']['snapinfileexist']);
             $server = self::paired($peer, $config['pair'], _('The pairing or storage master changed.'));
             if ($target !== $path || (int)$node->get('id') !== $config['node']) {
@@ -360,7 +366,7 @@ final class RemoteSnapinPick extends FOGBase
             Snapin::takeBackDeletes([basename($path)], $group, $node);
             self::$DB->transaction(static function () use ($id, $peer, $actor, $group, $config, $node, $path, $child, $source): void {
                 self::paired($peer, $config['pair'], _('The pairing changed during the download.'), true);
-                self::assumeUser($actor, $peer, $group);
+                self::assumeUser($actor, $peer);
                 [$master, $target] = self::target($group, $config['fields']['snapinfileexist']);
                 if ($target !== $path || (int)$master->get('id') !== (int)$node->get('id')) {
                     throw new \RuntimeException(_('The storage master changed during the download.'));
