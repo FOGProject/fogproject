@@ -420,8 +420,9 @@ class Image extends FOGController
      * FOGFileDeleter asks this before it deletes an image folder on a node.
      * Two nodes with different addresses can use one share, and nothing in the
      * database says so. So it compares only the paths, as _assertPathFree()
-     * does. A path with no folder name does not count. folderUsedAt() answers
-     * for one machine, and a capture keeps its rules.
+     * does. A path with no folder name does not count. A kept copy with no
+     * image ID goes by the path, as in folderUsedAt(). That method answers for
+     * one machine, and a capture keeps its rules.
      *
      * @param string $folder the folder, relative to the image store
      *
@@ -436,8 +437,13 @@ class Image extends FOGController
         $rows = self::$DB->link()->query('SELECT `imageID`, `imageName`, `imagePath` FROM `images` ORDER BY `imageID`');
         foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($id, $name, $path)) {
             $theirs = StorageNode::plainPath((string)$path);
-            if ('' !== $theirs
-                && (0 === strpos($mine . '/', $theirs . '/') || 0 === strpos($theirs . '/', $mine . '/'))
+            if ('' === $theirs) {
+                continue;
+            }
+            $copy = self::keptName($mine, $theirs);
+            if (0 === strpos($mine . '/', $theirs . '/')
+                || 0 === strpos($theirs . '/', $mine . '/')
+                || ($copy && $copy['image'] < 1)
             ) {
                 return ['id' => (int)$id, 'name' => (string)$name, 'path' => (string)$path];
             }

@@ -168,7 +168,7 @@ $t->check('(a) both queue rows are completed', ['4', '4'] === array_map('strval'
 $t->check(
     "(a) the log of node 1 names the full path, the snapin and the check to make ($text)",
     false !== strpos($text, 'Not deleting snapin file /opt/fog/snapins/f.exe on n1: snapin keeper (id 7) names the file f.exe.')
-        && false !== strpos($text, 'Before you delete the file by hand, check that the storage nodes of that snapin do not use the same disk.')
+        && false !== strpos($text, 'Before you delete the file by hand, check that the storage nodes of that snapin do not use the same folder.')
 );
 // The same file in another spelling, and one that is not the same.
 foreach (['F.EXE' => 0, './/f.exe' => 0, 'g.exe' => 2, 'f.exe.bak' => 2, 'sub/f.exe' => 2] as $file => $gone) {
@@ -317,10 +317,11 @@ foreach (['win10', 'win11x', 'office/win11'] as $path) {
     $t->check("(g) $path: both nodes get the delete", $both === $deleted && false === strpos($text, 'Not deleting'));
 }
 
-// (i) the copy a capture kept beside an image (#3494): it goes with a deleted
-// image, and stays when an image on the node has that path (a new one, say).
+// (i) the copy a capture kept beside an image (#3494), with no image ID in its
+// name: it goes with a deleted image, and stays on every node when an image has
+// that path (a new one, say): it can be the only old copy of that image.
 foreach (['win11.movetmp', 'win11.movetmp.drop'] as $kept) {
-    foreach (['win11' => ["10.9.0.1 /images/$kept"], 'win10' => ["10.9.0.1 /images/$kept", "10.9.0.2 /images/$kept"]] as $path => $want) {
+    foreach (['win11' => [], 'win10' => ["10.9.0.1 /images/$kept", "10.9.0.2 /images/$kept"]] as $path => $want) {
         fdSeedImage($pdo, $path);
         $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqPathName` = '$kept'");
         list($deleted, $text) = fdRun($ssh, $log);
@@ -430,6 +431,26 @@ foreach ([
     $t->check("(k) $what: the folder is deleted (" . json_encode($deleted) . " $text)", $want === $deleted);
     $t->check("(k) $what: the row is done", '4' === fdState($pdo));
 }
+// One machine has two stores, each with a folder win. The paths of the images
+// are the same, so the folder stays (#4176). The log must fit one disk too.
+fdSeedStores($pdo, ['queued' => 'win', 'store' => '/images/win2']);
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check(
+    "(k) one machine, two stores, one image path: the folder stays, and the row is done ($text)",
+    [] === $deleted && '4' === fdState($pdo)
+        && false !== strpos($text, 'Not deleting image folder /images/win on n1: image keeper (id 7) has the image path win.')
+        && false !== strpos($text, 'check that the storage nodes of that image do not use the same folder.')
+);
+// The same for a snapin file.
+fdSeed($pdo, 'Snapin', true);
+$pdo->exec('DELETE FROM `fileDeleteQueue` WHERE `fdqStorageGroupID` = 2');
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.9.0.1', `ngmSnapinPath` = '/opt/fog/snapins/two' WHERE `ngmGroupID` = 2");
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check(
+    "(k) one machine, two snapin folders, one file name: the file stays, and the row is done ($text)",
+    [] === $deleted && '4' === fdState($pdo)
+        && false !== strpos($text, 'Not deleting snapin file /opt/fog/snapins/f.exe on n1: snapin keeper (id 7) names the file f.exe.')
+);
 // Group 2 is on this machine with /images, and on another one with the store.
 fdSeedStores($pdo, ['host' => '10.9.0.2']);
 $pdo->exec(

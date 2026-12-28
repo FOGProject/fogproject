@@ -615,7 +615,7 @@ foreach ([
         "(t) another image has $what: the log names the folder, the node, the image and the check to make ($text)",
         false !== strpos($text, "Not deleting image folder /images/$queued on n1: image shared (id 12) has the image path $path.")
             && false !== strpos($text, "Not deleting image folder /images/$queued on n2: ")
-            && false !== strpos($text, 'check that the storage nodes of that image do not use the same disk.')
+            && false !== strpos($text, 'check that the storage nodes of that image do not use the same folder.')
     );
 }
 // What must still go. The last image has no folder name.
@@ -647,6 +647,33 @@ $t->check(
     ['10.9.0.1 /images/img1', '10.9.0.1 /images/img1.movetmp.img5.gen2', '10.9.0.2 /images/img1'] === $ssh->deleted
         && false !== strpos($text, 'Not deleting image folder /images/img1.movetmp.img5.gen1 on n1: image shared (id 12) has ')
 );
+$ssh->names = [];
+// The folder stays, so its older copies stay: the log names them on one line.
+// Not those of image 12, one with no ID, and what is no copy.
+$older = 'Older copies that belong to no image any more stay on n1 too: ';
+foreach (['img1' => '', 'sub/img1' => 'sub/'] as $path => $parent) {
+    $addOther($path);
+    $pdo->prepare('UPDATE `fileDeleteQueue` SET `fdqPathName` = ?')->execute([$path]);
+    $ssh->names = ['10.9.0.1' => [
+        'img1', 'img1.movetmp', 'img1.movetmp.img5.gen1', 'img1.movetmp.img12.gen1', 'img10.movetmp.img5.gen1', 'img1.movetmp.img6.gen2.drop'
+    ]];
+    $text = fdrRun($ssh, $log);
+    $t->check(
+        "(t) $path stays: the log names its older copies on one line ($text)",
+        false !== strpos($text, "$older/images/{$parent}img1.movetmp.img5.gen1, /images/{$parent}img1.movetmp.img6.gen2.drop\n")
+            && 1 === substr_count($text, 'Older copies') && [] === $ssh->deleted && '4' === fdrState($pdo) && 0 === $ssh->open
+    );
+}
+foreach (['noList', 'failConnect', 'dropped'] as $fault) {
+    $addOther('img1');
+    $ssh->$fault = ['10.9.0.1'];
+    $text = fdrRun($ssh, $log);
+    $ssh->$fault = [];
+    $t->check(
+        "(t) $fault: the copies cannot be listed, and the row is done all the same ($text)",
+        false === strpos($text, 'Older copies') && [] === $ssh->deleted && '4' === fdrState($pdo) && 0 === $ssh->open
+    );
+}
 $ssh->names = [];
 // The path of an image says nothing about a snapin file.
 $addOther('img1');

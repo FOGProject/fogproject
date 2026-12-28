@@ -5484,7 +5484,7 @@ class OpenAPI extends FOGBase
                 . 'The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. '
                 . 'An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. '
                 . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. '
-                . 'The files stay on a node while an image or a snapin there uses them, and the row is still completed.');
+                . 'The files stay when an image of any storage node has the path, a path inside it or a path around it, or when a snapin of any storage node names the file. The row is still completed.');
         }
         if (!in_array(
             $class,
