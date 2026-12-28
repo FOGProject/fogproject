@@ -190,7 +190,7 @@ have no `schema()` method, so they never report "update available" and
 | `src/Items/Plugin.php` | `Plugin::installdb()`, `Plugin::needsSchemaUpdate()`; `pSchema` field map |
 | `src/Managers/PluginManager.php` | `PluginManager::getPluginsNeedingUpdate()` |
 | `src/Pages/PluginManagement.php` | `upgrade`/`upgradePost` action; list JSON enrichment |
-| `src/Pages/DashboardPage.php` | "needs update" dashboard banner |
+| `src/Util/Notices.php` | "needs update" notice above every page |
 | `management/js/fog/plugin/fog.plugin.list.js` | "Update available" badge + bulk Update button |
 | `commons/schema.php` | core migration that adds the `plugins.pSchema` column |
 | `lib/plugins/location/src/Managers/LocationManager.php` | reference implementation |

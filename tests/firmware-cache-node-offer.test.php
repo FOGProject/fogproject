@@ -43,6 +43,7 @@ use FOG\Items\TaskType;
 use FOG\Net\FirmwareCache;
 
 FogTestHarness::boot('firmware-cache-node-offer');
+FogTestHarness::fakeDb();
 $t = new FogChecks();
 
 const FWN_URL4 = 'https://10.0.0.5/fog/service/firmware-cache.php';
@@ -157,6 +158,18 @@ unset($noSwitch['switch']);
 $t->check(
     'the default switch reads FOG_FIRMWARECACHE_NODES',
     $want === FirmwareCache::hostinfoFields($taskOf($FW), '10.1.1.9', $noSwitch)
+);
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_settingsCache',
+    [
+        FirmwareCache::NODE_SETTING => ['value' => '1'],
+        FirmwareCache::OFFLINE_SETTING => ['value' => '1'],
+    ]
+);
+$t->check(
+    'offline mode does not offer a remote storage node to FOS',
+    $none === FirmwareCache::hostinfoFields($taskOf($FW), '10.1.1.9', $noSwitch)
 );
 FogTestHarness::setStatic(
     'FOGBase',

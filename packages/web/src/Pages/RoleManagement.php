@@ -391,7 +391,10 @@ class RoleManagement extends FOGPage
         echo '</div>';
         echo '<div class="table-responsive">';
         echo '<table class="table table-sm table-striped align-middle" '
-            . 'id="role-perm-table">';
+            . 'id="role-perm-table"'
+            // Display only while the administrator box is on: disabled boxes
+            // do not post, so the POST carries allperm alone.
+            . self::fieldWhen([], [], ['role-perm-all' => 'unchecked']) . '>';
         echo '<thead><tr>';
         echo '<th>' . _('Area') . '</th>';
         foreach ($actions as $action) {
@@ -472,12 +475,13 @@ class RoleManagement extends FOGPage
             );
             $valid = [];
             foreach ((array)($posted['permission'] ?? []) as $perm) {
-                $perm = trim((string)$perm);
-                $rnode = strstr($perm, '.', true);
-                if (false === $rnode || !isset($registry[$rnode])) {
+                // At the first dot: an action may hold one
+                // ('system.metrics.view').
+                $parts = Authorization::splitPermission(trim((string)$perm));
+                if (null === $parts || !isset($registry[$parts[0]])) {
                     continue;
                 }
-                $action = substr((string)strrchr($perm, '.'), 1);
+                list($rnode, $action) = $parts;
                 if (!in_array($action, (array)$registry[$rnode], true)) {
                     continue;
                 }
@@ -658,7 +662,8 @@ class RoleManagement extends FOGPage
         echo '</div>';
         echo '<div class="table-responsive">';
         echo '<table class="table table-sm table-striped align-middle" '
-            . 'id="role-tasktype-table">';
+            . 'id="role-tasktype-table"'
+            . self::fieldWhen([], [], ['role-tasktype-all' => 'unchecked']) . '>';
         echo '<thead><tr>';
         echo '<th class="text-center">' . _('Allowed') . '</th>';
         echo '<th>' . _('Task Type') . '</th>';

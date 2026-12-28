@@ -354,6 +354,7 @@ class NodeIdentity extends FOGBase
     /**
      * Approves the pending key of a node record: it becomes the key. Only the
      * key the admin saw is approved: a different key that arrived since waits.
+     * The SSH host keys go: the old node key signed them (NodeSshHostKeys).
      *
      * @param int    $nodeID      The node record.
      * @param string $fingerprint The fingerprint of the pending key.
@@ -365,7 +366,7 @@ class NodeIdentity extends FOGBase
         $st = self::$DB->link()->prepare(
             'UPDATE `nodeIdentities` SET `niPublicKey` = `niPendingKey`,'
             . ' `niFingerprint` = `niPendingFingerprint`, `niPendingKey` = NULL,'
-            . ' `niPendingFingerprint` = NULL, `niApprovedAt` = NOW()'
+            . ' `niPendingFingerprint` = NULL, `niApprovedAt` = NOW(), `niSshHostKeys` = NULL'
             . ' WHERE `niNodeID` = ? AND `niPendingKey` IS NOT NULL'
             . ' AND `niPendingFingerprint` = ?'
         );
@@ -428,6 +429,31 @@ class NodeIdentity extends FOGBase
             'key' => (string)$rows[0]['niPublicKey'],
             'nodeIDs' => array_map('intval', array_column($rows, 'niNodeID'))
         ];
+    }
+
+    /**
+     * The node records that are bound to the same approved key as one of
+     * these. One key is one machine.
+     *
+     * @param int[] $nodeIDs The node records.
+     *
+     * @return int[] The lowest first; empty when none has a key
+     */
+    public static function sameKey(array $nodeIDs): array
+    {
+        if (count($nodeIDs) < 1) {
+            return [];
+        }
+        $st = self::$DB->link()->prepare(
+            'SELECT DISTINCT b.`niNodeID` FROM `nodeIdentities` a'
+            . ' JOIN `nodeIdentities` b ON b.`niFingerprint` = a.`niFingerprint`'
+            . ' WHERE a.`niNodeID` IN (' . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
+            . ' ORDER BY b.`niNodeID`'
+        );
+        $st->execute(array_values($nodeIDs));
+        $ids = array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
+        $st->closeCursor();
+        return $ids;
     }
 
     /**
