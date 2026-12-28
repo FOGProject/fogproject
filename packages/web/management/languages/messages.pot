@@ -14731,6 +14731,9 @@ msgstr ""
 msgid "Sign in with Kerberos"
 msgstr ""
 
+msgid "Sign out"
+msgstr ""
+
 msgid "Sign-in failed"
 msgstr ""
 
@@ -19520,6 +19523,9 @@ msgid "Trust anchor bundle"
 msgstr ""
 
 msgid "Trusted Node CIDRs"
+msgstr ""
+
+msgid "Try again"
 msgstr ""
 
 msgid "Trying Snapin hash for"
