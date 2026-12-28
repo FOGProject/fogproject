@@ -185,9 +185,8 @@ class FleetStats extends WindowedStats
      * ORDERED BY AGE DESCENDING WITH NEVER FIRST, which is the whole point
      * of the grid: the rows somebody has to act on are the ones at the top,
      * and a default sort by name would bury them among machines that are
-     * fine. `hostLastDeploy IS NULL` sorts before everything under MySQL's
-     * ascending NULL ordering, so the never-imaged lead without a second
-     * sort key.
+     * fine. A descending order puts NULL last, so never needs its own sort
+     * key, or the row limit drops those hosts first.
      *
      * @param string $filter a key of _conditions(), or '' for every host
      *
@@ -223,7 +222,7 @@ class FleetStats extends WindowedStats
                          ON `images`.`imageID` = `hosts`.`hostImage`
                   LEFT OUTER JOIN `inventory`
                          ON `inventory`.`iHostID` = `hosts`.`hostID`" . $where . "
-                 ORDER BY `ageDays` DESC, `hosts`.`hostName` ASC
+                 ORDER BY `ageDays` IS NULL DESC, `ageDays` DESC, `hosts`.`hostName` ASC
                  LIMIT " . (self::MAX_ROWS + 1);
     }
 

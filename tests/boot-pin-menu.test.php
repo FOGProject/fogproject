@@ -16,6 +16,10 @@
  *     refused plainly and is not counted as a wrong PIN;
  *   - the confirm menu cannot be made to run a command by a session name.
  *
+ * The history row of a used PIN says how it ended: an image PIN reads "used to
+ * deploy by host" only when the task exists, and a refusal or a failure says
+ * so. The texts of a session PIN are pinned too.
+ *
  * Usage: php tests/boot-pin-menu.test.php
  * Exit status 0 = pass, 1 = fail.
  *
@@ -29,6 +33,7 @@
  */
 
 use FOG\Boot\IpxeBootMenu;
+use FOG\Exception\DeployRefused;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
@@ -226,10 +231,19 @@ class MenuPinDeployHost extends Host
     public $pending = false;
     /** @var string a message createImagePackage() throws, or '' for none */
     public $throws = '';
+    /** @var \Throwable|null what createImagePackage() throws, if not null */
+    public $error = null;
+    /** @var bool */
+    public $maintenance = false;
 
     public function isValid()
     {
         return $this->valid;
+    }
+
+    public function isMaintenanceOnly(): bool
+    {
+        return $this->maintenance;
     }
 
     public function get($key = '')
@@ -289,6 +303,9 @@ class MenuPinDeployHost extends Host
         if ('' !== $this->throws) {
             throw new \Exception($this->throws);
         }
+        if (null !== $this->error) {
+            throw $this->error;
+        }
         return '';
     }
 }
@@ -319,10 +336,39 @@ class MenuPinMenu extends IpxeBootMenu
     public $image;
     /** @var array the arguments of each falseTasking() call */
     public $falseCalls = [];
+    /** @var bool whether falseTasking() is the real one */
+    public $realFalse = false;
+    /** @var bool whether the task type row is missing */
+    public $noType = false;
+    /** @var \Closure|null runs after the PIN is resolved */
+    public $onParties;
+    /** @var \Closure|null what the stubbed falseTasking() does */
+    public $onFalse;
+    /** @var \Closure|null what the stubbed multijoin() does */
+    public $onJoin;
+
+    /**
+     * Calls a method of the menu that the real join or deploy calls, private
+     * ones too.
+     *
+     * @param string $method  the method
+     * @param mixed  ...$args its arguments
+     *
+     * @return void
+     */
+    public function inner($method, ...$args)
+    {
+        $m = new \ReflectionMethod(IpxeBootMenu::class, $method);
+        $m->setAccessible(true);
+        $m->invoke($this, ...$args);
+    }
 
     public function multijoin($msid, $username = null, $userID = null)
     {
         $this->joins[] = [$msid, $username, $userID];
+        if ($this->onJoin) {
+            ($this->onJoin)($this);
+        }
         return $this->joined;
     }
 
@@ -332,7 +378,13 @@ class MenuPinMenu extends IpxeBootMenu
         $username = null,
         $askDisk = true
     ) {
+        if ($this->realFalse) {
+            return parent::falseTasking($mc, $Image, $username, $askDisk);
+        }
         $this->falseCalls[] = [$mc, $Image, $username, $askDisk];
+        if ($this->onFalse) {
+            ($this->onFalse)($this);
+        }
         return true;
     }
 
@@ -343,12 +395,15 @@ class MenuPinMenu extends IpxeBootMenu
 
     protected function _pinImageParties(array $row)
     {
+        if ($this->onParties) {
+            ($this->onParties)();
+        }
         return [$this->requester, $this->image];
     }
 
     protected function _taskTypeItem($id)
     {
-        return new MenuPinTaskType();
+        return $this->noType ? null : new MenuPinTaskType();
     }
 }
 
@@ -1631,6 +1686,178 @@ $out = (string)ob_get_clean();
 $t->check(
     'the logged-in Deploy Image entry rechecks image scope on archive submission',
     0 === count($deployHost->calls) && false !== strpos($out, 'not in a site this account manages')
+);
+
+// ---------------------------------------------------------------------------
+// How a used PIN ended, in its history row. "used to deploy by host" only when
+// the task exists.
+// ---------------------------------------------------------------------------
+$db->pdo = $plainPdo;
+$hooks->hidden = [];
+$hooks->hiddenHosts = [];
+$deployHost->forget();
+$deployHost->valid = true;
+$deployHost->pending = false;
+setPerms(['task.task', 'tasktype.1', 'tasktype.8']);
+livePin('919191', 'image', 21, 0);
+livePin('929292', 'image', 21, 1);
+livePin('939393', 'session', 12, 0);
+
+/**
+ * Posts one PIN and returns the text and outcome of its bootpin.used row.
+ *
+ * @param array       $post the posted fields
+ * @param MenuPinMenu $menu the menu under test
+ *
+ * @return array [rows written, text, outcome]
+ */
+function pinEnd(array $post, $menu)
+{
+    global $world;
+    static $ip = 0;
+    $world->setField('audit', []);
+    $level = ob_get_level();
+    try {
+        postPin($post, $menu, '10.0.6.' . ++$ip);
+    } catch (\Error $e) {
+        // A throw goes on out of bootPin(), with its buffer still open.
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+    }
+    $rows = auditRows('bootpin.used');
+    return [
+        count($rows),
+        (string)($rows[0][':alText_insert'] ?? ''),
+        (string)($rows[0][':alOutcome_insert'] ?? '')
+    ];
+}
+
+$mac = 'mac=aa:bb:cc:dd:ee:11';
+$fault = "SQLSTATE[42S22]: Unknown column 'fixture'";
+$pins = [
+    'attended' => [['bootpin' => '919191', 'imagePinConfirm' => 1], ''],
+    'unattended' => [['bootpin' => '929292', 'imagePinDeploy' => 1], ' unattended=1']
+];
+foreach ($pins as $kind => list($post, $suffix)) {
+    $ok = [1, "pin=9 used to deploy by host $mac$suffix", 'allowed'];
+    $failed = [1, "pin=9 matched but the deploy failed; $mac$suffix", 'failed'];
+    $denied = static function (string $why) use ($mac, $suffix): array {
+        return [1, "pin=9 matched but the deploy was refused: $why; $mac$suffix", 'denied'];
+    };
+
+    $t->check("$kind: a task made reads as a deploy", $ok === pinEnd($post, newMenu()));
+
+    $deployHost->error = new DeployRefused('Image is protected');
+    $t->check(
+        "$kind: a refusal by the deploy policy is denied, with its reason",
+        $denied('Image is protected') === pinEnd($post, newMenu())
+    );
+    $deployHost->error = new \Exception($fault);
+    $end = pinEnd($post, newMenu());
+    $t->check(
+        "$kind: a database error is failed, and its text is not in the row",
+        $failed === $end && false === strpos($end[1], 'SQLSTATE')
+    );
+    $deployHost->error = new \Error('broken');
+    $t->check("$kind: a throw that nothing catches is failed", $failed === pinEnd($post, newMenu()));
+    $deployHost->error = null;
+
+    $menu = newMenu();
+    $menu->noType = true;
+    $t->check("$kind: a missing task type is failed", $failed === pinEnd($post, $menu));
+
+    // A computer with no task in its own record: falseTasking() ends the row.
+    $hostless = static function (?\Closure $onFalse) use ($deployHost): MenuPinMenu {
+        $deployHost->pending = false;
+        $m = newMenu();
+        $m->onParties = static function () use ($deployHost): void {
+            $deployHost->pending = true;
+        };
+        $m->onFalse = $onFalse;
+        return $m;
+    };
+    $t->check(
+        "$kind pending: a task of falseTasking() reads as a deploy, not as a join",
+        $ok === pinEnd($post, $hostless(static function (MenuPinMenu $m): void {
+            $m->inner('_endPinRow', 'allowed', 'joined by host');
+        }))
+    );
+    $t->check(
+        "$kind pending: a refusal of falseTasking() is denied",
+        $denied('No node') === pinEnd($post, $hostless(static function (MenuPinMenu $m): void {
+            $m->inner('_endPinRow', 'denied', 'No node');
+        }))
+    );
+    $t->check(
+        "$kind pending: a throw of falseTasking() is failed",
+        $failed === pinEnd($post, $hostless(static function () use ($fault): void {
+            throw new \Exception($fault);
+        }))
+    );
+    $t->check(
+        "$kind pending: a return with no result written is failed",
+        $failed === pinEnd($post, $hostless(null))
+    );
+    $menu = $hostless(null);
+    $menu->realFalse = true;
+    $deployHost->maintenance = true;
+    $t->check(
+        "$kind: a maintenance-only computer is denied",
+        $denied('This host is reserved for firmware maintenance.') === pinEnd($post, $menu)
+    );
+    $deployHost->maintenance = false;
+    $deployHost->pending = false;
+}
+
+// The archived generation, which only an attended PIN may pick.
+$db->pdo = $archivePdo;
+$archivePdo->manifestAvailable = true;
+$post = ['bootpin' => '919191', 'imagePinConfirm' => 1, 'archiveGeneration' => '0'];
+$t->check(
+    'archived: a task made reads as a deploy',
+    [1, "pin=9 used to deploy by host $mac", 'allowed'] === pinEnd($post, newMenu())
+);
+$deployHost->error = new DeployRefused('No archive here');
+$t->check(
+    'archived: a refusal is denied, with its reason',
+    [1, "pin=9 matched but the deploy was refused: No archive here; $mac", 'denied']
+    === pinEnd($post, newMenu())
+);
+$deployHost->error = new \Exception($fault);
+$t->check(
+    'archived: a database error is failed, and its text is not in the row',
+    [1, "pin=9 matched but the deploy failed; $mac", 'failed'] === pinEnd($post, newMenu())
+);
+$deployHost->error = null;
+$db->pdo = $plainPdo;
+
+// A session PIN reads as it did.
+$post = ['bootpin' => '939393', 'sessionPinConfirm' => 1];
+$join = static function (string $outcome, string $detail): MenuPinMenu {
+    $m = newMenu();
+    $m->onJoin = static function (MenuPinMenu $m) use ($outcome, $detail): void {
+        $m->inner('_endPinRow', $outcome, $detail);
+    };
+    return $m;
+};
+$t->check(
+    'session: the request text is unchanged',
+    [1, "pin=9 matched, join requested by host $mac", 'allowed'] === pinEnd($post, newMenu())
+);
+$t->check(
+    'session: the joined text is unchanged',
+    [1, "pin=9 joined by host $mac", 'allowed'] === pinEnd($post, $join('allowed', 'joined by host'))
+);
+$t->check(
+    'session: the refused text is unchanged',
+    [1, "pin=9 matched but the join was refused: Full; $mac", 'denied']
+    === pinEnd($post, $join('denied', 'Full'))
+);
+$t->check(
+    'session: the failed text is unchanged',
+    [1, "pin=9 matched but the join failed; $mac", 'failed']
+    === pinEnd($post, $join('failed', 'x'))
 );
 
 $t->finish();
