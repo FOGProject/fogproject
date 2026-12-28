@@ -19545,6 +19545,10 @@ msgid "The folder of image %1$s contains %2$s, a kept copy of image %3$s, so thi
 msgstr ""
 
 #, php-format
+msgid "The folder of image %1$s contains the folder of another image, so a capture of %1$s would remove the files of that image. Change the image path of %1$s to a folder of its own."
+msgstr ""
+
+#, php-format
 msgid "The folder of image %1$s contains the folder of image %2$s, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own."
 msgstr ""
 
@@ -19554,6 +19558,10 @@ msgstr ""
 
 #, php-format
 msgid "The folder of image %1$s is, holds or is part of the image store of storage node %2$s, so a capture of %1$s would remove files that this store needs. Change the image path of %1$s to a folder of its own."
+msgstr ""
+
+#, php-format
+msgid "The folder of image %1$s is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of that image. Change the image path of %1$s to a folder of its own."
 msgstr ""
 
 #, php-format
@@ -19774,6 +19782,10 @@ msgid "The image path %1$s is inside %2$s, the folder of image %3$s. A capture o
 msgstr ""
 
 #, php-format
+msgid "The image path %s contains the folder of another image. A capture or a delete of this image would remove the files of that one. Use another path."
+msgstr ""
+
+#, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
 msgstr ""
 
@@ -19784,6 +19796,10 @@ msgstr "|文件或无法达成通道"
 #, fuzzy, php-format
 msgid "The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp."
 msgstr "|文件或无法达成通道"
+
+#, php-format
+msgid "The image path %s is inside the folder of another image. A capture or a delete of that image would remove the files of this one. Use a path outside that folder."
+msgstr ""
 
 msgid "The image path .chunks is reserved for the chunk index"
 msgstr ""
