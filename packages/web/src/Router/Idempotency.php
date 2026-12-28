@@ -466,7 +466,21 @@ class Idempotency extends FOGBase
             }
             // What the handler of a v1 route answers a new request. The
             // webhook routes answer 404 `webhook.not_found` for both classes.
-            // The removal of a seat looks for the host in a list first.
+            // The removal of a seat looks for the host in a list first. The
+            // decision on an enrollment has its own 404, and so has the
+            // install of a plugin on v1.
+            if ('agentenrollment' === $class) {
+                RouteResponse::sendProblem(
+                    new ReadScope(),
+                    RouteProblem::runtime(new \RuntimeException('no such enrollment', HTTPResponseCodes::HTTP_NOT_FOUND))
+                );
+            }
+            if ('plugin' === $class && Problem::$strict) {
+                RouteResponse::sendProblem(
+                    new ReadScope(),
+                    RouteProblem::message(_('Plugin not found'), HTTPResponseCodes::HTTP_NOT_FOUND)
+                );
+            }
             $isWebhook = 0 === strpos($class, 'webhook');
             if (!$isWebhook && ('host' !== $class || count(Route::getIds('host', ['id' => $id], 'id')))) {
                 Authorization::requireApiObjectScope($class, $id);
