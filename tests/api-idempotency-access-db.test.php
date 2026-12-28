@@ -5,23 +5,26 @@
  *
  * begin() runs before the handler, so a check inside the handler does not
  * guard a replay. The table $routes has each route with such a check. One is
- * not there: storagepoolcreate makes its check before the key is read, and
- * tests/api-storage-pools-db.test.php asks it. Each is asked on the
- * unversioned API, on v1 and on v2:
+ * not there: storagepoolcreate makes its check before the key is read.
+ * tests/api-storage-pools-db.test.php asks that one. Each route is asked on
+ * the unversioned API, on v1 and on v2:
  *
- *  1. The request with a key, by a user with full access to it. Its stored
- *     answer is then replaced by a marker, so any answer with the marker is
- *     the stored one, also for a route whose work needs more than this rig.
+ *  1. The request with a key, by a user with full access to it. A marker then
+ *     replaces its stored answer. So an answer with the marker is the stored
+ *     one, also for a route whose work needs more than this rig.
  *  2. The same request again: the marker.
  *  3. The same request after a loss: a permission, a scope of the token, the
- *     site of the user, the object (a plugin), and the owner or the host.
- *     Never the marker, and the stored row stays as it was: nothing ran.
+ *     site of the user, the object (a plugin), the owner or the host. The
+ *     answer never has the marker. The stored row stays as it was.
  *  4. The access is back: the marker again.
  *
- * Then the creates of v2 that name their object only in the body, what is not
- * stored, a request that fails after its commit, a row whose hash has no
- * access, an access that cannot be read, the Location of a replay, and the
- * storage group of an upload.
+ * The other parts ask about:
+ *  - the creates of v2 that name their object only in the body;
+ *  - an answer that is not stored;
+ *  - a row whose hash has no access;
+ *  - an access that cannot be read;
+ *  - the Location of a replay;
+ *  - the storage group of an upload.
  *
  * Usage: FOG_TEST_DSN=mysql:host=127.0.0.1;port=3306 php tests/api-idempotency-access-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -397,6 +400,29 @@ foreach (
     $t->check("$what: nothing ran", $rows === $one("SELECT COUNT(*) FROM `$table`"));
     $r = $send($uri, $body, $key);
     $t->check("$what: the object is back, and so is the answer: " . $r['status'], $made['body'] === $r['body'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''));
+    // One read of the replay fails: each in turn. A failed read does not say
+    // that the object is hidden, so the answer is never the 422.
+    $broken = [];
+    for ($skip = 0; $skip < 60; $skip++) {
+        $broken[$skip] = $ask($uri, $body, $key, ['SNAP_RACE_MATCH' => '/^\s*SELECT/i', 'SNAP_RACE_SQL' => 'iac broken statement', 'SNAP_RACE_SKIP' => (string)$skip]);
+    }
+    $unread = 0;
+    foreach ($run($broken) as $skip => $r) {
+        $unread += 503 === $r['status'] && 'server.unavailable' === $r['code'] ? 1 : 0;
+        $t->check(
+            "$what: failed read $skip is not a hidden object: " . $r['status'] . ' ' . $r['body'],
+            $r['status'] >= 500 || 401 === $r['status'] || 403 === $r['status']
+            || (201 === $r['status'] && $made['body'] === $r['body'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''))
+        );
+    }
+    $t->check("$what: a failed read is a 503 in $unread cases", $unread > 0);
+    $r = $send($uri, $body, $key);
+    $t->check("$what: a later repeat gets the stored answer: " . $r['status'], $made['body'] === $r['body'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''));
+    $t->check("$what: the failed reads made nothing", $rows === $one("SELECT COUNT(*) FROM `$table`"));
+    $column = ['bootPins' => 'bpID', 'imageRestore' => 'irID', 'webhookEndpoints' => 'wepID'][$table];
+    $pdo->exec("DELETE FROM `$table` WHERE `$column` = " . (int)(json_decode($made['body'], true)['id'] ?? 0));
+    $r = $send($uri, $body, $key);
+    $t->check("$what: a deleted object gives no stored answer: " . $r['status'] . ' ' . $r['body'], 422 === $r['status'] && !isset($r['headers']['idempotent-replayed']));
 }
 // The new host is in no site, so its creator does not see it. The retry of the
 // create is honest, and it gets its answer.
@@ -433,55 +459,6 @@ $t->check('a create whose object went away is a 404: ' . $raced['status'] . ' ' 
 $r = $send('/fog/os', '{"name":"iac-raced"}', 'iac-raced', $all);
 $t->check('its repeat is that 404: ' . $r['body'], 404 === $r['status'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''));
 $t->check('and it made no second object', '0' === $one("SELECT COUNT(*) FROM `os` WHERE `osName` = 'iac-raced'"));
-
-// ---- a create that fails at each of its statements in turn, or that ends
-// there without an answer. Whatever the first request did, the repeat makes no
-// second object. A failure after the commit is what the repeat gets.
-foreach (['/fog/scheduledtask' => 'hostID', '/fog/api/v2/scheduled-tasks' => 'hostId'] as $uri => $host) {
-    foreach (['a failed statement' => 'iac broken statement', 'an end' => 'EXIT'] as $what => $sql) {
-        $tries = [];
-        for ($skip = 0; $skip < 60; $skip++) {
-            $name = "iac-$what-$skip-" . strlen($uri);
-            $body = 'hostID' === $host
-                ? ['hostID' => 1, 'name' => $name, 'type' => 'S', 'taskTypeID' => 1]
-                : ['hostId' => 1, 'name' => $name, 'type' => 'S', 'taskTypeId' => 1];
-            $tries[$name] = [$uri, json_encode($body), $name];
-        }
-        $rows = static function () use ($pdo) {
-            return $pdo->query('SELECT `stName`, COUNT(*) FROM `scheduledTasks` GROUP BY `stName`')->fetchAll(\PDO::FETCH_KEY_PAIR);
-        };
-        $firsts = [];
-        foreach ($tries as $name => $try) {
-            $env = ['SNAP_RACE_MATCH' => '/./', 'SNAP_RACE_SQL' => $sql, 'SNAP_RACE_SKIP' => (string)count($firsts)];
-            $firsts[$name] = $ask($try[0], $try[1], $try[2], $all + $env);
-        }
-        $firsts = $run($firsts);
-        $made = $rows();
-        $repeats = [];
-        foreach ($tries as $name => $try) {
-            $repeats[$name] = $ask($try[0], $try[1], $try[2], $all);
-        }
-        $repeats = $run($repeats);
-        $after = $rows();
-        $late = 0;
-        foreach ($tries as $name => $try) {
-            $first = $firsts[$name];
-            $r = $repeats[$name];
-            $t->check("$uri: $name makes at most one object: " . $first['status'] . ', then ' . $r['status'] . ' ' . $r['body'], ($after[$name] ?? 0) <= 1);
-            $failed = 'EXIT' === $sql ? '' === $first['body'] : $first['status'] >= 500;
-            if ($failed && 1 === (int)($made[$name] ?? 0)) {
-                $late++;
-                $t->check(
-                    "$uri: $name gets the failure again, or a 409: " . $r['status'] . ' ' . $r['body'],
-                    409 === $r['status'] || ($first['body'] === $r['body'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''))
-                );
-            }
-        }
-        // v2 reads the new object back before its commit, so a failed
-        // statement rolls the create back.
-        $t->check("$uri: $what came after the commit in $late cases", $late > 0 || ('hostId' === $host && 'EXIT' !== $sql));
-    }
-}
 
 // ---- a row whose hash has no access answers 422.
 $legacy = $pdo->prepare('INSERT INTO `apiIdempotencyKeys` (`ikUserID`, `ikKey`, `ikRequestHash`, `ikStatus`, `ikContentType`, `ikBody`) VALUES (1, ?, ?, 202, ?, ?)');

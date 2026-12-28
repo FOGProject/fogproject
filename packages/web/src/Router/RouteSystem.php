@@ -256,7 +256,6 @@ final class RouteSystem extends FOGBase
                 );
             }
             $Plugin->set('state', 1)->save();
-            Idempotency::changed();
             if (!$Plugin->installdb()) {
                 throw RouteProblem::message(
                     sprintf(

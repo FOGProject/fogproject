@@ -32,8 +32,6 @@ require_once __DIR__ . '/problem-cgi.php';
  * SNAP_RACE_SKIP=<n> skips the first n matches. SNAP_RACE_OWN_CONN=1 runs the
  * statement on a second, autocommitting connection, so a request that holds a
  * transaction open does not roll the rival write back with its own.
- * SNAP_RACE_SQL=EXIT ends the request there, as a fatal error does: only its
- * shutdown functions run.
  *
  * SNAP_LOCK_WAIT=<n> makes a GET_LOCK() wait n seconds at most. For a case
  * that holds the lock itself and asks what a request does when it does not get
@@ -85,9 +83,6 @@ class ApiRouteSlowPdo extends \PDO
                 ++$skipped;
             } else {
                 $raced = true;
-                if ('EXIT' === (string)getenv('SNAP_RACE_SQL')) {
-                    exit(0);
-                }
                 if ('1' === (string)getenv('SNAP_RACE_OWN_CONN')) {
                     $rival = new \PDO(...$this->_connArgs);
                     $rival->exec('SET SESSION innodb_lock_wait_timeout = 2');

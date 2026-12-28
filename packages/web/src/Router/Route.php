@@ -3500,7 +3500,6 @@ class Route extends FOGBase
         }
         list($rows, $skipped) = LeaseImport::rows($vars['leases']);
         $stored = $manager->replaceImported((string)$vars['source'], $rows);
-        Idempotency::changed();
         self::$data = [
             'source' => (string)$vars['source'],
             'stored' => $stored,
@@ -4208,6 +4207,8 @@ class Route extends FOGBase
         $id = self::_answer(static function () use ($class) {
             return RouteEntityWrite::create($class);
         });
+        // The read below answers 404 when another request deleted it since.
+        Idempotency::changed();
         // The body of a create is the new object, shaped as a v1 read.
         RoutePrefixShim::_armV1(self::_scope(), 'single', $class);
         // The related rows are the ones a GET shows the caller (#3427).
@@ -4239,6 +4240,8 @@ class Route extends FOGBase
         $id = self::_handle(static function () {
             return RouteEntityWrite::createSnapinWithFile();
         });
+        // As in create(): the read below can answer 404.
+        Idempotency::changed();
         // Printed here with the code, which ends the request: the
         // dispatcher's own print sends 200.
         RoutePrefixShim::_armV1(self::_scope(), 'single', 'snapin');

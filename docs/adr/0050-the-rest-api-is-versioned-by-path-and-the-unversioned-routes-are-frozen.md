@@ -73,24 +73,23 @@ caller with the same access. See the amendment below.
 ## Amended 2026-12-28 — a stored answer needs the same access (#4143)
 
 The key is read before the handler runs, so a check inside a handler did not
-guard a replay. A caller who lost a permission still got the stored answer. These
-rules hold for the unversioned routes, v1 and v2:
+guard a replay. A caller who lost a permission still got the stored answer.
+These rules hold for the unversioned routes, v1 and v2:
 
 - **The request hash covers the access of the caller:** the scope list of the
   token, the permissions and the sites. After a change of one of them the key
   answers 422 `idempotency.key_reused`, and nothing runs. When the access is
   back, so is the answer. If the access cannot be read, the answer is a 503.
 - **The object of the path is checked again.** If the caller may not see it now,
-  the replay is the refusal of a new request. Three v2 creates have no object in
-  the path: a boot PIN, an image restore and a webhook. Their replay asks for the
-  object that they made, and answers a 422 if the caller may not see it.
+  the replay is the refusal of a new request.
+- **Three v2 creates also check the new object.** They are a boot PIN, an image
+  restore and a webhook. The replay is a 422 when the caller may not see the
+  object, and also when it was deleted. If it cannot be read, the answer is a
+  503.
 - **A row whose hash has no access answers 422.** The release that adds this rule
   finds such rows for up to 24 hours. Their requests do not run again.
-- **A 401, a 403 and a 404 are not stored.** Such a request changed nothing, and
-  the caller can get the access later.
-- **A 5xx after a change is stored.** Any other 5xx is not. If the request died
-  after the change and has no answer, the key answers 409 for 24 hours. A second
-  run would do the work again.
+- **A 401, a 403 or a 404 of a request that changed nothing is not stored.** The
+  caller can get the access later.
 
 This is a security fix. No documented key or status code is removed.
 
@@ -389,9 +388,9 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
     the OAuth client id or the user id. Another client of the same user gets the
     422 `idempotency.key_reused`.
   - Amended 2026-12-28 (#4143): the request hash of every `POST` covers the
-    access of the caller, on every version. The preview of an engine change
-    shows more to a caller with `image.delete`, so a caller without it must not
-    get the stored answer. See the amendment of #4143 below.
+    access of the caller, on every version. For example, the preview of an
+    engine change shows more to a caller with `image.delete`. A caller without
+    it does not get the stored answer. See the amendment of #4143 above.
   - A server with no key file answers 503 before the operation runs. An answer
     that cannot be sealed is not stored.
   - v1 still ignores the header on its routes that answer a secret.

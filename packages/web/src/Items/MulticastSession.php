@@ -29,7 +29,6 @@ use FOG\Managers\MulticastSessionAssociationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
-use FOG\Router\Idempotency;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
@@ -856,7 +855,6 @@ class MulticastSession extends FOGController
         } elseif (!$MulticastSession->save()) {
             throw new ServerFault(_('Failed to create multicast task'));
         }
-        Idempotency::changed();
         $sessionID = (int)$MulticastSession->get('id');
         $batchFields = [
             'name',

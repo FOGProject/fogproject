@@ -4174,9 +4174,6 @@ final class RouteEntityWrite extends FOGBase
                     return $id;
                 }
             );
-            // What comes next can still fail: a caller reads the new object
-            // back, and answers 404 when another request deleted it since.
-            Idempotency::changed();
             return (int)$id;
         } catch (DuplicateKey $e) {
             throw self::_duplicate($e);

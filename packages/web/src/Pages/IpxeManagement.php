@@ -25,7 +25,6 @@ use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
-use FOG\Router\Idempotency;
 use FOG\Router\Route;
 use FOG\Util\IpxeImport;
 use FOG\Util\PxeMenuOrder;
@@ -2411,7 +2410,6 @@ class IpxeManagement extends FOGPage
                         );
                     }
                 );
-                Idempotency::changed();
             } catch (\Throwable $e) {
                 $where = null === $current ? '' : sprintf(
                     _('Row #%d: %s: '),

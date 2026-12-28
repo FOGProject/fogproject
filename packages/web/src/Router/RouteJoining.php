@@ -682,7 +682,6 @@ final class RouteJoining extends FOGBase
                             self::_joiningCreate($scope, $classname, $classman, $vars);
                         }
                     );
-                    Idempotency::changed();
                     break;
                 default:
                     throw new RouteProblem(HTTPResponseCodes::HTTP_BAD_REQUEST);

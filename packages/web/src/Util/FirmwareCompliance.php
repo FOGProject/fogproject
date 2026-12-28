@@ -20,7 +20,6 @@ use FOG\Base\FOGBase;
 use FOG\Items\HostFirmware;
 use FOG\Items\Task;
 use FOG\Router\HTTPResponseCodes;
-use FOG\Router\Idempotency;
 use FOG\Service\NodeWrites;
 
 /**
@@ -146,7 +145,6 @@ class FirmwareCompliance extends FOGBase
                 throw new \RuntimeException(_('Could not record the firmware minimum change in the audit log.'));
             }
         });
-        Idempotency::changed();
     }
 
     /**

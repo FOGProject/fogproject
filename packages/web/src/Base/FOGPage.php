@@ -37,7 +37,6 @@ use FOG\Net\NodeCertIssuer;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
-use FOG\Router\Idempotency;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
@@ -7586,7 +7585,6 @@ abstract class FOGPage extends FOGBase
                     $rowSite = $namedSite ?: $importDefaultSite;
                     if ($rowSite > 0 ? self::saveInSite($Item, $siteNode, $rowSite) : $Item->save()) {
                         $rowSaved = true;
-                        Idempotency::changed();
                         $Item->load();
                         // Only after the save, for the same reason as every
                         // other addMAC() caller: it writes the hostMAC rows
@@ -7674,7 +7672,6 @@ abstract class FOGPage extends FOGBase
                         );
                         $numSuccess++;
                     } elseif ((int)$Item->get('id') > 0) {
-                        Idempotency::changed();
                         // The item's row is written, but a later part of the
                         // save failed: Host::save() writes the host, then
                         // returns false when its primary MAC write fails. The

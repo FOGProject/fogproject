@@ -134,8 +134,8 @@ class SiteScope extends FOGBase
      */
     private static $_unreadableSites = [];
     /**
-     * The last reads of the boundary that failed: 0 for sitesInUse(), and the
-     * user id for isUnscoped() (#4143). Their answers are not cached.
+     * The reads of the boundary that failed (#4143): 0 for sitesInUse(), the
+     * user id for isUnscoped(), and 'count' for a check of one object.
      *
      * @var array
      */
@@ -193,7 +193,12 @@ class SiteScope extends FOGBase
      */
     private static function _count($sql, $params = [])
     {
-        return self::_countOrNull($sql, $params) ?? 0;
+        $count = self::_countOrNull($sql, $params);
+        if (null === $count) {
+            // Zero refuses. boundaryUnreadable() says that it is no answer.
+            self::$_unreadableBoundary['count'] = true;
+        }
+        return $count ?? 0;
     }
     /**
      * Runs a scalar count, and tells a failed read from zero.
@@ -258,12 +263,11 @@ class SiteScope extends FOGBase
         return self::$_sitesInUse;
     }
     /**
-     * Did the last read of sitesInUse(), or of isUnscoped() for this user,
-     * fail?
+     * Did a read of the boundary of this user fail in this request?
      *
-     * Both keep the boundary on after a failed read. That is safe for a check
-     * of one object, but it is not the access of the user, so a caller that
-     * stores or compares the access asks this too (#4143).
+     * A failed read keeps the boundary on and refuses the object. That is
+     * safe, but it is not the access of the user. A caller that stores or
+     * compares the access asks this too (#4143).
      *
      * @param int $userID the user id
      *
@@ -271,7 +275,9 @@ class SiteScope extends FOGBase
      */
     public static function boundaryUnreadable($userID)
     {
-        return isset(self::$_unreadableBoundary[0]) || isset(self::$_unreadableBoundary[(int)$userID]);
+        return isset(self::$_unreadableBoundary[0])
+            || isset(self::$_unreadableBoundary['count'])
+            || isset(self::$_unreadableBoundary[(int)$userID]);
     }
     /**
      * The catch-all site's id, or 0 if this install has not got one.

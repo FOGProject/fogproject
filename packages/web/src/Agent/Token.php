@@ -17,7 +17,6 @@ namespace FOG\Agent;
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Items\AgentEnrollToken;
-use FOG\Router\Idempotency;
 use FOG\Router\Route;
 
 /**
@@ -88,7 +87,6 @@ class Token extends FOGBase
         if (!$Row->save()) {
             throw new \RuntimeException('could not store the token', 500);
         }
-        Idempotency::changed();
         Audit::record(
             [
                 'type' => 'agent.token',
