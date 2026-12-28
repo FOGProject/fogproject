@@ -480,8 +480,8 @@ class Image extends FOGController
     /**
      * May the user read the name of an image in a refusal?
      *
-     * A client has no user, and its texts have the names. A service has no
-     * user and is not a client, so its texts do not.
+     * A client or a service has no user, and its texts have the names. Any
+     * other caller with no user does not get them.
      *
      * @param int  $id      the image ID
      * @param bool $deleted not used: this line has no Recently Deleted. The
