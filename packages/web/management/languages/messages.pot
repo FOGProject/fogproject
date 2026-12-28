@@ -3435,6 +3435,9 @@ msgstr ""
 msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
+msgid "Cancel this task and create a new one."
+msgstr ""
+
 msgid "Canceled"
 msgstr ""
 
@@ -6098,6 +6101,9 @@ msgstr ""
 msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine: one of them does not resolve, or one has only IPv4 and the other only IPv6. Correct the address, add the missing address to the storage node, or delete the storage node if it is gone."
 msgstr ""
 
+msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
+msgstr ""
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -7730,6 +7736,9 @@ msgid "Ids for %s"
 msgstr ""
 
 msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
+msgstr ""
+
+msgid "If a new task fails too, delete this folder on the storage node"
 msgstr ""
 
 msgid "If disabled, the client will not make changes until all users are logged off"
@@ -19611,9 +19620,6 @@ msgid "Unable to delete an older kept copy of the image"
 msgstr ""
 
 msgid "Unable to determine the suspected true host"
-msgstr ""
-
-msgid "Unable to end the upload token of the task"
 msgstr ""
 
 msgid "Unable to find master Storage Node"

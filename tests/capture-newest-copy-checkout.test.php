@@ -164,6 +164,8 @@ class NewestFs extends \FOG\Net\FOGSSH
     public $lookupDenied = false;
     /** @var string where realpath() puts /images; '' leaves it as is */
     public $realRoot = '';
+    /** @var array path => the time the node says it changed */
+    public $mtimes = [];
 
     /** The tree path of a path the node reports under its real root. */
     private function _local($path)
@@ -183,6 +185,7 @@ class NewestFs extends \FOG\Net\FOGSSH
         $this->symlinks = [];
         $this->lookupDenied = false;
         $this->realRoot = '';
+        $this->mtimes = [];
     }
 
     public function has($path)
@@ -224,13 +227,17 @@ class NewestFs extends \FOG\Net\FOGSSH
         if (array_key_exists($path, $this->symlinks)) {
             return ['mode' => 0120777];
         }
-        return '/images/.' === $path || isset($this->tree[$path]) ? ['mode' => 0040775] : false;
+        return '/images/.' === $path || isset($this->tree[$path])
+            ? ['mode' => 0040775, 'mtime' => $this->mtimes[rtrim($path, '/')] ?? 0]
+            : false;
     }
 
     public function listDir($remote_dir)
     {
         $remote_dir = $this->_local($remote_dir);
-        if ($this->lookupDenied && '/images' === $remote_dir) {
+        if (($this->lookupDenied && '/images' === $remote_dir)
+            || (0 === strpos($remote_dir, '/images/dev') && !isset($this->tree[$remote_dir]))
+        ) {
             return null;
         }
         $names = [];
@@ -378,8 +385,8 @@ function newestModelSave($sql, $table)
             && false !== strpos($sql, ':fog_pk_id'));
 }
 
-/** @var array what each table is told to refuse */
-$refuse = ['tasks' => false, 'images' => false];
+/** @var array what each table is told to refuse; hash: the clear of the upload token hash */
+$refuse = ['tasks' => false, 'images' => false, 'hash' => false];
 /** @var array the model of the task table */
 $tasks = [];
 /** @var array every [sql, params] the database saw */
@@ -398,7 +405,7 @@ $assoc = [];
 function newestWorld($typeID, array $fields = [])
 {
     global $refuse, $tasks, $seen, $assoc, $db;
-    $refuse = ['tasks' => false, 'images' => false];
+    $refuse = ['tasks' => false, 'images' => false, 'hash' => false];
     $seen = [];
     $db->error = false;
     $db->log = [];
@@ -461,6 +468,18 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
             }
         }
         unset($row);
+        return [];
+    }
+    // The mark of a later boot, and the clear of the hash (#4130).
+    if (0 === strpos($sql, 'SELECT `taskUploadIP` FROM `tasks`')) {
+        return [['taskUploadIP' => $tasks[7]['taskUploadIP'] ?? '']];
+    }
+    if (0 === strpos($sql, 'UPDATE `tasks` SET `taskUploadTokenHash` = :hash')) {
+        if ($refuse['hash']) {
+            $db->error = 'refused';
+            return [];
+        }
+        $tasks[7]['taskUploadTokenHash'] = $params[':hash'];
         return [];
     }
     // The image row save (the new generation) fails without a throw, as
@@ -866,6 +885,71 @@ foreach ([$dev, $httpsDev] as $staging) {
             && 'new capture' === ($fs->tree[$dest] ?? null)
             && !$fs->has($staging) && !$fs->has($recovery)
             && [1 => 0, 2 => 1] === newestFlags() && $complete === (int)$tasks[7]['taskStateID']
+    );
+}
+
+// Which folder lands (#4130). The task has a hash, except in the last case.
+// The mark says that the PC called hostinfo.php again. The times are the
+// node's: 5000 is any clock, and a time of 0 is unknown. The HTTPS folder has
+// a committed file, so without the compare a partial upload would land.
+$pcAddress = '10.0.0.50';
+$mark = \FOG\Net\UploadToken::ASKED_AGAIN;
+$partial = [$httpsDev => 5000, "$httpsDev/image.img" => 4900, "$httpsDev/next.img.part" => 5000];
+$newer = [$dev => 5100, "$dev/image.img" => 5200];
+$older = [$dev => 1000, "$dev/image.img" => 1001];
+$unsure = 'FOG cannot tell which upload is the new capture';
+$notUsed = 'No file was uploaded over HTTPS';
+foreach ([
+    'no NFS folder' => [[], $partial, $mark, 'HTTPS files'],
+    'an NFS folder with no files' => [[$dev => 9000], $partial, $mark, 'HTTPS files'],
+    'older NFS files, a normal HTTPS capture' => [$older, $partial, $pcAddress, 'HTTPS files'],
+    'older NFS files, a post-init script set the mark' => [$older, $partial, $mark, 'HTTPS files'],
+    'a second boot over NFS' => [$newer, $partial, $mark, 'NFS files'],
+    'a second boot over NFS, a file with an old time' => [[$dev => 5100, "$dev/image.img" => 12], $partial, $mark, 'NFS files'],
+    'a second boot over NFS, an empty HTTPS folder' => [$newer, [$httpsDev => 5000], $mark, 'NFS files'],
+    'newer NFS files without the mark' => [$newer, $partial, $pcAddress, $unsure],
+    'newer NFS files, a token with no address' => [$newer, $partial, '', $unsure],
+    'the same time' => [[$dev => 5000, "$dev/image.img" => 4000], $partial, $mark, $unsure],
+    'an unknown time over NFS' => [[$dev => 5100, "$dev/image.img" => 0], $partial, $mark, $unsure],
+    'an unknown time over HTTPS' => [$newer, [$httpsDev => 0] + $partial, $mark, $unsure],
+    'a second boot over NFS, the hash cannot be cleared' => [$newer, $partial, $mark, $unsure, 'refuse'],
+    'newer NFS files, the HTTPS folder landed before' => [$newer, [], $mark, $notUsed],
+    'no hash, an old HTTPS folder' => [$older, $partial, '', 'NFS files', 'no hash'],
+] as $case => $row) {
+    [$nfs, $https, $from, $result] = $row;
+    $extra = $row[4] ?? '';
+    newestWorld(TaskType::CAPTURE);
+    $assoc[3] = ['primary' => 0, 'newest' => 1];
+    $refuse['hash'] = 'refuse' === $extra;
+    $tasks[7]['taskUploadTokenHash'] = 'no hash' === $extra ? '' : str_repeat('a', 64);
+    $tasks[7]['taskUploadIP'] = $from;
+    $fs->reset(array_merge([$dest], array_keys($nfs), array_keys($https)));
+    $fs->tree[$dest] = 'old image';
+    if ($nfs) {
+        $fs->tree[$dev] = 'NFS files';
+    }
+    if ($https) {
+        $fs->tree[$httpsDev] = 'HTTPS files';
+    }
+    $fs->mountInfo = $mountedRoot;
+    $fs->mtimes = $nfs + $https;
+    $before = $fs->tree;
+    $out = newestCheckout();
+    if ('HTTPS files' === $result || 'NFS files' === $result) {
+        $t->check("$case: the $result land (got: $out)", '##' === $out && $result === ($fs->tree[$dest] ?? null));
+        if ('NFS files' === $result) {
+            // The same checkout again, as after a lost answer.
+            $tasks[7]['taskStateID'] = $progress;
+            newestCheckout();
+            $t->check("$case: a retry does not put the HTTPS folder over it", 'NFS files' === ($fs->tree[$dest] ?? null));
+        }
+        continue;
+    }
+    $t->check("$case: checkout says why (got: $out)", false !== strpos($out, $result));
+    $t->check(
+        "$case: the image, both folders, the task and the replication source stay",
+        $before === $fs->tree && 0 === $fs->tries && $progress === (int)$tasks[7]['taskStateID']
+            && [1 => 0, 2 => 0, 3 => 1] === newestFlags()
     );
 }
 

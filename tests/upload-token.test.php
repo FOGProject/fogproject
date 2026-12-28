@@ -13,8 +13,9 @@
  *  - every condition fails closed: the three values are empty and the task
  *    stores no hash;
  *  - the stored value is the sha256 of the token, never the token;
- *  - a call that offers nothing leaves a hash that an earlier call stored,
- *    and only a successful mint replaces the hash;
+ *  - a call that asks and gets no offer clears an earlier hash, and a call
+ *    that does not ask writes one UPDATE that is bound to the address that
+ *    got the token (upload-token-new-boot-db.test.php runs it, #4130);
  *  - a node whose FTP path and root path differ gets no token;
  *  - the SFTP step gets the node and the host's folder name, a failed step
  *    gives no token, and the step empties the staging folder (a link, a
@@ -96,7 +97,7 @@ $livePin = base64_encode(hash('sha256', 'live key', true));
 /**
  * One scenario. Returns [values, writes, task, prepared].
  *
- * @param array $o overrides: node, task, type, asked, mac, local, live,
+ * @param array $o overrides: node, task, type, asked, ip, mac, local, live,
  *                 exec, prepare
  *
  * @return array
@@ -119,6 +120,18 @@ $run = function (array $o = []) use ($pin, $livePin) {
         'exec' => function ($sql, $b) use (&$writes, $o) {
             $writes[] = ['sql' => $sql] + $b;
             return $o['exec'] ?? true;
+        },
+        'changed' => function ($sql, $b) use (&$writes, $o) {
+            $writes[] = ['sql' => $sql] + $b;
+            return ($o['exec'] ?? true) ? 1 : -1;
+        },
+        'who' => function () {
+            return 'lab-4';
+        },
+        'log' => function () {
+        },
+        'ip' => function () use ($o) {
+            return $o['ip'] ?? '10.0.0.50';
         },
         'mac' => function ($taskObj) use ($o) {
             return $o['mac'] ?? '00:11:22:33:44:55';
@@ -156,12 +169,12 @@ $t->check(
     })
 );
 $t->check(
-    'the task stores the sha256 of the token in taskUploadTokenHash, not the token',
+    'one write stores the sha256 of the token, not the token, with the address of the requester',
     1 === count($w)
-    && false !== strpos($w[0]['sql'], 'SET `taskUploadTokenHash` = :hash')
     && hash('sha256', $v['fogcontentuptoken']) === $w[0][':hash']
+    && '10.0.0.50' === $w[0][':ip']
     && 99 === $w[0][':id']
-    && $v['fogcontentuptoken'] !== $w[0][':hash']
+    && !in_array($v['fogcontentuptoken'], $w[0], true)
     && hash('sha256', $v['fogcontentuptoken']) === $task->get('uploadTokenHash')
 );
 $t->check(
@@ -184,7 +197,7 @@ $t->check(
 
 // Every condition fails closed. The call that asks and mints nothing clears
 // an earlier hash, because TaskQueue::_moveUpload() reads a stored hash as
-// "the capture is in the staging folder". A call that does not ask leaves it.
+// "the capture is in the staging folder".
 $closed = [
     'a deploy task' => ['type' => new UploadTokenFakeType(false)],
     'a multicast task' => ['type' => new UploadTokenFakeType(true, true)],
@@ -212,38 +225,39 @@ foreach ($closed as $label => $o) {
             && 1 === count($w) && '' === $w[0][':hash']
     );
 }
-// A call that does not ask writes nothing: FOS calls hostinfo.php several
-// times per boot and asks only once.
+// A call that does not ask only sets the mark, and only from the address that
+// got the token (#4130).
 list($v, $w, $task) = $run(['asked' => false, 'task' => ['uploadTokenHash' => $earlier]]);
 $t->check(
-    'FOS did not ask: the values are empty, no write, and an earlier hash stays',
-    $empty === $v && [] === $w && $earlier === $task->get('uploadTokenHash')
+    'FOS did not ask: the values are empty, the hash stays, and the one write sets the mark for the hash and the address',
+    $empty === $v && $earlier === $task->get('uploadTokenHash')
+    && 1 === count($w) && 0 === strpos($w[0]['sql'], 'UPDATE `tasks` SET `taskUploadIP` = :mark WHERE ')
+    && [UploadToken::ASKED_AGAIN, 99, $earlier, '10.0.0.50'] === [$w[0][':mark'], $w[0][':id'], $w[0][':hash'], $w[0][':ip']]
 );
-// A failed save, of the token or of the clear, throws, so hostinfo.php fails
-// rather than FOS capturing over NFS with a stale hash on the task.
-$threw = false;
-try {
-    $run(['exec' => false, 'task' => ['uploadTokenHash' => $earlier]]);
-} catch (\Exception $e) {
-    $threw = true;
+$t->check('the mark is no address', false === filter_var(UploadToken::ASKED_AGAIN, FILTER_VALIDATE_IP));
+$t->check('FOS did not ask and the task holds no token: no write', [] === $run(['asked' => false])[1]);
+$t->check(
+    'FOS did not ask and the request has no address: no write',
+    [] === $run(['asked' => false, 'ip' => '', 'task' => ['uploadTokenHash' => $earlier]])[1]
+);
+// A failed write changes no answer. No token goes out that is not stored.
+foreach ([
+    'the mark' => ['asked' => false],
+    'the token' => [],
+    'the clear' => ['prepare' => false],
+] as $what => $o) {
+    $t->check(
+        "a failed write of $what: the values are empty",
+        $empty === $run($o + ['exec' => false, 'task' => ['uploadTokenHash' => $earlier]])[0]
+    );
 }
-$t->check('a failed save throws', $threw);
-$threw = false;
-try {
-    $run(['exec' => false, 'prepare' => false, 'task' => ['uploadTokenHash' => $earlier]]);
-} catch (\Exception $e) {
-    $threw = true;
-}
-$t->check('a failed clear throws', $threw);
 // The roots: a trailing slash is not a difference.
 list($v) = $run(['node' => ['ftppath' => '/images/', 'path' => '/images']]);
 $t->check('an FTP path and a root path that differ only by a trailing slash mint', '' !== $v['fogcontentuptoken']);
 list($v, $w, $task, $prep) = $run(['node' => ['ftppath' => '/other']]);
 $t->check('different roots: no token and no SFTP step', $empty === $v && [] === $prep);
-// A later mint, not a non-asking call, replaces the hash.
+// A later mint replaces the hash.
 $task3 = new UploadTokenFakeModel(['id' => 99, 'hostID' => 4, 'storagenodeID' => 7, 'uploadTokenHash' => $earlier]);
-list($none) = $run(['taskObj' => $task3, 'asked' => false]);
-$t->check('a call that does not ask leaves an existing hash unchanged', $empty === $none && $earlier === $task3->get('uploadTokenHash'));
 list($minted) = $run(['taskObj' => $task3]);
 $t->check('a call that asks and mints replaces it', hash('sha256', $minted['fogcontentuptoken']) === $task3->get('uploadTokenHash'));
 // A failed SFTP step is never followed by a mint.

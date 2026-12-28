@@ -3787,6 +3787,9 @@ msgstr ""
 msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
+msgid "Cancel this task and create a new one."
+msgstr ""
+
 #, fuzzy
 msgid "Canceled"
 msgstr "compito Annullato"
@@ -6857,6 +6860,9 @@ msgstr ""
 msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine: one of them does not resolve, or one has only IPv4 and the other only IPv6. Correct the address, add the missing address to the storage node, or delete the storage node if it is gone."
 msgstr ""
 
+msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
+msgstr ""
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -8727,6 +8733,10 @@ msgstr ""
 
 msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
 msgstr ""
+
+#, fuzzy
+msgid "If a new task fails too, delete this folder on the storage node"
+msgstr "Fallita la creazione dell'inventario per questo host"
 
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr ""
@@ -22219,10 +22229,6 @@ msgstr "Impossibile aprire il file per la lettura"
 msgid "Unable to determine the suspected true host"
 msgstr "Impossibile aggiornare compito"
 
-#, fuzzy
-msgid "Unable to end the upload token of the task"
-msgstr "Impossibile aggiornare compito"
-
 msgid "Unable to find master Storage Node"
 msgstr "Impossibile trovare il Nodo Archiviazione master"
 
@@ -26409,6 +26415,10 @@ msgstr[1] "Non è un numero"
 #, fuzzy
 #~ msgid "Unable to delete file data"
 #~ msgstr "Impossibile eliminare il file"
+
+#, fuzzy
+#~ msgid "Unable to end the upload token of the task"
+#~ msgstr "Impossibile aggiornare compito"
 
 #~ msgid "Unable to find basic information!"
 #~ msgstr "Impossibile trovare informazioni di base!"
