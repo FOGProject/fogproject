@@ -2078,6 +2078,12 @@ class Group extends FOGController
                     $archiveGeneration,
                     (int)$family
                 );
+                if (null === $archiveGeneration) {
+                    // Before anything is canceled or written.
+                    StoragePaths::assertMulticast($Image, ...array_map(static function (array $bucket): int {
+                        return (int)$bucket['group']->get('id');
+                    }, array_values($buckets)));
+                }
                 // Each host against the generation's own architecture, before
                 // anything is canceled or written. Current has no such check
                 // in a group deploy.
@@ -2366,7 +2372,26 @@ class Group extends FOGController
                 // insertBatch() skips Task::save(), so each image of the rows
                 // is checked here, before the cancels below (#3973).
                 foreach (array_filter(array_unique(array_column($rowImages, 'imageID'))) as $rowImageID) {
-                    ImagingEngine::assertWimMedia(new Image($rowImageID));
+                    $RowImage = new Image($rowImageID);
+                    ImagingEngine::assertWimMedia($RowImage);
+                    if (!$TaskType->isDeploy) {
+                        continue;
+                    }
+                    if (!self::$HookManager->hasListeners('HOST_NEW_SETTINGS')) {
+                        StoragePaths::assertDeployable($RowImage);
+                        continue;
+                    }
+                    // A location can give each host its own storage. Asked for
+                    // each host only when a pool of the image is out.
+                    if (!StoragePaths::isPartlyServed($RowImage)) {
+                        continue;
+                    }
+                    foreach ($imageMap as $rowHostID => $hostImageID) {
+                        if ((int)$rowImages[$hostImageID]['imageID'] === (int)$rowImageID) {
+                            $type = $TaskType;
+                            (new Host($rowHostID))->assertDeployTarget($RowImage, $type);
+                        }
+                    }
                 }
                 // Past the one-host check: cancel the leftover snapins of the
                 // hosts being tasked, just before their task rows are written

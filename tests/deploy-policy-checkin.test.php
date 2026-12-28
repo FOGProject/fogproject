@@ -177,6 +177,7 @@ namespace {
         . ' public function isValid() { return $this->_id > 0; }'
         . ' public function get($k = "") { return "id" === $k ? $this->_id : ""; }'
         . '}'
+        . 'class StoragePaths { public static function servableNodes($i, $n) { return $n; } }'
         . 'class HookStub { public function processEvent($e, $a = []) {} }'
         . 'class LiftedGroup {'
         . ' public static $HookManager;'

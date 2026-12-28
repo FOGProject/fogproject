@@ -312,7 +312,7 @@ $db->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFtpPath = ? WHERE snpI
 $got = $prepare(null);
 $checks->check("the worker prepares an older archive in the folder of the node; got '$got'", $testRoot === $got);
 $got = $prepare(91);
-$checks->check("the worker refuses a pool on another filesystem; got '$got'", 0 === strpos($got, 'refused: Filesystem UUID'));
+$checks->check("the worker refuses a pool on another filesystem; got '$got'", 0 === strpos($got, 'refused: The disk of the storage pool '));
 $db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images', ngmFTPPath = '/images' WHERE ngmID = 2");
 $db->exec("UPDATE storageNodePaths SET snpPath = '/current-multicast', snpFtpPath = '/current-multicast', snpEnabled = 0 WHERE snpID = 91");
 $db->exec('UPDATE imageArchive SET iaPathID = NULL WHERE iaID = 12');

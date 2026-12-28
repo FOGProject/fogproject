@@ -497,7 +497,7 @@ $rig->sql("UPDATE storageNodePaths SET snpFilesystemUUID = 'beef-0001' WHERE snp
 $worker->verify($node, 2);
 $t->check(
     '4 another filesystem is mounted at the pool: no result, and the log says why',
-    null === $state() && 1 === $logged('secret-image: Filesystem UUID does not match storage path')
+    null === $state() && 1 === $logged('secret-image: The disk of the storage pool ')
 );
 
 // Looks: at the start, in the slot, with the lock after the hash, before the write.

@@ -36,6 +36,7 @@ if (!getenv('FOG_TEST_DSN')) {
 require __DIR__ . '/lib/edit-field-db.php';
 require __DIR__ . '/lib/pool-ssh-stub.php';
 require __DIR__ . '/lib/findmnt-stub.php';
+require __DIR__ . '/lib/local-disk-ssh.php';
 
 use FOG\Items\Image;
 use FOG\Items\NodeAddress;
@@ -343,11 +344,11 @@ foreach ([
     "/data/a\n" => [400, 'full path'],
     '/data//a' => [400, 'full path'],
     '/data/link' => [409, 'symbolic link'],
-    '/home/fogproject' => [409, 'home folder'],
+    '/home/fogproject' => [409, 'home folder of the storage account fogproject'],
     '/home/fogproject/pool' => [409, 'home folder'],
-    '/data/theirs' => [409, 'does not own'],
-    '/data/readonly' => [409, 'cannot write'],
-    '/data/nodev' => [409, 'dev folder'],
+    '/data/theirs' => [409, 'The storage account fogproject does not own'],
+    '/data/readonly' => [409, 'The storage account fogproject cannot write'],
+    '/data/nodev' => [409, 'that the storage account fogproject owns'],
     '/data/hung' => [409, 'does not answer'],
     '/data/gone' => [409, 'not on the storage node'],
     '/data/nouuid' => [409, 'filesystem UUID'],
@@ -790,8 +791,135 @@ foreach ([
 }
 ini_set('error_log', $log);
 $pdo->exec('DROP TRIGGER pool_audit');
-$t->check('remove: the notice, and the audit row', $notice === StoragePools::remove(3, $one)
+$unread = 'FOG could not look for uploads of failed captures in this storage pool. They are in the folder /data/images/dev-https, '
+    . 'if there are any. FOG does not delete them later.';
+$t->check('remove: the notice, that nobody looked for uploads, and the audit row', "$notice $unread" === StoragePools::remove(3, $one)
     && "pool $one /data/images" === ($rows()[1][1] ?? '') && [] === $column("SELECT 1 FROM storageNodePaths WHERE snpID = $one"));
+
+// ==== remove() and the uploads of captures over HTTPS (#4172).
+/** The node, on the local disk. */
+class PoolRemoveSsh extends LocalDiskSsh
+{
+    /** @var bool */
+    public static $isMounted = true;
+    /** @var string A file that cannot be deleted. */
+    public static $keeps = '';
+    /** @var int */
+    public static $open = 0;
+
+    public function connect($a = '', $port = 22)
+    {
+        self::$open++;
+        return true;
+    }
+    public function disconnect()
+    {
+        self::$open--;
+        return true;
+    }
+    public function matchesCapturePool(string $root, string $alias, string $uuid): bool
+    {
+        return self::$isMounted && '/data/images' === $root && 'abcd-1234' === $uuid;
+    }
+    public function unlinkFile($path)
+    {
+        return ('' === self::$keeps || basename($path) !== self::$keeps) && @unlink($path);
+    }
+}
+$hadSsh = FogTestHarness::getStatic('FOGBase', 'FOGSSH');
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', new PoolRemoveSsh());
+$disk = "$dir/disk";
+/** The record of the pool with this content in dev-https, path => text. */
+$upload = static function (array $files, array $folders = []) use ($pdo, $disk): int {
+    LocalDiskSsh::remove($disk);
+    mkdir($disk);
+    foreach (array_merge($folders, array_map('dirname', array_keys($files))) as $folder) {
+        is_dir("$disk/$folder") || mkdir("$disk/$folder", 0777, true);
+    }
+    foreach ($files as $name => $text) {
+        file_put_contents("$disk/$name", $text);
+    }
+    $pdo->exec('DELETE FROM tasks');
+    $pdo->exec('DELETE FROM storageNodePaths');
+    $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID) "
+        . "VALUES (3, '/data/images', '$disk', 1, 'abcd-1234')");
+    return (int)$pdo->lastInsertId();
+};
+$has = static function (int $id) use ($column): bool {
+    return ['1'] === $column("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $id");
+};
+$audit = static function () use ($column): string {
+    return (string)$column("SELECT alText FROM auditLog WHERE alType = 'storagenode.pool.remove' OR alType LIKE 'storagenode.pool.%' ORDER BY alID DESC LIMIT 1")[0];
+};
+$mac = 'dev-https/0011223344aa';
+
+$one = $upload([]);
+$t->check('uploads: with no such folder the pool goes, with the plain notice', $notice === StoragePools::remove(3, $one) && !$has($one));
+$one = $upload(["$mac/d1.mbr" => 'x', "$mac/d1p1.img.part" => 'half', "$mac/d1p2.img.part" => ''], ['dev-https/0011223344bb']);
+$got = StoragePools::remove(3, $one);
+$t->check('uploads: a cut-off one and an empty folder are deleted, and the audit row names them: ' . $audit(), $notice === $got && !$has($one)
+    && !file_exists("$disk/dev-https") && "pool $one /data/images, deleted: $mac, dev-https/0011223344bb" === $audit());
+$one = $upload(["$mac/d1p1.img.part" => 'half', 'dev-https/other/x.part' => 'x', 'image/d1.mbr' => 'x']);
+$t->check('uploads: only the folders that FOG makes are touched', $notice === StoragePools::remove(3, $one)
+    && !file_exists("$disk/$mac") && is_file("$disk/dev-https/other/x.part") && is_file("$disk/image/d1.mbr"));
+
+$whole = "The folder /data/images/$mac on the storage node has the upload of a failed capture. "
+    . 'Copy what you need, delete the folder, and remove the storage pool again.';
+$one = $upload(["$mac/d1.mbr" => 'x', "$mac/d1p1.img" => 'all']);
+$is('uploads: a whole one refuses, with its folder', 409, $whole, static function () use ($one) {
+    StoragePools::remove(3, $one);
+});
+$t->check('uploads: ...and nothing is gone', $has($one) && is_file("$disk/$mac/d1p1.img") && is_file("$disk/$mac/d1.mbr"));
+$one = $upload(['dev-https/0011223344a0/d1.img.part' => 'half', 'dev-https/0011223344a0/d1.mbr' => 'x', "$mac/d1p1.img" => 'all']);
+$is('uploads: a whole one after a cut-off one refuses', 409, $whole, static function () use ($one) {
+    StoragePools::remove(3, $one);
+});
+$t->check('uploads: ...and every file is still there', $has($one) && is_file("$disk/$mac/d1p1.img")
+    && is_file("$disk/dev-https/0011223344a0/d1.img.part") && is_file("$disk/dev-https/0011223344a0/d1.mbr"));
+$one = $upload(["$mac/d1p1.img.part" => 'x', 'keep/me' => 'x']);
+symlink("$disk/keep", "$disk/$mac/link");
+$is('uploads: one with a link in it refuses', 409, $whole, static function () use ($one) {
+    StoragePools::remove(3, $one);
+});
+$t->check('uploads: ...and nothing is gone from the target of the link', $has($one) && is_file("$disk/keep/me") && is_file("$disk/$mac/d1p1.img.part"));
+$one = $upload(['keep/a.part' => 'x'], ['dev-https']);
+symlink("$disk/keep", "$disk/$mac");
+$t->check('uploads: a link in place of the folder is not followed', $notice === StoragePools::remove(3, $one) && is_file("$disk/keep/a.part"));
+$one = $upload(["$mac/d1p1.img.part" => 'x']);
+PoolRemoveSsh::$keeps = 'd1p1.img.part';
+$is('uploads: a file that cannot be deleted refuses', 409, $whole, static function () use ($one) {
+    StoragePools::remove(3, $one);
+});
+$t->check('uploads: ...and the pool is there', $has($one));
+$one = $upload(["$mac/a.mbr" => 'x', "$mac/d1p1.img.part" => 'x']);
+$is('uploads: a delete that stops halfway refuses', 409, $whole, static function () use ($one) {
+    StoragePools::remove(3, $one);
+});
+$t->check('uploads: ...and the audit row names the folder: ' . $audit(), $has($one) && "pool $one not removed, deleted: $mac" === $audit());
+PoolRemoveSsh::$keeps = '';
+
+$one = $upload(["$mac/d1p1.img.part" => 'x']);
+$pdo->exec("INSERT INTO tasks (taskName, taskHostID, taskTypeID, taskStateID, taskCapturePathID) VALUES ('cap', 1, 2, $live, $one)");
+$is('uploads: one of an active capture refuses the removal', 409, 'An active capture is using this storage pool', static function () use ($one) {
+    StoragePools::remove(3, $one);
+});
+$t->check('uploads: ...and its file is there', $has($one) && is_file("$disk/$mac/d1p1.img.part"));
+$pdo->exec('UPDATE tasks SET taskStateID = ' . (int)(new TaskState())->getCancelledState());
+$t->check('uploads: after the cancel of that capture it is deleted with the pool', $notice === StoragePools::remove(3, $one)
+    && !$has($one) && !file_exists("$disk/$mac"));
+$one = $upload(["$mac/d1p1.img.part" => 'x']);
+$image(50);
+$pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (50, 3, $one)");
+$is('uploads: a pool with an image refuses first', 409, '1 image uses this pool', static function () use ($one) {
+    StoragePools::remove(3, $one);
+});
+$t->check('uploads: ...and nothing was deleted', is_file("$disk/$mac/d1p1.img.part"));
+$pdo->exec('DELETE FROM imageOnNode');
+PoolRemoveSsh::$isMounted = false;
+$t->check('uploads: with another disk there the pool goes, nothing is deleted, and the notice says so', "$notice $unread" === StoragePools::remove(3, $one)
+    && !$has($one) && is_file("$disk/$mac/d1p1.img.part"));
+$t->check('uploads: each session is closed', 0 === PoolRemoveSsh::$open);
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', $hadSsh);
 
 // ==== A change of a node, and of its extra addresses.
 /** A new record, or a changed one. */
@@ -1103,7 +1231,7 @@ foreach (['folder' => realpath($dir . '/own'), 'symbolic link' => $dir . '/link'
         $pdo->exec("UPDATE storageNodePaths SET snpFilesystemUUID = 'abcd-1234' WHERE snpID = $own");
         $t->check("$how, own $name: works with its UUID", null === $refusal($local));
         $pdo->exec("UPDATE storageNodePaths SET snpFilesystemUUID = 'ffff-0000' WHERE snpID = $own");
-        $is("$how, own $name: another UUID is refused", 0, 'Filesystem UUID does not match', $local);
+        $is("$how, own $name: another UUID is refused", 0, 'is not mounted, or another disk is mounted there.', $local);
     }
 }
 // Another folder keeps both rules.
@@ -1230,7 +1358,7 @@ foreach ($ops as $name => $op) {
 $one = $start();
 $pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (1, 3, $one)");
 StoragePools::edit(3, $one, ['enabled' => false]);
-$is('a capture to a pool that is off is refused at its check-in', 400, 'unavailable', static function () use ($one) {
+$is('a capture to a pool that is off is refused at its check-in', 400, 'is turned off', static function () use ($one) {
     StoragePaths::assertCaptureStore(new Image(1), new StorageNode(3), $one);
 });
 $pdo->exec('DELETE FROM imageOnNode');

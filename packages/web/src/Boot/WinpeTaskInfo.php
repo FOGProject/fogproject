@@ -354,7 +354,7 @@ final class WinpeTaskInfo extends FOGBase
             // A \RuntimeException too, but it is no reason to show.
             throw $e;
         } catch (\RuntimeException $e) {
-            return $e->getMessage();
+            return StoragePaths::screenText($e, $StorageNode);
         }
         $config = WinpeConfig::values(WinpeConfig::requestWeb());
         return ImagingEngine::wimTransportRefusal(

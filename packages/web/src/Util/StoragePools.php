@@ -24,6 +24,7 @@ use FOG\Items\Image;
 use FOG\Items\RowSnapshot;
 use FOG\Items\StorageNode;
 use FOG\Net\PoolReader;
+use FOG\Net\UploadToken;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\MetricsCache;
 use FOG\Router\Problem;
@@ -163,14 +164,48 @@ class StoragePools extends FOGBase
      * @param int    $nodeID The node.
      * @param string $path   The folder.
      *
-     * @return array{facts: ?array, problems: array<int, array{code: int, text: string}>, needsShared: bool}
+     * @return array{facts: ?array, problems: array<int, array{code: int, text: string}>, needsShared: bool, needsFolder: bool, inUse: string}
      *   `needsShared` is true when add() needs $sharedFilesystem. That problem
-     *   is in the list too.
+     *   is in the list too. `needsFolder` is true when all that is wrong ends
+     *   when the folder is made and given to the storage account. `inUse` says
+     *   why no command must give it to that account, '' when nothing is known
+     *   against it.
      */
     public static function check(int $nodeID, string $path): array
     {
-        $looked = self::_look(self::_node($nodeID, '*'), $path, false);
-        return array_intersect_key($looked, ['facts' => 1, 'problems' => 1, 'needsShared' => 1]);
+        $node = self::_node($nodeID, '*');
+        $looked = self::_look($node, $path, false);
+        return [
+            'facts' => $looked['facts'],
+            'problems' => $looked['problems'],
+            'needsShared' => $looked['needsShared'],
+            'needsFolder' => $looked['folder'] && !in_array(false, $looked['folder'], true)
+                && count($looked['problems']) === count($looked['folder']) + (int)$looked['needsShared'],
+            'inUse' => self::_inUse($node, rtrim($path, '/'), $looked['facts'])
+        ];
+    }
+
+    /**
+     * Why a folder must not get a new owner: another program can use it. Only a
+     * folder of this machine can be looked at.
+     *
+     * @param array|null $facts The facts of the folder.
+     *
+     * @return string '' when it is new, empty, already owned, or not known
+     */
+    private static function _inUse(StorageNode $node, string $path, ?array $facts): string
+    {
+        if ('' === (string)($facts['realpath'] ?? '') || $facts['owned'] || !FosTlsPin::ownsHost((string)$node->get('ip')) || !is_dir($path)) {
+            return '';
+        }
+        $names = @scandir($path);
+        if (false === $names) {
+            return _('FOG shows no command for this folder. It belongs to another account, and FOG cannot see what is in it. Use a new or empty folder.');
+        }
+        // A new disk has lost+found, and the command itself makes dev.
+        return array_diff($names, ['.', '..', 'lost+found', 'dev'])
+            ? _('FOG shows no command for this folder. It belongs to another account and has files in it, so another program can need it. Use a new or empty folder.')
+            : '';
     }
 
     /**
@@ -262,7 +297,8 @@ class StoragePools extends FOGBase
     }
 
     /**
-     * Remove a pool that nothing uses. The files on the disk stay.
+     * Remove a pool that nothing uses. The files on the disk stay, except the
+     * uploads of captures that were cut off (#4172).
      *
      * @param int $nodeID The node.
      * @param int $poolID The pool.
@@ -272,11 +308,167 @@ class StoragePools extends FOGBase
     public static function remove(int $nodeID, int $poolID): ?string
     {
         $node = self::_node($nodeID, '*');
-        return self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node): ?string {
-            $pool = StoragePaths::removePool($nodeID, $poolID);
-            self::_audit(Audit::STORAGENODE_POOL_REMOVED, $node, '*', sprintf('pool %d %s', $poolID, $pool['path']));
-            return $pool['own'] ? null : self::_exportNotice();
-        });
+        $record = null;
+        foreach (StoragePaths::poolRows($nodeID, false) as $row) {
+            // The sweep of old uploads goes on in the folder of the node itself.
+            if ($poolID === $row['id'] && !$row['own']) {
+                $record = $row;
+            }
+        }
+        // Before the transaction: a node that does not answer holds no lock.
+        $ssh = null === $record ? null : self::_poolSession($node, $record);
+        // A second try of the transaction keeps what the first one deleted.
+        $deleted = [];
+        $isRead = false;
+        try {
+            return self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node, $record, $ssh, &$deleted, &$isRead): ?string {
+                $pool = StoragePaths::removePool($nodeID, $poolID, static function () use ($record, $ssh, &$deleted, &$isRead): void {
+                    if (null !== $record && null !== $ssh) {
+                        $isRead = self::_clearUploads($ssh, $record, $deleted) || $isRead;
+                    }
+                });
+                self::_audit(
+                    Audit::STORAGENODE_POOL_REMOVED,
+                    $node,
+                    '*',
+                    sprintf('pool %d %s', $poolID, $pool['path']) . ($deleted ? ', deleted: ' . implode(', ', $deleted) : '')
+                );
+                if ($pool['own']) {
+                    return null;
+                }
+                return self::_exportNotice() . ($isRead ? '' : ' ' . sprintf(
+                    _('FOG could not look for uploads of failed captures in this storage pool. They are in the folder %s, if there are any. FOG does not delete them later.'),
+                    $pool['path'] . '/' . UploadToken::STAGING
+                ));
+            });
+        } catch (\Throwable $e) {
+            // The pool stays, but these files are gone.
+            if ($deleted) {
+                self::_audit(
+                    Audit::STORAGENODE_POOL_CHANGED,
+                    $node,
+                    '*',
+                    sprintf('pool %d not removed, deleted: %s', $poolID, implode(', ', $deleted))
+                );
+            }
+            throw $e;
+        } finally {
+            if (null !== $ssh) {
+                $ssh->disconnect();
+            }
+        }
+    }
+
+    /**
+     * An SSH session to a node that has the disk of a pool mounted.
+     *
+     * @param array<string, mixed> $pool A row of StoragePaths::poolRows().
+     *
+     * @return \FOG\Net\FOGSSH|null null when the node or the disk does not answer
+     */
+    private static function _poolSession(StorageNode $node, array $pool)
+    {
+        if ('' === (string)$pool['filesystemUUID']) {
+            // Nothing says which disk it is.
+            return null;
+        }
+        try {
+            $ssh = clone self::$FOGSSH;
+            $ssh->username = $node->get('user');
+            $ssh->password = $node->get('pass');
+            $ssh->host = $node->get('ip');
+            if (!$ssh->connect('', $node->sshPort())) {
+                return null;
+            }
+            if ($ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['filesystemUUID'])) {
+                return $ssh;
+            }
+            $ssh->disconnect();
+        } catch (\Throwable $e) {
+            self::logFault(sprintf('The storage pool %s was not read: %s', $pool['path'], $e->getMessage()));
+        }
+        return null;
+    }
+
+    /**
+     * Delete the uploads of captures that were cut off, before their pool goes.
+     * CaptureLeftovers sweeps recorded pools only, so nothing deletes them later.
+     *
+     * The caller holds the lock on the pool, and no live capture has its pin. An
+     * upload with a .part file, or with no file, is not a whole capture. All
+     * other uploads can be one that FOG promised to keep, so a person decides.
+     *
+     * @param \FOG\Net\FOGSSH     $ssh  From _poolSession().
+     * @param array<string, mixed> $pool A row of StoragePaths::poolRows().
+     * @param string[]             $deleted The folders that lost files, also when it throws.
+     *
+     * @throws \RuntimeException code 409, with the folder that is in the way
+     *
+     * @return bool false when the pool could not be read. Nothing is gone then.
+     */
+    private static function _clearUploads($ssh, array $pool, array &$deleted): bool
+    {
+        $isKind = static function (string $path, int $kind) use ($ssh): bool {
+            $stat = @$ssh->sftp_lstat($path);
+            return is_array($stat) && $kind === ((int)($stat['mode'] ?? 0) & 0170000);
+        };
+        $staging = rtrim($pool['ftppath'], '/') . '/' . UploadToken::STAGING;
+        if (!$isKind($staging, 0040000)) {
+            // No capture over HTTPS yet, or something that FOG did not make.
+            return $ssh->isGone($staging);
+        }
+        $names = $ssh->listDir($staging);
+        if (null === $names) {
+            return false;
+        }
+        $refuse = static function (string $name) use ($pool): \RuntimeException {
+            return new \RuntimeException(
+                sprintf(
+                    _('The folder %s on the storage node has the upload of a failed capture. Copy what you need, delete the folder, and remove the storage pool again.'),
+                    rtrim($pool['path'], '/') . '/' . UploadToken::STAGING . '/' . $name
+                ),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        };
+        // Every folder is judged before the first file goes, so a refusal
+        // changes nothing.
+        $cut = [];
+        foreach ($names as $name) {
+            $dir = $staging . '/' . $name;
+            if ($name !== UploadToken::macDir($name) || !$isKind($dir, 0040000)) {
+                continue;
+            }
+            $files = $ssh->listDir($dir);
+            if (null === $files) {
+                return false;
+            }
+            $isCut = [] === $files;
+            $isPlain = true;
+            foreach ($files as $file) {
+                $isCut = $isCut || UploadToken::PART_SUFFIX === substr($file, -strlen(UploadToken::PART_SUFFIX));
+                $isPlain = $isPlain && $isKind($dir . '/' . $file, 0100000);
+            }
+            if (!$isCut || !$isPlain) {
+                throw $refuse((string)$name);
+            }
+            $cut[$name] = $files;
+        }
+        foreach ($cut as $name => $files) {
+            $dir = $staging . '/' . $name;
+            foreach ($files as $file) {
+                if (!$ssh->unlinkFile($dir . '/' . $file)) {
+                    throw $refuse((string)$name);
+                }
+                $deleted[$name] = UploadToken::STAGING . '/' . $name;
+            }
+            if (!@$ssh->sftp_rmdir($dir)) {
+                throw $refuse((string)$name);
+            }
+            $deleted[$name] = UploadToken::STAGING . '/' . $name;
+        }
+        // It stays when it has something else in it.
+        @$ssh->sftp_rmdir($staging);
+        return true;
     }
 
     /**
@@ -1026,11 +1218,12 @@ class StoragePools extends FOGBase
      * StoragePaths::addPool() asks again, under its locks, what another request
      * can change in the meantime.
      *
-     * @return array{facts: ?array, problems: array<int, array{code: int, text: string}>, needsShared: bool, ownUuid: ?string}
+     * @return array{facts: ?array, problems: array<int, array{code: int, text: string}>, needsShared: bool, folder: array<string, bool>, ownUuid: ?string}
+     *   `folder` is the answer of _folderProblems().
      */
     private static function _look(StorageNode $node, string $path, bool $sharedFilesystem): array
     {
-        $looked = ['facts' => null, 'problems' => [], 'needsShared' => false, 'ownUuid' => null];
+        $looked = ['facts' => null, 'problems' => [], 'needsShared' => false, 'folder' => [], 'ownUuid' => null];
         $refuse = static function (int $code, string $text) use (&$looked): void {
             $looked['problems'][] = ['code' => $code, 'text' => $text];
         };
@@ -1098,9 +1291,11 @@ class StoragePools extends FOGBase
                 break;
             }
         }
-        foreach (self::_folderProblems($path, $facts, (string)$answer['home'], $isOwn) as $text) {
+        $folder = self::_folderProblems($path, $facts, (string)$answer['home'], $isOwn, (string)$node->get('user'));
+        foreach (array_keys($folder) as $text) {
             $refuse(HTTPResponseCodes::HTTP_CONFLICT, $text);
         }
+        $looked['folder'] = $folder;
         if (!$isOwn && '' !== $facts['realpath']) {
             $text = self::_sharedText($facts, $answer, $stores);
             $looked['needsShared'] = null !== $text;
@@ -1118,32 +1313,40 @@ class StoragePools extends FOGBase
      * @param array  $facts Its facts.
      * @param string $home  The home folder of the storage account.
      * @param bool   $isOwn True for the node's own folder. It can be a link.
+     * @param string $user  The storage account of the node.
      *
-     * @return string[]
+     * @return array<string, bool> what the user reads => whether the command that
+     *   makes the folder and gives it to the storage account ends it
      */
-    private static function _folderProblems(string $path, array $facts, string $home, bool $isOwn): array
+    private static function _folderProblems(string $path, array $facts, string $home, bool $isOwn, string $user): array
     {
         if ('' === $facts['realpath']) {
-            return [_('This folder is not on the storage node. Make it first.')];
+            return [_('This folder is not on the storage node. Make it first.') => true];
         }
         $problems = [];
         if (!$isOwn && $facts['realpath'] !== $path) {
-            $problems[] = _('This folder is a symbolic link, or is under one. Enter the real path.');
+            $problems[_('This folder is a symbolic link, or is under one. Enter the real path.')] = false;
         }
         if (null === StoragePaths::normalizeUuid($facts['uuid'])) {
-            $problems[] = self::whyText('nouuid');
+            $problems[self::whyText('nouuid')] = false;
         }
         if (StoragePaths::overlaps($path, $home) || StoragePaths::overlaps($facts['realpath'], $home)) {
-            $problems[] = _('A storage pool cannot be the home folder of the storage account, or a folder in it or above it.');
+            $problems[sprintf(
+                _('A storage pool cannot be the home folder of the storage account %s, or a folder in it or above it.'),
+                $user
+            )] = false;
         }
         if (!$facts['owned']) {
-            $problems[] = _('The storage account of the node does not own this folder. Change the owner on the node.');
+            $problems[sprintf(_('The storage account %s does not own this folder. Change the owner on the node.'), $user)] = true;
         }
         if (!$facts['writable']) {
-            $problems[] = _('The storage account of the node cannot write to this folder.');
+            $problems[sprintf(_('The storage account %s cannot write to this folder.'), $user)] = !$facts['owned'];
         }
         if (!$facts['dev']) {
-            $problems[] = _('This folder has no usable dev folder. Make a folder dev in it that the storage account owns and can write to.');
+            $problems[sprintf(
+                _('This folder has no usable dev folder. Make a folder dev in it that the storage account %s owns and can write to.'),
+                $user
+            )] = true;
         }
         return $problems;
     }

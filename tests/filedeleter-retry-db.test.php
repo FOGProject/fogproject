@@ -941,8 +941,9 @@ foreach (['completes', 'is canceled'] as $end) {
         && false !== strpos($text, 'img1') && $hasPool());
     $pdo->exec("UPDATE fileDeleteQueue SET fdqHoldDoID = NULL WHERE fdqID = $id");
     $text = $removal();
-    $t->check("a released delete refuses it too, and says to finish or cancel ($text)",
-        false !== strpos($text, 'Finish or cancel the queued image delete for img1') && $hasPool());
+    $t->check("a released delete refuses it too, and says where it is and that it runs by itself ($text)",
+        false !== strpos($text, 'The files of the image img1 are in this storage pool') && false !== strpos($text, 'It runs by itself.')
+        && false !== strpos($text, 'Task Management, tab Queued Path Deletions') && $hasPool());
     if ('completes' === $end) {
         fdrRun($ssh, $log);
         $t->check('the delete completes in that pool', ['10.9.0.1 /sftp/c/img1'] === $ssh->deleted && '4' === fdrState($pdo));

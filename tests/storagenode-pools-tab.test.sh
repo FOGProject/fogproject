@@ -287,6 +287,7 @@ function open(html, hash) {
   check('Add is on after a check that passed', !p.isOff('#storagenode-pool-add'));
   same('the facts are text', ['ext4 (abcd-1234)', '/da<b>ta', '1.00 TiB'],
     p.$('#storagenode-pool-facts dd').toArray().map(function(dd) { return p.$(dd).text(); }));
+  check('a folder that passed has no command', !p.shows('#storagenode-pool-command'));
   check('and show, with no checkbox', p.shows('#storagenode-pool-facts') && p.shows('#storagenode-pool-passed') && !p.shows('#poolshared'));
   p.type('#poolpath', '/data/new2');
   check('another text turns Add off, and the facts go', p.isOff('#storagenode-pool-add') && !p.shows('#storagenode-pool-facts'));
@@ -296,11 +297,16 @@ function open(html, hash) {
   await settle();
   check('an answer for an old text is not used', p.isOff('#storagenode-pool-add') && !p.shows('#storagenode-pool-facts'));
   p.click('#storagenode-pool-check');
-  p.last().reply(200, {passed: false, needsShared: false, problems: ['<b>one</b>', 'two'], type: '', mount: '', size: ''});
+  p.last().reply(200, {passed: false, needsShared: false, problems: ['<b>one</b>', 'two'], command: "mkdir -p '/data/<b>'", type: '', mount: '', size: ''});
   await settle();
   same('each problem shows, as text', ['<b>one</b>', 'two'],
     p.$('#storagenode-pool-problems li').toArray().map(function(li) { return p.$(li).text(); }));
   check('and Add is off', p.isOff('#storagenode-pool-add') && !p.shows('#storagenode-pool-facts'));
+  check('the command shows', p.shows('#storagenode-pool-command'));
+  same('as text', "mkdir -p '/data/<b>'", p.$('#storagenode-pool-command pre').text());
+  p.type('#poolpath', '/data/new4');
+  check('another text hides the command', !p.shows('#storagenode-pool-command') && '' === p.$('#storagenode-pool-command pre').text());
+  p.type('#poolpath', '/data/new3');
   p.click('#storagenode-pool-check');
   p.last().reply(500, {error: 'x'});
   await settle();
@@ -387,7 +393,20 @@ function open(html, hash) {
   same('each refusal shows its path and its reason', ['/data/<b>two</b>: <i>3</i> images use this pool.', '/data/four: The server gave no answer.'], listed());
   same('the modal stays, and the table loads again', [true, 0, 'poolstate'],
     [p.$('#storagenode-pool-remove-modal').hasClass('show'), p.reloads.length, p.last().sub]);
-  check('Remove is off until the user picks again', p.isOff('#storagenode-pool-remove'));
+  check('Remove is on again after a refusal', !p.isOff('#storagenode-pool-remove'));
+  before = p.sent.length;
+  p.click('#storagenode-pool-remove');
+  same('it asks again for the refused pools only', [before + 1, 'poolremove', {pool: '2'}], [p.sent.length, p.last().sub, p.last().data]);
+  check('and it is off while it asks', p.isOff('#storagenode-pool-remove'));
+  p.last().reply(200, {msg: 'ok'});
+  same('then for the next one', {pool: '4'}, p.last().data);
+  p.last().reply(200, {msg: 'ok'});
+  same('and with no refusal the page loads again', ['#storagenode-pools'], p.reloads);
+  // Each command wraps in its box. The text has no line break, so a copy is one line.
+  const commands = p.$('#storagenode-pools pre').toArray();
+  check('each command wraps, and is one line', commands.length > 0 && commands.every(function(pre) {
+    return 'pre-wrap' === pre.style.whiteSpace && 'anywhere' === pre.style.overflowWrap && !/\n/.test(p.$(pre).text());
+  }), commands.map(function(pre) { return pre.outerHTML; }));
   p = open(pages.all);
   p.$(tabLink).tab('show');
   await settle();

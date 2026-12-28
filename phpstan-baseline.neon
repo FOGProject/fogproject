@@ -2880,12 +2880,6 @@ parameters:
 			path: packages/web/src/Net/FOGSSH.php
 
 		-
-			message: '#^Call to an undefined method FOG\\Net\\FOGSSH\:\:sftp_rmdir\(\)\.$#'
-			identifier: method.notFound
-			count: 2
-			path: packages/web/src/Net/FOGSSH.php
-
-		-
 			message: '#^Call to an undefined method FOG\\Net\\FOGSSH\:\:sftp_unlink\(\)\.$#'
 			identifier: method.notFound
 			count: 2

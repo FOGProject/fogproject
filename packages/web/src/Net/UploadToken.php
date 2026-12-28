@@ -312,19 +312,24 @@ class UploadToken extends FOGBase
     /**
      * Make dev-https/ (0755) and dev-https/<mac>/ (0777) on the node, as its
      * storage user, over the SFTP login TaskQueue::_moveUpload() uses, and
-     * empty dev-https/<mac>/.
+     * delete the committed files in dev-https/<mac>/.
      *
      * The SFTP server may apply a umask to mkdir, so the mode is set again
-     * with a chmod, and each folder is read back. Every entry already in
-     * dev-https/<mac>/ is deleted, so a token never meets a file that an
-     * earlier boot left. A link or a directory inside is not deleted: it is a
-     * failure.
+     * with a chmod, and each folder is read back. A committed file that an
+     * earlier boot left is deleted. A link or a directory inside is not
+     * deleted: it is a failure.
+     *
+     * A .part file stays for op=reset of service/content.php, which each client
+     * sends before its first put (#4172). The PHP worker of a cut-off client
+     * can still have it open, so its disk space is free only after it is
+     * emptied. The web user owns it, and the storage user cannot empty it.
      *
      * @param object $StorageNode the node: get(), sshPort()
      * @param string $mac         the folder name from macDir()
      * @param array|null $pool    pinned store paths and UUID, or NULL for legacy
      *
-     * @return bool whether both folders exist and the second one is empty
+     * @return bool whether both folders exist and the second one has no
+     *              committed file
      */
     public static function prepareFolder($StorageNode, string $mac, ?array $pool = null): bool
     {
@@ -366,8 +371,11 @@ class UploadToken extends FOGBase
                 // Only a regular file is deleted (S_IFREG).
                 if (!is_array($stat)
                     || 0100000 !== ((int)($stat['mode'] ?? 0) & 0170000)
-                    || !$ssh->unlinkFile($path)
                 ) {
+                    return false;
+                }
+                $isPart = self::PART_SUFFIX === substr((string)$entry, -strlen(self::PART_SUFFIX));
+                if (!$isPart && !$ssh->unlinkFile($path)) {
                     return false;
                 }
             }

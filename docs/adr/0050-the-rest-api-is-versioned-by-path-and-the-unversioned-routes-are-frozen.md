@@ -318,6 +318,34 @@ be corrected later:
 - The Remote FOG puller refused an export with a field it did not know. It leaves
   such a field out now.
 
+## Amended 2026-12-28 — a deploy that no storage node can serve is refused (#4172)
+
+Approved by the maintainer on 2026-12-28: version 2 refuses a deploy or a multicast
+(tasks and sessions) that no storage node can serve, because the pool is off or its
+disk is not mounted. The change policy of a frozen v2 needs the approval, because a
+status code changes that a client may rely on.
+
+| Request on `/api/v2` | Before | Now |
+|---|---|---|
+| `POST /hosts/{id}/tasks` and `POST /groups/{id}/tasks`, a deploy or a multicast deploy | 201 | 422 |
+| `POST /multicast-sessions`, and `PUT` or `PATCH` of one that changes its image | 201, 200 | 422 |
+
+- A node can serve only when this task may use it. For a multicast that is the master
+  of the storage group, because it sends. With a location it is a node inside the
+  limits of that location.
+- **Reason:** the task could never run. The computer started, and its boot refused the
+  task. The refusal now comes before a task is made or replaced.
+- Each of these operations documented a 422 already. The document does not change.
+- The unversioned routes and `/api/v1` answer 400 for the same refusal. It follows the
+  state of the server and not the input, and the status is documented already. Storage
+  pools are new in 1.9, so no request that works on a released version changes.
+
+**`DELETE /storagenode/{id}/pools/{poolID}` can answer 409 for one more reason:** the
+pool has the whole upload of a failed capture. Before, the pool was removed and the
+upload stayed on the disk, where nothing deleted it. The operation documented a 409
+already. Storage pools have no route on `/api/v2`. Nothing is deleted when it refuses.
+The approval above is not about this route.
+
 ## Amended 2026-12-27 — Three live lists
 
 The maintainer asked for them. They are new routes and new problem codes, which

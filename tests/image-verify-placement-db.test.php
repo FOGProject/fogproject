@@ -282,7 +282,7 @@ $t->check('an old Verified row starts the index of an image with a record for th
 // An unusable pool: one line for the reason, one try for each look.
 $serve = new \ReflectionMethod(ImageVerify::class, 'serveNodeRequests');
 $serve->setAccessible(true);
-$disabled = 'secret-image: Assigned storage path ' . $rig->root . '/pool-a is unavailable on this node';
+$disabled = 'secret-image: The storage pool ' . $rig->root . '/pool-a is turned off.';
 $worker = $pooled();
 $rig->sql('UPDATE imageVerifications SET ivRequested = 1, ivRequestedAt = NOW() - INTERVAL 1 MINUTE');
 $rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpNodeID = 1 AND snpDefault IS NULL');

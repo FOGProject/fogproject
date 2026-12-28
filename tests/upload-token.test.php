@@ -313,7 +313,7 @@ $t->check('primaryMac() answers "" when the host has none', '' === UploadToken::
     return [];
 }));
 
-// prepareFolder(): the staging folder is empty after it.
+// prepareFolder(): the staging folder has no committed file after it.
 /**
  * An SFTP stand-in over an array of path => mode.
  */
@@ -418,8 +418,8 @@ list($ok, $ssh) = $runPrep([
     $dir . '/old.part' => 0100664,
 ]);
 $t->check(
-    'a stale committed file and a stale .part file at mint are gone after it',
-    $ok && [] === $ssh->listDir($dir) && 2 === count($ssh->unlinked)
+    'a stale committed file is gone after the mint, and a .part file waits for the reset of the node (#4172)',
+    $ok && ['old.part'] === $ssh->listDir($dir) && [$dir . '/d1p2.img.000'] === $ssh->unlinked
 );
 list($ok, $ssh) = $runPrep([
     '/images/dev-https' => 040755,
