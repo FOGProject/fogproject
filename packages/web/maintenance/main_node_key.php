@@ -13,7 +13,6 @@
 
 use FOG\Net\NodeIdentity;
 use FOG\Net\NodeSshHostKeys;
-use FOG\Router\Route;
 use FOG\Service\FOGService;
 
 /**
@@ -28,8 +27,9 @@ use FOG\Service\FOGService;
  *
  *   php main_node_key.php --ip=<address of this server>
  *
- * Only the node records at that address get the key, and only when this
- * machine holds the address. A different key that is already trusted stays,
+ * Only the node records at an address of this machine get the key, and only
+ * when it holds the given address. The record can hold the address of another
+ * network card (#4065). A different key that is already trusted stays,
  * and the new one waits for an admin (NodeIdentity::enroll()).
  *
  * With a trusted key it also stores the SSH host keys of this machine, which a
@@ -99,10 +99,10 @@ if (!onThisMachine($ip)) {
     exit(1);
 }
 try {
-    // Every record at the address: one machine, one key, as nodecert.php does.
-    $nodeIDs = Route::getIds('storagenode', ['ip' => $ip], 'id');
+    // Every record of this machine: one machine, one key, as nodecert.php does.
+    $nodeIDs = FOGService::installerNodeIDs($ip);
     if (count($nodeIDs) < 1) {
-        echo "failed: no storage node is registered at $ip";
+        echo "failed: no storage node is registered at $ip or at another address of this server";
         exit(1);
     }
     $pem = NodeIdentity::ensureKey();

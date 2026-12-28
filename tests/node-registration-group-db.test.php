@@ -286,6 +286,26 @@ $t->check(
     'the credential update was stored',
     'changed-not-a-secret' === $pdo->query("SELECT `ngmPass` FROM `nfsGroupMembers` WHERE `ngmHostname`='192.0.2.10'")->fetchColumn()
 );
+// #4065: the record can hold another address of this machine than the one the
+// installer uses. A record of another machine is never written.
+$passOf = static function (string $ip) use ($pdo): string {
+    $st = $pdo->prepare('SELECT `ngmPass` FROM `nfsGroupMembers` WHERE `ngmHostname` = ?');
+    $st->execute([$ip]);
+    return (string) $st->fetchColumn();
+};
+[$status] = $updateNodeCredentials('192.0.2.99', 'fogproject', 'for-this-machine');
+$t->check(
+    'with no record of this machine, no record is written',
+    200 === $status && 'changed-not-a-secret' === $passOf('192.0.2.10')
+);
+$registerNewNode(['ip' => '127.0.0.1', 'name' => 'thismachine', 'user' => 'fogproject', 'pass' => 'old-not-a-secret', 'path' => '/images', 'ftppath' => '/images', 'snapinpath' => '/opt/fog/snapins', 'interface' => 'lo', 'bandwidth' => '1']);
+$t->check('the record of this machine starts with the old password', 'old-not-a-secret' === $passOf('127.0.0.1'));
+[$status] = $updateNodeCredentials('192.0.2.99', 'fogproject', 'for-this-machine');
+$t->check(
+    'the record at another address of this machine is written, and no other one',
+    200 === $status && 'for-this-machine' === $passOf('127.0.0.1') && 'changed-not-a-secret' === $passOf('192.0.2.10')
+);
+$pdo->exec("DELETE FROM `nfsGroupMembers` WHERE `ngmHostname` = '127.0.0.1'");
 [$status] = $moveNodeAddress('192.0.2.10', '192.0.2.20', '', '192.0.2.20');
 $t->check('an address move answers 200', 200 === $status);
 $t->check(

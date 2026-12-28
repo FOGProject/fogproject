@@ -353,6 +353,26 @@ abstract class FOGService extends FOGBase
         );
     }
     /**
+     * The storage node records an installer step writes for this machine.
+     *
+     * The installer knows one address. The record of a main server with two
+     * network cards can hold the other one (#4065), so there the records at
+     * every address of the machine count, disabled ones too. On a storage node
+     * install only the given address counts.
+     *
+     * @param string $ip The address the installer uses.
+     *
+     * @return int[]
+     */
+    public static function installerNodeIDs(string $ip): array
+    {
+        $ids = array_map('intval', (array)Route::getIds('storagenode', ['ip' => $ip]));
+        if (!self::onStorageNodeInstall()) {
+            $ids = array_merge($ids, self::ownNodeIDs([]));
+        }
+        return array_values(array_unique($ids));
+    }
+    /**
      * Checks if the node runnning this is indeed the master
      *
      * @return array

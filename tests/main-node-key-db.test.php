@@ -5,7 +5,7 @@
  * Runs the real maintenance/main_node_key.php in a child process, against a
  * scratch database and a scratch PKI folder:
  *  - the key is made once, in a 0700 folder with mode 0600, and is trusted
- *    for each node record at the address of this machine, and for no other;
+ *    for each node record at an address of this machine, and for no other;
  *  - a second run changes nothing, and the script never prints a key;
  *  - a key file that a former storage node install left keeps its key, and
  *    only root can read it after the run;
@@ -206,7 +206,16 @@ if ('' === $other) {
         "a record that moved keeps its trusted key (exit $status)",
         0 === $status && 'enrolled' === $state['state'] && $fp === $state['fingerprint']
     );
-    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '$here' WHERE `ngmID` = 1");
+
+    // #4065: the installer's address is not the one the record holds.
+    $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmHostname` = ? WHERE `ngmID` IN (1, 3)')->execute([$other]);
+    $pdo->exec('DELETE FROM `nodeIdentities`');
+    list($status, $out) = $run($pki, ['--ip=' . $here]);
+    $t->check(
+        "a record at another address of this machine gets the key, and node 2 does not (exit $status, got: $out)",
+        0 === $status && [1, 3] === $trusted()
+    );
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '$here' WHERE `ngmID` IN (1, 3)");
 }
 
 // --- 6. A different key never replaces a trusted one -----------------------
