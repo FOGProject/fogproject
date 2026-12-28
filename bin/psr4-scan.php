@@ -409,6 +409,7 @@ const TABLE = [
     'FleetStats' => 'Audit',
     'ImagingStats' => 'Audit',
     'InventoryStats' => 'Audit',
+    'PerformanceStats' => 'Audit',
     'ReportWindow' => 'Audit',
     'SnapinStats' => 'Audit',
     'StorageStats' => 'Audit',

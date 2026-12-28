@@ -188,6 +188,10 @@ class Authorization extends FOGBase
         // Disk Health reads `hostDiskHealth`, the table behind the host's
         // own Disk Health tab, gated on host.view (#2354). Same reasoning.
         'disk_health' => 'host',
+        // Performance Report reads `hostPerfTests`, the table behind the
+        // host's own Performance tab, gated on host.view (#4090). Same
+        // reasoning.
+        'performance_report' => 'host',
         // Image Integrity reads `imageVerifications`, the table behind the
         // image's own Integrity tab, gated on image.view (#2429). Same
         // reasoning.

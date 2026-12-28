@@ -104,6 +104,7 @@ class ReportManagement extends FOGPage
         'fleet report',
         'hardware report',
         'imaging report',
+        'performance report',
         'run history',
         'snapin report',
         'storage report'
@@ -186,6 +187,7 @@ class ReportManagement extends FOGPage
             'printer deployment' => _('Printer Deployment'),
             'user sessions' => _('User Sessions'),
             'pending mac list' => _('Pending MAC Addresses'),
+            'performance report' => _('Performance Report'),
             'product keys' => _('Host Product Keys'),
             'run history' => _('Run History'),
             'snapin list' => _('Snapin List'),
