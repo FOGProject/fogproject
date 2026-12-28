@@ -198,6 +198,26 @@ foreach ($routes as $name => list($uri, $body, $sql)) {
 $t->check('some failures came after a change: ' . $seen['kept'], $seen['kept'] > 0);
 $t->check('and some before: ' . $seen['gone'], $seen['gone'] > 0);
 
+// ---- Host::createImagePackage() sends its own refusal, with echo and exit. A
+// 400 is stored, as every other 400 is: the repeat gets it, also when the task
+// that was in the way is gone.
+foreach (['/fog/host/1/task', '/fog/api/v1/host/1/task'] as $n => $uri) {
+    $prepare(array_merge($noTasks, [str_replace("1, 1, 4, 'icc'", "1, 1, 1, 'icc'", $task)]));
+    $first = $send($uri, '{"taskTypeID":1}', "icc-echo-$n");
+    $t->check(
+        "$uri: the refusal is the one of the host: " . $first['status'] . ' ' . $first['body'],
+        400 === $first['status'] && ['error', 'title'] === array_keys((array)json_decode($first['body'], true))
+    );
+    $prepare($noTasks);
+    $r = $send($uri, '{"taskTypeID":1}', "icc-echo-$n");
+    $t->check(
+        "$uri: the repeat is the same answer: " . $r['status'] . ' ' . $r['body']
+            . ' as ' . ($first['headers']['content-type'] ?? '') . ' and ' . ($r['headers']['content-type'] ?? ''),
+        $isReplay($r) && 400 === $r['status'] && $first['body'] === $r['body']
+            && ($first['headers']['content-type'] ?? '') === ($r['headers']['content-type'] ?? '')
+    );
+}
+
 // ---- a refusal writes only what PDODB::UNWATCHED_TABLES names, and it leaves
 // no key.
 $pdo->exec('DELETE FROM `hookEvents`');

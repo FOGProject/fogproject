@@ -690,7 +690,8 @@ class Idempotency extends FOGBase
             return;
         }
         if (null === $contentType) {
-            $contentType = (string)ini_get('default_mimetype');
+            // What PHP sends when no code sets one.
+            $contentType = ini_get('default_mimetype') . '; charset=' . ini_get('default_charset');
             foreach (headers_list() as $line) {
                 if (0 === stripos($line, 'Content-Type:')) {
                     $contentType = trim(substr($line, 13));
