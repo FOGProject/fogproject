@@ -28,9 +28,18 @@ FogTestHarness::boot('hardware-report');
 $db = FogTestHarness::fakeDb();
 
 use FOG\Audit\InventoryStats;
+use FOG\Reports\Hardware_Report;
 
 $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
+
+$report = (new \ReflectionClass(Hardware_Report::class))->newInstanceWithoutConstructor();
+ob_start();
+try {
+    $report->file();
+} finally {
+    ob_end_clean();
+}
 
 $code = FogReportWiring::check(
     $t,
@@ -45,10 +54,12 @@ $code = FogReportWiring::check(
         // cannot be neutralised with render.text() and is escaped in the
         // formatter instead.
         'listem' => 'inventory',
-        'raw' => ['hostLink']
+        'raw' => ['hostLink'],
+        'renderedHeader' => $report->buildHeaderRow()
     ]
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\InventoryStats');
+FogReportWiring::checkTiles($t, 'Hardware_Report', ['recorded']);
 
 /*
  * 1. The counting rules stay in InventoryStats.

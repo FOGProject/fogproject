@@ -17,6 +17,7 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 use FOG\Util\HardwareModelMatcher;
 
 /**
@@ -93,6 +94,35 @@ class HardwareManufacturerAlias extends FOGController
             );
         }
         $this->set('alias', $alias);
+    }
+    /**
+     * Refuses a create or edit of an alias that the caller may not make
+     * (#3584). The alias makes the rules of its manufacturer match more
+     * machines, so each model with such a rule is checked. Every page and
+     * REST write calls this.
+     *
+     * @param mixed $manufacturerID the manufacturer id as sent
+     *
+     * @throws \Exception code 400 for an id that is not a whole number, 403
+     *                    for a caller who may not
+     *
+     * @return void
+     */
+    public static function assertWritable($manufacturerID)
+    {
+        HardwareModelImageAssociation::assertWholeIds([$manufacturerID]);
+        if ((int)$manufacturerID < 1) {
+            return;
+        }
+        HardwareModelImageAssociation::assertMatchWidenable(
+            (array)Route::getIds(
+                'hardwaremodelrule',
+                ['manufacturerID' => (int)$manufacturerID],
+                'modelID',
+                'AND',
+                'id'
+            )
+        );
     }
     /**
      * Stores the alias, normalized.

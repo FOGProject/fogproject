@@ -1,4 +1,31 @@
-# FOG REST API scorecard: 1.7.1 to 1.8
+# FOG REST API scorecard: 1.7.1 to 1.9
+
+## 1.9 summary
+
+Updated 2026-12-27 against `working-1.9`, after the merge of #4059.
+
+With 1.9, the API work that started from the 1.7.1 review is complete. Rows 12, 46 and 47 are recorded decisions, not open work.
+
+The other rows under "What stays open" are on v1, on the unversioned routes,
+on `/agent/v1` or in the web UI. Each one keeps its reason there.
+
+**`/api/v2` is stable.** It is frozen since 2026-12-27 (#4034, ADR 0050).
+Additions are allowed. A bug fix or a security fix that changes the wire needs
+the approval of the maintainer. Removing or renaming a route or a field needs a
+v3. A captured copy of the core document holds this
+(`tests/openapi-versioned-frozen.test.php`). v1 stays supported beside it.
+
+**What v2 closes:**
+
+- **Resource-style paths.** A collection is a plural noun. Most associations
+  are a list of ids on the object. What is not a resource is a named action
+  under `/{id}/actions/`. v1 and the unversioned routes do not change, by
+  design.
+- **Rows 68 and 69 (#4059).** `GET /available-kernels` and
+  `GET /available-initrds` answer typed objects in a list with a cursor, a
+  sort, filters and `fields`.
+- **Row 71 (#4059).** `GET /storage-nodes/{id}/log-files` always answers a
+  list of objects. A node that does not answer gives a 503, not an empty text.
 
 ## 1.8 summary
 
@@ -36,13 +63,14 @@ The REST router resolves a permission per route and had no such fallback.
 
 - Row 70 is closed. Both documents describe the `GET /bandwidth/{dev}` body.
 - Rows 68, 69 and 71 are marked v2. They change a v1 body, and v1 is frozen
-  since 1.7.2 (ADR 0050).
+  since 1.7.2 (ADR 0050). 1.9 closes them on v2 (#4059).
+- `wimIndex`, `wimAppliedBytes`, `wimGeneration` and `wimEditionID` of a task
+  (#3593) are never sent and are server-owned: REST cannot read or set them.
 
 **What stays open, and why:**
 
 | Rows | Why open |
 | --- | --- |
-| 68, 69, 71 | v2: v1 is frozen since 1.7.2 |
 | 12 | UI-only by decision (2026-12-12); a REST route needs its own ADR |
 | 14 | Needs a plugin-side column type, in the plugins repository |
 | 15-17, 51, 57, 58, 60 | Web edit-conflict gaps. Additive, not scheduled |
@@ -127,7 +155,7 @@ and the web edit-conflict rows (15-17, 51, 57-60). Each open row says why.
 | Timestamps (RFC 3339 with zone) | `Y-m-d H:i:s`, no zone, declared `date-time` | Missing | Met on v1 (#2743). Unversioned values unchanged; the document now declares their real pattern (row 32) | `V1Shape`, `Base/StorageEpoch.php` |
 | Consistent booleans and nulls | `"0"`/`0`, `''`/`null` mixed | Missing | Met on v1 (#2743, #2855). Plugin objects stay raw (row 14) | `V1Shape::value()` |
 | Consistent casing, clean envelope | camelCase plus `DT_RowId`, `_lang`, `recordsTotal` | Missing. DataTables fields still in the API envelope | Met on v1: a plain page envelope (#2743). Unversioned keeps the DataTables fields | `OpenAPI.php` list schema |
-| Resource-style paths | Verbs optional (`/create`, `/edit`, `/delete`) | Mostly met. `/join`, `/cancel`, `/count`, `/names`, `/ids` stay RPC-style | Mostly met. Unchanged | Route table in `Route.php` |
+| Resource-style paths | Verbs optional (`/create`, `/edit`, `/delete`) | Mostly met. `/join`, `/cancel`, `/count`, `/names`, `/ids` stay RPC-style | Mostly met. Unchanged. **1.9 update: Met on v2** (plural nouns, lists of ids, named actions). v1 and the unversioned routes do not change, by design | Route table in `Route.php`. 1.9: `V2Routes.php` |
 | Pagination style | Offset | Partial. Offset with `nextUrl`; no cursor | Met. Cursor paging with `nextCursor` (#2742) | `FOGManagerController::MAX_ROWS` |
 | Sorting, field selection | `expand` only | Missing. No `sort` or `fields` parameter | Met. `sort` and `fields` on both prefixes (#2742) | Documented query parameters |
 | Filtering | Equality, comma for OR | Partial. No ranges, no comparison operators, no date windows | Met. Filter operators (#2742) | `filter` parameter in `OpenAPI.php` |
@@ -136,8 +164,8 @@ and the web edit-conflict rows (15-17, 51, 57-60). Each open row says why.
 
 Rows 1-11 are the gaps the 1.7.1 review ranked, by how soon a real
 integration hits them. Rows 12 and later were found during the 1.7.2 work.
-The status of every row, with its pull request, is in the addendum of
-`docs/reviews/api-review-2026-12-10.md`.
+The status of every row at 1.7.2, with its pull request, is in the addendum of
+`docs/reviews/api-review-2026-12-10.md`. A later closure is marked here.
 
 | # | Gap | Why it matters | Fix type | Size |
 | --- | --- | --- | --- | --- |
@@ -208,16 +236,17 @@ The status of every row, with its pull request, is in the addendum of
 | 65 | The upsert arm of `FOGController::save()` still swallows a 1062 and returns `false`. The router answers 500. The arm is any save that is neither an UPDATE nor a plain-INSERT create. Found while fixing row 19 | A client cannot tell a clash from a server fault on that arm | Closed in 1.8 (#2930). The upsert arm throws `DuplicateKey` like the other two. The handlers that catch it (edit, create, join and `createwithfile`) answer 409 `resource.duplicate`. REST reaches the arm only through `PUT /{class}/join` with a row that vanished before the join loaded it, and no joinable class in this tree has two unique keys, so no REST request answers this 409 today: on one unique key the join's re-insert merged (row 77, closed by #2929: the join now answers 404). The model-level throw is tested; a REST 409 is not claimed. Every caller is listed in the PR. It no longer logs the statement or writes a failed-save history row, both of which held the entry value; a fault line names the table and key only | `FOGController::save()` |
 | 66 | Bulk `PUT /{class}/join` is not atomic. Each object is saved in turn. A unique clash after the first save leaves the earlier objects written, and the request answers 409 | A client reads the 409 as "nothing changed" and the first objects did change | Closed in 1.7.2 (#2861). `Route::_joiningUpdate()` saves every object in one transaction. A clash on any object rolls back all of them, so a 409 means nothing changed. The history and audit rows roll back too. Tom ordered it on 2026-12-14. Found while fixing row 19 | `Route::_joiningUpdate()` |
 | 67 | `PUT /{class}/join` passed the body's `ids` to `listem()` unchecked, and `POST /group/join` looked a name up with a scalar filter. `_buildSql()` compiles a `%` in a scalar value to LIKE, so `{"ids":"%"}` named every row and the bulk edit wrote them all, and a name that contains `%` matched every group the pattern fit. `Group::addImage()` also wrote a non-numeric `imageID` such as `%` (#2843) | A caller with `{class}.edit` could change every object of a class with one request. When a group whose name contains `%` (such as `%` or `lab%`) existed, a `group.edit` holder adding hosts to it also added them to every group the pattern matched | Fixed. An id that is not a whole number is a 400; every older valid shape of `ids` (a list, a bare whole id, empty or absent) keeps its answer. The group name lookup is an exact match. `addImage()` refuses a non-whole id and still clears the image for null, `''` and false | `Route::_joiningUpdate()`, `_joiningCreate()`, `Group::addImage()`; no schema |
-| 68 | `GET /availablekernels` answers rows that `Route::kernelOrInitJson()` builds from the GitHub release feed. A row carries `id`, `date`, `created`, `version`, `type`, `arch`, `download` and `tag_name`, untyped. `type` can hold an HTML badge, and `download` is a web UI URL. Found while closing row 13 | A client types these rows by hand, unlike a list row. The `ValueList` schema does not describe a row | **v2: v1 is frozen since 1.7.2.** Typing it changes a v1 body (ADR 0050) | `Route::availablekernels()`; no schema |
-| 69 | `GET /availableinitrds` answers the same server-built rows as row 68. Found while closing row 13 | Same as row 68 | **v2: v1 is frozen since 1.7.2.** Typing it changes a v1 body (ADR 0050) | `Route::availableinitrds()`; no schema |
+| 68 | `GET /availablekernels` answers rows that `Route::kernelOrInitJson()` builds from the GitHub release feed. A row carries `id`, `date`, `created`, `version`, `type`, `arch`, `download` and `tag_name`, untyped. `type` can hold an HTML badge, and `download` is a web UI URL. Found while closing row 13 | A client types these rows by hand, unlike a list row. The `ValueList` schema does not describe a row | **Closed on v2 in 1.9 (#4059):** `GET /available-kernels`. v1 does not change: typing it changes a v1 body, and v1 is frozen since 1.7.2 (ADR 0050) | `Route::availablekernels()`; no schema |
+| 69 | `GET /availableinitrds` answers the same server-built rows as row 68. Found while closing row 13 | Same as row 68 | **Closed on v2 in 1.9 (#4059):** `GET /available-initrds`. v1 does not change, as in row 68 (ADR 0050) | `Route::availableinitrds()`; no schema |
 | 70 | `GET /bandwidth/{dev}` answers an object that the OpenAPI document describes only as `object`. Found while closing row 13 | A client cannot generate a type for the sample | **Closed after 1.8.1 (doc only).** Both documents describe the body: `dev` (a string), `rx` and `tx` (numbers, in Mbit/s), all three required. The prose says that an unknown interface answers 200 with `dev` "Unknown" and zeros. Additive on both prefixes; the route did not change | `OpenAPI.php` `_fixedPaths()`; no schema |
-| 71 | `GET /logfiles/{id}` answers an array of strings or an empty string. The document describes it as a `oneOf`. Found while closing row 13 | A client must branch on the type of the answer | **v2: v1 is frozen since 1.7.2.** A single type changes a v1 body (ADR 0050) | `Route::logfiles()`; no schema |
+| 71 | `GET /logfiles/{id}` answers an array of strings or an empty string. The document describes it as a `oneOf`. Found while closing row 13 | A client must branch on the type of the answer | **Closed on v2 in 1.9 (#4059):** `GET /storage-nodes/{id}/log-files`. v1 does not change: a single type changes a v1 body, and v1 is frozen since 1.7.2 (ADR 0050) | `Route::logfiles()`; no schema |
 | 72 | `status/newtoken.php` has no auth check. Any caller, signed in or not, gets a fresh random token (`FOGCore::createSecToken()`, base64). It stores nothing and reads no account, so it discloses no credential. Found in #2776 | A caller can ask for random bytes. The Reset Token button on the user page reads it into the token field, which the admin then saves | Observation, not changed. Gate it on a session if the endpoint ever stores or reads anything | `status/newtoken.php`; no schema |
 | 73 | Opening a user page can write the user's token: the `UserManagement` constructor sets one for an account that has none (row 60). #2776 makes the token write-only, so the page no longer shows the minted value, and nothing tells the admin that a value now exists | A page view writes a credential the admin never sees. Reset Token replaces it | Closed in 1.8 (#3025). The constructor writes nothing: opening a user page, or drawing its edit form, writes no row. The token is minted when the admin saves the API tab with the legacy header on and the account has none and none is posted (`UserManagement::userAPIPost()`). An account with no token cannot use the `fog-user-token` header: an empty stored token never matches an empty header, because `FOGController::load()` refuses an empty key. The other readers (the page's placeholder, `status/newtoken.php`, `Route::_testAuth()`) need no stored token | `UserManagement.php` (`userAPIPost`); no schema |
 | 74 | Storage node CSV import. Read from code, not run: `FOGPage::importPost()` maps file columns to the model's `$databaseFields`, which include `pass` and `key`, so an import writes both from the file. The export strips them, so an export-then-import round trip leaves `pass` empty and fails on the required `pass` | An admin who re-imports an exported node file gets an error for `pass`, and a file that carries `key` sets the node key with no 409 and no audit header (only the change row) | Closed in 1.8 for `pass` (#2923). An import only adds nodes, so by `StorageNode::targetChangeRefusal()` every row needs a password: a row with none fails with "No password in this row. An export leaves it out; add the node password in the pass column." and the other rows import (202). A row with a password imports it, as the create page does. `key` is unchanged: still written from the file when present, pending a decision. Other importers with a credential column the export strips: host `ADPass`, `ADPassLegacy` and `productKey` are optional and are written from the file when present, as `key` is: none is required, so the refusal rule never fires for them, and dropping a column that imports today would remove existing behavior; a blank user `password` already imports as a random password with a warning (GH-1987); host `pub_key`, `sec_tok`, `prev_sec_tok`, `sec_time` and `sec_vouched`, and user `token`, are server-owned and never read from a file. The rest have none | `FOGPage::importText()`; no schema |
 | 75 | A scope miss answers 403 `auth.forbidden` with no `WWW-Authenticate: Bearer error="insufficient_scope"` header (RFC 6750 section 3.1). Found reviewing row 49 | A standard OAuth client cannot tell a scope miss from any other 403 | Closed in 1.8 (#2932). When a Bearer token's scope list is the only reason for the 403 (the owner holds the permission, or the agent credential scope), the answer adds `WWW-Authenticate: Bearer error="insufficient_scope", scope="<permission>"`, on both prefixes. Status and body unchanged. No header for an owner who lacks the permission, a scope no token can be issued with (an OAuth client on a credential node, reads included; an unmapped route), a full-access token, the legacy headers, Basic or a session. Covers the gate and the handlers' own permission 403s (`assertPermission()`, `assertTaskType()`, global saved filters); a 403 that is not about a permission (a site boundary, impersonation) carries no header. Checks that answer through `Authorization::refuses()` with their own body carry no header | `Authorization::requireApiPermission()`, `assertPermission()`, `assertTaskType()`, `Authorization::_deniedByScopeList()`, `Route::_sendCaught()` |
 | 76 | Creates that save through the upsert without `plainInsert()` silently merge into an existing row on a unique clash, with no error: `Registration.php:552/1020/1081`, `RegisterClient.php:95`, `Enrollment.php:700`, `HostManagement.php:8931`, `StorageNodeManagement.php:2025`, `FosSecretManagement.php:595`, `maintenance/create_update_node.php:282`. Found while closing row 65 | A create that races or repeats a unique value overwrites the other row and reports success | Closed in 1.8 (#2928). Each create is a plain INSERT with its client's existing failure answer (see the release notes table). RegisterClient keeps no upsert: a host found by name takes pending MACs only (#2928). Still upsert, not identity-moving: the inventory creates and the first-contact `agentEnrollment` row. MAC writes stay row 47 | `FOGController::save()`; no schema |
 | 77 | `PUT /{class}/join` lists the matched ids with `listem()`, then reloads each row inside its transaction. A row deleted between the two is not found, and `save()` takes the upsert arm: it re-creates the deleted row, or on a class with one unique key it overwrites a different row that holds the body's unique value. The answer is 202 | A client reads 202 as "the rows were edited" and a deleted row came back, or another row changed | Closed in 1.8 (#2929). `Route::_joiningUpdate()` answers 404 (`<class>.not_found`, the body `edit()` gives a missing row) when a matched row is not found, before any write or inside the transaction, which rolls back. Nothing is written for any row. Tom approved the status change on 2026-12-16 (ADR 0050 section 2) | `Route::_joiningUpdate()` |
+| 78 | No list filter finds a null value. `?filter=<field>=` compares with an empty text, `<field>=null` with the word, and the operators (`gt`, `lt`, `like` and the others) never match a null. On v2 an id field refuses an empty text and the word with a 422, and its operators never match a null either. Found in #3584: a hardware model rule of any manufacturer holds a null `manufacturerID` | A client cannot ask for the rows that hold null. It reads the whole list and picks them itself | Open on every version. An operator that asks for null is additive | `RouteQuery::_operatorWhere()`, `V2Handler::_filter()`; no schema |
 
 In 1.7.1, items 1, 3 (fire points), 4, 7 and 9 could ship in 1.7.x without
 breaking anyone, and items 2, 5, 6 and 8 needed `/api/v1/` or a v2. 1.7.2

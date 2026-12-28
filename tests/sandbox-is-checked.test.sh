@@ -20,7 +20,8 @@ ROOT="$(cd "$HERE/.." && pwd)"
 unchecked() {
     grep -rnE '=[[:space:]]*"?(\$\(|`)mktemp -d' "$1" --include='*.sh' \
         | grep -vE '^[^:]*:[0-9]*:[[:space:]]*#' \
-        | grep -vE '^[^:]*:[0-9]*:[[:space:]]*(local [a-z]+; )?[A-Za-z_][A-Za-z0-9_]*="?\$\(mktemp -d[^()]*\)"?[[:space:]]*(\|\||&&[^|]*\|\|)[[:space:]]*(\{ .*)?(exit|return|die)'
+        | grep -vE '^[^:]*:[0-9]*:[[:space:]]*(local [a-z]+; )?[A-Za-z_][A-Za-z0-9_]*="?\$\(mktemp -d[^()]*\)"?[[:space:]]*(\|\||&&[^|]*\|\|)[[:space:]]*(\{ .*)?(exit|return|die)' \
+        | grep -vE '^[^:]*:[0-9]*:[[:space:]]*if [A-Za-z_][A-Za-z0-9_]*="?\$\(mktemp -d[^()]*\)"?; then$'
 }
 
 # The gate itself, on lines with a known answer.
@@ -32,6 +33,7 @@ mk="mktemp -d"
     echo "    B=\$($mk \"\$A/x.XXXXXX\") || return 1"
     echo "C=\"\$($mk)\" && [[ -n \$C ]] || exit 1"
     echo "D=\$($mk) || { echo no folder; exit 1; }"
+    echo "if E=\$($mk -t x.XXXXXX); then"
 } > "$SANDBOX/good.sh"
 {
     echo "A=\"\$($mk)\""

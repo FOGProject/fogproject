@@ -26,6 +26,7 @@ use FOG\Util\SyncPathRules;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  *
+ * @method resource|false exec(string $command) ssh2_exec(), via __call
  * @method array|false sftp_stat(string $path) ssh2_sftp_stat(), via __call
  * @method array|false sftp_lstat(string $path) ssh2_sftp_lstat(), via __call
  * @method string|false sftp_realpath(string $path) ssh2_sftp_realpath(), via __call
@@ -279,7 +280,7 @@ class FOGSSH
      * @param bool   $autologin     should we auto login
      * @param string $connectmethod how to connect to the ftp server
      *
-     * @return object
+     * @return self|false
      */
     public function connect(
         $host = '',
@@ -464,6 +465,18 @@ class FOGSSH
         $this->sftp();
         $sftp_wrap = "ssh2.sftp://{$this->_sftp}{$path}";
         return @is_dir($sftp_wrap) || @file_exists($sftp_wrap);
+    }
+    /**
+     * Whether a path is a folder. exists() is true for a file too.
+     *
+     * @param string $path The absolute path on the node.
+     *
+     * @return bool
+     */
+    public function isFolder(string $path): bool
+    {
+        $this->sftp();
+        return @is_dir("ssh2.sftp://{$this->_sftp}{$path}");
     }
     /**
      * Whether a path is really not there (#3494).
@@ -653,6 +666,62 @@ class FOGSSH
         }
         return $hasRoot ? $mounts : null;
     }
+    /** Check the pool mount and that its SFTP alias names the same directory. */
+    public function matchesCapturePool(string $root, string $alias, string $uuid): bool
+    {
+        $path = escapeshellarg($root);
+        $ftpPath = escapeshellarg($alias);
+        $command = "test \"$(realpath -- $path)\" = $path && "
+            . "test \"$(stat -Lc '%d:%i' -- $path)\" = \"$(stat -Lc '%d:%i' -- $ftpPath)\" && "
+            . "findmnt -rn -o UUID --target $path";
+        return strtolower($this->_captureProbe($command)) === strtolower($uuid);
+    }
+
+    /** Whether the installed node can take a capture into a storage pool. */
+    public function supportsPinnedCapture(string $webroot): bool
+    {
+        return $this->_sendsHeader($webroot, 'X-FOG-Capture-Pool: 1');
+    }
+
+    /** Whether the installed node stores and sweeps older generations in a storage pool (#4000). */
+    public function supportsPoolArchive(string $webroot): bool
+    {
+        return $this->_sendsHeader($webroot, 'X-FOG-Archive-Pool: 1');
+    }
+
+    /** Read the installed node's live capability over the existing SSH session. */
+    private function _sendsHeader(string $webroot, string $header): bool
+    {
+        foreach (['http', 'https'] as $scheme) {
+            $url = escapeshellarg(ContentToken::serviceUrl($scheme, '127.0.0.1', $webroot, 'service/content.php'));
+            // TLS is inside this authenticated connection, to loopback only.
+            // Do not follow redirects into another web site.
+            $headers = $this->_captureProbe(
+                "curl -ksS --noproxy '*' --max-time 4 -o /dev/null -D - $url"
+                . " | tr -d '\\r' | grep -ix " . escapeshellarg($header)
+            );
+            if (0 === strcasecmp($headers, $header)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function _captureProbe(string $command): string
+    {
+        $stream = @$this->exec($command);
+        if (!is_resource($stream)) {
+            return '';
+        }
+        try {
+            stream_set_blocking($stream, true);
+            stream_set_timeout($stream, 10);
+            return trim((string)stream_get_contents($stream, 256));
+        } finally {
+            fclose($stream);
+        }
+    }
+
     /**
      * The stream URL of a remote path over the open sftp session, the same
      * ssh2.sftp:// form exists() and put() use. A caller that streams a
@@ -796,6 +865,46 @@ class FOGSSH
         return false === $data ? '' : (string)$data;
     }
     /**
+     * Reads one range of a remote file over the open sftp session (#3574).
+     *
+     * Not readFile(): that reads from the start, and gives '' for a file it
+     * cannot read. A caller that parses the bytes must know the difference.
+     *
+     * @param string $path   the path on the node
+     * @param int    $offset the first byte
+     * @param int    $length the number of bytes
+     *
+     * @throws \RuntimeException when the open, the seek or the read fails, or
+     *                           the file ends first
+     *
+     * @return string exactly $length bytes
+     */
+    public function readRange(string $path, int $offset, int $length): string
+    {
+        $stream = @fopen($this->sftpUrl($path), 'rb');
+        if (false === $stream) {
+            throw new \RuntimeException(sprintf('%s cannot be opened', $path));
+        }
+        try {
+            $data = '';
+            while (strlen($data) < $length) {
+                // A short read is normal. Seek to the bytes received, as
+                // _readMountTable() does, so read-ahead skips nothing.
+                $at = $offset + strlen($data);
+                $chunk = 0 === @fseek($stream, $at)
+                    ? @fread($stream, min(self::CHUNK_SIZE, $length - strlen($data)))
+                    : false;
+                if (false === $chunk || '' === $chunk) {
+                    throw new \RuntimeException(sprintf('%s cannot be read at byte %d', $path, $at));
+                }
+                $data .= $chunk;
+            }
+        } finally {
+            fclose($stream);
+        }
+        return $data;
+    }
+    /**
      * The names directly in one remote directory, no recursion.
      *
      * scanFilesystem() walks the whole tree, but it lists a symlink or a FIFO
@@ -820,9 +929,21 @@ class FOGSSH
         }
         return array_values(array_diff($names, ['.', '..']));
     }
+    /**
+     * Whether a remote path names or resolves into the reserved alias space.
+     *
+     * @param string $path Remote file or directory.
+     * @return bool
+     */
+    public function isPoolAliasPath(string $path): bool
+    {
+        return SyncPathRules::isPoolAliasPath($path)
+            || SyncPathRules::isPoolAliasPath((string)@$this->sftp_realpath($path));
+    }
+
     public function scanFilesystem($remote_file)
     {
-        if (!$this->exists($remote_file)) {
+        if ($this->isPoolAliasPath($remote_file) || !$this->exists($remote_file)) {
             return [];
         }
         $sftp = $this->_sftp;
@@ -832,7 +953,7 @@ class FOGSSH
         if (is_dir($dir)) {
             if ($dh = opendir($dir)) {
                 while (($file = readdir($dh)) !== false) {
-                    if ($file == '.' || $file == '..') {
+                    if ($file === '.' || $file === '..' || SyncPathRules::isPoolAliasPath($file)) {
                         continue;
                     }
                     // filetype() does not follow a symlink: a link reads as
@@ -870,7 +991,7 @@ class FOGSSH
      */
     public function size($path)
     {
-        if (!$this->exists($path)) {
+        if ($this->isPoolAliasPath($path) || !$this->exists($path)) {
             return 0;
         }
         $files = $this->scanFilesystem($path) ?: [$path];
@@ -944,8 +1065,14 @@ class FOGSSH
      */
     public function delete($path)
     {
-        // Never "/": listDir() can list it, so this would empty the node.
-        if ('' === rtrim($path, '/')) {
+        // A symlink at the final component can still be unlinked. Its parent
+        // must not resolve inside a reserved alias.
+        return '' !== rtrim($path, '/') && !$this->isPoolAliasPath(dirname($path)) && $this->_deleteTree($path);
+    }
+
+    private function _deleteTree($path): bool
+    {
+        if (SyncPathRules::isPoolAliasPath($path)) {
             return false;
         }
         // lstat, not exists(): exists() follows a symlink, so a link whose
@@ -975,7 +1102,7 @@ class FOGSSH
         // retry below answers.
         $emptied = true;
         foreach ((array)$this->listDir($path) as $name) {
-            if (!$this->delete(rtrim($path, '/') . '/' . $name)) {
+            if (!$this->_deleteTree(rtrim($path, '/') . '/' . $name)) {
                 $emptied = false;
             }
         }

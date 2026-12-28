@@ -108,7 +108,7 @@ $t->check(
 );
 $t->check(
     'the audit text names the switch',
-    1 === preg_match("/\\\$values\['prefix'\] \. ' boot files '\s*\. \(\\\$values\['bootFiles'\] \? 'on' : 'off'\)/", $post)
+    1 === preg_match("/NetworkScopes::label\(\\\$values\) \. ' boot files '\s*\. \(\\\$values\['bootFiles'\] \? 'on' : 'off'\)/", $post)
 );
 $t->check(
     'the list row carries data-bootfiles and the script reads it back into the checkbox',
