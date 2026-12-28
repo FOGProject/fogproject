@@ -995,9 +995,16 @@ namespace {
     $GLOBALS['hk']['during'] = static function () use ($set, $ed): void {
         $set->execute([hkLine($ed, 'b'), 1]);
     };
-    $r = $db->transaction(static function (): array {
-        return hkConnect();
-    });
+    $r = [];
+    try {
+        $db->transaction(static function () use (&$r): void {
+            $r = hkConnect();
+        });
+    } catch (\PDOException $e) {
+        // MariaDB 11.8 ends the whole transaction with error 1020 when a row
+        // changed since its first read. The caller must hear of that.
+        $t->check('only a lost transaction stops the caller: ' . $e->getMessage(), !$db->hasActiveTransaction());
+    }
     $t->check('a caller with an old view of the tables is refused too', false === $r[0] && false !== strpos($r[4], $unchecked) && [] === $rows());
     $pdo->exec('DELETE FROM `nodeSshKnownKeys`');
     $set->execute([null, 1]);
