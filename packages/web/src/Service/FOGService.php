@@ -353,6 +353,34 @@ abstract class FOGService extends FOGBase
         );
     }
     /**
+     * Which storage node records an installer step may write: the filter for
+     * the records of this machine.
+     *
+     * The installer knows one address. The record of a main server with two
+     * network cards can hold the other one (#4065), so there each address of
+     * the machine counts. On a storage node install only the given one does.
+     *
+     * Narrower than ownNodeIDs(), because the caller writes credentials or
+     * trusts a key: a record with a name never matches, as a wrong DNS entry
+     * could point it here, and neither does an external node (a NAS).
+     *
+     * @param string $ip The address the installer uses.
+     *
+     * @return array
+     */
+    public static function installerNodeFilter(string $ip): array
+    {
+        $addresses = [$ip];
+        if (!self::onStorageNodeInstall()) {
+            foreach (self::getIPAddress() as $own) {
+                if (filter_var($own, FILTER_VALIDATE_IP)) {
+                    $addresses[] = $own;
+                }
+            }
+        }
+        return ['ip' => array_values(array_unique($addresses)), 'isExternal' => 0];
+    }
+    /**
      * Checks if the node runnning this is indeed the master
      *
      * @return array

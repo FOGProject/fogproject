@@ -321,7 +321,8 @@ function listStorageGroups()
 }
 
 /**
- * Writes the installer's storage credentials to every node at $ip.
+ * Writes the installer's storage credentials to every node record of this
+ * machine (FOGService::installerNodeFilter()).
  *
  * GH-2523: a refused save used to answer 200, so the installer reported
  * credentials the master never stored.
@@ -335,7 +336,7 @@ function listStorageGroups()
  */
 function updateNodeCredentials($ip, $user, $pass)
 {
-    foreach (Route::getList('storagenode', ['ip' => $ip]) as $StorageNode) {
+    foreach (Route::getList('storagenode', FOGService::installerNodeFilter((string)$ip)) as $StorageNode) {
         if ($StorageNode->user === trim($user)
             && $StorageNode->pass === trim($pass)
         ) {

@@ -5,7 +5,7 @@
  * Runs the real maintenance/main_node_key.php in a child process, against a
  * scratch database and a scratch PKI folder:
  *  - the key is made once, in a 0700 folder with mode 0600, and is trusted
- *    for each node record at the address of this machine, and for no other;
+ *    for each node record at an address of this machine, and for no other;
  *  - a second run changes nothing, and the script never prints a key;
  *  - a key file that a former storage node install left keeps its key, and
  *    only root can read it after the run;
@@ -206,7 +206,32 @@ if ('' === $other) {
         "a record that moved keeps its trusted key (exit $status)",
         0 === $status && 'enrolled' === $state['state'] && $fp === $state['fingerprint']
     );
-    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '$here' WHERE `ngmID` = 1");
+
+    // #4065: the installer's address is not the one the record holds.
+    $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmHostname` = ? WHERE `ngmID` IN (1, 3)')->execute([$other]);
+    $pdo->exec('DELETE FROM `nodeIdentities`');
+    // A name that resolves to this machine, and an external node at its address.
+    nodeReportRigNode($pdo, 4, 1, false, 'localhost');
+    nodeReportRigNode($pdo, 5, 1, false, $other);
+    $pdo->exec('UPDATE `nfsGroupMembers` SET `ngmIsExternal` = 1 WHERE `ngmID` = 5');
+    list($status, $out) = $run($pki, ['--ip=' . $here]);
+    $t->check(
+        "a record at another address of this machine gets the key, and a node with another address, a name or a NAS does not (exit $status, got: $out)",
+        0 === $status && [1, 3] === $trusted()
+    );
+    $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` IN (4, 5)');
+    $filter = static function (string $dbUser) use ($tmp, $pki): array {
+        exec(
+            'MAINKEY_PKI=' . escapeshellarg($pki) . ' MAINKEY_DBUSER=' . $dbUser . ' MAINKEY_LIB=' . escapeshellarg(__DIR__ . '/lib')
+            . ' ' . escapeshellarg(PHP_BINARY) . ' -d display_errors=stderr -r '
+            . escapeshellarg('require "' . $tmp . '/commons/base.inc.php"; echo json_encode(FOG\\Service\\FOGService::installerNodeFilter("192.0.2.50"));'),
+            $lines
+        );
+        return (array)(json_decode(implode('', $lines), true)['ip'] ?? []);
+    };
+    $t->check('a storage node install matches the given address only', ['192.0.2.50'] === $filter('fogstorage'));
+    $t->check('the main server matches its other addresses too', in_array($other, $filter('fogmaster'), true));
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '$here' WHERE `ngmID` IN (1, 3)");
 }
 
 // --- 6. A different key never replaces a trusted one -----------------------
@@ -230,6 +255,10 @@ $pdo->exec('UPDATE `nodeIdentities` SET `niSshHostKeys` = NULL');
 $run($lost, ['--ip=' . $here]);
 $t->check('a key that waits stores no SSH host keys', [1 => null, 3 => null] === $hostKeys());
 $own = NodeSshHostKeys::parse(NodeSshHostKeys::ofThisMachine());
+$pdo->exec("UPDATE `nodeIdentities` SET `niFingerprint` = '$newFp' WHERE `niNodeID` = 3");
+$run($pki, ['--ip=' . $here]);
+$t->check('a record that waits does not stop the SSH host keys of the others', [1 => $own, 3 => null] === $hostKeys());
+$pdo->exec("UPDATE `nodeIdentities` SET `niFingerprint` = '$fp', `niPendingKey` = NULL, `niPendingFingerprint` = NULL WHERE `niNodeID` = 3");
 list($status, $out) = $run($pki, ['--ip=' . $here]);
 $t->check(
     (null === $own ? 'no SSH host keys on this machine: the line says so' : 'the trusted key stores those of this machine')

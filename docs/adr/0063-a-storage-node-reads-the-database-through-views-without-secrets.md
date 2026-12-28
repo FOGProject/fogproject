@@ -172,11 +172,12 @@ the scheduler, the status page and `content.php`.
   they can finish queued comparisons.
 
   The main server signs too, when it is the master of a group. On each run the
-  installer makes its node key and enrolls it for the node records at its own
-  address (`maintenance/main_node_key.php`, ADR 0059 D9). When that fails, the
-  installer prints the reason, and the copies stay unconfirmed until a run that
-  works. A main server whose node record holds another address than the one the
-  installer uses gets no key: correct that record first.
+  installer makes its node key and enrolls it for the node records at each
+  address of this machine (`maintenance/main_node_key.php`, ADR 0059 D9). So
+  the record can hold another address than the one the installer uses (#4065). A
+  record with a host name, or of an external node, gets no key. When that
+  fails, the installer prints the reason, and the copies stay unconfirmed until
+  a run that works.
 
 ## Gaps
 
