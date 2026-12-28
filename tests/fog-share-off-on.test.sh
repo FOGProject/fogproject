@@ -247,7 +247,7 @@ run add smb media "$media" --guest
 sed -i '/^\[global\]$/d' "$S/etc/samba/fog-shares.conf"; cat "$work/evil" >> "$S/etc/samba/fog-shares.conf"
 run list --json
 is "$(php -r '$a = json_decode($argv[1], true); echo $a[1]["name"], "|", bin2hex($a[1]["path"]), "|", $a[1]["who"]["users"][0], "|", count($a);' "$out")" \
-    "evil\"\\name|$(printf '/a"b\\c\td\xef\xbf\xbde\x01f&' | od -An -v -tx1 | tr -d ' \n')|x\"y\\z|2" "every value is escaped"
+    "evil\"\\name|$(printf '/a"b\\c\td\xef\xbf\xbde\x01f&' | od -An -v -tx1 | tr -d ' \n')|xy\\z|2" "every value is escaped, and a user has the name that Samba reads"
 
 # --- off and on: failures ------------------------------------------------------------------------
 newServer
