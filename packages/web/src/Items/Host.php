@@ -2759,7 +2759,9 @@ class Host extends FOGController
             $taskName .= ' - '
                 . $this->get('name')
                 . ' '
-                . self::niceDate()->format('Y-m-d H:i:s');
+                . self::niceDate()
+                    ->setTimezone(self::defaultDisplayTimeZone())
+                    ->format('Y-m-d H:i:s');
         }
         $isBootMenu = 1 === preg_match('#/service/ipxe/boot.php#', (string)self::$scriptname);
         // Read here, because a join by name finds its session below. Only the

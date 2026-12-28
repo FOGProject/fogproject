@@ -146,24 +146,12 @@ class FosProgress extends FOGBase
         if (null === $report['partition_bytes'] || !$Task->isCapture()) {
             return;
         }
-        // Read again, so the save below writes only this column: the image that
-        // came with the task would write its whole old row (#3806).
-        $Image = new Image((int)$Task->getImage()->get('id'));
-        if (!$Image->wasFound()) {
-            return;
-        }
-        $size = (string)$report['partition_bytes'];
-        $parts = array_filter(
-            explode(':', trim((string)$Image->get('size'))),
-            function (string $part): bool {
-                return '' !== $part;
-            }
+        // Not through the image of the task: a save would write its whole old
+        // row (#3806).
+        Image::addCapturedSize(
+            (int)$Task->getImage()->get('id'),
+            (string)$report['partition_bytes']
         );
-        if (in_array($size, $parts, true)) {
-            return;
-        }
-        $parts[] = $size;
-        $Image->set('size', implode(':', $parts) . ':')->save();
     }
     /**
      * Seconds as HH:MM:SS, the form partclone writes.
