@@ -272,9 +272,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_carry = [];
     /**
-     * The audit row of the session boot PIN whose join runs now, with the
-     * PIN id and the MAC that its text names. Null when no such join runs,
-     * and as soon as _endPinRow() has written the result.
+     * The audit row of the boot PIN whose join or deploy runs now, with what
+     * its text names: the PIN id, the MAC, the word for the scope ('join' for
+     * a session PIN, 'deploy' for an image PIN) and the suffix. Null when no
+     * PIN runs, and as soon as _endPinRow() has written the result.
      *
      * @var array|null
      */
@@ -2316,16 +2317,20 @@ class IpxeBootMenu extends BootMenuBase
         );
     }
     /**
-     * Writes how the join of a session boot PIN ended to its audit row.
+     * Writes how the join of a session boot PIN, or the deploy of an image
+     * boot PIN, ended to its audit row.
      *
-     * Called where the join is decided, before the result is printed: a plugin
-     * on IPXE_EDIT can throw, and a screen can end the request. Does nothing
-     * when no boot PIN join runs. The first result counts: a later one is
-     * about the screen, not about the join.
+     * Called where the join or deploy is decided, before the result is
+     * printed: a plugin on IPXE_EDIT can throw, and a screen can end the
+     * request. Does nothing when no boot PIN runs. The first result counts: a
+     * later one is about the screen, not about the join or deploy.
      *
      * @param string $outcome one of the Audit outcomes
      * @param string $detail  why it was refused, or for Audit::ALLOWED the
-     *                        words between the PIN and the MAC
+     *                        words between the PIN and the MAC. An allowed
+     *                        image PIN always reads "used to deploy by host":
+     *                        falseTasking() serves both scopes and says
+     *                        "joined by host"
      *
      * @return void
      */
@@ -2334,17 +2339,22 @@ class IpxeBootMenu extends BootMenuBase
         if (null === $this->_pinRow) {
             return;
         }
-        list($header, $pinID, $mac) = $this->_pinRow;
+        list($header, $pinID, $mac, $word, $suffix) = $this->_pinRow;
         $this->_pinRow = null;
         if (Audit::DENIED === $outcome) {
-            $detail = "matched but the join was refused: $detail;";
+            $detail = "matched but the $word was refused: $detail;";
         } elseif (Audit::FAILED === $outcome) {
-            $detail = 'matched but the join failed;';
+            $detail = "matched but the $word failed;";
+        } elseif ('deploy' === $word) {
+            $detail = 'used to deploy by host';
         }
         // The text is set here and not given to markOutcome(), because
         // markOutcome() never replaces a text that is there. It saves the row.
         if ($header) {
-            $header->set('text', sprintf('pin=%d %s mac=%s', $pinID, $detail, $mac));
+            $header->set(
+                'text',
+                sprintf('pin=%d %s mac=%s%s', $pinID, $detail, $mac, $suffix)
+            );
         }
         Audit::restoreCurrent($header);
         Audit::markOutcome($outcome);
@@ -2477,6 +2487,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _noTaskType($id)
     {
+        $this->_endPinRow(Audit::FAILED, '');
         $this->_say(
             'fail',
             [
@@ -2815,7 +2826,7 @@ class IpxeBootMenu extends BootMenuBase
                 'authSource' => 'boot-pin'
             ]
         );
-        $this->_pinRow = [Audit::current(), $row['id'], $mac];
+        $this->_pinRow = [Audit::current(), $row['id'], $mac, 'join', ''];
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
@@ -3165,31 +3176,42 @@ class IpxeBootMenu extends BootMenuBase
             $this->_pinImageConfirm($image);
             return;
         }
+        // Before the deploy: the change log rows of the task attach to this
+        // row. The deploy can still refuse or fail, so the row says only that
+        // it was asked for until _endPinRow() writes how it ended.
+        $suffix = $unattended ? ' unattended=1' : '';
         BootPin::audit(
             Audit::BOOTPIN_USED,
             BootPin::SCOPE_IMAGE,
             (int)$row['targetID'],
-            sprintf('pin=%d used to deploy by host mac=%s', $row['id'], $mac)
-            . ($unattended ? ' unattended=1' : ''),
+            sprintf('pin=%d matched, deploy requested by host mac=%s', $row['id'], $mac)
+            . $suffix,
             [
                 'createdBy' => (string)$requester->get('name'),
                 'authSource' => 'boot-pin'
             ]
         );
+        $this->_pinRow = [Audit::current(), $row['id'], $mac, 'deploy', $suffix];
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
-        if (null !== $generation) {
-            $this->_startPxeArchive($image, $generation, (string)$requester->get('name'));
-            return;
+        try {
+            if (null !== $generation) {
+                $this->_startPxeArchive($image, $generation, (string)$requester->get('name'));
+                return;
+            }
+            // An unattended PIN never asks for the target disk (#2640): nobody
+            // is at the console to answer, and the menu would time out.
+            $this->deployImagePin(
+                $image,
+                (string)$requester->get('name'),
+                !$unattended
+            );
+        } finally {
+            // No path said that a task exists, so the row must not read as a
+            // deploy. Does nothing when the result is already written.
+            $this->_endPinRow(Audit::FAILED, '');
         }
-        // An unattended PIN never asks for the target disk (#2640): nobody
-        // is at the console to answer, and the menu would time out.
-        $this->deployImagePin(
-            $image,
-            (string)$requester->get('name'),
-            !$unattended
-        );
     }
     /**
      * Loads the two records a matched image PIN stands for.
@@ -3281,8 +3303,13 @@ class IpxeBootMenu extends BootMenuBase
                 (int)$Image->get('id'),
                 $askDisk ? $this->_consoleDiskSelect($Image) : 0
             );
+            $this->_endPinRow(Audit::ALLOWED, 'used to deploy by host');
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
+            $this->_endPinRow(
+                DeployRefused::isRefusal($e) ? Audit::DENIED : Audit::FAILED,
+                $e->getMessage()
+            );
             // The message can carry the image name, which the PIN chose.
             // _setSafe(), not _nameSafe(): strip iPXE syntax only, so the
             // technician still reads the whole message (colons, accents).
@@ -3401,6 +3428,7 @@ class IpxeBootMenu extends BootMenuBase
         /** @var Host|null $host */
         $host = self::$Host;
         if ($host && $host->isMaintenanceOnly()) {
+            $this->_endPinRow(Audit::DENIED, 'This host is reserved for firmware maintenance.');
             $this->_say('maintenanceonly', ['echo This host is reserved for firmware maintenance.']);
             return false;
         }
@@ -5381,6 +5409,7 @@ class IpxeBootMenu extends BootMenuBase
                 false,
                 $generation
             );
+            $this->_endPinRow(Audit::ALLOWED, 'used to deploy by host');
             $this->_chainBoot(false, true);
         } catch (\Exception $error) {
             $this->_pxeArchiveRefusal($error);
@@ -5433,6 +5462,7 @@ class IpxeBootMenu extends BootMenuBase
             self::_wantsDebug($extra),
             $askDisk
         );
+        $this->_endPinRow(Audit::ALLOWED, 'used to deploy by host');
         $this->_bootPxeArchive($token);
     }
 
@@ -5509,6 +5539,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _pxeArchiveRefusal(\Exception $error): void
     {
+        $this->_endPinRow(
+            DeployRefused::isRefusal($error) ? Audit::DENIED : Audit::FAILED,
+            $error->getMessage()
+        );
         if ($error instanceof DeployRefused) {
             $message = $error->getMessage();
         } else {
