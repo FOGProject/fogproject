@@ -55,6 +55,8 @@ const V2R_DECISIONS = [
         'uploadSnapinFiles', 'pluginInstall', 'webhookcreate', 'webhookrotate',
         'imagepin', 'bootpinrevoke', 'agenttokens', 'agenttokenmint', 'agenttokenrevoke',
         'agentenrollments', 'agentenrollmentdecide', 'agentseatremove',
+        // The live lists (V2LiveList).
+        'kernelUpdate', 'initrdUpdate', 'logfiles',
     ],
     'rule' => [
         // POST /boot-pins, with the permission of imagepin.
@@ -69,8 +71,8 @@ const V2R_DECISIONS = [
         'imagetransferlist', 'imagetransfergrant', 'snapintransferlist', 'snapintransfergrant', 'peerversioninformation', 'peersharedsettings', 'agentpeerapproval',
         'peerfirmwarecache',
         'networkleaseimport', 'userprefs', 'userpref', 'savedfilters', 'savedfilter',
-        'savedfiltertargets', 'unisearch', 'kernelUpdate', 'initrdUpdate', 'bandwidth',
-        'logfiles', 'classexport', 'classimport',
+        'savedfiltertargets', 'unisearch', 'bandwidth',
+        'classexport', 'classimport',
         'settingsCacheView', 'settingsCacheFlush', 'settingsCacheRefresh',
     ],
 ];

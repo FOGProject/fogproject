@@ -206,6 +206,9 @@ final class V2OpenAPI extends FOGBase
             if ('list' === $route['op']) {
                 self::_classSchemas($route['class'], $schemas);
             }
+            if ('liveList' === $route['op']) {
+                self::_liveSchemas($route['route'], $schemas);
+            }
         }
         $schemas += self::_bootPinSchemas();
         $webhooks = self::_webhooks($schemas);
@@ -322,13 +325,17 @@ final class V2OpenAPI extends FOGBase
     {
         $class = $route['class'];
         $op = $route['op'];
+        $live = 'liveList' === $op ? V2LiveList::LISTS[$route['route']] : null;
         $name = 'peerExport' === $op && 'groupassociation' === $class
             ? 'GroupMembership' : V2Routes::noun($class);
+        if (null !== $live) {
+            $name = $live['schema'];
+        }
         $parameters = [];
         if (false !== strpos($route['path'], '{id}')) {
             $parameters[] = 'Id';
         }
-        if ('list' === $op || 'peerExport' === $op) {
+        if ('list' === $op || 'peerExport' === $op || 'liveList' === $op) {
             array_push($parameters, 'Limit', 'Cursor');
         } elseif ('get' === $op) {
             $parameters[] = 'IfNoneMatch';
@@ -348,6 +355,9 @@ final class V2OpenAPI extends FOGBase
         if ('list' === $op || 'get' === $op) {
             $parameters = array_merge($parameters, self::_fieldParameters($class, $op, $schemas));
         }
+        if (null !== $live) {
+            $parameters = array_merge($parameters, self::_liveParameters($route['route'], $schemas));
+        }
         $permission = Authorization::resolveApiPermission($route['route'], $class);
         $operation = [
             'operationId' => self::_operationId($route, $name),
@@ -364,6 +374,9 @@ final class V2OpenAPI extends FOGBase
         }
         if (isset(V2Routes::ACTIONS[$route['path']])) {
             $operation['description'] = V2Routes::ACTIONS[$route['path']]['why'];
+        }
+        if (null !== $live) {
+            $operation['description'] = $live['description'];
         }
         // Image::assertNoneChanging() refuses it (#3643).
         if ('delete' === $op && 'image' === $class) {
@@ -478,6 +491,8 @@ final class V2OpenAPI extends FOGBase
                 return $name . '_StartTask';
             case 'uploadSnapinFiles':
                 return $name . '_UploadSnapinFiles';
+            case 'liveList':
+                return V2LiveList::LISTS[$route['route']]['operationId'];
         }
         // An action is named by the last segment of its path.
         $action = false === strpos($route['path'], '/actions/')
@@ -500,6 +515,7 @@ final class V2OpenAPI extends FOGBase
         $texts = [
             'openapi' => 'Get this document.',
             'list' => 'List ' . $path . '.',
+            'liveList' => 'List ' . $path . '.',
             'peerExport' => 'Export a page of source-owned records.',
             'get' => 'Get one object of ' . $path . '.',
             'create' => 'Create an object in ' . $path . '.',
@@ -589,6 +605,12 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'list':
                 $out = ['200' => ['description' => 'One page.', 'content' => $ref($name . 'List')]];
+                break;
+            case 'liveList':
+                $out = ['200' => ['description' => 'One page.', 'content' => $ref($name . 'List')]];
+                if ('' !== $class) {
+                    $errors[] = '404';
+                }
                 break;
             case 'peerExport':
                 $page = 'inventory' === $class ? 'PeerExportInventoryResponse' : 'PeerExport' . $name . 'Page';
@@ -715,6 +737,11 @@ final class V2OpenAPI extends FOGBase
             '500' => 'An internal error. The body holds the request id, not the cause.',
             '503' => 'The API is off, or the server is busy.',
         ];
+        if ('liveList' === $op) {
+            $texts['503'] .= '' === $class
+                ? ' Or GitHub did not give the FOS releases (`upstream.unavailable`). The list is never empty for that.'
+                : ' Or the storage node does not answer (`storagenode.unavailable`). The list is never empty for that.';
+        }
         if ('delete' === $op && !$read) {
             $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
                 . 'request has an If-Match (`request.if_match_refused`): no operation gives the tag of this object.';
@@ -776,28 +803,91 @@ final class V2OpenAPI extends FOGBase
         $noun = V2Routes::noun($class);
         $readable = V2Entity::readable($class);
         $out = [
-            self::_listParameter(
-                'fields',
-                'The fields to answer, separated by commas. The id is always there.',
-                self::_enum(
-                    $schemas,
-                    $noun . 'Field',
-                    array_merge($readable, array_keys(V2Entity::relations($class))),
-                    true
-                )
+            self::_fieldsParameter(
+                $schemas,
+                $noun,
+                array_merge($readable, array_keys(V2Entity::relations($class))),
+                'id'
             )
         ];
         if ('list' !== $op) {
             return $out;
         }
-        $sortable = V2Entity::sortable($class);
-        $out[] = self::_listParameter(
+        $out[] = self::_sortParameter(
+            $schemas,
+            $noun,
+            V2Entity::sortable($class),
+            sprintf(
+                'The default is id. '
+                    . 'A long text sorts by its first %d characters, and a text that is null as an empty one.',
+                FOGManagerController::SORT_TEXT_LENGTH
+            )
+        );
+        $out[] = self::_filterParameter(self::_filterProperties(V2Entity::fields($class), V2Entity::filterable($class)));
+
+        return $out;
+    }
+    /**
+     * The fields, sort and filter parameters of a live list.
+     *
+     * @param string $route   The key of V2LiveList::LISTS.
+     * @param array  $schemas The components, which gain the enums.
+     *
+     * @return array
+     */
+    private static function _liveParameters($route, array &$schemas)
+    {
+        $list = V2LiveList::LISTS[$route];
+        $fields = V2LiveList::fields($route);
+        $names = array_keys($fields);
+
+        return [
+            self::_fieldsParameter($schemas, $list['schema'], $names, $list['key']),
+            self::_sortParameter(
+                $schemas,
+                $list['schema'],
+                $names,
+                sprintf('The default is %s. A text sorts without case.', $list['key'])
+            ),
+            self::_filterParameter(self::_filterProperties($fields, $names)),
+        ];
+    }
+    /**
+     * The `fields` parameter.
+     *
+     * @param array  $schemas The components, which gain the enum.
+     * @param string $noun    The noun of the schemas.
+     * @param array  $names   The names it takes.
+     * @param string $key     The field that is always in the answer.
+     *
+     * @return array
+     */
+    private static function _fieldsParameter(array &$schemas, $noun, array $names, $key)
+    {
+        return self::_listParameter(
+            'fields',
+            sprintf('The fields to answer, separated by commas. The %s is always there.', $key),
+            self::_enum($schemas, $noun . 'Field', $names, true)
+        );
+    }
+    /**
+     * The `sort` parameter.
+     *
+     * @param array  $schemas  The components, which gain the enum.
+     * @param string $noun     The noun of the schemas.
+     * @param array  $sortable The names it takes.
+     * @param string $note     The default sort, and how a value sorts.
+     *
+     * @return array
+     */
+    private static function _sortParameter(array &$schemas, $noun, array $sortable, $note)
+    {
+        return self::_listParameter(
             'sort',
             sprintf(
-                'The fields to sort by, separated by commas, at most %d. A leading - sorts down. The default is id. '
-                    . 'A long text sorts by its first %d characters, and a text that is null as an empty one.',
+                'The fields to sort by, separated by commas, at most %d. A leading - sorts down. %s',
                 Route::SORT_MAX_KEYS,
-                FOGManagerController::SORT_TEXT_LENGTH
+                $note
             ),
             self::_enum(
                 $schemas,
@@ -814,7 +904,17 @@ final class V2OpenAPI extends FOGBase
                 true
             )
         );
-        $out[] = [
+    }
+    /**
+     * The `filter` parameter.
+     *
+     * @param array $properties What a filter on each field takes.
+     *
+     * @return array
+     */
+    private static function _filterParameter(array $properties)
+    {
+        return [
             'name' => 'filter',
             'in' => 'query',
             'style' => 'deepObject',
@@ -826,26 +926,24 @@ final class V2OpenAPI extends FOGBase
                 . 'In a like, * matches any text. All tests must match.',
             'schema' => [
                 'type' => 'object',
-                'properties' => self::_filterProperties($class),
+                'properties' => $properties,
                 'additionalProperties' => false,
             ],
         ];
-
-        return $out;
     }
     /**
      * What a filter on each field takes: a value for the equal test, or the
-     * operators with their values. V2Handler::_filter() holds the rules.
+     * operators with their values. V2Handler::filterTests() holds the rules.
      *
-     * @param string $class The lowercased class.
+     * @param array $fields The field table.
+     * @param array $valid  The names a filter may use.
      *
      * @return array
      */
-    private static function _filterProperties($class)
+    private static function _filterProperties(array $fields, array $valid)
     {
-        $fields = V2Entity::fields($class);
         $properties = [];
-        foreach (V2Entity::filterable($class) as $name) {
+        foreach ($valid as $name) {
             $properties[$name] = ['$ref' => '#/components/schemas/' . V2Entity::filterKind($fields[$name]) . 'Filter'];
         }
 
@@ -979,6 +1077,61 @@ final class V2OpenAPI extends FOGBase
         return $schema;
     }
     /**
+     * Adds the schemas of a live list: the object and its page.
+     *
+     * @param string $route   The key of V2LiveList::LISTS.
+     * @param array  $schemas The components.
+     *
+     * @return void
+     */
+    private static function _liveSchemas($route, array &$schemas)
+    {
+        $list = V2LiveList::LISTS[$route];
+        $name = $list['schema'];
+        $properties = [];
+        foreach ($list['fields'] as $field => $spec) {
+            list($kind, $text, $example) = $spec;
+            $said = ['description' => $text, 'example' => $example];
+            $types = [
+                'int' => ['type' => 'integer'],
+                'text' => ['type' => 'string'],
+                'date' => ['type' => 'string', 'format' => 'date-time'],
+            ];
+            // The enum names its values, so it needs no example, and fog-sdk
+            // refuses one beside a $ref.
+            $properties[$field] = 'enum' === $kind
+                ? self::_openEnum($schemas, $name . ucfirst($field), $spec[3]) + ['description' => $text]
+                : $types[$kind] + $said;
+            if ('downloadUrl' === $field) {
+                $properties[$field]['format'] = 'uri';
+            }
+            // The id is a number of GitHub, which can pass 32 bits.
+            if ('id' === $field) {
+                $properties[$field]['format'] = 'int64';
+            }
+        }
+        $schemas[$name] = self::_object($properties, [$list['key']]) + ['description' => self::EVERY_PROPERTY];
+        $schemas[$name . 'List'] = self::_pageOf($name);
+    }
+    /**
+     * The page of a list of objects.
+     *
+     * @param string $name The schema of an object.
+     *
+     * @return array
+     */
+    private static function _pageOf($name)
+    {
+        return self::_object(
+            [
+                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $name]],
+                'page' => ['$ref' => '#/components/schemas/Page'],
+                'links' => ['$ref' => '#/components/schemas/PageLinks'],
+            ],
+            ['data', 'page', 'links']
+        );
+    }
+    /**
      * Adds the schemas of a class: the object, its page and its request
      * bodies.
      *
@@ -1099,14 +1252,7 @@ final class V2OpenAPI extends FOGBase
             $read[$field] = $create[$field] = $update[$field] = $list;
         }
         $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
-        $schemas[$name . 'List'] = self::_object(
-            [
-                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $name]],
-                'page' => ['$ref' => '#/components/schemas/Page'],
-                'links' => ['$ref' => '#/components/schemas/PageLinks'],
-            ],
-            ['data', 'page', 'links']
-        );
+        $schemas[$name . 'List'] = self::_pageOf($name);
         $ops = V2Routes::operations($class);
         if (in_array('replace', $ops, true)) {
             $schemas[$name . 'Replace'] = self::_object($update, V2Entity::neededByPut($class));

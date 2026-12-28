@@ -352,6 +352,7 @@ const TABLE = [
     'ApiVersion' => 'Router',
     'V2Entity' => 'Router',
     'V2Handler' => 'Router',
+    'V2LiveList' => 'Router',
     'V2Members' => 'Router',
     'V2Name' => 'Router',
     'V2OpenAPI' => 'Router',

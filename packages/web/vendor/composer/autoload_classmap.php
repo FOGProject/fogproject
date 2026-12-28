@@ -561,6 +561,7 @@ return array(
     'FOG\\Router\\V1Shape' => $baseDir . '/src/Router/V1Shape.php',
     'FOG\\Router\\V2Entity' => $baseDir . '/src/Router/V2Entity.php',
     'FOG\\Router\\V2Handler' => $baseDir . '/src/Router/V2Handler.php',
+    'FOG\\Router\\V2LiveList' => $baseDir . '/src/Router/V2LiveList.php',
     'FOG\\Router\\V2Members' => $baseDir . '/src/Router/V2Members.php',
     'FOG\\Router\\V2Name' => $baseDir . '/src/Router/V2Name.php',
     'FOG\\Router\\V2OpenAPI' => $baseDir . '/src/Router/V2OpenAPI.php',

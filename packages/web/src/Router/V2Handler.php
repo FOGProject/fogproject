@@ -42,6 +42,7 @@ final class V2Handler extends FOGBase
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
         'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments', 'snapinAssignments'],
         'get' => ['fields'],
+        'liveList' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
     ];
     /**
      * The operations that take a body. Any other one refuses a body that is
@@ -222,6 +223,17 @@ final class V2Handler extends FOGBase
                 ];
             case 'get':
                 return self::_get($scope, $class, $id, $query);
+            case 'liveList':
+                $node = null;
+                // The log files belong to a node, which the caller has to see.
+                // missing() asked already; the node can go away in between.
+                if ('' !== $class) {
+                    $node = RouteRead::_newEntity($class, $id);
+                    RouteTasking::_requireFound($node);
+                    self::_assertVisible($class, $node, $id, false);
+                }
+
+                return V2LiveList::answer($route, $id, $query, $node);
             case 'approve':
             case 'deny':
                 return V2Service::decide($id, $route['op']);
@@ -480,6 +492,29 @@ final class V2Handler extends FOGBase
         return [HTTPResponseCodes::HTTP_SUCCESS, $rows[0], []];
     }
     /**
+     * What a cursor belongs to, besides its list: the filter and the fields.
+     * The order in which a client writes them says nothing.
+     *
+     * @param array      $filter The checked filter.
+     * @param array|null $only   The fields of the answer, or null for all.
+     *
+     * @return array
+     */
+    public static function cursorBind(array $filter, $only)
+    {
+        $bind = [$filter, array_unique((array)$only)];
+        ksort($bind[0]);
+        foreach ($bind[0] as &$test) {
+            if (is_array($test)) {
+                ksort($test);
+            }
+        }
+        unset($test);
+        sort($bind[1]);
+
+        return $bind;
+    }
+    /**
      * One page of a list.
      *
      * @param ReadScope $scope The scope of the read.
@@ -493,21 +528,11 @@ final class V2Handler extends FOGBase
         $limit = self::_limit($query);
         $only = self::_fieldList($class, $query);
         $filter = self::_filter($class, $query['filter'] ?? []);
-        // The order in which a client writes them says nothing.
-        $bind = [$filter, array_unique((array)$only)];
-        ksort($bind[0]);
-        foreach ($bind[0] as &$test) {
-            if (is_array($test)) {
-                ksort($test);
-            }
-        }
-        unset($test);
-        sort($bind[1]);
         $scope->useV2List([
             'filter' => $filter,
             'sort' => self::_sort($class, $query),
             'cursor' => self::_text($query, 'cursor'),
-            'bind' => $bind,
+            'bind' => self::cursorBind($filter, $only),
             'limit' => (int)$limit,
         ]);
         $tagged = V2Routes::hasTag($class) && (null === $only || in_array(V2Entity::TAG_FIELD, $only, true));
@@ -546,7 +571,7 @@ final class V2Handler extends FOGBase
     }
 
     /** @return int The validated standard v2 page size. */
-    private static function _limit(array $query): int
+    public static function _limit(array $query): int
     {
         $limit = $query['limit'] ?? (string)self::LIMIT_DEFAULT;
         if (!is_string($limit)
@@ -851,7 +876,7 @@ final class V2Handler extends FOGBase
      *
      * @return string
      */
-    private static function _text(array $query, $name)
+    public static function _text(array $query, $name)
     {
         $value = $query[$name] ?? '';
         if (!is_string($value)) {
@@ -875,6 +900,24 @@ final class V2Handler extends FOGBase
             return null;
         }
         $valid = array_merge(V2Entity::readable($class), array_keys(V2Entity::relations($class)));
+
+        return self::fieldNames($valid, $query, 'id');
+    }
+    /**
+     * The fields the answer is narrowed to, or null for all. The key of the
+     * list is always one of them.
+     *
+     * @param array  $valid The names the query may use.
+     * @param array  $query The query.
+     * @param string $key   The key field.
+     *
+     * @return array|null
+     */
+    public static function fieldNames(array $valid, array $query, $key)
+    {
+        if (!isset($query['fields'])) {
+            return null;
+        }
         $names = explode(',', self::_text($query, 'fields'));
         foreach ($names as $name) {
             if (!in_array($name, $valid, true)) {
@@ -882,7 +925,7 @@ final class V2Handler extends FOGBase
             }
         }
 
-        return array_merge(['id'], $names);
+        return array_merge([$key], $names);
     }
     /**
      * The sort, as RouteQuery::_requestSort() answers it, or null.
@@ -894,35 +937,55 @@ final class V2Handler extends FOGBase
      */
     private static function _sort($class, array $query)
     {
-        if (!isset($query['sort'])) {
+        $names = self::sortNames(V2Entity::sortable($class), $query);
+        if (null === $names) {
             return null;
         }
         $vars = RouteRead::_classVars($class);
         $fields = V2Entity::fields($class);
-        $valid = V2Entity::sortable($class);
+        $sort = [];
+        foreach ($names as $name => $dir) {
+            $key = $fields[$name]['key'];
+            $sort[] = [
+                'key' => $key,
+                'table' => $vars['databaseTable'],
+                'column' => $vars['databaseFields'][$key],
+                'dir' => $dir,
+                'as' => V2Entity::sortKind($fields[$name]['definition'])
+            ];
+        }
+
+        return $sort;
+    }
+    /**
+     * The names of the sort and their directions, checked, or null.
+     *
+     * @param array $valid The names a list may be sorted by.
+     * @param array $query The query.
+     *
+     * @return array|null name => ASC or DESC
+     */
+    public static function sortNames(array $valid, array $query)
+    {
+        if (!isset($query['sort'])) {
+            return null;
+        }
         $sort = [];
         foreach (explode(',', self::_text($query, 'sort')) as $item) {
             $name = ltrim($item, '-');
             if (!in_array($name, $valid, true) || strlen($item) - strlen($name) > 1) {
                 throw self::_unknown('sort', $item, $valid);
             }
-            $key = $fields[$name]['key'];
-            if (isset($sort[$key])) {
+            if (isset($sort[$name])) {
                 throw self::_refuse('sort', _('sort names a field twice.'));
             }
-            $sort[$key] = [
-                'key' => $key,
-                'table' => $vars['databaseTable'],
-                'column' => $vars['databaseFields'][$key],
-                'dir' => $item === $name ? 'ASC' : 'DESC',
-                'as' => V2Entity::sortKind($fields[$name]['definition'])
-            ];
+            $sort[$name] = $item === $name ? 'ASC' : 'DESC';
         }
         if (count($sort) > Route::SORT_MAX_KEYS) {
             throw self::_refuse('sort', sprintf(_('sort takes at most %d different fields'), Route::SORT_MAX_KEYS));
         }
 
-        return array_values($sort);
+        return $sort;
     }
     /**
      * The filter, keyed by the model's names, with stored values.
@@ -934,11 +997,25 @@ final class V2Handler extends FOGBase
      */
     private static function _filter($class, $filter)
     {
+        return self::filterTests(V2Entity::fields($class), V2Entity::filterable($class), $filter);
+    }
+    /**
+     * A filter over a field table, checked, keyed by the field keys.
+     *
+     * A field has a key, a definition, a flag and names, as
+     * V2Entity::fields() gives. One with a `context` reads its times in it.
+     *
+     * @param array $fields The field table.
+     * @param array $valid  The names the filter may use.
+     * @param mixed $filter The `filter` parameter.
+     *
+     * @return array
+     */
+    public static function filterTests(array $fields, array $valid, $filter)
+    {
         if (!is_array($filter)) {
             throw self::_refuse('filter', _('Write a filter as filter[field]=value or filter[field][operator]=value.'));
         }
-        $fields = V2Entity::fields($class);
-        $valid = V2Entity::filterable($class);
         $out = [];
         foreach ($filter as $name => $test) {
             if (!in_array((string)$name, $valid, true)) {
@@ -1031,7 +1108,12 @@ final class V2Handler extends FOGBase
         if (V1Shape::INT === $kind && 1 !== preg_match('/^-?[0-9]{1,19}$/D', $value)) {
             throw self::_refuse('filter', sprintf(_('%s takes a whole number.'), $name));
         }
-        $stored = V2Entity::instant($value, $field['definition']);
+        if (isset($field['context'])) {
+            list($ok, $stored) = V1Shape::operandIn($value, $field['definition'], $field['context']);
+            $stored = $ok ? $stored : null;
+        } else {
+            $stored = V2Entity::instant($value, $field['definition']);
+        }
         if (null === $stored) {
             throw self::_refuse(
                 'filter',

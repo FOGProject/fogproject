@@ -44,6 +44,7 @@ require_once __DIR__ . '/lib/openapi-contract-fixture.php';
 require_once __DIR__ . '/lib/openapi-contract.php';
 require_once __DIR__ . '/lib/openapi-contract-runner.php';
 require_once __DIR__ . '/lib/api-v2-fixture.php';
+require_once __DIR__ . '/lib/v2-http-stub.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     if ('' !== (string)getenv('CFW_PKI')) {
@@ -146,6 +147,18 @@ $pdo->exec("UPDATE `hosts` SET `hostExportOrigin` = 'local'");
 $pdo->exec("UPDATE `groups` SET `groupExportOrigin` = 'local'");
 // The walk sends more requests a minute than one client may.
 $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '100000' WHERE `settingKey` = 'FOG_API_RATE_LIMIT_PER_MINUTE'");
+// GitHub and the storage node of the live lists: a stub, and one whose node
+// does not answer.
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsExternal` = '0'");
+$http = $iso['work'] . '/http.json';
+$down = $iso['work'] . '/http-down.json';
+$answers = [
+    'online' => true,
+    'github' => [200, v2fReleases()],
+    'node' => [200, json_encode(['/var/log/fog/a.log', '/var/log/fog/b.log', '/var/log/httpd/c.log', '/var/log/nginx/d.log'])],
+];
+file_put_contents($http, json_encode($answers));
+file_put_contents($down, json_encode(['online' => false] + $answers));
 $timing = ['n' => 0, 'ms' => 0.0];
 $findings = [];
 // Objects, so the closures below share them.
@@ -154,7 +167,11 @@ $doc = v2wShared();
 $defsId = '';
 
 /** One request, checked against the document. */
-$send = static function ($method, $template, $id = 0, $query = '', $body = null, array $headers = []) use ($db, $iso, $validator, $canaries, &$findings, $walked, $doc, &$defsId) {
+$send = static function ($method, $template, $id = 0, $query = '', $body = null, array $headers = []) use ($db, $iso, $validator, $canaries, &$findings, $walked, $doc, &$defsId, $http, $down) {
+    // Only the live lists get the stub: it answers that every node is online.
+    if (1 === preg_match('#^/(available-|storage-nodes/\{id\}/log-files)#', $template)) {
+        $headers += ['V2F_HTTP' => $http];
+    }
     $r = yield [
         'method' => $method,
         'script' => __FILE__,
@@ -183,7 +200,8 @@ $send = static function ($method, $template, $id = 0, $query = '', $body = null,
     if (1 !== preg_match('/^[0-9a-f]{32}$/', (string)($r['headers']['fog-request-id'] ?? ''))) {
         $find('no FOG-Request-Id header');
     }
-    if ((int)$status >= 500) {
+    // A node that does not answer is the one 503 the walk asks for.
+    if ((int)$status >= 500 && $down !== ($headers['V2F_HTTP'] ?? '')) {
         $find('a server error: ' . substr(preg_replace('/\s+/', ' ', $r['log']), 0, 400));
     }
     if (preg_match_all('/PHP (?:Warning|Notice|Deprecated):[^\n]*/', $r['log'], $logged) > 0) {
@@ -669,7 +687,43 @@ $firmwareMinimums = (static function () use ($send, $note) {
         $note('firmware minimums did not round-trip through the documented write and read operations');
     }
 })();
-$keepJobs = [$tasks(), $actions(), $secrets(), $firmwareMinimums];
+// The log files of a node are no list of a path with no id, so the generic
+// walk does not reach them.
+$logs = (static function () use ($send, $names, $note, $down) {
+    $path = '/storage-nodes/{id}/log-files';
+    $page = yield from $send('GET', $path, 1, '?limit=2');
+    if (200 !== $page['status'] || 2 !== count($page['array']['data']) || $page['array']['page']['total'] < 3) {
+        $note("$path: no page of at least 3 rows: " . $page['status'] . ' ' . $page['body']);
+
+        return;
+    }
+    $rows = $page['array']['data'];
+    $next = yield from $send('GET', $path, 1, (string)strstr((string)$page['array']['links']['next'], '?'));
+    $back = yield from $send('GET', $path, 1, (string)strstr((string)$next['array']['links']['prev'], '?'));
+    if (strcmp($next['array']['data'][0]['path'], $rows[1]['path']) <= 0 || $back['array']['data'] !== $rows) {
+        $note("$path: the next page and the way back do not meet");
+    }
+    foreach (array_merge($rows, $next['array']['data']) as $row) {
+        $have = array_keys($row);
+        sort($have);
+        if ($have !== $names('LogFile')) {
+            $note("$path: a row does not hold every field: " . implode(',', $have));
+        }
+    }
+    $some = yield from $send('GET', $path, 1, '?fields=path&limit=1');
+    if ([['path' => $rows[0]['path']]] !== $some['array']['data']) {
+        $note("$path: fields=path answered more");
+    }
+    $gone = yield from $send('GET', $path, 999999);
+    if (404 !== $gone['status']) {
+        $note("$path: a missing node answered " . $gone['status']);
+    }
+    $off = yield from $send('GET', $path, 1, '', null, ['V2F_HTTP' => $down]);
+    if (503 !== $off['status'] || 'storagenode.unavailable' !== ($off['array']['code'] ?? '')) {
+        $note("$path: a node that does not answer answered " . $off['status'] . ' ' . $off['body']);
+    }
+})();
+$keepJobs = [$tasks(), $actions(), $secrets(), $firmwareMinimums, $logs];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
     // Before the writes, and beside the reads: none of these changes a row.

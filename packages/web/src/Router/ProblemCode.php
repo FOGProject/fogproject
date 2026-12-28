@@ -121,6 +121,10 @@ class ProblemCode extends FOGBase
                 'server.database' => [500, _('Internal error')],
                 'server.not_implemented' => [501, _('Not implemented')],
                 'server.unavailable' => [503, _('Service unavailable')],
+                // The v2 live lists: FOG reads them from GitHub or from a
+                // storage node, and never answers an empty list for no answer.
+                'upstream.unavailable' => [503, _('A service that FOG reads from does not answer')],
+                'storagenode.unavailable' => [503, _('The storage node does not answer')],
                 // Webhooks (ADR 0051 section 6). The signing key file is
                 // missing or bad, so a secret cannot be stored. Nothing was
                 // saved. A 503 so the client does not take it for its own

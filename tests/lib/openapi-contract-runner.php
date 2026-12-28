@@ -42,6 +42,11 @@ function apiRouteRigHook($db)
             return false;
         }
     });
+    // The GitHub and storage node answers of the v2 live lists, from a file.
+    if ('' !== (string)getenv('V2F_HTTP')) {
+        require_once __DIR__ . '/v2-http-stub.php';
+        FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \V2fHttp((string)getenv('V2F_HTTP')));
+    }
     // Only tests/api-v2.test.php sets it, and it loads the function.
     if ('' !== (string)getenv('SNAP_HIDE')) {
         v2fHide(...explode(':', (string)getenv('SNAP_HIDE')));

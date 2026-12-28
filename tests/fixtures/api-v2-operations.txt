@@ -68,6 +68,8 @@ GET /agent-wakes AgentWake_List
 GET /agent-wakes/{id} AgentWake_Get
 GET /architectures Architecture_List
 GET /architectures/{id} Architecture_Get
+GET /available-initrds AvailableInitrd_List
+GET /available-kernels AvailableKernel_List
 GET /bundle-associations BundleAssociation_List
 GET /bundle-associations/{id} BundleAssociation_Get
 GET /bundle-items BundleItem_List
@@ -202,6 +204,7 @@ GET /storage-groups StorageGroup_List
 GET /storage-groups/{id} StorageGroup_Get
 GET /storage-nodes StorageNode_List
 GET /storage-nodes/{id} StorageNode_Get
+GET /storage-nodes/{id}/log-files StorageNode_ListLogFiles
 GET /sync-path-associations SyncPathAssociation_List
 GET /sync-path-associations/{id} SyncPathAssociation_Get
 GET /sync-paths SyncPath_List

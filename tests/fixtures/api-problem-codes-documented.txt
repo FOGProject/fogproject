@@ -38,6 +38,8 @@ server.internal
 server.not_implemented
 server.unavailable
 snapintransfer.no_serving_node
+storagenode.unavailable
+upstream.unavailable
 validation.failed
 validation.invalid
 validation.required
