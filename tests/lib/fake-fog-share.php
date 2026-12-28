@@ -146,7 +146,7 @@ BASH
             'name' => $name,
             'kind' => 'smb',
             'path' => '/srv/' . $name,
-            'who' => ['users' => ['jane', '@staff'], 'guest' => false, 'networks' => ['10.0.5.0/24']],
+            'who' => ['users' => ['jane', '@staff', 'CORP\Domain Users'], 'guest' => false, 'networks' => ['10.0.5.0/24']],
             'access' => 'read-only',
             'marked' => true,
             'state' => 'off',

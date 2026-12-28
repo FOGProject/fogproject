@@ -79,10 +79,10 @@ NOT_BACK=""
 SAMBA_STOPPED=0
 SMB_COPY=""
 
-# The share that a command works on. USERS is the value of "valid users",
-# NETWORKS has spaces between the networks. REV is empty without the mark for
-# the web page. STATE is one of: on, not active, off, still shared. ACCESS is
-# read-only or writable.
+# The share that a command works on. USERS is the value of "valid users", with
+# quotes around a name that has a space. NETWORKS has spaces between the
+# networks. REV is empty without the mark for the web page. STATE is one of: on,
+# not active, off, still shared. ACCESS is read-only or writable.
 SH_KIND="" SH_NAME="" SH_PATH="" SH_USERS="" SH_GUEST=0 SH_NETWORKS="" SH_WEB=0 SH_REV="" SH_FSID="" SH_STATE="" SH_ACCESS=read-only
 # Between the fields of a share in the output of a function. Not a tab: read
 # would make one of two tabs, and lose an empty field.
@@ -117,7 +117,8 @@ Usage:
 Shares a folder of this server read-only. An SMB share for named users can be
 writable.
 
-  --users    the Samba users and @groups that can open the share
+  --users    the Samba users and @groups that can open the share, with commas
+             between them. A name can have spaces: --users "ann,@Lab Staff"
   --writable the users and @groups of --users can also write, change and delete
              files, with the rights that each account has in the folder. This
              script does not change those rights. Not for --guest or NFS. To
@@ -175,10 +176,28 @@ requireRoot() { [[ $EUID -eq 0 ]] || die "Run this as root."; }
 
 # Make a temporary file next to $1 and put its name in $REPLY. The same folder,
 # so the mv that installs it is one rename. The name does not end in .exports,
-# so exportfs never reads it.
+# so exportfs never reads it. Samba reads only the files that smb.conf names.
 tempFor() {
-    REPLY=$(mktemp "$1.tmp.XXXXXX") || die "Could not write in $(dirname "$1")."
+    REPLY=$(mktemp "$1.fog-share-tmp.XXXXXX") || die "Could not write in $(dirname "$1")."
     TMP_FILES+=("$REPLY")
+}
+
+# Remove the temporary files that a run left when a kill or a power loss ended
+# it. Call it only with the lock, or it takes the files of a run that works now.
+# No other program uses this name. A link and a folder stay.
+removeLeftovers() {
+    local file conf form='\.fog-share-tmp\.[A-Za-z0-9]{6}$'
+    local -a files=("$SMB_SHARES".fog-share-tmp.* "$NFS_SHARES".fog-share-tmp.*)
+    # Empty when Samba has no folder.
+    conf=$(readlink -f "$SMB_CONF")
+    [[ -z $conf ]] || files+=("$conf".fog-share-tmp.*)
+    # Not in a folder that checkOffDir refuses.
+    if [[ -d $OFF_DIR && ! -L $OFF_DIR ]] && isRootOnly "$OFF_DIR"; then files+=("$OFF_DIR"/*.share.fog-share-tmp.*); fi
+    for file in "${files[@]}"; do
+        # The definition of a share with the name "a.share.fog-share-tmp." has six
+        # characters at the end too, and one of them is a dot.
+        [[ ! $file =~ $form || ! -f $file || -L $file ]] || rm -f -- "$file"
+    done
 }
 
 # Move $1 to $2, with the SELinux label of the new place.
@@ -193,13 +212,20 @@ installFile() {
 # Put the old file $1 back at $2. An empty $1 says that there was no file. On a
 # failure the old file is kept, and NOT_BACK gets the command that restores it.
 restoreFile() {
+    local keep
     if [[ -z $1 ]]; then
         rm -f -- "$2" && return 0
         NOT_BACK+="$(printf '\n  rm -f %q' "$2")"
     else
         installFile "$1" "$2" && return 0
-        keepFile "$1"
-        NOT_BACK+="$(printf '\n  mv -f %q %q' "$1" "$2")"
+        # Under another name: removeLeftovers would delete the temporary one.
+        keep="${1%.fog-share-tmp.*}.fog-share-old.${1##*.}"
+        if ! ln -- "$1" "$keep" 2>/dev/null && ! cp -p -- "$1" "$keep"; then
+            rm -f -- "$keep"
+            keep="$1"
+            keepFile "$1"
+        fi
+        NOT_BACK+="$(printf '\n  mv -f %q %q' "$keep" "$2")"
     fi
     return 1
 }
@@ -281,20 +307,45 @@ isRootName() {
 }
 
 # --users: names and @groups with commas between them. A Windows domain is
-# DOMAIN\name. The result, in $REPLY, is the value for "valid users".
+# DOMAIN\name. The name can have single spaces in it, as "Domain Users" has.
+# The result, in $REPLY, is the value for "valid users". A space separates two
+# names there, so an item with a space is in quotes, the @ too: Samba takes the
+# quotes off first, then looks at the @. testparm prints the same form.
 parseUsers() {
-    local list="$1" item out="" re='^@?([A-Za-z0-9._-]+\\)?[A-Za-z0-9_][A-Za-z0-9._-]*$'
+    local list="$1" item out="" re='^@?([A-Za-z0-9._-]+\\)?[A-Za-z0-9_][A-Za-z0-9._-]*( [A-Za-z0-9._-]+)*$'
     while :; do
         item="${list%%,*}"
         item="${item#"${item%%[! ]*}"}"
         item="${item%"${item##*[! ]}"}"
         [[ $item =~ $re ]] || die "--users needs user names or @groups with commas between them. This one cannot be used: $(printf '%q' "$item")"
         ! isRootName "$item" || die "--users cannot name root, or an account or group with the number 0: $item"
+        [[ $item != *" "* ]] || item="\"$item\""
         out+="${out:+, }$item"
         [[ $list == *,* ]] || break
         list="${list#*,}"
     done
     REPLY="$out"
+}
+# Put the names of $1, a value that parseUsers made, in USER_ITEMS, without
+# quotes.
+userItems() {
+    local i quoted='^"([^"]*)"$'
+    USER_ITEMS=()
+    [[ -n $1 ]] || return 0
+    mapfile -t USER_ITEMS <<< "${1//, /$'\n'}"
+    for i in "${!USER_ITEMS[@]}"; do
+        [[ ! ${USER_ITEMS[i]} =~ $quoted ]] || USER_ITEMS[i]="${BASH_REMATCH[1]}"
+    done
+}
+# Put $1, the stored value of "valid users", in $REPLY as --users takes it. The
+# file can be edited by hand: a space outside quotes separates two names for
+# Samba, and a comma inside them does not. Without the quotes each of the two
+# would name another account, so this refuses them.
+usersOption() {
+    local rest="$1" quoted='"[^",]*"' wrong='"|[^, ] +[^, ]'
+    while [[ $rest =~ $quoted ]]; do rest="${rest/"${BASH_REMATCH[0]}"/x}"; done
+    [[ ! $rest =~ $wrong ]] || die "--users needs user names or @groups with commas between them. This share has a value that cannot be used: $1"
+    REPLY="${1//\"/}"
 }
 
 # The eight groups of IPv6 address $1, as numbers, in $REPLY. This is a copy of
@@ -755,7 +806,8 @@ checkOffDir() {
 # Whether SH_* can be a share of this script. This finds a damaged definition.
 # "on" runs every check of "add" as well.
 isShare() {
-    local users='^[A-Za-z0-9@\\._, -]*$' networks='^[0-9A-Fa-f:./ ]*$'
+    local one='("[A-Za-z0-9@\\._-]+( [A-Za-z0-9._-]+)+"|[A-Za-z0-9@\\._ -]*)' networks='^[0-9A-Fa-f:./ ]*$'
+    local users="^$one(, ?$one)*\$"
     [[ $SH_NAME =~ $NAME_FORM && $SH_PATH =~ $PATH_FORM && $SH_USERS =~ $users && $SH_NETWORKS =~ $networks ]] || return 1
     case "$SH_WEB" in
         0) [[ -z $SH_REV ]] || return 1 ;;
@@ -809,7 +861,7 @@ writeOff() {
     text=$(printf '%s\n' "$HEADER" "kind=$SH_KIND" "name=$SH_NAME" "path=$SH_PATH" "users=$SH_USERS" "guest=$SH_GUEST" \
         "networks=$SH_NETWORKS" "web=$SH_WEB" "rev=$SH_REV" "fsid=$SH_FSID" "ended=$1" "access=$SH_ACCESS" end)
     # mktemp makes the file with mode 600.
-    new=$(mktemp "$file.tmp.XXXXXX") || return 1
+    new=$(mktemp "$file.fog-share-tmp.XXXXXX") || return 1
     TMP_FILES+=("$new")
     printf '%s\n' "$text" > "$new" && [[ $(cat "$new") == "$text" ]] && installFile "$new" "$file"
 }
@@ -1113,9 +1165,9 @@ addSmb() {
 # out. A @group is too: its members can have other rights as well.
 usersWithoutWrite() {
     local item account uid gid out=""
-    local -a items
-    IFS=, read -ra items <<< "${1//, /,}"
-    for item in "${items[@]}"; do
+    local -a USER_ITEMS
+    userItems "$1"
+    for item in "${USER_ITEMS[@]}"; do
         [[ $item != @* ]] || continue
         # Samba ignores the letter case of a user name.
         account="$item"
@@ -1423,6 +1475,7 @@ cmdAdd() {
     parseShare "$@"
     requireServer "$SH_KIND"
     takeLock
+    removeLeftovers
     checkOffDir
     checkFolder "$SH_PATH"; SH_PATH="$REPLY"
     if { smbNames; nfsNames; } | hasName "$SH_NAME"; then
@@ -1489,14 +1542,14 @@ jsonList() {
 }
 # The share in SH_* as an object of JSON.
 printShareJson() {
-    local -a users=() networks=()
+    local -a USER_ITEMS networks=()
     local out key
-    [[ -z $SH_USERS ]] || mapfile -t users <<< "${SH_USERS//, /$'\n'}"
+    userItems "$SH_USERS"
     read -ra networks <<< "$SH_NETWORKS"
     jsonText "$SH_NAME"; out="{\"name\":$REPLY"
     jsonText "$SH_KIND"; out+=",\"kind\":$REPLY"
     jsonText "$SH_PATH"; out+=",\"path\":$REPLY"
-    jsonList "${users[@]+"${users[@]}"}"; out+=",\"who\":{\"users\":$REPLY"
+    jsonList "${USER_ITEMS[@]+"${USER_ITEMS[@]}"}"; out+=",\"who\":{\"users\":$REPLY"
     [[ $SH_GUEST == 0 ]] && key=false || key=true
     jsonList "${networks[@]+"${networks[@]}"}"; out+=",\"guest\":$key,\"networks\":$REPLY}"
     jsonText "$SH_ACCESS"; out+=",\"access\":$REPLY"
@@ -1600,7 +1653,7 @@ turnOn() {
     local path="$SH_PATH" net was
     local -a args=("$SH_KIND" "$SH_NAME" "$SH_PATH") networks=()
     read -ra networks <<< "$SH_NETWORKS"
-    [[ -z $SH_USERS ]] || args+=(--users "$SH_USERS")
+    if [[ -n $SH_USERS ]]; then usersOption "$SH_USERS"; args+=(--users "$REPLY"); fi
     [[ $SH_ACCESS == read-only ]] || args+=(--writable)
     [[ $SH_GUEST == 0 ]] || args+=(--guest)
     for net in "${networks[@]+"${networks[@]}"}"; do args+=(--network "$net"); done
@@ -1633,6 +1686,7 @@ cmdSwitch() {
         [[ $rev =~ $REV_FORM ]] || die "--if-rev needs a rev as 'list --json' shows it."
     fi
     takeLock
+    removeLeftovers
     checkOwnFile "$SMB_SHARES"
     checkOwnFile "$NFS_SHARES"
     checkOffDir
@@ -1694,6 +1748,7 @@ cmdRemove() {
     [[ $# -eq 1 ]] || die "'remove' needs one name. See --help."
     checkName "$name"
     takeLock
+    removeLeftovers
     checkOwnFile "$SMB_SHARES"
     checkOwnFile "$NFS_SHARES"
     checkOffDir
@@ -1744,7 +1799,11 @@ cmdRemove() {
 # stop it. Prints what the administrator must know, and returns 1 for a file that
 # it cannot remove or a folder that is known to stay shared.
 removeAllShares() {
-    local conf new lines="" fsid path name names="" file st=0
+    local conf lines="" fsid path name names="" file st=0
+    # Only this part takes the lock, and it does not wait: the files of a run that
+    # works now are not leftovers.
+    (umask 077; exec 9>"$LOCK_FILE" && flock -n 9 && removeLeftovers) >/dev/null 2>&1 ||
+        printf 'Files with .fog-share-tmp. in the name can be left: they could not be removed, or another fog-share.sh is running.\n'
     # An "off" that failed: the share is in neither file and can be active.
     while IFS= read -r file; do
         if ! readOff "$file"; then
@@ -1756,14 +1815,14 @@ removeAllShares() {
     done < <(offFiles)
     if [[ -f $SMB_CONF ]] && hasOurInclude "$SMB_CONF"; then
         conf=$(readlink -f "$SMB_CONF")
-        if new=$(mktemp "$conf.tmp.XXXXXX") && cp -p "$conf" "$new" &&
-            smbConfWithout "$conf" > "$new" && installFile "$new" "$conf"; then
-            :
-        else
-            [[ -z $new ]] || rm -f -- "$new"
-            printf 'Could not take the include line out of %s\n' "$SMB_CONF"
-            st=1
-        fi
+        # No signal in this subshell, so none leaves the temporary file.
+        (
+            trap '' HUP INT TERM
+            new=$(mktemp "$conf.fog-share-tmp.XXXXXX") || exit 1
+            cp -p "$conf" "$new" && smbConfWithout "$conf" > "$new" && installFile "$new" "$conf" && exit 0
+            rm -f -- "$new"
+            exit 1
+        ) || { printf 'Could not take the include line out of %s\n' "$SMB_CONF"; st=1; }
     fi
     if isOwnFile "$SMB_SHARES"; then
         names+=$(smbNames)$'\n'

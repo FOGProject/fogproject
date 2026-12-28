@@ -56,7 +56,7 @@ expand() {
 }
 if [[ -n $param && -z $section ]]; then echo Never; exit 0; fi
 echo "Load smb config files from $file" >&2
-if [[ -e $STUB/testparm-hides && $file == *.tmp.* ]]; then
+if [[ -e $STUB/testparm-hides && $file == *tmp.?????? ]]; then
     file="$STUB/testparm-hides"
 elif [[ -e $STUB/testparm-fails ]]; then
     echo "Error loading services." >&2; exit 1
@@ -165,6 +165,8 @@ cat > "$work/bin/getent" <<'EOF'
 case "$1 $2" in
     "passwd toor") echo "toor:x:0:0::/root:/bin/sh"; exit 0 ;;
     "group admins0") echo "admins0:x:0:"; exit 0 ;;
+    "passwd zero user") echo "zero user:x:0:0::/root:/bin/sh"; exit 0 ;;
+    "group Lab Zero") echo "Lab Zero:x:0:"; exit 0 ;;
 esac
 exec /usr/bin/getent "$@"
 EOF

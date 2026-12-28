@@ -45,10 +45,115 @@ for n in "" . -x 'a b' $'a\n[global]' $'a\n' 'a"' 'a]' 'a%u' 'a$' 'print$' 'IPC$
     refused "The name can hold only" add smb "$n" "$media" --guest
 done
 for n in global HOMES printers; do refused "Samba uses the name" add smb "$n" "$media" --guest; done
-for n in "" , a, ',a' 'a b' 'a%u' $'a\nguest ok = yes' '&grp' 'DOM\' root 'a,root' ROOT @root @Root 'DOM\root' 'a,DOM\Root' toor TOOR 'DOM\toor' @admins0 '@DOM\admins0' 0 +staff '@+staff' '@' 'a#b' 'a"'; do
+for n in "" , a, ',a' 'a%u' $'a\nguest ok = yes' '&grp' 'DOM\' root 'a,root' ROOT @root @Root 'DOM\root' 'a,DOM\Root' toor TOOR 'DOM\toor' @admins0 '@DOM\admins0' 0 +staff '@+staff' '@' 'a#b' 'a"'; do
     refused "--users" add smb media "$media" --users "$n"
 done
 refused "already has a share" add smb mydata "$media" --guest
+
+# --- names with a space --------------------------------------------------------------------
+# The names that Samba reads in "valid users" of share $1, with "|" between
+# them. As next_token_talloc() and str_list_make_v3() of Samba: a quote only
+# turns the separators off and on, wherever it is, and goes.
+sambaNames() {
+    testparm -s --section-name="$1" --parameter-name='valid users' "$S/etc/samba/smb.conf" 2>/dev/null | awk '{
+        n = split($0, c, ""); names = name = ""; quoted = 0
+        for (i = 1; i <= n + 1; i++) {
+            if (i <= n && c[i] == "\"") { quoted = !quoted; continue }
+            if (i <= n && (quoted || c[i] !~ /[ \t,;]/)) { name = name c[i]; continue }
+            if (name != "") names = names (names == "" ? "" : "|") name
+            name = ""
+        }
+        print names }'
+}
+newServer
+media="$S/data/media"
+off="$S/etc/fog/shares-off/media.share"
+# What --users gets, the value in smb.conf, and the names of it.
+while IFS=';' read -r users value names; do
+    run add smb media "$media" --users "$users" --writable --web
+    is "$rc" 0 "add --users '$users'"
+    [[ $rc -eq 0 ]] || { printf '%s\n' "$out"; continue; }
+    before=$(state)
+    is "$(grep 'valid users' "$S/etc/samba/fog-shares.conf")" "    valid users = $value" "the text for '$users'"
+    is "$(sambaNames media)" "$names" "the names that Samba reads for '$users'"
+    is "$(value media who.users)" "$names" "list --json has them, without quotes: '$users'"
+    run list
+    has "$out" "  users: $value  (web)" "list has the text of smb.conf: '$users'"
+    rev=$(value media rev)
+    run off media --if-rev "$rev"
+    is "$rc $(value media state) $(value media who.users)" "0 off $names" "off keeps the names: '$users'"
+    is "$(grep '^users=' "$off")" "users=$value" "the definition for '$users'"
+    run on media --if-rev "$rev"
+    is "$rc" 0 "on works with '$users'"
+    is "$(state)" "$before" "every file is as it was before the off: '$users'"
+    run remove media
+    is "$rc $(value media state)" "0 none" "remove works with '$users'"
+done <<'EOF'
+@Lab Staff;"@Lab Staff";@Lab Staff
+CORP\Domain Users;"CORP\Domain Users";CORP\Domain Users
+@CORP\Domain Users;"@CORP\Domain Users";@CORP\Domain Users
+bob root;"bob root";bob root
+root bob;"root bob";root bob
+a - b.c _d;"a - b.c _d";a - b.c _d
+ Lab Staff ,ann;"Lab Staff", ann;Lab Staff|ann
+ann,@Lab Staff,@staff, DOM\bob ,CORP\Domain Users;ann, "@Lab Staff", @staff, DOM\bob, "CORP\Domain Users";ann|@Lab Staff|@staff|DOM\bob|CORP\Domain Users
+EOF
+for n in 'Lab  Staff' '@ Lab' '@ Lab Staff' 'CORP\ Users' 'CORP \Users' 'CO RP\Users' '@CO RP\Domain Users' 'CORP\Domain\Users' \
+    'Lab "Staff' '"Lab Staff"' '"Lab Staff' "Lab 'Staff" 'Lab %u' 'Lab @staff' 'Lab +staff' '&Lab Staff' '+Lab Staff' '-Lab Staff' 'Lab;Staff' \
+    $'Lab\tStaff' $'Lab Staff\n' $'Lab \nStaff' 'root ' ' root' ' @root ' 'DOM\root ' 'Lab Staff,root' 'Lab Staff, toor ' \
+    '@Lab Zero' '@CORP\Lab Zero' 'ann,@Lab Zero' 'Zero User' 'CORP\ZERO USER' 'Lab Staff,'; do
+    refused "Error: --users" add smb media "$media" --users "$n"
+done
+for n in '@Lab Zero' 'Zero User' 'root '; do
+    refused "--users cannot name root" add smb media "$media" --users "$n"
+done
+# Each user is asked one time, with the whole name.
+mkdir "$work/idbin"
+printf '#!/bin/bash\nprintf "%%s\\n" "${@:$#}" >> "$STUB/id"\nexit 1\n' > "$work/idbin/id"
+chmod +x "$work/idbin/id"
+PATH="$work/idbin:$PATH" run add smb media "$media" --users 'Bob Root,@Lab Staff,ann' --writable
+is "$rc $(LC_ALL=C sort -u "$STUB/id" | tr '\n' '|')" "0 Bob Root|ann|bob root|" "the check of the folder keeps a name in one piece"
+# "on" with a value that somebody changed by hand. Two names never become one,
+# and one never becomes two.
+run off media
+cp -p "$off" "$work/def"
+while IFS=';' read -r users want; do
+    U="users=$users" awk '/^users=/ { $0 = ENVIRON["U"] } 1' "$work/def" > "$off"
+    refused "$want" on media
+done <<'EOF'
+bob root;--users
+"bob", root x;is damaged
+"ann, bob";is damaged
+"Lab Staff;is damaged
+"Lab  Staff";is damaged
+"Lab Staff", root;--users cannot name root
+"@Lab Zero";--users cannot name root
+"Lab Staff", bob root;--users
+EOF
+cp -p "$work/def" "$off"
+run on media
+is "$rc $(sambaNames media)" "0 Bob Root|@Lab Staff|ann" "the definition as it was works"
+# The same in the file of Samba, of a share that is not active.
+printf '%s\n' "$smbconf" > "$S/etc/samba/smb.conf"
+for n in 'bob root' '"ann, bob"' '"ann, bob", "Lab Staff"' '"Lab Staff' '"ann" bob'; do
+    U="$n" awk '/valid users/ { $0 = "    valid users = " ENVIRON["U"] } 1' "$S/etc/samba/fog-shares.conf" > "$work/half"
+    cp "$work/half" "$S/etc/samba/fog-shares.conf"
+    refused "--users" on media
+done
+# "off" still ends a share that somebody changed to two names.
+newServer
+run add smb media "$media" --users 'ann, @staff'
+sed -i 's/valid users = .*/valid users = bob root/' "$S/etc/samba/fog-shares.conf"
+run off media
+is "$rc $(value media state)" "0 off" "off ends a share that somebody changed to two names"
+# Many names: the check of the stored value is not slow.
+newServer
+many=$(printf 'Domain Users %s,' {1..400})
+run add smb media "$media" --users "${many%,}"
+run off media
+run on media
+is "$rc $(value media state)" "0 on" "400 names"
+run remove media
 
 # --- folders ----------------------------------------------------------------------------
 for p in / /etc /etc/ssh /usr /usr/share /usr/../etc /proc /sys /dev /run /tmp /bin /lib /home /var /var/lib /var/log; do
@@ -241,6 +346,9 @@ has "$out" "The old configuration is NOT back" "it says so"
 [[ $out != *"configuration is back"* ]] && ok || bad "it does not say the opposite"
 line=$(grep -o 'mv -f .*' <<< "$out")
 rm "$STUB/mv-fails" "$STUB/reload-fails"
+# Not a temporary file, so the next change does not remove what it needs.
+run off none
+is "$(find "$S/etc" -name '*.fog-share-old.??????' | wc -l) $(find "$S/etc" -name '*tmp.*' | wc -l)" "1 0" "the next change leaves the old file"
 (eval "$line"); is "$(grep '^\[' "$S/etc/samba/fog-shares.conf")" "[one]
 [global]" "the command that it names restores the file"
 
@@ -333,7 +441,7 @@ run remove media
 is "$(grep -c '^/' "$S/etc/exports.d/fog-shares.exports")" 1 "one NFS share is left"
 run remove two
 [[ $rc -eq 0 && ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "the last NFS share takes the file with it" "$out"
-is "$(find "$S/etc" -name '*.tmp.*')" "" "no temporary file is left"
+is "$(find "$S/etc" -name '*tmp.*')" "" "no temporary file is left"
 
 # An export of somebody else whose folder is gone makes exportfs -ra answer 1.
 newServer
