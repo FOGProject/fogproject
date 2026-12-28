@@ -117,8 +117,8 @@ The rules:
   other user took away stays away. Another reference, such as the image of a host,
   is still checked there, and can answer a 404 as before.
 
-Two more changes on v2 are not in the approval above. Needs the approval of the
-maintainer.
+Two more changes on v2 are not in the approval above. Approved by the maintainer
+on 2026-12-28.
 
 - An association cannot make a hidden group the primary one when the item is in
   that group already. The answer is a 422 on `primary`. v2 accepted this.
