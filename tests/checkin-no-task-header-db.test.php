@@ -1,20 +1,25 @@
 <?php
 /**
- * Pre_Stage1.php names a missing task in a header (#3388).
+ * Pre_Stage1.php, Post_Stage2.php and Post_Stage3.php name a missing task in
+ * a header (#3388, #4083).
  *
  * THE RISK. The FOG WinPE script waits at check-in on every answer that is
  * not ##@GO. A task canceled before that would keep a locally staged WinPE
- * there for good, and the body text is translated. So the reply carries
+ * there for good, and the body text is translated. The script waits at the
+ * checkout in the same way, on every answer that is not ##. So the reply carries
  * X-FOG-Task: none when, and only when, the host has no active task. FOS
  * reads the body and the status, so both stay as they were.
  *
- * WHAT THIS DRIVES. The real service/Pre_Stage1.php against real tables, in a
- * php-cgi child so that the headers are real:
+ * WHAT THIS DRIVES. The real service/Pre_Stage1.php, and at the end the real
+ * Post_Stage2.php and Post_Stage3.php, against real tables, in a php-cgi child
+ * so that the headers are real:
  *   - no task, and a canceled task, answer the header, status 200 and the
  *     same text as before;
  *   - a waiting task answers no header, and an unknown MAC does;
  *   - a boot token (#3576) with no active task answers the header, also when
- *     a host with that MAC has a task. One with a waiting task does not.
+ *     a host with that MAC has a task. One with a waiting task does not;
+ *   - at the checkout, a canceled task answers the header, and a task that is
+ *     complete answers ## without it.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS) and php-cgi; skips
  * without them. The database is fog_named_<pid>, made by
@@ -65,7 +70,7 @@ if ('cli' !== PHP_SAPI) {
     FogTestHarness::setStatic('DatabaseManager', 'DB', $db);
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
     error_reporting(E_ERROR | E_PARSE);
-    // Pre_Stage1.php requires ../commons/base.inc.php from the current
+    // Each endpoint requires ../commons/base.inc.php from the current
     // directory. The harness has booted already, so that file is empty here.
     $root = sys_get_temp_dir() . '/fog-checkin-' . getmypid();
     mkdir("$root/service", 0700, true);
@@ -80,7 +85,11 @@ if ('cli' !== PHP_SAPI) {
         rmdir($root);
     });
     ob_start();
-    require dirname(__DIR__) . '/packages/web/service/Pre_Stage1.php';
+    $page = (string)($_GET['page'] ?? '');
+    if (!in_array($page, ['Pre_Stage1.php', 'Post_Stage2.php', 'Post_Stage3.php'], true)) {
+        exit;
+    }
+    require dirname(__DIR__) . "/packages/web/service/$page";
     exit;
 }
 
@@ -107,7 +116,8 @@ $pdo->exec("SET SESSION sql_mode = ''");
 $pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (1, 'seat')");
 $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (1, '" . MAC . "', 1)");
 $pdo->exec(
-    'INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (' . TaskType::DEPLOY . ", 'deploy', 'download')"
+    'INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (' . TaskType::DEPLOY . ", 'deploy', 'download'), ("
+    . TaskType::CAPTURE . ", 'capture', 'upload')"
 );
 
 // The child does not inherit the environment.
@@ -117,22 +127,23 @@ foreach (['FOG_TEST_DSN', 'FOG_TEST_USER', 'FOG_TEST_PASS'] as $key) {
         $db[$key] = getenv($key);
     }
 }
-$send = static function (string $mac, array $more = []) use ($name, $db): array {
+$send = static function (string $mac, array $more = [], string $page = 'Pre_Stage1.php') use ($name, $db): array {
     return problemCgi(
         __FILE__,
         $name,
         $db + [
             'REQUEST_METHOD' => 'POST',
             'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+            'QUERY_STRING' => http_build_query(['case' => $name, 'page' => $page]),
         ],
-        http_build_query(['mac' => $mac, 'type' => 'down'] + $more)
+        http_build_query($more + ['mac' => $mac, 'type' => 'down'])
     );
 };
-$task = static function (int $state) use ($pdo): void {
+$task = static function (int $state, int $type = TaskType::DEPLOY, ?string $checkIn = null) use ($pdo): void {
     $pdo->exec('DELETE FROM tasks');
     $pdo->exec(
-        'INSERT INTO tasks (taskID, taskName, taskHostID, taskImageID, taskTypeID, taskStateID) '
-        . 'VALUES (9, \'t\', 1, 0, ' . TaskType::DEPLOY . ", $state)"
+        'INSERT INTO tasks (taskID, taskName, taskHostID, taskImageID, taskTypeID, taskStateID, taskCheckIn) '
+        . "VALUES (9, 't', 1, 0, $type, $state, " . (null === $checkIn ? 'NULL' : $pdo->quote($checkIn)) . ')'
     );
 };
 $gone = 'No Active Task found for Host: seat (' . MAC . ')';
@@ -216,6 +227,44 @@ foreach ([
     $t->check(
         "$label: the task of the host stays as it was",
         $before === $pdo->query('SELECT * FROM tasks WHERE taskID = 9')->fetch(\PDO::FETCH_ASSOC)
+    );
+}
+
+// The checkout. The script repeats it until ##, which a canceled task never
+// answers (#4083).
+foreach ([
+    'Post_Stage2.php' => ['up', TaskType::CAPTURE, 'No master nodes available'],
+    'Post_Stage3.php' => ['down', TaskType::DEPLOY, 'No nodes available'],
+] as $page => [$type, $typeID, $noNode]) {
+    $checkout = static function (array $more = []) use ($send, $page, $type): array {
+        return $send(MAC, ['type' => $type] + $more, $page);
+    };
+    $task((int)TaskState::getCancelledState(), $typeID);
+    foreach (['from FOS, which posts no ID' => [], 'from the script' => ['taskid' => '9']] as $label => $more) {
+        $reply = $checkout($more);
+        $t->check(
+            "$page, a canceled task, $label: the header, status 200 and the same text: " . $reply['body'],
+            'none' === ($reply['headers']['x-fog-task'] ?? null)
+            && 200 === $reply['status'] && $gone === $reply['body']
+        );
+    }
+    $task((int)TaskState::getQueuedState(), $typeID);
+    $reply = $checkout(['taskid' => '8']);
+    $t->check(
+        "$page, another task took its place: the header, and that task is refused: " . $reply['body'],
+        'none' === ($reply['headers']['x-fog-task'] ?? null)
+        && 'The task this machine started is no longer active.' === $reply['body']
+    );
+    $reply = $checkout(['taskid' => '9']);
+    $t->check(
+        "$page, its own active task: no header, and it goes on to the node: " . $reply['body'],
+        !isset($reply['headers']['x-fog-task']) && $noNode === $reply['body']
+    );
+    $task((int)TaskState::getCompleteState(), $typeID, gmdate('Y-m-d H:i:s', time() - 600));
+    $reply = $checkout(['taskid' => '9']);
+    $t->check(
+        "$page, a complete task: ## and no header: " . $reply['body'],
+        '##' === $reply['body'] && !isset($reply['headers']['x-fog-task'])
     );
 }
 

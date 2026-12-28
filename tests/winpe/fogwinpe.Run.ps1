@@ -20,8 +20,11 @@
 #   -ShowFields  note each form with its fields, in the order they are sent. A
 #              fogtoken that is the one of fog.ini shows as <boot token>, and
 #              a progress status as its text.
-#   -Finish    the deploy ends well: it sends one progress report and one
-#              warning, and the script checks out
+#   -Finish    the transfer ends well, and the script checks out. A deploy also
+#              sends one progress report and one warning
+#   -CheckOut  the Post_Stage2.php or Post_Stage3.php answers with -Finish, in
+#              order: done (##), none (no active task, with X-FOG-Task: none)
+#              or wait (no header)
 #
 # FOGWINPE_SCRIPT names the script.
 
@@ -39,7 +42,8 @@ param(
     [string]$BootToken = '',
     [string]$TaskInfo = 'ok',
     [switch]$ShowFields,
-    [switch]$Finish
+    [switch]$Finish,
+    [string]$CheckOut = 'done'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,6 +62,8 @@ $null = New-Item -ItemType Directory -Force -Path (Join-Path $env:SystemRoot 'Sy
 
 $script:Answers = @($CheckIn -split ',')
 $script:CheckIns = 0
+$script:CheckOutAnswers = @($CheckOut -split ',')
+$script:CheckOuts = 0
 
 function Note { param([string]$Text) Add-Content -LiteralPath $Out -Value $Text }
 
@@ -143,8 +149,20 @@ function Invoke-FogForm {
     $id = ''
     if ($Fields.Contains('taskid')) { $id = " taskid=$($Fields['taskid'])" }
     if (-not $ShowFields) { Note "post $Path$id" }
-    if ($Finish -and 'service/Post_Stage3.php' -eq $Path) {
-        return @{ Status = 200; Body = '##'; Shutdown = ''; Task = '' }
+    $checkOutPath = @{ down = 'service/Post_Stage3.php'; up = 'service/Post_Stage2.php' }[$Type]
+    if ($Finish -and $checkOutPath -eq $Path) {
+        if ($script:CheckOuts -ge $script:CheckOutAnswers.Count) {
+            Note 'the checkout loop did not end'
+            exit 3
+        }
+        $answer = $script:CheckOutAnswers[$script:CheckOuts]
+        $script:CheckOuts++
+        if ('done' -eq $answer) {
+            return @{ Status = 200; Body = '##'; Shutdown = ''; Task = '' }
+        }
+        $task = ''
+        if ('none' -eq $answer) { $task = 'none' }
+        return @{ Status = 200; Body = 'No Active Task found for Host'; Task = $task }
     }
     if ('service/Pre_Stage1.php' -ne $Path) {
         throw "the run posted $Path"
@@ -167,9 +185,14 @@ function Invoke-FogForm {
 function Invoke-FogDeploy {
     Note "deploy checkedin=$script:FogCheckedIn"
     if (-not $Finish) { Stop-FogTask 'stopped in the deploy' }
+    # As the real one, from diskpart on.
+    $script:FogDiskChanged = $true
     Send-FogProgress 536870912 1073741824 0 -Force
     Send-FogWarning 'a warning'
 }
-function Invoke-FogCapture { Note "capture checkedin=$script:FogCheckedIn"; Stop-FogTask 'stopped in the capture' }
+function Invoke-FogCapture {
+    Note "capture checkedin=$script:FogCheckedIn"
+    if (-not $Finish) { Stop-FogTask 'stopped in the capture' }
+}
 
 Invoke-FogMain

@@ -18,6 +18,8 @@
 #   -FastStartup  the wimfaststartupoff value, as -Recovery
 #   -ControlSet, -Hiberboot, and more values of -Fail: see fogwinpe.Hive.ps1
 #   -ShowHive  also note the reg.exe calls
+#   -Dir       the lines that dir prints, with | between them. Also note the
+#              cmd.exe call and each log line
 #
 # The files are real: on Linux 'C:\Windows\...' is a plain file name in -Root.
 # FOGWINPE_SCRIPT names the script.
@@ -33,7 +35,8 @@ param(
     [string]$FastStartup = 'missing',
     [int]$ControlSet = 1,
     [string]$Hiberboot = '0',
-    [switch]$ShowHive
+    [switch]$ShowHive,
+    [string]$Dir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -130,7 +133,7 @@ function Get-State {
 }
 function Stop-FogTask { param([string]$Message) Note "stop $Message"; exit 1 }
 function Send-FogWarning { param([string]$Text) Note "warning $Text" }
-function Write-FogLog { param([string]$Text) if ($Text -match 'winre|Fast Startup|reg unload') { Note "log $Text" } }
+function Write-FogLog { param([string]$Text) if ('' -ne $script:Dir -or $Text -match 'winre|Fast Startup|reg unload') { Note "log $Text" } }
 function Invoke-FogDism {
     param([string[]]$Arguments, [long]$Total)
     $more = ''
@@ -141,6 +144,13 @@ function Invoke-FogDism {
 function Invoke-FogNative {
     param([string]$Exe, [string[]]$Arguments)
     if ('reg.exe' -eq $Exe) { return Invoke-FakeReg $Arguments }
+    if ('cmd.exe' -eq $Exe -and '' -ne $script:Dir) {
+        Note "cmd.exe $($Arguments -join ' ')"
+        $lines = $script:Dir -split '\|'
+        # dir writes its messages to stderr.
+        if (($Arguments -join ' ').Contains('2>nul')) { $lines = $lines -match '\A[A-Z]:\\' }
+        return $lines
+    }
     if ('dism.exe' -eq $Exe) { return @('Size : 9,000 bytes', 'Version : 10.0.26100', 'Edition : <undefined>') }
 }
 function Invoke-FogRetry { return @{ Status = 200 } }
