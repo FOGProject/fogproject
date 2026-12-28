@@ -3629,6 +3629,10 @@ msgstr "Anuluj ich zadania w kolejce i uwzględnij te komputery"
 msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
+#, fuzzy
+msgid "Cancel this task and create a new one."
+msgstr "Anuluj ich zadania w kolejce i uwzględnij te komputery"
+
 msgid "Canceled"
 msgstr "Anulowano"
 
@@ -6481,6 +6485,9 @@ msgstr ""
 msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine: one of them does not resolve, or one has only IPv4 and the other only IPv6. Correct the address, add the missing address to the storage node, or delete the storage node if it is gone."
 msgstr ""
 
+msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
+msgstr ""
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -8209,6 +8216,10 @@ msgstr "Identyfikatory dla %s"
 
 msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
 msgstr ""
+
+#, fuzzy
+msgid "If a new task fails too, delete this folder on the storage node"
+msgstr "Nie udało się utworzyć inwentaryzacji tego komputera"
 
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr "Po wyłączeniu klient nie wprowadzi zmian, dopóki wszyscy użytkownicy się nie wylogują"
@@ -20986,10 +20997,6 @@ msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 msgid "Unable to determine the suspected true host"
 msgstr "Nie można jednoznacznie ustalić właściwego komputera"
 
-#, fuzzy
-msgid "Unable to end the upload token of the task"
-msgstr "Nie można zaktualizować zadania"
-
 msgid "Unable to find master Storage Node"
 msgstr "Nie można znaleźć głównego węzła magazynu"
 
@@ -24425,6 +24432,10 @@ msgstr[2] "Problem"
 
 #~ msgid "Unable to delete file data"
 #~ msgstr "Nie można usunąć danych pliku"
+
+#, fuzzy
+#~ msgid "Unable to end the upload token of the task"
+#~ msgstr "Nie można zaktualizować zadania"
 
 #, fuzzy
 #~ msgid "Unable to load group members."
