@@ -22,7 +22,9 @@ run remove media
 run add smb media "$media" --users 'ann, @staff' --writable --network 10.0.5.0/24
 is "$rc" 0 "add --writable works"
 has "$out" "Added the SMB share media for $media, writable." "it says that the share is writable"
-is "$(cat "$S/etc/samba/fog-shares.conf")" "${readOnly/read only = yes/read only = no}" "one line differs from a read-only share"
+inherit='    inherit permissions = yes'
+is "$(grep -vxF "$inherit" "$S/etc/samba/fog-shares.conf")" "${readOnly/read only = yes/read only = no}" "two lines differ from a read-only share"
+is "$(grep -cxF "$inherit" "$S/etc/samba/fog-shares.conf")" 1 "a new file gets the rights of the folder, so the others of a group can change it"
 for n in 'write list =' 'admin users =' 'follow symlinks = no' 'wide links = no' 'guest ok = no' 'guest only = no' \
     'force user =' 'force group =' 'invalid users = S-1-22-1-0, root, toor, "zero user"' 'valid users = ann, @staff' 'hosts deny = ALL'; do
     grep -qxF "    $n" "$S/etc/samba/fog-shares.conf" && ok || bad "a writable share has the line: $n"
@@ -329,6 +331,18 @@ run add smb media "$media" --users ann --writable
 [[ ! -e $STUB/changes ]] && ok || bad "nothing is changed for the share" "$(cat "$STUB/changes" 2>/dev/null)"
 is "$(stat -c '%u %g %a' "$media")" "$before" "the owner and the mode of the folder stay"
 for n in setsebool semanage chcon chown chgrp setfacl; do rm "$work/bin/$n"; done
+
+# A name that the server does not know: a note, and the share is made.
+newServer
+known=$(id -un) knownGroup=$(getent group | awk -F: '$3 > 0 && $1 ~ /^[a-z]+$/ && !n++ { print $1 }')
+run add smb media "$media" --users "$known, @$knownGroup"
+[[ $rc -eq 0 && $out != *"does not know"* ]] && ok || bad "no note when the server knows each name" "$out"
+run remove media
+run add smb media "$media" --users "$known,no-such-user,@No Such Group,@$knownGroup" --writable
+is "$rc" 0 "add works with a name that the server does not know"
+has "$out" "This server does not know these names now: no-such-user, @No Such Group. They cannot open the share." "the note has these names only"
+has "$out" 'such as DOMAIN\name or @DOMAIN\name.' "and says how to write a name of a domain"
+run remove media
 
 # Who cannot write. root can write everywhere, so this needs another account.
 if [[ $EUID -ne 0 ]] && me=$(id -un 2>/dev/null); then
