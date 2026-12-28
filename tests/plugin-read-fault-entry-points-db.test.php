@@ -69,9 +69,10 @@ $lay = static function ($from, $to, array $files) {
     }
 };
 $lay($web . '/commons', $tree . '/commons', ['init.php', 'base.inc.php', 'text.php']);
-$lay($web . '/management', $tree . '/management', ['index.php']);
+$lay($web . '/management', $tree . '/management', ['index.php', 'login.php']);
 $lay($web . '/api', $tree . '/api', ['index.php']);
 $lay($web . '/service', $tree . '/service', ['getversion.php', 'checkcredentials.php']);
+$lay($web . '/status', $tree . '/status', ['freespace.php']);
 $lay($web, $tree, []);
 
 $name = wsafeSetup();
@@ -93,6 +94,9 @@ foreach (['Base', 'Db', 'Items', 'Pages', 'Router'] as $part) {
     $paths .= ' namespace FOG\\' . $part . ' { function filter_input($type, $name, $filter = FILTER_DEFAULT, $options = 0) {'
         . ' return INPUT_SERVER === $type ? ($_SERVER[$name] ?? null) : \\filter_input($type, $name, $filter, $options); } }';
 }
+// A fault while the HTML page is built: one of its texts cannot be translated.
+$paths .= ' namespace FOG\\Base { function _($text) { if ("Try again" === $text && getenv("PROBE_NO_PAGE")) {'
+    . ' throw new \\RuntimeException("no page"); } return \\_($text); } }';
 file_put_contents($tree . '/commons/fogpaths.php', $paths);
 /**
  * Writes the configuration of the copied tree.
@@ -249,9 +253,133 @@ $pdo->exec('RENAME TABLE `pluginsAway` TO `plugins`');
 wsafeBreakSetting($pdo, 'FOG_PLUGINSYS_ENABLED');
 $bad = $run();
 $t->check('failed read: a session gets a 503', 503 === $bad['session']['status']);
-$t->check('with an error text', '' !== (string)(json_decode($bad['session']['body'], true)['error'] ?? ''));
 $t->check('and the session stays signed in', $bad['kept']);
-$t->check('failed read: a password sign-in gets a 503', 503 === $bad['login']['status']);
+$json = '{"error":"The list of plugins could not be read from the database. Try again.","title":"Service unavailable"}';
+$t->check(
+    'failed read: a password sign-in gets a 503 in JSON',
+    503 === $bad['login']['status'] && $json === $bad['login']['body']
+);
+
+// ---- A person gets a page, a script gets JSON, and the way out works.
+$cookie = ['HTTP_COOKIE' => 'PHPSESSID=' . $sid];
+$signedIn = 'FOG_USER|i:1;';
+// Each case starts signed in, and reads the audit rows that it adds.
+$ask = static function (
+    $query,
+    array $env = [],
+    $body = '',
+    $file = 'management/index.php',
+    $data = null
+) use (
+    $request,
+    $session,
+    $cookie,
+    $signedIn,
+    $pdo
+) {
+    file_put_contents($session, null === $data ? $signedIn : $data);
+    $last = (int)$pdo->query('SELECT MAX(`alID`) FROM `auditLog`')->fetchColumn();
+    $r = $request($file, $query, $env + $cookie, $body);
+    $r['signedin'] = false !== strpos((string)@file_get_contents($session), $signedIn);
+    $r['audit'] = $pdo->query(
+        'SELECT `alType`, `alCreatedBy`, `alSubjectLabel` FROM `auditLog` WHERE `alID` > ' . $last
+        . " AND `alType` IN ('auth.logout', 'impersonation.end') ORDER BY `alID`"
+    )->fetchAll(\PDO::FETCH_NUM);
+    return $r;
+};
+$isPage = static function ($r) {
+    return 503 === $r['status']
+        && 0 === strpos((string)($r['headers']['content-type'] ?? ''), 'text/html')
+        && false !== strpos($r['body'], '<title>Service unavailable</title>')
+        && false !== strpos($r['body'], 'The list of plugins could not be read from the database. Try again.')
+        && false !== strpos($r['body'], '<a href="../management/index.php?node=logout">Sign out</a>');
+};
+$again = static function ($r) {
+    return preg_match('#<a href="([^"]*)">Try again</a>#', $r['body'], $m) ? $m[1] : null;
+};
+$page = $ask('node=host&sub=list');
+$t->check('failed read: a person gets a page', $isPage($page));
+$t->check('and "Try again" is the same address', '/fog/management/index.php?node=host&amp;sub=list' === $again($page));
+$t->check('and it loads no other file', 0 === preg_match('/<(script|link|img)|url\(|@import|src=/i', $page['body']));
+foreach (['XMLHttpRequest', 'AjaxPageLink', '0'] as $with) {
+    $r = $ask('node=host&sub=list', ['HTTP_X_REQUESTED_WITH' => $with]);
+    $t->check(
+        "failed read: X-Requested-With '$with' gets the JSON",
+        503 === $r['status'] && $json === $r['body']
+            && 'application/json' === ($r['headers']['content-type'] ?? '')
+    );
+}
+$t->check('failed read: the local login page gives the page too', $isPage($ask('node=home', [], '', 'management/login.php')));
+// FOGURLRequests reads status/*.php with the user's cookie and no header.
+foreach (['status/freespace.php', 'service/getversion.php'] as $file) {
+    $r = $ask('', [], '', $file);
+    $t->check(
+        "failed read: $file gets the JSON without the header",
+        503 === $r['status'] && $json === $r['body'] && $r['signedin']
+    );
+}
+foreach (['//evil.example/x','/\\evil.example/x', 'https://evil.example/x', "/\t/evil.example", ''] as $uri) {
+    $r = $ask('node=home', ['REQUEST_URI' => $uri]);
+    $t->check(
+        'an address that is not a path here is not in the page: ' . json_encode($uri),
+        $isPage($r) && '../management/index.php' === $again($r)
+    );
+}
+$r = $ask('node=home', ['REQUEST_URI' => '/fog/management/index.php?a="><b>\'']);
+$t->check(
+    'an address is escaped',
+    $isPage($r) && '/fog/management/index.php?a=&quot;&gt;&lt;b&gt;&#039;' === $again($r)
+);
+$r = $ask('node=home', ['PROBE_NO_PAGE' => '1']);
+$t->check('a fault while the page is built still gives the 503', 503 === $r['status'] && $json === $r['body']);
+$t->check('and the log has the cause', false !== strpos($r['log'], 'FOG requirePlugins: no page'));
+
+// Only a sign-out goes on without the plugins.
+$refused = [
+    'a node in capitals' => ['node=Logout'],
+    'a node with a space' => ['node=%20logout'],
+    'a node that is encoded twice' => ['node=logou%2574'],
+    'a node that is an array' => ['node[]=logout'],
+    'another node with logout in the body' => ['node=host', 'node=logout'],
+    'a sub that a page answers' => ['node=logout&sub=requestClientInfo&configure=1'],
+    'that sub in the body' => ['node=logout', 'sub=requestClientInfo&configure=1'],
+    'that sub, encoded twice' => ['node=logout&sub=requestClientInf%256f&configure=1'],
+    'any other sub' => ['node=logout&sub=list'],
+    'a sign-in to the sign-out address' => ['node=logout', 'login=1&uname=snapshot&upass=wrong'],
+    'another script' => ['node=logout', '', 'service/getversion.php'],
+];
+foreach ($refused as $what => $case) {
+    $r = $ask($case[0], [], $case[1] ?? '', $case[2] ?? 'management/index.php');
+    $t->check("failed read: $what is no sign-out", 503 === $r['status'] && $r['signedin'] && [] === $r['audit']);
+}
+$row = ['auth.logout', 'snapshot', 'snapshot'];
+$isOut = static function ($r, array $rows) {
+    return 308 === $r['status'] && '../management/index.php' === ($r['headers']['location'] ?? '')
+        && !$r['signedin'] && $rows === $r['audit'];
+};
+$outs = [
+    'by the link' => ['node=logout'],
+    'from the local login page' => ['node=logout', [], '', 'management/login.php'],
+    'by a POST' => ['', [], 'node=logout'],
+    'by a script' => ['node=logout', ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']],
+];
+foreach ($outs as $what => $case) {
+    $t->check("failed read: a sign-out $what works, and names the person", $isOut($ask(...$case), [$row]));
+}
+// The mask is user 2. Its end names both, and the sign-out the administrator.
+$mask = $signedIn . 'FOG_IMPERSONATE|i:2;FOG_IMPERSONATE_SPAN|s:4:"span";';
+$out = $ask('node=logout', [], '', 'management/index.php', $mask);
+$t->check(
+    'failed read: a sign-out ends an impersonation first',
+    $isOut($out, [['impersonation.end', 'snapshot', 'second'], $row])
+);
+$r = $ask('node=home', [], '', 'management/index.php', $mask);
+$t->check('and nothing else ends it', $isPage($r) && $r['signedin'] && [] === $r['audit']);
+// The role is for another network now. The row still names the person.
+$pdo->exec("UPDATE `roles` SET `rAllowedNetworks` = '198.51.100.0/24' WHERE `rID` = 1");
+$t->check('failed read: a sign-out from any network names the person', $isOut($ask('node=logout'), [$row]));
+$pdo->exec("UPDATE `roles` SET `rAllowedNetworks` = '' WHERE `rID` = 1");
+
 // The API answers in its own form, for every way to sign in.
 foreach (['token' => 'a token', 'apisession' => 'a session at the API', 'oauth' => 'the token endpoint'] as $case => $who) {
     $t->check(

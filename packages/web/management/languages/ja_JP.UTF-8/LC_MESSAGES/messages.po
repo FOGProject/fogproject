@@ -15386,6 +15386,10 @@ msgstr "%s でサインイン"
 msgid "Sign in with Kerberos"
 msgstr "%s でサインイン"
 
+#, fuzzy
+msgid "Sign out"
+msgstr "サインイン"
+
 msgid "Sign-in failed"
 msgstr "サインインに失敗しました"
 
@@ -20502,6 +20506,9 @@ msgstr "信頼の起点となる証明書バンドル"
 
 msgid "Trusted Node CIDRs"
 msgstr "信頼するノードの CIDR 範囲"
+
+msgid "Try again"
+msgstr ""
 
 msgid "Trying Snapin hash for"
 msgstr "次のスナップインのハッシュ値を取得しています:"

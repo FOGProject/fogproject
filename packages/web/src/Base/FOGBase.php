@@ -1320,12 +1320,36 @@ abstract class FOGBase
      * needs a sign-in must not go on without the plugins (#3909). A request
      * that needs none goes on. Route answers for the API.
      *
+     * @param bool $page Whether a person can be reading the answer, so that a
+     *                   request without X-Requested-With gets an HTML page.
+     *                   The header has any value: the page loader
+     *                   of fog.common.js sends its own, and shows the JSON
+     *                   error as a toast.
+     *
      * @return void
      */
-    protected static function requirePlugins()
+    protected static function requirePlugins($page = false)
     {
         if (!self::$pluginsUnread) {
             return;
+        }
+        if ($page && !isset($_SERVER['HTTP_X_REQUESTED_WITH'])) {
+            try {
+                $html = self::_unavailablePage();
+            } catch (\Throwable $e) {
+                // The request must still end here, so it gets the JSON.
+                $html = '';
+                // error_log(), not logFault(): that one reads the storage zone
+                // from the database, which just failed.
+                error_log('FOG requirePlugins: ' . $e->getMessage());
+            }
+            if ('' !== $html) {
+                HTTPResponseCodes::breakHead(
+                    HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                    $html,
+                    'text/html; charset=utf-8'
+                );
+            }
         }
         HTTPResponseCodes::breakHead(
             HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
@@ -1336,6 +1360,49 @@ abstract class FOGBase
                 ]
             )
         );
+    }
+    /**
+     * The page a person gets when the installed plugins are not known.
+     *
+     * It stands alone: the page shell reads settings and runs hooks, and
+     * those need the database and the plugins that are missing here.
+     *
+     * @return string
+     */
+    private static function _unavailablePage(): string
+    {
+        // The browser follows this address, so it must stay on this server:
+        // a second slash or a backslash would name another host.
+        $again = (string)($_SERVER['REQUEST_URI'] ?? '');
+        if (1 !== preg_match('#^/(?![/\\\\])[^\x00-\x20\x7f]*$#D', $again)) {
+            $again = '../management/index.php';
+        }
+        return '<!DOCTYPE html>'
+            . '<html lang="' . \Initiator::e(\Initiator::languageCode((string)($_SESSION['FOG_LANG'] ?? 'en'))) . '">'
+            . '<head><meta charset="utf-8"/>'
+            . '<meta name="viewport" content="width=device-width, initial-scale=1"/>'
+            . '<title>' . \Initiator::e(_('Service unavailable')) . '</title>'
+            . '<style>'
+            . ':root{color-scheme:light dark}'
+            . 'body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
+            . 'background:#eef1f5;color:#212529;font:16px/1.5 system-ui,sans-serif}'
+            . 'main{box-sizing:border-box;width:100%;max-width:32rem;margin:1rem;padding:2rem;'
+            . 'background:#fff;border-top:3px solid #3c8dbc;border-radius:.375rem}'
+            . 'h1{margin:0 0 .5rem;font-size:1.5rem}p{margin:0 0 1.5rem}'
+            . 'nav{display:flex;flex-wrap:wrap;gap:.75rem}'
+            . 'a{padding:.5rem 1rem;border:1px solid #2e6f96;border-radius:.375rem;color:#2e6f96;text-decoration:none}'
+            . 'a:first-child{background:#2e6f96;color:#fff}'
+            . '@media (prefers-color-scheme:dark){'
+            . 'body{background:#1b1f23;color:#dee2e6}main{background:#272c31}'
+            . 'a:last-child{border-color:#8ec5e6;color:#8ec5e6}}'
+            . '</style></head>'
+            . '<body><main>'
+            . '<h1>' . \Initiator::e(_('Service unavailable')) . '</h1>'
+            . '<p>' . \Initiator::e(_('The list of plugins could not be read from the database. Try again.')) . '</p>'
+            . '<nav>'
+            . '<a href="' . \Initiator::e($again) . '">' . \Initiator::e(_('Try again')) . '</a>'
+            . '<a href="../management/index.php?node=logout">' . \Initiator::e(_('Sign out')) . '</a>'
+            . '</nav></main></body></html>';
     }
     /**
      * Converts our string if needed.

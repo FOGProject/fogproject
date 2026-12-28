@@ -16759,6 +16759,10 @@ msgid "Sign in with Kerberos"
 msgstr ""
 
 #, fuzzy
+msgid "Sign out"
+msgstr "firmato"
+
+#, fuzzy
 msgid "Sign-in failed"
 msgstr "Caricamento non riuscito"
 
@@ -22115,6 +22119,9 @@ msgid "Trust anchor bundle"
 msgstr ""
 
 msgid "Trusted Node CIDRs"
+msgstr ""
+
+msgid "Try again"
 msgstr ""
 
 msgid "Trying Snapin hash for"

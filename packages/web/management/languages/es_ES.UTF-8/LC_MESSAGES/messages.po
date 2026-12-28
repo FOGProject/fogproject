@@ -17040,6 +17040,10 @@ msgid "Sign in with Kerberos"
 msgstr ""
 
 #, fuzzy
+msgid "Sign out"
+msgstr "Línea"
+
+#, fuzzy
 msgid "Sign-in failed"
 msgstr "Carga ha fallado: %s"
 
@@ -22459,6 +22463,9 @@ msgid "Trust anchor bundle"
 msgstr ""
 
 msgid "Trusted Node CIDRs"
+msgstr ""
+
+msgid "Try again"
 msgstr ""
 
 #, fuzzy

@@ -16959,6 +16959,10 @@ msgid "Sign in with Kerberos"
 msgstr ""
 
 #, fuzzy
+msgid "Sign out"
+msgstr "签"
+
+#, fuzzy
 msgid "Sign-in failed"
 msgstr "加载失败： %s"
 
@@ -22369,6 +22373,9 @@ msgid "Trust anchor bundle"
 msgstr ""
 
 msgid "Trusted Node CIDRs"
+msgstr ""
+
+msgid "Try again"
 msgstr ""
 
 #, fuzzy

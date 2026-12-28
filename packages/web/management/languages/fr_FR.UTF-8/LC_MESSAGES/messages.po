@@ -15776,6 +15776,10 @@ msgstr "Connectez-vous avec %s"
 msgid "Sign in with Kerberos"
 msgstr "Connectez-vous avec %s"
 
+#, fuzzy
+msgid "Sign out"
+msgstr "Se connecter"
+
 msgid "Sign-in failed"
 msgstr "Échec de la connexion"
 
@@ -20970,6 +20974,9 @@ msgstr "Ensemble d'ancres de confiance"
 
 msgid "Trusted Node CIDRs"
 msgstr "Plages CIDR des nœuds de confiance"
+
+msgid "Try again"
+msgstr ""
 
 msgid "Trying Snapin hash for"
 msgstr "Calcul de l'empreinte du snapin pour"

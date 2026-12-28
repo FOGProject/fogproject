@@ -15708,6 +15708,10 @@ msgstr "Zaloguj się przez %s"
 msgid "Sign in with Kerberos"
 msgstr "Zaloguj się przez %s"
 
+#, fuzzy
+msgid "Sign out"
+msgstr "Zaloguj się"
+
 msgid "Sign-in failed"
 msgstr "Logowanie nie powiodło się"
 
@@ -20889,6 +20893,9 @@ msgstr "Zestaw kotwic zaufania"
 
 msgid "Trusted Node CIDRs"
 msgstr "Zaufane zakresy CIDR węzłów"
+
+msgid "Try again"
+msgstr ""
 
 msgid "Trying Snapin hash for"
 msgstr "Sprawdzanie skrótu pakietu dla"
