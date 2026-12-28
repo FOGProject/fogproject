@@ -19,11 +19,10 @@ use FOG\Base\FOGPage;
 use FOG\Db\DatabaseManager;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
-use FOG\Managers\PluginManager;
-use FOG\Net\CertExpiry;
-use FOG\Net\NetworkServices;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\Notices;
+use FOG\Util\SavedPrefs;
 use FOG\Util\VersionLabel;
 
 /**
@@ -135,6 +134,13 @@ class DashboardPage extends FOGPage
                 ($StorageNode->isMaster ? ' data-master="1"' : ''),
                 \Initiator::e($StorageNode->name)
             );
+            // The bandwidth graph polls status/bandwidth.php, which an
+            // external node (a NAS) does not have. Skip it for the graph; the
+            // three lists below stay parallel to each other.
+            if ($StorageNode->isExternal) {
+                unset($StorageNode);
+                continue;
+            }
             self::$_nodeNames[] = $StorageNode->name;
             self::$_nodeURLs[] = sprintf(
                 '%sstatus/bandwidth.php?dev=%s',
@@ -232,9 +238,6 @@ class DashboardPage extends FOGPage
                 self::displayAlert($title, $agentPend, 'warning', true, true);
             }
         }
-        self::_pluginUpdateNotice();
-        self::_userTrackingRetentionNotice();
-        self::_certExpiryNotice();
         $SystemUptime = self::$FOGCore->systemUptime();
         $fields = [
             _('Web Server') => filter_input(
@@ -562,6 +565,55 @@ class DashboardPage extends FOGPage
             . '</div>';
     }
     /**
+     * The notices above every page (#3974), as JSON.
+     *
+     * "now" is the time of this server, so that a browser with a wrong clock
+     * still hides a notice for a week.
+     *
+     * @return void
+     */
+    public function notices()
+    {
+        header('Content-type: application/json');
+        $now = time();
+        $fresh = '1' === filter_input(INPUT_GET, 'fresh');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'now' => $now,
+                    'notices' => Notices::visible($fresh, $now, $_SESSION)
+                ],
+                // One bad byte in the text of a plugin must not hide the rest.
+                JSON_INVALID_UTF8_SUBSTITUTE
+            )
+        );
+    }
+    /**
+     * What FOG remembers for the signed-in user (#3975), as JSON, for the
+     * Preferences dialog.
+     *
+     * @return void
+     */
+    public function savedprefs()
+    {
+        header('Content-type: application/json');
+        try {
+            $code = HTTPResponseCodes::HTTP_SUCCESS;
+            $saved = SavedPrefs::listed(
+                (int)self::$FOGUser->get('id'),
+                self::menuTitles(),
+                time()
+            );
+        } catch (\Throwable $e) {
+            self::logFault('Saved preferences: ' . $e->getMessage());
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $saved = ['error' => _('The saved preferences cannot be read.')];
+        }
+        // One bad byte in a key must not hide the rest.
+        $this->jsonSend($code, json_encode($saved, JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+    /**
      * Gets the client count active/used/queued
      *
      * @return void
@@ -598,6 +650,24 @@ class DashboardPage extends FOGPage
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }
     /**
+     * The disk usage answer for an external node: free space is unknown.
+     *
+     * @return array
+     */
+    public static function externalDiskUsage(): array
+    {
+        return [
+            '_labels' => [
+                _('Free'),
+                _('Used')
+            ],
+            'free' => 0,
+            'used' => 0,
+            'error' => _('Free space is not available for external storage'),
+            'title' => _('External storage')
+        ];
+    }
+    /**
      * Gets the disk usage of the selected node.
      *
      * @return void
@@ -605,6 +675,14 @@ class DashboardPage extends FOGPage
     public function diskusage()
     {
         header('Content-type: application/json');
+        // An external node has no freespace.php to ask: say so, with a 200,
+        // so the chart shows the message instead of an offline node.
+        if ($this->obj->get('isExternal')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                json_encode(self::externalDiskUsage())
+            );
+        }
         $url = sprintf(
             '%s://%s/fog/status/freespace.php?path=%s',
             self::$httpproto,
@@ -929,154 +1007,5 @@ class DashboardPage extends FOGPage
         }
         unset($ids, $urls, $datas);
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($versions));
-    }
-    /**
-     * Says that installed plugins need a database update, to a user whom the
-     * update's post accepts.
-     *
-     * @return void
-     */
-    private static function _pluginUpdateNotice()
-    {
-        if (!Authorization::can(
-            Authorization::resolvePagePermission('plugin', 'upgrade', true)
-        )) {
-            return;
-        }
-        $pluginsNeedingUpdate = (new PluginManager())
-            ->getPluginsNeedingUpdate();
-        $pluginUpdateCount = count($pluginsNeedingUpdate);
-        if ($pluginUpdateCount < 1) {
-            return;
-        }
-        $title = $pluginUpdateCount
-            . ' '
-            . (
-                $pluginUpdateCount != 1 ?
-                _('plugins need a database update') :
-                _('plugin needs a database update')
-            );
-        $pluginPend = sprintf(
-            '%s <a href="?node=%s"><b>%s</b></a> %s',
-            _('Click'),
-            'plugin',
-            _('here'),
-            _('to apply the update.')
-        );
-        self::displayAlert($title, $pluginPend, 'warning', true, true);
-    }
-    /**
-     * Tells an upgrading admin that host login records are kept forever.
-     *
-     * ADR 0023 Decision 7. A new install gets a bounded window from the
-     * installer; an upgrade deliberately does NOT, because silently deleting
-     * records the administrator never chose to hold OR to delete is wrong --
-     * some of them are legally required to retain it, and a privacy control
-     * that destroys evidence someone must keep is not a privacy win. What the
-     * decision asks for instead is that the choice be visible and
-     * unavoidable, which is this.
-     *
-     * Three conditions, and each one removes a way of being noise:
-     *
-     * - Only to a holder of `audit.manage`. That is the permission the
-     *   retention settings are gated on (ADR 0021 Decision 9), so anyone else
-     *   cannot act on the notice and cannot even see the field it points at.
-     * - Only while the window is 0. Choosing a window silences it, including
-     *   choosing 0 deliberately later -- but a fresh 0 on an upgrade is the
-     *   state nobody chose.
-     * - Only when the table actually holds rows. A server that has never
-     *   recorded a login has no privacy question to answer yet.
-     *
-     * Dismissible and recurring, the same as the pending-host notice above:
-     * it is meant to keep asking until somebody decides.
-     *
-     * @return void
-     */
-    private static function _userTrackingRetentionNotice()
-    {
-        if (!Authorization::can('audit.manage')) {
-            return;
-        }
-        if ((int) self::getSetting('FOG_USERTRACKING_RETENTION_DAYS') > 0) {
-            return;
-        }
-        if (Route::getCount('usertracking') < 1) {
-            return;
-        }
-        self::displayAlert(
-            _('Host login records are kept forever'),
-            sprintf(
-                // The link opens FOG Settings filtered to the retention
-                // setting this notice is about.
-                '%s <a href="?node=about&sub=settings&search=FOG_USERTRACKING_RETENTION_DAYS"><b>%s</b></a> %s',
-                _('This server records which person signed in to which '
-                    . 'machine, and when, and no retention window is set. '
-                    . 'Click'),
-                _('here'),
-                _('to choose one under Logging Settings, or to confirm that '
-                    . 'keeping them is what you want.')
-            ),
-            'warning',
-            true,
-            true
-        );
-    }
-    /**
-     * Warns an admin that the served HTTPS certificate is near its end or
-     * past it (#2590).
-     *
-     * The end time is cached for CertExpiry::CACHE_TTL, so the page does not
-     * open a TLS connection to this server on every load. No banner when no
-     * HTTPS listener answers or the certificate cannot be read. It shows to
-     * whoever can see the Dashboard.
-     *
-     * @return void
-     */
-    private static function _certExpiryNotice()
-    {
-        try {
-            // The session is the second tier when the cache file cannot be
-            // written. Without a session, only the file serves.
-            $none = null;
-            $session = &$none;
-            if (PHP_SESSION_ACTIVE === session_status()) {
-                $session = &$_SESSION;
-            }
-            $validTo = CertExpiry::cached(
-                function () {
-                    return CertExpiry::servedExpiry(new NetworkServices());
-                },
-                FOG_CACHE_DIR . DS . 'cert-expiry.cache.json',
-                time(),
-                $session
-            );
-            $banner = CertExpiry::banner(
-                CertExpiry::daysLeft($validTo, time())
-            );
-        } catch (\Throwable $ex) {
-            // The check cannot tell: no banner.
-            return;
-        }
-        if (null === $banner) {
-            return;
-        }
-        self::displayAlert(
-            'danger' === $banner['level']
-                ? _('The HTTPS certificate has expired')
-                : sprintf(
-                    ngettext(
-                        'The HTTPS certificate expires in %d day',
-                        'The HTTPS certificate expires in %d days',
-                        $banner['days']
-                    ),
-                    $banner['days']
-                ),
-            \Initiator::e(
-                _('Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web')
-            ),
-            $banner['level'],
-            true,
-            true
-        );
     }
 }

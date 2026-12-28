@@ -91,6 +91,14 @@ body.
   hour. Each pass derives its work again from the `.done` files and the result
   files on the node disk, and the master answers a repeated report with ok, so
   no queue is needed.
+- **D9. The main server has a key too.** Added 2026-12-25 for the signed file
+  check (ADR 0063, D15). The installer runs `maintenance/main_node_key.php` as
+  root on the main server, and it writes the database with no network request.
+  It accepts only an address that is on an interface of this machine, and only
+  node records that exist. D3 holds: a different key never replaces a trusted
+  one. The key stays root-only (0600, in a 0700 folder). A key therefore does
+  not mean "a storage node": the check of an archived deployment also asks if
+  the record is this machine.
 
 ## Known gaps
 

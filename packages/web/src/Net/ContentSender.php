@@ -12,6 +12,8 @@
  */
 namespace FOG\Net;
 
+use FOG\Util\SyncPathRules;
+
 /**
  * The send path of ADR 0046, step 1: PHP decides, the web server sends.
  *
@@ -66,15 +68,19 @@ class ContentSender
      * True when the web server gave PHP a send path: a known header name
      * and a store root.
      *
+     * @param string|null $poolRoot selected pool root, or null for the legacy root
      * @return bool
      */
-    public static function available(): bool
+    public static function available(?string $poolRoot = null): bool
     {
+        $root = rtrim(self::root(), '/');
         return in_array(
             self::_serverVar('FOG_SEND_HEADER'),
             [self::NGINX_HEADER, self::APACHE_HEADER],
             true
-        ) && self::root() !== '';
+        ) && '' !== $root && (null === $poolRoot
+            || rtrim($poolRoot, '/') === $root
+            || '' !== self::_poolLocation(rtrim($poolRoot, '/')));
     }
     /**
      * The image store the web server may send from, or ''.
@@ -85,6 +91,7 @@ class ContentSender
     {
         return self::_serverVar('FOG_SEND_ROOT');
     }
+
     /**
      * Replace header() for a test. Null restores header().
      *
@@ -105,21 +112,30 @@ class ContentSender
      * is not a regular readable file. The file is never read here.
      *
      * @param string $absPath the file to send
+     * @param string|null $poolRoot selected pool root, or null for the legacy root
      *
      * @return bool true when the headers were emitted
      */
-    public static function send(string $absPath): bool
+    public static function send(string $absPath, ?string $poolRoot = null): bool
     {
-        if (!self::available()) {
+        if (!self::available($poolRoot)) {
             return false;
         }
-        $root = realpath(self::root());
+        $configured = self::root();
+        $location = self::NGINX_LOCATION;
+        $extra = null !== $poolRoot && rtrim($poolRoot, '/') !== rtrim($configured, '/');
+        if ($extra) {
+            $configured = rtrim($poolRoot, '/');
+            $location = self::_poolLocation($configured);
+        }
+        $root = realpath($configured);
         $real = realpath($absPath);
         // A store at "/" would put every file on the box inside it.
-        if ($root === false || $root === '/' || !is_dir($root)) {
+        if ($root === false || $root === '/' || !is_dir($root) || ($extra && $root !== $configured)) {
             return false;
         }
         if ($real === false
+            || SyncPathRules::isPoolAliasPath($real)
             || strpos($real, $root . '/') !== 0
             || !is_file($real)
             || !is_readable($real)
@@ -141,7 +157,7 @@ class ContentSender
             return false;
         }
         if (self::_serverVar('FOG_SEND_HEADER') === self::NGINX_HEADER) {
-            $line = self::NGINX_HEADER . ': ' . self::NGINX_LOCATION
+            $line = self::NGINX_HEADER . ': ' . $location
                 . implode('/', array_map('rawurlencode', explode('/', $rel)));
         } else {
             // The configured root, not $root: XSendFilePath names the
@@ -149,7 +165,7 @@ class ContentSender
             // store that is a symlink to another disk still matches. Both
             // name the same file.
             $line = self::APACHE_HEADER . ': '
-                . rtrim(self::root(), '/') . '/' . $rel;
+                . rtrim($configured, '/') . '/' . $rel;
         }
         // Initiator::sanitizeOutput would otherwise run over the body the
         // web server substitutes, and any buffered output would precede it.
@@ -160,6 +176,19 @@ class ContentSender
         self::_emit('Content-Length: ' . $size);
         self::_emit($line);
         return true;
+    }
+
+    /** Match a resolved root only against entries installed in the vhost. */
+    private static function _poolLocation(string $root): string
+    {
+        foreach (explode(',', self::_serverVar('FOG_SEND_POOLS')) as $entry) {
+            if (preg_match('/^([1-9][0-9]*):([A-Za-z0-9+\/=]+)$/D', $entry, $matches)
+                && base64_decode($matches[2], true) === $root
+            ) {
+                return '/fog-internal-images-' . $matches[1] . '/';
+            }
+        }
+        return '';
     }
     /**
      * One header line, to the sink or to header().

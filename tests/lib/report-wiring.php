@@ -20,6 +20,8 @@
  * PHP version 7.4+
  */
 
+require_once __DIR__ . '/route-source.php';
+
 /**
  * The checks shared by every report built on ADR 0030's panel helpers.
  */
@@ -41,6 +43,8 @@ class FogReportWiring
      *                           silently stopped escaping a column, or
      *                           quietly started serving its own rows, is
      *                           exactly what this file exists to catch.
+     *                           'renderedHeader' can supply the real row for
+     *                           a report that resolves headings at runtime.
      *
      * @return string the report's source with comments stripped, for the
      *                caller's own report-specific assertions
@@ -155,18 +159,19 @@ class FogReportWiring
             false !== strpos($js, '#' . $tableId)
             && false !== strpos($code, "'" . $tableId . "'")
         );
-        // The whole array, not a fixed window of it. A 33-column grid's
-        // header does not fit in 600 characters, and a check that silently
-        // read half the array would have counted half the headers and
-        // failed for a reason that is not the one it names.
-        $hdrAt = strpos($code, '$this->headerData');
-        $hdrEnd = false === $hdrAt ? false : strpos($code, '];', $hdrAt);
-        $header = (false === $hdrAt || false === $hdrEnd)
-            ? ''
-            : substr($code, $hdrAt, $hdrEnd - $hdrAt);
+        if (isset($opts['renderedHeader'])) {
+            $headerCount = substr_count($opts['renderedHeader'], '<th ');
+        } else {
+            $hdrAt = strpos($code, '$this->headerData');
+            $hdrEnd = false === $hdrAt ? false : strpos($code, '];', $hdrAt);
+            $header = (false === $hdrAt || false === $hdrEnd)
+                ? ''
+                : substr($code, $hdrAt, $hdrEnd - $hdrAt);
+            $headerCount = substr_count($header, '_(');
+        }
         $t->check(
             "$slug: the header row has one cell per column",
-            count($wanted) === substr_count($header, '_(')
+            count($wanted) === $headerCount
         );
 
         // Columns a report deliberately does not escape in the browser --
@@ -182,9 +187,7 @@ class FogReportWiring
             )
         );
         if ([] !== $raw && '' !== $listem) {
-            $router = (string)@file_get_contents(
-                $web . '/src/Router/Route.php'
-            );
+            $router = fogRouteSource();
             $at = strpos($router, "case '" . $listem . "':");
             $span = false === $at
                 ? ''

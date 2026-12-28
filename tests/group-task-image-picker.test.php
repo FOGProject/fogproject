@@ -20,6 +20,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $src = $root . '/packages/web/src/';
 $read = function ($path) use ($src) {
@@ -28,7 +30,7 @@ $read = function ($path) use ($src) {
 $group = $read('Items/Group.php');
 $page = $read('Pages/GroupManagement.php');
 $sched = $read('Service/TaskScheduler.php');
-$route = $read('Router/Route.php');
+$route = fogRouteSource();
 $boot = $read('Boot/BootMenuBase.php');
 $queue = $read('TaskHandling/TaskQueue.php');
 
@@ -42,7 +44,7 @@ if (!preg_match(
     . '(,\s*array \$replaceTaskIDs = \[\],\s*&\$leftOutHostIDs = null'
     . '(,\s*\$splitByStorageGroup = false'
     . '(,\s*\$speedSplit = \'keep\',\s*array \$slowHostIDs = \[\]'
-    . '(,\s*\$firmwareFirst = false)?)?)?\s*)?\) \{#',
+    . '(,\s*\$firmwareFirst = false(,\s*\?int \$archiveGeneration = null)?)?)?)?\s*)?\) \{#',
     $group
 )) {
     $fails[] = 'Group::createImagePackage() has no trailing $imageID = 0 '
@@ -66,8 +68,11 @@ if (!preg_match(
 
 // The unicast rows carry the pick, falling back to the host's own image.
 if (!preg_match(
-    '#\$chosenImageID > 0\s*\?\s*\$chosenImageID\s*:\s*'
-    . '\(\$imageMap\[\$hostIDs\[\$i\]\] \?\? 0\)#',
+    '#\$imageMap = array_fill_keys\(\$hostids, \$chosenImageID\);\s*'
+    . 'if \(\$chosenImageID < 1\) \{[^}]*\$imageMap\[\$Host->id\] = \(int\)\$Host->imageID;#',
+    $group
+) || !preg_match(
+    '#\$row = \$rowImages\[\$imageMap\[\$hostIDs\[\$i\]\]\];\s*\$rowImageID = \$row\[\'imageID\'\];#',
     $group
 )) {
     $fails[] = 'the unicast task rows do not carry the picked image';

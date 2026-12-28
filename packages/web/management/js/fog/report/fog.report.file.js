@@ -559,6 +559,43 @@
           }
         });
       break;
+      // Performance Report
+      //
+      // Slow computers first, as the server orders them. A rate reads
+      // "120 (24 %)", so the three rate columns sort on the leading number.
+      // "not measured" sorts as 0. hostLink is markup the server built
+      // through entityLink(), which escapes the name, so it is the one
+      // column not passed through render.text().
+    case 'performance report':
+      $.fn.dataTable.ext.type.order['fog-rate-pre'] = function(text) {
+        return parseFloat(text) || 0;
+      };
+      var performanceTable = $('#performancereport-table'),
+        table = performanceTable.registerTable(null, {
+          order: [],
+          buttons: reportFileButtons,
+          columns: [
+            {data: 'hostLink'},
+            {data: 'model', render: $.fn.dataTable.render.text()},
+            {data: 'disk', render: $.fn.dataTable.render.text()},
+            {data: 'network', render: $.fn.dataTable.render.text()},
+            {data: 'cpu', render: $.fn.dataTable.render.text()},
+            {data: 'slow', render: $.fn.dataTable.render.text()},
+            {data: 'bottleneck', render: $.fn.dataTable.render.text()},
+            {data: 'date', render: $.fn.dataTable.render.text()}
+          ],
+          columnDefs: [
+            {targets: [2, 3, 4], type: 'fog-rate'}
+          ],
+          processing: true,
+          serverSide: false,
+          select: false,
+          ajax: {
+            url: windowedUrl(),
+            type: 'post'
+          }
+        });
+      break;
     case 'hardware report':
       var hardwareTable = $('#hardwarereport-table'),
         table = hardwareTable.registerTable(null, {

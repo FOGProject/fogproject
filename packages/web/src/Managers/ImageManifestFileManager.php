@@ -99,6 +99,32 @@ class ImageManifestFileManager extends FOGManagerController
         return (int)$row['bytes'];
     }
     /**
+     * generationSize() of every generation of some images, in one query.
+     *
+     * @param int[] $imageIDs The images.
+     *
+     * @return array image id => [generation => bytes]; a generation with no
+     *               manifest is left out
+     */
+    public function generationSizes(array $imageIDs)
+    {
+        $imageIDs = array_values(array_unique(array_map('intval', $imageIDs)));
+        if (count($imageIDs) < 1) {
+            return [];
+        }
+        $st = self::$DB->link()->prepare(
+            'SELECT `imfImageID`, `imfGeneration`, SUM(`imfSize`) AS `bytes` FROM `imageManifestFiles`'
+            . ' WHERE `imfImageID` IN (' . implode(',', array_fill(0, count($imageIDs), '?')) . ')'
+            . ' GROUP BY `imfImageID`, `imfGeneration`'
+        );
+        $st->execute($imageIDs);
+        $sizes = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $sizes[(int)$row['imfImageID']][(int)$row['imfGeneration']] = (int)$row['bytes'];
+        }
+        return $sizes;
+    }
+    /**
      * Records the manifest of one generation, in place of any earlier try.
      *
      * @param int    $imageID    The image.

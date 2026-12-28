@@ -105,12 +105,12 @@ const RECORD = [
     // The Hardware Models page declares every General input from the start
     // (#2651).
     'HardwareModel' => [0, 'edit', []],
+    'HardwareManufacturer' => [0, 'edit', []],
     // Image 13 -> 0, Printer 10 -> 0 and Snapin 20 -> 0 (#2748 slice 3a).
     'Image' => [0, 'edit', []],
     // Ipxe 13 -> 0 and StorageNode 30 -> 0 (#2748 slice 3b). StorageNode keeps
     // its two unrendered tabs: neither holds an input (RATCHET_UNRENDERED).
     'Ipxe' => [0, 'edit', []],
-    'Module' => [0, 'edit', []],
     'Printer' => [0, 'edit', []],
     'RegProfile' => [0, 'edit', []],
     // Role 6 -> 7 -> 0 and User 9 -> 0 (#2748 slice 4c). The 7 is the tasktype[]
@@ -316,6 +316,14 @@ function ratchetExtraStates()
             'type-cups' => [['config' => 'Cups'], 'a CUPS printer']
         ],
         'Image' => [
+            'wim' => [
+                ['engine' => 'wim'],
+                'a WIM image, which has the WIM Compression select (#3384)'
+            ],
+            'edition' => [
+                ['engine' => 'wim', 'wimSourceID' => 7],
+                'an image that uses the WIM file of another image (#3571)'
+            ],
             'unprotected' => [
                 ['protected' => '0', 'isEnabled' => '0', 'toReplicate' => '0'],
                 'an image with every box unchecked'
@@ -708,7 +716,8 @@ function ratchetPageScan(
         'adFieldsToDisplay' => ['$declare'],
         'newPMDisplay' => ['$noField'],
         'renderSiteTab' => [],
-        'hostArchSelector' => ['$extra']
+        'hostArchSelector' => ['$extra'],
+        '_siteScopeSelect' => ['$extra']
     ],
     $class = 'FOG\\Pages\\HostManagement'
 ) {
@@ -773,7 +782,7 @@ function ratchetScanPlans()
                 'hostSoftware', 'hostModules', 'hostPowermanagement', 'hostInventory',
                 '_enforceControl', '_softwareLevelCard', '_legacyClientVouchPanel',
                 'rejoinCandidateHtml', 'hostArchSelector', 'adFieldsToDisplay',
-                'newPMDisplay', 'renderSiteTab']
+                'newPMDisplay', 'renderSiteTab', '_siteScopeSelect']
         ],
         // The create forms share _printerFormSections(); the edit call
         // passes $edit, which the helper turns into $f and $none.
@@ -792,9 +801,11 @@ function ratchetScanPlans()
                 [
                     '/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab',
                     '/^(?:_bootPinModal|_bootPinModeFields)$/' => 'the Boot PIN modal: its inputs'
-                        . ' have no name, and the tab holds no form'
+                        . ' have no name, and the tab holds no form',
+                    '/^_wimEditions$/' => 'the WIM File tab: its input posts to'
+                        . ' sub=createwimedition, and the tab holds no form'
                 ],
-                [],
+                ['_wimCompressSelect' => ['$extra'], '_cleanBootEntriesSelect' => ['$extra']],
                 'FOG\\Pages\\ImageManagement'
             ],
             ['edit', 'imageGeneral', 'imageHosts', 'imageStoragegroups', 'imageIntegrity',
@@ -851,15 +862,6 @@ function ratchetScanPlans()
                 'FOG\\Pages\\BundleManagement'
             ],
             ['edit', 'bundleGeneral', '_fieldsFor']
-        ],
-        'Module' => [
-            [
-                ['edit'],
-                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
-                [],
-                'FOG\\Pages\\ModuleManagement'
-            ],
-            ['edit', 'moduleGeneral']
         ],
         'Site' => [
             [
@@ -1479,6 +1481,11 @@ function ratchetModel($model, $full, array $overrides = [])
     }
     // An id, so the tab forms carry their real sub=edit action.
     $obj->set('id', 1);
+    // A full image is not an edition of another one (#3571). The page of an
+    // edition draws four inputs only, and has a state of its own.
+    if ('Image' === $model) {
+        $obj->set('wimSourceID', '');
+    }
     // A found object, as a real edit page has: the page then emits the edit
     // baseline (fog-edit-base).
     $found = new \ReflectionProperty('FOG\\Base\\FOGController', 'found');
@@ -1831,6 +1838,14 @@ $classes = ratchetDerive();
 // renderEditTabs(). A scan that silently finds nothing, or the wrong pages,
 // cannot pass all of these.
 $viaTabs = ratchetDerive('edit', 'renderEditTabs');
+// ModuleManagement saves only the hosts of a module and draws no edit form
+// (#4043), so it has no input to count. edit-field-module-db.test.php sends the
+// fields of its old form and proves that they write nothing.
+$t->check(
+    'Module still saves through handleEditPost(), and still has no edit tabs',
+    array_key_exists('Module', $classes) && !array_key_exists('Module', $viaTabs)
+);
+unset($classes['Module']);
 $t->check(
     'the class set (editPost calls handleEditPost) equals the set whose'
     . ' edit() calls renderEditTabs',
@@ -2112,7 +2127,7 @@ foreach ($classes as $class => $model) {
         'RegProfile' => ['nextnumber', 'nextnumbershown'],
         // Slice 4c. tasktype[] is drawn only by the 'tasktypes' state.
         'Role' => ['allperm', 'permission[]', 'tasktypeall', 'tasktype[]'],
-        'User' => ['password', 'password_name']
+        'User' => ['password', 'password_name', 'enabled']
     ][$class] ?? [] as $name) {
         $t->check(
             "$class: a render drew the $name opt-out, and none declares it",
@@ -2140,7 +2155,8 @@ foreach ($classes as $class => $model) {
             'model', 'configFile', 'uri'],
         'Image' => ['name', 'description', 'path', 'compress', 'osID',
             'imageTypeID', 'imagePartitionTypeID', 'archID', 'format',
-            'protected', 'isEnabled', 'toReplicate'],
+            'protected', 'isEnabled', 'toReplicate', 'wimCompress',
+            'cleanBootEntries', 'wimRecovery', 'wimFastStartupOff'],
         'Snapin' => ['name', 'description', 'packtype', 'runWith', 'runWithArgs',
             'file', 'args', 'protected', 'isEnabled', 'toReplicate', 'hide',
             'beforeSoftware', 'os', 'timeout', 'returnCodes', 'rerunLimit'],
@@ -2152,7 +2168,6 @@ foreach ($classes as $class => $model) {
         'Ipxe' => ['name', 'description', 'params', 'args', 'regMenu', 'default',
             'hotkey', 'keysequence', 'order', 'submenu', 'parent'],
         'Bundle' => ['name', 'description'],
-        'Module' => ['name', 'description', 'shortName', 'isDefault'],
         'Site' => ['name', 'description'],
         'StorageGroup' => ['name', 'description', 'trustedcidrs'],
         'SyncPath' => ['name', 'path', 'isEnabled', 'toReplicate'],

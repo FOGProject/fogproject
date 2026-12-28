@@ -412,7 +412,7 @@ done
 # The 16 DHCP_ and DHCP6_ keys are not in the list: #2267 moved them to
 # .fognetwork (pinned by tests/fognetwork-file.test.sh).
 #
-# All 66 keys of the model are managed, and NOTHING ELSE is: adding a key to
+# All 67 keys of the model are managed, and NOTHING ELSE is: adding a key to
 # this array turns a hand-set key into a managed one, and the admin's value
 # starts being overwritten. That is a behavior change even though it looks
 # like documentation, so the count is asserted as well as the membership.
@@ -427,7 +427,7 @@ modelKeys="
     BOOT_tftp_options BOOT_uefi_bootfile BOOT_url_proto BOOT_url_proto_forced DB_backup_path
     DB_external DB_host DB_name DB_password
     DB_user
-    FOG_copy_back_old FOG_git_path FOG_install_lang FOG_install_mode
+    FOG_auto_update FOG_copy_back_old FOG_git_path FOG_install_lang FOG_install_mode
     FOG_install_type FOG_installed FOG_last_good_commit FOG_os_id
     FOG_os_name
     FOG_packages FOG_program_dir FOG_send_reports FOG_update_channel

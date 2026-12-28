@@ -13,13 +13,11 @@ $(function() {
         permAll = $('#role-perm-all'),
         permBoxes = $('.role-perm-box');
 
-    // While the administrator toggle is on, the matrix is display-only:
-    // disabled inputs don't submit, so the POST carries allperm alone.
+    // The administrator toggle ticks the whole matrix. The table's rule
+    // disables it while the toggle is on (fog.conditional.fields.js).
     function applyAllPerm() {
         if (permAll.is(':checked')) {
-            permBoxes.prop('checked', true).prop('disabled', true);
-        } else {
-            permBoxes.prop('disabled', false);
+            permBoxes.prop('checked', true);
         }
     }
 
@@ -40,9 +38,9 @@ $(function() {
 
     // ---------------------------------------------------------------
     // TASK TYPES TAB
-    // "All task types" stores tasktype.*, so while it is on the boxes are
-    // display-only, the same way the administrator toggle works above.
-    // A full access role renders everything disabled server side.
+    // "All task types" stores tasktype.*, so it ticks every box, and the
+    // table's rule disables them, the same way the administrator toggle works
+    // above. A full access role renders everything disabled server side.
     var taskTypeForm = $('#role-tasktype-form'),
         taskTypeFormBtn = $('#tasktype-send'),
         taskTypeAll = $('#role-tasktype-all'),
@@ -53,9 +51,7 @@ $(function() {
             return;
         }
         if (taskTypeAll.is(':checked')) {
-            taskTypeBoxes.prop('checked', true).prop('disabled', true);
-        } else {
-            taskTypeBoxes.prop('disabled', false);
+            taskTypeBoxes.prop('checked', true);
         }
     }
 

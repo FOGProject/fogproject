@@ -24,6 +24,7 @@
       if (err) {
         return;
       }
+      $.fogLoadNotices(true);
     });
   });
   exportBtn.on('click', function(e) {

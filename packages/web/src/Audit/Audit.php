@@ -21,6 +21,7 @@ use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\User;
 use FOG\Managers\AuditLogManager;
+use FOG\Router\RouteAuth;
 
 /**
  * Writes the audit trail.
@@ -123,6 +124,20 @@ class Audit extends FOGBase
     const OAUTH_TOKEN_ISSUED = 'oauth.token.issued';
     const OAUTH_TOKEN_REFUSED = 'oauth.token.refused';
     /*
+     * The Create replication token card on Remote FOG Servers (#3043). It
+     * makes an API-only user, grants it the role Remote Image Replication and
+     * issues one token (APIToken::generate writes TOKEN_ISSUED). The token
+     * is never recorded.
+     */
+    const REMOTE_PULL_USER_CREATED = 'remoteserver.pulluser.created';
+    const REMOTE_PULL_ROLE_GRANTED = 'remoteserver.pulluser.role';
+    /*
+     * Host binding on Remote FOG Servers (#3680). The subject is the local
+     * host. The change rows name the source server and the source host.
+     */
+    const REMOTE_HOST_BIND = 'remote.host.bind';
+    const REMOTE_HOST_RELEASE = 'remote.host.release';
+    /*
      * Boot PIN lifecycle (#2213). A PIN is a credential the iPXE menu
      * accepts for one multicast session. Recorded on issue and revoke, on a
      * use, and on a refusal -- a wrong PIN, or a key that is locked out. The
@@ -135,6 +150,19 @@ class Audit extends FOGBase
     // An administrator who holds bootpin.reveal read an image PIN again.
     // Recorded as the PIN's id, never the PIN.
     const BOOTPIN_REVEALED = 'bootpin.revealed';
+    /*
+     * An administrator asked a storage node to turn a marked share on or off
+     * (#3818). The subject is the node. The text names the share and on or
+     * off.
+     */
+    const NODESHARE_SWITCH = 'nodeshare.switch';
+    /*
+     * Deploy by hardware model (#3584). A machine with no login started the
+     * image of its model, or was refused one. The strings the machine
+     * reported are in the text.
+     */
+    const MODEL_DEPLOY_STARTED = 'modeldeploy.started';
+    const MODEL_DEPLOY_REFUSED = 'modeldeploy.refused';
     /*
      * iPXE menu item passwords (#2254). An administrator sets or clears the
      * password on a menu item; a technician at the iPXE menu opens a
@@ -205,21 +233,53 @@ class Audit extends FOGBase
     const IMAGE_GENERATION_DELETE_REQUESTED = 'image.generation.delete.requested';
     // The same, for a protect, an unprotect or a label (S5).
     const IMAGE_GENERATION_UPDATE_REQUESTED = 'image.generation.update.requested';
+    // An administrator imports one index of a WIM file (#3574), at the web
+    // page or at the API. The subject is the image; the text names the index.
+    // Reading the list of editions writes no row.
+    const IMAGE_WIM_IMPORTED = 'image.wim.imported';
+    // An administrator makes a new image from the WIM file of another image
+    // (#3571). The subject is the new image; the text names the index.
+    const IMAGE_WIM_EDITION_CREATED = 'image.wim.edition.created';
+    // An administrator changes the imaging engine of an image that has no
+    // data (#3690). The subject is the image; the text names both engines. A
+    // preview and a refusal write no row.
+    const IMAGE_ENGINE_CHANGED = 'image.engine.changed';
+    // The same for an image with data (#3643): FOG deletes its files first
+    // (ImageEngineJob). The subject is the image; the text names both engines.
+    // An administrator asks for it, retries it or cancels it. The file delete
+    // queue service writes the last one, when the job stops, and it writes
+    // IMAGE_ENGINE_CHANGED at the end.
+    const IMAGE_ENGINE_DELETE_REQUESTED = 'image.engine.delete.requested';
+    const IMAGE_ENGINE_DELETE_RETRIED = 'image.engine.delete.retried';
+    const IMAGE_ENGINE_DELETE_CANCELED = 'image.engine.delete.canceled';
+    const IMAGE_ENGINE_DELETE_STOPPED = 'image.engine.delete.stopped';
     // An administrator settles a landing that never confirmed (#2961): the
     // branch copy is confirmed as the newest, or the primary copy is used
     // again. The subject is the image; the text names the group.
     const IMAGE_NEWEST_COPY_CONFIRMED = 'image.newestcopy.confirmed';
     const IMAGE_NEWEST_COPY_PRIMARY_USED = 'image.newestcopy.primary';
+    // The button "Turn on for WIM imaging" turned a switch on (#3670). One row
+    // for each storage node, the subject; the text names the settings.
+    const STORAGENODE_WIM_TURNED_ON = 'storagenode.wim.turnedon';
+    // A user asks for a Sync now of a sync item (#3848), at the web page. The
+    // subject is the item; the text names the folder and the nodes. A refusal
+    // writes a row too, with the reason.
+    const SYNCPATH_SYNCNOW_REQUESTED = 'syncpath.syncnow.requested';
+    // A Sync now of a sync item on one storage node ended (#3848), well or
+    // not. The replicator writes it as MACHINE_ACTOR. The subject is the item;
+    // the text names the node and the result.
+    const SYNCPATH_SYNCNOW_ENDED = 'syncpath.syncnow.ended';
     // The authSource of those service rows: the daemon that wrote them.
     const SOURCE_IMAGE_VERIFY = 'image-verify';
     const SOURCE_REPLICATOR = 'replicator';
+    const SOURCE_FILE_DELETER = 'file-deleter';
     /**
      * How much of a failure reason markOutcome() stores.
      */
     const MAX_DETAIL = 512;
     /**
      * The synthetic actor for a write no person made. Also for one made during
-     * an impersonation when the administrator's name cannot be read (_actor()).
+     * an impersonation when the administrator's name cannot be read (actor()).
      *
      * FOGController::save()'s createdBy auto-fill uses this same constant
      * when no user is valid, so every table names the server the same way.
@@ -299,7 +359,7 @@ class Audit extends FOGBase
     {
         return [
             'correlationID' => self::correlationID(),
-            'createdBy' => $row['createdBy'] ?? self::_actor(),
+            'createdBy' => $row['createdBy'] ?? self::actor(),
             'ip' => (string)self::$remoteaddr,
             'authSource' => $row['authSource'] ?? self::_authSource(),
             'type' => (string)($row['type'] ?? ''),
@@ -368,22 +428,32 @@ class Audit extends FOGBase
 
         $before = self::$_current;
         self::$_current = $audit;
+        if (self::DENIED === (string)($row['outcome'] ?? '')) {
+            // A refusal inside a transaction throws, and the rollback would
+            // take this row with it. Write it again after the rollback.
+            PDODB::afterRollback(static function () use ($row, $audit) {
+                $again = self::recordAside($row);
+                // If the rolled-back row was the request's header, the copy
+                // becomes the header. Otherwise a later identify() writes
+                // the gone row again under its old id, a second DENIED row.
+                // A change row then points at an id that does not exist.
+                if (self::$_current === $audit) {
+                    self::$_current = $again ?: null;
+                }
+            });
+        }
 
         // A rollback takes the row with it. Give the header back to the row
-        // that is still stored, and write a refusal again (#3392).
+        // that is still stored (#3392). A refusal is written again, here or in
+        // identify(), and stays the header.
         PDODB::afterTransaction(
-            static function ($committed) use ($row, $audit, $before) {
-                if ($committed) {
-                    return;
-                }
-                $header = self::$_current === $audit;
-                if ($header) {
+            static function ($committed) use ($audit, $before) {
+                if (!$committed
+                    && self::$_current === $audit
+                    && self::DENIED !== (string)$audit->get('outcome')
+                ) {
                     self::$_current = $before;
                 }
-                if (self::DENIED !== ($row['outcome'] ?? '')) {
-                    return;
-                }
-                $header ? self::record($row) : self::recordAside($row);
             }
         );
 
@@ -453,6 +523,24 @@ class Audit extends FOGBase
     public static function current()
     {
         return self::$_current;
+    }
+    /**
+     * Makes a header the request's current row again.
+     *
+     * record() makes each row it writes current, so a write that records its
+     * own row (APIToken::generate()) leaves the request's header behind. A
+     * caller that must mark the header afterward, success or failure, holds
+     * current() before the write and hands it back here. Anything that is not
+     * a row restores "no current row", so a later markOutcome() can never
+     * land on the row the write left current (a rolled-back one included).
+     *
+     * @param object|null $row The row current() returned earlier.
+     *
+     * @return void
+     */
+    public static function restoreCurrent($row)
+    {
+        self::$_current = $row instanceof AuditLog ? $row : null;
     }
     /**
      * Names the subject on a header written before the subject existed.
@@ -546,6 +634,21 @@ class Audit extends FOGBase
                 self::$_current->set('text', self::_trim($detail));
             }
             self::$_current->save();
+            if (self::DENIED === (string)$outcome) {
+                // A refusal inside a transaction rolls this UPDATE back, and
+                // the router does not mark a 403, so the header would read
+                // allowed. Save it again after the rollback. record() made
+                // the header and never loaded it, so save() writes the whole
+                // row: the denial, and the row itself if the rollback took it.
+                $header = self::$_current;
+                PDODB::afterRollback(static function () use ($header) {
+                    try {
+                        $header->save();
+                    } catch (\Exception $e) {
+                        self::_writeFailed((string)$e->getMessage());
+                    }
+                });
+            }
         } catch (\Exception $e) {
             self::_writeFailed((string)$e->getMessage());
         }
@@ -645,11 +748,12 @@ class Audit extends FOGBase
         return $stored;
     }
     /**
-     * Who is acting, as far as this request knows.
+     * Who is acting, as far as this request knows. A row that names a user
+     * outside the audit log (ImageEngineJob) asks here too.
      *
      * @return string
      */
-    private static function _actor()
+    public static function actor()
     {
         // THE REAL ADMINISTRATOR, NEVER THE MASK. self::$FOGUser is a
         // reference to $GLOBALS['currentUser'], and Identity::bind() points
@@ -682,11 +786,16 @@ class Audit extends FOGBase
     /**
      * How this REQUEST authenticated -- not how the account is configured.
      *
+     * The credential that the API accepted, or the source of the browser
+     * session when it accepted none.
+     *
      * @return string
      */
     private static function _authSource()
     {
-        return (string)User::sessionAuthSource();
+        $accepted = RouteAuth::authSource();
+
+        return '' !== $accepted ? $accepted : (string)User::sessionAuthSource();
     }
     /**
      * An audit write did not store. Say so somewhere that is not this table.
