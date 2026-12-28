@@ -13,6 +13,7 @@
 
 use FOG\Net\NodeIdentity;
 use FOG\Net\NodeSshHostKeys;
+use FOG\Router\Route;
 use FOG\Service\FOGService;
 
 /**
@@ -100,7 +101,7 @@ if (!onThisMachine($ip)) {
 }
 try {
     // Every record of this machine: one machine, one key, as nodecert.php does.
-    $nodeIDs = FOGService::installerNodeIDs($ip);
+    $nodeIDs = Route::getIds('storagenode', FOGService::installerNodeFilter($ip));
     if (count($nodeIDs) < 1) {
         echo "failed: no storage node is registered at $ip or at another address of this server";
         exit(1);
@@ -137,6 +138,13 @@ if ('approved' === $state) {
     exit(0);
 }
 if ('pending' === $state) {
+    // Another record of this machine can trust the key already. store() writes
+    // only the records that do.
+    try {
+        NodeSshHostKeys::store(array_map('intval', $nodeIDs), NodeIdentity::fingerprint($pem), NodeSshHostKeys::ofThisMachine());
+    } catch (\Exception $e) {
+        error_log('FOG main node key: ' . $e->getMessage());
+    }
     echo 'The node key of this server is new. An admin must approve it on the storage node page.';
     exit(0);
 }
