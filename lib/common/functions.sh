@@ -507,6 +507,32 @@ markInstallCommit() {
     [[ -n $head ]] && FOG_last_good_commit="$head"
     return 0
 }
+# The commit of the last installer run that finished every step. updatefog.sh
+# compares the next nightly run with it (nothingNew). FOG_last_good_commit cannot
+# say this: it is recorded before the last steps, and a later run that fails on
+# the same commit leaves it as it is.
+installRecordFile=/var/lib/fog/install-commit
+# Removes the record when an install starts, so a run that stops leaves none.
+startInstallRecord() {
+    installRetry=0
+    rm -f "$installRecordFile" >>"$error_log" 2>&1
+    return 0
+}
+# Writes the record when an install ends. Not when a step that carries on after a
+# failure set installRetry, because the next run is what repeats that step, and
+# not from a changed checkout, whose commit does not say what was installed.
+# Never fails the install: without the record the next nightly run installs.
+finishInstallRecord() {
+    local head changes tmp
+    [[ ${installRetry:-0} -eq 0 ]] || return 0
+    head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
+    changes=$(repoGit "${FOG_git_path}" status --porcelain 2>/dev/null) || return 0
+    [[ $head =~ ^[0-9a-f]{40}$ && -z $changes ]] || return 0
+    mkdir -p "${installRecordFile%/*}" >>"$error_log" 2>&1 || return 0
+    tmp=$(mktemp "${installRecordFile%/*}/.install-commit.XXXXXX" 2>>"$error_log") || return 0
+    echo "$head" > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$installRecordFile" || rm -f "$tmp"
+    return 0
+}
 # Names the way back after a failed install, and does not take it.
 #
 # Deliberately an OFFER. Reverting means git-resetting the working copy and
@@ -1467,6 +1493,7 @@ _runMaintenanceScript() {
 # call.
 _reportNodeStepFailure() {
     local status="${1:-1}" body="$2" what="$3" recovery="$4"
+    installRetry=1
     echo "Failed"
     echo " * ${webdirdest%/}/maintenance/create_update_node.php"
     echo "   exited ${status}, so ${what}."
@@ -1677,6 +1704,7 @@ _enrollMainNodeKey() {
         [[ -n $line ]] && echo " * ${line}"
         return 0
     fi
+    installRetry=1
     echo "main_node_key.php: ${line}" >>$error_log
     echo " * The main server's node key is not ready, so the signed file check of copied images does not work yet (${line:-see the error log})."
     return 0
@@ -10290,6 +10318,7 @@ _installNodeWebCert() {
             echo "Failed"
             echo " * The chain the master returned does not verify the new web"
             echo "   certificate, so the files the web server serves were not rebuilt."
+            installRetry=1
             echo "   Check that this node's clock matches the master's, then re-run"
             echo "   the installer."
         fi
@@ -10299,6 +10328,7 @@ _installNodeWebCert() {
         systemctl reload "${WEB_server_engine}" >>$error_log 2>&1 || \
             systemctl restart "${WEB_server_engine}" >>$error_log 2>&1
     elif [[ $issued -eq 1 ]]; then
+        installRetry=1
         # The master issued the leaf this node keeps serving, so the trust
         # anchor is still the master's chain, the same as the early return
         # above. Without this, a refused renewal anchors the node's own
@@ -10332,6 +10362,7 @@ _installNodeWebCert() {
             fi
         fi
     else
+        installRetry=1
         echo "Skipped"
         echo " * This node keeps its own self-signed certificate, which is what"
         echo "   storage nodes have always used and works exactly as before. It"
@@ -10726,6 +10757,7 @@ _fetchFogSshKey() {
         fi
     fi
     if [[ $rc -ne 0 ]]; then
+        installRetry=1
         echo " * FOG keeps using the password for this node. Update the master"
         echo "   and re-run the installer here to switch to the SSH key."
     fi
@@ -12323,6 +12355,7 @@ _importFosScripts() {
         st=$?
         [[ -n $out ]] && printf '   %s\n' "${out//$'\n'/$'\n'   }"
         if [[ $st -ne 0 ]]; then
+            installRetry=1
             echo " * The import did not run (exit ${st}); see ${error_log}."
             echo "   Use \"Import from the master node\" on the Post-download Scripts page, per group."
         fi

@@ -361,12 +361,12 @@ writeUpdateLog() {
         | LC_ALL=C tr -cd '\012\040-\176' | cut -c1-300 | tail -n 870 > "$tmp" \
         && chmod 0644 "$tmp" && mv -f "$tmp" "$updateLogFile" || { rm -f "$tmp"; return 1; }
 }
-# Sets lastSuccessEnded, lastSuccessVersion and lastSuccessCommit from the
-# previous status file. A file that root does not own, or a value that is not one
-# this script writes, leaves them empty.
+# Sets lastSuccessEnded and lastSuccessVersion from the previous status file.
+# A file that root does not own, or a value that is not one this script writes,
+# leaves them empty.
 loadLastSuccess() {
     local file="$updateStatusFile" key val was="" ended="" version=""
-    lastSuccessEnded="" lastSuccessVersion="" lastSuccessCommit=""
+    lastSuccessEnded="" lastSuccessVersion=""
     [[ -f $file && ! -L $file && $(stat -c %u "$file") == "$updateOwner" ]] || return 0
     while IFS='=' read -r key val; do
         case $key in
@@ -375,26 +375,19 @@ loadLastSuccess() {
             version_after) version="$val" ;;
             last_success_ended) lastSuccessEnded="$val" ;;
             last_success_version) lastSuccessVersion="$val" ;;
-            last_success_commit) lastSuccessCommit="$val" ;;
         esac
     done < <(sed -nE 's/^  "([a-z_]+)": "([^"\\]*)",?$/\1=\2/p' "$file" 2>/dev/null)
     # A file from before these two fields still names a success.
     [[ $was == success ]] && lastSuccessEnded="$ended" lastSuccessVersion="$version"
     [[ $lastSuccessEnded =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || lastSuccessEnded=""
     [[ $lastSuccessVersion =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || lastSuccessVersion=""
-    [[ $lastSuccessCommit =~ ^[0-9a-f]{40}$ ]] || lastSuccessCommit=""
 }
 # Written atomically: temp file in the same directory, then renamed.
 writeUpdateStatus() {
-    local result="$1" detail="$2" after="$3" ended dir tmp lastSuccessEnded lastSuccessVersion lastSuccessCommit
+    local result="$1" detail="$2" after="$3" ended dir tmp lastSuccessEnded lastSuccessVersion
     ended=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     loadLastSuccess
-    if [[ $result == success ]]; then
-        lastSuccessEnded="$ended" lastSuccessVersion="$after"
-        # What was installed. nothingNew compares the next run against it.
-        lastSuccessCommit=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null)
-        [[ $lastSuccessCommit =~ ^[0-9a-f]{40}$ ]] || lastSuccessCommit=""
-    fi
+    [[ $result == success ]] && lastSuccessEnded="$ended" lastSuccessVersion="$after"
     dir=$(dirname "$updateStatusFile")
     mkdir -p "$dir" || return 1
     tmp=$(mktemp "$dir/.update-status.XXXXXX") || return 1
@@ -409,7 +402,6 @@ writeUpdateStatus() {
         printf '  "detail": "%s",\n' "$(jsonEscape "$detail")"
         printf '  "last_success_ended": "%s",\n' "$lastSuccessEnded"
         printf '  "last_success_version": "%s",\n' "$(jsonEscape "$lastSuccessVersion")"
-        printf '  "last_success_commit": "%s",\n' "$lastSuccessCommit"
         printf '  "log": "%s"\n' "$(jsonEscape "$error_log")"
         printf '}\n'
     } > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$updateStatusFile" || { rm -f "$tmp"; return 1; }
@@ -492,17 +484,19 @@ activeTaskCount() {
     [[ $n =~ ^[0-9]+$ ]] || return 1
     echo "$n"
 }
-# Returns 0 when an unattended run has nothing to install: the checkout is the
-# commit of the last successful run, the web tree was installed from it, the
-# checkout is clean, and the FOS files are the ones the installer would download.
+# Returns 0 when an unattended run has nothing to install: the last installer run,
+# by hand or not, finished every step from this commit (finishInstallRecord), the
+# web tree is from it too, the checkout is clean, and the FOS files are the ones
+# the installer would download.
 # Anything missing, unreadable or malformed returns 1, and the install runs.
 nothingNew() {
-    local head web changes body wanted got file
-    local lastSuccessEnded lastSuccessVersion lastSuccessCommit
+    local head done version web changes body wanted got file branch fos unreleased=0
     head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>>"$error_log") || return 1
     [[ $head =~ ^[0-9a-f]{40}$ ]] || return 1
-    loadLastSuccess
-    [[ $head == "$lastSuccessCommit" ]] || return 1
+    [[ -f $installRecordFile && ! -L $installRecordFile \
+        && $(stat -c %u "$installRecordFile") == "$updateOwner" ]] || return 1
+    done=$(cat "$installRecordFile" 2>>"$error_log")
+    [[ $head == "$done" ]] || return 1
     # A branch deployed by hand leaves another commit here, so it installs again.
     # The file is read, never run: the web server owns it.
     [[ -n $webdirdest ]] || return 1
@@ -511,9 +505,17 @@ nothingNew() {
     changes=$(repoGit "${FOG_git_path}" status --porcelain 2>>"$error_log") || return 1
     [[ -z $changes ]] || return 1
     # The same choice as downloadfiles(): a release takes the FOS release of its
-    # own tag, unless the channel is latest. Everything else takes FOS Latest.
-    if [[ $versionBefore =~ ^[0-9]\.[0-9]\.[0-9]+$ && ${sfoschannel:-$BOOT_fos_channel} != latest ]]; then
-        wanted="$versionBefore"
+    # own tag, unless the channel is latest. Everything else takes FOS Latest, and
+    # so does a branch that only reads as a release (unreleasedCheckout).
+    version=$(fogVersionIn "${FOG_git_path}")
+    if [[ ! -f ${FOG_git_path}/packages/web/commons/version.php ]]; then
+        branch=$(repoGit "${FOG_git_path}" branch --show-current 2>>"$error_log") || return 1
+        [[ -n $branch && $branch != master ]] && unreleased=1
+    fi
+    fos="${sfoschannel:-$BOOT_fos_channel}"
+    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ && $fos != latest ]] \
+        && [[ $unreleased -eq 0 || $fos == release ]]; then
+        wanted="$version"
     else
         body=$(curl -sfL --connect-timeout "$inetConnectTimeout" --max-time "$inetMaxTime" \
             -H "Accept: application/vnd.github+json" \
@@ -770,6 +772,8 @@ if [[ -n $unattended ]] && nothingNew; then
     updateSay "This server is already up to date; nothing was installed."
     updateResult=success
     updateDetail="already up to date"
+    # The git update can have moved the checkout back to what is installed.
+    versionBefore=$(fogVersionIn "${FOG_git_path}")
     exit 0
 fi
 

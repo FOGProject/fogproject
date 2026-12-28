@@ -456,10 +456,11 @@ git init -q "$WORK/nn" >/dev/null 2>&1
 git -C "$WORK/nn" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m a
 head=$(git -C "$WORK/nn" rev-parse HEAD)
 other=0000000000000000000000000000000000000000
-status="$WORK/nn.json"
+record="$WORK/install-commit"
 stamp() { printf '"%s"\n' "$1" > "$WORK/web/service/ipxe/bzImage.tag"; printf '"%s"\n' "${2:-$1}" > "$WORK/web/service/ipxe/init.xz.tag"; }
 reset_nn() {
-    printf '{\n  "result": "success",\n  "last_success_commit": "%s",\n  "log": "x"\n}\n' "$head" > "$status"
+    echo "$head" > "$record"
+    rm -f "$WORK/nn/packages/web/commons/version.php"
     printf "<?php\ndefine('FOG_COMMIT', '%s');\ndefine('FOG_COMMIT_TIME', '1');\n" "$head" > "$WORK/web/commons/commit.php"
     stamp 20261201
     rm -f "$WORK/api-asked" "$WORK/nn/stray"
@@ -467,12 +468,13 @@ reset_nn() {
 # Prints the status of nothingNew. $1: assignments that change the defaults.
 nn() {
     ( eval "$body"
-      FOG_git_path="$WORK/nn" webdirdest="$WORK/web/" updateStatusFile="$status" updateOwner="$me"
-      versionBefore=1.9.0-beta.1 sfoschannel="" BOOT_fos_channel="" inetConnectTimeout=1 inetMaxTime=1
+      FOG_git_path="$WORK/nn" webdirdest="$WORK/web/" installRecordFile="$record" updateOwner="$me"
+      version=1.9.0-beta.1 sfoschannel="" BOOT_fos_channel="" inetConnectTimeout=1 inetMaxTime=1
       error_log="$WORK/log" FAKE_FOS=20261201
       export FAKE_FOS
       PATH="$WORK/stubs:$PATH"
       eval "$1"
+      fake="$version"; fogVersionIn() { echo "$fake"; }
       nothingNew >/dev/null 2>&1; echo $? )
 }
 reset_nn
@@ -480,13 +482,16 @@ is "$(nn)" "0" "everything equal: nothing to install"
 is "$(nn 'FAKE_FOS=fail')" "1" "an API that fails or is rate-limited installs"
 is "$(nn 'FAKE_FOS=20261227')" "1" "a newer FOS Latest installs"
 is "$(nn 'FAKE_FOS=null')" "1" "a null tag from the API installs"
-is "$(nn 'updateOwner=$((me + 4242))')" "1" "a previous status file root does not own installs"
+is "$(nn 'updateOwner=$((me + 4242))')" "1" "a record root does not own installs"
 is "$(nn 'webdirdest=')" "1" "an unknown web root installs"
-sed -i "s/$head/$other/" "$status"
-is "$(nn)" "1" "a checkout that is not the last success installs"
-reset_nn
-sed -i '/last_success_commit/d' "$status"
-is "$(nn)" "1" "a status file without the commit installs"
+echo "$other" > "$record"
+is "$(nn)" "1" "a checkout that is not the last finished install installs"
+rm -f "$record"
+is "$(nn)" "1" "no record installs"
+echo "$head" > "$record.real"
+ln -s "$record.real" "$record"
+is "$(nn)" "1" "a record that is a link installs"
+rm -f "$record"
 reset_nn
 sed -i "s/$head/$other/" "$WORK/web/commons/commit.php"
 is "$(nn)" "1" "another commit in the web tree installs"
@@ -508,49 +513,98 @@ for tag in "" null "a b"; do
 done
 reset_nn
 stamp 1.9.1
-is "$(nn 'versionBefore=1.9.1 FAKE_FOS=fail')" "0" "a release compares with the FOS release of its own tag"
+is "$(nn 'version=1.9.1 FAKE_FOS=fail')" "0" "a release compares with the FOS release of its own tag"
 [[ ! -e $WORK/api-asked ]] && ok "and does not ask the API" || bad "the API was asked for a release"
-is "$(nn 'versionBefore=1.9.1 sfoschannel=latest')" "1" "a release on the latest channel wants FOS Latest"
-is "$(nn 'versionBefore=1.9.1 BOOT_fos_channel=latest')" "1" "so does one whose .fogsettings says latest"
-is "$(nn 'versionBefore=1.9.1 BOOT_fos_channel=latest sfoschannel=release')" "0" "update.conf wins over .fogsettings"
+is "$(nn 'version=1.9.1 sfoschannel=latest')" "1" "a release on the latest channel wants FOS Latest"
+is "$(nn 'version=1.9.1 BOOT_fos_channel=latest')" "1" "so does one whose .fogsettings says latest"
+is "$(nn 'version=1.9.1 BOOT_fos_channel=latest sfoschannel=release')" "0" "update.conf wins over .fogsettings"
+# A shallow clone of a branch has no version.php and reads as a release. The
+# installer gives it FOS Latest (unreleasedCheckout).
+stamp 20261201
+git -C "$WORK/nn" checkout -q -B stable
+is "$(nn 'version=1.9.1')" "0" "a branch that only reads as a release compares with FOS Latest"
+is "$(nn 'version=1.9.1 sfoschannel=release')" "1" "unless the release channel is chosen"
+git -C "$WORK/nn" checkout -q -B master
+is "$(nn 'version=1.9.1')" "1" "master is a release"
+
+echo "== the record of a finished install =="
+
+rec() {
+    ( . "$REPO/lib/common/repoowner.sh"; . "$REPO/lib/common/functions.sh" >/dev/null 2>&1
+      FOG_git_path="$WORK/nn" installRecordFile="$WORK/lib/install-commit" error_log="$WORK/log"
+      eval "$1" >/dev/null 2>&1; cat "$installRecordFile" 2>/dev/null )
+}
+is "$(rec 'startInstallRecord; finishInstallRecord')" "$head" "an install that ends writes its commit"
+is "$(stat -c %a "$WORK/lib/install-commit") $(ls -A "$WORK/lib")" "644 install-commit" "in one readable file"
+is "$(rec 'startInstallRecord')" "" "an install that stops leaves no record of the one before"
+is "$(rec 'startInstallRecord; installRetry=1; finishInstallRecord')" "" "nor does one with a step to repeat"
+is "$(rec 'startInstallRecord; _reportNodeStepFailure 1 "" "x"; finishInstallRecord')" "" "such as a node step that failed"
+is "$(rec 'startInstallRecord; php_apk=; _rootCodeScript() { return 1; }; _enrollMainNodeKey; finishInstallRecord')" "" "or the main server's node key"
+: > "$WORK/nn/stray"
+is "$(rec 'startInstallRecord; finishInstallRecord')" "" "a changed checkout writes none"
+rm -f "$WORK/nn/stray"
+is "$(rec 'FOG_git_path=$WORK/none; startInstallRecord; finishInstallRecord; echo "rc $?" > "$installRecordFile"')" "rc 0" "a folder that is no checkout does not fail the install"
+# Where installfog.sh calls them.
+started=$(grep -n '^ *startInstallRecord$' "$INSTALLER" | cut -d: -f1)
+first=$(grep -n '^ *applySystemHostname$' "$INSTALLER" | cut -d: -f1)
+[[ -n $started && -n $first && $started -lt $first ]] && ok "the record goes before the first change" || bad "startInstallRecord at '$started', first change at '$first'"
+is "$(grep -A1 '^ *pruneInstallBackups$' "$INSTALLER" | grep -c '^ *finishInstallRecord$')" "2" "and is written after the last step, on a server and on a node"
 
 echo "== nothing new, the whole script =="
 
 printf "webdirdest='%s/web/'\ninetConnectTimeout=1\ninetMaxTime=1\n" "$WORK" >> "$fogdir/.fogsettings"
 conf "channel=patches" "fos_channel=release" "enabled=1"
 status="$WORK/e2e/update-status.json"
-# The stub installer leaves a trace, stamps the web tree as the installer does,
-# and exits with the status in installer-exit.
-release 1.8.1.4 ": > $WORK/installer-ran; printf \"<?php\\ndefine('FOG_COMMIT', '%s');\\n\" \"\$(git rev-parse HEAD)\" > $WORK/web/commons/commit.php; exit \$(cat $WORK/installer-exit)"
+# The stub installer leaves a trace, stamps the web tree and the FOS files as the
+# installer does, keeps the record with the real functions, and exits with the
+# status in installer-exit.
+sed -i "s#^installRecordFile=.*#installRecordFile=$WORK/e2e-commit#" "$origin/lib/common/functions.sh"
+stub=": > $WORK/installer-ran; FOG_git_path=\$(cd .. && pwd); startInstallRecord
+printf \"<?php\\ndefine('FOG_COMMIT', '%s');\\n\" \"\$(git rev-parse HEAD)\" > $WORK/web/commons/commit.php
+cp $WORK/tag-next $WORK/web/service/ipxe/bzImage.tag; cp $WORK/tag-next $WORK/web/service/ipxe/init.xz.tag
+rc=\$(cat $WORK/installer-exit); [ \$rc = 0 ] && finishInstallRecord; exit \$rc"
+release 1.8.1.4 "$stub"
 a=$(git -C "$origin" rev-parse HEAD)
 stamp 20261201
 night() {
     rm -f "$WORK/installer-ran"
+    printf '"%s"\n' "${1:-20261201}" > "$WORK/tag-next"
     rc=$(PATH="$WORK/stubs:$PATH" FAKE_FOS="${1:-20261201}" e2e)
     ran=no
     [[ -e $WORK/installer-ran ]] && ran=yes
 }
 echo 0 > "$WORK/installer-exit"
 night
-is "$rc $ran $(field last_success_commit)" "0 yes $a" "the first run installs and records the commit"
+is "$rc $ran $(cat "$WORK/e2e-commit" 2>/dev/null)" "0 yes $a" "the first run installs and records the commit"
 night
 is "$rc $ran" "0 no" "with nothing new the installer is not started"
-is "$(field result)|$(field detail)|$(field last_success_commit)" "success|already up to date|$a" "the status says so"
+is "$(field result)|$(field detail)|$(cat "$WORK/e2e-commit" 2>/dev/null)" "success|already up to date|$a" "the status says so"
 is "$(field version_before) $(field version_after)" "1.8.1.4 1.8.1.4" "the version does not move"
 is "$(field last_success_ended)" "$(field ended)" "and it is the last successful update"
 grep -qxF ' * This server is already up to date; nothing was installed.' "$ulog" && ok "the update log says why" || bad "no line in the update log: $(cat "$ulog")"
 night 20261227
 is "$rc $ran" "0 yes" "a newer FOS installs"
-release 1.8.1.5 ": > $WORK/installer-ran; printf \"<?php\\ndefine('FOG_COMMIT', '%s');\\n\" \"\$(git rev-parse HEAD)\" > $WORK/web/commons/commit.php; exit \$(cat $WORK/installer-exit)"
+release 1.8.1.5 "$stub"
 b=$(git -C "$origin" rev-parse HEAD)
 echo 4 > "$WORK/installer-exit"
 night
-is "$rc $ran $(field last_success_commit)" "4 yes $a" "a failed run keeps the commit of the last success"
+is "$rc $ran $(cat "$WORK/e2e-commit" 2>/dev/null)" "4 yes " "a failed run leaves no record"
 echo 0 > "$WORK/installer-exit"
 FAKE_SQL=1 night
-is "$(field result) $(field last_success_commit)" "skipped $a" "so does a skipped run"
+is "$(field result) $(cat "$WORK/e2e-commit" 2>/dev/null)" "skipped " "a skipped run does not write one"
 night
-is "$rc $ran $(field last_success_commit)" "0 yes $b" "the next night on the same commit installs again"
+is "$rc $ran $(cat "$WORK/e2e-commit" 2>/dev/null)" "0 yes $b" "the next night on the same commit installs again"
+night 20261228; night 20261228
+is "$rc $ran" "0 no" "a newer FOS installs once"
+echo 4 > "$WORK/installer-exit"
+night 20261229
+echo 0 > "$WORK/installer-exit"
+night 20261229
+is "$rc $ran" "0 yes" "a run that failed on an installed commit, after it stamped the files, is repeated"
+# Another branch in the checkout, by hand: the update goes back and skips.
+git -C "$co" checkout -q --detach "$a"
+night 20261229
+is "$rc $ran $(field version_after) $(field last_success_version)" "0 no 1.8.1.5 1.8.1.5" "the status names the installed version, not the one the checkout was on"
 
 echo "== a run by hand names running tasks =="
 
