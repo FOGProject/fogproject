@@ -943,7 +943,11 @@ class RemoteServerManagement extends FOGPage
                 'SELECT * FROM `remoteImages` WHERE `riRemoteServerID` = :s',
                 [':s' => (int)$row['rsID']]
             ) as $link) {
-                $links[(int)$link['riRemoteImageID']] = $isHidden ? ['riMessage' => ''] + $link : $link;
+                // Not empty: the page reads a paused pull from the message.
+                if ($isHidden && '' !== (string)$link['riMessage']) {
+                    $link['riMessage'] = _('Ask an administrator for the reason.');
+                }
+                $links[(int)$link['riRemoteImageID']] = $link;
             }
             $master = self::_seenMaster((int)$row['rsStorageGroupID']);
             $root = null === $master ? '' : ImagePull::rootOf($master);

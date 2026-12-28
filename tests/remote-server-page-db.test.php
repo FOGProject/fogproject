@@ -827,7 +827,7 @@ foreach (['storagegroup:1', "storagenode:$node"] as $what) {
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
     $pdo->exec("INSERT INTO `remoteImages` (`riRemoteServerID`, `riRemoteImageID`, `riLocalImageID`, `riState`, `riMessage`) VALUES (1, 41, 901, 'failed', 'No space on /hidden')");
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-    foreach ([$what => '', '' => 'No space on /hidden'] as $hiding => $message) {
+    foreach ([$what => 'Ask an administrator for the reason.', '' => 'No space on /hidden'] as $hiding => $message) {
         list(, $body) = $call('getRemoteImages', [], ['id' => 1]);
         $link = $body['data'][0]['link'] ?? [];
         $t->check("images: hidden '$hiding': the state, and the message '$message': " . json_encode($link), 'failed' === ($link['state'] ?? '') && $message === ($link['message'] ?? null));
