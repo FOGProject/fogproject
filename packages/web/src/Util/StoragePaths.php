@@ -1577,14 +1577,14 @@ class StoragePaths extends FOGBase
      *
      * @param array<int, array<string, mixed>> $nodes As nodeRows() gives them.
      *
-     * @return array<int, array{node: int, name: string, pool: ?int, path: string}>
+     * @return array<int, array{node: int, name: string, pool: ?int, column: string, path: string}>
      */
     private static function storesOf(array $nodes, bool $isLocked): array
     {
         $folders = [];
         foreach ($nodes as $id => $node) {
             foreach (['ngmRootPath', 'ngmFTPPath', 'ngmSnapinPath', 'ngmSSLPath'] as $column) {
-                $folders[] = [$id, null, (string)$node[$column]];
+                $folders[] = [$id, null, $column, (string)$node[$column]];
             }
         }
         $pools = self::statement(
@@ -1592,14 +1592,20 @@ class StoragePaths extends FOGBase
         )->fetchAll(\PDO::FETCH_NUM);
         foreach ($pools as [$id, $poolID, $path, $ftpPath]) {
             if (isset($nodes[$id])) {
-                $folders[] = [(int)$id, (int)$poolID, (string)$path];
-                $folders[] = [(int)$id, (int)$poolID, (string)$ftpPath];
+                $folders[] = [(int)$id, (int)$poolID, 'snpPath', (string)$path];
+                $folders[] = [(int)$id, (int)$poolID, 'snpFtpPath', (string)$ftpPath];
             }
         }
         $stores = [];
-        foreach ($folders as [$id, $poolID, $path]) {
+        foreach ($folders as [$id, $poolID, $column, $path]) {
             if ('' !== trim($path)) {
-                $stores[] = ['node' => $id, 'name' => (string)$nodes[$id]['ngmMemberName'], 'pool' => $poolID, 'path' => $path];
+                $stores[] = [
+                    'node' => $id,
+                    'name' => (string)$nodes[$id]['ngmMemberName'],
+                    'pool' => $poolID,
+                    'column' => $column,
+                    'path' => $path
+                ];
             }
         }
         return $stores;
@@ -1713,7 +1719,7 @@ class StoragePaths extends FOGBase
      * Every storage node record, every folder, and the extra pools by ID: each
      * one with another path than its node.
      *
-     * @return array{nodes: array<int, array<string, mixed>>, stores: array<int, array{node: int, name: string, pool: ?int, path: string}>, extra: array<int, true>}
+     * @return array{nodes: array<int, array<string, mixed>>, stores: array<int, array{node: int, name: string, pool: ?int, column: string, path: string}>, extra: array<int, true>}
      */
     private static function places(bool $isLocked): array
     {
@@ -1781,6 +1787,7 @@ class StoragePaths extends FOGBase
      *
      * Two folders that overlapped on one machine before the change refuse
      * nothing: this change did not do it, and it must not block an address move.
+     * The same goes for an external node that had the pool before.
      *
      * With no extra pool nothing is asked, so the save is as it was. A name is
      * looked up only when the texts of two folders overlap. A record that nobody
@@ -1804,7 +1811,9 @@ class StoragePaths extends FOGBase
             if (null === $pool['pool'] || !isset($extra[$pool['pool']])) {
                 continue;
             }
-            if ($pool['node'] === $nodeID && (int)$nodes[$nodeID]['ngmIsExternal']) {
+            if ($pool['node'] === $nodeID && (int)$nodes[$nodeID]['ngmIsExternal']
+                && !((int)($before['nodes'][$nodeID]['ngmIsExternal'] ?? 0) && isset($before['extra'][$pool['pool']]))
+            ) {
                 throw new \RuntimeException(
                     _('This storage node has more than one storage pool, so it cannot become external. Remove the additional pools first.'),
                     HTTPResponseCodes::HTTP_CONFLICT
@@ -1829,7 +1838,8 @@ class StoragePaths extends FOGBase
 
     /**
      * Were these two folders there before the change, on one machine, and was
-     * the pool an extra one then too?
+     * the pool an extra one then too? Each must be in the same column: a snapin
+     * folder in the pool does not let the image folder follow it.
      *
      * @param array $store  As storesOf() gives it.
      * @param array $pool   The store of the extra pool.
@@ -1843,7 +1853,8 @@ class StoragePaths extends FOGBase
         foreach ([$store, $pool] as $one) {
             $isKnown = false;
             foreach ($before['stores'] as $old) {
-                $isKnown = $isKnown || ($old['node'] === $one['node'] && $old['pool'] === $one['pool'] && self::samePath($old['path'], $one['path']));
+                $isKnown = $isKnown || ([$old['node'], $old['pool'], $old['column']] === [$one['node'], $one['pool'], $one['column']]
+                    && self::samePath($old['path'], $one['path']));
             }
             if (!$isKnown) {
                 return false;
