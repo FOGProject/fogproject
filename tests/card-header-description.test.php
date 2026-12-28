@@ -93,6 +93,20 @@ $t->check(
 );
 
 /*
+ * 3b. A header that puts a <br> and plain text after the title. The break is
+ *     shorter than the floated title, so without the clear the first line of
+ *     the text starts beside the title.
+ */
+$t->check(
+    'the SCSS clears a line break after the title',
+    1 === preg_match('#\.card-header\s*>\s*\.card-title\s*\+\s*br\s*\{\s*clear:\s*left;\s*\}#', $scss)
+);
+$t->check(
+    'the minified stylesheet carries that rule',
+    false !== strpos($min, '.app-main .card-header>.card-title+br{clear:left}')
+);
+
+/*
  * 4. The cache version moved past the release that shipped without it.
  *
  * 331 rather than 330: #1471 landed a different edit to this same
