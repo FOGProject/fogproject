@@ -331,10 +331,20 @@ for n in folder user write reload testparm; do
         testparm) printf '[media]\n\tpath = %s\n' "$media" > "$STUB/testparm-hides"; run on media ;;
     esac
     is "$rc $(line)" "1 " "on fails: $n"
+    says="was turned off before this error"
+    [[ $n != reload ]] || says="can still be on with old 'invalid users'"
+    has "$(grep '^Error: ' <<< "$out")" "The share 'media' $says." "the error says where the share is: $n"
     rm -f "$STUB/mv-fails"
     is "$(value media state)" "$want" "the share is not on: $n"
     [[ $(cat "$S/etc/samba/fog-shares.conf") != *"[media]"* ]] && ok || bad "Samba does not have the share: $n"
 done
+# A failure before the share is off: it stays on, and the error says with what.
+newServer
+run add smb media "$media" --users ann
+sed -i '/invalid users/d' "$S/etc/samba/fog-shares.conf"
+runWith 'writeOff() { return 1; }' on media
+is "$rc $(value media state)" "1 on" "the definition cannot be written: the share is on"
+has "$out" "The share 'media' can still be on with old 'invalid users'." "the error says so"
 newServer
 printf '%s\n' 'CORP\administrator:*:0:100::/:/bin/sh' 'second:x:00:0::/:/bin/sh' > "$STUB/accounts"
 run add smb media "$media" --users ann

@@ -98,6 +98,8 @@ OFF_PENDING=0
 TURNING_ON=0
 # What to do when the end of a share failed, for the end of a message.
 AGAIN=""
+# What an error must add, because "on" turns a share off first.
+ON_STATE=""
 # The value of "invalid users" in [global], when invalidUsers read it.
 GLOBAL_INVALID=""
 
@@ -167,7 +169,7 @@ SELinux or Samba accounts.
 USAGE
 }
 
-die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+die() { printf 'Error: %s\n' "$*${ON_STATE:+ $ON_STATE}" >&2; exit 1; }
 note() { printf 'Note: %s\n' "$*"; }
 # Do not delete the temporary file $1 at the end: somebody needs it.
 keepFile() {
@@ -1744,6 +1746,7 @@ turnOn() {
     if [[ $SH_STATE != off ]]; then
         was="$SH_STATE"
         turnOff
+        ON_STATE="The share '$SH_NAME' was turned off before this error."
         note "The share '$SH_NAME' was in the state '$was', so it was turned off first."
     fi
     TURNING_ON=1
@@ -1787,7 +1790,9 @@ cmdSwitch() {
     fi
     if [[ $want == on && $SH_STATE == on ]] && hasOldInvalidUsers; then
         # Off before the checks of turnOn, so a check that fails leaves it off.
+        ON_STATE="The share '$SH_NAME' can still be on with old 'invalid users'."
         turnOff
+        ON_STATE="The share '$SH_NAME' was turned off before this error."
         note "The 'invalid users' of the share '$SH_NAME' were old, so it was turned off first."
         turnOn
     elif [[ $want == "$SH_STATE" ]]; then
