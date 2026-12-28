@@ -366,6 +366,16 @@ $t->check(
     !in_array('fog.reg.lab-a', $listed('10.9.10.5'), true)
 );
 $t->check('the menu hides fog.reg.lab-a from an IPv6 client', !in_array('fog.reg.lab-a', $listed('2001:db8::1'), true));
+// A site with no network (#3688). No writer binds a profile to one. If a row
+// says so anyway, the profile is usable from nowhere, never from everywhere.
+$world->scopes = [$scopeRow(1, null, null, 7)];
+foreach (['10.9.8.40', '0.0.0.0', '::', '2001:db8::1'] as $from) {
+    list($out, $claims) = $auto('lab-a', $from);
+    $t->check("a profile bound to a site with no network is refused from $from", false !== strpos($out, $refusal) && 0 === $claims);
+    list(, $claims) = $auto('', $from);
+    $t->check("a site with no network never selects its profile from $from", 0 === $claims);
+    $t->check("the menu hides the entry of that profile from $from", !in_array('fog.reg.lab-a', $listed($from), true));
+}
 $world->scopes = [];
 $t->check(
     'with no scope naming a profile, the menu lists every entry',

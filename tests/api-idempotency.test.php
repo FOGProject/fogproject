@@ -105,6 +105,14 @@ $v1Id = (int)(json_decode($v1a['body'], true)['id'] ?? 0);
 $t->check('a v1 create answers 201 with a Location', 201 === $v1a['status'] && $v1Id > 0 && "/fog/api/v1/os/$v1Id" === ($v1a['headers']['location'] ?? ''));
 $t->check('its repeat is replayed with the same status and body', 201 === $v1b['status'] && 'true' === ($v1b['headers']['idempotent-replayed'] ?? '') && $v1a['body'] === $v1b['body']);
 $t->check('the replayed 201 carries the rebuilt Location', "/fog/api/v1/os/$v1Id" === ($v1b['headers']['location'] ?? ''));
+// /os/create is the same route by an old name, with the same Location.
+$old = $post('/fog/api/v1/os/create', '{"name":"idemold"}', 'k-old');
+$oldAgain = $post('/fog/api/v1/os/create', '{"name":"idemold"}', 'k-old');
+$t->check(
+    'the replay of a v1 create at /os/create has the Location of the first answer',
+    201 === $old['status'] && 1 === preg_match('#^/fog/api/v1/os/[0-9]+$#D', $old['headers']['location'] ?? '')
+        && 'true' === ($oldAgain['headers']['idempotent-replayed'] ?? '') && $old['headers']['location'] === ($oldAgain['headers']['location'] ?? '')
+);
 $plain = $post('/fog/os', '{"name":"idemv1"}', 'k-v1');
 $t->check('an unversioned retry of a v1 key does not replay the v1 body', 422 === $plain['status'] && 'idempotency.key_reused' === $code($plain) && !isset($plain['headers']['idempotent-replayed']) && $v1a['body'] !== $plain['body']);
 $t->check('the v1 create ran once', 1 === $count("SELECT COUNT(*) FROM `os` WHERE `osName` = 'idemv1'"));

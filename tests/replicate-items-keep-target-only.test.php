@@ -35,6 +35,7 @@ $base = $root . '/Base/FOGBase.php';
 $ftp = $root . '/Net/FOGFTP.php';
 
 $svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
+    . FogTestHarness::liftMethod($service, 'mayChangeTarget')
     . FogTestHarness::liftMethod($service, 'globrecursive')
     . FogTestHarness::liftMethod($service, 'syncLocalFiles')
     . FogTestHarness::liftMethod($service, '_lftpQuote')
@@ -57,9 +58,12 @@ $ftpBody = str_replace(
 require_once __DIR__ . '/lib/file-hash-fakes.php';
 FileHashFakes::install();
 require_once $root . '/Service/FileHashCache.php';
+require_once $root . '/Util/SyncPathRules.php';
+require_once $root . '/Util/ImageChunker.php';
 
 $harness = "namespace FOGTest;\n"
     . "use FOG\\Service\\FileHashCache;\n"
+    . "use FOG\\Util\\SyncPathRules;\n"
     . "class SyncPath { const EXCLUDED_REGEX = '.srvprivate'; }\n"
     . "class Route {\n"
     . "    public static \$nodes = [];\n"
@@ -75,7 +79,15 @@ $harness = "namespace FOGTest;\n"
     . "class Image {\n"
     . "    public static function foldersInside(\$f, \$i) { return []; }\n"
     . "    public static function insideFolder(\$f, \$n) { return null; }\n"
+    // None is in Recently Deleted (#3834): that is tested in
+    // tests/node-copy-keeps-deleted-items-db.test.php.
+    . "    public static function copyRefusal(\$node, \$root, \$path, \$id, \$left, &\$needs) { return null; }\n"
+    . "    public static function isReplicationSource(\$group, \$id) { return true; }\n"
     . "    public static function keptPattern(\$withID = false) { return '\\\\.movetmp'; }\n"
+    . "}\n"
+    . "class ImageVerificationManager {\n"
+    . "    public function isRefused(\$i, \$n) { return false; }\n"
+    . "    public function clearRefused(\$i, \$n) { return 0; }\n"
     . "}\n"
     . "class UrlRequests {\n"
     // Nothing answers HTTP, so sizes come from the FTP listing.
@@ -94,6 +106,7 @@ $harness = "namespace FOGTest;\n"
     . "    public \$remote = [];\n"
     . "    public \$deleted = [];\n"
     . "    public function connect() { return true; }\n"
+    . "    public function realDir(\$path) { return rtrim(\$path, '/'); }\n"
     . "    public function lastFailure() { return ''; }\n"
     . "    public function delete(\$p) { \$this->deleted[] = \$p; }\n"
     . "    public function size(\$p) { return \$this->remote[basename(\$p)] ?? null; }\n"
@@ -113,6 +126,12 @@ $harness = "namespace FOGTest;\n"
     // A main server: replicateItems() reads the node row for the login (#2998).
     . "    public static function onStorageNodeInstall() { return false; }\n"
     . "    public \$procRef = [];\n"
+    . "    protected \$binNeeds = [];\n"
+    . "    public \$replicaPlacements = [];\n"
+    . "    public function copySpaceRefusal(\$image, int \$nodeID): ?array { return null; }\n"
+    . "    public function imageReplicaPlacement(\$image, \$node, \$local) {\n"
+    . "        return ['path' => \$node->ftppath, 'ftppath' => \$node->ftppath, 'managed' => false];\n"
+    . "    }\n"
     . "    public \$started = [];\n"
     . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
     . "    public static function shortName(\$o) { return 'Image'; }\n"
