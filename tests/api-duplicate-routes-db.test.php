@@ -471,6 +471,18 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmSnapinPath` = '/opt/fog/elsewhere' WHERE `ngmGroupID` = 2");
     $r = $upload($prefix, $random('newname-'), $file, null, ['storagegroup' => '1']);
     $t->check("$label createwithfile: the same file on a group at another location is allowed", in_array($r['status'], $v1 ? [201] : [200, 201], true));
+    // The replay has the Location of the first answer, and v1 only has one.
+    $name = $random('keyed-');
+    $keyed = [];
+    for ($i = 0; $i < 2; $i++) {
+        $keyed[] = $upload($prefix, $name, "$name.bin", null, ['storagegroup' => '1'], ['HTTP_IDEMPOTENCY_KEY' => $name]);
+    }
+    $where = $keyed[0]['headers']['location'] ?? '';
+    $t->check(
+        "$label createwithfile: a replay has the Location of the first answer ($where)",
+        'true' === ($keyed[1]['headers']['idempotent-replayed'] ?? '') && $where === ($keyed[1]['headers']['location'] ?? '')
+            && ($v1 ? 1 === preg_match('#^/fog/api/v1/snapin/[0-9]+$#D', $where) : '' === $where)
+    );
     $pdo->exec('DELETE FROM `snapins` WHERE `sID` <> 77');
     $pdo->exec('DELETE FROM `snapinGroupAssoc`');
     $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmGroupID` = 2');

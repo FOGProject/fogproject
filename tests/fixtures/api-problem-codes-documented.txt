@@ -38,6 +38,9 @@ server.internal
 server.not_implemented
 server.unavailable
 snapintransfer.no_serving_node
+storage_pool.conflict
+storage_pool.invalid
+storage_pool.not_found
 storagenode.unavailable
 upstream.unavailable
 validation.failed

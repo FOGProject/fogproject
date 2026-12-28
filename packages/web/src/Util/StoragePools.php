@@ -28,8 +28,8 @@ use FOG\Service\NodeWrites;
  * the answer means for a pool. It also has the rules to add, change and remove
  * a pool, for the page and for the API.
  *
- * These check who asks: listing(), readStates(), check(), add(), edit() and
- * remove(). assignNewImage() and imagePools() ask only which records the user
+ * These check who asks: listing(), readStates(), check(), assertCanAdd(), add(),
+ * edit() and remove(). assignNewImage() and imagePools() ask only which records the user
  * can see. The others check nothing, so their caller does that first: facts()
  * signs in to a node and needs `storagenode.edit`. lastFacts() and state() sign
  * in nowhere.
@@ -57,6 +57,33 @@ final class StoragePools extends FOGBase
      * @var int
      */
     const WAIT = 20;
+    /**
+     * Every `key` that state() gives, in the order in which it looks for them.
+     *
+     * @var string[]
+     */
+    const STATES = ['disabled', 'unknown', 'notmounted', 'notready', 'notexported', 'belowminimum', 'ready'];
+
+    /**
+     * May the user add a pool to this node? The check that add() starts with,
+     * for a caller that must know it before it reads anything else.
+     *
+     * @param int $nodeID The node.
+     *
+     * @throws \Exception code 403 with no full access, 404 for a hidden node
+     *
+     * @return void
+     */
+    public static function assertCanAdd(int $nodeID): void
+    {
+        self::_node($nodeID, '*');
+    }
+
+    /** What a user reads for a minimum that is not a whole number of bytes. */
+    public static function minFreeText(): string
+    {
+        return _('The minimum free space is a whole number of bytes, 0 or more.');
+    }
 
     /**
      * The storage pools of a node, from the database and the answer that was
@@ -372,12 +399,12 @@ final class StoragePools extends FOGBase
      * @param array|null $answer The whole answer of facts() or lastFacts(), null
      *                           when nothing was read yet.
      *
-     * @return array{key: string, why: ?string, problem: ?string, at: ?int, total: ?int, used: ?int, free: ?int, exported: ?bool}
+     * @return array{key: string, why: ?string, problem: ?string, detail: ?string, at: ?int, total: ?int, used: ?int, free: ?int, exported: ?bool}
      */
     public static function state(array $pool, ?array $answer): array
     {
         $state = [
-            'key' => 'unknown', 'why' => null, 'problem' => null, 'at' => $answer['at'] ?? null,
+            'key' => 'unknown', 'why' => null, 'problem' => null, 'detail' => null, 'at' => $answer['at'] ?? null,
             'total' => null, 'used' => null, 'free' => null, 'exported' => null
         ];
         if (!$pool['enabled']) {
@@ -496,12 +523,27 @@ final class StoragePools extends FOGBase
     /**
      * The rows of listing(), with the states that an answer gives.
      *
+     * An overlap with another folder comes from the records, so it needs no
+     * answer (#4122). It adds to the state and hides nothing: `detail` always has
+     * the sentence, and `problem` and the key change only when nothing worse is
+     * known.
+     *
      * @return array<int, array<string, mixed>>
      */
     private static function _withStates(int $nodeID, ?array $answer): array
     {
-        return array_map(static function (array $row) use ($answer): array {
-            return $row + ['state' => self::state($row, $answer)];
+        $overlaps = StoragePaths::overlapsOf($nodeID);
+        return array_map(static function (array $row) use ($answer, $overlaps): array {
+            $state = self::state($row, $answer);
+            $text = $overlaps[(int)$row['id']] ?? null;
+            if (null !== $text) {
+                $state['detail'] = $text;
+                $state['problem'] = $state['problem'] ?? 'overlap';
+                if (!in_array($state['key'], ['disabled', 'unknown', 'notmounted'], true)) {
+                    $state['key'] = 'notready';
+                }
+            }
+            return $row + ['state' => $state];
         }, StoragePaths::poolRows($nodeID, true));
     }
 
@@ -516,10 +558,7 @@ final class StoragePools extends FOGBase
             ? filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]])
             : false;
         if (false === $bytes) {
-            throw new \RuntimeException(
-                _('The minimum free space is a whole number of bytes, 0 or more.'),
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            throw new \RuntimeException(self::minFreeText(), HTTPResponseCodes::HTTP_BAD_REQUEST);
         }
         return $bytes;
     }

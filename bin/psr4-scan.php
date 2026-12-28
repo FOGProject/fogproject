@@ -326,6 +326,7 @@ const TABLE = [
     'RouteSystem' => 'Router',
     'RouteImages' => 'Router',
     'RouteSnapinTransfer' => 'Router',
+    'RouteStoragePools' => 'Router',
     'RouteAgent' => 'Router',
     'RoutePreferences' => 'Router',
     'RouteImportExport' => 'Router',

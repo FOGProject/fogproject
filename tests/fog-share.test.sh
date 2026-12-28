@@ -45,10 +45,318 @@ for n in "" . -x 'a b' $'a\n[global]' $'a\n' 'a"' 'a]' 'a%u' 'a$' 'print$' 'IPC$
     refused "The name can hold only" add smb "$n" "$media" --guest
 done
 for n in global HOMES printers; do refused "Samba uses the name" add smb "$n" "$media" --guest; done
-for n in "" , a, ',a' 'a b' 'a%u' $'a\nguest ok = yes' '&grp' 'DOM\' root 'a,root' ROOT @root @Root 'DOM\root' 'a,DOM\Root' toor TOOR 'DOM\toor' @admins0 '@DOM\admins0' 0 +staff '@+staff' '@' 'a#b' 'a"'; do
+for n in "" , a, ',a' 'a%u' $'a\nguest ok = yes' '&grp' 'DOM\' root 'a,root' ROOT @root @Root 'DOM\root' 'a,DOM\Root' toor TOOR 'DOM\toor' @admins0 '@DOM\admins0' 0 +staff '@+staff' '@' 'a#b' 'a"'; do
     refused "--users" add smb media "$media" --users "$n"
 done
 refused "already has a share" add smb mydata "$media" --guest
+
+# --- names with a space --------------------------------------------------------------------
+# The names that Samba reads in "valid users" of share $1, with "|" between
+# them. As next_token_talloc() and str_list_make_v3() of Samba: a quote only
+# turns the separators off and on, wherever it is, and goes.
+sambaNames() {
+    testparm -s --section-name="$1" --parameter-name='valid users' "$S/etc/samba/smb.conf" 2>/dev/null | awk '{
+        n = split($0, c, ""); names = name = ""; quoted = 0
+        for (i = 1; i <= n + 1; i++) {
+            if (i <= n && c[i] == "\"") { quoted = !quoted; continue }
+            if (i <= n && (quoted || c[i] !~ /[ \t,;]/)) { name = name c[i]; continue }
+            if (name != "") names = names (names == "" ? "" : "|") name
+            name = ""
+        }
+        print names }'
+}
+newServer
+media="$S/data/media"
+off="$S/etc/fog/shares-off/media.share"
+# What --users gets, the value in smb.conf, and the names of it.
+while IFS=';' read -r users value names; do
+    run add smb media "$media" --users "$users" --writable --web
+    is "$rc" 0 "add --users '$users'"
+    [[ $rc -eq 0 ]] || { printf '%s\n' "$out"; continue; }
+    before=$(state)
+    is "$(grep '^ *valid users' "$S/etc/samba/fog-shares.conf")" "    valid users = $value" "the text for '$users'"
+    is "$(sambaNames media)" "$names" "the names that Samba reads for '$users'"
+    is "$(value media who.users)" "$names" "list --json has them, without quotes: '$users'"
+    run list
+    has "$out" "  users: $value  (web)" "list has the text of smb.conf: '$users'"
+    rev=$(value media rev)
+    run off media --if-rev "$rev"
+    is "$rc $(value media state) $(value media who.users)" "0 off $names" "off keeps the names: '$users'"
+    is "$(grep '^users=' "$off")" "users=$value" "the definition for '$users'"
+    run on media --if-rev "$rev"
+    is "$rc" 0 "on works with '$users'"
+    is "$(state)" "$before" "every file is as it was before the off: '$users'"
+    run remove media
+    is "$rc $(value media state)" "0 none" "remove works with '$users'"
+done <<'EOF'
+@Lab Staff;"@Lab Staff";@Lab Staff
+CORP\Domain Users;"CORP\Domain Users";CORP\Domain Users
+@CORP\Domain Users;"@CORP\Domain Users";@CORP\Domain Users
+bob root;"bob root";bob root
+root bob;"root bob";root bob
+a - b.c _d;"a - b.c _d";a - b.c _d
+ Lab Staff ,ann;"Lab Staff", ann;Lab Staff|ann
+ann,@Lab Staff,@staff, DOM\bob ,CORP\Domain Users;ann, "@Lab Staff", @staff, DOM\bob, "CORP\Domain Users";ann|@Lab Staff|@staff|DOM\bob|CORP\Domain Users
+EOF
+for n in 'Lab  Staff' '@ Lab' '@ Lab Staff' 'CORP\ Users' 'CORP \Users' 'CO RP\Users' '@CO RP\Domain Users' 'CORP\Domain\Users' \
+    'Lab "Staff' '"Lab Staff"' '"Lab Staff' "Lab 'Staff" 'Lab %u' 'Lab @staff' 'Lab +staff' '&Lab Staff' '+Lab Staff' '-Lab Staff' 'Lab;Staff' \
+    $'Lab\tStaff' $'Lab Staff\n' $'Lab \nStaff' 'root ' ' root' ' @root ' 'DOM\root ' 'Lab Staff,root' 'Lab Staff, toor ' \
+    '@Lab Zero' '@CORP\Lab Zero' 'ann,@Lab Zero' 'Zero User' 'CORP\ZERO USER' 'Lab Staff,'; do
+    refused "Error: --users" add smb media "$media" --users "$n"
+done
+for n in '@Lab Zero' 'Zero User' 'root '; do
+    refused "--users cannot name root" add smb media "$media" --users "$n"
+done
+# A SID names an account by number, and S-1-22-1-0 is root. Samba reads the
+# start of the item: dom_sid_parse() does not look at what is after the SID.
+sid="--users cannot use a SID. Give the name of the user or the group"
+for n in S-1-22-1-0 s-1-22-1-0 @S-1-22-2-0 @s-1-22-2-0 S-1-0x16-1-0 S-1-0X16-1-0x0 S-1-22-01-00 S-01-22-1-0 S-0001-026-1-0 \
+    S-1-22-1-1000 S-1-5-32-544 @S-1-5-32-544 S-1-5-21-1-2-3-500 S-1-1-0 S-1-5 S-1-5x S-1-22-1-0.x S-1-22-1-0_ 'S-1-22-1-0 bob' \
+    'S-1-22-1-0\bob' '@S-1-22-2-0\bob' 'CORP\S-1-22-1-0' '@CORP\s-1-22-2-0' 'ann,S-1-22-1-0' 'Lab Staff, @S-1-22-2-0 '; do
+    refused "$sid" add smb media "$media" --users "$n"
+    refused "$sid" add smb media "$media" --writable --users "$n"
+done
+# Samba does not read these as a SID.
+for n in s-team S-1abc S-1 S-1-abc S-1-x5 S-x-1-5 s-2024-01-team @s-2024-01-team XS-1-22-1-0 'Lab S-1-22-1-0' 'CORP\s-team' 'S-team\ann'; do
+    run add smb media "$media" --users "$n"
+    is "$rc $(value media who.users)" "0 $n" "a name that only looks like a SID: $n"
+    run remove media
+done
+# With another "winbind separator", these are root of this server.
+for n in 'Unix User.root' 'unix user-root' '@UNIX GROUP_root' 'Unix Group.root' '@Unix Group.root' 'Unix User root' 'Unix User' '@unix group' 'ann,Unix User.root'; do
+    refused "--users cannot use a name that starts with 'Unix User' or 'Unix Group'" add smb media "$media" --users "$n"
+done
+for n in 'Unix Users' '@Unix Groupies' 'My Unix User' 'Unix' '@Unix Admins'; do
+    run add smb media "$media" --users "$n"
+    is "$rc $(value media who.users)" "0 $n" "a name with other words: $n"
+    run remove media
+done
+# The other ways to name an account by number or by another name.
+for n in 'Unix User\root' 'unix user\root' '@Unix Group\root' 'Unix Group\root' 'Unix User\bob' '"Unix User\root"' 0 00 @0 'CORP\0' '\root' '@\root' \
+    +root '&root' '+&root' '&+root' '@+root' '@&root' @@root %U %u %S '@%G' 'Lab %U' 'root@corp' '*' 'bob;root' 'corp/root' 'corp+root'; do
+    refused "Error: --users" add smb media "$media" --users "$n"
+done
+# A share that has one, from before this check: it can go, and not come back.
+for n in S-1-22-1-0 '@s-1-0x16-2-0' 'ann, S-1-22-1-0' '"S-1-22-1-0 bob"'; do
+    run add smb media "$media" --users ann
+    U="$n" awk '/^ *valid users/ { $0 = "    valid users = " ENVIRON["U"] } 1' "$S/etc/samba/fog-shares.conf" > "$work/half"
+    cp "$work/half" "$S/etc/samba/fog-shares.conf"
+    run list
+    is "$rc" 0 "list works with the SID in: $n"
+    has "$out" "users: $n" "list shows it: $n"
+    run off media
+    is "$rc $(value media state)" "0 off" "off works: $n"
+    refused "$sid" on media
+    is "$(value media state)" off "the share stays off: $n"
+    run remove media
+    is "$rc $(value media state)" "0 none" "remove works on the one that is off: $n"
+    run add smb media "$media" --users ann
+    cp "$work/half" "$S/etc/samba/fog-shares.conf"
+    run remove media
+    is "$rc $(value media state)" "0 none" "remove works on the active one: $n"
+done
+# Each user is asked one time, with the whole name.
+mkdir "$work/idbin"
+printf '#!/bin/bash\nprintf "%%s\\n" "${@:$#}" >> "$STUB/id"\nexit 1\n' > "$work/idbin/id"
+chmod +x "$work/idbin/id"
+PATH="$work/idbin:$PATH" run add smb media "$media" --users 'Bob Root,@Lab Staff,ann' --writable
+is "$rc $(LC_ALL=C sort -u "$STUB/id" | tr '\n' '|')" "0 Bob Root|ann|bob root|" "the check of the folder keeps a name in one piece"
+# "on" with a value that somebody changed by hand. Two names never become one,
+# and one never becomes two.
+run off media
+cp -p "$off" "$work/def"
+while IFS=';' read -r users want; do
+    U="users=$users" awk '/^users=/ { $0 = ENVIRON["U"] } 1' "$work/def" > "$off"
+    refused "$want" on media
+done <<'EOF'
+bob root;--users
+"bob", root x;is damaged
+"ann, bob";is damaged
+"Lab Staff;is damaged
+"Lab  Staff";is damaged
+"Lab Staff", root;--users cannot name root
+"@Lab Zero";--users cannot name root
+"Lab Staff", bob root;--users
+EOF
+cp -p "$work/def" "$off"
+run on media
+is "$rc $(sambaNames media)" "0 Bob Root|@Lab Staff|ann" "the definition as it was works"
+# The same in the file of Samba, of a share that is not active.
+printf '%s\n' "$smbconf" > "$S/etc/samba/smb.conf"
+for n in 'bob root' '"ann, bob"' '"ann, bob", "Lab Staff"' '"Lab Staff' '"ann" bob'; do
+    U="$n" awk '/^ *valid users/ { $0 = "    valid users = " ENVIRON["U"] } 1' "$S/etc/samba/fog-shares.conf" > "$work/half"
+    cp "$work/half" "$S/etc/samba/fog-shares.conf"
+    refused "--users" on media
+done
+# "off" still ends a share that somebody changed to two names.
+newServer
+run add smb media "$media" --users 'ann, @staff'
+sed -i 's/^ *valid users = .*/    valid users = bob root/' "$S/etc/samba/fog-shares.conf"
+is "$(value media who.users)" "bob|root" "list --json has the two names that Samba reads"
+run off media
+is "$rc $(value media state) $(value media who.users)" "0 off bob|root" "off ends a share that somebody changed to two names"
+while IFS=';' read -r users names; do
+    run remove media
+    run add smb media "$media" --users ann
+    U="$users" awk '/^ *valid users/ { $0 = "    valid users = " ENVIRON["U"] } 1' "$S/etc/samba/fog-shares.conf" > "$work/half"
+    cp "$work/half" "$S/etc/samba/fog-shares.conf"
+    is "$(value media who.users)" "$names" "list --json, as Samba reads: $users"
+    is "$(sambaNames media)" "$names" "and the same with the parser of the test: $users"
+done <<'EOF'
+"bob root";bob root
+bob "root x" ann;bob|root x|ann
+ann,bob;ann|bob
+"ann, bob",  root;ann, bob|root
+@"Lab Staff" bob;@Lab Staff|bob
+EOF
+
+# --- root stays out ----------------------------------------------------------------------------
+# Samba reads "invalid users" before "valid users". Every account with the number
+# 0 is in it, whatever name or group lets root in.
+newServer
+line() { grep '^ *invalid users' "$S/etc/samba/fog-shares.conf" | sed 's/.*users = //'; }
+uses() { testparm -s --section-name="$1" --parameter-name="$2" "$S/etc/samba/smb.conf" 2>/dev/null; }
+run add smb media "$media" --users 'ann,@Domain Admins' --writable
+is "$rc $(line)" '0 S-1-22-1-0, root, toor, "zero user"' "each account with the number 0, and no other one of group 0"
+is "$(uses media 'invalid users')" 'S-1-22-1-0 root toor "zero user"' "testparm shows it"
+is "$(value media who.users)" "ann|@Domain Admins" "list --json, and so the page, has the named users only"
+run list
+[[ $out == *'users: ann, "@Domain Admins"'* && $out != *S-1-22* && $out != *toor* ]] && ok || bad "list has the named users only" "$out"
+is "$(uses media 'valid users')" 'ann "@Domain Admins"' "the named users stay"
+# A share from before this line.
+sed -i '/invalid users/d' "$S/etc/samba/fog-shares.conf"
+is "$(line)" "" "a share without the line"
+run off media
+run on media
+is "$rc $(line)" '0 S-1-22-1-0, root, toor, "zero user"' "off and on give it the line"
+# A guest is nobody in the share.
+run add smb guests "$S/data/my files" --guest
+is "$rc $(line | wc -l)" "0 1" "a guest share has no line"
+# The value of a share replaces the one of [global], so the share has the two.
+newServer
+sed -i 's/^\[global\]$/&\n\tinvalid users = fred, @wheel "Bad Group" root %U/' "$S/etc/samba/smb.conf"
+run add smb media "$media" --users ann
+is "$rc $(line)" '0 S-1-22-1-0, root, toor, "zero user", fred, @wheel, "Bad Group", %U' "the names of [global] stay refused, each one time"
+run add smb guests "$S/data/my files" --guest
+is "$rc $(uses guests 'invalid users')" '0 fred @wheel "Bad Group" root %U' "a guest share keeps the ones of [global]"
+# testparm does not show the line.
+newServer
+for text in "" "\tinvalid users =\n" "\tinvalid users = toor\n" "\tinvalid users = S-1-22-1-0 root toor zero user\n" "\tinvalid users = S-1-22-1-0, root, toor\n" \
+    "\tinvalid users = S-1-22-1-0\n" "\tinvalid users = root toor \"zero user\"\n"; do
+    printf "[media]\n\tpath = %s\n$text" "$media" > "$STUB/testparm-hides"
+    refused "closed for root" add smb media "$media" --users ann
+done
+printf '[media]\n\tpath = %s\n\tinvalid users = S-1-22-1-0 root toor "zero user"\n' "$media" > "$STUB/testparm-hides"
+run add smb media "$media" --users ann
+is "$rc" 0 "it accepts the form of testparm"
+# Samba would read these as something else. The SID is there for them.
+newServer
+printf '%s:x:0:0::/:/bin/sh\n' +zero @zero '&zero' 'a"b' 'a%u' 'a,b' 'a;b' S-1-1-0 > "$STUB/accounts"
+run add smb media "$media" --users ann
+is "$rc $(line)" '0 S-1-22-1-0, root, toor, "zero user"' "an unusual name with the number 0 is left out, and stops nothing"
+
+# "on" for a share that is on.
+global() { sed -i -e '/^\tinvalid users/d' -e "s/^\\[global\\]\$/&${1:+\\n\\tinvalid users = $1}/" "$S/etc/samba/smb.conf"; }
+zero='S-1-22-1-0, root, toor, "zero user"'
+copy="Note: [global] of $S/etc/samba/smb.conf has 'invalid users', and this share has a copy of them. After a change there, run 'on media'."
+old="Note: The 'invalid users' of the share 'media' were old, so it was turned off first."
+newServer
+run add smb media "$media" --users 'ann,@Lab Staff' --writable --web
+[[ $out != *"has a copy"* ]] && ok || bad "no note without a value in [global]" "$out"
+good=$(state) rev=$(value media rev)
+# From before the line, asked by the page and by the administrator.
+for n in page admin; do
+    sed -i '/invalid users/d' "$S/etc/samba/fog-shares.conf"
+    rev=$(value media rev)
+    : > "$STUB/log"
+    if [[ $n == page ]]; then run on media --if-rev "$rev"; else run on media; fi
+    is "$rc $(line) $(value media state)" "0 $zero on" "on gives an active share the line ($n)"
+    has "$out" "$old" "it says so ($n)"
+    has "$(cat "$STUB/log")" "close-share media" "the open connections end ($n)"
+    if [[ $n == page ]]; then
+        is "$(state)" "$good" "the rest of the share, and its rev, stay"
+    else
+        [[ $(value media rev) != "$rev" ]] && ok || bad "without --if-rev it gets a new rev"
+    fi
+done
+sed -i '/invalid users/d' "$S/etc/samba/fog-shares.conf"
+refused "has another rev now" on media --if-rev "$rev"
+# No change: as before.
+run on media
+rev=$(value media rev) good=$(state)
+run on media --if-rev "$rev"
+is "$rc $out" "0 The share media is on already." "nothing is turned when the line is right"
+is "$(state)" "$good" "and no file changes"
+# [global] gets a name, gets another one, and loses them.
+while IFS=';' read -r users want; do
+    global "$users"
+    run on media
+    is "$rc $(line) $(value media state)" "0 $zero$want on" "on after a change in [global]: '$users'"
+    has "$out" "$old" "it was turned off first: '$users'"
+    is "$(grep -cF "$copy" <<< "$out")" "$([[ -n $users ]] && echo 1 || echo 0)" "one note when [global] has names: '$users'"
+    run on media
+    has "$out" "is on already" "the second time nothing is turned: '$users'"
+    is "$(grep -cF "$copy" <<< "$out")" "$([[ -n $users ]] && echo 1 || echo 0)" "the note comes then too: '$users'"
+done <<'EOF'
+fred;, fred
+fred, @wheel;, fred, @wheel
+@wheel;, @wheel
+;
+EOF
+global fred
+run remove media
+run add smb media "$media" --users ann
+is "$(grep -cF "$copy" <<< "$out")" 1 "add has the note, one time"
+run off media
+[[ $out != *"has a copy"* ]] && ok || bad "off has no such note" "$out"
+run on media
+is "$(grep -cF "$copy" <<< "$out")" 1 "on has the note, one time"
+run remove media
+run add smb media "$media" --guest
+[[ $out != *"has a copy"* ]] && ok || bad "a guest share has no copy" "$out"
+run on media
+is "$rc $out" "0 The share media is on already." "a guest share has no line to compare"
+has "$(bash "$script" --help)" "After a change there, run 'on' for the share." "--help says it"
+# A failure leaves the share off, never on with the old line.
+for n in folder user write reload testparm; do
+    newServer
+    run add smb media "$media" --users ann
+    sed -i '/invalid users/d' "$S/etc/samba/fog-shares.conf"
+    want=off
+    case "$n" in
+        folder) touch "$media/image.wim"; run on media; rm "$media/image.wim" ;;
+        user) sed -i 's/^ *valid users = .*/    valid users = S-1-22-1-0/' "$S/etc/samba/fog-shares.conf"; run on media ;;
+        write) runWith 'eval "real_$(declare -f startShare)"; startShare() { echo 1 > "$STUB/mv-fails"; real_startShare "$@"; }' on media ;;
+        reload) touch "$STUB/reload-fails"; run on media; want="still shared" ;;
+        testparm) printf '[media]\n\tpath = %s\n' "$media" > "$STUB/testparm-hides"; run on media ;;
+    esac
+    is "$rc $(line)" "1 " "on fails: $n"
+    says="was turned off before this error"
+    [[ $n != reload ]] || says="can still be on with old 'invalid users'"
+    has "$(grep '^Error: ' <<< "$out")" "The share 'media' $says." "the error says where the share is: $n"
+    rm -f "$STUB/mv-fails"
+    is "$(value media state)" "$want" "the share is not on: $n"
+    [[ $(cat "$S/etc/samba/fog-shares.conf") != *"[media]"* ]] && ok || bad "Samba does not have the share: $n"
+done
+# A failure before the share is off: it stays on, and the error says with what.
+newServer
+run add smb media "$media" --users ann
+sed -i '/invalid users/d' "$S/etc/samba/fog-shares.conf"
+runWith 'writeOff() { return 1; }' on media
+is "$rc $(value media state)" "1 on" "the definition cannot be written: the share is on"
+has "$out" "The share 'media' can still be on with old 'invalid users'." "the error says so"
+newServer
+printf '%s\n' 'CORP\administrator:*:0:100::/:/bin/sh' 'second:x:00:0::/:/bin/sh' > "$STUB/accounts"
+run add smb media "$media" --users ann
+is "$rc $(line)" '0 S-1-22-1-0, root, toor, "zero user", CORP\administrator, second' "an account of a domain with the number 0"
+
+newServer
+many=$(printf 'Domain Users %s,' {1..400})
+run add smb media "$media" --users "${many%,}"
+run off media
+run on media
+is "$rc $(value media state)" "0 on" "400 names"
+run remove media
 
 # --- folders ----------------------------------------------------------------------------
 for p in / /etc /etc/ssh /usr /usr/share /usr/../etc /proc /sys /dev /run /tmp /bin /lib /home /var /var/lib /var/log; do
@@ -129,6 +437,7 @@ for eol in with without; do
     guest only = no
     force user =
     force group =
+    invalid users = S-1-22-1-0, root, toor, \"zero user\"
     valid users = ann, @staff, DOM\\bob
     hosts allow = 10.0.5.0/24, fd00:5::/64
     hosts deny = ALL
@@ -241,8 +550,24 @@ has "$out" "The old configuration is NOT back" "it says so"
 [[ $out != *"configuration is back"* ]] && ok || bad "it does not say the opposite"
 line=$(grep -o 'mv -f .*' <<< "$out")
 rm "$STUB/mv-fails" "$STUB/reload-fails"
+# Not a temporary file, so the next change does not remove what it needs.
+run off none
+is "$(find "$S/etc" -name '*.fog-share-old.??????' | wc -l) $(find "$S/etc" -name '*tmp.*' | wc -l)" "1 0" "the next change leaves the old file"
 (eval "$line"); is "$(grep '^\[' "$S/etc/samba/fog-shares.conf")" "[one]
 [global]" "the command that it names restores the file"
+[[ $out != *"before any other"* ]] && ok || bad "a file that is safe has no warning"
+# The old file cannot get the other name: the next command would delete it.
+newServer
+run add smb one "$media" --guest
+touch "$STUB/reload-fails"; echo 2 > "$STUB/mv-fails"
+runWith 'ln() { return 1; }; cp() { [[ $* != *.fog-share-old.* ]] && command cp "$@"; }' add smb two "$media" --guest
+is "$rc" 1 "a rollback that fails, without a second name"
+rm "$STUB/mv-fails" "$STUB/reload-fails"
+line=$(grep -o 'mv -f .*' <<< "$out")
+has "$line" ".fog-share-tmp." "the temporary file is kept"
+has "$line" "# before any other fog-share command: the next one deletes this file" "it says to run the mv first"
+(eval "$line"); is "$(grep '^\[' "$S/etc/samba/fog-shares.conf")" "[one]
+[global]" "the command works with that text"
 
 # A kill between the two moves of the first add: the shares are not active.
 newServer
@@ -333,7 +658,7 @@ run remove media
 is "$(grep -c '^/' "$S/etc/exports.d/fog-shares.exports")" 1 "one NFS share is left"
 run remove two
 [[ $rc -eq 0 && ! -e $S/etc/exports.d/fog-shares.exports ]] && ok || bad "the last NFS share takes the file with it" "$out"
-is "$(find "$S/etc" -name '*.tmp.*')" "" "no temporary file is left"
+is "$(find "$S/etc" -name '*tmp.*')" "" "no temporary file is left"
 
 # An export of somebody else whose folder is gone makes exportfs -ra answer 1.
 newServer

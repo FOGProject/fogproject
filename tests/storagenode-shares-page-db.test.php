@@ -184,7 +184,7 @@ $t->check('a tab with a share', false !== strpos($html, 'id="storagenode-shares"
 $t->check('a share that is off has the button to turn it on only', $button($html, 'on') && !$button($html, 'off'));
 $t->check('the button has the rev of the row', false !== strpos($html, 'data-rev="' . $rev . '"'));
 $t->check('the access, the users and the networks are there', false !== strpos($html, 'Read-only')
-    && false !== strpos($html, 'jane, @staff') && false !== strpos($html, '10.0.5.0/24'));
+    && false !== strpos($html, 'jane, @staff, CORP\Domain Users') && false !== strpos($html, '10.0.5.0/24'));
 $html = sspRender(2);
 $t->check(
     'another record of the machine links to the one with the shares',

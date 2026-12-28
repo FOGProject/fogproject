@@ -23,16 +23,12 @@ final class PoolSshStub
     /** @var string[] snpPath of every node. */
     public static $pools = [];
 
-    /**
-     * Puts the stub first in PATH, sets the key file, and installs a fake
-     * database.
-     */
-    public static function install(): void
+    /** A new folder with bin/ and the key file, gone when this process ends. */
+    private static function _folder(string $prefix): string
     {
-        self::$dir = (string)tempnam(sys_get_temp_dir(), 'fog-pool-ssh-');
-        unlink(self::$dir);
-        mkdir(self::$dir . '/bin', 0700, true);
-        $dir = self::$dir;
+        $dir = (string)tempnam(sys_get_temp_dir(), $prefix);
+        unlink($dir);
+        mkdir($dir . '/bin', 0700, true);
         $pid = getmypid();
         register_shutdown_function(static function () use ($dir, $pid): void {
             if (getmypid() === $pid) {
@@ -40,6 +36,16 @@ final class PoolSshStub
             }
         });
         file_put_contents($dir . '/key', self::KEY_TEXT);
+        return $dir;
+    }
+
+    /**
+     * Puts the stub first in PATH, sets the key file, and installs a fake
+     * database.
+     */
+    public static function install(): void
+    {
+        $dir = self::$dir = self::_folder('fog-pool-ssh-');
         file_put_contents($dir . '/bin/ssh', <<<SH
 #!/bin/bash
 cd '$dir' || exit 99
@@ -70,6 +76,71 @@ SH
             // FETCH_COLUMN gives plain values.
             return ['snpPath'] === $columns ? (self::$pools[$n - 1] ?? null) : null;
         };
+    }
+
+    /**
+     * Makes a folder with a stub that answers for each folder it is asked for,
+     * from the list that world() sets. For the tests with a real database.
+     *
+     * The stub writes the folders to `asked`, and one line to `starts`.
+     *
+     * @return string the folder, gone when this process ends
+     */
+    public static function installWorld(): string
+    {
+        $dir = self::_folder('fog-pool-world-');
+        file_put_contents($dir . '/bin/ssh', "#!/bin/sh\nexec " . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($dir . '/ssh.php') . "\n");
+        chmod($dir . '/bin/ssh', 0755);
+        file_put_contents($dir . '/ssh.php', '<?php require ' . var_export(__FILE__, true) . '; PoolSshStub::answerWorld(__DIR__);');
+        self::world($dir);
+        return $dir;
+    }
+
+    /** Lets this process start the stub of installWorld(). */
+    public static function useWorld(string $dir): void
+    {
+        putenv('PATH=' . $dir . '/bin:' . getenv('PATH'));
+        FogTestHarness::setStatic('FOG\\Net\\PoolReader', '_keyFile', $dir . '/key');
+    }
+
+    /**
+     * What the nodes answer.
+     *
+     * @param string     $dir     The folder of installWorld().
+     * @param array|null $folders path => changes, see folder(). `hung` is a
+     *                            folder that hangs. Null: no node answers.
+     * @param array      $disks   mount point => UUID, more than the usual ones.
+     */
+    public static function world(string $dir, ?array $folders = [], array $disks = []): void
+    {
+        $disks += ['/images' => '1111-2222', '/data' => 'abcd-1234', '/more' => 'abcd-5678'];
+        file_put_contents($dir . '/world', json_encode(null === $folders ? null : ['folders' => $folders, 'disks' => $disks]));
+    }
+
+    /** The stub itself: it runs in place of ssh. */
+    public static function answerWorld(string $dir): void
+    {
+        $world = json_decode((string)file_get_contents($dir . '/world'), true);
+        $asked = array_values(array_filter(explode("\n", (string)stream_get_contents(STDIN))));
+        file_put_contents($dir . '/asked', implode("\n", $asked));
+        file_put_contents($dir . '/starts', "x\n", FILE_APPEND);
+        if (null === $world) {
+            exit(255);
+        }
+        $text = '';
+        foreach ($asked as $n => $path) {
+            $disk = 'UUID="9999-0000" TARGET="/" FSTYPE="xfs"';
+            foreach ($world['disks'] as $target => $uuid) {
+                if (0 === strpos("$path/", "$target/")) {
+                    $disk = "UUID=\"$uuid\" TARGET=\"$target\" FSTYPE=\"ext4\"";
+                }
+            }
+            $change = $world['folders'][$path] ?? [];
+            $text .= isset($change['hung'])
+                ? ($n + 1) . "\thung\tyes\n"
+                : self::folder($n + 1, $path, $change + ['mount' => $disk]);
+        }
+        echo self::whole($text);
     }
 
     public static function hostKey(string $type = 'ssh-ed25519'): string
