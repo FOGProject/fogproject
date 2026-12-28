@@ -1524,4 +1524,35 @@ class Image extends FOGController
             'ImageAssociation'
         );
     }
+    /**
+     * Adds the size of one captured partition to the image's size list.
+     *
+     * The list holds one entry per partition, each closed by a colon. The
+     * database reads, checks and appends in one UPDATE, so two reports at once
+     * both land. A size the list already holds changes nothing: FOS sends the
+     * same size with each report of a partition.
+     *
+     * @param int    $imageID the image that is being captured
+     * @param string $size    the partition size FOS reported
+     *
+     * @return void
+     */
+    public static function addCapturedSize(int $imageID, string $size): void
+    {
+        // The size is bound under two names: a native prepare refuses one
+        // name used twice.
+        self::$DB->query(
+            'UPDATE `images` SET `imageSize` = CONCAT(`imageSize`, '
+            . "IF(`imageSize` = '' OR RIGHT(`imageSize`, 1) = ':', '', ':'), "
+            . ":size, ':') "
+            . 'WHERE `imageID` = :id '
+            . "AND LOCATE(CONCAT(':', :entry, ':'), CONCAT(':', `imageSize`, ':')) = 0",
+            [],
+            [
+                ':size' => $size,
+                ':id' => $imageID,
+                ':entry' => $size
+            ]
+        );
+    }
 }

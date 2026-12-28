@@ -12,6 +12,7 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Items\Image;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Net\ReportToken;
@@ -119,17 +120,7 @@ try {
         if ('' !== ReportToken::refusalForPost(FOGCore::$Host)) {
             return;
         }
-        if (strpos($Image->get('size'), $str[6]) !== false) {
-            return;
-        }
-        $Image->set(
-            'size',
-            sprintf(
-                '%s%s:',
-                trim($Image->get('size')),
-                $str[6]
-            )
-        )->save();
+        Image::addCapturedSize((int)$Image->get('id'), $str[6]);
     }
 } catch (\Exception $e) {
     echo Initiator::e($e->getMessage());

@@ -23,6 +23,7 @@ use FOG\Items\AgentEnrollToken;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Managers\HostManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Router\Route;
 
 /**
@@ -944,7 +945,7 @@ class Enrollment extends FOGBase
             }
         }
         if (!$leaf) {
-            throw new \RuntimeException(trim((string)$output) ?: 'signing failed', 503);
+            throw new \RuntimeException(NodeCertIssuer::reason($output) ?: 'signing failed', 503);
         }
         return [$leaf, $chain];
     }

@@ -198,6 +198,16 @@ $t->check(
     && ['tasks', 'images'] === $run['tables']
     && false !== strpos($run['json'], PRT_SIZE)
 );
+// The bare size, and no other image column: the list is put together by the
+// UPDATE, not from a list this request read earlier (#4085).
+$t->check(
+    'the image write carries only the reported size and the image',
+    null !== $run
+    && false !== strpos(
+        $run['json'],
+        '["images",{":size":"' . PRT_SIZE . '",":id":5,":entry":"' . PRT_SIZE . '"}]'
+    )
+);
 
 $bad = [
     'no report token' => [[], ['fogreporttoken' => null]],
