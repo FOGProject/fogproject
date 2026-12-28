@@ -955,10 +955,11 @@ class ImageVerify extends FOGService
     }
     /**
      * Verifies the images that have a request on a node this machine is.
+     * Protected so a test can count the looks.
      *
      * @return void
      */
-    private function _serveRequests()
+    protected function _serveRequests()
     {
         if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1) {
             return;
@@ -1153,13 +1154,35 @@ class ImageVerify extends FOGService
                 )
             );
         }
-        foreach ($imageIDs as $imageID) {
-            $this->_verifyImage($StorageNode, (int)$imageID);
-        }
+        $this->verifyImages($StorageNode, $imageIDs);
         // After the loop, and only from the full pass: never from
         // serveImage(), _verifyImage() or the 60 second look (#2487).
         $this->_chunkIndexNode($StorageNode, $imageIDs);
         $this->_hashItemFiles($StorageNode);
+    }
+    /**
+     * Verifies the images of a full pass, and between two of them serves the
+     * open requests.
+     *
+     * A pass over many images takes hours. An administrator's Verify, or the
+     * mark of a capture that just finished, must not wait for its end. At most
+     * one look for each REQUEST_TICK, as between the passes. Protected so a
+     * test can drive it.
+     *
+     * @param object $StorageNode The node this machine is.
+     * @param array  $imageIDs    The images.
+     *
+     * @return void
+     */
+    protected function verifyImages($StorageNode, array $imageIDs)
+    {
+        foreach ($imageIDs as $imageID) {
+            $this->_verifyImage($StorageNode, (int)$imageID);
+            if (time() >= $this->_nextRequestTick) {
+                $this->_nextRequestTick = time() + self::REQUEST_TICK;
+                $this->_serveRequests();
+            }
+        }
     }
     /**
      * Starts the next chunk-index child for one node, if one is due (#2487).
