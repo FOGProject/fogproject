@@ -43,7 +43,7 @@ function init(mode, length, {server, local, tableOptions} = {}) {
   $.extend = (_, target, value) => Object.assign(target, JSON.parse(JSON.stringify(value)));
   const sandbox = vm.createContext({
     $, searchBuilderButton: {}, savedFiltersButton: {}, columnSearchButton: {},
-    fogMemoizeResponsiveMeasure() {}, fogGuardScrollerRowHeight() {}, fogHoldEarlyDraw() {},
+    fogMemoizeResponsiveMeasure() {}, fogGuardScroller() {}, fogHoldEarlyDraw() {},
     fogDescriptionColumns: () => [], fogKeptDescriptionColumns: () => [],
     fogStateKey: () => 'dt.image.list.dataTable',
     fogOrderKeys: () => [['name', 'desc']], fogColWidthStore: {},

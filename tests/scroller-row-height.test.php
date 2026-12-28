@@ -16,11 +16,13 @@
  *   measure(false), which leaves the old body height in place;
  * - registerTable() waits for the first draw with rows (an empty grid gets
  *   its first rows from an Add) and installs the row-height guard;
- * - fogGuardScrollerRowHeight() keeps the row height from real rows while the
+ * - fogGuardScroller() keeps the row height from real rows while the
  *   table shows none, so a resize during an empty search does not take the
  *   33 px "No matching records" row. It keeps it while a details row is open
  *   too, or the scroll range becomes rows x the height of the details. That
- *   part runs the function in node, and is skipped without node;
+ *   part runs the function in node, and is skipped without node. The same
+ *   function takes the details height out of the position the info line
+ *   reads, run in node too;
  * - the Responsive memo does not cache a measurement taken in a hidden tab.
  *
  * Usage: php tests/scroller-row-height.test.php
@@ -97,15 +99,15 @@ if (!preg_match(
 }
 
 if (!preg_match(
-    '#fogMemoizeResponsiveMeasure\(\);\s*fogGuardScrollerRowHeight\(\);#',
+    '#fogMemoizeResponsiveMeasure\(\);\s*fogGuardScroller\(\);#',
     $js
 )) {
-    $fails[] = 'registerTable() does not install fogGuardScrollerRowHeight()';
+    $fails[] = 'registerTable() does not install fogGuardScroller()';
 }
 
-$guard = fogTestBody($js, 'fogGuardScrollerRowHeight()');
+$guard = fogTestBody($js, 'fogGuardScroller()');
 if ($guard === null) {
-    $fails[] = 'fogGuardScrollerRowHeight() is gone: a resize during an empty '
+    $fails[] = 'fogGuardScroller() is gone: a resize during an empty '
         . 'search takes the 33 px "No matching records" row height';
 } elseif (!preg_match(
     '#empty = !this\.s\.dt\.aiDisplay\.length,.*?'
@@ -115,14 +117,14 @@ if ($guard === null) {
     . 'this\.s\._fogRowHeight = this\.s\.heights\.row;#s',
     $guard
 )) {
-    $fails[] = 'fogGuardScrollerRowHeight() does not skip the row height while '
+    $fails[] = 'fogGuardScroller() does not skip the row height while '
         . 'the table is empty, or does not restore autoHeight afterward';
 }
 
 // Run the guard itself: what matters is the value of autoHeight while
 // Scroller's own measure() runs, and after it.
 $harness = <<<'JS'
-const m = SOURCE.match(/^function fogGuardScrollerRowHeight\(\) \{[\s\S]*?\n\}/m);
+const m = SOURCE.match(/^function (fogGuardScroller(?:RowHeight)?)\(\) \{[\s\S]*?\n\}/m);
 let childRows = 0, seen, fail = false;
 const body = {};
 function Scroller() {}
@@ -130,12 +132,33 @@ Scroller.prototype.measure = function() {
   seen = this.s.autoHeight;
   if (fail) { throw new Error('measure'); }
 };
+// The info line: Scroller's two ways to the first row, after a jump and after
+// small steps.
+let shown, boom = false, details = [];
+const box = { scrollTop: 0, getBoundingClientRect: () => ({ top: 50 }) };
+Scroller.prototype._info = function() {
+  const s = this.s;
+  shown = {
+    last: s.lastScrollTop, float: s.topRowFloat,
+    first: Math.floor(s.scrollType === 'jump' ? s.topRowFloat
+      : s.baseRowTop + (s.lastScrollTop - s.baseScrollTop) / s.heights.row) + 1,
+  };
+  if (boom) { throw new Error('info'); }
+};
 const $ = (node) => ({
   // Only the own rows of this body count, so only children() answers.
-  children: (sel) => ({ length: node === body && sel === 'tr.child' ? childRows : 0 }),
+  children: (sel) => {
+    const own = node === body && sel === 'tr.child';
+    return {
+      length: own ? Math.max(childRows, details.length) : 0,
+      each: (fn) => (own ? details : []).forEach(([top, height]) => fn.call({
+        getBoundingClientRect: () => ({ top: 50 + top - box.scrollTop, height }),
+      })),
+    };
+  },
 });
 $.fn = { dataTable: { Scroller } };
-new Function('$', m[0] + '\nfogGuardScrollerRowHeight();')($);
+new Function('$', m[0] + '\n' + m[1] + '();')($);
 const make = () => Object.assign(new Scroller(), {
   s: { autoHeight: true, heights: { row: 33 }, dt: { aiDisplay: [0, 1], nTBody: body } },
 });
@@ -155,6 +178,50 @@ fail = false;
 s = make();
 s.measure(false);
 check(seen === true, 'a table with no row height yet is not measured');
+
+// [case, details rows as [top, height], scroll position, first row]
+childRows = 0;
+const cases = [
+  ['no details row', [], 330, 11],
+  ['inside the details of the first row', [[33, 594]], 330, 1],
+  ['at the end, inside the details of the first row', [[33, 594]], 424, 1],
+  ['inside the details of a middle row', [[66, 594]], 330, 2],
+  ['inside the details of the last row', [[99, 594]], 407, 3],
+  ['at the end, inside the details of the last row', [[99, 594]], 446, 3],
+  ['below the details', [[33, 105]], 492, 12],
+  ['above the details', [[297, 105]], 66, 3],
+  ['at the top', [[33, 594]], 0, 1],
+  ['below one details row, inside another', [[33, 105], [204, 105]], 250, 3],
+];
+for (const scrollType of ['jump', 'cont']) {
+  for (const [name, rows, st, first] of cases) {
+    // A base row that is a fraction, as Scroller has after some scrolls.
+    for (const baseScrollTop of [0, 160]) {
+      details = rows;
+      box.scrollTop = st;
+      s = make();
+      Object.assign(s.s, { scrollType, lastScrollTop: st, topRowFloat: st / 33,
+        baseScrollTop, baseRowTop: baseScrollTop / 33 });
+      s.dom = { scroller: box };
+      s._info();
+      const where = `${scrollType}, ${name}, base ${baseScrollTop}: `;
+      check(shown.first === first, where + `first row ${shown.first}, not ${first}`);
+      check(s.s.lastScrollTop === st && s.s.topRowFloat === st / 33, where + 'not restored');
+      if (!rows.length) {
+        check(shown.last === st && shown.float === st / 33, where + 'the values were changed');
+      }
+    }
+  }
+}
+details = [[33, 594]];
+box.scrollTop = 330;
+s = make();
+Object.assign(s.s, { scrollType: 'jump', lastScrollTop: 330, topRowFloat: 10,
+  baseScrollTop: 0, baseRowTop: 0 });
+s.dom = { scroller: box };
+boom = true;
+try { s._info(); } catch (e) {}
+check(s.s.lastScrollTop === 330 && s.s.topRowFloat === 10, 'not restored when _info throws');
 process.stdout.write(out.join('\n'));
 JS;
 $node = trim((string)shell_exec('command -v node'));
@@ -170,7 +237,7 @@ if ('' === $node) {
     fclose($pipes[0]);
     $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
     if (0 !== proc_close($proc) || '' !== $out) {
-        $fails[] = 'fogGuardScrollerRowHeight() run in node: ' . $out;
+        $fails[] = 'fogGuardScroller() run in node: ' . $out;
     }
 }
 

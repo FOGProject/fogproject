@@ -5746,9 +5746,15 @@ function fogMeasureScroller(dt) {
  * that rotates or hides its address bar included, so the guard is here and not
  * in FOG's own callers.
  *
+ * The info line is corrected for the same row. Scroller reads "Showing N" off
+ * the scroll position as if everything above it were rows, so the height of a
+ * details row put N past the last row ("Showing 13 to 3 of 3"). _info() gets
+ * the position with the details taken out; a position inside a details row
+ * counts as the row that owns it.
+ *
  * @return {void}
  */
-function fogGuardScrollerRowHeight() {
+function fogGuardScroller() {
   var Scroller = $.fn.dataTable ? $.fn.dataTable.Scroller : null;
   if (!Scroller || !Scroller.prototype ||
     typeof Scroller.prototype.measure !== 'function' ||
@@ -5774,6 +5780,39 @@ function fogGuardScrollerRowHeight() {
       if (!empty) {
         this.s._fogRowHeight = this.s.heights.row;
       }
+    }
+  };
+  var info = Scroller.prototype._info;
+  Scroller.prototype._info = function() {
+    var rows = $(this.s.dt.nTBody).children('tr.child'),
+      box = this.dom.scroller,
+      rowH = this.s.heights.row,
+      last = this.s.lastScrollTop,
+      topRow = this.s.topRowFloat,
+      extra = 0;
+    if (!rows.length) {
+      return info.apply(this, arguments);
+    }
+    rows.each(function() {
+      var rect = this.getBoundingClientRect(),
+        top = Math.round(rect.top - box.getBoundingClientRect().top + box.scrollTop),
+        height = Math.round(rect.height);
+      if (box.scrollTop >= top + height) {
+        extra += height;
+      } else if (box.scrollTop > top) {
+        extra += box.scrollTop - top + rowH;
+      }
+    });
+    try {
+      // The fractions of a pixel and of a row keep Scroller's floor() from
+      // losing a row to float error. The last number still counts the rows
+      // that fit in the box, the ones the details push out of view included.
+      this.s.lastScrollTop = Math.max(last - extra + 0.001, 0);
+      this.s.topRowFloat = Math.max(topRow - extra / rowH + 0.000001, 0);
+      return info.apply(this, arguments);
+    } finally {
+      this.s.lastScrollTop = last;
+      this.s.topRowFloat = topRow;
     }
   };
 }
@@ -6632,7 +6671,7 @@ $.fn.registerTable = function(onSelect, opts) {
 
   // Idempotent; every grid calls this and only the first does any work.
   fogMemoizeResponsiveMeasure();
-  fogGuardScrollerRowHeight();
+  fogGuardScroller();
 
   // Resolved on the first rowCallback; see the note there.
   var unadjustedTable = null;
