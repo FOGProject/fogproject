@@ -439,6 +439,142 @@ conf "channel=patches" "enabled=9"
 is "$(e2e)" "1" "a refused update.conf fails the run"
 is "$(sed -n 2p "$ulog")" " * $WORK/update.conf: enabled must be 0 or 1." "the log says what was refused"
 
+echo "== nothing new =="
+
+# Stubs for the two things nothingNew asks: the FOS API and the xattr of a
+# downloaded file. A tag is kept beside its file, quoted as the installer does.
+mkdir -p "$WORK/stubs" "$WORK/web/commons" "$WORK/web/service/ipxe"
+cat > "$WORK/stubs/curl" <<SH
+#!/bin/sh
+: > "$WORK/api-asked"
+[ "\$FAKE_FOS" = fail ] && exit 22
+printf '{"tag_name":"%s"}\n' "\$FAKE_FOS"
+SH
+printf '#!/bin/sh\n[ "$1 $2 $3" = "-q -g tag_name" ] && cat "$4.tag"\n' > "$WORK/stubs/attr"
+chmod +x "$WORK/stubs/curl" "$WORK/stubs/attr"
+git init -q "$WORK/nn" >/dev/null 2>&1
+git -C "$WORK/nn" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m a
+head=$(git -C "$WORK/nn" rev-parse HEAD)
+other=0000000000000000000000000000000000000000
+status="$WORK/nn.json"
+stamp() { printf '"%s"\n' "$1" > "$WORK/web/service/ipxe/bzImage.tag"; printf '"%s"\n' "${2:-$1}" > "$WORK/web/service/ipxe/init.xz.tag"; }
+reset_nn() {
+    printf '{\n  "result": "success",\n  "last_success_commit": "%s",\n  "log": "x"\n}\n' "$head" > "$status"
+    printf "<?php\ndefine('FOG_COMMIT', '%s');\ndefine('FOG_COMMIT_TIME', '1');\n" "$head" > "$WORK/web/commons/commit.php"
+    stamp 20261201
+    rm -f "$WORK/api-asked" "$WORK/nn/stray"
+}
+# Prints the status of nothingNew. $1: assignments that change the defaults.
+nn() {
+    ( eval "$body"
+      FOG_git_path="$WORK/nn" webdirdest="$WORK/web/" updateStatusFile="$status" updateOwner="$me"
+      versionBefore=1.9.0-beta.1 sfoschannel="" BOOT_fos_channel="" inetConnectTimeout=1 inetMaxTime=1
+      error_log="$WORK/log" FAKE_FOS=20261201
+      export FAKE_FOS
+      PATH="$WORK/stubs:$PATH"
+      eval "$1"
+      nothingNew >/dev/null 2>&1; echo $? )
+}
+reset_nn
+is "$(nn)" "0" "everything equal: nothing to install"
+is "$(nn 'FAKE_FOS=fail')" "1" "an API that fails or is rate-limited installs"
+is "$(nn 'FAKE_FOS=20261227')" "1" "a newer FOS Latest installs"
+is "$(nn 'FAKE_FOS=null')" "1" "a null tag from the API installs"
+is "$(nn 'updateOwner=$((me + 4242))')" "1" "a previous status file root does not own installs"
+is "$(nn 'webdirdest=')" "1" "an unknown web root installs"
+sed -i "s/$head/$other/" "$status"
+is "$(nn)" "1" "a checkout that is not the last success installs"
+reset_nn
+sed -i '/last_success_commit/d' "$status"
+is "$(nn)" "1" "a status file without the commit installs"
+reset_nn
+sed -i "s/$head/$other/" "$WORK/web/commons/commit.php"
+is "$(nn)" "1" "another commit in the web tree installs"
+rm -f "$WORK/web/commons/commit.php"
+is "$(nn)" "1" "a missing commit.php installs"
+reset_nn
+: > "$WORK/nn/stray"
+is "$(nn)" "1" "a checkout that is not clean installs"
+reset_nn
+stamp 20261201 20261101
+is "$(nn)" "1" "an init.xz from another FOS release installs"
+reset_nn
+rm -f "$WORK/web/service/ipxe/bzImage.tag"
+is "$(nn)" "1" "a kernel with no tag installs"
+for tag in "" null "a b"; do
+    reset_nn
+    stamp "$tag"
+    is "$(nn "FAKE_FOS='$tag'")" "1" "the tag '$tag' on both sides is not current"
+done
+reset_nn
+stamp 1.9.1
+is "$(nn 'versionBefore=1.9.1 FAKE_FOS=fail')" "0" "a release compares with the FOS release of its own tag"
+[[ ! -e $WORK/api-asked ]] && ok "and does not ask the API" || bad "the API was asked for a release"
+is "$(nn 'versionBefore=1.9.1 sfoschannel=latest')" "1" "a release on the latest channel wants FOS Latest"
+is "$(nn 'versionBefore=1.9.1 BOOT_fos_channel=latest')" "1" "so does one whose .fogsettings says latest"
+is "$(nn 'versionBefore=1.9.1 BOOT_fos_channel=latest sfoschannel=release')" "0" "update.conf wins over .fogsettings"
+
+echo "== nothing new, the whole script =="
+
+printf "webdirdest='%s/web/'\ninetConnectTimeout=1\ninetMaxTime=1\n" "$WORK" >> "$fogdir/.fogsettings"
+conf "channel=patches" "fos_channel=release" "enabled=1"
+status="$WORK/e2e/update-status.json"
+# The stub installer leaves a trace, stamps the web tree as the installer does,
+# and exits with the status in installer-exit.
+release 1.8.1.4 ": > $WORK/installer-ran; printf \"<?php\\ndefine('FOG_COMMIT', '%s');\\n\" \"\$(git rev-parse HEAD)\" > $WORK/web/commons/commit.php; exit \$(cat $WORK/installer-exit)"
+a=$(git -C "$origin" rev-parse HEAD)
+stamp 20261201
+night() {
+    rm -f "$WORK/installer-ran"
+    rc=$(PATH="$WORK/stubs:$PATH" FAKE_FOS="${1:-20261201}" e2e)
+    ran=no
+    [[ -e $WORK/installer-ran ]] && ran=yes
+}
+echo 0 > "$WORK/installer-exit"
+night
+is "$rc $ran $(field last_success_commit)" "0 yes $a" "the first run installs and records the commit"
+night
+is "$rc $ran" "0 no" "with nothing new the installer is not started"
+is "$(field result)|$(field detail)|$(field last_success_commit)" "success|already up to date|$a" "the status says so"
+is "$(field version_before) $(field version_after)" "1.8.1.4 1.8.1.4" "the version does not move"
+is "$(field last_success_ended)" "$(field ended)" "and it is the last successful update"
+grep -qxF ' * This server is already up to date; nothing was installed.' "$ulog" && ok "the update log says why" || bad "no line in the update log: $(cat "$ulog")"
+night 20261227
+is "$rc $ran" "0 yes" "a newer FOS installs"
+release 1.8.1.5 ": > $WORK/installer-ran; printf \"<?php\\ndefine('FOG_COMMIT', '%s');\\n\" \"\$(git rev-parse HEAD)\" > $WORK/web/commons/commit.php; exit \$(cat $WORK/installer-exit)"
+b=$(git -C "$origin" rev-parse HEAD)
+echo 4 > "$WORK/installer-exit"
+night
+is "$rc $ran $(field last_success_commit)" "4 yes $a" "a failed run keeps the commit of the last success"
+echo 0 > "$WORK/installer-exit"
+FAKE_SQL=1 night
+is "$(field result) $(field last_success_commit)" "skipped $a" "so does a skipped run"
+night
+is "$rc $ran $(field last_success_commit)" "0 yes $b" "the next night on the same commit installs again"
+
+echo "== a run by hand names running tasks =="
+
+warnCount=" * 2 imaging task(s) are active. The update restarts FOG services and can interrupt them."
+warnRead=" * Could not check for active imaging tasks."
+byHand() {
+    rm -f "$WORK/installer-ran"
+    ( cd "$co/bin" && unset FOG_UPDATE_RELAUNCHED FOG_UPDATE_ORIGIN FOG_UPDATE_COPY \
+        && FAKE_SQL="$1" fogprogramdir="$fogdir" TMPDIR="$WORK/e2etmp" bash updatefog.sh --yes --channel patches ) > "$WORK/e2e.out" 2>&1
+    rc=$?
+}
+byHand 2
+grep -qxF "$warnCount" "$WORK/e2e.out" && ok "active tasks are named, also with --yes" || bad "no warning: $(cat "$WORK/e2e.out")"
+[[ $rc -eq 0 && -e $WORK/installer-ran ]] && ok "and the update runs, also with nothing new" || bad "the update did not run ($rc)"
+byHand fail
+grep -qxF "$warnRead" "$WORK/e2e.out" && ok "a count that cannot be read is said" || bad "no message: $(cat "$WORK/e2e.out")"
+[[ $rc -eq 0 && -e $WORK/installer-ran ]] && ok "and the update runs" || bad "the update did not run ($rc)"
+byHand 0
+grep -q 'imaging task' "$WORK/e2e.out" && bad "a message with no active task" || ok "no active task prints nothing"
+warnAt=$(grep -n 'activeCount=$(activeTaskCount); then' "$UPDATER" | tail -n 1 | cut -d: -f1)
+askAt=$(grep -n 'Continue with this update? (Y/N)' "$UPDATER" | cut -d: -f1)
+[[ -n $warnAt && -n $askAt && $warnAt -lt $askAt ]] && grep -q 'can interrupt them' "$UPDATER" \
+    && ok "the warning comes before the question" || bad "no warning before the question"
+
 ( eval "$body"
   FOG_git_path="$REPO" updateLogFile="$WORK/e2e/big.txt" updateSteps="$WORK/e2e/steps" error_log="$WORK/log"
   { for ((i = 0; i < 2000; i++)); do printf "%0400d\n" "$i"; done; } > "$updateSteps"

@@ -361,12 +361,12 @@ writeUpdateLog() {
         | LC_ALL=C tr -cd '\012\040-\176' | cut -c1-300 | tail -n 870 > "$tmp" \
         && chmod 0644 "$tmp" && mv -f "$tmp" "$updateLogFile" || { rm -f "$tmp"; return 1; }
 }
-# Sets lastSuccessEnded and lastSuccessVersion from the previous status file.
-# A file that root does not own, or a value that is not one this script writes,
-# leaves them empty.
+# Sets lastSuccessEnded, lastSuccessVersion and lastSuccessCommit from the
+# previous status file. A file that root does not own, or a value that is not one
+# this script writes, leaves them empty.
 loadLastSuccess() {
     local file="$updateStatusFile" key val was="" ended="" version=""
-    lastSuccessEnded="" lastSuccessVersion=""
+    lastSuccessEnded="" lastSuccessVersion="" lastSuccessCommit=""
     [[ -f $file && ! -L $file && $(stat -c %u "$file") == "$updateOwner" ]] || return 0
     while IFS='=' read -r key val; do
         case $key in
@@ -375,19 +375,26 @@ loadLastSuccess() {
             version_after) version="$val" ;;
             last_success_ended) lastSuccessEnded="$val" ;;
             last_success_version) lastSuccessVersion="$val" ;;
+            last_success_commit) lastSuccessCommit="$val" ;;
         esac
     done < <(sed -nE 's/^  "([a-z_]+)": "([^"\\]*)",?$/\1=\2/p' "$file" 2>/dev/null)
     # A file from before these two fields still names a success.
     [[ $was == success ]] && lastSuccessEnded="$ended" lastSuccessVersion="$version"
     [[ $lastSuccessEnded =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || lastSuccessEnded=""
     [[ $lastSuccessVersion =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || lastSuccessVersion=""
+    [[ $lastSuccessCommit =~ ^[0-9a-f]{40}$ ]] || lastSuccessCommit=""
 }
 # Written atomically: temp file in the same directory, then renamed.
 writeUpdateStatus() {
-    local result="$1" detail="$2" after="$3" ended dir tmp lastSuccessEnded lastSuccessVersion
+    local result="$1" detail="$2" after="$3" ended dir tmp lastSuccessEnded lastSuccessVersion lastSuccessCommit
     ended=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     loadLastSuccess
-    [[ $result == success ]] && lastSuccessEnded="$ended" lastSuccessVersion="$after"
+    if [[ $result == success ]]; then
+        lastSuccessEnded="$ended" lastSuccessVersion="$after"
+        # What was installed. nothingNew compares the next run against it.
+        lastSuccessCommit=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null)
+        [[ $lastSuccessCommit =~ ^[0-9a-f]{40}$ ]] || lastSuccessCommit=""
+    fi
     dir=$(dirname "$updateStatusFile")
     mkdir -p "$dir" || return 1
     tmp=$(mktemp "$dir/.update-status.XXXXXX") || return 1
@@ -402,6 +409,7 @@ writeUpdateStatus() {
         printf '  "detail": "%s",\n' "$(jsonEscape "$detail")"
         printf '  "last_success_ended": "%s",\n' "$lastSuccessEnded"
         printf '  "last_success_version": "%s",\n' "$(jsonEscape "$lastSuccessVersion")"
+        printf '  "last_success_commit": "%s",\n' "$lastSuccessCommit"
         printf '  "log": "%s"\n' "$(jsonEscape "$error_log")"
         printf '}\n'
     } > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$updateStatusFile" || { rm -f "$tmp"; return 1; }
@@ -483,6 +491,42 @@ activeTaskCount() {
         --execute="SELECT COUNT(*) FROM tasks WHERE taskStateID IN (0,1,2,3)" "${DB_name:-fog}" 2>>"$error_log") || return 1
     [[ $n =~ ^[0-9]+$ ]] || return 1
     echo "$n"
+}
+# Returns 0 when an unattended run has nothing to install: the checkout is the
+# commit of the last successful run, the web tree was installed from it, the
+# checkout is clean, and the FOS files are the ones the installer would download.
+# Anything missing, unreadable or malformed returns 1, and the install runs.
+nothingNew() {
+    local head web changes body wanted got file
+    local lastSuccessEnded lastSuccessVersion lastSuccessCommit
+    head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>>"$error_log") || return 1
+    [[ $head =~ ^[0-9a-f]{40}$ ]] || return 1
+    loadLastSuccess
+    [[ $head == "$lastSuccessCommit" ]] || return 1
+    # A branch deployed by hand leaves another commit here, so it installs again.
+    # The file is read, never run: the web server owns it.
+    [[ -n $webdirdest ]] || return 1
+    web=$(sed -n "s/^define('FOG_COMMIT', '\([0-9a-f]\{40\}\)');\$/\1/p" "${webdirdest%/}/commons/commit.php" 2>>"$error_log")
+    [[ $web == "$head" ]] || return 1
+    changes=$(repoGit "${FOG_git_path}" status --porcelain 2>>"$error_log") || return 1
+    [[ -z $changes ]] || return 1
+    # The same choice as downloadfiles(): a release takes the FOS release of its
+    # own tag, unless the channel is latest. Everything else takes FOS Latest.
+    if [[ $versionBefore =~ ^[0-9]\.[0-9]\.[0-9]+$ && ${sfoschannel:-$BOOT_fos_channel} != latest ]]; then
+        wanted="$versionBefore"
+    else
+        body=$(curl -sfL --connect-timeout "$inetConnectTimeout" --max-time "$inetMaxTime" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/FOGProject/fos/releases/latest" 2>>"$error_log") || return 1
+        wanted=$(jq -r '.tag_name' <<<"$body" 2>>"$error_log") || return 1
+    fi
+    # The installer stamps the tag with its JSON quotes.
+    wanted=${wanted//\"/}
+    for file in bzImage init.xz; do
+        got=$(attr -q -g tag_name "${webdirdest%/}/service/ipxe/${file}" 2>>"$error_log") || return 1
+        got=${got//\"/}
+        [[ $got =~ ^[A-Za-z0-9._-]+$ && $got != null && $got == "$wanted" ]] || return 1
+    done
 }
 if [[ -n $unattended ]]; then
     updateStartedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -638,6 +682,16 @@ else
     echo
 fi
 
+# A run by hand does not stop for imaging tasks, as an unattended run does, so
+# name them before the question. Also printed with --yes. It never stops the run.
+if [[ -z $unattended ]]; then
+    if ! activeCount=$(activeTaskCount); then
+        echo " * Could not check for active imaging tasks."
+    elif [[ $activeCount -gt 0 ]]; then
+        echo " * ${activeCount} imaging task(s) are active. The update restarts FOG services and can interrupt them."
+    fi
+fi
+
 # Kept even though installfog.sh has a confirmation of its own, and even now
 # that the installer runs interactively and so actually shows it. The two ask
 # different questions at different moments: the checkout is THIS script's own
@@ -707,6 +761,16 @@ if [[ $gitStatus -ne 0 ]]; then
     fi
     echo " * Full log: $error_log"
     exit 1
+fi
+
+# A nightly run does not reinstall what is already installed: the installer
+# restarts the FOG services. Success, because "Last successful update" is what
+# an admin reads.
+if [[ -n $unattended ]] && nothingNew; then
+    updateSay "This server is already up to date; nothing was installed."
+    updateResult=success
+    updateDetail="already up to date"
+    exit 0
 fi
 
 # INTERACTIVE by default, and -Y only when the admin asked for unattended.
