@@ -51,7 +51,7 @@ shallow=no
 if [ ! -x "$writer" ]; then
     bad "$writer is missing or not executable."
 else
-    tmp=$(mktemp -d)
+    tmp=$(mktemp -d) || exit 1
     saved=""
     if [ -f "$generated" ]; then
         saved="$tmp/saved.php"
@@ -157,7 +157,7 @@ fi
 # install of master, 2026-11-02). Built in a scratch clone so the check does
 # not depend on which branch this checkout is on.
 if [ -x "$writer" ]; then
-    scratch=$(mktemp -d)
+    scratch=$(mktemp -d) || exit 1
     if git clone -q --shared --no-checkout "$repo" "$scratch/r" 2>/dev/null &&
         git -C "$scratch/r" checkout -q -B master HEAD 2>/dev/null &&
         git -C "$scratch/r" branch -q -f dev-branch HEAD 2>/dev/null; then
@@ -190,7 +190,7 @@ fi
 # and the feature branch is one first-parent step past working-1.8.
 if [ -x "$writer" ] && [ "$shallow" = "no" ] &&
     git -C "$repo" rev-parse --verify --quiet HEAD~3 >/dev/null 2>&1; then
-    scratch=$(mktemp -d)
+    scratch=$(mktemp -d) || exit 1
     # The remote is removed so its tracking refs (the real dev-branch and
     # working-* tips) cannot stand in for the branches set up here.
     if git clone -q --shared --no-checkout "$repo" "$scratch/r" 2>/dev/null &&
@@ -212,7 +212,7 @@ fi
 
 # --- B2. a git that cannot answer leaves no old build behind (#3660) ------
 # The old files named the previous build and commit as the installed one.
-fx2=$(mktemp -d)
+fx2=$(mktemp -d) || exit 1
 mkdir -p "$fx2/.githooks/lib" "$fx2/packages/web/commons" "$fx2/bin"
 cp "$writer" "$repo/.githooks/lib/fog-version.sh" "$fx2/.githooks/lib/"
 git init -q -b master "$fx2"

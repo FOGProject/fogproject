@@ -34,7 +34,7 @@ check "a storage node stops the services before the web root changes" "$r"
 
 # 2 and 3. configureMySql() itself, with every command it could reach stubbed.
 eval "$(awk '/^configureMySql\(\) \{/ { p = 1 } p { print } p && /^\}/ { exit }' "$root/lib/common/functions.sh")"
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 error_log="$work/log"
 dots() { :; }

@@ -37,7 +37,7 @@ for f in "$ALPINECFG" "$FUNCS"; do
     [[ -f $f ]] || { echo "ERROR: $f not found" >&2; exit 1; }
 done
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 PASS=0; FAIL=0
 ok()    { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }

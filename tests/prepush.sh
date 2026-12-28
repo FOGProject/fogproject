@@ -41,7 +41,7 @@ for f in $(git diff --name-only --diff-filter=AM "$base"...HEAD -- 'tests/*.test
     t=$(basename "$f" .test.php)
     case " $tests " in *" $t "*) ;; *) tests="$tests $t" ;; esac
 done
-out=$(mktemp -d)
+out=$(mktemp -d) || exit 1
 for t in $tests; do
     [ -f "tests/$t.test.php" ] || continue
     ( php "tests/$t.test.php" >"$out/$t.log" 2>&1; echo $? >"$out/$t.rc" ) &

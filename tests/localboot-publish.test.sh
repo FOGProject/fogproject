@@ -85,7 +85,7 @@ for c in python3 python py; do
 done
 [[ -n $PY ]] || { echo "SKIP: no working python interpreter found"; exit 0; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0

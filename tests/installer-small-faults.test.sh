@@ -36,7 +36,7 @@ check() {
     fi
 }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 echo "A. FOGBackup.sh with a relative path"

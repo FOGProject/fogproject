@@ -57,7 +57,7 @@ if [[ -z $helper ]]; then
 fi
 eval "$helper"
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # warns <name> <expected 0|1> <exports content>

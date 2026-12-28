@@ -40,7 +40,7 @@ declare -F configureMinHttpd >/dev/null \
 # writes afterward is under test.
 configureHttpd() { :; }
 
-webdirdest="$(mktemp -d)"
+webdirdest="$(mktemp -d)" || exit 1
 trap 'rm -rf "$webdirdest"' EXIT
 mkdir -p "$webdirdest/management"
 configureMinHttpd

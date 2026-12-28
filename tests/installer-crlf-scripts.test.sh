@@ -31,7 +31,7 @@ bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 has_cr() { LC_ALL=C grep -q $'\r' "$1"; }
 crlf() { LC_ALL=C sed -i 's/$/\r/' "$1"; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 echo "A. a clone with core.autocrlf=true"

@@ -48,7 +48,7 @@ if ! grep -q '^listPackages$' <<< "$segment"; then
     exit 1
 fi
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # A PATH holding only the tools the step may legitimately use, plus stubs for

@@ -56,7 +56,7 @@ if ! unshare -r true >/dev/null 2>&1; then
     exit 0
 fi
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0

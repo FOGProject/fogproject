@@ -101,7 +101,7 @@ fi
 # Run it against a fixture standing in for one --oldcopy upgrade. $webdirdest
 # is the restored backup; $webdirsrc is what the new release ships.
 # ---------------------------------------------------------------------------
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 webdirsrc="$work/src"
