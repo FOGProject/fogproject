@@ -25,6 +25,13 @@ $(function() {
     nameInputSel: '#hardwaremodel',
     formSel: '#hardwaremodel-general-form'
   });
+  // A chosen device fills in its GUID and its version format.
+  $('#firmware-minimum-device').on('change', function() {
+    if (this.value) {
+      $('#firmware-minimum-guid').val(this.value);
+      $('#firmware-minimum-format').val($(this).find(':selected').data('format'));
+    }
+  });
   $('#hardwaremodel-minimum-form').on('submit', function(ev) {
     ev.preventDefault();
     var form = $(this), button = form.find('button[type="submit"]');
