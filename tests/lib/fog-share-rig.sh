@@ -176,14 +176,15 @@ exec /usr/bin/mv "$@"
 EOF
 cat > "$work/bin/getent" <<'EOF'
 #!/bin/bash
+zero='zero user:x:0:7::/:/bin/sh'
 case "$1 $2" in
     "passwd ")
-        printf '%s\n' 'root:x:0:0::/root:/bin/sh' 'ann:x:1000:0::/:/bin/sh' 'toor:x:0:0::/root:/bin/sh' 'zero user:x:0:7::/:/bin/sh'
+        printf '%s\n' 'root:x:0:0::/root:/bin/sh' 'ann:x:1000:0::/:/bin/sh' 'toor:x:0:0::/root:/bin/sh' "$zero"
         cat "$STUB/accounts" 2>/dev/null
         exit 0 ;;
     "passwd toor") echo "toor:x:0:0::/root:/bin/sh"; exit 0 ;;
     "group admins0") echo "admins0:x:0:"; exit 0 ;;
-    "passwd zero user") echo "zero user:x:0:0::/root:/bin/sh"; exit 0 ;;
+    "passwd zero user") echo "$zero"; exit 0 ;;
     "group Lab Zero") echo "Lab Zero:x:0:"; exit 0 ;;
 esac
 exec /usr/bin/getent "$@"

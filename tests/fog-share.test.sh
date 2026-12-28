@@ -249,13 +249,91 @@ done
 printf '[media]\n\tpath = %s\n\tinvalid users = S-1-22-1-0 root toor "zero user"\n' "$media" > "$STUB/testparm-hides"
 run add smb media "$media" --users ann
 is "$rc" 0 "it accepts the form of testparm"
-# Samba would read these as something else.
-for n in +zero @zero '&zero' 'a"b' 'a%u' 'a,b' 'a;b' S-1-1-0; do
+# Samba would read these as something else. The SID is there for them.
+newServer
+printf '%s:x:0:0::/:/bin/sh\n' +zero @zero '&zero' 'a"b' 'a%u' 'a,b' 'a;b' S-1-1-0 > "$STUB/accounts"
+run add smb media "$media" --users ann
+is "$rc $(line)" '0 S-1-22-1-0, root, toor, "zero user"' "an unusual name with the number 0 is left out, and stops nothing"
+
+# "on" for a share that is on.
+global() { sed -i -e '/^\tinvalid users/d' -e "s/^\\[global\\]\$/&${1:+\\n\\tinvalid users = $1}/" "$S/etc/samba/smb.conf"; }
+zero='S-1-22-1-0, root, toor, "zero user"'
+copy="Note: [global] of $S/etc/samba/smb.conf has 'invalid users', and this share has a copy of them. After a change there, run 'on media'."
+old="Note: The 'invalid users' of the share 'media' were old, so it was turned off first."
+newServer
+run add smb media "$media" --users 'ann,@Lab Staff' --writable --web
+[[ $out != *"has a copy"* ]] && ok || bad "no note without a value in [global]" "$out"
+good=$(state) rev=$(value media rev)
+# From before the line, asked by the page and by the administrator.
+for n in page admin; do
+    sed -i '/invalid users/d' "$S/etc/samba/fog-shares.conf"
+    rev=$(value media rev)
+    : > "$STUB/log"
+    if [[ $n == page ]]; then run on media --if-rev "$rev"; else run on media; fi
+    is "$rc $(line) $(value media state)" "0 $zero on" "on gives an active share the line ($n)"
+    has "$out" "$old" "it says so ($n)"
+    has "$(cat "$STUB/log")" "close-share media" "the open connections end ($n)"
+    if [[ $n == page ]]; then
+        is "$(state)" "$good" "the rest of the share, and its rev, stay"
+    else
+        [[ $(value media rev) != "$rev" ]] && ok || bad "without --if-rev it gets a new rev"
+    fi
+done
+sed -i '/invalid users/d' "$S/etc/samba/fog-shares.conf"
+refused "has another rev now" on media --if-rev "$rev"
+# No change: as before.
+run on media
+rev=$(value media rev) good=$(state)
+run on media --if-rev "$rev"
+is "$rc $out" "0 The share media is on already." "nothing is turned when the line is right"
+is "$(state)" "$good" "and no file changes"
+# [global] gets a name, gets another one, and loses them.
+while IFS=';' read -r users want; do
+    global "$users"
+    run on media
+    is "$rc $(line) $(value media state)" "0 $zero$want on" "on after a change in [global]: '$users'"
+    has "$out" "$old" "it was turned off first: '$users'"
+    is "$(grep -cF "$copy" <<< "$out")" "$([[ -n $users ]] && echo 1 || echo 0)" "one note when [global] has names: '$users'"
+    run on media
+    has "$out" "is on already" "the second time nothing is turned: '$users'"
+    is "$(grep -cF "$copy" <<< "$out")" "$([[ -n $users ]] && echo 1 || echo 0)" "the note comes then too: '$users'"
+done <<'EOF'
+fred;, fred
+fred, @wheel;, fred, @wheel
+@wheel;, @wheel
+;
+EOF
+global fred
+run remove media
+run add smb media "$media" --users ann
+is "$(grep -cF "$copy" <<< "$out")" 1 "add has the note, one time"
+run off media
+[[ $out != *"has a copy"* ]] && ok || bad "off has no such note" "$out"
+run on media
+is "$(grep -cF "$copy" <<< "$out")" 1 "on has the note, one time"
+run remove media
+run add smb media "$media" --guest
+[[ $out != *"has a copy"* ]] && ok || bad "a guest share has no copy" "$out"
+run on media
+is "$rc $out" "0 The share media is on already." "a guest share has no line to compare"
+has "$(bash "$script" --help)" "After a change there, run 'on' for the share." "--help says it"
+# A failure leaves the share off, never on with the old line.
+for n in folder user write reload testparm; do
     newServer
-    printf '%s:x:0:0::/:/bin/sh\n' "$n" > "$STUB/accounts"
-    refused "has a name that Samba cannot refuse" add smb media "$media" --users ann
-    run add smb guests "$media" --guest
-    is "$rc" 0 "a guest share does not need it: $n"
+    run add smb media "$media" --users ann
+    sed -i '/invalid users/d' "$S/etc/samba/fog-shares.conf"
+    want=off
+    case "$n" in
+        folder) touch "$media/image.wim"; run on media; rm "$media/image.wim" ;;
+        user) sed -i 's/^ *valid users = .*/    valid users = S-1-22-1-0/' "$S/etc/samba/fog-shares.conf"; run on media ;;
+        write) runWith 'eval "real_$(declare -f startShare)"; startShare() { echo 1 > "$STUB/mv-fails"; real_startShare "$@"; }' on media ;;
+        reload) touch "$STUB/reload-fails"; run on media; want="still shared" ;;
+        testparm) printf '[media]\n\tpath = %s\n' "$media" > "$STUB/testparm-hides"; run on media ;;
+    esac
+    is "$rc $(line)" "1 " "on fails: $n"
+    rm -f "$STUB/mv-fails"
+    is "$(value media state)" "$want" "the share is not on: $n"
+    [[ $(cat "$S/etc/samba/fog-shares.conf") != *"[media]"* ]] && ok || bad "Samba does not have the share: $n"
 done
 newServer
 printf '%s\n' 'CORP\administrator:*:0:100::/:/bin/sh' 'second:x:00:0::/:/bin/sh' > "$STUB/accounts"

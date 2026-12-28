@@ -59,6 +59,9 @@ MARK_NOEOL="$MARK The line before had no line end."
 # The account that a guest and every NFS client becomes.
 NOBODY=nobody
 
+# In the name of each temporary file, before six random characters.
+TMP_MARK=.fog-share-tmp.
+
 # The fsid numbers of the NFS shares. They also tell an export of this script
 # from another one when its line is gone.
 FSID_FIRST=1000
@@ -95,6 +98,8 @@ OFF_PENDING=0
 TURNING_ON=0
 # What to do when the end of a share failed, for the end of a message.
 AGAIN=""
+# The value of "invalid users" in [global], when invalidUsers read it.
+GLOBAL_INVALID=""
 
 NAME_FORM='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
 # The characters that FOG accepts in the path of a storage pool. Samba reads %,
@@ -138,6 +143,11 @@ shares it again. An NFS client must mount the share again after that. 'on'
 refuses a folder with a file that has a name of FOG's own image files, such as
 image.wim or d1p1.img. It names the file. If a user put it there, rename it.
 
+A share with --users is closed for root: it has 'invalid users' with each account
+that has the number 0. When [global] of smb.conf has 'invalid users', the share
+has a copy of them. After a change there, run 'on' for the share. It then turns
+the share off and on, which ends the open connections.
+
 Limits:
   - A folder in the image store can be replaced with a link by the storage
     account of FOG, and the share then follows the link. The files there that
@@ -177,7 +187,6 @@ requireRoot() { [[ $EUID -eq 0 ]] || die "Run this as root."; }
 # Make a temporary file next to $1 and put its name in $REPLY. The same folder,
 # so the mv that installs it is one rename. The name does not end in .exports,
 # so exportfs never reads it. Samba reads only the files that smb.conf names.
-TMP_MARK=.fog-share-tmp.
 tempFor() {
     REPLY=$(mktemp "$1${TMP_MARK}XXXXXX") || die "Could not write in $(dirname "$1")."
     TMP_FILES+=("$REPLY")
@@ -1026,8 +1035,8 @@ smbValue() {
 # Put the new text of $SMB_SHARES, file $1, in place: check, move, reload. An
 # empty $1 removes the file. To add a share, $2 is its name, which testparm
 # must show, $3 its path, $4 its access, $5 its users and $6 its invalid users.
-# The last two are empty for a guest share. A failed add puts the old files back. A removal (no $2) never does:
-# that would share the folder again.
+# The last two are empty for a guest share. A failed add puts the old files back.
+# A removal (no $2) never does: that would share the folder again.
 #
 # smb.conf is the file that makes the shares active. An add moves it last and a
 # removal moves it first, so a kill between the two leaves "not shared".
@@ -1073,7 +1082,7 @@ applySmb() {
             die "testparm does not show the new share as a $access share of $path. Nothing was changed."
         [[ -z $users || $(smbValue "$check" "$name" "guest ok") == no ]] ||
             die "testparm does not show that the new share is closed for guests. Nothing was changed."
-        [[ -z $users || $(listNames "$(smbValue "$check" "$name" "invalid users")") == "$(listNames "${invalid,,}")" ]] ||
+        [[ -z $users ]] || hasInvalidUsers "$check" "$name" "$invalid" ||
             die "testparm does not show that the new share is closed for root. Nothing was changed."
     fi
 
@@ -1142,27 +1151,37 @@ applySmb() {
 # Put the value of "invalid users" for a share with named users in $REPLY: each
 # account with the number 0. The checks of --users cannot see every way in which
 # Samba can find root behind a name or in a group. Samba reads this list before
-# "valid users", and a user in the two gets no access.
+# "valid users", and a user in the two gets no access: user_ok_token() in its
+# source3/smbd/share_access.c.
 #
 # A value in a share replaces the one of [global], so the names of [global] are
 # here as well.
 invalidUsers() {
-    local item global out="" form='^([A-Za-z0-9._-]+\\)?[A-Za-z0-9_.][A-Za-z0-9_. $-]*$'
-    local -a names
-    global=$(testparm -s --section-name=global --parameter-name='invalid users' "$SMB_CONF" 2>/dev/null </dev/null) ||
+    local item out="" form='^([A-Za-z0-9._-]+\\)?[A-Za-z0-9_.][A-Za-z0-9_. $-]*$'
+    local -a names=()
+    GLOBAL_INVALID=$(testparm -s --section-name=global --parameter-name='invalid users' "$SMB_CONF" 2>/dev/null </dev/null) ||
         die "testparm does not show 'invalid users' of [global] in $SMB_CONF. Nothing was changed."
-    mapfile -t names < <(echo root; getent passwd | awk -F: '$3 ~ /^0+$/ && $1 != "root" { print $1 }')
-    for item in "${names[@]}"; do
-        # Samba would read such a name as something else, and let the account in.
-        [[ $item =~ $form ]] && ! isSid "$item" ||
-            die "An account with the number 0 has a name that Samba cannot refuse: $(printf '%q' "$item"). Nothing was changed."
-    done
+    while IFS= read -r item; do
+        # Samba reads another name, such as +x or a%u, as something else. It is left
+        # out: the SID below is that account too.
+        [[ ! $item =~ $form ]] || isSid "$item" || names+=("$item")
+    done < <(echo root; getent passwd | awk -F: '$3 ~ /^0+$/ { print $1 }')
+    # The SID: create_local_token() of Samba gives it to every login with the
+    # number 0, whatever its name.
     while IFS= read -r item; do
         [[ $item != *[$' \t,;']* ]] || item="\"$item\""
         out+="${out:+, }$item"
-    # The SID: create_local_token() of Samba gives it to every login with the number 0, whatever its name.
-    done < <({ printf '%s\n' S-1-22-1-0 "${names[@]}"; listNames "$global"; } | awk '!seen[$0]++')
+    done < <({ printf '%s\n' S-1-22-1-0 "${names[@]}"; listNames "$GLOBAL_INVALID"; } | awk '!seen[$0]++')
     REPLY="$out"
+}
+# Whether Samba uses the value $3 for "invalid users" of share $2 in file $1.
+hasInvalidUsers() {
+    [[ $(listNames "$(smbValue "$1" "$2" "invalid users")") == "$(listNames "${3,,}")" ]]
+}
+# Say that a share has a copy of the names in [global].
+globalNote() {
+    [[ -z $GLOBAL_INVALID ]] ||
+        note "[global] of $SMB_CONF has 'invalid users', and this share has a copy of them. After a change there, run 'on $SH_NAME'."
 }
 
 # Every value that an administrator can set as a default in [global] and that
@@ -1523,6 +1542,7 @@ startShare() {
     printf '%s the %s share %s for %s, %s.\n' "$1" "${SH_KIND^^}" "$SH_NAME" "$SH_PATH" "$SH_ACCESS"
     [[ -z $SMB_COPY ]] || printf 'One include line was added to %s. The file before the change: %s\n' "$SMB_CONF" "$SMB_COPY"
     [[ $SAMBA_STOPPED -eq 0 ]] || note "Samba does not run. Start it and enable it at boot (the service is smbd, smb or samba)."
+    globalNote
 }
 
 cmdAdd() {
@@ -1730,6 +1750,15 @@ turnOn() {
     startShare "Turned on"
 }
 
+# Whether the active share in SH_* has other "invalid users" than "on" gives it
+# now: it is from before that line, or the accounts or [global] changed.
+hasOldInvalidUsers() {
+    [[ $SH_KIND == smb && -n $SH_USERS ]] || return 1
+    requireServer smb
+    invalidUsers
+    ! hasInvalidUsers "$SMB_CONF" "$SH_NAME" "$REPLY"
+}
+
 # "on" and "off", $1. The rev is read after the lock, so a change by another run
 # while this one waits is seen.
 cmdSwitch() {
@@ -1756,7 +1785,12 @@ cmdSwitch() {
     elif [[ $SH_WEB == 1 ]]; then
         newRev
     fi
-    if [[ $want == "$SH_STATE" ]]; then
+    if [[ $want == on && $SH_STATE == on ]] && hasOldInvalidUsers; then
+        # Off before the checks of turnOn, so a check that fails leaves it off.
+        turnOff
+        note "The 'invalid users' of the share '$SH_NAME' were old, so it was turned off first."
+        turnOn
+    elif [[ $want == "$SH_STATE" ]]; then
         # Nothing to turn. The new rev still stops a command that waits with the
         # old one, and a run that was killed can have left the reload undone.
         if [[ $want == on ]]; then
@@ -1767,6 +1801,7 @@ cmdSwitch() {
             writeOff 1 || die "Could not write the new rev."
         fi
         printf 'The share %s is %s already.\n' "$SH_NAME" "$want"
+        globalNote
     elif [[ $want == on ]]; then
         turnOn
     else
