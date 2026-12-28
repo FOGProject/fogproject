@@ -63,12 +63,16 @@ class LoadGlobals extends FOGBase
         // Before the session is judged: a database fault refuses this
         // request, it does not end the session or an impersonation.
         if (self::$pluginsUnread && $currentUser->isValid()) {
-            if (!DatabaseManager::isApiRequest(get_included_files())) {
-                self::requirePlugins();
+            if (DatabaseManager::isApiRequest(get_included_files())) {
+                // Route refuses an API request, in the form that an API error
+                // has. Nobody is signed in for it, and the session stays.
+                $currentUser = new User(0);
+            } elseif (!self::_isSignOut(get_included_files())) {
+                // JSON for any other script: FOGURLRequests reads status/*.php
+                // of this server with the user's cookie, and it does not send
+                // X-Requested-With.
+                self::requirePlugins(self::_isManagement(get_included_files()));
             }
-            // Route refuses an API request, in the form that an API error
-            // has. Nobody is signed in for it, and the session stays.
-            $currentUser = new User(0);
         }
         /*
          * The one place an EXISTING session becomes the acting user, for the
@@ -92,13 +96,19 @@ class LoadGlobals extends FOGBase
          * Clearing FOG_USER, not destroying the session: the next request
          * lands on the login form, and signing in there gives the reason
          * (User::establishSession()).
+         *
+         * Without the plugins only a sign-out has a user here. It ends the
+         * session anyway, and its audit row must name the person, also when
+         * the same fault hides the networks.
          */
-        if ($currentUser->isValid() && !$currentUser->sessionPermittedHere()) {
-            if ($currentUser->isDisabled()) {
-                $currentUser->auditDisabledSession();
+        if (!self::$pluginsUnread) {
+            if ($currentUser->isValid() && !$currentUser->sessionPermittedHere()) {
+                if ($currentUser->isDisabled()) {
+                    $currentUser->auditDisabledSession();
+                }
+                unset($_SESSION['FOG_USER']);
+                $currentUser = new User(0);
             }
-            unset($_SESSION['FOG_USER']);
-            $currentUser = new User(0);
         }
         $GLOBALS['currentUser'] = $currentUser;
         $GLOBALS['HookManager']->load();
@@ -119,7 +129,8 @@ class LoadGlobals extends FOGBase
         // to this global.
         //
         // Without the plugins it would refuse and end a legal impersonation,
-        // for the reason above. Nobody is signed in then, so it waits.
+        // for the reason above. Only a sign-out has a user then, and it ends
+        // the impersonation itself, in management/index.php.
         if (!self::$pluginsUnread) {
             Identity::bind();
         }
@@ -157,6 +168,43 @@ class LoadGlobals extends FOGBase
             }
         );
         self::$_loadedglobals = true;
+    }
+    /**
+     * Does management/index.php run? management/login.php includes it, so it
+     * is in the list for both. See DatabaseManager::isPluginRoute() for why
+     * the list of files says which script runs, and not SCRIPT_NAME.
+     *
+     * @param string[] $files the files that PHP runs, get_included_files()
+     *
+     * @return bool
+     */
+    private static function _isManagement(array $files): bool
+    {
+        return count(preg_grep('#/management/index\.php$#D', $files)) > 0;
+    }
+    /**
+     * Is this request a sign-out, and nothing else?
+     *
+     * It is the one request of a signed-in user that goes on without the
+     * plugins, so it must not reach any other code. $node is the value that
+     * management/index.php tests, read once by Initiator::startInit(): a
+     * second read of the query could see another node. That file always ends
+     * the request for this node.
+     *
+     * No sub: FOGPage::__construct() answers configure, authorize and
+     * requestClientInfo for any node, before the sign-out runs.
+     *
+     * @param string[] $files the files that PHP runs, get_included_files()
+     *
+     * @return bool
+     */
+    private static function _isSignOut(array $files): bool
+    {
+        global $node;
+        global $sub;
+        return 'logout' === $node
+            && '' === (string)$sub
+            && self::_isManagement($files);
     }
     /**
      * Initializes directly.
