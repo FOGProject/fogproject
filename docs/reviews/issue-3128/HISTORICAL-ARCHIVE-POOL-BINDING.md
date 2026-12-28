@@ -1,5 +1,7 @@
 # Historical archive stores
 
+> **Status, 2026-12-28: historical record.** The three slices are merged on `working-1.9` (#3969, #3979, #3991). The archive passes for additional pools (#4008, #4013) and the end of the capture refusal (#4018) are merged too. The open boxes below are not open work. The parts about Move are not built.
+
 [Maintainer approval](https://github.com/FOGProject/fogproject/pull/3814#issuecomment-8078331591) defines the store identity and the order of the implementation slices.
 
 ## Stored identity

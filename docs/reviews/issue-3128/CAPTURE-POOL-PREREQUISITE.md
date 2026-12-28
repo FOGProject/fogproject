@@ -1,5 +1,7 @@
 # Capture on an additional pool
 
+> **Status, 2026-12-28: historical record.** The gaps below are closed on `working-1.9`: #3918 pins a capture to its pool. #4018 replaced the refusal in C08. FOG now admits a capture with archives on. The one exception is a remote storage node that does not report archive support for pools.
+
 A capture on an additional pool is a prerequisite for pool-backed archives. On current working-1.9, the capture lifecycle does not establish that property.
 
 - `UploadToken::_offer()` compares the node's legacy FTP and local roots. It does not bind a pool to the capture task.
