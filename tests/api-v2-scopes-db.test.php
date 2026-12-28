@@ -24,6 +24,7 @@ require_once __DIR__ . '/lib/api-route-cgi.php';
 require_once __DIR__ . '/lib/openapi-contract-fixture.php';
 require_once __DIR__ . '/lib/openapi-contract-runner.php';
 require_once __DIR__ . '/lib/api-v2-fixture.php';
+require_once __DIR__ . '/lib/v2-http-stub.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -57,8 +58,20 @@ $token = static function (array $scopes) use ($insert) {
 
     return $name;
 };
-$get = static function ($path, $token) use ($db) {
-    $r = wsafeRequest(__FILE__, $db, 'GET', '/fog/api/v2' . $path . '?limit=1', '', ['HTTP_AUTHORIZATION' => 'Bearer ' . $token], false);
+// The kernel and initrd lists ask GitHub, which refuses a busy CI address: a
+// 503 here. So they get the stub.
+$http = (string)tempnam(sys_get_temp_dir(), 'fog-v2-scopes-');
+file_put_contents($http, json_encode(['github' => [200, v2fReleases()]]));
+register_shutdown_function(static function () use ($http) {
+    @unlink($http);
+    @unlink($http . '.log');
+});
+$get = static function ($path, $token) use ($db, $http) {
+    $headers = ['HTTP_AUTHORIZATION' => 'Bearer ' . $token];
+    if (0 === strpos($path, '/available-')) {
+        $headers['V2F_HTTP'] = $http;
+    }
+    $r = wsafeRequest(__FILE__, $db, 'GET', '/fog/api/v2' . $path . '?limit=1', '', $headers, false);
 
     return $r['status'];
 };
