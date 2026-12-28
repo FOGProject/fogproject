@@ -300,6 +300,7 @@ abstract class FOGReplicator extends FOGService
             $now = self::storageNow();
             foreach (['contentTransfers' => 'ctExpires', 'snapinTransfers' => 'sptExpires'] as $table => $column) {
                 $done = self::$DB->query("DELETE FROM `$table` WHERE `$column` < :now", [], [':now' => $now]);
+                // query() returns its object also when the statement failed.
                 if (false === $done || false !== $done->error) {
                     throw new \RuntimeException(_('the query failed'));
                 }

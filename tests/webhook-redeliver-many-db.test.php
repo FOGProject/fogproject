@@ -190,6 +190,28 @@ $t->check('and the owner\'s own delivery is kept as it was', ['dead', 6] === $st
 list($status, $count) = $run([$b2], $endB);
 $t->check('the owner redelivers their own endpoint\'s delivery', 0 === $status && 1 === $count && ['pending', 0] === $state($b2));
 
+// ---- a plugin hides one delivery of the owner's endpoint -------------------
+$b3 = $make($endB, 'dead', 6);
+$b4 = $make($endB, 'dead', 6);
+$hidden = $b4;
+$hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+$hooks->register('OBJECT_SCOPE_CHECK', static function ($arguments) use (&$hidden) {
+    if ('webhookdelivery' === $arguments['node'] && $hidden === (int)$arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+list($status) = $run([$b3, $b4], $endB);
+$t->check("a batch with one hidden delivery answers 404 (got $status)", 404 === $status);
+$t->check(
+    'and nothing is queued: ' . json_encode([$state($b3), $state($b4)]),
+    ['dead', 6] === $state($b3) && ['dead', 6] === $state($b4)
+);
+list($status, $count) = $run([$b3], $endB);
+$t->check('the delivery beside it is queued', 0 === $status && 1 === $count && ['pending', 0] === $state($b3));
+$as(1);
+list($status, $count) = $run([$b4], $endB);
+$t->check('full access queues the hidden one', 0 === $status && 1 === $count && ['pending', 0] === $state($b4));
+
 // ---- the page sub ---------------------------------------------------------
 $page = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/WebhookManagement.php');
 preg_match('/function webhookredeliverPost\(\).*?\n    \}\n/s', $page, $m);

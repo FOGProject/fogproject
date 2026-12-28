@@ -483,6 +483,15 @@ $r = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/1');
 $t->check('box ticked: grant is 201, got ' . $r['status'], 201 === $r['status'] && $before + 1 === count($rows()));
 $t->check('transferAllowed: a box-off image is false even for a live token', false === $allowed($pullID, 4));
 
+// The INSERT of the grant fails: no token goes out (#4130).
+$pdo->exec('RENAME TABLE `contentTransfers` TO `contentTransfersGone`');
+$r = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/1');
+$pdo->exec('RENAME TABLE `contentTransfersGone` TO `contentTransfers`');
+$t->check(
+    'a grant that cannot be stored is a 500 with no token, got ' . $r['status'] . ' ' . $code($r),
+    500 === $r['status'] && 'server.internal' === $code($r) && false === strpos($r['body'], '"token"')
+);
+
 // A WIM image (#3577): only a caller that names the engine `wim` gets it.
 // Image 6 is an import: index 6, with an applied size above 32 bits.
 $image->execute([6, 'wim-img', 'img6', 3, 1]);

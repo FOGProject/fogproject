@@ -201,7 +201,7 @@ final class RouteSystem extends FOGBase
     {
         try {
             $Plugin = new Plugin((int)$id);
-            if (!$Plugin->isValid()) {
+            if (RouteEntityWrite::_refuseHidden('plugin', $id) || !$Plugin->isValid()) {
                 // message(), not a bare string: every error this route can
                 // answer with is documented as the Error schema. A generated
                 // client parses the body, and a bare string labeled
@@ -688,7 +688,7 @@ final class RouteSystem extends FOGBase
     {
         $node = new StorageNode($id);
         // A missing node read as 200 with an empty body. GH-1952.
-        if (!$node->isValid()) {
+        if (RouteEntityWrite::_refuseHidden('storagenode', $id) || !$node->isValid()) {
             throw RouteProblem::message(
                 _('Not found'),
                 HTTPResponseCodes::HTTP_NOT_FOUND
