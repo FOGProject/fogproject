@@ -1037,4 +1037,48 @@ $r = $create('02:00:00:00:01:01');
 $t->check('Create Host still names a regular host' . $show($r),
     false !== strpos($r['body'], 'A host with this mac already exists with name: registered'));
 
+// MP518's retained readback used the raw number 65588 for the approved
+// triplet 0.1.52. Recreate that format transition through the real endpoint.
+$setting->execute(['FOG_FIRMWARE_MAX_CONCURRENT', '99']);
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
+$numericMac = '02:00:00:00:24:0b';
+$numericTarget = '0.1.52';
+$pdo->prepare(
+    'INSERT INTO firmwareDecision (fdGuid, fdVersion, fdCab, fdSha256, fdState) '
+    . "VALUES (?, '0.1.52', ?, ?, 'approved')"
+)->execute([$guid, $cab, $digest]);
+$r = $menu($numericMac, 'update', 'updater', $tls);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $numericProof);
+$numericIdentity = ['mac' => $numericMac, 'fogtoken' => $numericProof[1] ?? ''];
+$numericTask = (int)$pdo->query("SELECT taskID FROM tasks WHERE taskMAC = '$numericMac'")->fetchColumn();
+$t->check('numeric readback fixture starts a native firmware task',
+    $numericTask > 0 && $numericIdentity['fogtoken'] !== '');
+$r = $send('service/Pre_Stage1.php', $numericIdentity, $tls);
+$t->check('numeric readback fixture checks in', false !== strpos($r['body'], '##@GO'));
+$numericReport = json_encode(['Devices' => [[
+    'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Plugin' => 'uefi_capsule',
+    'Version' => '0.1.51', 'VersionFormat' => 'triplet', 'Guid' => [$guid],
+    'Releases' => [['Version' => $numericTarget, 'FogCab' => $cab, 'FogSha256' => $digest]]
+]]]);
+$r = $send('service/firmware.php', $numericIdentity + [
+    'firmware' => base64_encode((string)$numericReport), 'maintenance_status' => 'metadata-verified'
+], $tls);
+$t->check('numeric readback fixture posts the original triplet', $r['status'] === 200);
+$numericGrant = $numericIdentity + [
+    'action' => 'grant', 'file' => $cab, 'sha256' => $digest, 'version' => $numericTarget,
+    'device' => str_repeat('a', 40), 'delivery' => 'nvram',
+];
+$t->check('numeric readback fixture gets one native grant', $cache($numericGrant)['status'] === 204);
+$r = $bootReadback($numericMac);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $numericProof);
+$numericVerifier = ['mac' => $numericMac, 'fogtoken' => $numericProof[1] ?? ''];
+$t->check('numeric readback fixture resumes the same task',
+    false !== strpos($r['body'], 'fwnvramtask=' . $numericTask)
+    && $numericVerifier['fogtoken'] !== $numericIdentity['fogtoken']);
+$rawReadback = $deviceReport('65588', [], ['VersionFormat' => 'number', 'Plugin' => 'uefi_capsule']);
+$r = $readback($numericVerifier, $rawReadback);
+$numericState = $pdo->query("SELECT taskStateID FROM tasks WHERE taskID = $numericTask")->fetchColumn();
+$t->check('recorded raw version completes the authenticated task without a second write' . $show($r),
+    $r['status'] === 200 && (int)$numericState === 4);
+
 $t->finish();

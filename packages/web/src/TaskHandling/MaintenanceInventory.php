@@ -351,7 +351,7 @@ final class MaintenanceInventory extends FOGBase
                 if (isset($versions[$key])) {
                     return 422;
                 }
-                $versions[$key] = $device['version'];
+                $versions[$key] = $device;
             }
             $grants = json_decode((string)$row['taskMaintenanceGrants'], true);
             if (!is_array($grants) || !$grants) {
@@ -361,14 +361,15 @@ final class MaintenanceInventory extends FOGBase
             $evidence = [];
             foreach ($grants as $sha => $grant) {
                 if (!isset($grant[2], $versions[$grant[2]])
-                    || $versions[$grant[2]] === ''
+                    || $versions[$grant[2]]['version'] === ''
                     || isset($pending[$grant[2]])
                 ) {
                     return 422;
                 }
                 [$file, $target, $device] = $grant;
-                $observed = $versions[$device];
-                $success = $success && $observed === $target;
+                $reported = $versions[$device];
+                $observed = $reported['version'];
+                $success = $success && self::matchesGrantedVersion($target, $reported);
                 $evidence[$sha] = ['file' => $file, 'target' => $target, 'device' => $device, 'observed' => $observed];
             }
             $outcome = $success ? 'verified' : 'verification-failed';
@@ -380,6 +381,28 @@ final class MaintenanceInventory extends FOGBase
             HostFirmwareManager::replaceForHost((int)$host->get('id'), $rows ?? [], self::niceDate()->format('Y-m-d H:i:s'), []);
             return 200;
         });
+    }
+
+    /** fwupd can report a UEFI triplet as its raw 32-bit number after reboot. */
+    private static function matchesGrantedVersion(string $target, array $reported): bool
+    {
+        $observed = $reported['version'];
+        if ($observed === $target) {
+            return true;
+        }
+        if ($reported['plugin'] !== 'uefi_capsule' || $reported['versionFormat'] !== 'number'
+            || !ctype_digit($observed)
+            || !preg_match('/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,5})$/D', $target, $parts)
+        ) {
+            return false;
+        }
+        $major = (int)$parts[1];
+        $minor = (int)$parts[2];
+        $patch = (int)$parts[3];
+        if ($major > 255 || $minor > 255 || $patch > 65535) {
+            return false;
+        }
+        return $observed === (string)(($major << 24) | ($minor << 16) | $patch);
     }
 
     /** Record a terminal attempt while the caller owns the host and task locks. */
