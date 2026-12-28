@@ -95,6 +95,18 @@ function apiRouteRigHook($db)
             }
         );
     }
+    // A listener that hides storage groups and nodes: class:ID, with commas.
+    if ('' !== (string)getenv('IT_HIDE')) {
+        $hidden = explode(',', (string)getenv('IT_HIDE'));
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'OBJECT_SCOPE_CHECK',
+            function ($arguments) use ($hidden) {
+                if (in_array($arguments['node'] . ':' . $arguments['id'], $hidden, true)) {
+                    $arguments['allowed'] = false;
+                }
+            }
+        );
+    }
 }
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -413,6 +425,38 @@ $deny = wsafeRequest(
 );
 $t->check('object scope: a denied image is a grant 404, got ' . $deny['status'], 404 === $deny['status']);
 $t->check('object scope: no row stored', 1 === count($rows()));
+
+// A plugin hides a node or its storage group from the owner of the token: that
+// node serves nothing, as one that is not there (#4174).
+$hide = static function (string $what, string $method, string $suffix) use ($db): array {
+    $r = wsafeRequest(__FILE__, $db, $method, '/fog/api/v1/imagetransfer' . $suffix, '',
+        ['HTTP_AUTHORIZATION' => 'Bearer fog_it_pull', 'IT_HIDE' => $what], false);
+    return [$r['status'], (array)json_decode($r['body'], true), $r['body']];
+};
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (7, 'group7')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (1, 7, 0)');
+list($status, $shown) = $hide('storagegroup:99', 'POST', '/1');
+$t->check('hidden place: a grant names the groups that the caller can see: ' . json_encode($shown['image']['associations'] ?? null),
+    201 === $status && 'storagegroups:group1|group7' === ($shown['image']['associations'] ?? null));
+list($status, $shown, $body) = $hide('storagegroup:7', 'POST', '/1');
+$t->check('hidden group of the image: the grant works and does not name it, got ' . $status,
+    201 === $status && '' === ($shown['image']['associations'] ?? null) && false === strpos($body, 'group7'));
+$pdo->exec('DELETE FROM `contentTransfers` WHERE `ctID` <> ' . (int)$row['ctID']);
+foreach (['storagegroup:1', 'storagenode:5'] as $what) {
+    list($status, $refusal, $body) = $hide($what, 'POST', '/1');
+    $t->check("hidden $what: 409 imagetransfer.not_verified that names no node, got $status $body",
+        409 === $status && 'imagetransfer.not_verified' === ($refusal['code'] ?? '') && false === strpos($body, '192.0.2.'));
+    list($status, $hiddenList) = $hide($what, 'GET', '');
+    $flags = array_column((array)($hiddenList['data'] ?? []), 'transferable', 'id');
+    $t->check("hidden $what: the list says so: " . json_encode($flags),
+        200 === $status && false === ($flags[1] ?? null) && ('storagenode:5' === $what) === ($flags[5] ?? null));
+}
+$t->check('hidden place: the refusals stored no row', 1 === count($rows()));
+list($status, $other) = $hide('storagenode:5', 'POST', '/5');
+$t->check('hidden master: the other verified node serves the image, got ' . $status,
+    201 === $status && 'https://192.0.2.53/fog/service/content.php' === ($other['url'] ?? null));
+$pdo->exec('DELETE FROM `contentTransfers` WHERE `ctImageID` = 5');
+$pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 7');
 
 // The default transferAllowed seam of content.php, against the database.
 $allowed = static function ($tokenID, $imageID, array $more = []) use ($db) {
