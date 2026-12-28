@@ -421,6 +421,34 @@ class RecycleBin extends FOGBase
     }
 
     /**
+     * Finds an entry that can need a folder or a file through any storage node
+     * (#4176). FOGFileDeleter asks this after itemNeedingAt(), as it asks
+     * Image::pathOverlap() and Snapin::fileNamedAnywhere() for the live ones,
+     * with the same rule for the path. For an image also a folder around it.
+     *
+     * @param string $type image or snapin
+     * @param string $path the path the delete would remove
+     * @param array  $read as for itemNeedingAt()
+     *
+     * @throws \Exception as itemNeedingAt() does without $skipLost
+     *
+     * @return array|null ['id' => int, 'name' => string, 'path' => string, as
+     *                    stored] of the first entry, or null
+     */
+    public static function itemOverlapping(string $type, string $path, array &$read): ?array
+    {
+        $path = StorageNode::plainPath($path);
+        $read += [$type => []];
+        self::_readNeeds($type, $read[$type], false);
+        foreach ($read[$type] as $need) {
+            if ('image' === $type ? Image::isOverlap($path, $need['path']) : $path === $need['path']) {
+                return ['id' => $need['id'], 'name' => $need['name'], 'path' => $need['stored']];
+            }
+        }
+        return null;
+    }
+
+    /**
      * The objects of a type that came back from Recently Deleted since a time
      * (#3781). The audit log says so: a restore that cannot write its row there
      * restores nothing (_auditGeneric()).
@@ -503,7 +531,7 @@ class RecycleBin extends FOGBase
      * it can be large.
      *
      * @param string $type     image or snapin
-     * @param array  $needs    entry key => [id, name, path, groups]
+     * @param array  $needs    entry key => [id, name, path, stored, groups]
      * @param bool   $skipLost see itemNeedingAt(). The entry is not put in
      *                         $needs, so a delete with the same $needs stops
      *
@@ -609,6 +637,7 @@ class RecycleBin extends FOGBase
                 'id' => (int)$entry['doObjectID'],
                 'name' => (string)$entry['doName'],
                 'path' => StorageNode::plainPath($place['path']),
+                'stored' => (string)$place['path'],
                 'groups' => $place['groups']
             ];
         }

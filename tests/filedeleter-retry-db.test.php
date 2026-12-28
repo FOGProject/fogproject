@@ -35,7 +35,11 @@
  *    found (#3682);
  *  - (t) a folder that holds a kept copy of an image in Recently Deleted stays
  *    and the row waits, until that image is restored or gone (#3735);
- *  - (u) the log names when an item that waits is due (#3772).
+ *  - (u) the log names when an item that waits is due (#3772);
+ *  - (v) an image folder stays when another image has the same path, one
+ *    inside it or one around it, on any storage node: two nodes with different
+ *    addresses can use one share (#4176);
+ *  - (w) the same for an image in Recently Deleted, and the row waits.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -696,6 +700,190 @@ $t->check(
 );
 $ssh->marker = $ssh->absent = [];
 
+// (v) image 12 is in group 2, whose node has another address. Both nodes can
+// use one share, and nothing in the database says so (#4176).
+$addOther = static function ($path, $group = 2) use ($pdo) {
+    fdrSeed($pdo);
+    $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'g2')");
+    $pdo->exec(
+        'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`,'
+        . ' `ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`)'
+        . " VALUES (3, 'n3', 2, '/images', '/images', '/opt/fog/snapins', '1', '10.9.0.3', 'u', 'p')"
+    );
+    $pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 12');
+    $pdo->exec('DELETE FROM `images` WHERE `imageID` = 12');
+    if (null !== $path) {
+        $pdo->prepare("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (12, 'shared', ?)")->execute([$path]);
+        $pdo->exec("INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (12, $group, 1)");
+    }
+};
+$bothGone = ['10.9.0.1 /images/img1', '10.9.0.2 /images/img1'];
+foreach ([
+    'the same folder' => ['img1', 'img1', 2],
+    'the same folder in another spelling' => ['img1', '/Img1//', 2],
+    'a folder inside it' => ['img1', 'img1/win11', 2],
+    'a folder around it' => ['img1/win11', 'img1', 2],
+    'a folder around it, in the same group' => ['img1/win11', 'img1', 1]
+] as $what => list($queued, $path, $group)) {
+    $addOther($path, $group);
+    $pdo->prepare('UPDATE `fileDeleteQueue` SET `fdqPathName` = ?')->execute([$queued]);
+    $text = fdrRun($ssh, $log);
+    $t->check(
+        "(v) another image has $what: the files stay (" . json_encode($ssh->deleted) . ')',
+        [] === $ssh->deleted && [1, 2] === fdrNodes($pdo)
+    );
+    $t->check("(v) another image has $what: the row is done", '4' === fdrState($pdo));
+    $t->check(
+        "(v) another image has $what: the log names the folder, the node, the image and the check to make ($text)",
+        false !== strpos($text, "Not deleting image folder /images/$queued on n1: image shared (id 12) has the image path $path.")
+            && false !== strpos($text, "Not deleting image folder /images/$queued on n2: ")
+            && false !== strpos($text, 'check that the storage nodes of that image do not use the same folder.')
+    );
+}
+// What must still go. The last image has no folder name.
+foreach (['img1_gen3', 'img10', 'other/img1', 'img1.bak', '/'] as $path) {
+    $addOther($path);
+    fdrRun($ssh, $log);
+    $t->check(
+        "(v) another image has the path $path: the files go (" . json_encode($ssh->deleted) . ')',
+        $bothGone === $ssh->deleted && '4' === fdrState($pdo)
+    );
+}
+// An edition of a WIM file has a path of its own, with no files there.
+$addOther('wim-edition-0123456789abcdef');
+$pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 12');
+fdrRun($ssh, $log);
+$t->check('(v) an edition of a WIM file keeps no folder (' . json_encode($ssh->deleted) . ')', $bothGone === $ssh->deleted && '4' === fdrState($pdo));
+// One deleted image with copies in both groups has a queue row for each.
+$addOther(null);
+$pdo->exec(
+    'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+    . " `fdqCreateBy`, `fdqState`, `fdqPathType`) VALUES ('img1', 2, '2000-01-01 00:00:00', 'tester', 1, 'Image')"
+);
+fdrRun($ssh, $log);
+$t->check(
+    '(v) one image on the nodes of two groups: every copy goes (' . json_encode($ssh->deleted) . ')',
+    array_merge($bothGone, ['10.9.0.3 /images/img1']) === $ssh->deleted
+);
+// A kept copy of the deleted image has the path of the other image.
+$addOther('img1.movetmp.img5.gen1');
+$ssh->names = ['10.9.0.1' => ['img1.movetmp.img5.gen1', 'img1.movetmp.img5.gen2']];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(v) another image has the path of a kept copy: that copy stays, and the rest goes (' . json_encode($ssh->deleted) . ')',
+    ['10.9.0.1 /images/img1', '10.9.0.1 /images/img1.movetmp.img5.gen2', '10.9.0.2 /images/img1'] === $ssh->deleted
+        && false !== strpos($text, 'Not deleting image folder /images/img1.movetmp.img5.gen1 on n1: image shared (id 12) has ')
+);
+$ssh->names = [];
+// The folder stays, so its older copies stay: the log names them on one line.
+// Not those of image 12, one with no ID, and what is no copy.
+$older = 'Older copies that belong to no image any more stay on n1 too: ';
+foreach (['img1' => '', 'sub/img1' => 'sub/'] as $path => $parent) {
+    $addOther($path);
+    $pdo->prepare('UPDATE `fileDeleteQueue` SET `fdqPathName` = ?')->execute([$path]);
+    $ssh->names = ['10.9.0.1' => [
+        'img1', 'img1.movetmp', 'img1.movetmp.img5.gen1', 'img1.movetmp.img12.gen1', 'img10.movetmp.img5.gen1', 'img1.movetmp.img6.gen2.drop'
+    ]];
+    $text = fdrRun($ssh, $log);
+    $t->check(
+        "(v) $path stays: the log names its older copies on one line ($text)",
+        false !== strpos($text, "$older/images/{$parent}img1.movetmp.img5.gen1, /images/{$parent}img1.movetmp.img6.gen2.drop\n")
+            && 1 === substr_count($text, 'Older copies') && [] === $ssh->deleted && '4' === fdrState($pdo) && 0 === $ssh->open
+    );
+}
+foreach (['noList', 'failConnect', 'dropped'] as $fault) {
+    $addOther('img1');
+    $ssh->$fault = ['10.9.0.1'];
+    $text = fdrRun($ssh, $log);
+    $ssh->$fault = [];
+    $t->check(
+        "(v) $fault: the copies cannot be listed, and the row is done all the same ($text)",
+        false === strpos($text, 'Older copies') && [] === $ssh->deleted && '4' === fdrState($pdo) && 0 === $ssh->open
+    );
+}
+$ssh->names = [];
+// The path of an image says nothing about a snapin file.
+$addOther('img1');
+$pdo->exec("UPDATE `fileDeleteQueue` SET `fdqPathType` = 'Snapin'");
+fdrRun($ssh, $log);
+$t->check(
+    '(v) a snapin file with the name of an image folder goes (' . json_encode($ssh->deleted) . ')',
+    ['10.9.0.1 /opt/fog/snapins/img1', '10.9.0.2 /opt/fog/snapins/img1'] === $ssh->deleted
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 12');
+
+// (w) image 12 is in Recently Deleted, in group 2. Its files are not on these
+// nodes as far as FOG knows, and it can need them all the same.
+foreach ([
+    'the same folder' => ['img1', '/Img1//'],
+    'a folder inside it' => ['img1', 'img1/win11'],
+    'a folder around it' => ['img1/win11', 'img1'],
+    'the image of a kept copy with no ID' => ['img1.movetmp', 'img1']
+] as $what => list($queued, $path)) {
+    $addOther(null);
+    binImage($pdo, 12, 'binned', $path, 2);
+    $pdo->prepare('UPDATE `fileDeleteQueue` SET `fdqPathName` = ?')->execute([$queued]);
+    $ssh->names = ['10.9.0.1' => ['img1.movetmp.img5.gen1']];
+    $text = fdrRun($ssh, $log);
+    $t->check(
+        "(w) Recently Deleted has $what: the files stay, and the row waits (" . json_encode($ssh->deleted) . ')',
+        [] === $ssh->deleted && '1' === fdrState($pdo) && [1, 2] === fdrNodes($pdo)
+    );
+    $t->check(
+        "(w) Recently Deleted has $what: the log says what the row waits for ($text)",
+        false !== strpos($text, "Not deleting image folder /images/$queued on n1: image binned (id 12) in Recently Deleted has the image path $path.")
+            && false !== strpos($text, "/images/$queued on n2: ")
+            && false !== strpos($text, 'The delete waits until that image is restored or deleted for good.')
+            && false === strpos($text, 'Older copies')
+    );
+    // The restore, then the purge.
+    $pdo->exec('DELETE FROM `deletedObjects`');
+    $pdo->prepare("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (12, 'restored', ?)")->execute([$path]);
+    $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (12, 2, 1)');
+    fdrRun($ssh, $log);
+    $t->check("(w) that image is restored ($what): the files stay, and the row is done", [] === $ssh->deleted && '4' === fdrState($pdo));
+    $addOther(null);
+    $pdo->prepare('UPDATE `fileDeleteQueue` SET `fdqPathName` = ?')->execute([$queued]);
+    $ssh->names = [];
+    fdrRun($ssh, $log);
+    $t->check(
+        "(w) that image is deleted for good ($what): the files go (" . json_encode($ssh->deleted) . ')',
+        ["10.9.0.1 /images/$queued", "10.9.0.2 /images/$queued"] === $ssh->deleted && '4' === fdrState($pdo)
+    );
+}
+foreach (['img10', 'other/img1', '/'] as $path) {
+    $addOther(null);
+    $pdo->exec('DELETE FROM `deletedObjects`');
+    binImage($pdo, 12, 'binned', $path, 2);
+    fdrRun($ssh, $log);
+    $t->check("(w) Recently Deleted has the path $path: the files go", $bothGone === $ssh->deleted && '4' === fdrState($pdo));
+}
+// It comes back between the read of the live images and that of the entries.
+// The first read is the one for the machine of the node.
+foreach ([0, 1] as $read) {
+    $addOther(null);
+    $pdo->exec('DELETE FROM `deletedObjects`');
+    BinReadStatement::arm($pdo, $read, static function () use ($pdo) {
+        $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (12, 'restored', 'img1')");
+        $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (12, 2, 1)');
+    });
+    fdrRun($ssh, $log);
+    $ran = BinReadStatement::disarm();
+    $t->check("(w) a restore during the check, before read $read: the files stay", $ran && [] === $ssh->deleted && '4' === fdrState($pdo));
+}
+// An older copy of an image in Recently Deleted is not one of no image.
+$addOther('img1');
+binImage($pdo, 5, 'its owner', 'elsewhere', 2);
+$ssh->names = ['10.9.0.1' => ['img1.movetmp.img5.gen1', 'img1.movetmp.img6.gen1']];
+$text = fdrRun($ssh, $log);
+$t->check(
+    "(w) the older copy of an image in Recently Deleted is not named ($text)",
+    false !== strpos($text, 'stay on n1 too: /images/img1.movetmp.img6.gen1' . "\n")
+);
+$ssh->names = [];
+$pdo->exec('DELETE FROM `deletedObjects`');
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 12');
+
 // (u) the log names when an item that waits is due (#3772). Each case is
 // [the wait, how long ago the item was queued, what the log says], in
 // seconds. The 30 seconds of margin keep a slow run from rounding down.
@@ -801,27 +989,29 @@ $image = static function (int $id, string $name, int $group, ?int $pool = null) 
     }
 };
 
-// Node 1 is in another group since the delete was queued.
+// Node 1 is in another group since the delete was queued. Its new group has an
+// image with that path, so the folder in the pool of node 2 stays too (#4176).
 $bound();
 $pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (2, 'g2')");
 $pdo->exec('UPDATE nfsGroupMembers SET ngmGroupID = 2 WHERE ngmID = 1');
 $image(12, 'twin', 2);
 $text = fdrRun($ssh, $log);
 $t->check("a node that moved: the folder of a live image of its new group stays ($text)",
-    ['10.9.0.2 /sftp/b/img1'] === $ssh->deleted && '4' === fdrState($pdo)
-    && false !== strpos($text, 'Not deleting image folder img1 on n1: image twin (id 12) still uses it.'));
+    [] === $ssh->deleted && '4' === fdrState($pdo)
+    && false !== strpos($text, 'Not deleting image folder img1 on n1: image twin (id 12) still uses it.')
+    && false !== strpos($text, 'Not deleting image folder /sftp/b/img1 on n2: image twin (id 12) has the image path img1.'));
 $bound();
 $pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (2, 'g2')");
 $pdo->exec('UPDATE nfsGroupMembers SET ngmGroupID = 2 WHERE ngmID = 1');
 binImage($pdo, 12, 'twin', 'img1', 2);
 $text = fdrRun($ssh, $log);
 $t->check("a node that moved: the folder of an image of its new group in Recently Deleted stays, and the row waits ($text)",
-    ['10.9.0.2 /sftp/b/img1'] === $ssh->deleted && '1' === fdrState($pdo)
+    [] === $ssh->deleted && '1' === fdrState($pdo)
     && false !== strpos($text, 'on n1: image twin (id 12) in Recently Deleted still needs it.'));
 $pdo->exec('DELETE FROM deletedObjects');
 fdrRun($ssh, $log);
 $t->check('a node that moved: with nothing in its new group the folder goes',
-    ['10.9.0.1 /sftp/a/img1'] === $ssh->deleted && '4' === fdrState($pdo));
+    ['10.9.0.1 /sftp/a/img1', '10.9.0.2 /sftp/b/img1'] === $ssh->deleted && '4' === fdrState($pdo));
 
 // The same with an image that has another pool there, or none of its own on a
 // default that changed: nothing proves that its files are not in this folder.
@@ -834,7 +1024,7 @@ foreach ([1003, null] as $pool) {
     $pdo->exec('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = 1003');
     $text = fdrRun($ssh, $log);
     $t->check("a node that moved: an image of its new group in another pool keeps the folder, and the row waits ($text)",
-        ['10.9.0.2 /sftp/b/img1'] === $ssh->deleted && '1' === fdrState($pdo)
+        [] === $ssh->deleted && '1' === fdrState($pdo)
         && false !== strpos($text, 'Not deleting image folder img1 on n1: image twin (id 12) still uses it.'));
     $pdo->exec('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = 1003');
     $pdo->exec('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = 1001');
@@ -851,7 +1041,7 @@ $pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath,
 $image(12, 'twin', 2);
 $text = fdrRun($ssh, $log);
 $t->check("a second record of the machine: an image of its group keeps the folder, and the row waits ($text)",
-    ['10.9.0.2 /sftp/b/img1'] === $ssh->deleted && '1' === fdrState($pdo)
+    [] === $ssh->deleted && '1' === fdrState($pdo)
     && false !== strpos($text, 'Not deleting image folder img1 on n1: image twin (id 12) still uses it.'));
 $pdo->exec('DELETE FROM storageNodePaths WHERE snpID = 1009');
 $pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID = 9');

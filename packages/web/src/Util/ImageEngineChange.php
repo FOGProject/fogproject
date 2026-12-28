@@ -27,6 +27,7 @@ use FOG\Managers\ImageRestoreManager;
 use FOG\Managers\RemoteImageManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Service\FileDeleter;
 use FOG\Service\ImageVerify;
 
 /**
@@ -747,7 +748,7 @@ class ImageEngineChange extends FOGBase
     /**
      * Who needs a folder on a storage node, this image aside. It is the
      * question of FileDeleter::deleteOnNode(), for each record and pool of the
-     * machine too.
+     * machine too, and for a path that overlaps it on any storage node (#4176).
      *
      * @param Image       $Image    The image.
      * @param StorageNode $Node     The node.
@@ -784,9 +785,11 @@ class ImageEngineChange extends FOGBase
         if (null !== $other) {
             return $other['deleted'] ? 'deleted' : 'image';
         }
-        return null === RecycleBin::itemNeedingAt('image', $path, $groupID, $address, $store, $binNeeds)
-            ? ''
-            : 'deleted';
+        if (null !== RecycleBin::itemNeedingAt('image', $path, $groupID, $address, $store, $binNeeds)) {
+            return 'deleted';
+        }
+        $other = FileDeleter::userAnywhere('image', $path, $imageID, $binNeeds);
+        return null === $other ? '' : ($other['deleted'] ? 'deleted' : 'image');
     }
     /**
      * The text for an archived generation that a deploy uses.
@@ -819,7 +822,7 @@ class ImageEngineChange extends FOGBase
     private static function _neededText(string $folder, string $name): string
     {
         return sprintf(
-            _('Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s.'),
+            _('Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s. FOG also counts a path of another storage node, because two storage nodes can use the same folder.'),
             $folder,
             $name
         );

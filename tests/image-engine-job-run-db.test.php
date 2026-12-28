@@ -446,7 +446,7 @@ $late = static function (callable $step) {
 // asked to delete first, then 1, then 5.
 $clean = [1 => 'clean', 2 => 'empty', 3 => 'clean', 5 => 'clean'];
 foreach ([
-    'USED: Recently Deleted needs the folder' => [$bin, 'failed used 1 n1/win11', [1 => 'delete', 3 => 'clean', 5 => 'delete'], ['n3/win11']],
+    'USED: Recently Deleted needs the folder' => [$bin, 'failed used 3 n3/win11', [1 => 'delete', 3 => 'delete', 5 => 'delete'], []],
     'USED with retry false: a kept copy of a live image is in it' => [
         $late($put('n3/win11/sub/office.movetmp.img2.gen3/f')), 'failed used 3 n3/win11', [1 => 'delete', 3 => 'delete', 5 => 'delete'], []
     ],

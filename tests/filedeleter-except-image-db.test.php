@@ -373,6 +373,8 @@ $place = static function (int $imageID, int $nodeID, int $poolID, int $moving = 
     $pdo->exec("INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`, `ionMoving`) VALUES ($imageID, $nodeID, $poolID, $moving)");
 };
 $live9 = 'image image9 (id 9) still uses it';
+// Not on this disk as far as the records say. The path alone keeps it (#4176).
+$path9 = 'image image9 (id 9) has the image path ';
 $holds = 'it holds the image store /images/branch of the storage node n2';
 $none = static function () {
 };
@@ -396,7 +398,7 @@ foreach ([
     'a store with a shorter name' => [['branch/win', '/images/bran', [9 => 'ch/win']], 'branch/win', $none, FileDeleter::DELETED, ''],
     'the store is in the other one' => [['img5', '/', [9 => 'images/img5']], 'img5', $none, FileDeleter::USED, $live9],
     'a store in the store, on another machine' => [['branch', '/images/branch', [9 => 'win'], '10.9.0.2'], 'branch', $none, FileDeleter::DELETED, ''],
-    'a record with no FTP path' => [['branch', '', [9 => 'branch']], 'branch', $none, FileDeleter::DELETED, ''],
+    'a record with no FTP path' => [['branch', '', [9 => 'branch']], 'branch', $none, FileDeleter::USED, $path9],
     'a pool in the store, its image has the folder' => [['branch/win', '/other', [9 => 'win']], 'branch/win', static function () use ($pool, $place) {
         $pool(1, 2, '/images/branch');
         $place(9, 2, 1);
@@ -409,7 +411,7 @@ foreach ([
         $pool(1, 2, '/images');
         $pool(2, 2, '/far');
         $place(9, 2, 2);
-    }, FileDeleter::DELETED, ''],
+    }, FileDeleter::USED, $path9],
     'the image moves between two pools' => [['img5', '/', [9 => 'img5']], 'img5', static function () use ($pool, $place) {
         $pool(1, 2, '/images');
         $pool(2, 2, '/far');
@@ -451,8 +453,20 @@ foreach ([
         $pdo->exec("UPDATE `storageNodePaths` SET `snpPath` = '/images' WHERE `snpID` = 1");
         $place(9, 2, 1);
     }, FileDeleter::USED, $live9],
-    'another disk with a chrooted FTP user' => [['img5', '/', [9 => 'img5']], 'img5', $chroot('/far'), FileDeleter::DELETED, ''],
-    'a record with no root path' => [['img5', '/', [9 => 'img5']], 'img5', $chroot(''), FileDeleter::DELETED, ''],
+    'another disk with a chrooted FTP user' => [['img5', '/', [9 => 'img5']], 'img5', $chroot('/far'), FileDeleter::USED, $path9],
+    'a record with no root path' => [['img5', '/', [9 => 'img5']], 'img5', $chroot(''), FileDeleter::USED, $path9],
+    // Another machine, which can use the same share (#4176).
+    'an image of another machine with the folder' => [['img5', '/images', [9 => '/IMG5/'], '10.9.0.2'], 'img5', $none, FileDeleter::USED, $path9],
+    'an image of another machine in the folder' => [['img5', '/images', [9 => 'img5/x'], '10.9.0.2'], 'img5', $none, FileDeleter::USED, $path9],
+    'an image of another machine around the folder' => [
+        ['branch/win', '/images', [9 => 'branch'], '10.9.0.2'], 'branch/win', $none, FileDeleter::USED, $path9
+    ],
+    'an image of another machine with another folder' => [
+        ['img5', '/images', [9 => 'img50'], '10.9.0.2'], 'img5', $none, FileDeleter::DELETED, ''
+    ],
+    'an image of another machine in Recently Deleted' => [['img5', '/images', [], '10.9.0.2'], 'img5', static function () use ($pdo) {
+        binImage($pdo, 9, 'binned', 'img5', 2);
+    }, FileDeleter::USED, 'image binned (id 9) in Recently Deleted has the image path img5.'],
     'the root path of one record is the FTP path of the other one' => [
         ['img5', '/far', [9 => 'img5']], 'img5', static function () use ($pdo) {
             $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '/disk' WHERE `ngmID` = 1");

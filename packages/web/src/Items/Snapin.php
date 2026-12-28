@@ -1034,6 +1034,32 @@ class Snapin extends FOGController
         return null;
     }
     /**
+     * Finds a snapin that names a file, on any storage group (#4176).
+     *
+     * FOGFileDeleter asks this after fileNamedByOtherAt(), which answers for
+     * one address. Two nodes with different addresses can use one share, and
+     * nothing in the database says so. So it compares only the names. Uploads
+     * and edits keep their rules: see fileNamedAtLocation().
+     *
+     * @param string $file the file the delete would remove
+     *
+     * @throws \PDOException when the read fails, so the caller keeps the file
+     *
+     * @return array|null ['id' => int, 'name' => string, 'file' => string, as
+     *                    stored] of the lowest snapin ID, or null
+     */
+    public static function fileNamedAnywhere(string $file): ?array
+    {
+        $file = StorageNode::plainPath($file);
+        $rows = self::$DB->link()->query('SELECT `sID`, `sName`, `sFilePath` FROM `snapins` ORDER BY `sID`');
+        foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($id, $name, $theirs)) {
+            if ($file === StorageNode::plainPath((string)$theirs)) {
+                return ['id' => (int)$id, 'name' => (string)$name, 'file' => (string)$theirs];
+            }
+        }
+        return null;
+    }
+    /**
      * Removes the temporary file uploadAndCreate() put on a node, after its
      * create was refused or failed. Best effort: the refusal is the answer.
      * The path is the temporary name only, never a file a snapin row owns.
