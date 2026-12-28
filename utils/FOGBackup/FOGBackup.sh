@@ -90,6 +90,8 @@ if [[ ! -d ${DB_backup_path} ]]; then
     usage
     handleError "Path must be an existing directory" 8
 fi
+# The cd below would make a relative path point into the backup folder itself.
+[[ ${DB_backup_path} == /* ]] || DB_backup_path="$PWD/${DB_backup_path}"
 backupDate=$(date +"%Y%m%d");
 backupDir="${DB_backup_path}/$backupDate"
 cd "${DB_backup_path}" || handleError "Could not enter the backup path ${DB_backup_path}" 21

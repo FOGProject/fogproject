@@ -671,6 +671,30 @@ CheckRun 'local boot, failure after the check-in: error, prompt' `
 CheckRun 'local boot, capture failure after the check-in: error, prompt' `
     'post service/Pre_Stage1.php taskid=9; capture checkedin=True; report error; cmd.exe' @('-Boot', 'local', '-Type', 'up')
 
+# ----- a task that is gone at the checkout (#4083)
+
+$ended = 'FAILED: This task is no longer active. FOG may not have recorded its result.'
+$diskGone = ' The disk was changed; its old content is gone.'
+function CheckOutRun {
+    param([string]$Label, [string[]]$Before, [string]$Post, [int]$Posts, [string]$After, [string]$Line, [string[]]$Arguments)
+    CheckRun $Label ((@($Before) + @($Post) * $Posts + @($After)) -join '; ') (@('-Finish') + $Arguments)
+    Check "${Label}: the log has the line '$Line'" (@($script:RunLog -split '\r?\n' -replace '\A\d\d:\d\d:\d\d ', '') -ccontains $Line)
+}
+$six = (@('none') * 6) -join ','
+$five = (@('none') * 5) -join ','
+$localIn = 'post service/Pre_Stage1.php taskid=9'
+$downDone = @('deploy checkedin=True', 'report warning')
+CheckOutRun 'local boot, task gone at the checkout: six answers stop a deploy, with no report' `
+    (@($localIn) + $downDone) 'post service/Post_Stage3.php taskid=9' 6 'cmd.exe' ($ended + $diskGone) @('-Boot', 'local', '-CheckOut', "$six,done")
+CheckOutRun 'local boot, task gone at the checkout: six answers stop a capture, with no report' `
+    @($localIn, 'capture checkedin=True') 'post service/Post_Stage2.php taskid=9' 6 'cmd.exe' $ended @('-Boot', 'local', '-Type', 'up', '-CheckOut', "$six,done")
+CheckOutRun 'PXE boot, task gone at the checkout: six answers stop it, and no task ID is sent' `
+    (@('post service/Pre_Stage1.php') + $downDone) 'post service/Post_Stage3.php' 6 'cmd.exe' ($ended + $diskGone) @('-CheckOut', "$six,done")
+CheckOutRun 'five no-task answers and then ##: the task completes' `
+    (@($localIn) + $downDone) 'post service/Post_Stage3.php taskid=9' 6 'wpeutil reboot' 'Task complete.' @('-Boot', 'local', '-CheckOut', "$five,done")
+CheckOutRun 'another answer between no-task answers: the count starts again' `
+    (@($localIn) + $downDone) 'post service/Post_Stage3.php taskid=9' 12 'wpeutil reboot' 'Task complete.' @('-Boot', 'local', '-CheckOut', "$five,wait,$five,done")
+
 # ----- the same run with a boot token, for a computer with no host (#3576)
 
 # Runs the script with a boot token, and checks also what it shows and logs:
@@ -697,7 +721,7 @@ CheckTokenRun 'boot token: each request of a deploy has it, and none asks for a 
         'deploy checkedin=True'
         "form service/progress.php $mac&status=rate@time@time@512.00 MiB@1.00 GiB@50.00&$with"
         "form service/taskerror.php $mac&type=warning&script=fogwinpe&text=a warning&$with"
-        "form service/Post_Stage3.php $mac&type=down&engine=wim&winpever=1&$with"
+        "form service/Post_Stage3.php $mac&type=down&engine=wim&winpever=1&$with&taskid=9"
         'wpeutil reboot'
     ) -join '; ') @('-Finish') 'Task: deploy of image i for an unregistered computer'
 CheckTokenRun 'boot token, failure after the check-in: the report has it' (@(
@@ -713,6 +737,14 @@ CheckTokenRun 'boot token, task gone at the check-in: two answers stop it, with 
 CheckTokenRun 'boot token, one no-task answer between others: keeps waiting' `
     "$askInfo; $tokenIn; $tokenIn; $tokenIn; $tokenIn; deploy checkedin=True; form service/taskerror.php $mac&type=error&script=fogwinpe&text=stopped in the deploy&$with; cmd.exe" `
     @('-CheckIn', 'none,wait,none,go') 'FAILED: stopped in the deploy'
+$tokenOut = "form service/Post_Stage3.php $mac&type=down&engine=wim&winpever=1&$with&taskid=9"
+CheckTokenRun 'boot token, task gone at the checkout: six answers stop it, with no report' ((@(
+            $askInfo
+            $tokenIn
+            'deploy checkedin=True'
+            "form service/progress.php $mac&status=rate@time@time@512.00 MiB@1.00 GiB@50.00&$with"
+            "form service/taskerror.php $mac&type=warning&script=fogwinpe&text=a warning&$with"
+        ) + @($tokenOut) * 6 + @('cmd.exe')) -join '; ') @('-Finish', '-CheckOut', "$six,done") ($ended + $diskGone)
 CheckTokenRun 'boot token refused: the text of the server, with no report' `
     "$askInfo; cmd.exe" @('-TaskInfo', 'refuse') 'FAILED: The server refused this task: The refusal of the server.'
 CheckTokenRun 'boot token, an answer with no type: a refusal, with no report' `
@@ -964,6 +996,24 @@ Check "capture, a file that is not the copy of this capture is not replaced and 
     $got -clike "*; $($failed -f '*'); dism /Capture-Image of 10000, winre.wim: 1 bytes; *; after: winre.wim: 1 bytes, ReAgent.xml: True")
 CheckCapture 'dism fails and the task stops: the copy is removed' @($clean, ($taking -f 4), $with, 'stop dism failed', $clean, $gone) @('-Fail', 'dism')
 CheckCapture 'the upload throws: the copy is removed' @($clean, ($taking -f 4), $with, $clean, 'threw the upload failed', $gone) @('-Fail', 'upload')
+
+# ----- the messages of dir in the check for cloud-only files (#4083)
+
+$looking = 'log Source: disk 0 disk0, Windows on C:; log Looking for files that are only in the cloud on C:.'
+$dir = 'cmd.exe /c dir /s /b /a:o C:\'
+function CheckCaptureDir {
+    param([string]$Label, [string]$Lines, [string[]]$Logged)
+    $got = Invoke-Run @('-Recovery', '0', '-Dir', $Lines) $captureRunner
+    $want = (@($looking, $dir) + @($Logged | ForEach-Object { "log   dir: $_" }) + @($clean)) -join '; '
+    Check "capture, dir prints ${Label} [$got]" ($got.StartsWith($want, [StringComparison]::Ordinal) -and $got.Contains("; $without; ") -and $got.EndsWith("; end; $gone"))
+}
+CheckCaptureDir 'an error: the log has it, and the capture goes on' 'Access is denied.' @('Access is denied.')
+CheckCaptureDir 'that nothing matches: the log does not have it' 'File Not Found' @()
+CheckCaptureDir 'blank lines and an error: the log has the error only' '|  |Access is denied.|File Not Found' @('Access is denied.')
+CheckCaptureDir '25 errors: the log has 20' ((1..25 | ForEach-Object { "error $_" }) -join '|') @(1..20 | ForEach-Object { "error $_" })
+$got = Invoke-Run @('-Recovery', '0', '-Dir', 'Access is denied.|C:\a.docx') $captureRunner
+Check "capture, dir prints an error and a file: the log has the error, and the file still stops [$got]" (
+    $got.StartsWith("$looking; $dir; log   dir: Access is denied.; stop 1 files on the Windows volume are only in the cloud ", [StringComparison]::Ordinal))
 
 # ----- the Fast Startup warning of a capture (#3790)
 

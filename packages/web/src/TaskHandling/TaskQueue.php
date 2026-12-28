@@ -1006,12 +1006,13 @@ class TaskQueue extends TaskingElement
     {
         $ended = false;
         try {
-            $ended = $this->Task->endOnce(TaskState::getFailedState(), Outbox::TASK_FAILED, [], function () use ($report, $answer, $reason): void {
+            $ended = $this->Task->endOnce(TaskState::getFailedState(), Outbox::TASK_FAILED, [], function () use ($report, $answer): void {
                 $hash = (string)$this->Task->get('reportTokenHash');
                 if ('' !== ReportToken::refusalForHash($hash, $report)) {
                     throw new \RuntimeException('The report token changed before the firmware refusal.');
                 }
-                if (!TaskLog::recordState($this->Task, $reason)) {
+                // No text: logReport() writes the reason, in a row of its own.
+                if (!TaskLog::recordState($this->Task)) {
                     throw new \RuntimeException('Could not record the firmware refusal.');
                 }
                 FirmwareObservation::refuse((int)$this->Task->get('id'), $hash, $answer);
@@ -2883,20 +2884,16 @@ class TaskQueue extends TaskingElement
                 )
             );
         }
-        // IMAGEVERIFYREPAIR (#2429): the new master is the source of every
-        // replica, and with the setting on the replicator holds the image
-        // until the master verifies. Marking the node the capture wrote to
-        // as due makes its 60 second look build the manifest and verify the
-        // master within about a minute, not at the next full pass (up to an
-        // hour). Second reason: an HTTPS deploy needs a verified manifest of
-        // the image's current generation (ADR 0046), and a capture makes a
-        // new one. When the capture node serves HTTPS, mark it due too, so
-        // a deploy does not fall back to NFS with no integrity check until
-        // the full pass. Both off: nothing here. Not fatal either: the
-        // capture has landed, and the full pass still verifies it.
-        if ((int)self::getSetting('IMAGEVERIFYREPAIR') > 0
-            || 1 === (int)$this->StorageNode->get('serveHttps')
-        ) {
+        // Marking the node the capture wrote to as due makes its 60 second look
+        // build the manifest and verify the copy within about a minute, not at
+        // the next full pass (up to an hour). Until then a deploy falls back to
+        // NFS or waits: HTTPS and Require Verified need a verified manifest of
+        // the current generation (ADR 0046), the replicator holds the image
+        // with IMAGEVERIFYREPAIR on (#2429), and a generation that the next
+        // capture archives first keeps no checksums on a storage node (ADR
+        // 0059). Not fatal: the capture has landed, and the full pass still
+        // verifies it.
+        if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') > 0) {
             try {
                 (new ImageVerificationManager())->markDue(
                     (int)$this->Image->get('id'),

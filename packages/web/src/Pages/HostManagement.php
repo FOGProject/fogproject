@@ -23,6 +23,7 @@ use FOG\Assign\InstalledSoftwareRemoval;
 use FOG\Assign\Resolver;
 use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
+use FOG\Audit\PerformanceStats;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
@@ -7624,6 +7625,23 @@ class HostManagement extends FOGPage
             '<span id="host-perftest-empty" class="d-none">%s</span>',
             \Initiator::e(_('No performance tests have run for this host.'))
         );
+        // The report with the model of this host chosen (#4090). A host
+        // with an unknown model is not compared, so it gets no link.
+        $Inv = $this->obj->get('inventory');
+        $model = PerformanceStats::modelKey(
+            (int)$this->obj->get('hardwareModelID'),
+            (string)$Inv->get('sysman'),
+            (string)$Inv->get('sysproduct')
+        );
+        if ('' !== $model) {
+            printf(
+                '<p><a href="../management/index.php?node=report&sub=file'
+                . '&f=%s&model=%s">%s</a></p>',
+                rawurlencode(base64_encode('performance report')),
+                rawurlencode($model),
+                \Initiator::e(_('Compare with this model'))
+            );
+        }
         $this->renderHistoryTab(
             [
                 _('Date'),

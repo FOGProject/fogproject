@@ -1131,6 +1131,13 @@ dd {
     margin-top: 0.25rem;
   }
 
+  // Some headers put a <br> and plain text after the title instead. The line
+  // break is shorter than the floated title, so the first line of the text
+  // started beside the title. Left only: .card-tools floats right.
+  .card-header > .card-title + br {
+    clear: left;
+  }
+
   // displayAlert() emits an un-classed <h4> title inside alerts — and inside
   // callouts when called with $isCallout=true (the dashboard notices use
   // this); unpinned it renders at raw-h4 scale (~1.4rem) against 14px body.
@@ -1285,6 +1292,12 @@ body:not(.login-page) .select2-container--default .select2-dropdown {
     flex: 1 1 auto;
     min-width: 0;
   }
+}
+// The row count wraps. datatables.min.css sets nowrap on the same selector, and
+// on a phone the text then runs out of the card (#4081). This file loads after
+// it, so the same specificity wins.
+div.dt-container div.dt-info {
+  white-space: normal;
 }
 // -- Per-column search row ---------------------------------------------
 // A second header row of boxes, one per filterable column, built by

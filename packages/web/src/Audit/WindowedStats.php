@@ -123,9 +123,12 @@ abstract class WindowedStats extends FOGBase
             }
         }
 
-        return (array)self::$DB->query($sql, [], $used)
+        $rows = self::$DB->query($sql, [], $used)
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
+
+        // A failed query answers false, and (array)false would be one row.
+        return is_array($rows) ? $rows : [];
     }
 
     /**

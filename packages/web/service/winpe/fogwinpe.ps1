@@ -1728,7 +1728,12 @@ function Invoke-FogCheckOut {
     if ('up' -eq $Type) { $path = 'service/Post_Stage2.php' }
     $f = [ordered]@{ mac = $script:FogMacs; type = $Type; engine = 'wim'; winpever = $script:FogProtocol }
     Add-FogBootToken $f
+    # As at the check-in: the server then never completes a newer task.
+    if ('local' -ceq $script:FogBoot -or '' -ne $script:FogBootToken) {
+        $f['taskid'] = [string]$script:FogInfo['fogtaskid']
+    }
     $last = ''
+    $gone = 0
     while ($true) {
         try {
             $a = Invoke-FogForm $path $f 300 3
@@ -1740,6 +1745,14 @@ function Invoke-FogCheckOut {
             if ($body -ne $last) {
                 Write-FogLog "Checkout: $body"
                 $last = $body
+            }
+            # A canceled task never answers ##. Six answers in a row, because
+            # a failed query on the server also looks like no task. This is
+            # for each boot type: after the transfer there is no newer task
+            # to wait for.
+            if ('none' -ceq $a.Task) { $gone++ } else { $gone = 0 }
+            if ($gone -ge 6) {
+                Stop-FogTask 'This task is no longer active. FOG may not have recorded its result.' -NoReport
             }
         } catch {
             Write-FogLog "Checkout: $($_.Exception.Message)"
@@ -2819,7 +2832,13 @@ function Invoke-FogCapture {
     # With the option on, a deploy turns it off, so the copies do not carry it (#3790).
     if ('1' -cne [string]$script:FogInfo['wimfaststartupoff']) { Test-FogFastStartup $letter }
     Write-FogLog "Looking for files that are only in the cloud on ${letter}:."
-    $offline = Get-FogOfflineRefusal (Invoke-FogNative cmd.exe @('/c', "dir /s /b /a:o ${letter}:\ 2>nul"))
+    # Separate arguments: PowerShell can double a backslash at the end of an
+    # argument that it puts in quotes.
+    $found = Invoke-FogNative cmd.exe @('/c', 'dir', '/s', '/b', '/a:o', "${letter}:\")
+    # The other lines are messages of dir. File Not Found: nothing matches.
+    $found | Where-Object { $_ -notmatch '\A([A-Za-z]:\\|\s*\z|File Not Found\s*\z)' } |
+        Select-Object -First 20 | ForEach-Object { Write-FogLog "  dir: $_" }
+    $offline = Get-FogOfflineRefusal $found
     if ('' -ne $offline) { Stop-FogTask $offline }
     # A capture that failed leaves its WIM here while cmd.exe waits for the
     # technician. These folders are the script's own, and so is the part of a

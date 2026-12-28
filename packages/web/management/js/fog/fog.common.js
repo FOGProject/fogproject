@@ -4975,6 +4975,25 @@ function fogForgetHiddenColWidth(settings, column, visible) {
   }
 }
 
+// Responsive folds a column away and brings it back the same way: the <col>
+// leaves the table with its width and returns with it, and the other columns
+// have taken the space. Clearing the width at the fold does not help, because
+// DataTables writes a width into the <col> of a folded column too. So release
+// the whole table when a column returns, and let DataTables measure (#4081).
+//
+// `shown` and `last` hold one boolean per column, false for a folded one.
+// `last` is undefined on the first event: the table may have been drawn with
+// the column folded, so every column that shows counts as returned.
+function fogForgetReturnedColWidths(api, shown, last) {
+  var returned = shown.some(function(on, i) {
+    return on && (!last || !last[i]);
+  });
+  if (returned) {
+    fogReleaseColWidths(api.table().node());
+    api.columns.adjust();
+  }
+}
+
 // `api` is the table's DataTables API, and it is optional only so that this
 // stays a plain jQuery plugin any caller can use. With it, a column is
 // remembered by name and the layout is saved through the table's state (so it
@@ -5222,10 +5241,12 @@ function fogMenuToggle(toggles, off) {
 }
 // The buttons below a list, after the page set which ones are off
 // (FOGPage::actionBox() and makeActionGroup()): the arrow is off when every
-// action in its menu is off, and a button that is off says what to select.
+// action in its menu is off, and a button that is off says what to select. A list
+// with no rows has nothing to select, so only a button's own hint shows there.
 function fogSyncActionBox(table) {
   var box = $(table.table().container()).nextAll('.btn-actionbox[data-select-hint]').first(),
-    none = !table.rows({selected: true}).count();
+    // No box: the table can be missing too, and then page.info() is undefined.
+    none = box.length && !table.rows({selected: true}).count() && table.page.info().recordsDisplay > 0;
   box.find('.dropdown-toggle-split').each(function() {
     var actions = $(this).siblings('.dropdown-menu').find('button.dropdown-item');
     if (actions.length) {
@@ -7965,6 +7986,21 @@ $.fn.registerTable = function(onSelect, opts) {
     });
     table.on('column-visibility.dt', function(e, settings, column, visible) {
       fogForgetHiddenColWidth(settings, column, visible);
+    });
+    // The columns that were folded at the last event. Kept as columns, not as
+    // positions: a drag can fold one column and bring another back in the same
+    // position.
+    var lastFolded;
+    table.on('responsive-resize.dt', function(e, api, shown) {
+      var columns = api.settings()[0].aoColumns,
+        last = lastFolded && columns.map(function(column) {
+          return lastFolded.indexOf(column) === -1;
+        });
+      // Stored first: the adjust can fire this event again.
+      lastFolded = columns.filter(function(column, i) {
+        return !shown[i];
+      });
+      fogForgetReturnedColWidths(api, shown, last);
     });
     // First pass deferred: at this point an ajax table has not drawn yet and
     // the scroll header clone may not exist.

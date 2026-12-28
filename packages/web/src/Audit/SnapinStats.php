@@ -469,15 +469,12 @@ class SnapinStats extends WindowedStats
         $limit = 10,
         $hostWhere = null
     ) {
-        $rows = self::readWindow(
+        return self::readWindow(
             self::_snapinRecentRunsSql($limit, $hostWhere),
             $start,
             $end,
             [':snapinID' => (int)$snapinID]
         );
-
-        // PDODB answers no rows with false, and (array)false is [false].
-        return array_values(array_filter($rows, 'is_array'));
     }
 
     /**
