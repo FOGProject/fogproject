@@ -2993,7 +2993,7 @@ class StorageNodeManagement extends FOGPage
             . '<p class="d-none" id="storagenode-pool-passed">' . _('FOG can use this folder.') . '</p>'
             . '<ul class="text-danger text-break" id="storagenode-pool-problems"></ul>'
             . '<div class="d-none" id="storagenode-pool-command"><p>'
-            . _('Mount the disk first. Then run this command on the node, as root, and check the folder again. FOG never runs it from this page.')
+            . _('Use a new or empty folder: the command changes its owner. Mount the disk first. Then run this command on the node, as root, and check the folder again. FOG never runs it from this page.')
             . '</p><pre class="user-select-all"></pre></div>'
             . '</div>'
             . '<div class="form-check d-none" id="storagenode-pool-shared">'
@@ -3091,15 +3091,19 @@ class StorageNodeManagement extends FOGPage
             $looked = StoragePools::check($id, $path);
             $facts = $looked['facts'] ?? [];
             $uuid = (string)($facts['uuid'] ?? '');
+            $isFolder = $looked['needsFolder'] && '' === $looked['inUse'];
             return [
-                'problems' => array_column($looked['problems'], 'text'),
+                'problems' => array_merge(
+                    array_column($looked['problems'], 'text'),
+                    $looked['needsFolder'] && !$isFolder ? [$looked['inUse']] : []
+                ),
                 'needsShared' => $looked['needsShared'],
                 // The shared disk is a problem in the list that the user can
                 // confirm.
                 'passed' => count($looked['problems']) === (int)$looked['needsShared'],
                 // Never for a folder that cannot be a pool, such as /etc: a
                 // person runs it as root.
-                'command' => $looked['needsFolder'] ? (string)self::_poolCommand($path, (string)$this->obj->get('user')) : '',
+                'command' => $isFolder ? (string)self::_poolCommand($path, (string)$this->obj->get('user')) : '',
                 'type' => trim(($facts['type'] ?? '') . ('' === $uuid ? '' : " ($uuid)")),
                 'mount' => $facts['target'] ?? '',
                 'size' => isset($facts['total']) ? self::formatByteSize($facts['total']) : ''

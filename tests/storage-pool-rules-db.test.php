@@ -870,6 +870,12 @@ $is('uploads: a whole one refuses, with its folder', 409, $whole, static functio
     StoragePools::remove(3, $one);
 });
 $t->check('uploads: ...and nothing is gone', $has($one) && is_file("$disk/$mac/d1p1.img") && is_file("$disk/$mac/d1.mbr"));
+$one = $upload(['dev-https/0011223344a0/d1.img.part' => 'half', 'dev-https/0011223344a0/d1.mbr' => 'x', "$mac/d1p1.img" => 'all']);
+$is('uploads: a whole one after a cut-off one refuses', 409, $whole, static function () use ($one) {
+    StoragePools::remove(3, $one);
+});
+$t->check('uploads: ...and every file is still there', $has($one) && is_file("$disk/$mac/d1p1.img")
+    && is_file("$disk/dev-https/0011223344a0/d1.img.part") && is_file("$disk/dev-https/0011223344a0/d1.mbr"));
 $one = $upload(["$mac/d1p1.img.part" => 'x', 'keep/me' => 'x']);
 symlink("$disk/keep", "$disk/$mac/link");
 $is('uploads: one with a link in it refuses', 409, $whole, static function () use ($one) {
@@ -885,6 +891,11 @@ $is('uploads: a file that cannot be deleted refuses', 409, $whole, static functi
     StoragePools::remove(3, $one);
 });
 $t->check('uploads: ...and the pool is there', $has($one));
+$one = $upload(["$mac/a.mbr" => 'x', "$mac/d1p1.img.part" => 'x']);
+$is('uploads: a delete that stops halfway refuses', 409, $whole, static function () use ($one) {
+    StoragePools::remove(3, $one);
+});
+$t->check('uploads: ...and the audit row names the folder: ' . $audit(), $has($one) && "pool $one not removed, deleted: $mac" === $audit());
 PoolRemoveSsh::$keeps = '';
 
 $one = $upload(["$mac/d1p1.img.part" => 'x']);

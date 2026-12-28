@@ -42,7 +42,7 @@ class StoragePaths extends FOGBase
      *
      * @var int
      */
-    const FACTS_AGE = 3600;
+    const FACTS_AGE = 600;
     /**
      * The order of selections(): the masters first.
      *
@@ -1471,7 +1471,8 @@ class StoragePaths extends FOGBase
 
     /**
      * What a user reads when no storage node can serve an image. The pool and
-     * the node have a name only for a user who can see the node.
+     * the node have a name only for a user who can see the node, and in the log
+     * of a service. The screen of a computer that boots has no user.
      *
      * @param object               $image The image.
      * @param array<string, mixed> $row   A row of selections().
@@ -1482,7 +1483,8 @@ class StoragePaths extends FOGBase
     private static function deployRefusal($image, array $row, string $why, string $kind): string
     {
         $name = WimEdition::shownName((int)$image->get('id'), (string)$image->get('name'));
-        if (!self::canName((int)$row['nodeID'])) {
+        $isBoot = isset($_SERVER['REQUEST_METHOD']) && !(self::$FOGUser instanceof User && self::$FOGUser->isValid());
+        if ($isBoot || !self::canName((int)$row['nodeID'])) {
             $texts = [
                 'any' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.'),
                 'host' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node for this host can serve it.'),

@@ -21,6 +21,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
+use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
@@ -3093,6 +3094,7 @@ final class RouteEntityWrite extends FOGBase
         } catch (\Exception $e) {
             self::_rethrowRestart($e);
             self::_refuseBadReference($classname, $classVars, $vars, $e);
+            self::_refuseMulticast($classname, $e);
             throw RouteProblem::caughtWrite($e);
         } finally {
             ETag::unlock($lock);
@@ -4275,7 +4277,25 @@ final class RouteEntityWrite extends FOGBase
         } catch (\Exception $e) {
             self::_rethrowRestart($e);
             self::_refuseBadReference($classname, $classVars, $vars, $e);
+            self::_refuseMulticast($classname, $e);
             throw RouteProblem::caughtWrite($e);
+        }
+    }
+    /**
+     * A session that no storage node can send (#4172) is a 422 on v2, as a host
+     * task and a group task with that refusal. The older prefixes keep the 400.
+     *
+     * @param string     $classname The class of the write.
+     * @param \Throwable $e         What the save threw.
+     *
+     * @throws RouteProblem
+     *
+     * @return void
+     */
+    private static function _refuseMulticast($classname, \Throwable $e)
+    {
+        if ('multicastsession' === $classname && $e instanceof DeployRefused && ApiVersion::isV2()) {
+            throw RouteProblem::message($e->getMessage(), HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY);
         }
     }
     /**

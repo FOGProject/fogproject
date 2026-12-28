@@ -439,6 +439,31 @@ foreach ([
     $world([rtrim($path, '/') => $facts]);
     $is("the command for a folder $label", $command, $post('poolcheck', ['poolpath' => $path])[1]['command'] ?? null);
 }
+// On this machine FOG looks into the folder first.
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '127.0.0.1' WHERE ngmID = 1");
+$look = $dir . '/look';
+mkdir($look);
+$give = "mkdir -p '$look/dev' && chown fogproject: '$look' '$look/dev'";
+foreach ([
+    'that is empty' => [[], 'no', $give, 0],
+    'of a new disk' => [['lost+found', 'dev'], 'no', $give, 0],
+    'with files of another program' => [['ibdata1'], 'no', '', 1],
+    'with files, that the storage account owns' => [['img1'], 'yes', $give, 0]
+] as $label => list($names, $owned, $command, $said)) {
+    foreach (array_diff((array)scandir($look), ['.', '..']) as $old) {
+        rmdir("$look/$old");
+    }
+    foreach ($names as $name) {
+        mkdir("$look/$name");
+    }
+    $world([$look => ['owned' => $owned, 'dev' => 'no']]);
+    $answer = $post('poolcheck', ['poolpath' => $look])[1];
+    $is("this machine, a folder $label", [$command, $said, false], [
+        $answer['command'] ?? null, count(preg_grep('/^FOG shows no command for this folder/', $answer['problems'] ?? [])), $answer['passed'] ?? null
+    ]);
+}
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '192.0.2.1' WHERE ngmID = 1");
+$t->check('the page says that the command changes the owner', $has($render(), 'Use a new or empty folder: the command changes its owner.'));
 $pdo->exec("UPDATE nfsGroupMembers SET ngmUser = 'a;id' WHERE ngmID = 1");
 $world(['/data/new' => ['owned' => 'no']]);
 $is('no command with an account that is no plain name', '', $post('poolcheck', ['poolpath' => '/data/new'])[1]['command'] ?? null);

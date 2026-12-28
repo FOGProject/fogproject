@@ -221,9 +221,9 @@ $cases = [
         $off('10');
         $record(2, '/pool2', '');
     }],
-    'the last check is older than one hour' => [null, static function () use ($record) {
-        $record(1, '/pool', 'ffff-0000', 3700);
-        $record(2, '/pool2', '', 3700);
+    'the last check is older than ten minutes' => [null, static function () use ($record) {
+        $record(1, '/pool', 'ffff-0000', 660);
+        $record(2, '/pool2', '', 660);
     }],
     'the folder of the node itself is its default, and its disk has another UUID' => [null, static function () use ($pdo, $record) {
         $pdo->exec('DELETE FROM `imageOnNode`');
@@ -284,6 +284,13 @@ $got = $ask();
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 $shortText = 'The image img1 cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.';
 $t->check('no name for a user who cannot see the node: ' . json_encode($got), $refused($shortText) === $got);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User());
+$service = $ask();
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$boot = $ask();
+unset($_SERVER['REQUEST_METHOD']);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
+$t->check('no name on the screen of a computer that boots, and the full text for a service: ' . json_encode([$boot, $service]), [$refused($shortText), $refused($offText)] === [$boot, $service]);
 $pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');
 $got = $ask();
 $pdo->exec('RENAME TABLE `gone_imageOnNode` TO `imageOnNode`');
@@ -482,7 +489,7 @@ foreach ([
     ['/fog/api/v2/groups/1/tasks', ['taskTypeId' => 1, 'conflicts' => 'replace'], 422],
     ['/fog/multicastsession', ['name' => 's', 'image' => 1, 'port' => 50000, 'stateID' => 1, 'storagegroupID' => 1], 400],
     ['/fog/api/v1/multicastsession', ['name' => 's', 'image' => 1, 'port' => 50000, 'stateID' => 1, 'storagegroupID' => 1], 400],
-    ['/fog/api/v2/multicast-sessions', ['name' => 's', 'image' => '1', 'port' => 50000, 'storageGroupId' => 1], 400]
+    ['/fog/api/v2/multicast-sessions', ['name' => 's', 'image' => '1', 'port' => 50000, 'storageGroupId' => 1], 422]
 ] as list($uri, $body, $status)) {
     $isV2 = false !== strpos($uri, '/v2/');
     $wantText = false !== strpos($uri, 'multicast') || 8 === ($body['taskTypeID'] ?? 0) ? $sendText : $offText;
@@ -500,5 +507,25 @@ foreach ([
         );
     }
 }
+
+// v2: a session that gets another image, and the same problem code everywhere.
+$codeOf = static function (array $r): array {
+    return [$r['status'], json_decode($r['body'], true)['code'] ?? null];
+};
+$codes = [];
+foreach ([
+    ['POST', '/fog/api/v2/hosts/1/tasks', ['taskTypeId' => 1]],
+    ['POST', '/fog/api/v2/groups/1/tasks', ['taskTypeId' => 8]],
+    ['POST', '/fog/api/v2/multicast-sessions', ['name' => 's', 'image' => '1', 'port' => 50000, 'storageGroupId' => 1]],
+    ['PATCH', '/fog/api/v2/multicast-sessions/5', ['image' => '1']]
+] as list($method, $uri, $body)) {
+    $seed();
+    $off();
+    $pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msImage`, `msState`, `msNFSGroupID`, `msBasePort`) VALUES (5, 'old', 2, 1, 1, 50000)");
+    $r = wsafeRequest(__FILE__, $db, $method, $uri, (string)json_encode($body), $v2, false);
+    $codes["$method $uri"] = $codeOf($r);
+}
+$t->check('v2 gives one status and one code: ' . json_encode($codes), 1 === count(array_unique($codes, SORT_REGULAR)) && 422 === reset($codes)[0]
+    && '2' === (string)$pdo->query('SELECT `msImage` FROM `multicastSessions` WHERE `msID` = 5')->fetchColumn());
 
 $t->finish();
