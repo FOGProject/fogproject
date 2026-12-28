@@ -380,6 +380,21 @@ class SnapinStats extends WindowedStats
     }
 
     /**
+     * Whether a row of runs() is a failure.
+     *
+     * totals() counts with it and the report filters its rows with it, so
+     * the two cannot drift apart. The code decides, as in the class note.
+     *
+     * @param array $row a row of runs()
+     *
+     * @return bool
+     */
+    public static function isFailure(array $row)
+    {
+        return 0 !== (int)($row['code'] ?? 0);
+    }
+
+    /**
      * One snapin's runs per day, split by outcome, zero filled.
      *
      * The snapin's own series for Snapins -> Overview. A success is a return
@@ -502,7 +517,7 @@ class SnapinStats extends WindowedStats
         $snapins = [];
         $hosts = [];
         foreach ($capped as $row) {
-            if (0 !== (int)($row['code'] ?? 0)) {
+            if (self::isFailure((array)$row)) {
                 $failures++;
             }
             $snapins[(string)($row['snapin'] ?? '')] = true;

@@ -57,6 +57,22 @@ class AuditStats extends WindowedStats
     const TOP_N = 8;
 
     /**
+     * The outcomes that are a tile and a filter of the rows.
+     *
+     * One definition for the count and for its rows, so that the two cannot
+     * drift apart.
+     *
+     * @return array key of totals() => SQL condition
+     */
+    private static function _conditions()
+    {
+        return [
+            'denied' => "`alOutcome` = 'denied'",
+            'failed' => "`alOutcome` = 'failed'"
+        ];
+    }
+
+    /**
      * Events per day across the window.
      *
      * @return string SQL taking :start and :end.
@@ -124,11 +140,13 @@ class AuditStats extends WindowedStats
      */
     private static function _totalsSql()
     {
+        $is = self::_conditions();
+
         return "SELECT COUNT(*) AS `events`,
                        COUNT(DISTINCT NULLIF(`alCreatedBy`, '')) AS `actors`,
                        COUNT(DISTINCT NULLIF(`alIP`, '')) AS `addresses`,
-                       SUM(`alOutcome` = 'denied') AS `denied`,
-                       SUM(`alOutcome` = 'failed') AS `failed`,
+                       SUM({$is['denied']}) AS `denied`,
+                       SUM({$is['failed']}) AS `failed`,
                        SUM(`alOutcome` = 'partial') AS `partial`
                   FROM `auditLog`
                  WHERE `alCreatedTime` BETWEEN :start AND :end"
@@ -143,10 +161,14 @@ class AuditStats extends WindowedStats
      * a 5000-row grid would carry the whole detail of every change through
      * a JSON response nobody reads it in.
      *
+     * @param string $filter a key of _conditions(), or '' for every event
+     *
      * @return string SQL taking :start and :end.
      */
-    private static function _eventsSql()
+    private static function _eventsSql($filter = '')
     {
+        $is = self::_conditions()[$filter] ?? '';
+
         return "SELECT `alID` AS `id`,
                        `alCreatedTime` AS `at`,
                        `alCreatedBy` AS `actor`,
@@ -159,7 +181,8 @@ class AuditStats extends WindowedStats
                        `alOutcome` AS `outcome`,
                        `alAffectedCount` AS `affected`
                   FROM `auditLog`
-                 WHERE `alCreatedTime` BETWEEN :start AND :end" . Route::visibleSql('auditlog') . "
+                 WHERE `alCreatedTime` BETWEEN :start AND :end"
+                . ('' === $is ? '' : " AND ($is)") . Route::visibleSql('auditlog') . "
                  ORDER BY `alCreatedTime` DESC, `alID` DESC
                  LIMIT " . (self::MAX_ROWS + 1);
     }
@@ -249,17 +272,20 @@ class AuditStats extends WindowedStats
     /**
      * The events themselves, newest first.
      *
-     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
-     * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     * @param \DateTimeInterface $start  Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end    Inclusive upper bound, FOG's clock.
+     * @param string             $filter 'denied' or 'failed' for the rows that
+     *                                   totals() counts under that key
      *
      * @return array Rows, capped at MAX_ROWS.
      */
     public static function events(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        $filter = ''
     ) {
         return array_slice(
-            self::readWindow(self::_eventsSql(), $start, $end),
+            self::readWindow(self::_eventsSql($filter), $start, $end),
             0,
             self::MAX_ROWS
         );

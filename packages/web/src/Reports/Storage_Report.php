@@ -15,6 +15,7 @@ namespace FOG\Reports;
 
 use FOG\Audit\ReportWindow;
 use FOG\Audit\StorageStats;
+use FOG\Auth\Authorization;
 use FOG\Pages\ReportManagement;
 
 /**
@@ -59,6 +60,17 @@ class Storage_Report extends ReportManagement
      * @var string
      */
     const DEFAULT_WINDOW = '-365 days';
+    /**
+     * What a tile opens. See ReportManagement::SHOW. A key that filters is
+     * also a key of StorageStats::totals().
+     *
+     * @var array<string, array{string, bool}>
+     */
+    const SHOW = [
+        'images' => ['storage-report-images', false],
+        'where' => ['storage-report-where', false],
+        'stale' => ['storage-report-images', true]
+    ];
     /**
      * Display page.
      *
@@ -121,30 +133,41 @@ class Storage_Report extends ReportManagement
             )
         );
 
+        $filter = self::shownFilter();
         echo self::renderReportCap(
-            $totals['truncated'],
+            '' === $filter
+                ? $totals['truncated']
+                : $totals[$filter] > StorageStats::MAX_ROWS,
             StorageStats::MAX_ROWS
         );
 
-        echo self::renderStatTiles(
+        $tiles = [
             [
-                ['value' => $totals['images'], 'label' => _('Images')],
-                [
-                    'value' => self::formatByteSize((float)$totals['bytes']),
-                    'label' => _('Allocated')
-                ],
-                [
-                    'value' => $totals['stale'],
-                    'label' => _('Stale'),
-                    'warn' => true
-                ],
-                [
-                    'value' => $totals['nodes'],
-                    'label' => _('Storage nodes')
-                ]
+                'value' => $totals['images'],
+                'label' => _('Images'),
+                'show' => 'images'
             ],
-            4
-        );
+            [
+                'value' => self::formatByteSize((float)$totals['bytes']),
+                'label' => _('Allocated'),
+                'show' => 'where'
+            ],
+            [
+                'value' => $totals['stale'],
+                'label' => _('Stale'),
+                'warn' => true,
+                'show' => 'stale'
+            ],
+            [
+                'value' => $totals['nodes'],
+                'label' => _('Storage nodes'),
+                'href' => Authorization::can('storagenode.view')
+                    ? '../management/index.php?node=storagenode&sub=list'
+                    : ''
+            ]
+        ];
+        echo self::renderStatTiles(self::linkTiles($tiles, $start, $end), 4);
+        $line = self::filterLine($tiles, $start, $end);
 
         echo self::tabFields(
             [
@@ -221,12 +244,14 @@ class Storage_Report extends ReportManagement
                 [
                     'name' => _('Images'),
                     'id' => 'storage-report-images',
-                    'generator' => function () {
+                    'generator' => function () use ($line) {
+                        echo $line;
                         $this->render(12, 'storagereport-table');
                     }
                 ]
             ],
-            0
+            0,
+            self::shownTab()
         );
 
         echo '</div>';
@@ -243,7 +268,7 @@ class Storage_Report extends ReportManagement
     protected function reportRows()
     {
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $rows = StorageStats::images($start, $end);
+        $rows = StorageStats::images($start, $end, self::shownFilter());
 
         $never = _('Never');
         $yes = _('Yes');

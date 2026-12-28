@@ -43,6 +43,16 @@ class Performance_Report extends ReportManagement
      */
     const DEFAULT_WINDOW = '-365 days';
     /**
+     * What a tile opens. See ReportManagement::SHOW.
+     *
+     * @var array<string, array{string, bool}>
+     */
+    const SHOW = [
+        'computers' => ['performance-report-computers', false],
+        'models' => ['performance-report-models', false],
+        'slow' => ['performance-report-computers', true]
+    ];
+    /**
      * Display page.
      *
      * @return void
@@ -115,24 +125,35 @@ class Performance_Report extends ReportManagement
             PerformanceStats::MAX_ROWS
         );
 
-        echo self::renderStatTiles(
+        // A chosen model filters the computers, so the two tiles that open
+        // the computers count that model only.
+        $more = '' === $chosen ? [] : ['model' => $chosen];
+        $counts = '' === $chosen
+            ? ['computers' => $report['tested'], 'slow' => $report['slow']]
+            : ($report['models'][$chosen] ?? ['computers' => 0, 'slow' => 0]);
+        $tiles = [
             [
-                [
-                    'value' => $report['tested'],
-                    'label' => _('Computers tested')
-                ],
-                [
-                    'value' => $report['compared'],
-                    'label' => _('Models compared')
-                ],
-                [
-                    'value' => $report['slow'],
-                    'label' => _('Slow computers'),
-                    'warn' => true
-                ]
+                'value' => $counts['computers'],
+                'label' => _('Computers tested'),
+                'show' => 'computers'
             ],
+            [
+                'value' => $report['compared'],
+                'label' => _('Models compared'),
+                'show' => 'models'
+            ],
+            [
+                'value' => $counts['slow'],
+                'label' => _('Slow computers'),
+                'warn' => true,
+                'show' => 'slow'
+            ]
+        ];
+        echo self::renderStatTiles(
+            self::linkTiles($tiles, $start, $end, $more),
             4
         );
+        $line = self::filterLine($tiles, $start, $end, $more);
 
         $tabs = [
             [
@@ -145,7 +166,8 @@ class Performance_Report extends ReportManagement
             [
                 'name' => _('Computers'),
                 'id' => 'performance-report-computers',
-                'generator' => function () {
+                'generator' => function () use ($line) {
+                    echo $line;
                     printf(
                         '<p class="text-muted">%s</p>',
                         \Initiator::e(
@@ -159,8 +181,12 @@ class Performance_Report extends ReportManagement
                 }
             ]
         ];
-        // The first tab opens. A chosen model filters the computers only.
-        echo self::tabFields('' === $chosen ? $tabs : array_reverse($tabs), 0);
+        // A chosen model filters the computers only, so it opens them.
+        $open = self::shownTab();
+        if ('' === $open && '' !== $chosen) {
+            $open = 'performance-report-computers';
+        }
+        echo self::tabFields($tabs, 0, $open);
 
         echo '</div>';
         echo '</div>';
@@ -179,10 +205,14 @@ class Performance_Report extends ReportManagement
         $report = PerformanceStats::report($start, $end);
         $chosen = self::_chosenModel();
         $stages = self::_stageLabels();
+        $slowOnly = 'slow' === self::shownFilter();
 
         $data = [];
         foreach ($report['computers'] as $row) {
             if ('' !== $chosen && $chosen !== $row['model']) {
+                continue;
+            }
+            if ($slowOnly && [] === $row['slow']) {
                 continue;
             }
             $slow = array_intersect_key($stages, array_flip($row['slow']));

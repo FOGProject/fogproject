@@ -666,8 +666,8 @@
           serverSide: true,
           select: false,
           ajax: {
-            url: '../management/index.php?node=report&sub=getList&f='
-            + Common.f,
+            // The "Recorded in range" tile filters on the page's dates.
+            url: windowedUrl(),
             type: 'post'
           }
         });

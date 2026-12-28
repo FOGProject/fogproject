@@ -56,6 +56,18 @@ class Fleet_Report extends ReportManagement
      */
     const DEFAULT_WINDOW = '-90 days';
     /**
+     * What a tile opens. See ReportManagement::SHOW. A key that filters is
+     * also a key of FleetStats::totals().
+     *
+     * @var array<string, array{string, bool}>
+     */
+    const SHOW = [
+        'hosts' => ['fleet-report-hosts', false],
+        'current' => ['fleet-report-hosts', true],
+        'never' => ['fleet-report-hosts', true],
+        'noInventory' => ['fleet-report-hosts', true]
+    ];
+    /**
      * Display page.
      *
      * @return void
@@ -107,27 +119,40 @@ class Fleet_Report extends ReportManagement
             )
         );
 
+        $filter = self::shownFilter();
         echo self::renderReportCap(
-            $totals['truncated'],
+            '' === $filter
+                ? $totals['truncated']
+                : $totals[$filter] > FleetStats::MAX_ROWS,
             FleetStats::MAX_ROWS
         );
 
-        echo self::renderStatTiles(
+        $tiles = [
             [
-                ['value' => $totals['hosts'], 'label' => _('Hosts')],
-                ['value' => $totals['current'], 'label' => _('Imaged in range')],
-                [
-                    'value' => $totals['never'],
-                    'label' => _('Never imaged'),
-                    'warn' => true
-                ],
-                [
-                    'value' => $totals['noInventory'],
-                    'label' => _('No inventory'),
-                    'warn' => true
-                ]
+                'value' => $totals['hosts'],
+                'label' => _('Hosts'),
+                'show' => 'hosts'
+            ],
+            [
+                'value' => $totals['current'],
+                'label' => _('Imaged in range'),
+                'show' => 'current'
+            ],
+            [
+                'value' => $totals['never'],
+                'label' => _('Never imaged'),
+                'warn' => true,
+                'show' => 'never'
+            ],
+            [
+                'value' => $totals['noInventory'],
+                'label' => _('No inventory'),
+                'warn' => true,
+                'show' => 'noInventory'
             ]
-        );
+        ];
+        echo self::renderStatTiles(self::linkTiles($tiles, $start, $end));
+        $line = self::filterLine($tiles, $start, $end);
 
         echo self::tabFields(
             [
@@ -178,12 +203,14 @@ class Fleet_Report extends ReportManagement
                 [
                     'name' => _('Hosts'),
                     'id' => 'fleet-report-hosts',
-                    'generator' => function () {
+                    'generator' => function () use ($line) {
+                        echo $line;
                         $this->render(12, 'fleetreport-table');
                     }
                 ]
             ],
-            0
+            0,
+            self::shownTab()
         );
 
         echo '</div>';
@@ -200,7 +227,7 @@ class Fleet_Report extends ReportManagement
     protected function reportRows()
     {
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $rows = FleetStats::hosts($start, $end);
+        $rows = FleetStats::hosts($start, $end, self::shownFilter());
 
         $never = _('Never');
         $data = [];

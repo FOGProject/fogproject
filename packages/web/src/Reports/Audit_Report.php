@@ -66,6 +66,18 @@ class Audit_Report extends ReportManagement
      */
     const DEFAULT_WINDOW = '-30 days';
     /**
+     * What a tile opens. See ReportManagement::SHOW. A key that filters is
+     * also a key of AuditStats::totals().
+     *
+     * @var array<string, array{string, bool}>
+     */
+    const SHOW = [
+        'events' => ['audit-report-events', false],
+        'people' => ['audit-report-people', false],
+        'denied' => ['audit-report-events', true],
+        'failed' => ['audit-report-events', true]
+    ];
+    /**
      * Display page.
      *
      * @return void
@@ -109,28 +121,40 @@ class Audit_Report extends ReportManagement
             $end->format('Y-m-d H:i:s')
         );
 
+        $filter = self::shownFilter();
         echo self::renderReportCap(
-            $totals['truncated'],
+            '' === $filter
+                ? $totals['truncated']
+                : $totals[$filter] > AuditStats::MAX_ROWS,
             AuditStats::MAX_ROWS
         );
 
-        echo self::renderStatTiles(
+        $tiles = [
             [
-                ['value' => $totals['events'], 'label' => _('Events')],
-                ['value' => $totals['actors'], 'label' => _('People')],
-                [
-                    'value' => $totals['denied'],
-                    'label' => _('Refused'),
-                    'warn' => true
-                ],
-                [
-                    'value' => $totals['failed'],
-                    'label' => _('Failed'),
-                    'warn' => true
-                ]
+                'value' => $totals['events'],
+                'label' => _('Events'),
+                'show' => 'events'
             ],
-            3
-        );
+            [
+                'value' => $totals['actors'],
+                'label' => _('People'),
+                'show' => 'people'
+            ],
+            [
+                'value' => $totals['denied'],
+                'label' => _('Refused'),
+                'warn' => true,
+                'show' => 'denied'
+            ],
+            [
+                'value' => $totals['failed'],
+                'label' => _('Failed'),
+                'warn' => true,
+                'show' => 'failed'
+            ]
+        ];
+        echo self::renderStatTiles(self::linkTiles($tiles, $start, $end), 3);
+        $line = self::filterLine($tiles, $start, $end);
 
         echo self::tabFields(
             [
@@ -214,12 +238,14 @@ class Audit_Report extends ReportManagement
                 [
                     'name' => _('Events'),
                     'id' => 'audit-report-events',
-                    'generator' => function () {
+                    'generator' => function () use ($line) {
+                        echo $line;
                         $this->render(12, 'auditreport-table');
                     }
                 ]
             ],
-            0
+            0,
+            self::shownTab()
         );
 
         echo '</div>';
@@ -236,7 +262,7 @@ class Audit_Report extends ReportManagement
     protected function reportRows()
     {
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $rows = AuditStats::events($start, $end);
+        $rows = AuditStats::events($start, $end, self::shownFilter());
 
         $unattributed = _('Unattributed');
         $data = [];

@@ -31,6 +31,15 @@ $code = FogReportWiring::check(
     ['raw' => ['hostLink']]
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\PerformanceStats');
+FogReportWiring::checkTiles(
+    $t,
+    'Performance_Report',
+    [
+        'computers' => ['performance-report-computers', false],
+        'models' => ['performance-report-models', false],
+        'slow' => ['performance-report-computers', true]
+    ]
+);
 
 $t->check(
     'the report covers a year by default',

@@ -59,6 +59,15 @@ $code = FogReportWiring::check(
     ]
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\InventoryStats');
+FogReportWiring::checkTiles(
+    $t,
+    'Hardware_Report',
+    [
+        'inventory' => ['hardware-report-inventory', false],
+        'make' => ['hardware-report-make', false],
+        'recorded' => ['hardware-report-inventory', true]
+    ]
+);
 
 /*
  * 1. The counting rules stay in InventoryStats.

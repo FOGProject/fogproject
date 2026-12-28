@@ -3100,8 +3100,11 @@ trait FOGPageRender
      *                     bad news rather than progress. An optional `id`
      *                     is set (escaped) on the value's <h3>, so a live
      *                     page can update the number from script. A tile
-     *                     with no `id` renders exactly as before.
-     * @param int   $cols  bootstrap columns each tile occupies at md and up
+     *                     with no `id` renders exactly as before. An optional
+     *                     `href` (escaped here) makes the whole card a link:
+     *                     the label is the link, and stretched-link spreads
+     *                     its click area over the card.
+     * @param int   $cols bootstrap columns each tile occupies at md and up
      *
      * @return string
      */
@@ -3118,6 +3121,14 @@ trait FOGPageRender
             $idAttr = (isset($tile['id']) && '' !== (string)$tile['id'])
                 ? ' id="' . \Initiator::e((string)$tile['id']) . '"'
                 : '';
+            $label = \Initiator::e((string)($tile['label'] ?? ''));
+            if (isset($tile['href']) && '' !== (string)$tile['href']) {
+                $label = sprintf(
+                    '<a class="stretched-link" href="%s">%s</a>',
+                    \Initiator::e((string)$tile['href']),
+                    $label
+                );
+            }
             printf(
                 '<div class="col-sm-6 col-md-%d">'
                 . '<div class="card %s card-outline">'
@@ -3146,7 +3157,7 @@ trait FOGPageRender
                         )
                         : (string)$value
                 ),
-                \Initiator::e((string)($tile['label'] ?? ''))
+                $label
             );
         }
         echo '</div>';
