@@ -7,6 +7,9 @@
  * counted in "no check-in" and showed no last check-in. Both now take the
  * newer of the two columns.
  *
+ * Also: hosts() lists the never imaged first, then the oldest deploy, so the
+ * row limit does not drop them.
+ *
  * Runs the real FleetStats::totals() and hosts() on a real server.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
@@ -62,5 +65,13 @@ $t->check('an agent-only host shows its agent check-in', '2026-12-02 10:00:00' =
 $t->check('a host with both shows the newer', '2026-12-03 10:00:00' === $byName['both']);
 $t->check('a host with neither shows none', null === $byName['neither']);
 $t->check('zero dates show none', null === $byName['zero']);
+
+$pdo->exec("UPDATE hosts SET hostLastDeploy = '2026-11-01 10:00:00' WHERE hostID = 1");
+$pdo->exec("UPDATE hosts SET hostLastDeploy = '2026-12-01 10:00:00' WHERE hostID = 2");
+$t->check(
+    'the never imaged hosts lead, then the oldest deploy',
+    ['both', 'neither', 'zero', 'legacy', 'agent']
+        === array_column(\FOG\Audit\FleetStats::hosts($start, $end), 'hostName')
+);
 
 $t->finish();
