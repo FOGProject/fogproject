@@ -195,9 +195,10 @@ final class RouteJoining extends FOGBase
             }
         }
         RouteEntityWrite::_assertGrantIdsWhole($classname, $vars);
-        // Every id looked up before anything is written (#3392).
-        RouteEntityWrite::_assertListIdsExist($classname, $vars);
         $classes = self::_joinRows($classname, $classVars, $ids);
+        // Every id looked up before anything is written (#3392). Only the rows
+        // found: a hidden object is answered as a missing one (#4165).
+        RouteEntityWrite::_assertListIdsExist($classname, $vars, null, false, array_column($classes->data, 'id'));
         // One MAC belongs to one host: a MAC list for two or more hosts
         // would give the same MAC to each, moving it from the first to the
         // next. Refused before any write (#2763).
@@ -355,6 +356,7 @@ final class RouteJoining extends FOGBase
                         RouteEntityWrite::_assertTaskTypeOf($c, $classname);
                         $policyBefore = RouteEntityWrite::_firmwarePolicyBefore($c, $classname);
                         $stateBefore = RouteEntityWrite::_editState($c);
+                        $placed = RouteEntityWrite::_placedItems($c, $classname);
                         RouteEntityWrite::_applyEditFields(
                             $c,
                             $classname,
@@ -368,12 +370,17 @@ final class RouteJoining extends FOGBase
                             $classname,
                             $vars
                         );
+                        $placesBefore = RouteEntityWrite::_places(
+                            $classname,
+                            array_merge($placed, RouteEntityWrite::_placedItems($c, $classname))
+                        );
                         // Store the data and recreate.
                         // If failed present so.
                         if (!RouteEntityWrite::_saveEdited($c, $endedTasks, $stateBefore)) {
                             $saveFailed = true;
                             throw new \RuntimeException('save failed');
                         }
+                        RouteEntityWrite::_assertPlacesSeen($classname, $placesBefore, $vars);
                         unset($c);
                     }
                 }

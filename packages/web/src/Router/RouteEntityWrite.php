@@ -73,7 +73,17 @@ final class RouteEntityWrite extends FOGBase
      * The classes whose image a host gets: the host, and the two sources of a
      * quick registration (#3571). See _assertEditionInScope().
      */
-    private const GIVES_IMAGE = ['host', 'regprofile', 'setting'];
+    public const GIVES_IMAGE = ['host', 'regprofile', 'setting'];
+    /**
+     * The classes whose write can put an image or a snapin in a storage group:
+     * the class of the item, and the field with its ID (#4165).
+     */
+    public const PLACED = [
+        'image' => ['image', 'id'],
+        'imageassociation' => ['image', 'imageID'],
+        'snapin' => ['snapin', 'id'],
+        'snapingroupassociation' => ['snapin', 'snapinID']
+    ];
     /**
      * Starts the Idempotency-Key protocol for the request, when it is a REST
      * request that sent the header.
@@ -3021,6 +3031,7 @@ final class RouteEntityWrite extends FOGBase
                     $policyBefore = self::_firmwarePolicyBefore($class, $classname);
                     $captureBefore = self::_captureKey($class, $classname);
                     $stateBefore = self::_editState($class);
+                    $placed = self::_placedItems($class, $classname);
                     self::_applyEditFields($class, $classname, $classVars, $vars);
                     self::_assertTaskTypeOf($class, $classname);
                     self::_assertCaptureAllowed($class, $classname, $captureBefore);
@@ -3063,9 +3074,14 @@ final class RouteEntityWrite extends FOGBase
                         self::_sendFieldProblems($formatErrors);
                     }
                     self::_assertPrinterType($class);
+                    $placesBefore = self::_places(
+                        $classname,
+                        array_merge($placed, self::_placedItems($class, $classname))
+                    );
                     // Store the data and recreate.
                     // If failed present so.
                     if (self::_saveEdited($class, $endedTasks, $stateBefore)) {
+                        self::_assertPlacesSeen($classname, $placesBefore, $vars);
                         // An object that does not read back answers 404, so it is
                         // checked before the COMMIT.
                         RouteTasking::_requireFound(new $class($id));
@@ -3721,11 +3737,15 @@ final class RouteEntityWrite extends FOGBase
      *                               already links is not looked up.
      * @param bool        $create    A group create reads imageID only with
      *                               hosts.
+     * @param int[]       $items     The objects that a bulk update writes.
      *
      * @return void
      */
-    public static function _assertListIdsExist($classname, $vars, $class = null, $create = false)
+    public static function _assertListIdsExist($classname, $vars, $class = null, $create = false, array $items = [])
     {
+        if (null !== $class) {
+            $items = [(int)$class->get('id')];
+        }
         $problems = [];
         foreach (RouteFieldPolicy::LIST_REFERENCES[$classname] ?? [] as $field => $node) {
             if (!isset($vars->$field)) {
@@ -3739,8 +3759,21 @@ final class RouteEntityWrite extends FOGBase
                     self::positiveIntIds(self::_linkedIds($class, $classname, $field))
                 );
             }
-            if (!self::_idsExist($node, $ids)) {
+            if (!self::_idsExist($node, $ids)
+                || ('storagegroup' === $node && self::_isNewGroupHidden($classname, $ids, $items))
+            ) {
                 $problems[] = $field;
+            }
+        }
+        // An association names one group. The foreign key refuses a missing one
+        // later, so with no plugin nothing is looked up here (#4165).
+        if (isset($vars->storagegroupID)
+            && 'id' !== (self::PLACED[$classname][1] ?? 'id')
+            && StoragePools::canHidePlace()
+        ) {
+            $ids = self::positiveIntIds((array)$vars->storagegroupID);
+            if (!self::_idsExist('storagegroup', $ids) || self::_isNewGroupHidden($classname, $ids, $items)) {
+                $problems[] = 'storagegroupID';
             }
         }
         if ('group' === $classname
@@ -3758,6 +3791,38 @@ final class RouteEntityWrite extends FOGBase
             }
         }
         self::_sendBadReferences($problems);
+    }
+    /**
+     * Does the body name a storage group that the user cannot see, and that is
+     * new to one of the objects (#4165)?
+     *
+     * @param string $classname The lowercased class name, one of PLACED.
+     * @param int[]  $groupIDs  The groups that the body names.
+     * @param int[]  $items     The objects that the write changes. With none,
+     *                          the group is new.
+     *
+     * @return bool
+     */
+    private static function _isNewGroupHidden($classname, array $groupIDs, array $items): bool
+    {
+        $isHidden = static function (array $ids): bool {
+            return 'storagegroup' === (StoragePools::hiddenGroup($ids)[0] ?? '');
+        };
+        // On v2, V2Entity::missing() has refused it.
+        if (ApiVersion::isV2() || !$isHidden($groupIDs)) {
+            return false;
+        }
+        foreach ($items as $id) {
+            // As stored: the caller can have changed its own object.
+            $class = RouteRead::_newEntity($classname, $id);
+            $had = !$class->isValid() ? [] : ('id' === self::PLACED[$classname][1]
+                ? self::_linkedIds($class, $classname, 'storagegroups')
+                : [$class->get('storagegroupID')]);
+            if ($isHidden(array_diff($groupIDs, self::positiveIntIds($had)))) {
+                return true;
+            }
+        }
+        return !$items;
     }
     /**
      * The ids an object already links in one of its lists.
@@ -4155,6 +4220,81 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * The images or snapins that a write of this object can put in a storage
+     * group. Call it before and after the body is applied: an association can
+     * name another item.
+     *
+     * @param object $class     The object.
+     * @param string $classname The lowercased class name.
+     *
+     * @return int[]
+     */
+    public static function _placedItems($class, $classname): array
+    {
+        $key = self::PLACED[$classname][1] ?? null;
+        return null === $key ? [] : [(int)$class->get($key)];
+    }
+    /**
+     * StoragePools::places() for a write of this class.
+     *
+     * @param string $classname The lowercased class name.
+     * @param int[]  $ids       What _placedItems() gave.
+     *
+     * @return array|null
+     */
+    public static function _places($classname, array $ids): ?array
+    {
+        return isset(self::PLACED[$classname]) ? StoragePools::places($ids, self::PLACED[$classname][0]) : null;
+    }
+    /**
+     * StoragePools::assertPlacesSeen(), with the answer of this API version.
+     *
+     * @param string     $classname The lowercased class name.
+     * @param array|null $before    What StoragePools::places() gave.
+     * @param mixed      $vars      The body, null for a delete.
+     *
+     * @throws RouteProblem as _assertGroupsSeen()
+     *
+     * @return void
+     */
+    public static function _assertPlacesSeen($classname, ?array $before, $vars = null): void
+    {
+        self::_assertGroupsSeen($classname, StoragePools::newGroups($before), $vars);
+    }
+    /**
+     * StoragePools::assertGroupsSeen(), with the answer of this API version. A
+     * hidden group that the body names gets the answer of a group that does not
+     * exist. V2Entity::missing() does that on v2.
+     *
+     * @param string $classname The lowercased class name.
+     * @param int[]  $groupIDs  The groups.
+     * @param mixed  $vars      The body.
+     *
+     * @throws RouteProblem 400 or 404, on v2 422
+     *
+     * @return void
+     */
+    private static function _assertGroupsSeen($classname, array $groupIDs, $vars): void
+    {
+        $hidden = StoragePools::hiddenGroup($groupIDs);
+        if (null === $hidden) {
+            return;
+        }
+        $isItem = 'id' === self::PLACED[$classname][1];
+        $field = $isItem ? 'storagegroups' : 'storagegroupID';
+        if ('storagegroup' === $hidden[0]
+            && !ApiVersion::isV2()
+            && in_array($hidden[1], array_map('intval', (array)($vars->$field ?? [])), true)
+        ) {
+            self::_sendBadReferences([$field]);
+        }
+        try {
+            StoragePools::assertGroupsSeen([$hidden[1]]);
+        } catch (\RuntimeException $e) {
+            throw RouteStoragePools::groupRefusal($e, $isItem ? 'storageGroupIds' : 'primary');
+        }
+    }
+    /**
      * Creates an item.
      *
      * @param string $class The class to work with.
@@ -4221,29 +4361,27 @@ final class RouteEntityWrite extends FOGBase
                     self::_assertPrinterType($class);
                     $site = self::_newObjectSite($classname, $vars);
                     $poolID = 'image' === $classname ? self::_newImagePool($vars) : null;
+                    $placesBefore = self::_places($classname, self::_placedItems($class, $classname));
                     // Store the data and recreate.
                     // If failed present so.
                     if ($class->save()) {
                         $id = $class->get('id');
                         Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
-                        // Also with no pool, as on v2, which has no field for it:
-                        // it checks the storage groups and the master node.
-                        if ('image' === $classname) {
+                        if ('id' === (self::PLACED[$classname][1] ?? '')) {
+                            if (StoragePools::canHidePlace()) {
+                                self::_assertGroupsSeen($classname, StoragePools::groupsAndMaster((int)$id, $classname)[0], $vars);
+                            }
                             try {
-                                list($groupIDs, $nodeID) = StoragePools::groupsAndMaster((int)$id);
-                                StoragePools::assignNewImage((int)$id, $groupIDs, $nodeID, $poolID);
-                            } catch (\RuntimeException $e) {
-                                $refusal = RouteStoragePools::refusal($e);
-                                if (null !== $refusal && ApiVersion::isV2()) {
-                                    // v2 documents a 422 here and no 404 (#4164).
-                                    $refusal = V2Entity::refuse([
-                                        V2Entity::fieldError('storageGroupIds', 'validation.invalid', $e->getMessage())
-                                    ]);
+                                if (null !== $poolID) {
+                                    list($groupIDs, $nodeID) = StoragePools::groupsAndMaster((int)$id);
+                                    StoragePools::assignNewImage((int)$id, $groupIDs, $nodeID, $poolID);
                                 }
-                                throw $refusal ?? $e;
+                            } catch (\RuntimeException $e) {
+                                throw RouteStoragePools::groupRefusal($e, 'storageGroupIds');
                             }
                         }
+                        self::_assertPlacesSeen($classname, $placesBefore, $vars);
                         if ('host' === $classname && !empty($vars->macs)) {
                             $class->addMAC($vars->macs);
                         }
@@ -4398,6 +4536,11 @@ final class RouteEntityWrite extends FOGBase
                 json_encode(['error' => $e->getMessage()])
             );
         } catch (\RuntimeException $e) {
+            // #4165: a storage group that the user cannot see.
+            $refusal = RouteStoragePools::refusal($e);
+            if (null !== $refusal) {
+                throw $refusal;
+            }
             // Covers SnapinSaveException (subclass) and any SSH/SFTP failure.
             // The text names a storage node address and a remote path, so
             // it goes to the log and the emitter redacts the body.

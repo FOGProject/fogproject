@@ -1111,36 +1111,28 @@ $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = $one");
 $t->check('imagePools: the default first, also with no record', [
     ['id' => null, 'path' => '/images/', 'default' => true], ['id' => $one, 'path' => '/data/images', 'default' => false]
 ] === StoragePools::imagePools(2, 3));
+// The callers send the master node of the primary group.
+$ofNode = $pdo->query('SELECT ngmGroupID, ngmIsMasterNode, ngmIsEnabled FROM nfsGroupMembers WHERE ngmID = 3')->fetch(\PDO::FETCH_NUM);
+$pdo->exec("UPDATE nfsGroupMembers SET ngmGroupID = 2, ngmIsMasterNode = '1', ngmIsEnabled = '1' WHERE ngmID = 3");
 foreach (['storage node' => ['storagenode', 3], 'storage group' => ['storagegroup', 2]] as $name => $what) {
     $hidden = [$what];
-    foreach ([null, $one] as $chosen) {
-        $is("assignNewImage: a hidden $name, pool " . json_encode($chosen), 404, "$name was not found", static function () use ($chosen) {
-            StoragePools::assignNewImage(1, [1, 2], 3, $chosen);
-        });
-    }
+    $is("assignNewImage: a hidden $name", 404, "$name was not found", static function () use ($one) {
+        StoragePools::assignNewImage(1, [1, 2], 3, $one);
+    });
     $t->check("imagePools: a hidden $name gives an empty list", [] === StoragePools::imagePools(2, 3));
 }
+$pdo->prepare('UPDATE nfsGroupMembers SET ngmGroupID = ?, ngmIsMasterNode = ?, ngmIsEnabled = ? WHERE ngmID = 3')->execute($ofNode);
 $hidden = [['storagegroup', 2]];
-$is('assignNewImage: a hidden group and no node', 404, 'storage group was not found', static function () {
-    StoragePools::assignNewImage(1, [1, 2], null, null);
+$is('assignNewImage: a hidden group and no node', 404, 'storage group was not found', static function () use ($one) {
+    StoragePools::assignNewImage(1, [1, 2], null, $one);
 });
-$is('assignNewImage: no group beside a hidden one', 404, 'storage group was not found', static function () {
-    StoragePools::assignNewImage(1, [0, 2], null, null);
+$is('assignNewImage: no group beside a hidden one', 404, 'storage group was not found', static function () use ($one) {
+    StoragePools::assignNewImage(1, [0, 2], null, $one);
 });
 $hidden = [];
 $is('assignNewImage: a pool and no group', 404, 'storage group was not found', static function () use ($one) {
     StoragePools::assignNewImage(1, [0], null, $one);
 });
-$got = 'accepted';
-try {
-    // A server with no storage group gives an image the group 0.
-    StoragePools::assignNewImage(1, [0], null, null);
-} catch (\RuntimeException $e) {
-    $got = $e->getMessage();
-}
-$t->check("assignNewImage: no group and no pool is accepted, got $got", 'accepted' === $got);
-StoragePools::assignNewImage(1, [1, 2], 3, null);
-StoragePools::assignNewImage(1, [1, 2], null, null);
 $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $two");
 $pdo->exec("INSERT INTO tasks (taskID, taskStateID, taskTypeID, taskImageID) VALUES (1, $live, 2, 2)");
 foreach ([

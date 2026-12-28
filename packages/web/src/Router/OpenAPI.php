@@ -4155,7 +4155,8 @@ class OpenAPI extends FOGBase
                     . (self::$_v1 ? '' : self::_createRefusedNote($class))
                 )
                 + ('image' === $class ? self::_errorResponse('404', _('`storage_pool.not_found`: no such storage '
-                    . 'group, no such storage pool on the master node of the group, or the caller cannot see that node.')) : [])
+                    . 'group, no such storage pool on the master node of the group, or the caller cannot see that node.'))
+                    : self::_hiddenPlaceResponse($class))
                 + self::_errorResponse(
                     '409',
                     self::_nameTaken() . self::_duplicateResource()
@@ -4222,6 +4223,7 @@ class OpenAPI extends FOGBase
                         )
                         + self::_errorResponse('400', self::_editBadRequest($class))
                         + self::_storageNodeMoveResponse($class)
+                        + self::_hiddenPlaceResponse($class)
                         + self::_errorResponse(
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
@@ -4264,7 +4266,13 @@ class OpenAPI extends FOGBase
                     // StoragePaths::releaseNodePools() refuses it (#3128).
                     . ('storagenode' === $class ? ' ' . _('Also the answer while an active capture writes to a storage pool of the node. '
                         . 'Nothing is deleted.') : '')
-                ) + self::_preconditionResponses(),
+                    // StoragePools::assertGroupsDeletable() refuses it (#4165).
+                    . ('storagegroup' === $class ? ' ' . _('Also the answer when an image or a snapin would go to the default storage group, '
+                        . 'and the caller cannot see that group or its master node. Nothing is deleted.') : '')
+                )
+                // The delete of an image or a snapin moves nothing.
+                + ('id' === (RouteEntityWrite::PLACED[$class][1] ?? 'id') ? [] : self::_hiddenPlaceResponse($class))
+                + self::_preconditionResponses(),
                 [['$ref' => '#/components/parameters/IfMatch']]
             );
         }
@@ -6162,6 +6170,23 @@ class OpenAPI extends FOGBase
             . self::_storageNodeMoveNote($class)
             . self::_imagePoolMoveNote($class)
             . self::_protectedCaptureNote($class);
+    }
+
+    /**
+     * The 404 of a write that would put an image or a snapin in a storage group
+     * that the caller cannot see (#4165). Empty for a class that does neither.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return array
+     */
+    private static function _hiddenPlaceResponse($class)
+    {
+        return isset(RouteEntityWrite::PLACED[$class])
+            ? self::_errorResponse('404', _('No such object. `storage_pool.not_found`: the image or the snapin would go to '
+                . 'a storage group that the caller cannot see, or whose master node the caller cannot see. '
+                . 'A group that the body names and that the caller cannot see is answered as a bad reference.'))
+            : [];
     }
 
     /**

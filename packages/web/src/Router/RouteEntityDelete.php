@@ -48,6 +48,7 @@ use FOG\Managers\TaskManager;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FirmwareCompliance;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Util\WebLogo;
 use FOG\Util\WimEdition;
 use FOG\Webhook\EntityEvents;
@@ -289,10 +290,11 @@ final class RouteEntityDelete extends FOGBase
             }
             // A delete is a change: the row's stored host or group (#2708).
             // Here and not in deletemass(), which in-process callers reach.
+            $entity = RouteRead::_newEntity($class, $id);
             self::_assertDeleteRowInScope(
                 $classname,
                 $classVars,
-                RouteRead::_newEntity($class, $id)
+                $entity
             );
             // The bundle lock on a bundle item or grant row (#2707). Not the
             // same check as the one above: that one hides another site's
@@ -319,7 +321,20 @@ final class RouteEntityDelete extends FOGBase
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
             // instead of a bare row delete that orphaned every association.
-            return self::deletemass($class, $whereItems);
+            if (!$isAsked
+                || !in_array($classname, ['imageassociation', 'snapingroupassociation'], true)
+                || !StoragePools::canHidePlace()
+            ) {
+                return self::deletemass($class, $whereItems);
+            }
+            // An image or a snapin that loses its last storage group goes to
+            // the default one (#4165).
+            return self::$DB->retryTransaction(static function () use ($class, $classname, $whereItems, $entity) {
+                $before = RouteEntityWrite::_places($classname, RouteEntityWrite::_placedItems($entity, $classname));
+                $deleted = self::deletemass($class, $whereItems);
+                RouteEntityWrite::_assertPlacesSeen($classname, $before);
+                return $deleted;
+            });
         } catch (\Exception $e) {
             RouteEntityWrite::_rethrowRestart($e);
             // A 404 answers the class's own not-found body, so a row the
@@ -1122,6 +1137,9 @@ final class RouteEntityDelete extends FOGBase
         // no entry there: a delete that matches none of them is not an error
         // (#3346). It ignores every class it has no rule for.
         Authorization::assertAdminRemainsAfterDelete($classname, $ids);
+        if ('storagegroup' === $classname) {
+            StoragePools::assertGroupsDeletable($ids);
+        }
         // One list: a class whose delete is refused when it matches nothing,
         // and the guard of its own, if it has one.
         $guards = [

@@ -775,6 +775,45 @@ $t->check(
     403 === $status && $imagesBefore === $count('images') && 0 === $count('remoteImages')
 );
 $setPerms(['remoteserver.*', 'image.create']);
+// A plugin hides the storage group of the server, or its master node (#4165).
+$manager = FogTestHarness::getStatic('FOGBase', 'HookManager');
+$listeners = $manager->data;
+$hiding = '';
+$manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) use (&$hiding) {
+    /** @var string $hiding */
+    if ($hiding === $arguments['node'] . ':' . $arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+$node = (int)$pdo->query("SELECT ngmID FROM nfsGroupMembers WHERE ngmMemberName = 'master1'")->fetchColumn();
+$servers = $count('remoteServers');
+$add = ['name' => 'hidden', 'url' => RSP_URL];
+foreach (['storagegroup:1', "storagenode:$node"] as $what) {
+    $hiding = $what;
+    $missing = $call('addserverPost', $add + ['groupid' => 99]);
+    $got = $call('addserverPost', $add + ['groupid' => 1]);
+    $t->check("add: hidden $what: the answer of a missing group: " . json_encode($got), 409 === $got[0] && $got === $missing && $servers === $count('remoteServers'));
+    $pdo->exec('UPDATE remoteServers SET rsStorageGroupID = 2 WHERE rsID = 1');
+    $missing = $call('editserverPost', ['id' => 1, 'groupid' => 99]);
+    $got = $call('editserverPost', ['id' => 1, 'groupid' => 1]);
+    $t->check("edit: a change to a hidden $what: the answer of a missing group: " . json_encode($got), 409 === $got[0] && $got === $missing && 2 === (int)$server()['rsStorageGroupID']);
+    $pdo->exec('UPDATE remoteServers SET rsStorageGroupID = 1 WHERE rsID = 1');
+    foreach (['no group' => [], 'the same group' => ['groupid' => 1], 'an empty group' => ['groupid' => '']] as $name => $sent) {
+        list($status) = $call('editserverPost', $sent + ['id' => 1, 'name' => "with $name"]);
+        $t->check("edit: hidden $what: a new name saves with $name, got $status", 202 === $status && "with $name" === $server()['rsName'] && 1 === (int)$server()['rsStorageGroupID']);
+    }
+    $seen->reset();
+    $got = $call('pickPost', $pick);
+    $t->check("pick: hidden $what: refused before the source is asked: " . json_encode($got), 409 === $got[0]
+        && false !== strpos(json_encode($got[1]), 'is not on this machine') && [] === $seen->all() && 0 === $count('images') && 0 === $count('remoteImages'));
+    ob_start();
+    (new RspPage())->index();
+    $t->check("the form does not offer a hidden $what", false === strpos((string)ob_get_clean(), '<option value="1"'));
+}
+$manager->data = $listeners;
+ob_start();
+(new RspPage())->index();
+$t->check('the form offers a group that the user can see', false !== strpos((string)ob_get_clean(), '<option value="1"'));
 list($status) = $call('pickPost', ['path' => 'a/b'] + $pick);
 $t->check('pick: a path with a / is refused', 409 === $status && 0 === $count('images'));
 foreach (['dev', 'postdownloadscripts', 'postinitscripts', '.fog-pull', '.chunks', '..', ''] as $reserved) {

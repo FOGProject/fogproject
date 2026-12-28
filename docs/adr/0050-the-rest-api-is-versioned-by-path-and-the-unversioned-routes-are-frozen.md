@@ -67,20 +67,75 @@ column is new in 1.9, so no release has sent the field.
 Amended 2026-12-27: v2 lists the kernels and initrds of the FOS releases and the
 log files of a storage node. See "Three live lists".
 
-Amended 2026-12-28 (#4143): a stored `Idempotency-Key` answer goes only to a
-caller with the same access. See the amendment below.
-
-Amended 2026-12-28 (#4158): after a committed change, a repeat with the same
-`Idempotency-Key` never runs the change again. See the next section.
-
 Amended 2026-12-28 (#4164): `POST /api/v2/images` refuses input that v2 accepted.
 The answer is a 422 on `storageGroupIds` when a plugin hides from the caller a
 storage group of the image, or the master node of its primary group. The same
 rule holds for the default group, when the body names none. This is a security
 fix: a caller could place an image on a storage node that the caller may not see.
-v1 and the unversioned route refuse it with a 404. The operation documents a 422
-already, so the document does not change. The answer does not name the node.
-Approved by the maintainer on 2026-12-28.
+v1 and the unversioned route refuse it too. #4165 below gives their answers. The
+operation documents a 422 already, so the document does not change. The answer
+does not name the node. Approved by the maintainer on 2026-12-28.
+
+Amended 2026-12-28 (#4165): v1 and v2 refuse more writes that they accepted. Each
+one matters only when a plugin hides a record from the caller. It is a security
+correction that only refuses more. Approved by the maintainer on 2026-12-28, for
+v2 too, for exactly these writes:
+
+- move, add or import an image or a snapin into a hidden storage group;
+- remove one from a storage group when it would fall to a hidden default group;
+- restore one to a hidden default group;
+- delete a storage group when its images or snapins would fall to a hidden
+  default group.
+
+The rules:
+
+- A write that puts an image or a snapin in a storage group, or makes a group its
+  primary one, is refused when the caller cannot see that group or its master
+  node. It covers a create, an edit, the associations, the v1 bulk update, the
+  upload of a snapin, the restore of a copy, and an import. A create checks every
+  group that it names.
+- An item that loses its last group goes to the default group, so the rule covers
+  that too. It covers the delete of an association. The delete of a storage group
+  is refused with a 409 when it would move an item to a hidden default group. The
+  item can be hidden too, so the text names no item and gives no count.
+- A node that is disabled or deleted can make a hidden node the master of a group.
+  That is failover and not a choice of the user, so nothing is refused. A hidden
+  master node that is disabled refuses nothing either.
+- An image or a snapin that comes back from Recently Deleted to the groups it had
+  is not refused, also when a master node is hidden: that is no new place. It is
+  refused when none of its groups came back and the default group is hidden.
+- v1 answers a hidden group that the body names as a group that does not exist:
+  a 422 on `storagegroups` or `storagegroupID`. The unversioned routes answer their
+  400. When only the master node is hidden, or the body does not name the group,
+  both answer a 404 with the code `storage_pool.not_found`. A named group is
+  checked with the other lists of the body, before the write. So a second error
+  in the request does not tell a hidden group from a missing one. A bulk update
+  answers a hidden item as a missing one too.
+- v2 answers a 422 on `storageGroupIds`, or on `sourceImageId` of an image restore.
+- A v2 `PUT` can write twice, when another user changes the object at the same
+  time. The second write does not refuse a storage group: a hidden group that the
+  other user took away stays away. Another reference, such as the image of a host,
+  is still checked there, and can answer a 404 as before.
+
+Two more changes on v2 are not in the approval above. Approved by the maintainer
+on 2026-12-28.
+
+- An association cannot make a hidden group the primary one when the item is in
+  that group already. The answer is a 422 on `primary`. v2 accepted this.
+- A plugin can hide an object through `OBJECT_SCOPE_CHECK` alone. v2 refused such a
+  host, group, user, user group, task or image in a field already, with a 404. Only
+  the answer changes: it is the 422 of an ID that does not exist. v2 still accepts
+  such an object of another class, for example a snapin of a host.
+
+A write that does not change the groups still works. The user can still remove a
+visible group. When it was the primary one, another group of the item takes its
+place, also a hidden one. In the documents, only the text of some answers changes.
+
+Amended 2026-12-28 (#4143): a stored `Idempotency-Key` answer goes only to a
+caller with the same access. See the amendment below.
+
+Amended 2026-12-28 (#4158): after a committed change, a repeat with the same
+`Idempotency-Key` never runs the change again. See the next section.
 
 ## Amended 2026-12-28 — a key stays after a change (#4158)
 

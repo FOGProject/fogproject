@@ -869,13 +869,18 @@ class ImageManagement extends FOGPage
                          * This will set it to be the primary master.
                          */
                         Image::setPrimaryGroup($storagegroup, $New->get('id'));
-                        // Also with no pool: it checks the storage group.
                         $newID = (int)$New->get('id');
-                        list($groupIDs, $nodeID) = StoragePools::groupsAndMaster($newID);
-                        StoragePools::assignNewImage($newID, $groupIDs, $nodeID, $poolID ?: null);
+                        StoragePools::assertItemSeen($newID);
+                        if ($poolID) {
+                            list($groupIDs, $nodeID) = StoragePools::groupsAndMaster($newID);
+                            StoragePools::assignNewImage($newID, $groupIDs, $nodeID, $poolID);
+                        }
                         return $New;
                     });
                 } catch (\PDOException $e) {
+                    if (StoragePools::isGroupMissing()) {
+                        throw StoragePools::groupNotFound($e);
+                    }
                     // The driver's text names the SQL, so it goes to the log.
                     Problem::logInternal($e, 'image add');
                     throw new ServerFault(_('Add image failed!'), 0, $e);
@@ -4271,8 +4276,16 @@ class ImageManagement extends FOGPage
                         $this->imageGeneralPost();
                         break;
                     case 'image-storagegroup':
-                        $this->imageStoragegroupPost();
-                        break;
+                        $loaded = $this->obj;
+                        StoragePools::writePlaces([(int)$loaded->get('id')], function () use ($loaded): void {
+                            // A run after a deadlock starts from what was read.
+                            $this->obj = clone $loaded;
+                            $this->imageStoragegroupPost();
+                            if (!$this->obj->save()) {
+                                throw new ServerFault(_('Image update failed!'));
+                            }
+                        });
+                        return;
                     case 'image-host':
                         $this->imageHostPost();
                 }

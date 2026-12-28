@@ -537,6 +537,14 @@ final class RouteAgent extends FOGBase
      */
     public static function agentEnrollmentDecide($id, $action)
     {
+        // Before the scope check: its answer would tell a hidden row from a
+        // missing one.
+        if (!in_array((string)$action, ['approve', 'deny'], true)) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(['error' => _('unknown action')])
+            );
+        }
         $by = (string)self::$FOGUser->get('name');
         // An enrollment is bound to a host: one out of the caller's sites is
         // not theirs to decide (site scope). 404, as delete(). A plugin can
@@ -555,19 +563,9 @@ final class RouteAgent extends FOGBase
             throw RouteProblem::caught($e);
         }
         try {
-            switch ((string)$action) {
-                case 'approve':
-                    $Row = \FOG\Agent\Enrollment::approve((int)$id, $by);
-                    break;
-                case 'deny':
-                    $Row = \FOG\Agent\Enrollment::deny((int)$id, $by);
-                    break;
-                default:
-                    throw new RouteProblem(
-                        HTTPResponseCodes::HTTP_NOT_FOUND,
-                        json_encode(['error' => _('unknown action')])
-                    );
-            }
+            $Row = 'approve' === (string)$action
+                ? \FOG\Agent\Enrollment::approve((int)$id, $by)
+                : \FOG\Agent\Enrollment::deny((int)$id, $by);
         } catch (\RuntimeException $e) {
             throw RouteProblem::runtime($e);
         }

@@ -43,6 +43,7 @@ use FOG\Router\RouteEntityDelete;
 use FOG\Service\BootFileProbe;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\PeerExportOrigin;
+use FOG\Util\StoragePools;
 use FOG\Util\UploadLimit;
 use FOG\Util\WimEdition;
 
@@ -6854,6 +6855,30 @@ abstract class FOGPage extends FOGBase
         return (int)($ids[0] ?? 0);
     }
     /**
+     * Refuses an import row before its save when it would go to a storage
+     * group that the user cannot see, or whose master node the user cannot see
+     * (#4165). A row that names no group goes to the default one.
+     *
+     * @param array $entry the storagegroups entry of getAssociationConfig()
+     * @param mixed $cell  the associations cell of the row
+     *
+     * @throws \RuntimeException
+     *
+     * @return void
+     */
+    protected static function assertImportGroupsSeen(array $entry, $cell): void
+    {
+        if (!StoragePools::canHidePlace()) {
+            return;
+        }
+        $tokens = $entry ? (self::parseAssociationCell($cell)['storagegroups'] ?? []) : [];
+        $unresolved = [];
+        // As importDefaultStorageGroup(), then as an image with no row.
+        $ids = ($tokens ? self::resolveAssociationIds($entry['class'], $entry['namefield'], $tokens, $unresolved) : [])
+            ?: [self::_importDefaultGroupID() ?: StoragePools::defaultGroupID()];
+        StoragePools::assertGroupsSeen($ids);
+    }
+    /**
      * Saves a new item and puts it in a site, both or neither (#3414). An
      * item stored without its site is hidden from the user who imported it.
      *
@@ -6985,7 +7010,7 @@ abstract class FOGPage extends FOGBase
         if (Route::getCount($assoc, [$key => $id]) > 0) {
             return '';
         }
-        $sgid = self::minId(Route::getIds('storagegroup', false) ?: []);
+        $sgid = self::_importDefaultGroupID();
         if ($sgid < 1) {
             return '';
         }
@@ -6993,6 +7018,16 @@ abstract class FOGPage extends FOGBase
         $Item::setPrimaryGroup($sgid, $id);
         $Item->load();
         return (string)(new StorageGroup($sgid))->get('name');
+    }
+    /**
+     * The group that importDefaultStorageGroup() gives: the lowest one in the
+     * list of the user.
+     *
+     * @return int 0 when there is none
+     */
+    private static function _importDefaultGroupID(): int
+    {
+        return (int)self::minId(Route::getIds('storagegroup', false) ?: []);
     }
     /**
      * Imports a CSV or JSON text into this page's class.
@@ -7577,6 +7612,9 @@ abstract class FOGPage extends FOGBase
                     }
                     if ($isHost || $isGroup) {
                         $Item->markImportedOrigin($remote);
+                    }
+                    if ($Item instanceof Image || $Item instanceof Snapin) {
+                        self::assertImportGroupsSeen($assocConfig['storagegroups'] ?? [], $rowVals['associations'] ?? '');
                     }
                     // The site the row names, else the importer's only one.
                     $namedSite = isset($assocConfig['site']) ?
