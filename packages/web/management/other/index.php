@@ -253,7 +253,7 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                             <?php if ($serverIdentity['label'] !== ''): ?>
                             <span class="badge<?= $identityBadgeClass; ?>"<?= $identityBadge; ?>><?= \Initiator::e($serverIdentity['label']); ?></span>
                             <?php endif; ?>
-                            <span class="text-body-secondary small ms-2 d-none d-md-inline"><?= \Initiator::e($serverIdentity['host'] . ($serverIdentity['ip'] !== '' ? ' (' . $serverIdentity['ip'] . ')' : '')); ?></span>
+                            <span class="text-body-secondary small ms-2 d-none d-md-inline"><?= \Initiator::e(\FOG\Base\FOGPage::serverAddress($serverIdentity['host'], $serverIdentity['ip'])); ?></span>
                         </a>
                     </li>
                 </ul>

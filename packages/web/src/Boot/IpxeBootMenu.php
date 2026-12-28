@@ -1965,8 +1965,9 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _printWimVerificationWait(): void
     {
-        $lines = [
-            'menu ' . self::_setSafe(_('Waiting for WIM image verification')),
+        $lines = array_merge(MenuBackground::current()->titleLines(
+            self::_setSafe(_('Waiting for WIM image verification'))
+        ), [
             'item --key r wimverifyretry ' . self::_setSafe(_('Retry deployment')),
             'item --key x wimverifyexit ' . self::_setSafe(_('Exit iPXE')),
             // An unattended deploy has nobody to choose: after the timeout
@@ -1976,7 +1977,7 @@ class IpxeBootMenu extends BootMenuBase
             . ' || goto wimverifyexit',
             'goto ${wimverifychoice}',
             ':wimverifyretry',
-        ];
+        ]);
         $retry = $this->_chainParams([], true, true);
         $retry[count($retry) - 1] .= ' || goto wimverifyerror';
         $this->_parseMe(['wimverifywait' => array_merge($lines, $retry, [
@@ -3016,8 +3017,8 @@ class IpxeBootMenu extends BootMenuBase
         // `item --gap` line is drawn inside the menu and cannot be chosen.
         $Send['bootpinconfirm'] = array_merge(
             self::_archDetect(),
+            MenuBackground::current()->titleLines('Join this multicast session?'),
             [
-                'menu Join this multicast session?',
                 'item --gap Multicast session: '
                 . self::_nameSafe($session->get('name')),
                 'item --gap ' . self::_sessionImageText($session),
@@ -3365,8 +3366,8 @@ class IpxeBootMenu extends BootMenuBase
         // _pinConfirm() gives: `menu` clears the screen.
         $Send['bootpinimageconfirm'] = array_merge(
             self::_archDetect(),
+            MenuBackground::current()->titleLines('Deploy this image?'),
             [
-                'menu Deploy this image?',
                 'item --gap Image: '
                 . self::_nameSafe($image->get('name')),
                 'item --gap OS: '
@@ -5322,8 +5323,8 @@ class IpxeBootMenu extends BootMenuBase
         $this->_parseMe([
             'archivegenerationmenu' => array_merge(
                 self::_archDetect(),
+                MenuBackground::current()->titleLines(self::_setSafe(_('Select image generation'))),
                 [
-                    'menu ' . self::_setSafe(_('Select image generation')),
                     'item --gap ' . self::_nameSafe($image->get('name')),
                 ],
                 $details,
@@ -7659,7 +7660,6 @@ class IpxeBootMenu extends BootMenuBase
     private function _menuFrame($title = '', array $clear = [])
     {
         $ipxeGrabs = [
-            'FOG_IPXE_BG_FILE',
             'FOG_IPXE_HOST_CPAIRS',
             'FOG_IPXE_INVALID_HOST_COLOURS',
             'FOG_IPXE_MAIN_COLOURS',
@@ -7668,7 +7668,6 @@ class IpxeBootMenu extends BootMenuBase
             'FOG_IPXE_VALID_HOST_COLOURS',
         ];
         list(
-            $bgfile,
             $hostCpairs,
             $hostInvalid,
             $mainColors,
@@ -7676,29 +7675,52 @@ class IpxeBootMenu extends BootMenuBase
             $mainFallback,
             $hostValid
         ) = self::getSetting($ipxeGrabs);
+        // The server color replaces the picture and the colors of the
+        // graphical menu (#4175). The text console keeps the settings.
+        $background = MenuBackground::current();
+        $colors = $background->colors();
+        // The server line is in the picture, or an item of the menu. Only iPXE
+        // knows that it could not show the picture, so fog-server holds the
+        // text then. The label is free text: _setSafe() keeps the syntax of
+        // iPXE out, and # and ; start a comment and a command.
+        $server = self::_setSafe(str_replace(['#', ';'], '', $background->serverText()));
+        $drawn = '' !== $server && $background->isDrawn();
+        $serverItem = '' === $server ? [] : ["item --gap -- $server"];
+        if ($drawn) {
+            $serverItem = ['isset -- ${fog-server} && item --gap -- ${fog-server} ||'];
+        }
+        $registered = self::$Host->isValid();
+        $hostColors = array_merge(
+            [$registered ? $hostValid : $hostInvalid],
+            explode("\n", $hostCpairs)
+        );
         $Send['head'] = self::fastmerge(
             self::_archDetect(),
             [
                 'goto get_console',
                 ':console_set',
             ],
-            explode("\n", $mainColors),
-            explode("\n", $mainCpairs),
+            null === $colors
+            ? array_merge(explode("\n", $mainColors), explode("\n", $mainCpairs))
+            : $background->colorLines($registered),
+            $drawn ? ['clear fog-server ||'] : [],
             [
                 'goto MENU',
                 ':alt_console'
             ],
             explode("\n", $mainFallback),
+            // :MENU has no color lines then, so they are set here.
+            null === $colors ? [] : $hostColors,
+            $drawn ? ["set fog-server $server"] : [],
             [
                 'goto MENU',
                 ':get_console',
-                "console --picture $this->_booturl/ipxe/$bgfile --left 100 "
+                "console --picture $this->_booturl/ipxe/{$background->file()} --left 100 "
                 . "--right 80 && goto console_set || goto alt_console"
             ]
         );
-        $hostRegColor = self::$Host->isValid() ? $hostValid : $hostInvalid;
         $reg_string = 'NOT registered!';
-        if (self::$Host->isValid()) {
+        if ($registered) {
             $reg_string = (
                 self::$Host->get('pending') ?
                 'pending approval!' :
@@ -7711,15 +7733,15 @@ class IpxeBootMenu extends BootMenuBase
         $Send['menustart'] = self::fastmerge(
             [':MENU'],
             $forget,
-            [
-                // The title is the submenu's description; the top menu has
-                // none and keeps the bare command.
-                '' === $title ? 'menu' : "menu $title",
-                $hostRegColor,
-            ],
-            explode("\n", $hostCpairs),
+            // The title is the submenu's description; the top menu has none
+            // and keeps the bare command.
+            $background->titleLines((string)$title),
+            null === $colors ? $hostColors : [],
             [
                 "item --gap Host is $reg_string",
+            ],
+            $serverItem,
+            [
                 'item --gap -- -------------------------------------'
             ]
         );
