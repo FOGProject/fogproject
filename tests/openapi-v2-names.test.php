@@ -498,6 +498,8 @@ $wanted = array_map(static function ($path) {
 $wanted = array_merge($wanted, [
     'ext_gadget2.not_found', 'ext_widget_list2.not_found', 'route.not_found', 'group_association.not_found', 'user_group_member.not_found',
     'role_user_group_association.not_found', 'role_user_association.not_found', 'multicast_session_association.not_found',
+    // The core code of the storage pool routes, which are not on v2 (#4095).
+    'storage_pool.not_found',
 ]);
 $found = array_filter($codes, static function ($code) {
     return '.not_found' === substr($code, -10);

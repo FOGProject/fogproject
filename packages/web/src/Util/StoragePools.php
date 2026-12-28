@@ -17,6 +17,8 @@ namespace FOG\Util;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
+use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Net\PoolReader;
 use FOG\Router\HTTPResponseCodes;
@@ -28,11 +30,13 @@ use FOG\Service\NodeWrites;
  * the answer means for a pool. It also has the rules to add, change and remove
  * a pool, for the page and for the API.
  *
- * These check who asks: listing(), readStates(), check(), add(), edit() and
- * remove(). assignNewImage() and imagePools() ask only which records the user
- * can see. The others check nothing, so their caller does that first: facts()
- * signs in to a node and needs `storagenode.edit`. lastFacts() and state() sign
- * in nowhere.
+ * These check who asks: listing(), readStates(), check(), assertCanAdd(), add(),
+ * edit() and remove(). assignNewImage() and imagePools() ask only which records the user
+ * can see. The others check nothing, so their caller does that first. A read
+ * that signs in to a node, as facts() does, needs `storagenode.edit`.
+ * spaceRefusal() is the one exception, also when copySpaceRefusal() asks it: it
+ * takes its paths from the database and returns only free space. lastFacts()
+ * and state() sign in nowhere.
  *
  * A refusal is a \RuntimeException with code 400, 404 or 409. A missing
  * permission is the exception of Authorization::assertPermission(), code 403.
@@ -42,7 +46,7 @@ use FOG\Service\NodeWrites;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
-final class StoragePools extends FOGBase
+class StoragePools extends FOGBase
 {
     /**
      * How many seconds an answer is kept.
@@ -57,6 +61,47 @@ final class StoragePools extends FOGBase
      * @var int
      */
     const WAIT = 20;
+    /**
+     * Every `key` that state() gives, in the order in which it looks for them.
+     *
+     * @var string[]
+     */
+    const STATES = ['disabled', 'unknown', 'notmounted', 'notready', 'notexported', 'belowminimum', 'ready'];
+    /**
+     * How many seconds one line in the log stands for the copies that a pool
+     * refuses.
+     *
+     * @var int
+     */
+    const LOG_EVERY = 3600;
+    /**
+     * When a copy to a pool was last refused with a line: node ID and pool ID
+     * => unix time. In memory only.
+     *
+     * @var array<string, int>
+     */
+    private static $_refusedAt = [];
+
+    /**
+     * May the user add a pool to this node? The check that add() starts with,
+     * for a caller that must know it before it reads anything else.
+     *
+     * @param int $nodeID The node.
+     *
+     * @throws \Exception code 403 with no full access, 404 for a hidden node
+     *
+     * @return void
+     */
+    public static function assertCanAdd(int $nodeID): void
+    {
+        self::_node($nodeID, '*');
+    }
+
+    /** What a user reads for a minimum that is not a whole number of bytes. */
+    public static function minFreeText(): string
+    {
+        return _('The minimum free space is a whole number of bytes, 0 or more.');
+    }
 
     /**
      * The storage pools of a node, from the database and the answer that was
@@ -372,12 +417,12 @@ final class StoragePools extends FOGBase
      * @param array|null $answer The whole answer of facts() or lastFacts(), null
      *                           when nothing was read yet.
      *
-     * @return array{key: string, why: ?string, problem: ?string, at: ?int, total: ?int, used: ?int, free: ?int, exported: ?bool}
+     * @return array{key: string, why: ?string, problem: ?string, detail: ?string, at: ?int, total: ?int, used: ?int, free: ?int, exported: ?bool}
      */
     public static function state(array $pool, ?array $answer): array
     {
         $state = [
-            'key' => 'unknown', 'why' => null, 'problem' => null, 'at' => $answer['at'] ?? null,
+            'key' => 'unknown', 'why' => null, 'problem' => null, 'detail' => null, 'at' => $answer['at'] ?? null,
             'total' => null, 'used' => null, 'free' => null, 'exported' => null
         ];
         if (!$pool['enabled']) {
@@ -432,6 +477,107 @@ final class StoragePools extends FOGBase
             $state['key'] = 'ready';
         }
         return $state;
+    }
+
+    /**
+     * Why a pool takes no new image data: its free space is below its minimum.
+     *
+     * Only a known value refuses. When the free space is not known, one line
+     * goes to the log and the work goes on. So it is on a storage node that
+     * sends to another node: only the main server has the key to read there.
+     *
+     * The minimum is a threshold, not a reservation. Two captures at once can
+     * both pass, and then use the space.
+     *
+     * Ask it once, before the work starts. Never ask it for a delete, a deploy,
+     * a landing or a transfer that runs.
+     *
+     * @param StorageNode $node   The node.
+     * @param int|null    $poolID The pool, null for the node's own folder.
+     *
+     * @return string|null null when the data can go there
+     */
+    public static function spaceRefusal(StorageNode $node, ?int $poolID): ?string
+    {
+        $why = '';
+        $pool = null;
+        try {
+            foreach (StoragePaths::poolRows((int)$node->get('id'), false) as $row) {
+                if (null === $poolID ? $row['own'] : $poolID === $row['id']) {
+                    $pool = $row;
+                    break;
+                }
+            }
+            if (null === $pool || $pool['minFree'] < 1) {
+                return null;
+            }
+            if (FosTlsPin::ownsHost((string)$node->get('ip'))) {
+                $free = static::diskFree($pool['path']);
+            } else {
+                // The caller chose this pool, so its switch does not count here.
+                $state = self::state(['enabled' => true] + $pool, self::facts($node, [$pool['path']], false));
+                $free = $state['free'] ?? false;
+                $why = $state['why'] ?? ('notmounted' === $state['key'] ? $state['key'] : '');
+            }
+        } catch (\PDOException $error) {
+            $free = false;
+            $why = $error->getMessage();
+        }
+        if (false === $free) {
+            self::logFault(sprintf(
+                'Free space of storage pool %s on storage node %d is not known, so its minimum stops nothing now%s',
+                $pool['path'] ?? (string)$poolID,
+                (int)$node->get('id'),
+                '' === $why ? '' : ': ' . $why
+            ));
+            return null;
+        }
+        return $free >= $pool['minFree'] ? null : sprintf(
+            _('The storage pool %1$s has %2$s free, and its minimum is %3$s.'),
+            $pool['path'],
+            self::formatByteSize($free),
+            self::formatByteSize($pool['minFree'])
+        );
+    }
+
+    /**
+     * spaceRefusal() for a copy of an image to a node.
+     *
+     * @param Image $image  The image.
+     * @param int   $nodeID The node that gets the copy.
+     *
+     * @throws \RuntimeException when the image has no usable place there
+     *
+     * @return array{text: string, isNews: bool}|null null when the copy can
+     *   start. `isNews` is true once an hour for each pool: write a line then.
+     */
+    public static function copySpaceRefusal(Image $image, int $nodeID): ?array
+    {
+        $node = new StorageNode($nodeID);
+        $poolID = StoragePaths::capturePlacement($image, $node);
+        $text = static::spaceRefusal($node, $poolID);
+        if (null === $text) {
+            return null;
+        }
+        $key = $nodeID . '|' . (int)$poolID;
+        $isNews = time() - (self::$_refusedAt[$key] ?? 0) >= self::LOG_EVERY;
+        if ($isNews) {
+            self::$_refusedAt[$key] = time();
+        }
+        return ['text' => $text, 'isNews' => $isNews];
+    }
+
+    /**
+     * The free bytes of the disk of a folder of this machine, false when they
+     * cannot be read. A test overrides it.
+     *
+     * @param string $path The folder.
+     *
+     * @return float|false
+     */
+    protected static function diskFree(string $path)
+    {
+        return @disk_free_space($path);
     }
 
     /**
@@ -496,12 +642,27 @@ final class StoragePools extends FOGBase
     /**
      * The rows of listing(), with the states that an answer gives.
      *
+     * An overlap with another folder comes from the records, so it needs no
+     * answer (#4122). It adds to the state and hides nothing: `detail` always has
+     * the sentence, and `problem` and the key change only when nothing worse is
+     * known.
+     *
      * @return array<int, array<string, mixed>>
      */
     private static function _withStates(int $nodeID, ?array $answer): array
     {
-        return array_map(static function (array $row) use ($answer): array {
-            return $row + ['state' => self::state($row, $answer)];
+        $overlaps = StoragePaths::overlapsOf($nodeID);
+        return array_map(static function (array $row) use ($answer, $overlaps): array {
+            $state = self::state($row, $answer);
+            $text = $overlaps[(int)$row['id']] ?? null;
+            if (null !== $text) {
+                $state['detail'] = $text;
+                $state['problem'] = $state['problem'] ?? 'overlap';
+                if (!in_array($state['key'], ['disabled', 'unknown', 'notmounted'], true)) {
+                    $state['key'] = 'notready';
+                }
+            }
+            return $row + ['state' => $state];
         }, StoragePaths::poolRows($nodeID, true));
     }
 
@@ -516,10 +677,7 @@ final class StoragePools extends FOGBase
             ? filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]])
             : false;
         if (false === $bytes) {
-            throw new \RuntimeException(
-                _('The minimum free space is a whole number of bytes, 0 or more.'),
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            throw new \RuntimeException(self::minFreeText(), HTTPResponseCodes::HTTP_BAD_REQUEST);
         }
         return $bytes;
     }

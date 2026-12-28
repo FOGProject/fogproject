@@ -123,7 +123,7 @@ $t->check(
     ['1', 'docs', 'smb', 'read-only', '/srv/docs', 'off', $rev] === [
         (string)$row['nshNodeID'], $row['nshName'], $row['nshKind'], $row['nshAccess'],
         $row['nshPath'], $row['nshState'], $row['nshRev']
-    ] && ['users' => ['jane', '@staff'], 'guest' => false, 'networks' => ['10.0.5.0/24']] === json_decode($row['nshWho'], true)
+    ] && ['users' => ['jane', '@staff', 'CORP\Domain Users'], 'guest' => false, 'networks' => ['10.0.5.0/24']] === json_decode($row['nshWho'], true)
 );
 $report('B', [nssShare('music', 'b')]);
 $report('C', [nssShare('video', 'c')]);

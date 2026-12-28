@@ -57,6 +57,7 @@ function openPage(headers) {
         window: { location: { assign: url => visits.push(url) } },
         history: { pushState: (state, title, url) => history.push(url) },
         redirectedPage() { return null; },
+        pageAddress() { return ''; },
         clearAllIntervals() {},
         reinitialize() {},
         renderPage() {

@@ -595,6 +595,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\RouteRequest' => __DIR__ . '/../..' . '/src/Router/RouteRequest.php',
         'FOG\\Router\\RouteResponse' => __DIR__ . '/../..' . '/src/Router/RouteResponse.php',
         'FOG\\Router\\RouteSnapinTransfer' => __DIR__ . '/../..' . '/src/Router/RouteSnapinTransfer.php',
+        'FOG\\Router\\RouteStoragePools' => __DIR__ . '/../..' . '/src/Router/RouteStoragePools.php',
         'FOG\\Router\\RouteSystem' => __DIR__ . '/../..' . '/src/Router/RouteSystem.php',
         'FOG\\Router\\RouteTasking' => __DIR__ . '/../..' . '/src/Router/RouteTasking.php',
         'FOG\\Router\\RouteWebhooks' => __DIR__ . '/../..' . '/src/Router/RouteWebhooks.php',

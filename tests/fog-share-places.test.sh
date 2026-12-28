@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# bin/fog-share.sh: where a folder really is, two commands at once, and the uninstaller.
+# bin/fog-share.sh: where a folder really is, two commands at once, the files
+# that a kill leaves, and the uninstaller.
 #
 #   tests/fog-share-places.test.sh
 #
@@ -217,6 +218,96 @@ for kind in smb nfs; do
     is "$rc $(value media state)" "0 off" "and off works after that ($kind)"
 done
 
+# --- the files that a kill leaves ---------------------------------------------------------------
+# A kill at a move: the temporary files stay, and their names are the ones that
+# the next change looks for.
+strays() { find "$S/etc" -name '*tmp.*' | sort; }
+newServer
+for kind in smb nfs; do
+    if [[ $kind == smb ]]; then who=(--guest); else who=(--network 10.0.5.0/24); fi
+    runWith 'installFile() { kill -9 $$; }' add "$kind" media "$media" "${who[@]}"
+    is "$rc" 137 "add is killed ($kind)"
+    [[ -n $(strays) ]] && ok || bad "the kill leaves files ($kind)"
+    is "$(strays | grep -vE '/(smb\.conf|fog-shares\.conf|fog-shares\.exports)\.fog-share-tmp\.[A-Za-z0-9]{6}$')" "" "each has the name of this command ($kind)"
+    left=$(state)
+    run list; run list --json
+    is "$(state)" "$left" "list leaves them ($kind)"
+    run add "$kind" media "$media" "${who[@]}"
+    is "$rc $(strays)" "0 " "the next add removes them ($kind)"
+    run remove media
+done
+run add smb media "$media" --guest
+runWith 'installFile() { kill -9 $$; }' off media
+has "$(strays)" "$S/etc/fog/shares-off/media.share.fog-share-tmp." "a kill while the definition is written"
+run off media
+is "$rc $(strays)" "0 " "the next off removes it"
+# What each command removes, and what stays.
+six() {
+    printf '%s\n' "$S/etc/samba/smb.conf$1" "$S/etc/samba/fog-shares.conf$1" "$S/etc/exports.d/fog-shares.exports$1" "$S/etc/fog/shares-off/media.share$1"
+}
+stays=$(six .fog-share-tmp.abcde; six .fog-share-tmp.abcdefg; six .fog-share-tmp.ab.def; six .fog-share-tmp.; six .fog-share-old.abcdef
+    printf '%s\n' "$S/etc/samba/smb.conf.tmp.abcdef" "$S/etc/samba/fog-shares.conf.tmp.abcdef" "$S/etc/exports.d/fog-shares.exports.tmp.abcdef" \
+        "$S/etc/fog/shares-off/media.share.tmp.abcdef" "$S/etc/samba/other.conf.fog-share-tmp.abcdef" "$S/etc/samba/smb.conf.mine" \
+        "$S/etc/exports.d/mine.exports.fog-share-tmp.abcdef" "$S/etc/samba/x.smb.conf.fog-share-tmp.abcdef")
+litter() {
+    mkdir -p -m 700 "$S/etc/fog/shares-off"
+    six .fog-share-tmp.aB3dEf | xargs touch
+    xargs touch <<< "$stays"
+    echo keep > "$S/keep"
+    ln -s "$S/keep" "$S/etc/samba/smb.conf.fog-share-tmp.linked"
+    mkdir -p "$S/etc/samba/fog-shares.conf.fog-share-tmp.folder/in"
+}
+# $1 is the command that ran.
+swept() {
+    is "$(six .fog-share-tmp.aB3dEf | xargs ls 2>/dev/null)" "" "the leftovers are gone: $1"
+    is "$(xargs ls -d <<< "$stays" 2>/dev/null | wc -l)" "$(wc -l <<< "$stays")" "every other file stays: $1"
+    [[ -L $S/etc/samba/smb.conf.fog-share-tmp.linked && $(cat "$S/keep") == keep ]] && ok || bad "a link and its file stay: $1"
+    [[ -d $S/etc/samba/fog-shares.conf.fog-share-tmp.folder/in ]] && ok || bad "a folder stays: $1"
+}
+for n in 'add smb media MEDIA --guest' 'off media' 'on media' 'remove media' 'remove none'; do
+    newServer
+    [[ $n == add* || $n == *none ]] || run add smb media "$media" --guest
+    [[ $n != on* ]] || run off media
+    litter
+    left=$(state)
+    run list
+    is "$(state)" "$left" "list removes nothing (before: $n)"
+    read -ra words <<< "${n/MEDIA/$media}"
+    run "${words[@]}"
+    is "$rc" "$([[ $n == *none ]] && echo 1 || echo 0)" "the command works: $n"
+    swept "$n"
+done
+# A command that waits for the lock does not take the files of the one that has it.
+newServer
+litter
+exec 8>"$S/lock"; /usr/bin/flock 8
+FOG_SHARE_LOCK_WAIT=0 run add smb media "$media" --guest
+is "$rc $(six .fog-share-tmp.aB3dEf | xargs ls | wc -l)" "1 4" "without the lock nothing is removed"
+exec 8>&-
+# smb.conf is a link: the temporary file is beside the real one.
+newServer
+mv "$S/etc/samba/smb.conf" "$S/etc/real.conf"; ln -s ../real.conf "$S/etc/samba/smb.conf"
+touch "$S/etc/real.conf.fog-share-tmp.abcdef"
+run add smb media "$media" --guest
+is "$rc $(strays)" "0 " "the file beside the real smb.conf goes"
+# The definition of a share whose name ends as a temporary file does.
+newServer
+run add smb a.share.fog-share-tmp. "$media" --guest
+run off a.share.fog-share-tmp.
+run off none
+is "$(value a.share.fog-share-tmp. state)" off "a definition is not a temporary file"
+# A folder of definitions that is a link is not looked in.
+newServer
+mkdir -p "$S/else" "$S/etc/fog"; ln -s "$S/else" "$S/etc/fog/shares-off"
+touch "$S/else/a.share.fog-share-tmp.abcdef"
+run off none
+[[ -e $S/else/a.share.fog-share-tmp.abcdef ]] && ok || bad "nothing goes behind a link"
+# No Samba folder: a file in the folder that root is in stays.
+newServer
+rm -r "$S/etc/samba"; mkdir "$S/cwd"; touch "$S/cwd/.fog-share-tmp.abcdef"
+(cd "$S/cwd" && run off none)
+[[ -e $S/cwd/.fog-share-tmp.abcdef ]] && ok || bad "without a Samba folder, the folder of the caller is not looked in"
+
 # --- a missing server ---------------------------------------------------------------------------
 for id in 'debian|apt-get install' 'rocky|dnf install' 'arch|pacman -S' 'alpine|apk add'; do
     printf 'ID=%s\n' "${id%|*}" > "$S/os"
@@ -250,6 +341,61 @@ run add smb media "$media" --guest; run off media
 touch "$STUB/reload-fails"
 out=$(error_log="$S/err"; . "$root/lib/common/uninstall.sh"; _removeFogShares; echo "rc=$? $fogShareText")
 is "$out" "rc=0 " "with every share off, a Samba that does not reload shares nothing"
+
+# The files that a kill left, and one of a run that has the lock.
+for n in free held; do
+    newServer
+    run add smb media "$media" --guest
+    litter
+    [[ $n == free ]] || { exec 8>"$S/lock"; /usr/bin/flock 8; }
+    out=$(error_log="$S/err"; . "$root/lib/common/uninstall.sh"; _removeFogShares 8>&-; echo "rc=$? $fogShareText")
+    exec 8>&-
+    if [[ $n == free ]]; then
+        is "$out" "rc=0 " "the uninstaller step works with leftovers"
+        swept uninstall
+    else
+        has "$out" "rc=0 Files with .fog-share-tmp. in the name can be left" "the uninstaller says that it left them"
+        is "$(six .fog-share-tmp.aB3dEf | xargs ls | wc -l)" 4 "the files of a run that works now stay"
+    fi
+    is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "the include line is out ($n)"
+done
+# One of them cannot be removed. It is the first, and the last one can.
+cannot="$S/etc/samba/fog-shares.conf.fog-share-tmp.aB3dEf"
+stuck='rm() { [[ $* != *fog-shares.conf.fog-share-tmp.* ]] && command rm "$@"; }'
+newServer
+litter
+out=$(eval "$stuck"; error_log="$S/err"; . "$root/lib/common/uninstall.sh"; _removeFogShares; echo "rc=$? $fogShareText")
+is "$out" "rc=1 Could not remove $cannot" "the uninstaller names a leftover that it could not remove"
+is "$(six .fog-share-tmp.aB3dEf | xargs ls 2>/dev/null)" "$cannot" "and removes the others"
+newServer
+litter
+runWith "$stuck" add smb media "$media" --guest
+is "$rc" 0 "add works when a leftover cannot be removed"
+has "$out" "Could not remove $cannot" "and names it"
+# The uninstaller has the lock until everything is out.
+newServer
+run add smb media "$media" --guest
+run add nfs disk "$S/images/media" --network 10.0.0.0/8
+run add smb gone "$media" --guest; run off gone
+out=$(bash -c '. "$1"
+    held() { if (exec 8>"$LOCK_FILE"; /usr/bin/flock -n 8); then echo "free: $1"; else echo "held: $1"; fi >&3; }
+    installFile() { held "${2##*/}"; command mv -f -- "$1" "$2"; }
+    rm() { held "${!#}"; command rm "$@"; }
+    removeAllShares; held after' _ "$script" 3>&1 >/dev/null 2>&1)
+is "${out//"$S/etc/"/}" "held: smb.conf
+held: samba/fog-shares.conf
+held: exports.d/fog-shares.exports
+held: fog/shares-off/gone.share
+free: after" "the lock is held for each file"
+# A signal while the uninstaller has its temporary file.
+for n in HUP INT TERM; do
+    newServer
+    run add smb media "$media" --guest
+    # The pipe of the $( ) is open until the last process of it ends.
+    out=$(SIG="$n" bash -c '. "$1"; installFile() { kill -s "$SIG" "$$" "$BASHPID"; mv -f -- "$1" "$2"; }; removeAllShares' _ "$script" 2>&1)
+    is "$(strays)" "" "a signal leaves no temporary file ($n)"
+    is "$(cat "$S/etc/samba/smb.conf")" "$smbconf" "the include line is out ($n)"
+done
 
 # Shares that are off, one whose end failed, and the copy that the installer made.
 newServer

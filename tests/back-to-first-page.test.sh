@@ -46,13 +46,18 @@ function $(selector) {
 }
 
 let failed = 0;
-function back(what, address, state, want) {
+// `shown` is the page on the screen when the address changes.
+function back(what, address, state, want, shown = '?node=image') {
   const window = {location: new URL(address)};
   const loads = [];
   const doPageLoad = (target, element, push) => loads.push(
     [target, element.map((l) => l.href), push]
   );
-  new Function('window', '$', 'doPageLoad', source[0])(window, $, doPageLoad);
+  const pageAddress = () => window.location.pathname + window.location.search;
+  const on = new URL(page + shown);
+  new Function('window', '$', 'doPageLoad', 'pageAddress', 'shownPage',
+    'var addressMoved = false;' + source[0]
+  )(window, $, doPageLoad, pageAddress, on.pathname + on.search);
   window.onpopstate({state: state});
   const ok = JSON.stringify(loads) === JSON.stringify(want);
   failed += ok ? 0 : 1;
@@ -74,7 +79,7 @@ back(
   page + '?node=host&sub=list', {target: links[1].attr},
   [[links[1].attr, [links[1].href], false]]
 );
-back('an anchor loads nothing', page + '?node=home#tab', null, []);
-back('an empty anchor loads nothing', page + '?node=home#', null, []);
+back('an anchor loads nothing', page + '?node=home#tab', null, [], '?node=home');
+back('an empty anchor loads nothing', page + '?node=home#', null, [], '?node=home');
 process.exit(failed ? 1 : 0);
 NODEEOF
