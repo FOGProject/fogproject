@@ -395,12 +395,17 @@ This slice decides:
   under the root path. The main server prepares and moves under the FTP path.
   "Accept captures over HTTPS" is off by default, so a default install
   uploads over NFS.
-- **The asking call decides the hash.** FOS calls `hostinfo.php` several times
-  per boot. Only one call sends `contentup=1`. A call that does not ask
-  returns the three values empty and writes nothing. The call that asks
-  either mints a token and stores its hash, or clears the hash. So a stored
-  hash always means "this boot captures over HTTPS". A failed store or clear
-  throws, and `hostinfo.php` fails. All tokens of a task end with the task.
+- **The boot decides the hash.** The call that sends `contentup=1` either
+  mints a token and stores its hash, or clears the hash. A boot that captures
+  over NFS (from USB, over `http://` or with no `fogpin=`) calls
+  `hostinfo.php` and does not ask. That call gets the three values empty, and
+  it ends the token of an earlier boot (#4130). It does so only from the
+  address that got the token (`tasks.taskUploadIP`), because any client that
+  knows the MAC can make the call. From another address it writes nothing.
+  In a capture, FOS makes no such call after it asked. So a stored hash means
+  "this boot captures over HTTPS". A PC that got a new address between the
+  two boots keeps the old token. A failed store or clear throws, and
+  `hostinfo.php` fails. All tokens of a task end with the task.
 - **A folder that NFS cannot write.** The files go to
   `<root>/dev-https/<host MAC>/`. The `dev/` export is read-write for every
   NFS client, so a client could swap `dev/<mac>` for a symlink between a check
@@ -463,7 +468,9 @@ token writes to that task's folder over HTTPS, and nothing follows a symlink":
 - **The host key (today's behavior).** With `FOG_HOSTKEY_ALLOWED_SOURCES`
   empty, any client that knows a host MAC can get that host's key and mint its
   upload token. That replaces the real token. Over NFS, that client can
-  already write `dev/<mac>/`.
+  already write `dev/<mac>/`. A call without `contentup=1` gives that client
+  nothing more: it ends a token only from the address that got it. Clients
+  behind one NAT or proxy address count as one address here.
 - **The reply channel.** The token is only as private as the `hostinfo.php`
   reply. FOS uses the upload values only from a reply fetched over TLS pinned
   with `fogpin=`.
