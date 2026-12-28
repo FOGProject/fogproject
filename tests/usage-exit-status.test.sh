@@ -21,7 +21,7 @@ FAIL=0
 ok() { echo "  ok   $1"; PASS=$((PASS + 1)); }
 bad() { echo "  FAIL $1"; FAIL=$((FAIL + 1)); }
 
-work="$(mktemp -d)"
+work="$(mktemp -d)" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # installfog.sh sources ../lib/common/*.sh before it parses options, so the

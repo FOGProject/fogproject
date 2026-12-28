@@ -70,7 +70,7 @@ done < <(find "$repo/bin" "$repo/lib" "$repo/utils" -name '*.sh' -type f)
 joined=$(joinLines "$src")
 
 # --- behavior: run the snapin chmod walk against a planted link.
-tmp=$(mktemp -d)
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/snapins/a" "$tmp/outside"
 echo secret > "$tmp/outside/target"

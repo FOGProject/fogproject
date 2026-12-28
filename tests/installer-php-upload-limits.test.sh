@@ -39,7 +39,7 @@ for fn in _raisePhpUploadLimit _warnPhpUploadOverrides; do
     declare -F "$fn" >/dev/null || { echo "ERROR: could not extract $fn from $FUNCS" >&2; exit 1; }
 done
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 ini="$WORK/php.ini"
 

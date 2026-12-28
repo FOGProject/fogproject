@@ -9077,7 +9077,10 @@ class OpenAPI extends FOGBase
                 ] : []),
                 '409' => [
                     'description' => ltrim(self::_duplicateResource())
-                        . ' ' . _('The fields are `name` and `file`.'),
+                        . ' ' . _('The fields are `name` and `file`.')
+                        . ' ' . _('`request.conflict`: the storage server is '
+                        . 'deleting an old file with this name now. Nothing '
+                        . 'was written. Try again later.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
@@ -9229,7 +9232,10 @@ class OpenAPI extends FOGBase
                         . 'storage group, or a group with a node at the same '
                         . 'address and snapin path). The field in `errors` is '
                         . '`snapinfiles`. No file was written. Upload under '
-                        . 'another name, or change that snapin first.'),
+                        . 'another name, or change that snapin first. '
+                        . '`request.conflict`: the storage server is deleting '
+                        . 'an old file with one of the names now. No file was '
+                        . 'written. Try again later.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [

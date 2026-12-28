@@ -134,7 +134,7 @@ out=$(schemaNamedIdsFromText <<<"$text")
 is "$out" "gh1-first"$'\n'"$ok64"$'\n'"gh3-third" "named ids: file order; comment, bad, over-long and inline entries skipped"
 
 # schemaNamedIds reads the release's own file; a missing file is no IDs.
-webdirdest=$(mktemp -d)
+webdirdest=$(mktemp -d) || exit 1
 trap 'rm -rf "$webdirdest"' EXIT
 mkdir -p "$webdirdest/commons"
 is "$(schemaNamedIds)" "" "named ids: no file, no IDs"

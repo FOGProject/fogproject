@@ -17,6 +17,7 @@ use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
+use FOG\Managers\FileDeleteQueueManager;
 use FOG\Router\Route;
 
 /**
@@ -410,9 +411,15 @@ class FileDeleter extends FOGService
                         $filedelete->createdTime
                     )
                 );
-                $Task = $Queued
-                    ->set('stateID', self::getProgressState())
-                    ->save();
+                // Only while the row is still open: an upload of a file with
+                // this name can cancel it after the read above, and a plain
+                // save would undo that and delete the new file.
+                if (!(new FileDeleteQueueManager())->claim((int)$filedelete->id)) {
+                    continue;
+                }
+                // Read again: a model saves only what differs from what it read,
+                // so the row could not go back to queued below.
+                $Task = new FileDeleteQueue($filedelete->id);
                 $StorageNodes = Route::getList(
                     'storagenode',
                     [

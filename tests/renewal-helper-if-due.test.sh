@@ -51,7 +51,7 @@ fi
 mount -t tmpfs none /opt >/dev/null 2>&1 \
     || { echo "SKIP: could not place a tmpfs over /opt"; exit 0; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 PASS=0; FAIL=0
 ok()    { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }

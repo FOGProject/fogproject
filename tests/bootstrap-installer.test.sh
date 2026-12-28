@@ -57,7 +57,7 @@ if [[ ! -r $bootstrap ]]; then
     exit 1
 fi
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # ---------------------------------------------------------------------------

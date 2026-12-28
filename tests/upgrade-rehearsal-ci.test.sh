@@ -79,7 +79,7 @@ esac
 
 [[ -f $BASELINE ]] || { echo "upgrade rehearsal: FAIL -- no baseline at $BASELINE"; exit 1; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 # Drop the database too: a per-run name would otherwise leave one per run (#2532).
 drop_db() {
     REH_HOST="$HOST" REH_USER="$USER_" REH_PASS="$PASS" REH_DB="${1:-$DB}" php -r '

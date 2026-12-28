@@ -60,7 +60,7 @@ for fn in checkPhpRequirements checkPhpExtensions; do
 done
 dots() { printf '%s ' "$1"; }
 
-stubs=$(mktemp -d)
+stubs=$(mktemp -d) || exit 1
 trap 'rm -rf "$stubs"' EXIT
 # php: -r runs the snippet on the real php with the fake version; -m lists
 # $FAKE_MODS one per line.

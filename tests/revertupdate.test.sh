@@ -58,7 +58,7 @@ check() { [[ $1 == "$2" ]] && ok "$3" || bad "$3 (expected '$2', got '$1')"; }
 has()   { [[ "$1" == *"$2"* ]] && ok "$3" || bad "$3 (missing: $2)"; }
 hasnt() { [[ "$1" != *"$2"* ]] && ok "$3" || bad "$3 (unexpectedly present: $2)"; }
 
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 STUB="$WORK/stub"
 LOG="$WORK/calls.log"

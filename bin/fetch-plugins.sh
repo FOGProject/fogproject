@@ -98,7 +98,7 @@ fi
 
 tarball="fog-plugins-${pluginsVer}.tar.gz"
 url="${pluginsurl}/${pluginsVer}/${tarball}"
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 say "Fetching plugins ${pluginsVer}"
