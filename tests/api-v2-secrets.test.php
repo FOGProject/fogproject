@@ -59,7 +59,7 @@ FogTestHarness::boot('api-v2-secrets');
 $t = new FogChecks();
 // The directories a child reads: a webhook key, and a base with no network
 // file.
-$work = sys_get_temp_dir() . '/fog-v2-secrets-' . bin2hex(random_bytes(8));
+$work = sys_get_temp_dir() . '/fog-cfw-v2-secrets-' . bin2hex(random_bytes(8));
 mkdir($work . '/pki/secrets', 0700, true);
 mkdir($work . '/base', 0700, true);
 file_put_contents($work . '/pki/secrets/webhook.key', str_repeat('ab', 32));
