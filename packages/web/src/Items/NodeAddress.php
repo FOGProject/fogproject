@@ -269,13 +269,14 @@ class NodeAddress extends FOGController
         $state = [$this->data, $this->original, $this->dirty, $this->editWritten];
         $saved = null;
         try {
+            StoragePaths::lookUpNames();
             return self::$DB->transaction(function () use (&$saved) {
-                $extra = StoragePaths::lockExtraPools();
+                $places = StoragePaths::lockPlaces();
                 $saved = parent::save();
                 if (!$saved) {
                     throw new \RuntimeException(_('The storage node address could not be saved'));
                 }
-                StoragePaths::assertStoresApart((int)$this->get('storagenodeID'), $extra);
+                StoragePaths::assertStoresApart((int)$this->get('storagenodeID'), $places);
                 return $saved;
             });
         } catch (\Throwable $e) {

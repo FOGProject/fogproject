@@ -43,6 +43,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Items\User;
 use FOG\Managers\ImageRestoreManager;
+use FOG\Net\NetworkScopes;
 use FOG\Router\MetricsCache;
 use FOG\Service\FOGService;
 use FOG\Service\ImagePull;
@@ -402,7 +403,19 @@ $is('add refuses when the node does not answer', 409, 'does not answer over SSH'
     StoragePools::add(3, '/data/images', 0);
 });
 $t->check('check gives no facts then', null === StoragePools::check(3, '/data/images')['facts']);
+// A link in a folder that FOG cannot read can lead to the new pool.
+$world(['/snapins3' => ['hung' => 1]]);
+$is('add refuses when another folder of the machine does not answer', 409, 'could not read the folder /snapins3 of the storage node store2', static function () {
+    StoragePools::add(3, '/data/images', 0);
+});
+$world(['/snapins3' => ['realpath' => '', 'mount' => '', 'size' => '']]);
+$t->check('...but not when that folder is not there', [] === StoragePools::check(3, '/data/images')['problems']);
 $world();
+$pdo->exec("UPDATE nfsGroupMembers SET ngmSnapinPath = '/snapins@3' WHERE ngmID = 3");
+$is('...and refuses when the node cannot be asked for it', 409, 'could not read the folder /snapins@3', static function () {
+    StoragePools::add(3, '/data/images', 0);
+});
+$pdo->exec("UPDATE nfsGroupMembers SET ngmSnapinPath = '/snapins3' WHERE ngmID = 3");
 $checked = StoragePools::check(3, '/etc/images');
 $t->check('check does not stop at the first problem: ' . json_encode($checked['problems']), [400, 409] === array_column($checked['problems'], 'code')
     && $checked['needsShared'] && '/etc/images' === $checked['facts']['realpath']);
@@ -466,6 +479,57 @@ $node(4, 'lost', 'lost.invalid', '/elsewhere');
 $is('a record that does not resolve', 409, 'Correct the address of storage node lost first.', static function () {
     StoragePools::add(3, '/data/images', 0);
 });
+
+// Each name is looked up once in a request. This one has an answer from before,
+// that no name server gives.
+$reset();
+NetworkScopes::addressesByNode([['address' => 'once.invalid']], static function (): array {
+    return ['192.0.2.3'];
+});
+$node(4, 'twin', 'once.invalid', '/data/images');
+$is('a name is not looked up again', 409, 'of the storage node twin', static function () {
+    StoragePools::add(3, '/data/images', 0);
+});
+// A save looks up the names before it waits for the lock.
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = 'before.invalid', ngmRootPath = '/fourth', ngmFTPPath = '/fourth' WHERE ngmID = 4");
+$pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath) VALUES (1, '/data/main', '/data/main')");
+$isLookedUp = static function (string $name): bool {
+    $method = new \ReflectionMethod(NetworkScopes::class, 'addressesByNode');
+    return isset($method->getStaticVariables()['resolved'][$name]);
+};
+$holder = efdConnect($database);
+$pdo->exec('SET SESSION innodb_lock_wait_timeout = 1');
+$log = (string)ini_set('error_log', $dir . '/log');
+foreach ([
+    'a node' => ['before.invalid', static function (): bool {
+        return (bool)(new StorageNode(3))->set('ip', '192.0.2.30')->save();
+    }],
+    'an extra address' => ['address.invalid', static function (): bool {
+        /** @var \FOG\Base\FOGController $record */
+        $record = (new \ReflectionClass(NodeAddress::class))->newInstance();
+        return (bool)$record->set('storagenodeID', 3)->set('address', '192.0.2.31')->save();
+    }],
+    'several nodes' => ['several.invalid', static function (): bool {
+        StoragePaths::asOneChange(static function (): void {
+        }, 'several.invalid');
+        return true;
+    }]
+] as $name => [$host, $call]) {
+    $pdo->prepare('UPDATE nfsGroupMembers SET ngmHostname = ? WHERE ngmID = 4')->execute([$host]);
+    $wasThere = $isLookedUp($host);
+    $holder->beginTransaction();
+    $lockNodes($holder);
+    try {
+        $isSaved = $call();
+    } catch (\PDOException $e) {
+        $isSaved = false;
+    }
+    $holder->rollBack();
+    $t->check("$name: the names are looked up before the lock", !$wasThere && !$isSaved && $isLookedUp($host));
+}
+ini_set('error_log', $log);
+$pdo->exec('SET SESSION innodb_lock_wait_timeout = 50');
+$holder = null;
 
 // The rules under the lock, for a caller that asked before the change.
 $reset();
@@ -657,8 +721,21 @@ $listed = StoragePools::listing(3);
 $t->check('listing: the rows and their fields', [
     'id', 'nodeID', 'path', 'ftppath', 'own', 'filesystemUUID', 'default', 'enabled', 'minFree', 'images', 'generations', 'state'
 ] === array_keys($listed[0]) && [$own, $one] === array_column($listed, 'id') && [true, false] === array_column($listed, 'own'));
-$t->check('listing: the images are those that imagesAtRoot() finds: ' . json_encode(array_column($listed, 'images')),
-    [4, 1] === array_column($listed, 'images') && [1, 0] === array_column($listed, 'generations'));
+// imagesAtRoot() is asked for an image that is written, and leaves that one out.
+// So a new image in each pool asks for the folder of each other image.
+$image(91);
+$atRoot = [];
+foreach ($listed as $pool) {
+    $pdo->exec("REPLACE INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (91, 3, {$pool['id']})");
+    $target = (object)['id' => 3, 'name' => 'store2', 'ip' => '192.0.2.3', 'storagegroupID' => 2, 'ftppath' => '/ftp/images'];
+    $atRoot[] = array_sum(array_map(static function (int $id) use ($target, $pool): int {
+        return count(StoragePaths::imagesAtRoot($target, $pool['ftppath'], "image$id", 91));
+    }, [1, 2, 3, 4, 5, 6]));
+}
+$pdo->exec('DELETE FROM imageOnNode WHERE ionImageID = 91');
+$t->check('listing: the images are those that imagesAtRoot() finds: ' . json_encode([array_column($listed, 'images'), $atRoot]),
+    $atRoot === array_column($listed, 'images') && 0 < min($atRoot) && $atRoot[0] !== $atRoot[1]
+    && [1, 0] === array_column($listed, 'generations'));
 $reset();
 file_put_contents($dir . '/asked', '');
 $listed = StoragePools::listing(3);
@@ -773,29 +850,62 @@ $address = static function (int $nodeID, string $ip): bool {
 $is('an extra address that joins two records', 409, $overlap, static function () use ($address) {
     $address(4, '192.0.2.3');
 });
-// A user that cannot see node 3 learns no name and no folder. Without full
-// access "external" is the one field of the check that a user can change.
-$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '192.0.2.3' WHERE ngmID = 4");
-$perms($plain);
-$external = static function () use ($save) {
-    $save(4, ['isExternal' => 1]);
+$t->check('...is not saved', [] === $column('SELECT naAddress FROM nodeAddresses'));
+// A user that cannot see node 3 learns no name and no folder.
+$store = ['node' => 3, 'name' => 'store2', 'pool' => 1, 'path' => '/data/images'];
+$texts = static function () use ($store): array {
+    return [StoragePaths::overlapText('/data/images/in', $store, 4), StoragePaths::unreadText($store, 4)];
 };
-$is('a record that overlaps a pool of a node that the user sees: the refusal names it', 409, $overlap, $external);
+$perms($plain);
+$t->check('a user that sees the node reads its name and folder: ' . json_encode($texts()),
+    [true, true] === array_map(static function (string $text) use ($overlap): bool {
+        return false !== strpos($text, $overlap);
+    }, $texts()));
 foreach (['of a hidden one' => [$plain, [['storagenode', 3]]], 'without storagenode.view' => [['storagenode.edit'], []]] as $name => [$held, $hidden]) {
     $perms($held);
-    $got = $refusal($external);
-    $t->check("...and names nothing $name, got " . json_encode($got), null !== $got && 409 === $got[0]
-        && false !== strpos($got[1], 'overlaps a folder of another storage node') && !preg_match('~store2|/data~', $got[1]));
+    $t->check("...and nothing $name, got " . json_encode($texts()), !preg_grep('~store2|/data~', $texts())
+        && 2 === count(preg_grep('~another storage node on the same machine~', $texts())));
 }
 $hidden = [];
 $perms(['*']);
-$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '192.0.2.4' WHERE ngmID = 4");
-$t->check('...is not saved', [] === $column('SELECT naAddress FROM nodeAddresses'));
+// Two folders that overlap since before refuse no other change. Node 4 has its
+// root in the pool of node 3, and both are one machine.
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '192.0.2.3' WHERE ngmID = 4");
+$t->check('an overlap from before: "external", a snapin path and an extra address are saved', $save(4, ['isExternal' => 1])
+    && $save(4, ['isExternal' => 0, 'snapinpath' => '/snapins4/new']) && $address(4, '192.0.2.55') && $address(3, '192.0.2.56'));
+$is('...but a second folder in the pool is not', 409, $overlap, static function () use ($save) {
+    $save(4, ['snapinpath' => '/data/images/s']);
+});
+$is('...and another folder in it for the root is not', 409, $overlap, static function () use ($save) {
+    $save(4, ['path' => '/data/images/other']);
+});
+$pdo->exec("INSERT INTO nodeIdentities (niNodeID, niPublicKey, niFingerprint) VALUES (4, 'key', 'one') ON DUPLICATE KEY UPDATE niFingerprint = 'one'");
+$pdo->exec("UPDATE nodeIdentities SET niFingerprint = 'one' WHERE niNodeID = 3");
+$t->check('...and a new address of a record that stays on the machine by its key is saved', $save(4, ['ip' => '192.0.2.4']));
+$pdo->exec("UPDATE nodeIdentities SET niFingerprint = CONCAT('own', niNodeID)");
+$pdo->exec('DELETE FROM nodeAddresses');
+// Node 4 has its own address again, so it is another machine than node 3. A
+// third record that is on both joins them.
+$node(5, 'joins', '192.0.2.5', '/fifth');
+$t->check('an extra address of a third record on one machine is saved', $address(5, '192.0.2.4'));
+$is('an extra address of a third record that joins two others', 409, $overlap, static function () use ($address) {
+    $address(5, '192.0.2.3');
+});
+$is('a new address of a third record that joins two others', 409, $overlap, static function () use ($save) {
+    $save(5, ['ip' => '192.0.2.3']);
+});
+$pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID = 5');
+$pdo->exec('DELETE FROM nodeAddresses');
 $t->check('another extra address is saved', $address(4, '192.0.2.44') && ['192.0.2.44'] === $column('SELECT naAddress FROM nodeAddresses'));
 $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID) VALUES (1, '/images', '/images', 'aaaa-0001'), (1, '/more/a', '/more/a', 'aaaa-0002')");
 $pdo->exec("UPDATE storageNodePaths SET snpDefault = 1 WHERE snpNodeID = 1 AND snpPath = '/more/a'");
 $is('a new root in the old own folder, which is then an extra pool', 409, '/images of the storage node main', static function () use ($save) {
     $save(1, ['path' => '/images/new', 'ftppath' => '/images/new']);
+});
+// Two records could share the own folder. That changes when it is an extra pool.
+$node(6, 'shares', '192.0.2.1', '/images');
+$is('a new root elsewhere, when another record has the old own folder too', 409, '/images of the storage node main', static function () use ($save) {
+    $save(1, ['path' => '/fresh', 'ftppath' => '/fresh']);
 });
 
 // ==== The pool of a new image.
@@ -871,6 +981,12 @@ $places = $column('SELECT CONCAT_WS("|", ionImageID, ionPathID) FROM imageOnNode
 NodeWrites::useForTest(null, true);
 $is('changePool() on a storage node', 409, 'main server', static function () use ($one) {
     StoragePaths::changePool(3, $one, ['minFree' => 99]);
+});
+$is('changeDefault() on a storage node', 409, 'main server', static function () use ($one) {
+    StoragePaths::changeDefault(3, $one);
+});
+$is('removePool() on a storage node', 409, 'main server', static function () use ($two) {
+    StoragePaths::removePool(3, $two);
 });
 $is('assignImage() on a storage node', 409, 'main server', static function () use ($one) {
     StoragePaths::assignImage(3, 3, $one);

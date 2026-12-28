@@ -86,6 +86,22 @@ class Route
         return $out;
     }
 }
+/**
+ * Stands in for the one transaction of all saves: an error undoes them.
+ */
+class StoragePaths
+{
+    public static function asOneChange(callable $work, $host)
+    {
+        $saves = $GLOBALS['saves'];
+        try {
+            return $work();
+        } catch (\Throwable $e) {
+            $GLOBALS['saves'] = $saves;
+            throw $e;
+        }
+    }
+}
 class StorageNode
 {
     private $id;
@@ -101,7 +117,10 @@ class StorageNode
     }
     public function save()
     {
-        if (isset($GLOBALS['refusal'])) {
+        if (isset($GLOBALS['refusal']) && count($GLOBALS['saves']) >= ($GLOBALS['good'] ?? 0)) {
+            if (false === $GLOBALS['refusal']) {
+                return false;
+            }
             throw $GLOBALS['refusal'];
         }
         $GLOBALS['saves'][] = [$this->id, $this->set];
@@ -242,7 +261,16 @@ try {
 } catch (\RuntimeException $e) {
     $results[] = check('another error of a save is not hidden', 'something else' === $e->getMessage());
 }
-unset($GLOBALS['refusal']);
+// Two records at the old address: the second save fails, so neither moves.
+$GLOBALS['good'] = 1;
+foreach ([409 => new \RuntimeException('One must not be inside the other.', 409), 500 => false] as $code => $refusal) {
+    reset_table();
+    $GLOBALS['rows'][2]['ip'] = '10.0.0.5';
+    $GLOBALS['refusal'] = $refusal;
+    [$status] = $move('10.0.0.5', '10.0.0.9', 'ens18', true);
+    $results[] = check("a second record that fails with $code moves neither", $code === $status && [] === $GLOBALS['saves']);
+}
+unset($GLOBALS['refusal'], $GLOBALS['good']);
 
 $failed = count(array_filter($results, function ($r) {
     return !$r;

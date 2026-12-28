@@ -76,6 +76,14 @@ class NodeRegisterEndpoint extends FOGBase
      */
     const MAX_BODY = 65536;
     /**
+     * The answer when StoragePaths::assertStoresApart() refuses an address. Its
+     * own text names a folder and a storage node, and the caller is only one
+     * node.
+     *
+     * @var string
+     */
+    const OVERLAP = 'at that address a folder of this node would overlap a storage pool of another storage node';
+    /**
      * The commands.
      *
      * @var string[]
@@ -322,6 +330,9 @@ class NodeRegisterEndpoint extends FOGBase
         } catch (DuplicateKey $e) {
             return [409, 'another storage node already has the name this node would register under'];
         } catch (\Exception $e) {
+            if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+                return [409, self::OVERLAP];
+            }
             // The model refused the record (StorageNode::assertAssignable()).
             return [400, $e->getMessage()];
         }
@@ -429,9 +440,12 @@ class NodeRegisterEndpoint extends FOGBase
         // The new address can say that two records are one machine, so this is
         // the check of StorageNode::save() (#3995).
         $hasPools = (bool)DatabaseManager::tableColumns('storageNodePaths');
+        if ($hasPools) {
+            StoragePaths::lookUpNames();
+        }
         try {
             $moved = self::$DB->retryTransaction(static function () use ($mine, $old, $ip, $interface, $hasPools): int {
-                $extra = $hasPools ? StoragePaths::lockExtraPools() : [];
+                $places = $hasPools ? StoragePaths::lockPlaces() : [];
                 $db = self::$DB->link();
                 $moved = 0;
                 foreach ($mine as $id) {
@@ -451,7 +465,7 @@ class NodeRegisterEndpoint extends FOGBase
                 }
                 if ($hasPools && $moved > 0) {
                     foreach ($mine as $id) {
-                        StoragePaths::assertStoresApart($id, $extra);
+                        StoragePaths::assertStoresApart($id, $places);
                     }
                 }
                 return $moved;
@@ -460,9 +474,7 @@ class NodeRegisterEndpoint extends FOGBase
             if (HTTPResponseCodes::HTTP_CONFLICT !== $e->getCode()) {
                 throw $e;
             }
-            // Not the text of the refusal: it names a folder and a storage
-            // node, and the caller is only one node.
-            return [409, 'at that address a folder of this node would overlap a storage pool of another storage node'];
+            return [409, self::OVERLAP];
         }
         // The records were read above and written here: one that moved in
         // between is not a move that landed.

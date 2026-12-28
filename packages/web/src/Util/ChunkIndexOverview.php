@@ -191,8 +191,7 @@ class ChunkIndexOverview extends FOGBase implements BackgroundOperationProvider
                 return ['root' => null, 'refusal' => 'unknown'];
             }
             // A record for the node's own folder is no additional pool.
-            $isOwn = StoragePaths::samePath((string)$copy['poolPath'], (string)$copy['nodePath'])
-                && StoragePaths::samePath((string)$copy['poolFtpPath'], (string)$copy['nodeFtpPath']);
+            $isOwn = StoragePaths::isOwnPair($copy['poolPath'], $copy['poolFtpPath'], $copy['nodePath'], $copy['nodeFtpPath']);
             if ($external && $isOwn) {
                 return ['root' => (string)$copy['nodeFtpPath'], 'refusal' => ''];
             }

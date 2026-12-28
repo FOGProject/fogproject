@@ -209,24 +209,30 @@ function moveNodeAddress($oldip, $ip, $interface, $holdsIp)
             "refused: another storage node is already registered at $ip",
         ];
     }
-    foreach (Route::getList('storagenode', ['ip' => $oldip]) as $StorageNode) {
-        $node = (new StorageNode($StorageNode->id))->set('ip', $ip);
-        if ($interface !== '') {
-            $node->set('interface', $interface);
-        }
-        try {
-            $saved = $node->save();
-        } catch (\Exception $e) {
-            if (409 !== $e->getCode()) {
-                throw $e;
+    // All records move, or none (#3995). With one at the new address, the check
+    // above would refuse every later try.
+    try {
+        StoragePaths::asOneChange(static function () use ($oldip, $ip, $interface) {
+            foreach (Route::getList('storagenode', ['ip' => $oldip]) as $StorageNode) {
+                $node = (new StorageNode($StorageNode->id))->set('ip', $ip);
+                if ($interface !== '') {
+                    $node->set('interface', $interface);
+                }
+                // GH-2523: a refused save used to answer 200 like a move that landed.
+                if (!$node->save()) {
+                    throw new \RuntimeException("failed: the node record at $oldip was not saved", 500);
+                }
             }
-            // A folder of this node overlaps a storage pool at the new address.
-            return [409, 'refused: ' . $e->getMessage()];
+        }, $ip);
+    } catch (\RuntimeException $e) {
+        if (500 === $e->getCode()) {
+            return [500, $e->getMessage()];
         }
-        // GH-2523: a refused save used to answer 200 like a move that landed.
-        if (!$saved) {
-            return [500, "failed: the node record at $oldip was not saved"];
+        if (409 !== $e->getCode()) {
+            throw $e;
         }
+        // A folder of this node overlaps a storage pool at the new address.
+        return [409, 'refused: ' . $e->getMessage()];
     }
     return [200, ''];
 }
@@ -474,9 +480,7 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
                 // installer. A path that fails it is never printed: a line
                 // break in it would make a second line, and root would
                 // export the folder that line names.
-                if (!preg_match(StoragePaths::POOL_PATH, $path)
-                    || array_intersect(['.', '..'], explode('/', $path))
-                ) {
+                if (!StoragePaths::isPoolPath($path)) {
                     if (!$isUnknown && !$aliases) {
                         printf("skip\t%d\tpath\t\n", $id);
                     }

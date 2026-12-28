@@ -310,8 +310,9 @@ class StorageNode extends FOGController
         $state = [$this->data, $this->original, $this->dirty, $this->editWritten];
         $saved = null;
         try {
+            StoragePaths::lookUpNames((string)$this->get('ip'));
             return self::$DB->transaction(function () use ($nodeID, &$saved) {
-                $extra = StoragePaths::lockExtraPools();
+                $places = StoragePaths::lockPlaces();
                 // The columns of PLACE_FIELDS.
                 $paths = self::$DB->link()->prepare(
                     'SELECT ngmRootPath, ngmFTPPath, ngmHostname, ngmIsExternal, ngmSnapinPath, ngmSSLPath'
@@ -336,7 +337,7 @@ class StorageNode extends FOGController
                 // The edit page sets each field that it shows, so a field that
                 // was set is no proof of a change. The stored row is.
                 if (!$before || $before !== $after) {
-                    StoragePaths::assertStoresApart((int)$this->get('id'), $extra);
+                    StoragePaths::assertStoresApart((int)$this->get('id'), $places);
                 }
                 return $saved;
             });
@@ -1717,36 +1718,38 @@ class StorageNode extends FOGController
      * Two addresses of another machine look like two machines, unless a record
      * with one of them has the other as an extra address.
      *
-     * @param string $one      a node's address or name, as stored
-     * @param string $two      the other one
-     * @param bool   $isLocked true in a transaction that holds the lock of the
-     *                         nodes: read the extra addresses that are stored
-     *                         now, not the snapshot of the transaction
+     * @param string        $one  a node's address or name, as stored
+     * @param string        $two  the other one
+     * @param callable|null $look host => [addresses of the name, extra addresses
+     *                            of the nodes with that host], for a caller that
+     *                            compares many. Null looks both up now.
      *
      * @throws \PDOException when the read fails, so the caller refuses
      *
      * @return bool|null null when nobody can tell: one does not resolve, or
      *                   one is known by IPv4 only and the other by IPv6 only
      */
-    public static function sameMachine(string $one, string $two, bool $isLocked = false): ?bool
+    public static function sameMachine(string $one, string $two, ?callable $look = null): ?bool
     {
         if (0 === strcasecmp(self::canonicalIP($one), self::canonicalIP($two))) {
             return true;
         }
-        $extra = self::$DB->link()->prepare(
-            'SELECT `naAddress` FROM `nodeAddresses`'
-            . ' JOIN `nfsGroupMembers` ON `ngmID` = `naStorageNodeID` WHERE `ngmHostname` = ?'
-            . ($isLocked ? ' LOCK IN SHARE MODE' : '')
-        );
+        $look = $look ?? static function (string $host): array {
+            $extra = self::$DB->link()->prepare(
+                'SELECT `naAddress` FROM `nodeAddresses`'
+                . ' JOIN `nfsGroupMembers` ON `ngmID` = `naStorageNodeID` WHERE `ngmHostname` = ?'
+            );
+            $extra->execute([$host]);
+            return [NetworkScopes::nodeAddresses(self::canonicalIP($host)), $extra->fetchAll(\PDO::FETCH_COLUMN)];
+        };
         // One spelling, and an IPv4-mapped address is the IPv4 address in it.
         $binary = [NetworkScopes::class, 'addressBinary'];
         $known = [];
         $resolved = true;
         foreach ([$one, $two] as $host) {
-            $found = NetworkScopes::nodeAddresses(self::canonicalIP($host));
+            list($found, $extra) = $look($host);
             $resolved = $resolved && $found;
-            $extra->execute([$host]);
-            $all = array_merge($found, $extra->fetchAll(\PDO::FETCH_COLUMN));
+            $all = array_merge($found, $extra);
             $known[] = array_map('inet_ntop', array_filter(array_map($binary, $all)));
         }
         list($ones, $twos) = $known;

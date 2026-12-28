@@ -545,7 +545,7 @@ final class StoragePools extends FOGBase
             $refuse(HTTPResponseCodes::HTTP_CONFLICT, _('A NAS storage node has one storage folder only.'));
         }
         $path = rtrim($path, '/');
-        if (!preg_match(StoragePaths::POOL_PATH, $path) || array_intersect(['.', '..'], explode('/', $path))) {
+        if (!StoragePaths::isPoolPath($path)) {
             $refuse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 _('Enter a full path of letters, digits, spaces and the characters . _ - with no . or .. folder.')
@@ -590,8 +590,13 @@ final class StoragePools extends FOGBase
         }
         $looked['ownUuid'] = StoragePaths::normalizeUuid((string)($answer['facts'][(string)$node->get('path')]['uuid'] ?? ''));
         foreach ($stores as $store) {
-            // A link of another store can lead to this folder.
-            $real = (string)($answer['facts'][$store['path']]['realpath'] ?? '');
+            // A link of another store can lead to this folder. With no facts
+            // nobody knows. A folder that is not there has facts, with no path.
+            $real = $answer['facts'][$store['path']]['realpath'] ?? null;
+            if (null === $real) {
+                $refuse(HTTPResponseCodes::HTTP_CONFLICT, StoragePaths::unreadText($store, (int)$node->get('id')));
+                break;
+            }
             if ('' !== $real && StoragePaths::overlaps($path, $real) && !StoragePaths::overlaps($path, $store['path'])) {
                 $refuse(HTTPResponseCodes::HTTP_CONFLICT, StoragePaths::overlapText($path, $store, (int)$node->get('id')));
                 break;

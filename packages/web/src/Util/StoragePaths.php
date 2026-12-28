@@ -12,6 +12,7 @@ namespace FOG\Util;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Db\DatabaseManager;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\RecycleBin;
@@ -19,6 +20,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Items\User;
 use FOG\Managers\ImageRestoreManager;
+use FOG\Net\NetworkScopes;
 use FOG\Net\UploadToken;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Service\ImagePull;
@@ -34,6 +36,12 @@ class StoragePaths extends FOGBase
      * @var string
      */
     const POOL_PATH = '~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D';
+    /**
+     * The answer of lockPlaces() before the first save of asOneChange().
+     *
+     * @var array|null
+     */
+    private static $_before = null;
     /**
      * The configured pool aliases on some nodes, including disabled pools.
      *
@@ -443,8 +451,7 @@ class StoragePaths extends FOGBase
     /** Does a selection have both paths of its node, so that it is the node's own folder? */
     private static function isOwnRow(array $row, string $pool): bool
     {
-        return self::samePath((string)$row[$pool . 'Path'], (string)$row['legacyPath'])
-            && self::samePath((string)$row[$pool . 'FtpPath'], (string)$row['legacyFtpPath']);
+        return self::isOwnPair($row[$pool . 'Path'], $row[$pool . 'FtpPath'], $row['legacyPath'], $row['legacyFtpPath']);
     }
 
     /** A pool explicitly assigned to an image is managed also when it has only one of the two paths of the node. */
@@ -1014,9 +1021,7 @@ class StoragePaths extends FOGBase
             [$nodeID]
         )->fetchAll(\PDO::FETCH_ASSOC);
         foreach ($pools as $pool) {
-            if (rtrim((string)$pool['snpPath'], '/') === rtrim((string)$pool['ngmRootPath'], '/')
-                && rtrim((string)$pool['snpFtpPath'], '/') === rtrim((string)$pool['ngmFTPPath'], '/')
-            ) {
+            if (self::isOwnPool($pool, $pool)) {
                 $own = $own ?? (int)$pool['snpID'];
             } elseif ((int)$pool['snpDefault'] && !(int)$pool['ngmIsExternal']) {
                 $elsewhere = true;
@@ -1478,19 +1483,18 @@ class StoragePaths extends FOGBase
      * host keys that they reported. A record counts too when it is the same
      * machine as another one of the list.
      *
-     * @param array<int, array<string, mixed>> $nodes    As nodeRows() gives them.
-     * @param bool                             $isLocked Read what is stored now,
-     *                                                   not the snapshot of the
-     *                                                   transaction.
+     * @param array<int, array<string, mixed>>                     $nodes As nodeRows() gives them.
+     * @param array{keys: array<int, array>, extra: array<string, string[]>} $marks As machineMarks() gives them.
      *
      * @return array{0: array<int, true>, 1: array<int, true>} by node ID: the
      *   records of the machine, and those that nobody can tell about
      */
-    private static function machineOf(int $nodeID, array $nodes, bool $isLocked): array
+    private static function machineOf(int $nodeID, array $nodes, array $marks): array
     {
-        $keys = self::statement(
-            'SELECT niNodeID, niFingerprint, niSshHostKeys FROM nodeIdentities' . ($isLocked ? ' LOCK IN SHARE MODE' : '')
-        )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+        $keys = $marks['keys'];
+        $look = static function (string $host) use ($marks): array {
+            return [self::hostAddresses($host), $marks['extra'][self::hostKey($host)] ?? []];
+        };
         $here = [$nodeID => true];
         $unknown = [];
         for ($todo = [$nodeID]; $todo;) {
@@ -1499,7 +1503,7 @@ class StoragePaths extends FOGBase
                 // An empty value is on no other record.
                 $isSame = [] !== array_filter(array_intersect_assoc($keys[$one] ?? [], $keys[$id] ?? []))
                     ? true
-                    : StorageNode::sameMachine((string)$nodes[$one]['ngmHostname'], (string)$node['ngmHostname'], $isLocked);
+                    : StorageNode::sameMachine((string)$nodes[$one]['ngmHostname'], (string)$node['ngmHostname'], $look);
                 if (true === $isSame) {
                     $here[$id] = true;
                     $todo[] = $id;
@@ -1509,6 +1513,62 @@ class StoragePaths extends FOGBase
             }
         }
         return [$here, array_diff_key($unknown, $here)];
+    }
+
+    /**
+     * What tells that two records are one machine, apart from their addresses:
+     * the keys by node, and the extra addresses by the host name of the node.
+     *
+     * @param bool $isLocked Read what is stored now, not the snapshot of the
+     *                       transaction.
+     *
+     * @return array{keys: array<int, array>, extra: array<string, string[]>}
+     */
+    private static function machineMarks(bool $isLocked): array
+    {
+        $lock = $isLocked ? ' LOCK IN SHARE MODE' : '';
+        $marks = ['extra' => []];
+        $marks['keys'] = self::statement('SELECT niNodeID, niFingerprint, niSshHostKeys FROM nodeIdentities' . $lock)
+            ->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+        $rows = self::statement(
+            'SELECT ngmHostname, naAddress FROM nodeAddresses JOIN nfsGroupMembers ON ngmID = naStorageNodeID' . $lock
+        )->fetchAll(\PDO::FETCH_NUM);
+        foreach ($rows as [$host, $address]) {
+            $marks['extra'][self::hostKey((string)$host)][] = (string)$address;
+        }
+        return $marks;
+    }
+
+    /** One spelling of a host name: the database compares it with no look at case. */
+    private static function hostKey(string $host): string
+    {
+        return strtolower(rtrim($host));
+    }
+
+    /**
+     * The addresses of a host name. Each name is looked up once in a request,
+     * so the second look, under the lock, does not wait for a name server.
+     *
+     * @return string[]
+     */
+    private static function hostAddresses(string $host): array
+    {
+        return NetworkScopes::addressesByNode([['address' => self::canonicalIP($host)]])[0];
+    }
+
+    /**
+     * Look up the names of the storage nodes before a change takes the locks. A
+     * name server can be slow, and every other change of a node would wait for
+     * it. With no extra pool nobody asks for an address, so nothing is done.
+     *
+     * @param string $host The new address of the changed record, if it has one.
+     */
+    public static function lookUpNames(string $host = ''): void
+    {
+        $places = self::places(false);
+        foreach ($places['extra'] ? array_merge([$host], array_column($places['nodes'], 'ngmHostname')) : [] as $name) {
+            self::hostAddresses((string)$name);
+        }
     }
 
     /**
@@ -1563,12 +1623,8 @@ class StoragePaths extends FOGBase
      */
     public static function overlapText(string $path, array $store, int $nodeID): string
     {
-        // The installer and a service have no user to hide a name from.
-        $isHidden = self::$FOGUser instanceof User && self::$FOGUser->isValid() && !Authorization::can('storagenode.view');
-        foreach ([$nodeID, (int)$store['node']] as $id) {
-            if ($isHidden || !Authorization::objectInScope('storagenode', $id)) {
-                return _('A folder of this storage node overlaps a folder of another storage node on the same machine. One must not be inside the other.');
-            }
+        if (!self::canName($nodeID, (int)$store['node'])) {
+            return _('A folder of this storage node overlaps a folder of another storage node on the same machine. One must not be inside the other.');
         }
         return sprintf(
             _('The folder %1$s overlaps the folder %2$s of the storage node %3$s. One must not be inside the other.'),
@@ -1576,6 +1632,40 @@ class StoragePaths extends FOGBase
             rtrim($store['path'], '/') ?: '/',
             $store['name']
         );
+    }
+
+    /**
+     * What a user reads when the node gave no facts of the folder of a store, so
+     * that a link in it can lead to the new pool. As overlapText().
+     *
+     * @param array $store  As storesOf() gives it.
+     * @param int   $nodeID The node that was asked.
+     */
+    public static function unreadText(array $store, int $nodeID): string
+    {
+        if (!self::canName($nodeID, (int)$store['node'])) {
+            return _('FOG could not read a folder of another storage node on the same machine, so it cannot tell whether the new folder overlaps it.');
+        }
+        return sprintf(
+            _('FOG could not read the folder %1$s of the storage node %2$s, so it cannot tell whether the new folder overlaps it.'),
+            rtrim($store['path'], '/') ?: '/',
+            $store['name']
+        );
+    }
+
+    /** Can the user see all of these storage nodes, so that a text can name them? */
+    private static function canName(int ...$nodeIDs): bool
+    {
+        // The installer and a service have no user to hide a name from.
+        if (self::$FOGUser instanceof User && self::$FOGUser->isValid() && !Authorization::can('storagenode.view')) {
+            return false;
+        }
+        foreach ($nodeIDs as $id) {
+            if (!Authorization::objectInScope('storagenode', $id)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -1604,7 +1694,7 @@ class StoragePaths extends FOGBase
     {
         $isLocked = null !== $nodes;
         $nodes = $nodes ?? self::nodeRows(false);
-        [$here, $unknown] = self::machineOf($nodeID, $nodes, $isLocked);
+        [$here, $unknown] = self::machineOf($nodeID, $nodes, self::machineMarks($isLocked));
         $stores = self::storesOf(array_intersect_key($nodes, $here), $isLocked);
         $problems = [];
         foreach ($stores as $store) {
@@ -1620,54 +1710,98 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * Lock every storage node record before a change of one, and list the extra
-     * pools: each one with another path than its node. assertStoresApart() takes
-     * the list after the change.
+     * Every storage node record, every folder, and the extra pools by ID: each
+     * one with another path than its node.
      *
-     * @return int[]
+     * @return array{nodes: array<int, array<string, mixed>>, stores: array<int, array{node: int, name: string, pool: ?int, path: string}>, extra: array<int, true>}
      */
-    public static function lockExtraPools(): array
+    private static function places(bool $isLocked): array
     {
-        $nodes = self::nodeRows(true);
+        $nodes = self::nodeRows($isLocked);
+        $stores = self::storesOf($nodes, $isLocked);
         $extra = [];
-        foreach (self::storesOf($nodes, true) as $store) {
+        foreach ($stores as $store) {
             if (null !== $store['pool']) {
                 $extra[$store['pool']] = $extra[$store['pool']]
                     ?? !self::samePath($store['path'], (string)$nodes[$store['node']]['ngmRootPath']);
             }
         }
-        return array_keys(array_filter($extra));
+        return ['nodes' => $nodes, 'stores' => $stores, 'extra' => array_filter($extra)];
+    }
+
+    /**
+     * Lock every storage node record before a change of one, and keep how it is
+     * now. assertStoresApart() takes the answer after the change. In
+     * asOneChange() it is how it was before the first change.
+     *
+     * @return array as places(), with the marks of machineMarks()
+     */
+    public static function lockPlaces(): array
+    {
+        if (null !== self::$_before) {
+            return self::$_before;
+        }
+        $places = self::places(true);
+        // After the change nobody can read what joined two records before.
+        return $places + ['marks' => $places['extra'] ? self::machineMarks(true) : ['keys' => [], 'extra' => []]];
+    }
+
+    /**
+     * Save several node records as one change: all of them, or none. Each save
+     * is compared with the state before the first one. Otherwise two records
+     * that move together look apart after the first save and joined again after
+     * the second one.
+     *
+     * @param callable $work Does the saves. It can run again, as in
+     *                       retryTransaction(), and it throws to undo them.
+     * @param string   $host The new address of the records.
+     *
+     * @return mixed what $work returns
+     */
+    public static function asOneChange(callable $work, string $host)
+    {
+        $hasPools = (bool)DatabaseManager::tableColumns('storageNodePaths');
+        if ($hasPools) {
+            self::lookUpNames($host);
+        }
+        return self::$DB->retryTransaction(static function () use ($work, $hasPools) {
+            self::$_before = $hasPools ? self::lockPlaces() : null;
+            try {
+                return $work();
+            } finally {
+                self::$_before = null;
+            }
+        });
     }
 
     /**
      * Refuse the change of a node record when a folder of its machine now
      * overlaps an extra pool there, or when an external node has one. The caller
-     * wrote the change in the transaction of lockExtraPools(), and rolls back.
+     * wrote the change in the transaction of lockPlaces(), and rolls back.
+     *
+     * Two folders that overlapped on one machine before the change refuse
+     * nothing: this change did not do it, and it must not block an address move.
      *
      * With no extra pool nothing is asked, so the save is as it was. A name is
      * looked up only when the texts of two folders overlap. A record that nobody
      * can place refuses nothing here: an add of a pool asks for that.
      *
-     * @param int[] $extra The answer of lockExtraPools().
+     * @param array $before The answer of lockPlaces().
      *
      * @throws \RuntimeException code 409
      */
-    public static function assertStoresApart(int $nodeID, array $extra): void
+    public static function assertStoresApart(int $nodeID, array $before): void
     {
+        ['nodes' => $nodes, 'stores' => $stores, 'extra' => $extra] = self::places(true);
         // A new root path can also turn the record of the old folder into an
         // extra pool, or name the folder of one, so both looks count.
-        $extra = array_merge($extra, self::lockExtraPools());
-        if (!$extra) {
+        $extra += $before['extra'];
+        if (!$extra || !isset($nodes[$nodeID])) {
             return;
         }
-        $nodes = self::nodeRows(true);
-        if (!isset($nodes[$nodeID])) {
-            return;
-        }
-        $stores = self::storesOf($nodes, true);
         $pairs = [];
         foreach ($stores as $pool) {
-            if (!in_array($pool['pool'], $extra, true)) {
+            if (null === $pool['pool'] || !isset($extra[$pool['pool']])) {
                 continue;
             }
             if ($pool['node'] === $nodeID && (int)$nodes[$nodeID]['ngmIsExternal']) {
@@ -1685,12 +1819,37 @@ class StoragePaths extends FOGBase
         if (!$pairs) {
             return;
         }
-        $here = self::machineOf($nodeID, $nodes, true)[0];
+        $here = self::machineOf($nodeID, $nodes, self::machineMarks(true))[0];
         foreach ($pairs as [$store, $pool]) {
-            if (isset($here[$store['node']], $here[$pool['node']])) {
+            if (isset($here[$store['node']], $here[$pool['node']]) && !self::wasOverlap($store, $pool, $before)) {
                 throw new \RuntimeException(self::overlapText($store['path'], $pool, (int)$store['node']), HTTPResponseCodes::HTTP_CONFLICT);
             }
         }
+    }
+
+    /**
+     * Were these two folders there before the change, on one machine, and was
+     * the pool an extra one then too?
+     *
+     * @param array $store  As storesOf() gives it.
+     * @param array $pool   The store of the extra pool.
+     * @param array $before The answer of lockPlaces().
+     */
+    private static function wasOverlap(array $store, array $pool, array $before): bool
+    {
+        if (!isset($before['extra'][$pool['pool']])) {
+            return false;
+        }
+        foreach ([$store, $pool] as $one) {
+            $isKnown = false;
+            foreach ($before['stores'] as $old) {
+                $isKnown = $isKnown || ($old['node'] === $one['node'] && $old['pool'] === $one['pool'] && self::samePath($old['path'], $one['path']));
+            }
+            if (!$isKnown) {
+                return false;
+            }
+        }
+        return isset(self::machineOf((int)$pool['node'], $before['nodes'], $before['marks'])[0][$store['node']]);
     }
 
     /**
@@ -1717,9 +1876,7 @@ class StoragePaths extends FOGBase
     ): int {
         $uuid = self::normalizeUuid($uuid);
         $path = rtrim($path, '/');
-        if (null === $uuid || $minFree < 0 || !preg_match(self::POOL_PATH, $path)
-            || array_intersect(['.', '..'], explode('/', $path)) || SyncPathRules::isPoolAliasPath($path)
-        ) {
+        if (null === $uuid || $minFree < 0 || !self::isPoolPath($path) || SyncPathRules::isPoolAliasPath($path)) {
             throw new \InvalidArgumentException(_('A storage pool needs an absolute path, filesystem UUID and valid minimum free space'));
         }
         return (int)self::$DB->transaction(static function () use ($nodeID, $path, $uuid, $minFree, $seen, $ownUuid) {
@@ -1793,6 +1950,21 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * Are the two paths of a pool both those of its node? Then the pool is the
+     * node's own folder. A column can be NULL.
+     */
+    public static function isOwnPair(?string $path, ?string $ftpPath, ?string $root, ?string $rootFtp): bool
+    {
+        return self::samePath((string)$path, (string)$root) && self::samePath((string)$ftpPath, (string)$rootFtp);
+    }
+
+    /** Can a pool have this path? A path with a . or .. folder has a second name. */
+    public static function isPoolPath(string $path): bool
+    {
+        return 1 === preg_match(self::POOL_PATH, $path) && !array_intersect(['.', '..'], explode('/', $path));
+    }
+
+    /**
      * Lock a pool of a node. The caller holds the lock of the node.
      *
      * @param array<string, mixed> $node The node row.
@@ -1829,8 +2001,7 @@ class StoragePaths extends FOGBase
      */
     private static function isOwnPool(array $pool, array $node): bool
     {
-        return self::samePath((string)$pool['snpPath'], (string)$node['ngmRootPath'])
-            && self::samePath((string)$pool['snpFtpPath'], (string)$node['ngmFTPPath']);
+        return self::isOwnPair($pool['snpPath'], $pool['snpFtpPath'], $node['ngmRootPath'], $node['ngmFTPPath']);
     }
 
     /**
@@ -2094,9 +2265,12 @@ class StoragePaths extends FOGBase
      * Change the pool default, preserving the old effective placement of
      * each known copy without an explicit assignment on this node.
      * The legacy transport fields stay available to unconverted consumers.
+     *
+     * @throws \RuntimeException code 404 or 409
      */
     public static function changeDefault(int $nodeID, int $pathID): void
     {
+        self::assertMainServer();
         self::$DB->transaction(static function () use ($nodeID, $pathID) {
             $node = self::lockNativeNode($nodeID);
             $target = self::lockPool($node, $pathID);
@@ -2139,7 +2313,8 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * Remove an unused additional pool without changing a live capture's route.
+     * Remove a pool that is not the default and that nothing uses. It can be the
+     * record of the node's own folder. The files stay.
      *
      * @return array{path: string, own: bool, default: bool, enabled: bool, minFree: int, uuid: string}
      *   the pool that is gone
@@ -2148,9 +2323,7 @@ class StoragePaths extends FOGBase
      */
     public static function removePool(int $nodeID, int $pathID): array
     {
-        if (NodeWrites::active()) {
-            throw new \RuntimeException(_('Storage pools must be removed on the main server'), HTTPResponseCodes::HTTP_CONFLICT);
-        }
+        self::assertMainServer();
         return self::$DB->transaction(static function () use ($nodeID, $pathID): array {
             $pool = self::lockPool(self::lockNativeNode($nodeID), $pathID);
             if ($pool['default']) {

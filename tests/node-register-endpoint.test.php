@@ -398,6 +398,16 @@ $t->check(
     false !== strpos($out['error'], 'overlap') && false === strpos($out['error'], $rootA)
     && false === strpos($out['error'], (string)regRows($pdo, '10.0.5.2')[0]['ngmMemberName'])
 );
+// The same for a new record from an extra address of node B.
+$count = regCount($pdo);
+list($h, $b) = regMac('newNode', ['ip' => '10.0.5.50', 'name' => 'nodenew', 'path' => $rootA . '/pool/in'] + $newFields, $now);
+list($code, $out) = regCall($h, $b, $now, '10.0.5.50');
+$t->check(
+    'a new node with a folder in a pool of the same machine is refused (409), with no row and no name: ' . json_encode($out),
+    409 === $code && $count === regCount($pdo) && NodeRegisterEndpoint::OVERLAP === $out['error']
+    && false === strpos($out['error'], $rootA)
+    && false === strpos($out['error'], (string)regRows($pdo, '10.0.5.2')[0]['ngmMemberName'])
+);
 $pdo->exec('DELETE FROM `nodeAddresses`');
 list($h, $b) = regKey($fileA, $fpA, $move, $now);
 list($code, $out) = regCall($h, $b, $now, '10.0.5.50');

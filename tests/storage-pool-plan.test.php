@@ -88,6 +88,13 @@ class StoragePaths
     public static $pools = [];
     public static $mounted = [];
     public static $asked = [];
+    /** The body of the real isPoolPath(), as text. */
+    const PATH_RULE = 'return 1 === preg_match(self::POOL_PATH, $path) && !array_intersect([\'.\', \'..\'], explode(\'/\', $path));';
+
+    public static function isPoolPath(string $path): bool
+    {
+        return eval(self::PATH_RULE);
+    }
 
     /**
      * @param string $address The address.
@@ -343,6 +350,10 @@ check('the pattern of the stand-in is the one of FOG', false !== strpos(
     (string) file_get_contents(dirname(__DIR__) . '/packages/web/src/Util/StoragePaths.php'),
     'const POOL_PATH = ' . var_export(StoragePaths::POOL_PATH, true) . ';'
 ));
+check('the path rule of the stand-in is the one of FOG', false !== strpos(
+    (string) file_get_contents(dirname(__DIR__) . '/packages/web/src/Util/StoragePaths.php'),
+    "function isPoolPath(string \$path): bool\n    {\n        " . StoragePaths::PATH_RULE . "\n"
+));
 
 // The whole script in a child: the exit status, and what reaches stdout. The
 // stand-in opens the buffer that base.inc.php opens.
@@ -363,6 +374,7 @@ file_put_contents(
     . ' if (!function_exists("_")) { function _($s) { return $s; } } }'
     . ' namespace FOG\Util { class StoragePaths {'
     . ' const POOL_PATH = ' . var_export(StoragePaths::POOL_PATH, true) . ';'
+    . ' public static function isPoolPath(string $path): bool { ' . StoragePaths::PATH_RULE . ' }'
     . ' public static function installerPools(string $ip): array {'
     . ' if ("fault" === getenv("PLAN_ROWS")) { throw new \PDOException("database fault"); }'
     . ' return json_decode((string) getenv("PLAN_ROWS"), true); }'
