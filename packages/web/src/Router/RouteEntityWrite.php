@@ -4317,6 +4317,9 @@ final class RouteEntityWrite extends FOGBase
     {
         try {
             self::_refuseDroppedUpload();
+            // As GET /storagegroup/{id} (#4143). The v1 path has no class
+            // segment, so the dispatcher did not ask.
+            Authorization::assertApiObjectScope('storagegroup', (int)$id);
             $StorageGroup = new StorageGroup((int)$id);
             if (!$StorageGroup->isValid()) {
                 throw new RouteProblem(

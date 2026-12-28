@@ -180,31 +180,35 @@ class Route extends FOGBase
      * IDEMPOTENT_POST_EXCLUDED, and tests/api-idempotency-coverage.test.php
      * fails a new one that is in neither.
      *
-     * @var array<string, true>
+     * The value is the class of the object that the ID in the path names. It
+     * is '' for a route with none. Idempotency checks that the caller may see
+     * that object before it sends a stored answer (#4143).
+     *
+     * @var array<string, string>
      */
     const IDEMPOTENT_POST_ROUTES = [
-        'join' => true,
-        'classimport' => true,
-        'snapinCreateWithFile' => true,
-        'uploadSnapinFiles' => true,
-        'pluginInstall' => true,
-        'imagerestore' => true,
-        'imageverify' => true,
-        'imagewimimport' => true,
-        'imagewimedition' => true,
-        'imageenginechange' => true,
-        'imageengineretry' => true,
-        'imageenginecancel' => true,
-        'storagepoolcreate' => true,
-        'networkleaseimport' => true,
-        'webhooktest' => true,
-        'webhookredeliver' => true,
-        'agentenrollmentdecide' => true,
-        'agentseatremove' => true,
-        'savedfilters' => true,
-        'userpref' => true,
-        'settingsCacheFlush' => true,
-        'settingsCacheRefresh' => true,
+        'join' => '',
+        'classimport' => '',
+        'snapinCreateWithFile' => '',
+        'uploadSnapinFiles' => 'storagegroup',
+        'pluginInstall' => 'plugin',
+        'imagerestore' => 'image',
+        'imageverify' => 'image',
+        'imagewimimport' => 'image',
+        'imagewimedition' => 'image',
+        'imageenginechange' => 'image',
+        'imageengineretry' => 'image',
+        'imageenginecancel' => 'image',
+        'storagepoolcreate' => 'storagenode',
+        'networkleaseimport' => '',
+        'webhooktest' => 'webhookendpoint',
+        'webhookredeliver' => 'webhookdelivery',
+        'agentenrollmentdecide' => 'agentenrollment',
+        'agentseatremove' => 'host',
+        'savedfilters' => '',
+        'userpref' => '',
+        'settingsCacheFlush' => '',
+        'settingsCacheRefresh' => '',
     ];
     /**
      * The POST routes that do not read Idempotency-Key in the dispatcher,
@@ -4203,6 +4207,8 @@ class Route extends FOGBase
         $id = self::_answer(static function () use ($class) {
             return RouteEntityWrite::create($class);
         });
+        // The read below answers 404 when another request deleted it since.
+        Idempotency::changed();
         // The body of a create is the new object, shaped as a v1 read.
         RoutePrefixShim::_armV1(self::_scope(), 'single', $class);
         // The related rows are the ones a GET shows the caller (#3427).
@@ -4234,6 +4240,8 @@ class Route extends FOGBase
         $id = self::_handle(static function () {
             return RouteEntityWrite::createSnapinWithFile();
         });
+        // As in create(): the read below can answer 404.
+        Idempotency::changed();
         // Printed here with the code, which ends the request: the
         // dispatcher's own print sends 200.
         RoutePrefixShim::_armV1(self::_scope(), 'single', 'snapin');

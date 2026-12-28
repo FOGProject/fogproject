@@ -806,8 +806,8 @@ $t->check(
     && 1 === (int)$one("SELECT COUNT(*) FROM `groups` WHERE `groupName` = 'v2 idempotent'")
 );
 $t->check(
-    'the stored hash names version 2, and that the token has no scope list',
-    hash('sha256', hash('sha256', "v2\nPOST\n/fog/api/v2/groups\n" . json_encode(['name' => 'v2 idempotent'])) . "\nnull")
+    'the stored hash names version 2, and the access: no scope list, full access',
+    hash('sha256', hash('sha256', "v2\nPOST\n/fog/api/v2/groups\n" . json_encode(['name' => 'v2 idempotent'])) . "\n" . '[null,false,["*"],null]')
         === $pdo->query("SELECT `ikRequestHash` FROM `apiIdempotencyKeys` WHERE `ikKey` = 'v2-key-1'")->fetchColumn()
 );
 $refused('the same key for another body', $call('POST', '/groups', ['name' => 'other'], $key), 422, 'idempotency.key_reused');

@@ -1725,8 +1725,8 @@ class OpenAPI extends FOGBase
                 '`request.precondition_failed` and nothing changes; send it',
                 'as `If-None-Match` on a GET to get a 304. A create or a',
                 'task create with an `Idempotency-Key` header runs once: a',
-                'repeat gets the stored answer with `Idempotent-Replayed:',
-                'true`. Every list is ordered by the primary key as its last',
+                'repeat with the same access gets the stored answer with',
+                '`Idempotent-Replayed: true`. Every list is ordered by the primary key as its last',
                 'sort key, so paging with start and length repeats and',
                 'skips no row. Rate limits answer 429 with `Retry-After` and',
                 'the `RateLimit` and `RateLimit-Policy` headers; the',
@@ -6692,8 +6692,9 @@ class OpenAPI extends FOGBase
     private static function _idempotencyKeyReused()
     {
         return _('The Idempotency-Key was already used by this user for a '
-            . 'request with another method, path or body '
-            . '(`idempotency.key_reused`).');
+            . 'request with another method, path or body, or with other '
+            . 'permissions, sites or token scopes '
+            . '(`idempotency.key_reused`). The first request may have run.');
     }
     /**
      * The 503 text for a request whose idempotency store cannot be used.
@@ -11341,7 +11342,9 @@ class OpenAPI extends FOGBase
                     . 'user runs; a repeat with the same method, path and '
                     . 'body gets the stored answer with `Idempotent-Replayed: '
                     . 'true`. The same key with another request answers 422 '
-                    . '`idempotency.key_reused`; a repeat while the first '
+                    . '`idempotency.key_reused`, and so does a repeat by a '
+                    . 'caller with other permissions, sites or token scopes; '
+                    . 'a repeat while the first '
                     . 'still runs answers 409 `idempotency.in_progress`. A '
                     . '5xx is not stored, so that request may be retried. A '
                     . 'stored answer is kept 24 hours. The store fails '

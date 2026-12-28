@@ -147,7 +147,8 @@ final class V2OpenAPI extends FOGBase
      */
     const SECRET_TEXT = ' No other operation answers this secret. Send an Idempotency-Key: the same request with '
         . 'the same key gets the same secret again for 24 hours, and only for the same user or OAuth client with the '
-        . 'same scopes. The server keeps the answer encrypted.';
+        . 'same scopes, permissions and sites. After a change of one of them, or when the object was deleted, the key answers 422. The server keeps the '
+        . 'answer encrypted.';
     /**
      * What the Remote FOG export says about the records of a class that it
      * leaves out (ADR 0055, D10).
@@ -772,10 +773,10 @@ final class V2OpenAPI extends FOGBase
             ) {
                 $headers['Retry-After'] = 'RetryAfter';
             }
-            // Idempotency stores every answer below 500 that comes after the
-            // sign-in and the rate limit, and sends it again. The 404 of a
-            // missing object is stored only when the object went away while the
-            // request ran (#3769).
+            // Idempotency stores the answers below 500 that come after the
+            // sign-in and the rate limit, and sends them again. A 404 is stored
+            // only when the request changed something first, and a 403 is not
+            // (#4143). Version 2 is frozen, so its 403 keeps the header here.
             if ($keyed && $status < 500 && 401 !== $status && 429 !== $status) {
                 $headers['Idempotent-Replayed'] = 'IdempotentReplayed';
             }
@@ -2067,7 +2068,7 @@ final class V2OpenAPI extends FOGBase
             ],
             'IdempotencyKey' => $header(
                 'Idempotency-Key',
-                'Makes a retry safe: the same key and request answers the first answer again for 24 hours. A token with another scope list gets a 422.'
+                'Makes a retry safe: the same key and request answers the first answer again for 24 hours. A caller with other permissions, sites or token scopes gets a 422.'
             ),
             'IfMatch' => $header('If-Match', 'The `etag` field of the version to change, as it is in the body. Another version answers 412, and so does a weak tag. A web server can change the ETag header when it compresses an answer, so do not send that one.'),
             'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),
