@@ -438,6 +438,15 @@ $t->check(
 
 // A missing mount marker defers only the image assigned to that pool.
 unlink($otherThere . '/.mntcheck');
+// The own folder of a node is not managed, also when the image has a record for
+// it (StoragePaths::placement(), #3995): it can be a link and has no marker.
+$own = $linked;
+$own[2]['managed'] = false;
+$t->check(
+    'the push goes to the own folder of a node when that is a link with no .mntcheck',
+    1 === compare(['legacy.img' => 'same'], ['legacy.img' => 'same'], false, null, $own)[0]
+        && 0 === logged('/expected the storage pool folder|assigned storage pool is unavailable/')
+);
 putImage($mdir, ['independent.img' => 'independent source'], 'img2');
 putImage($tdir, [], 'img2');
 $started = [];
