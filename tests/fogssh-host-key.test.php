@@ -81,7 +81,7 @@ namespace FOG\Net {
         if ($GLOBALS['hk']['noFingerprint']) {
             return false;
         }
-        $hash = $flags & \SSH2_FINGERPRINT_SHA256 ? 'sha256' : 'sha1';
+        $hash = $flags & \constant('SSH2_FINGERPRINT_SHA256') ? 'sha256' : 'sha1';
         return strtoupper(hash($hash, (string)base64_decode($GLOBALS['hk']['links'][(int)$link][1], true)));
     }
     /** Stub: closes the link. */
