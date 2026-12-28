@@ -364,7 +364,7 @@ class SnapinManagement extends FOGPage
         if ($storagegroup > 0) {
             $sgID = $storagegroup;
         } else {
-            $sgID = self::minId(Route::getIds('storagegroup', false));
+            $sgID = Snapin::defaultStorageGroupID();
         }
         $StorageGroup = new StorageGroup($sgID);
         $StorageGroups = (new StorageGroupManager())
