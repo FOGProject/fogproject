@@ -188,7 +188,8 @@ $t->check('only one object was created', 1 === $count("SELECT COUNT(*) FROM `os`
 $r = $post('/fog/os', '{"name":"race"}', 'k-race');
 $t->check('after that the repeat is the stored answer', 200 === $r['status'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''));
 
-// A 5xx is not stored: the row is removed so the client may retry. The table
+// A 5xx of a request that changed nothing is not stored: the row is removed so
+// the client may retry. The table
 // of the class is renamed away to make the create fail on the server.
 $pdo->exec('RENAME TABLE `os` TO `os_hidden`');
 $r = $post('/fog/os', '{"name":"after5xx"}', 'k-5xx');

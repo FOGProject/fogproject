@@ -70,6 +70,39 @@ log files of a storage node. See "Three live lists".
 Amended 2026-12-28 (#4143): a stored `Idempotency-Key` answer goes only to a
 caller with the same access. See the amendment below.
 
+Amended 2026-12-28 (#4158): after a committed change, a repeat with the same
+`Idempotency-Key` never runs the change again. See the next section.
+
+## Amended 2026-12-28 — a key stays after a change (#4158)
+
+A request can fail after its change was committed. The 5xx deleted the key, and
+a repeat ran the change again. These rules hold for the unversioned routes, v1
+and v2:
+
+- **After a committed change the answer is stored, whatever its status.** That
+  includes a 5xx, a 401, a 403 and a 404. The repeat gets it with
+  `Idempotent-Replayed: true`. The client reads the object, then uses a new key.
+- **A request that changed something and ended without an answer keeps its
+  key.** The repeat gets the 409 `idempotency.in_progress` for 24 hours. Its
+  text says that the first request still runs, or ended without an answer.
+- **When nothing was committed, the key is deleted, as before.** The client can
+  repeat the request with the same key.
+- **The database layer records the change.** `PDODB::sawStatement()` sees each
+  statement of a request that owns a key. A call in each handler was tried
+  first. It needed about 35 calls, and some were wrong.
+- **Rows that a refusal also writes do not count.**
+  `PDODB::UNWATCHED_TABLES` lists their tables. A statement whose table is not
+  clear counts as a change. A stored 5xx is safer than a second run.
+- **Work that a failure undid still counts.** Examples are the session of a
+  failed multicast and a failed plugin install. The undo is more than one
+  statement and can be incomplete. A rollback of the database is complete, and
+  does not count.
+- **A lost connection during a write counts as a change.** So does a COMMIT that
+  fails. The server may have done the work.
+
+Changes outside the database (a file, a TFTP copy, a message to a host) are not
+recorded. No documented key or status code is removed.
+
 ## Amended 2026-12-28 — a stored answer needs the same access (#4143)
 
 The key is read before the handler runs, so a check inside a handler did not

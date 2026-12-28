@@ -148,6 +148,8 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Db\\PDODB' => __DIR__ . '/../..' . '/src/Db/PDODB.php',
         'FOG\\Db\\PluginRetirement' => __DIR__ . '/../..' . '/src/Db/PluginRetirement.php',
         'FOG\\Db\\SchemaReconciler' => __DIR__ . '/../..' . '/src/Db/SchemaReconciler.php',
+        'FOG\\Db\\WatchedConnection' => __DIR__ . '/../..' . '/src/Db/WatchedConnection.php',
+        'FOG\\Db\\WatchedStatement' => __DIR__ . '/../..' . '/src/Db/WatchedStatement.php',
         'FOG\\Events\\HostList' => __DIR__ . '/../..' . '/src/Events/HostList.php',
         'FOG\\Exception\\ArchivePreparing' => __DIR__ . '/../..' . '/src/Exception/ArchivePreparing.php',
         'FOG\\Exception\\DeployRefused' => __DIR__ . '/../..' . '/src/Exception/DeployRefused.php',

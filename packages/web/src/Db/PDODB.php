@@ -273,6 +273,8 @@ class PDODB extends DatabaseManager
             return;
         }
         self::$_link = null;
+        // The server rolls an open transaction back.
+        self::_watchedEnd(false);
     }
 
     /**
@@ -358,12 +360,13 @@ class PDODB extends DatabaseManager
             $buffered = \defined('Pdo\Mysql::ATTR_USE_BUFFERED_QUERY')
                 ? \constant('Pdo\Mysql::ATTR_USE_BUFFERED_QUERY')
                 : \constant('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY');
-            self::$_link = new \PDO(
+            self::$_link = new WatchedConnection(
                 $dsn,
                 $user,
                 $pass,
                 self::$_options + [$buffered => false]
             );
+            self::_watchLink();
             // A node database with no view in it (made, but the main
             // server's view build did not run or could not) is not usable
             // either: every read would fail. Fall back as for 1049 below.
@@ -741,6 +744,257 @@ class PDODB extends DatabaseManager
         }
 
         return $this;
+    }
+
+    /**
+     * The tables that a refused request writes too. A row in one of them is
+     * not a change that a second run would repeat (#4158):
+     *  - apiIdempotencyKeys: the key itself.
+     *  - auditLog, auditChange: the audit trail. A refusal has a row, and its
+     *    outcome is written later.
+     *  - history: the log of the web interface. A failed save has a row.
+     *  - apiRateLimits: the counters of the rate limit.
+     *  - hookEvents, notifyEvents: the names of events. The first use of a
+     *    name writes it, also in a request that only reads.
+     * Any other table counts.
+     *
+     * @var string[]
+     */
+    const UNWATCHED_TABLES = [
+        'apiIdempotencyKeys', 'auditLog', 'auditChange', 'history', 'apiRateLimits', 'hookEvents', 'notifyEvents',
+    ];
+
+    /**
+     * Whether this request wants to know if it changed something.
+     *
+     * @var bool
+     */
+    private static $_watching = false;
+
+    /**
+     * Whether it committed a change.
+     *
+     * @var bool
+     */
+    private static $_watchedChange = false;
+
+    /**
+     * Whether the open transaction has a change.
+     *
+     * @var bool
+     */
+    private static $_watchedPending = false;
+
+    /**
+     * Whether a transaction is open, by the statements seen.
+     *
+     * @var bool
+     */
+    private static $_watchedOpen = false;
+
+    /**
+     * The savepoints, as name => whether there was a change before it.
+     *
+     * @var array
+     */
+    private static $_watchedSavepoints = [];
+
+    /**
+     * Starts to record whether this request commits a change (#4158).
+     *
+     * Every statement passes sawStatement() from now on: those of query(), and
+     * those of code that uses link(). Without this call nothing is recorded,
+     * and it costs one test for each exec(), commit() or rollBack().
+     *
+     * @return void
+     */
+    public static function watchChanges()
+    {
+        self::$_watching = true;
+        self::$_watchedChange = false;
+        self::$_watchedPending = false;
+        self::$_watchedOpen = self::$_txDepth > 0;
+        self::$_watchedSavepoints = [];
+        self::_watchLink();
+    }
+
+    /**
+     * Whether this request committed a change since watchChanges(). A change
+     * in an open transaction is none yet.
+     *
+     * @return bool
+     */
+    public static function hasChanged(): bool
+    {
+        return self::$_watchedChange;
+    }
+
+    /**
+     * Rolls back what a request left open when it ended with no answer: a
+     * transaction(), or one that code opened on its own. A write after it is
+     * then not lost with the transaction.
+     *
+     * @return void
+     */
+    public function rollBackAbandoned()
+    {
+        if (!$this->rollBackOpen() && self::$_watchedOpen) {
+            $this->_rollBackOrDrop();
+        }
+    }
+
+    /**
+     * Makes the statements of the connection report themselves.
+     *
+     * @return void
+     */
+    private static function _watchLink()
+    {
+        if (self::$_watching && self::$_link instanceof \PDO) {
+            self::$_link->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [WatchedStatement::class]);
+        }
+    }
+
+    /**
+     * Records the end of a transaction.
+     *
+     * @param bool $committed Whether it committed.
+     *
+     * @return void
+     */
+    private static function _watchedEnd($committed)
+    {
+        self::$_watchedChange = self::$_watchedChange || ($committed && self::$_watchedPending);
+        self::$_watchedPending = false;
+        self::$_watchedOpen = false;
+        self::$_watchedSavepoints = [];
+    }
+
+    /**
+     * Records what one statement did, for hasChanged().
+     *
+     * The COMMIT is a statement too. So the change is recorded before the work
+     * of afterCommit() runs, and that work can end the request.
+     *
+     * A statement that it cannot judge counts as a change. The cost of that is
+     * a failure that is sent again. The other way, the work is done twice.
+     *
+     * @param string             $sql   The statement.
+     * @param int                $rows  How many rows it changed.
+     * @param \PDOException|null $error The refusal of the server.
+     *
+     * @return void
+     */
+    public static function sawStatement($sql, $rows, $error = null)
+    {
+        if (!self::$_watching) {
+            return;
+        }
+        // A comment or a parenthesis can come first.
+        $sql = (string)preg_replace('~^(?:\s+|\(|/\*(?!!).*?\*/|(?:--\s|#)[^\n]*(?:\n|$))+~s', '', $sql);
+        $verb = strtoupper((string)strtok($sql, " \t\r\n(;"));
+        $code = null === $error ? 0 : (int)($error->errorInfo[1] ?? 0);
+        if (null !== $error && self::askedToRestart($error)) {
+            // The server ended the transaction.
+            self::_watchedEnd(false);
+            return;
+        }
+        // The connection broke while the statement ran, or the COMMIT failed.
+        // It may have worked.
+        $unknown = ($code >= 2000 && $code < 3000 && 2014 !== $code) || 'COMMIT' === $verb;
+        if (null !== $error && !$unknown) {
+            return;
+        }
+        switch ($verb) {
+            case 'START':
+            case 'BEGIN':
+                // It commits the transaction before it.
+                self::_watchedEnd(true);
+                self::$_watchedOpen = true;
+                return;
+            case 'COMMIT':
+            case 'LOCK':
+                // LOCK TABLES commits too.
+                self::_watchedEnd(true);
+                return;
+            case 'ROLLBACK':
+                if (preg_match('/^ROLLBACK\s+(?:WORK\s+)?TO\s+(?:SAVEPOINT\s+)?`?(\w+)/i', $sql, $match)) {
+                    self::$_watchedPending = self::$_watchedSavepoints[strtolower($match[1])] ?? self::$_watchedPending;
+                    return;
+                }
+                self::_watchedEnd(false);
+                return;
+            case 'SAVEPOINT':
+                if (preg_match('/^SAVEPOINT\s+`?(\w+)/i', $sql, $match)) {
+                    self::$_watchedSavepoints[strtolower($match[1])] = self::$_watchedPending;
+                }
+                return;
+            case 'SELECT':
+            case 'SHOW':
+            case 'SET':
+            case 'DO':
+            case 'USE':
+            case 'EXPLAIN':
+            case 'DESCRIBE':
+            case 'DESC':
+            case 'RELEASE':
+            case 'UNLOCK':
+                return;
+            case 'WITH':
+                if (!preg_match('/\b(?:UPDATE|DELETE)\b/i', $sql)) {
+                    return;
+                }
+                break;
+            case 'INSERT':
+            case 'REPLACE':
+            case 'UPDATE':
+            case 'DELETE':
+                if (($rows < 1 && !$unknown) || in_array(self::_writtenTable($sql), self::UNWATCHED_TABLES, true)) {
+                    return;
+                }
+                break;
+            case 'CREATE':
+            case 'DROP':
+            case 'ALTER':
+            case 'TRUNCATE':
+            case 'RENAME':
+                if (preg_match('/^(?:CREATE|DROP)\s+TEMPORARY\b/i', $sql)) {
+                    return;
+                }
+                // It commits what came before it.
+                self::_watchedEnd(true);
+                break;
+        }
+        if (self::$_watchedOpen) {
+            self::$_watchedPending = true;
+        } else {
+            self::$_watchedChange = true;
+        }
+    }
+
+    /**
+     * The one table that an INSERT, REPLACE, UPDATE or DELETE writes.
+     *
+     * @param string $sql The statement.
+     *
+     * @return string '' when it names more than one table, or another form.
+     */
+    private static function _writtenTable($sql)
+    {
+        $table = '(?:`?\w+`?\s*\.\s*)?`?(\w+)`?';
+        $alias = '(?:\s+(?:AS\s+)?`?\w+`?)?';
+        $forms = [
+            "/^(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?$table/i",
+            "/^UPDATE\s+(?:(?:LOW_PRIORITY|IGNORE)\s+)*$table$alias\s+SET\b/i",
+            "/^DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*FROM\s+$table$alias\s*(?:\bWHERE\b|\bORDER\b|\bLIMIT\b|;|$)/i",
+        ];
+        foreach ($forms as $form) {
+            if (preg_match($form, $sql, $match)) {
+                return $match[1];
+            }
+        }
+
+        return '';
     }
 
     /**

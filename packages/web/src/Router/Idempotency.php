@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Items\BootPin;
 use FOG\Webhook\SecretBox;
 
@@ -37,10 +38,9 @@ use FOG\Webhook\SecretBox;
  *  3. INSERT IGNORE one row for (user, key) with a NULL status. If it was
  *     inserted this request owns the key and runs. Every
  *     answer leaves through Route::sendResponse(), which calls finish(). It
- *     stores the status, the Content-Type and the body. A 5xx deletes the row
- *     instead, so the client may retry. So does a 401, a 403 or a 404: the
- *     request changed nothing, and the caller can get the access later. A
- *     route that changed something first says so with changed().
+ *     stores the status, the Content-Type and the body. A 5xx, a 401, a 403
+ *     or a 404 deletes the row instead when the request changed nothing. The
+ *     client may retry, and the caller can get the access later. See CHANGES.
  *  4. The row existed. A different hash answers 422 `idempotency.key_reused`.
  *     An object of the path that the caller may not see now answers the
  *     refusal of a new request. A NULL status answers 409
@@ -84,9 +84,16 @@ use FOG\Webhook\SecretBox;
  * there is no daemon. begin() also treats a row older than 24 hours that the
  * clean-up has not reached yet as absent, so an old key never replays.
  *
+ * CHANGES. After a committed change a repeat never runs the change again
+ * (#4158). PDODB records the change: see PDODB::sawStatement(). No handler has
+ * to say it. Then a 5xx, a 401, a 403 and a 404 are stored too. Work that a
+ * failure undid counts as a change, because the undo can be incomplete. A
+ * database rollback is complete, and does not count.
+ *
  * A REQUEST THAT DIES. A process can end without an answer: a fatal error, or
- * an exit that does not go through sendResponse(). Its NULL row would answer
- * 409 for 24 hours. A shutdown function deletes the row of such a request.
+ * an exit that does not go through sendResponse(). A shutdown function deletes
+ * the row of such a request when it changed nothing. Otherwise the row stays
+ * NULL, and a repeat gets the 409 for 24 hours.
  *
  * A MISSING OBJECT. On v2 a POST whose path names no object the caller may see
  * is a 404, and it never owns a key (#3769). When the object was deleted after
@@ -142,12 +149,6 @@ class Idempotency extends FOGBase
      * @var bool
      */
     private static $_sealed = false;
-    /**
-     * Whether this request changed something, whatever it answers.
-     *
-     * @var bool
-     */
-    private static $_changed = false;
     /**
      * Whether the shutdown function is registered.
      *
@@ -366,17 +367,6 @@ class Idempotency extends FOGBase
         return _('This Idempotency-Key was used for a different request, or with other access rights. This request did not run. The first request with this key may have run.');
     }
     /**
-     * Records that this request changed something. Its 401, 403 or 404 is
-     * stored then. A route that reads back what it made answers a 404 when
-     * another request removed it. Without the row a repeat would make it again.
-     *
-     * @return void
-     */
-    public static function changed()
-    {
-        self::$_changed = true;
-    }
-    /**
      * Starts the request: refuses it, replays it, or lets it run as the owner
      * of its key.
      *
@@ -490,7 +480,7 @@ class Idempotency extends FOGBase
             Route::refuse(
                 HTTPResponseCodes::HTTP_CONFLICT,
                 'idempotency.in_progress',
-                _('A request with this Idempotency-Key is still running.'),
+                _('The first request with this Idempotency-Key is still running, or it ended without an answer.'),
                 ['Retry-After: 1']
             );
         }
@@ -653,6 +643,7 @@ class Idempotency extends FOGBase
     private static function _own($id)
     {
         self::$_row = $id;
+        PDODB::watchChanges();
         if (self::$_registered) {
             return;
         }
@@ -660,15 +651,18 @@ class Idempotency extends FOGBase
         register_shutdown_function(
             static function () {
                 // finish() clears the row. A row still held here means no
-                // answer went through sendResponse(): delete it so the key is
-                // not stuck on 409 for a day.
+                // answer went through sendResponse(). With no change, delete
+                // it so the key is not stuck on 409 for a day.
                 if (null === self::$_row) {
                     return;
                 }
                 $id = self::$_row;
                 self::$_row = null;
                 try {
-                    self::_forget($id);
+                    self::$DB->rollBackAbandoned();
+                    if (!PDODB::hasChanged()) {
+                        self::_forget($id);
+                    }
                 } catch (\Throwable $e) {
                     error_log('FOG API: idempotency row not released: ' . self::shortName($e));
                 }
@@ -679,20 +673,29 @@ class Idempotency extends FOGBase
      * Stores the answer of the request that owns a key.
      *
      * Called by Route::sendResponse() just before the answer is sent, after
-     * a problem body is built. A 5xx deletes the row, so the client may retry.
-     * So does a 401, a 403 or a 404 of a request that changed nothing. Any
-     * other answer is stored: a retry of a 400 or a 409 gets the same refusal.
+     * a problem body is built. A 5xx, a 401, a 403 or a 404 of a request that
+     * changed nothing deletes the row, so the client may retry. Any other
+     * answer is stored: a retry of a 400 or a 409 gets the same refusal.
      *
-     * @param int    $status      The status being sent.
-     * @param string $body        The body being sent.
-     * @param string $contentType The Content-Type being sent.
+     * @param int         $status      The status being sent.
+     * @param string      $body        The body being sent.
+     * @param string|null $contentType The Content-Type being sent. Null reads
+     *                                 it from the headers.
      *
      * @return void
      */
-    public static function finish($status, $body, $contentType)
+    public static function finish($status, $body, $contentType = null)
     {
         if (null === self::$_row) {
             return;
+        }
+        if (null === $contentType) {
+            $contentType = (string)ini_get('default_mimetype');
+            foreach (headers_list() as $line) {
+                if (0 === stripos($line, 'Content-Type:')) {
+                    $contentType = trim(substr($line, 13));
+                }
+            }
         }
         $id = self::$_row;
         self::$_row = null;
@@ -703,7 +706,7 @@ class Idempotency extends FOGBase
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 HTTPResponseCodes::HTTP_NOT_FOUND
             ];
-            if ((int)$status >= 500 || (!self::$_changed && in_array((int)$status, $refusals, true))) {
+            if (!PDODB::hasChanged() && ((int)$status >= 500 || in_array((int)$status, $refusals, true))) {
                 self::_forget($id);
 
                 return;

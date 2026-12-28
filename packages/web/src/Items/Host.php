@@ -41,6 +41,7 @@ use FOG\Net\NetworkScopes;
 use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Idempotency;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
@@ -3685,12 +3686,19 @@ class Host extends FOGController
                 header('Retry-After: 1');
             }
             http_response_code($errcode);
-            echo json_encode(
+            $answer = (string)json_encode(
                 [
                     'error' => $message,
                     'title' => $title
                 ]
             );
+            // This answer does not pass Route::sendResponse(), which would do
+            // both. A request with no Idempotency-Key owns no row.
+            if (self::$DB instanceof PDODB) {
+                self::$DB->rollBackOpen();
+            }
+            Idempotency::finish($errcode, $answer);
+            echo $answer;
             exit;
         }
         return true;
