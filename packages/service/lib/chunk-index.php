@@ -13,6 +13,7 @@
  *   php chunk-index.php <class file> <ftppath> archive-restore <server dir> <FOG_UUID> <image id> <generation> <restore id>   (expected list as JSON on stdin)
  *   php chunk-index.php <class file> <ftppath> archive-place <server dir> <FOG_UUID> <restore id> <new path>
  *   php chunk-index.php <class file> <ftppath> archive-claim <server dir> <FOG_UUID>
+ *   php chunk-index.php <class file> <ftppath> capture-drop <host MAC>   (see CaptureLeftovers)
  *
  * The archive modes are the archive tier (#2331, S2, S3): see ImageArchiveStore.
  * <server dir> is the per-server folder below .chunks ("fog-<ID>"); the
@@ -23,8 +24,8 @@
  *
  * <class file> is the absolute path of the installed ImageChunker.php, which
  * the root daemon resolved from its own autoloader. This script requires
- * that one file, and for an archive mode ImageArchiveStore.php beside it,
- * and nothing else: it boots no FOG, opens no database and
+ * that one file, and for an archive mode ImageArchiveStore.php beside it, or
+ * for capture-drop CaptureLeftovers.php, and nothing else: it boots no FOG, opens no database and
  * reads no FOG config (commons/config.class.php is the web account's, 0640,
  * and the storage account must never read it).
  *
@@ -110,6 +111,22 @@ if (false !== $poolUuid) {
         fwrite(STDERR, _('The filesystem of the storage pool is not the recorded one') . ': ' . $root . "\n");
         exit(1);
     }
+}
+// The files that a failed capture left. The service read the tasks just before
+// it started this process; what is on the disk is judged again here.
+if ('capture-drop' === $command && 5 === count($args)) {
+    $leftoversFile = dirname($classFile) . '/CaptureLeftovers.php';
+    if (is_link($leftoversFile) || !is_file($leftoversFile)) {
+        fwrite(STDERR, 'Chunk index class file refused: ' . $leftoversFile . "\n");
+        exit(2);
+    }
+    require $leftoversFile;
+    $why = \FOG\Util\CaptureLeftovers::drop($root, (string)$args[4], [$chunker, 'parentGone']);
+    if ('' !== $why) {
+        fwrite(STDERR, $why . "\n");
+        exit(1);
+    }
+    exit(0);
 }
 // The archive modes (#2331, S2) take the archive class from beside the
 // class file, by its installed name, and not a link to one.
@@ -300,7 +317,8 @@ if ('sweep' === $command && 4 === count($args)) {
         . ' | archive-deploy-prepare <server dir> <FOG_UUID> <image id> <generation> <source id>'
         . ' | archive-deploy-drop <server dir> <FOG_UUID> <source id>'
         . ' | archive-place <server dir> <FOG_UUID> <restore id> <new path>'
-        . " | archive-claim <server dir> <FOG_UUID>\n"
+        . ' | archive-claim <server dir> <FOG_UUID>'
+        . " | capture-drop <host MAC>\n"
     );
     exit(2);
 }

@@ -623,7 +623,7 @@ $capture = static function (array $case) use ($pdo, $root, $put, $tree, $addCapt
 $ofStore = 'The folder of image Mine is, holds or is part of the image store of storage node node4, ';
 $ofImage = 'The folder of image Mine is, or contains, the folder of image Theirs in the image store of another storage node record ';
 $unknown = 'FOG cannot tell whether 10.9.1.1 and node.invalid (storage node node4) are one machine';
-$kept = ' Nothing was moved or deleted. This upload is kept in the capture folder.';
+$kept = ' Nothing was moved or deleted. This upload is kept in the capture folder for at least 7 days after the upload.';
 $inner = ['mine' => 'branch/win'];
 $binned = 'The image "Binned there" in Recently Deleted still has its files in the folder branch/win. ';
 foreach ([
@@ -661,7 +661,7 @@ foreach ([
         $t->check("$name: refused before it starts ($early)", 0 === strpos($early, "400 $why"));
         $t->check(
             "$name: the checkout gives the same reason, and says once that nothing moved ($got)",
-            substr($early, 4) . ' This upload is kept in the capture folder.' === $got && $kept === substr($got, -strlen($kept))
+            substr($early, 4) . ' This upload is kept in the capture folder for at least 7 days after the upload.' === $got && $kept === substr($got, -strlen($kept))
                 && 1 === substr_count($got, 'othing was moved or deleted')
         );
         $t->check("$name: every file is there: " . json_encode($after), $before === $after);
@@ -868,7 +868,7 @@ $got = ckoCheckout($id, 1);
 $t->check(
     "an image on a storage pool of the node: the capture does not land, and nothing moves ($got)",
     0 === strpos($got, 'This capture does not go to the storage pool that its image uses')
-        && false !== strpos($got, "The upload is kept in $root/m/dev. Nothing was moved or deleted.")
+        && false !== strpos($got, "The upload is kept in $root/m/dev for at least 7 days after the upload. Nothing was moved or deleted.")
         && $before === $tree() && [3, 0] === $stored($id)
 );
 $pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');
@@ -876,7 +876,7 @@ $got = ckoCheckout($id, 1);
 $pdo->exec('RENAME TABLE `gone_imageOnNode` TO `imageOnNode`');
 $t->check(
     "the same when the pool cannot be read, with no text of the database ($got)",
-    "The server could not resolve the image storage. The upload is kept in $root/m/dev. Nothing was moved or deleted." === $got
+    "The server could not resolve the image storage. The upload is kept in $root/m/dev for at least 7 days after the upload. Nothing was moved or deleted." === $got
         && $before === $tree() && [3, 0] === $stored($id)
 );
 $pdo->exec("UPDATE `tasks` SET `taskCapturePathID` = 1 WHERE `taskID` = $id");
@@ -884,7 +884,7 @@ $pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0');
 $got = ckoCheckout($id, 1);
 $t->check(
     "a pool that is off: the refusal says where the upload is ($got)",
-    "The capture storage pool is unavailable. The upload is kept in $root/p/dev. Nothing was moved or deleted." === $got
+    "The capture storage pool is unavailable. The upload is kept in $root/p/dev for at least 7 days after the upload. Nothing was moved or deleted." === $got
         && $before === $tree() && [3, 0] === $stored($id)
 );
 // The place of the upload is in the table that cannot be read.
@@ -893,7 +893,7 @@ $got = ckoCheckout($id, 1);
 $pdo->exec('RENAME TABLE `gone_storageNodePaths` TO `storageNodePaths`');
 $t->check(
     "a pool that cannot be read: no text of the database, and no wrong place ($got)",
-    'The server could not resolve the image storage. The upload is kept in the capture folder. Nothing was moved or deleted.' === $got
+    'The server could not resolve the image storage. The upload is kept in the capture folder for at least 7 days after the upload. Nothing was moved or deleted.' === $got
         && $before === $tree() && [3, 0] === $stored($id)
 );
 $pdo->exec("DELETE FROM `tasks` WHERE `taskID` = $id");
@@ -1332,7 +1332,7 @@ foreach (['valid', 'winpe', 'keeps-archives', 'moved', 'wrong-uuid', 'keeps-arch
     if ('keeps-archives-old-node' === $scenario) {
         $t->check("$scenario: the text names the node and the folder of the upload ($answer)",
             'The storage node node1 cannot keep older generations on an additional pool yet. Update the node and try again.'
-            . " The upload is kept in $poolRoot/dev. Nothing was moved or deleted." === $answer);
+            . " The upload is kept in $poolRoot/dev for at least 7 days after the upload. Nothing was moved or deleted." === $answer);
     }
 }
 
