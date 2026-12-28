@@ -2059,8 +2059,28 @@ table.dataTable {
 // A saved width still wins. A phone has no room for it.
 @media (min-width: 768px) {
   .fog-task-progress-col {
-    width: 32rem;
-    min-width: 32rem !important;
+    width: 30rem;
+    min-width: 30rem !important;
+  }
+}
+
+// Host, Status and the two times of the Active Tasks list are not cut off.
+// When the list has no room for all columns, it folds the times and the other
+// less important ones into the row's details. !important and the phone limit:
+// as for the Progress column above.
+@media (min-width: 768px) {
+  .fog-task-host-col {
+    min-width: 11rem !important;
+  }
+  // Only a wish: a long image name can still be cut off on a small screen.
+  .fog-task-image-col {
+    width: 13rem;
+  }
+  .fog-task-status-col {
+    min-width: 8.5rem !important;
+  }
+  .fog-task-time-col {
+    min-width: 12rem !important;
   }
 }
 

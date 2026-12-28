@@ -778,14 +778,20 @@ class HardwareModelManagement extends FOGPage
     {
         $id = (int)$this->obj->get('id');
         $rows = FirmwareCompliance::minimums($id);
+        // What a computer reported needs host.view and the host scope, as on
+        // the Hosts tab.
+        $devices = self::canSeeHosts() ? FirmwareCompliance::knownDevices($id, self::_hostScope()) : [];
+        $names = FirmwareCompliance::deviceNames($devices);
         echo '<section class="card mt-3"><div class="card-body">';
         echo '<h3 class="h5">' . \Initiator::e(_('Firmware minimums')) . '</h3>';
         if ($rows) {
-            echo '<table class="table table-sm"><thead><tr><th scope="col">' . \Initiator::e(_('Device GUID'))
+            echo '<table class="table table-sm"><thead><tr><th scope="col">' . \Initiator::e(_('Device'))
+                . '</th><th scope="col">' . \Initiator::e(_('Device GUID'))
                 . '</th><th scope="col">' . \Initiator::e(_('Minimum version'))
                 . '</th><th scope="col">' . \Initiator::e(_('Version format')) . '</th></tr></thead><tbody>';
             foreach ($rows as $minimum) {
-                echo '<tr><td>' . \Initiator::e($minimum['guid']) . '</td><td>' . \Initiator::e($minimum['version'])
+                echo '<tr><td>' . \Initiator::e($names[$minimum['guid']] ?? '')
+                    . '</td><td>' . \Initiator::e($minimum['guid']) . '</td><td>' . \Initiator::e($minimum['version'])
                     . '</td><td>' . \Initiator::e($minimum['versionFormat']) . '</td></tr>';
             }
             echo '</tbody></table>';
@@ -794,6 +800,21 @@ class HardwareModelManagement extends FOGPage
         }
         if (Authorization::can('hardwaremodel.edit') && Authorization::can('firmware.approve')) {
             echo self::makeFormTag('', 'hardwaremodel-minimum-form', self::makeTabUpdateURL('hardwaremodel-minimums', $id), 'post', 'application/x-www-form-urlencoded', true);
+            if ($devices) {
+                echo '<label class="form-label" for="firmware-minimum-device">' . \Initiator::e(_('Device')) . '</label>'
+                    . '<select class="form-select mb-2" id="firmware-minimum-device"' . self::fogNoField() . '>'
+                    . '<option value="">' . \Initiator::e(_('Choose a device that a computer of this model reported')) . '</option>';
+                $set = array_column($rows, 'guid');
+                foreach ($devices as $device) {
+                    // One GUID of a device is enough. A GUID that has a minimum
+                    // comes first, so a second save changes that minimum.
+                    $guid = array_values(array_intersect($device['guids'], $set))[0] ?? $device['guids'][0];
+                    echo '<option value="' . \Initiator::e($guid) . '" data-format="' . \Initiator::e($device['versionFormat']) . '">'
+                        . \Initiator::e(sprintf(_('%s (newest installed version: %s)'), $device['name'], $device['version']))
+                        . '</option>';
+                }
+                echo '</select>';
+            }
             echo '<label class="form-label" for="firmware-minimum-guid">' . \Initiator::e(_('Device GUID')) . '</label>'
                 . '<input class="form-control" id="firmware-minimum-guid" name="firmwareMinimumGuid" maxlength="36" required' . self::fogNoField() . '>';
             echo '<label class="form-label mt-2" for="firmware-minimum-version">' . \Initiator::e(_('Minimum version')) . '</label>'
@@ -806,7 +827,8 @@ class HardwareModelManagement extends FOGPage
             }
             echo '</select><div class="form-check my-3"><input type="checkbox" class="form-check-input" id="firmware-minimum-remove" name="firmwareMinimumRemove" value="1"' . self::fogNoField() . '>'
                 . '<label class="form-check-label" for="firmware-minimum-remove">' . \Initiator::e(_('Remove minimum for this GUID')) . '</label></div>'
-                . '<button class="btn btn-primary" type="submit">' . \Initiator::e(_('Save firmware minimum')) . '</button></form>';
+                . '<div class="clearfix"><button class="btn btn-primary float-end" type="submit">'
+                . \Initiator::e(_('Save firmware minimum')) . '</button></div></form>';
         }
         echo '</div></section>';
     }

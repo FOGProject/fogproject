@@ -219,6 +219,77 @@ class FirmwareCompliance extends FOGBase
         }
     }
 
+    /**
+     * The firmware devices that computers of one model reported, one entry for
+     * each device. Only a device whose version can be compared is listed, for
+     * no other can meet a minimum.
+     *
+     * @param int         $modelID the hardware model
+     * @param string|null $where   a condition on `hosts`, the host scope of
+     *                             the caller, or null for every host
+     *
+     * @return array rows with name, guids, version (the newest one that a
+     *               computer has) and versionFormat, ordered by name
+     */
+    public static function knownDevices(int $modelID, ?string $where = null): array
+    {
+        try {
+            $query = self::$DB->link()->prepare(
+                'SELECT DISTINCT `hfName` AS name, `hfGuids` AS guids, '
+                . '`hfVersion` AS version, `hfVersionFormat` AS versionFormat '
+                . 'FROM `hostFirmware` INNER JOIN `hosts` ON `hosts`.`hostID` = `hostFirmware`.`hfHostID` '
+                . 'WHERE `hosts`.`hostHardwareModelID` = ? AND `hostFirmware`.`hfGuids` <> \'\''
+                . (null === $where ? '' : ' AND (' . $where . ')')
+                . ' ORDER BY `hfName`, `hfGuids`'
+            );
+            if (false === $query || !$query->execute([$modelID])) {
+                throw new \PDOException('the query failed');
+            }
+            $rows = $query->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\PDOException $e) {
+            // The names only help a person. Without them the GUID still works.
+            self::logFault('The firmware devices of a model could not be read: ' . $e->getMessage());
+            return [];
+        }
+        $devices = [];
+        foreach ($rows as $row) {
+            $format = $row['versionFormat'];
+            if (null === self::compareVersions($row['version'], $row['version'], $format)) {
+                continue;
+            }
+            $row['guids'] = strtolower($row['guids']);
+            $key = $row['guids'] . "\n" . $format;
+            if (!isset($devices[$key])
+                || self::compareVersions($devices[$key]['version'], $row['version'], $format) < 0
+            ) {
+                $devices[$key] = $row;
+            }
+        }
+        foreach ($devices as &$device) {
+            $device['guids'] = explode("\n", $device['guids']);
+        }
+        unset($device);
+        return array_values($devices);
+    }
+
+    /**
+     * The device names of knownDevices() by GUID.
+     *
+     * @param array $devices rows of knownDevices()
+     *
+     * @return array<string, string>
+     */
+    public static function deviceNames(array $devices): array
+    {
+        $names = [];
+        foreach ($devices as $device) {
+            foreach ($device['guids'] as $guid) {
+                $names[$guid] = $names[$guid] ?? $device['name'];
+            }
+        }
+        return $names;
+    }
+
     /** @return array Minimums for this registered deployment. */
     public static function deploymentMinimums(Task $task): array
     {
@@ -228,8 +299,16 @@ class FirmwareCompliance extends FOGBase
         return self::minimums((int)$task->getHost()->get('hardwareModelID'));
     }
 
-    /** @return string An explanation of the first device with the decisive status. */
-    public static function refusal(array $result): string
+    /**
+     * An explanation of the first device with the decisive status.
+     *
+     * @param array                 $result an evaluate() result
+     * @param array<string, string> $names  deviceNames(), for a device that this
+     *                                      computer did not report
+     *
+     * @return string
+     */
+    public static function refusal(array $result, array $names = []): string
     {
         if (self::PENDING === $result['status']) {
             return _('Final firmware verification is pending for this deployment.');
@@ -247,7 +326,21 @@ class FirmwareCompliance extends FOGBase
                 );
             }
             if (self::UNKNOWN === $device['status']) {
-                return sprintf(_('No comparable final firmware observation for %s in this deployment.'), $device['guid']);
+                // No installed version: no reported device has this GUID.
+                if (null === $device['installed']) {
+                    $name = $names[$device['guid']] ?? '';
+                    return sprintf(
+                        _('This computer did not report the firmware device %s. This deployment requires it with at least version %s.'),
+                        '' === $name ? $device['guid'] : $name . ' (' . $device['guid'] . ')',
+                        $device['minimum']
+                    );
+                }
+                return sprintf(
+                    _('The firmware version %s of %s cannot be compared with the required minimum %s.'),
+                    $device['installed'],
+                    $device['name'] ?: $device['guid'],
+                    $device['minimum']
+                );
             }
         }
         return '';

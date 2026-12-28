@@ -141,4 +141,31 @@ $t->check('the result identifies the device and both versions', [
     'status' => FirmwareCompliance::BELOW,
 ] === $result['devices'][0]);
 $t->check('the missing second device stays unknown', FirmwareCompliance::UNKNOWN === $result['devices'][1]['status']);
+
+// The sentence that the computer, the task log and the API show.
+$alone = FirmwareCompliance::evaluate([$second], $scan([$reported]));
+$t->check(
+    'a device that this computer did not report is named, and the text says so',
+    'This computer did not report the firmware device Dock (' . $second['guid'] . ').'
+    . ' This deployment requires it with at least version ' . $second['version'] . '.'
+    === FirmwareCompliance::refusal($alone, [$second['guid'] => 'Dock'])
+);
+$t->check(
+    'without a known name the text has the GUID once',
+    1 === substr_count(FirmwareCompliance::refusal($alone), $second['guid'])
+    && false === strpos(FirmwareCompliance::refusal($alone), '(')
+);
+$t->check(
+    'a reported version that cannot be compared is another sentence, with both versions',
+    'The firmware version 1.2.10 of System firmware cannot be compared with the required minimum 1.2.10.'
+    === FirmwareCompliance::refusal(
+        FirmwareCompliance::evaluate([$required], $scan([array_replace($reported, ['VersionFormat' => 'plain'])]))
+    )
+);
+$t->check('deviceNames() names every GUID of a device, the first device wins', [
+    'a' => 'One', 'b' => 'One', 'c' => 'Two'
+] === FirmwareCompliance::deviceNames([
+    ['name' => 'One', 'guids' => ['a', 'b']],
+    ['name' => 'Two', 'guids' => ['b', 'c']]
+]));
 $t->finish();

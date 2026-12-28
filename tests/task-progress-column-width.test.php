@@ -57,6 +57,15 @@ $check(
     $width <= 640,
     "and leaves room for the other columns at 1500 pixels, got {$width} pixels"
 );
+// The columns that a person looks for keep their text (#3987): the host, the
+// status and the two times.
+foreach (['fog-task-host-col' => 1, 'fog-task-status-col' => 1, 'fog-task-time-col' => 2] as $name => $columns) {
+    $check(
+        $columns === substr_count($active, "className: '$name'")
+        && 1 === preg_match('/\.' . $name . '\{min-width:[\d.]+rem ?!important\}/', $min),
+        "$name is on $columns column(s) and has a minimum width"
+    );
+}
 // A cell must not get the space from a second line or from a lost clip.
 $check(
     1 === preg_match('/\.fog-task-progress\{display:inline-flex;/', $min),
