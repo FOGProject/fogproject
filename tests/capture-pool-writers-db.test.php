@@ -314,6 +314,26 @@ $seed();
 $addTask(1, 2, 1, 1, 1, 10);
 $t->check('a boot of a capture with its pin goes on: ' . json_encode($boot(1)), '1:2:1:1:10' === $tasks() && ['', ''] === $boot(1));
 
+// The screen of a computer names no path. A user and a service read it.
+$seed();
+$pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 10');
+$user = FogTestHarness::getStatic('FOGBase', 'FOGUser');
+foreach ([2, 16] as $typeID) {
+    $pdo->exec('DELETE FROM `tasks`');
+    $addTask(1, $typeID, 1, 1);
+    $texts = [$boot(1)[1]];
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $texts[] = $boot(1)[1];
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User());
+    $texts[] = $boot(1)[1];
+    unset($_SERVER['REQUEST_METHOD']);
+    $texts[] = $boot(1)[1];
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
+    $full = 'The storage pool /pool is turned off.';
+    $t->check("a boot of a capture of type $typeID into a pool that is off: " . json_encode($texts),
+        [$full, $full, 'The storage pool of the image is turned off.', $full] === $texts);
+}
+
 // ------------------------------------------------ the shared question
 
 $ask = static function ($image, $node, $pin) use ($thrown) {

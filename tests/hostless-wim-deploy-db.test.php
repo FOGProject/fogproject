@@ -535,7 +535,7 @@ foreach ([
     'a pool that is off' => [
         ["INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`, `snpEnabled`) VALUES (7, 1, '/pool', '/pool', 0)",
             'INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (1, 1, 7)'],
-        'The storage pool /pool is turned off.', [],
+        'The storage pool of the image is turned off.', [],
     ],
     'an image that moves' => [
         ["INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`, `snpEnabled`) VALUES (7, 1, '/pool', '/pool', 1)",

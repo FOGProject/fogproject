@@ -381,6 +381,17 @@ $requiredGroupOutside = $requiredGroup;
 $requiredGroupOutside['openVerifyNodes'] = [4];
 $check('Require Verified: an open request on a node outside the group keeps the group refusal',
     $refused($render($requiredGroupOutside, $ipxe), $groupMessage));
+// A location with a group and no node: its pick has a pool that is off, and
+// the second pick finds no verified node (#4172).
+$requiredRepick = $requiredGroup;
+$requiredRepick['hookMutations'] = ['BOOT_TASK_NEW_SETTINGS' => ['StorageNode' => ['storagenode' => 1]]];
+$requiredRepick['groupPicks'] = [1];
+$requiredRepick['storagePoolRoots'] = [1 => null];
+$check('Require Verified: a second pick for a location, with an open request in its group, shows the wait screen',
+    $waitScreen($render($requiredRepick, $ipxe)));
+$requiredRepick['openVerifyNodes'] = [];
+$check('Require Verified: a second pick with no open request keeps the group refusal',
+    $refused($render($requiredRepick, $ipxe), $groupMessage));
 $requiredPartclone = $required;
 $requiredPartclone['host']['task']['image']['engine'] = 'partclone';
 $out = $render($requiredPartclone, $ipxe);

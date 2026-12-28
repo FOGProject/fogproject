@@ -2697,6 +2697,11 @@ class StoragePaths
             + ['managed' => array_key_exists((int)$node->get('id'), self::$roots)];
     }
 
+    public static function screenText(\RuntimeException $e): string
+    {
+        return $e->getMessage();
+    }
+
     /** The nodes whose store is there: a refused root is a pool that is off. */
     public static function servableNodes(int $imageID, array $nodeIDs): array
     {

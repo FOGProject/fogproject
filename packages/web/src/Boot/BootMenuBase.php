@@ -689,7 +689,12 @@ abstract class BootMenuBase extends FOGBase
         // A location with no node of its own gets a pick that does not know the
         // image. It is picked again when it cannot serve the image (#4172).
         if (!$archived && 'getOptimalStorageNode' === $getter && null !== $deployImageID) {
-            $StorageNode = StorageGroup::repick($StorageNode, $deployImageID);
+            try {
+                $StorageNode = StorageGroup::repick($StorageNode, $deployImageID);
+            } catch (DeployRefused $e) {
+                $refusedNodeIDs = array_map('intval', (array)(new StorageGroup($StorageNode->get('storagegroupID')))->deployNodeIDs());
+                throw $e;
+            }
         }
         // The node chosen here is the node the client images from:
         // getTasking() puts it in `storage=`, and FOS never asks again.
@@ -1447,7 +1452,7 @@ abstract class BootMenuBase extends FOGBase
                     } catch (\PDOException $e) {
                         throw $e;
                     } catch (\RuntimeException $e) {
-                        throw new DeployRefused($e->getMessage());
+                        throw new DeployRefused(StoragePaths::screenText($e));
                     }
                     $root = $placement['path'];
                     $managedSource = $placement['managed'];

@@ -96,6 +96,33 @@ class StoragePaths extends FOGBase
         return $placement;
     }
 
+    /**
+     * A refusal that names a path. Its previous exception has the text without
+     * the path, which screenText() gives to a computer.
+     */
+    private static function pathProblem(string $text, string $path, string $short): \RuntimeException
+    {
+        return new \RuntimeException(sprintf($text, $path), 0, new \RuntimeException($short));
+    }
+
+    /**
+     * The text of a refusal of resolve(), placement() or capturePlacement() for
+     * the screen of a computer: with no signed-in user it names no path (#4172).
+     */
+    public static function screenText(\RuntimeException $e): string
+    {
+        $short = $e->getPrevious();
+        return self::isComputer() && $short instanceof \RuntimeException && !$short instanceof \PDOException
+            ? $short->getMessage()
+            : $e->getMessage();
+    }
+
+    /** Is this a web request with no signed-in user, such as a boot? */
+    private static function isComputer(): bool
+    {
+        return isset($_SERVER['REQUEST_METHOD']) && !(self::$FOGUser instanceof User && self::$FOGUser->isValid());
+    }
+
     /** The task stores a pool ID only when capture uses roots besides the legacy ones. */
     public static function capturePlacement(Image $image, StorageNode $node): ?int
     {
@@ -118,16 +145,17 @@ class StoragePaths extends FOGBase
                 throw new \RuntimeException(_('The image is being moved on this storage node.'));
             }
             if (!(int)$row['isExternal'] && !(int)$row['poolEnabled'] && '' !== (string)$row['poolPath']) {
-                throw new \RuntimeException(sprintf(_('The storage pool %s is turned off.'), (string)$row['poolPath']));
+                throw self::pathProblem(_('The storage pool %s is turned off.'), (string)$row['poolPath'], _('The storage pool of the image is turned off.'));
             }
             if ((int)$row['isExternal'] || '' === (string)$row['poolPath']) {
-                throw new \RuntimeException(sprintf(
+                throw self::pathProblem(
                     _('Assigned storage path %s is unavailable on this node.'),
-                    (string)($row['poolPath'] ?? $row['poolID'])
-                ));
+                    (string)($row['poolPath'] ?? $row['poolID']),
+                    _('The storage path of the image is unavailable.')
+                );
             }
         } elseif ('default' === $pool && !(int)$row['defaultEnabled'] && '' !== (string)$row['defaultPath']) {
-            throw new \RuntimeException(sprintf(_('The storage pool %s is turned off.'), (string)$row['defaultPath']));
+            throw self::pathProblem(_('The storage pool %s is turned off.'), (string)$row['defaultPath'], _('The storage pool of the image is turned off.'));
         } elseif ('' === (string)$row[$pool . 'Path']) {
             throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable.'), (string)$row[$pool . 'Path']));
         }
@@ -143,10 +171,10 @@ class StoragePaths extends FOGBase
         if ($checkLocalMount && $managed) {
             $root = rtrim($path, '/');
             if (realpath($root) !== $root) {
-                throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $path));
+                throw self::pathProblem(_('Storage path %s is unavailable'), $path, _('The storage path of the image is unavailable.'));
             }
             if (null === $uuid) {
-                throw new \RuntimeException(sprintf(_('No filesystem UUID recorded for storage path %s'), $path));
+                throw self::pathProblem(_('No filesystem UUID recorded for storage path %s'), $path, _('The storage path of the image is unavailable.'));
             }
         }
         if ($checkLocalMount && ($managed || 'pool' === $pool)) {
@@ -934,7 +962,11 @@ class StoragePaths extends FOGBase
     public static function assertFilesystem(string $path, ?string $expectedUuid): void
     {
         if (null !== $expectedUuid && self::filesystemUuid($path) !== $expectedUuid) {
-            throw new \RuntimeException(sprintf(_('The disk of the storage pool %s is not mounted, or another disk is mounted there.'), $path));
+            throw self::pathProblem(
+                _('The disk of the storage pool %s is not mounted, or another disk is mounted there.'),
+                $path,
+                _('The disk of the storage pool of the image is not mounted, or another disk is mounted there.')
+            );
         }
     }
 
@@ -1189,14 +1221,14 @@ class StoragePaths extends FOGBase
             || (!(int)$row['enabled'] && !($started && $checkLocalMount))
             || ($checkLocalMount && realpath($path) !== $path)
         ) {
-            throw new \RuntimeException(sprintf(_('Archive storage pool %s is unavailable.'), $name));
+            throw self::pathProblem(_('Archive storage pool %s is unavailable.'), $name, _('The storage pool of the archived image is unavailable.'));
         }
         if ($checkLocalMount) {
             self::assertFilesystem($path, $uuid);
             $root = @stat($path);
             $alias = @stat($ftp);
             if (!$root || !$alias || $root['dev'] !== $alias['dev'] || $root['ino'] !== $alias['ino']) {
-                throw new \RuntimeException(sprintf(_('Archive storage pool %s is unavailable.'), $name));
+                throw self::pathProblem(_('Archive storage pool %s is unavailable.'), $name, _('The storage pool of the archived image is unavailable.'));
             }
         }
         return ['path' => $path, 'ftppath' => $ftp, 'poolID' => $poolID, 'uuid' => $uuid];
@@ -1222,7 +1254,7 @@ class StoragePaths extends FOGBase
         } catch (\PDOException $e) {
             throw $e;
         } catch (\RuntimeException $e) {
-            throw new DeployRefused($e->getMessage(), 0, $e);
+            throw new DeployRefused(self::screenText($e), 0, $e);
         }
         $refusal = StoragePools::spaceRefusal($node, $poolID);
         if (null !== $refusal) {
@@ -1483,8 +1515,7 @@ class StoragePaths extends FOGBase
     private static function deployRefusal($image, array $row, string $why, string $kind): string
     {
         $name = WimEdition::shownName((int)$image->get('id'), (string)$image->get('name'));
-        $isBoot = isset($_SERVER['REQUEST_METHOD']) && !(self::$FOGUser instanceof User && self::$FOGUser->isValid());
-        if ($isBoot || !self::canName((int)$row['nodeID'])) {
+        if (self::isComputer() || !self::canName((int)$row['nodeID'])) {
             $texts = [
                 'any' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.'),
                 'host' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node for this host can serve it.'),
@@ -1531,7 +1562,7 @@ class StoragePaths extends FOGBase
             self::logFault($e->getMessage());
             throw new DeployRefused(_('The server could not resolve the image storage.'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $e);
         } catch (\RuntimeException $e) {
-            throw new DeployRefused($e->getMessage(), HTTPResponseCodes::HTTP_BAD_REQUEST, $e);
+            throw new DeployRefused(self::screenText($e), HTTPResponseCodes::HTTP_BAD_REQUEST, $e);
         }
         if ($poolID !== $pin) {
             throw new DeployRefused(
