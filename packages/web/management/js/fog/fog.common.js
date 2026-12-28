@@ -6508,12 +6508,66 @@ if ($.fn.dataTable) {
   fogDetailsControl();
 }
 /**
- * Make the details control of a row open and close the details, and only that.
+ * Does a cell show the arrow that opens the details of its row?
  *
- * Responsive makes the first cell of a row the control while columns are
- * folded. Select takes a click in the same cell, so opening the details also
- * selected the row, which could then be deleted or tasked by mistake (#4134).
- * Every table asks before a click selects, so one answer here covers them all.
+ * The style sheet of Responsive draws it only while columns are folded.
+ *
+ * @param {Element} cell the cell
+ *
+ * @return {boolean}
+ */
+function fogHasDetailsArrow(cell) {
+  var arrow;
+  if (!$(cell).hasClass('dtr-control')) {
+    return false;
+  }
+  arrow = window.getComputedStyle(cell, '::before');
+  return arrow.content !== 'none' && arrow.display !== 'none';
+}
+/**
+ * Is a click in a cell a click on its details arrow?
+ *
+ * The arrow is a ::before of the cell, so it is never the target of a click:
+ * only the position tells. Its part of the cell is the space up to the start
+ * of the text, and at least 24 px, which a finger can hit. A link or a field
+ * in that part keeps its own click.
+ *
+ * @param {Element} cell  the cell
+ * @param {Event}   event the click
+ *
+ * @return {boolean}
+ */
+function fogOnDetailsArrow(cell, event) {
+  var width = 24,
+    rtl,
+    box,
+    range,
+    text;
+  if (!fogHasDetailsArrow(cell)
+    || $(event.target).closest('a, button, input, select, textarea, label', cell).length
+  ) {
+    return false;
+  }
+  rtl = window.getComputedStyle(cell).direction === 'rtl';
+  box = cell.getBoundingClientRect();
+  range = document.createRange();
+  range.selectNodeContents(cell);
+  text = $.grep($.makeArray(range.getClientRects()), function(rect) {
+    return rect.width > 0;
+  })[0];
+  if (text) {
+    width = Math.max(width, rtl ? box.right - text.right : text.left - box.left);
+  }
+  return (rtl ? box.right - event.clientX : event.clientX - box.left) < width;
+}
+/**
+ * Make the details arrow of a row open and close the details, and only that.
+ *
+ * Responsive makes the whole first cell of a row the control while columns are
+ * folded, and Select takes a click in the same cell. So opening the details
+ * also selected the row, which could then be deleted or tasked by mistake
+ * (#4134). On a phone that cell can be the only one, so it must do both: the
+ * arrow is the control, and the rest is a cell like any other.
  *
  * Responsive also opens the details on Enter, but it makes the control
  * focusable before it marks the control on the rows of a new draw. A list that
@@ -6523,18 +6577,52 @@ if ($.fn.dataTable) {
  * @return {void}
  */
 function fogDetailsControl() {
-  $(document).on('user-select.dt', function(e, dt, type, cell) {
-    if ($(dt.table().node()).hasClass('collapsed')
-      && $(cell.node()).hasClass('dtr-control')
-    ) {
+  // Every table asks before a click selects.
+  $(document).on('user-select.dt', function(e, dt, type, cell, click) {
+    if (fogOnDetailsArrow(cell.node(), click)) {
       e.preventDefault();
     }
   });
   var proto = ($.fn.dataTable.Responsive || {}).prototype,
+    detailsInit = proto && proto._detailsInit,
     controlClass = proto && proto._controlClass;
-  if (!controlClass || !proto._tabIndexes) {
+  if (!detailsInit || !controlClass || !proto._tabIndexes) {
     return;
   }
+  proto._detailsInit = function() {
+    var responsive = this,
+      dt = this.s.dt;
+    detailsInit.apply(this, arguments);
+    if (this.c.details.type !== 'inline') {
+      return;
+    }
+    function toggle(cell) {
+      var tr = $(cell).closest('tr')[0],
+        row = dt.row(tr);
+      // Not a row of a table inside the details.
+      if (row.any() && row.node() === tr) {
+        responsive._detailsDisplay(row, false);
+      }
+    }
+    // Responsive's own two handlers, with the arrow in place of the cell.
+    $(dt.table().body()).off('click.dtr keyup.dtr')
+      .on('click.dtr', 'td.dtr-control, th.dtr-control', function(e) {
+        if (fogOnDetailsArrow(this, e)) {
+          toggle(this);
+        }
+      })
+      .on('keyup.dtr', 'td, th', function(e) {
+        // Enter on a link or a field in the cell is not for the cell.
+        if (e.keyCode !== 13 || e.target !== this || !$(this).data('dtr-keyboard')) {
+          return;
+        }
+        if (fogHasDetailsArrow(this)) {
+          toggle(this);
+        } else {
+          $(this).trigger('click');
+        }
+      });
+  };
   proto._controlClass = function() {
     controlClass.apply(this, arguments);
     if ($(this.s.dt.table().node()).hasClass('collapsed')) {
