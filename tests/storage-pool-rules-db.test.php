@@ -885,7 +885,7 @@ $is('...and another folder in it for the root is not', 409, $overlap, static fun
     $save(4, ['path' => '/data/images/other']);
 });
 // A snapin folder in the pool since before does not let the images follow it.
-$fourth = $pdo->query('SELECT ngmRootPath, ngmFTPPath, ngmSnapinPath FROM nfsGroupMembers WHERE ngmID = 4')->fetch(PDO::FETCH_NUM);
+$fourth = $pdo->query('SELECT ngmRootPath, ngmFTPPath, ngmSnapinPath FROM nfsGroupMembers WHERE ngmID = 4')->fetch(\PDO::FETCH_NUM);
 $put = $pdo->prepare('UPDATE nfsGroupMembers SET ngmRootPath = ?, ngmFTPPath = ?, ngmSnapinPath = ? WHERE ngmID = 4');
 $put->execute(['/fourth', '/fourth', '/data/images/in']);
 $is('...and the root in the folder that only the snapins had there is not', 409, $overlap, static function () use ($save) {
