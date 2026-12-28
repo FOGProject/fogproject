@@ -199,7 +199,7 @@ echo "_certServesAddress against real certificates"
 if ! command -v openssl >/dev/null 2>&1; then
     echo "  skip  openssl not available"
 else
-    fixdir=$(mktemp -d)
+    fixdir=$(mktemp -d) || exit 1
     trap 'rm -rf "$fixdir"' EXIT
     # rsa:2048, not the installer's 4096: these are discarded at the end of this
     # block and the key size has no bearing on SAN parsing.

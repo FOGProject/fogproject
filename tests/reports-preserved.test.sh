@@ -86,7 +86,7 @@ if [[ -z $snippet ]]; then
     exit 1
 fi
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 error_log="$work/error.log"

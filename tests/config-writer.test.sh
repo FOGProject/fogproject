@@ -28,7 +28,7 @@ golden="$repo/tests/fixtures/config-writer-golden.txt"
 [[ -r $fn ]] || { echo "FAIL: cannot read $fn"; exit 1; }
 [[ -r $golden ]] || { echo "FAIL: cannot read $golden"; exit 1; }
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 failures=0

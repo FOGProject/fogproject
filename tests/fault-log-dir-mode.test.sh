@@ -81,7 +81,7 @@ chmod 0750 /L/root-web'
 
 # A faults-service.log that an earlier release made as root. This test owns the
 # file it makes, as root does in an install, so -O is true for it.
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d) || exit 1; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/faults" "$tmp/other"
 echo old > "$tmp/faults/faults-service.log"
 ln -s "$tmp/other" "$tmp/faults/faults-service.log.1"
