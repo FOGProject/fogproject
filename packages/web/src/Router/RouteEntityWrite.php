@@ -86,16 +86,21 @@ final class RouteEntityWrite extends FOGBase
         if (!Route::$apiRequest) {
             return;
         }
-        // v1 only: the collection URL of the logical path's class, which
-        // marks the fingerprint and rebuilds Location on a replayed 201.
+        // v1 only: a value here marks the fingerprint. For these two routes it
+        // is the collection URL of the class, because the Location of their
+        // 201 is that URL and the new ID. Another route gets '': the ID of a
+        // new storage pool is not the ID of a storage node (#4095). A task
+        // create gets its Location from the stored body. Add a route here
+        // when it answers 201 with a Location made of its class and the ID.
         $v1Base = null;
         if (Problem::$strict) {
             $rest = (string)substr(
                 Route::$_logicalRequestPath,
                 strlen(Route::$_webrootbase)
             );
-            $v1Base = Route::$_webrootbase . Route::API_V1_SEGMENT . '/'
-                . rawurlencode((string)strtok($rest, '/'));
+            $v1Base = in_array(Route::$matches['name'] ?? '', ['create', 'snapinCreateWithFile'], true)
+                ? Route::$_webrootbase . Route::API_V1_SEGMENT . '/' . rawurlencode((string)strtok($rest, '/'))
+                : '';
         }
         Idempotency::begin(
             'POST',

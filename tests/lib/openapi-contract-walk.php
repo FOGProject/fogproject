@@ -159,6 +159,7 @@ const CFW_PARTLY_WALKED = [
  */
 const CFW_NO_2XX = [
     'DELETE /hostdirectory/{id}' => 'No REST create seeds a row: the only rows are the fixture\'s, and the host has a directory operation (409).',
+    'POST /storagenode/{id}/pools' => 'The node must answer over SSH, and the walk runs with no network (409). tests/api-storage-pools-db.test.php checks the 201 body.',
 ];
 /**
  * CFW_NO_2XX for operations only the unversioned document lists. The v1
@@ -944,6 +945,24 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         yield from $walk('DELETE', '/image/{id}/generations/{gen}', "/image/$genImage/generations/1");
         yield from $walk('GET', '/image/{id}/generations', "/image/$genImage/generations");
     }
+    // The storage pools of a node (#4095): two rows made here. No node answers,
+    // so the state is `unknown` and an add is a 409. Then an empty change (400),
+    // the removal of the default (409), a removal, and the same one again (404).
+    $poolNode = $rowIds('nfsGroupMembers')[0];
+    $pdo->prepare('DELETE FROM `storageNodePaths` WHERE `snpNodeID` = ?')->execute([$poolNode]);
+    $addPool = $pdo->prepare('INSERT INTO `storageNodePaths` (`snpNodeID`, `snpPath`, `snpFtpPath`, `snpDefault`, `snpFilesystemUUID`) VALUES (?, ?, ?, ?, ?)');
+    $addPool->execute([$poolNode, '/cfwpool1', '/cfwpool1', 1, 'abcd-1234']);
+    $firstPool = (int)$pdo->lastInsertId();
+    $addPool->execute([$poolNode, '/cfwpool2', '/cfwpool2', null, 'abcd-5678']);
+    $secondPool = (int)$pdo->lastInsertId();
+    yield from $walk('GET', '/storagenode/{id}/pools', "/storagenode/$poolNode/pools");
+    yield from $walk('GET', '/storagenode/{id}/pools/state', "/storagenode/$poolNode/pools/state");
+    yield from $walk('POST', '/storagenode/{id}/pools', "/storagenode/$poolNode/pools", ['path' => '/cfwpool3', 'minFree' => 0]);
+    yield from $walk('PATCH', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool", ['minFree' => 7, 'enabled' => false]);
+    yield from $walk('PATCH', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool", new \stdClass());
+    yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$firstPool");
+    yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool");
+    yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool");
     yield from $walk('GET', '/webhook/{id}', "/webhook/$hook");
     yield from $walk('GET', '/webhook', '/webhook');
     yield from $walk('GET', '/webhook/{id}/deliveries', "/webhook/$hook/deliveries");

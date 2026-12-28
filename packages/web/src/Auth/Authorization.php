@@ -865,6 +865,14 @@ class Authorization extends FOGBase
         'imagegenerationdelete' => 'image.delete',
         // Protect or label a generation (S5).
         'imagegenerationupdate' => 'image.edit',
+        // Storage pools (#4095). The state signs in to the node, so it needs
+        // the edit permission. StoragePools also asks for full access to add
+        // and to remove a pool.
+        'storagepools' => 'storagenode.view',
+        'storagepoolstate' => 'storagenode.edit',
+        'storagepoolcreate' => 'storagenode.edit',
+        'storagepoolupdate' => 'storagenode.edit',
+        'storagepooldelete' => 'storagenode.edit',
         // Leases an external DHCP server pushes (forum 18347). Its own narrow
         // permission, so the account of a script on that server needs
         // nothing broader.
