@@ -1942,7 +1942,10 @@ class SnapinManagement extends FOGPage
                         $this->snapinGeneralPost();
                         break;
                     case 'snapin-storagegroup':
-                        StoragePools::writePlaces([(int)$this->obj->get('id')], function (): void {
+                        $loaded = $this->obj;
+                        StoragePools::writePlaces([(int)$loaded->get('id')], function () use ($loaded): void {
+                            // A run after a deadlock starts from what was read.
+                            $this->obj = clone $loaded;
                             $this->snapinStoragegroupPost();
                             if (!$this->obj->save()) {
                                 throw new ServerFault(_('Snapin update failed!'));

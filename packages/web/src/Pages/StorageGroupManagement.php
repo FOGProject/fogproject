@@ -929,7 +929,10 @@ class StorageGroupManagement extends FOGPage
                         );
                         $items = array_merge((array)($posted['additems'] ?? []), (array)($posted['remitems'] ?? []));
                         $class = 'storagegroup-snapin' === $tab ? 'snapin' : 'image';
-                        StoragePools::writePlaces($items, function () use ($class): void {
+                        $loaded = $this->obj;
+                        StoragePools::writePlaces($items, function () use ($class, $loaded): void {
+                            // A run after a deadlock starts from what was read.
+                            $this->obj = clone $loaded;
                             if ('snapin' === $class) {
                                 $this->storagegroupSnapinPost();
                             } else {

@@ -191,6 +191,13 @@ $place = static function ($what, callable $send, $made, ?callable $more = null) 
         );
         $t->check("$what: $scope in scope: the answer does not name the owner", false === strpos($refusals[$scope], 'Win11 Home'));
     }
+    if ('PATCH v2 scheduled task' === $what) {
+        // The body names the hidden image, so v2 answers as for a missing one
+        // (#4165). A hidden owner is found later, by the write service.
+        $t->check("$what: a hidden image is answered as a missing one: " . json_encode($refusals), 0 === strpos($refusals['the owner only'], '422 ')
+            && $refusals['the owner only'] === $refusals['neither']);
+        return $refusals['the edition only'];
+    }
     $t->check("$what: the refusal is that of an image out of scope: " . json_encode($refusals), $refusals['the edition only'] === $refusals['the owner only']);
     return $refusals['the edition only'];
 };

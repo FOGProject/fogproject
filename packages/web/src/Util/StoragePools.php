@@ -588,7 +588,7 @@ class StoragePools extends FOGBase
      * hidden one.
      *
      * @param int[]    $ids   The items that the write can move.
-     * @param callable $write The write.
+     * @param callable $write The write. It can run again after a deadlock.
      * @param string   $class `image` or `snapin`.
      *
      * @throws \Exception
@@ -602,7 +602,7 @@ class StoragePools extends FOGBase
             if (!self::canHidePlace()) {
                 $write();
             } else {
-                self::$DB->transaction(static function () use ($ids, $write, $class): void {
+                self::$DB->retryTransaction(static function () use ($ids, $write, $class): void {
                     $before = self::places($ids, $class);
                     $write();
                     self::assertPlacesSeen($before);

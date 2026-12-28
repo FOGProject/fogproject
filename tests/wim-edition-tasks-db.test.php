@@ -483,7 +483,8 @@ foreach ([
         'the edition sent back' => [[$imageField => 2, 'name' => 'x'], [], 200, $pro, ''],
         'another image' => [[$imageField => 3], [], 200, '2:1:3:' . WET_NONE, ''],
         'the owner, in scope' => [[$imageField => 1], [], 200, '2:1:1:' . WET_NONE, ''],
-        'the owner, out of scope' => [[$imageField => 1], $limit, 404, $pro, ''],
+        // v2 answers a hidden image as a missing one (#4165).
+        'the owner, out of scope' => [[$imageField => 1], $limit, '/fog/api/v2/tasks' === $base ? 422 : 404, $pro, ''],
         'the edition, its owner out of scope' => [[$imageField => 2], $limit, 200, $pro, ''],
         'Capture and another image' => [[$typeField => 2, $imageField => 3], [], 200, '2:2:3:' . WET_NONE, ''],
         'the name' => [['name' => 'x'], [], 200, $pro, ''],
