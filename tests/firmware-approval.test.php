@@ -677,7 +677,8 @@ $t->check(
     'Group::createImagePackage() writes typeID through TaskManager::insertBatch(), from the task type id',
     2 <= preg_match_all("/'typeID',\s*'storagegroupID'|'typeID',\s*'wol',\s*'shutdown'/", $groupItem)
         && 2 <= substr_count($groupItem, '$TaskType->id,')
-        && 3 <= substr_count($groupItem, '(new TaskManager())')
+        && 3 <= substr_count($groupItem, 'self::_insertBatch(new TaskManager(), $batchFields, $batchTask)')
+        && 1 === substr_count($groupItem, '$manager->insertBatch($fields, $rows)')
 );
 $cacheSrc = $src('src/Net/FirmwareCache.php');
 $t->check(
