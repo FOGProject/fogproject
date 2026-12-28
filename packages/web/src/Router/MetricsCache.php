@@ -78,6 +78,17 @@ final class MetricsCache
         }
     }
     /**
+     * The value that was kept last, of any age. It counts nothing.
+     *
+     * @param string $name The name of the value.
+     *
+     * @return array|null Null when there is none.
+     */
+    public static function last($name)
+    {
+        return self::_read(self::file($name), INF);
+    }
+    /**
      * The file of a value.
      *
      * Each web root and each database has its own. Each user too: the folder
@@ -98,8 +109,8 @@ final class MetricsCache
     /**
      * Reads a kept value.
      *
-     * @param string $file The file.
-     * @param int    $keep How many seconds it is kept.
+     * @param string    $file The file.
+     * @param int|float $keep How many seconds it is kept.
      *
      * @return array|null Null when there is none that is fresh and trusted.
      */

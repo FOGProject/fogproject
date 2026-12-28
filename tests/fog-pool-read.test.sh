@@ -11,6 +11,7 @@
 #   - a request that is too long, too slow, has no end of line or has one bad
 #     folder is refused as a whole;
 #   - the facts of a good folder, a missing one, a link and a name with a space;
+#   - the UUID from /dev/disk/by-uuid when findmnt gives none;
 #   - a folder that hangs does not hide the others, also in a second request
 #     right after the first, and it never has two jobs that wait for its disk.
 #
@@ -34,9 +35,11 @@ trap 'pkill -f "^sleep 60.$$"; rm -rf "$WORK"' EXIT
 
 mkdir -p "$WORK/bin" "$WORK/etc"
 # realpath finds the path of the folder in its last argument. findmnt and df
-# answer the same for each folder.
-cat >"$WORK/bin/findmnt" <<'STUB'
+# answer the same for each folder, but findmnt has no UUID for a */nouuid.
+cat >"$WORK/bin/findmnt" <<STUB
 #!/bin/bash
+[[ \$* != *SOURCE* ]] || exec cat "$WORK/etc/source"
+[[ \${!#} != */nouuid ]] || exec printf 'UUID="" TARGET="/x y" FSTYPE="ext4"\n'
 printf 'UUID="u-1" TARGET="/x" FSTYPE="ext4"\n'
 STUB
 cat >"$WORK/bin/df" <<'STUB'
@@ -54,7 +57,7 @@ cat "$WORK/etc/showmount"
 STUB
 chmod +x "$WORK"/bin/*
 sed -e "s#^PATH=.*#PATH=$WORK/bin:/usr/sbin:/usr/bin:/sbin:/bin#" \
-    -e "s#/var/lib/nfs/etab#$WORK/etc/etab#g" \
+    -e "s#/var/lib/nfs/etab#$WORK/etc/etab#g" -e "s#/dev/disk/by-uuid#$WORK/by-uuid#g" \
     -e "s#/etc/exports.d/fog-pools.exports#$WORK/etc/pools#g" "$SCRIPT" >"$WORK/fog-pool-read"
 chmod +x "$WORK/fog-pool-read"
 grep -q "^PATH=$WORK/bin" "$WORK/fog-pool-read" || { echo "ERROR: the PATH= line was not found" >&2; exit 1; }
@@ -151,6 +154,37 @@ is "$(fact 1 showmount)" "$enc *"$'\n'"$enc/dev *" "and the answer of showmount"
 rm "$WORK/etc/pools"
 ask5
 is "$rc [$(fact 1 poolexports)]" "0 []" "a missing exports file is no failure"
+
+echo "findmnt gives no UUID:"
+mkdir "$WORK/nouuid" "$WORK/by-uuid"
+none='UUID="" TARGET="/x y" FSTYPE="ext4"'
+# mountIs <source> <mount> <text>
+mountIs() {
+    echo "$1" >"$WORK/etc/source"
+    facts <<<"$WORK/nouuid"
+    is "$(fact 1 mount)" "$2" "$3"
+}
+ln -s /dev/null "$WORK/by-uuid/0000-0000"
+mountIs tank/images "$none" "a source that is no device"
+mountIs /dev/null "$none" "a source that is no disk"
+disk="" other=""
+for dev in /dev/*; do
+    [[ -b $dev && ! -L $dev ]] || continue
+    other=$disk disk=$dev
+    [[ -z $other ]] || break
+done
+if [[ -n $other ]]; then
+    ln -s "$other" "$WORK/by-uuid/1111-1111"
+    mountIs "$disk" "$none" "no link leads to the disk"
+    ln -s "$disk" "$WORK/by-uuid/ABCD-1234"
+    mountIs "$disk" 'UUID="ABCD-1234" TARGET="/x y" FSTYPE="ext4"' "the one link that leads to the disk"
+    ln -s "$disk" "$WORK/mapper"
+    mountIs "$WORK/mapper" "$none" "a source outside /dev"
+    ln -s "$disk" "$WORK/by-uuid/2222-2222"
+    mountIs "$disk" "$none" "two links lead to the disk"
+else
+    echo "  skip  there are no two block devices here"
+fi
 
 echo "a disk that hangs:"
 mkdir "$WORK/dead" "$WORK/live"

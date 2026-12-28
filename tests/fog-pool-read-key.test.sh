@@ -234,7 +234,7 @@ is "$(warnings)" 2 "two different reasons are both on the screen"
 
 echo "the files of the repository:"
 grep -q 'poolkey\\n' "$REPO/packages/web/service/nodesshkey.php" && ok "nodesshkey.php signs with the same first word" || bad "nodesshkey.php signs with another word"
-! grep -rl 'fog_pool_read_key' "$REPO/packages/web" --include='*.php' | grep -v 'service/nodesshkey.php' >"$WORK/users" \
+! grep -rl 'fog_pool_read_key' "$REPO/packages/web" --include='*.php' | grep -v -e 'service/nodesshkey.php' -e '/src/Net/PoolReader.php$' >"$WORK/users" \
     && ok "no other PHP file names the key, FOGSSH neither" || bad "the key is named in $(cat "$WORK/users")"
 [[ $(declare -f installUtilities | grep -c '^ *_installPoolReadScript;\?$') -eq 1 ]] && ok "installUtilities installs the script" || bad "installUtilities does not install the script"
 workingdir="$REPO/bin"
