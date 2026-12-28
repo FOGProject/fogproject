@@ -522,7 +522,10 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
         }
     }
     if ($unisolated) {
-        foreach (['POST' => $tpl, 'PUT' => "$tpl/{id}", 'PATCH' => "$tpl/{id}", 'DELETE' => "$tpl/{id}"] as $verb => $path) {
+        foreach ([
+            ['POST', $tpl], ['PUT', "$tpl/{id}"], ['PATCH', "$tpl/{id}"], ['DELETE', "$tpl/{id}"],
+            ['POST', "$tpl/import"], ['POST', "$tpl/join"], ['PUT', "$tpl/join"]
+        ] as list($verb, $path)) {
             if ($has($verb, $path)) {
                 $gapSkips["$verb $path"] = 'no network isolation';
             }

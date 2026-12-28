@@ -57,16 +57,24 @@ function apiRouteRigHook($db)
         FogTestHarness::setStatic('RouteSystem', '_sysClassNet', (string)getenv('CFW_SYSNET'));
     }
     // GET /system/export dumps the database with the installer's generated
-    // config (DATABASE_*). The scratch database, by its unix socket: the
-    // dsn's `host=` form takes the socket as a second DSN part.
+    // config (DATABASE_*). The scratch database, by its unix socket or, with
+    // no isolation, by TCP: the dsn's `host=` form takes the socket or the
+    // port as a second DSN part.
     // DATABASE_NAME is the scratch database, from SNAP_REAL_DB: the child
     // needs the constant defined. Each constant is set only when not defined
     // already (the real-database bind may have defined it).
-    if (1 === preg_match('/unix_socket=([^;]+)/', (string)getenv('FOG_TEST_DSN'), $sock)) {
+    $dsn = (string)getenv('FOG_TEST_DSN');
+    $host = '';
+    if (1 === preg_match('/unix_socket=([^;]+)/', $dsn, $m)) {
+        $host = 'localhost;unix_socket=' . $m[1];
+    } elseif (1 === preg_match('/host=([^;]+)/', $dsn, $m)) {
+        $host = $m[1] . (1 === preg_match('/port=(\d+)/', $dsn, $m) ? ';port=' . $m[1] : '');
+    }
+    if ('' !== $host) {
         foreach (
             [
                 'DATABASE_TYPE' => 'mysql',
-                'DATABASE_HOST' => 'localhost;unix_socket=' . $sock[1],
+                'DATABASE_HOST' => $host,
                 'DATABASE_NAME' => (string)getenv('SNAP_REAL_DB'),
                 'DATABASE_USERNAME' => false === getenv('FOG_TEST_USER') ? 'root' : (string)getenv('FOG_TEST_USER'),
                 'DATABASE_PASSWORD' => false === getenv('FOG_TEST_PASS') ? '' : (string)getenv('FOG_TEST_PASS'),

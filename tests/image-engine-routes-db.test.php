@@ -531,7 +531,12 @@ $code = static function (callable $work): string {
     try {
         $work();
     } catch (RouteProblem $e) {
-        return $e->getCode() . ' ' . (json_decode((string)$e->body(), true)['code'] ?? '');
+        $own = json_decode((string)$e->body(), true)['code'] ?? null;
+        // The server logs an unregistered code and answers another one.
+        if (null !== $own && !\FOG\Router\ProblemCode::isRegistered($own)) {
+            return "unregistered $own";
+        }
+        return $e->getCode() . ' ' . \FOG\Router\Problem::build($e->getCode(), (string)$e->body())['code'];
     }
     return 'an answer';
 };
@@ -546,14 +551,14 @@ $ask = static function (?string $body) use ($code): string {
 };
 $seed();
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
-$t->check('the code of a bad request: ' . $ask('{"engine": "foo", "token": "x"}'), '400 imageengine.bad_request' === $ask('{"engine": "foo", "token": "x"}'));
-$t->check('the code of a missing token: ' . $ask('{"engine": "wim"}'), '400 imageengine.bad_request' === $ask('{"engine": "wim"}'));
-$t->check('the code of an empty token: ' . $ask('{"engine": "wim", "token": ""}'), '400 imageengine.bad_request' === $ask('{"engine": "wim", "token": ""}'));
-$t->check('the code of a refusal: ' . $ask('{"engine": "wim", "token": "x"}'), '409 imageengine.conflict' === $ask('{"engine": "wim", "token": "x"}'));
+$t->check('the code of a bad request: ' . $ask('{"engine": "foo", "token": "x"}'), '400 request.invalid' === $ask('{"engine": "foo", "token": "x"}'));
+$t->check('the code of a missing token: ' . $ask('{"engine": "wim"}'), '400 request.invalid' === $ask('{"engine": "wim"}'));
+$t->check('the code of an empty token: ' . $ask('{"engine": "wim", "token": ""}'), '400 request.invalid' === $ask('{"engine": "wim", "token": ""}'));
+$t->check('the code of a refusal: ' . $ask('{"engine": "wim", "token": "x"}'), '409 request.conflict' === $ask('{"engine": "wim", "token": "x"}'));
 $pdo->exec('RENAME TABLE `imageRestore` TO `imageRestore_off`');
 $got = [$ask(null), $ask('{"engine": "wim", "token": "x"}')];
 $pdo->exec('RENAME TABLE `imageRestore_off` TO `imageRestore`');
-$t->check('the code of a failed query: ' . json_encode($got), ['500 imageengine.failed', '500 imageengine.failed'] === $got);
+$t->check('the code of a failed query: ' . json_encode($got), ['500 server.internal', '500 server.internal'] === $got);
 
 // ------------------------------------------------------------- 8. two at once
 

@@ -1742,17 +1742,22 @@ foreach ($imports as $api => $call) {
     list($status, , $ssh) = $http($method, $uri, '', 'edit', true);
     $t->check("$api: a read outside the scope: $status", ('unversioned' === $api ? 403 : 404) === $status && !$ssh);
 }
-// The code of each refusal, as RouteImages gives it to the emitter.
+// The code of each refusal, as a client gets it.
 $code = static function (callable $call) {
     try {
         $call();
     } catch (RouteProblem $e) {
-        return $e->getCode() . ' ' . (json_decode((string)$e->body(), true)['code'] ?? '');
+        $own = json_decode((string)$e->body(), true)['code'] ?? null;
+        // The server logs an unregistered code and answers another one.
+        if (null !== $own && !\FOG\Router\ProblemCode::isRegistered($own)) {
+            return "unregistered $own";
+        }
+        return $e->getCode() . ' ' . \FOG\Router\Problem::build($e->getCode(), (string)$e->body())['code'];
     }
     return '';
 };
 $seed();
-foreach (['0' => '400 imagewim.bad_request', '6' => '400 imagewim.bad_request', '3' => '409 imagewim.conflict'] as $index => $want) {
+foreach (['0' => '400 request.invalid', '6' => '400 request.invalid', '3' => '409 request.conflict'] as $index => $want) {
     $got = $code(static function () use ($index) {
         RouteRequest::useBody((object)['index' => (int)$index]);
         RouteImages::imageWimImport(1);
@@ -1762,13 +1767,13 @@ foreach (['0' => '400 imagewim.bad_request', '6' => '400 imagewim.bad_request', 
 $got = $code(static function () {
     RouteImages::imageWim(99);
 });
-$t->check("a read of no image has the code 404 imagewim.not_found ($got)", '404 imagewim.not_found' === $got);
+$t->check("a read of no image has the code 404 route.not_found ($got)", '404 route.not_found' === $got);
 $pdo->exec('RENAME TABLE `imageGroupAssoc` TO `wid_away`');
 $got = $code(static function () {
     RouteImages::imageWim(1);
 });
 $pdo->exec('RENAME TABLE `wid_away` TO `imageGroupAssoc`');
-$t->check("a database error of a read has the code 500 imagewim.failed ($got)", '500 imagewim.failed' === $got);
+$t->check("a database error of a read has the code 500 server.internal ($got)", '500 server.internal' === $got);
 $seed();
 $pdo->exec('RENAME TABLE `imageVerifications` TO `wid_away`');
 list($status, $body) = $imports['v1']('2');
