@@ -9,6 +9,7 @@
 
 namespace FOG\Util;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Exception\DeployRefused;
@@ -108,18 +109,21 @@ class StoragePaths extends FOGBase
         $ftpPath = (string)$row[$pool . 'FtpPath'];
         $uuid = $row[$pool . 'Uuid'] ?? null;
         $managed = self::isManaged($row, $pool);
+        $legacy = self::samePath($path, (string)$row['legacyPath']) && self::samePath($ftpPath, (string)$row['legacyFtpPath']);
         if ($checkLocalMount && $managed) {
-            $root = rtrim($path, '/');
-            if (realpath($root) !== $root) {
-                throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $path));
-            }
-            if (null === $uuid) {
-                throw new \RuntimeException(sprintf(_('No filesystem UUID recorded for storage path %s'), $path));
+            // The node's own folder works as a link and with no UUID, also when
+            // a change of the default gave its images a record (#3995).
+            if (!$legacy) {
+                $root = rtrim($path, '/');
+                if (realpath($root) !== $root) {
+                    throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $path));
+                }
+                if (null === $uuid) {
+                    throw new \RuntimeException(sprintf(_('No filesystem UUID recorded for storage path %s'), $path));
+                }
             }
             self::assertFilesystem($path, $uuid);
         }
-        $legacy = rtrim($path, '/') === rtrim((string)$row['legacyPath'], '/')
-            && rtrim($ftpPath, '/') === rtrim((string)$row['legacyFtpPath'], '/');
         return [
             'path' => $path,
             'ftppath' => $ftpPath,
@@ -1431,7 +1435,7 @@ class StoragePaths extends FOGBase
             [(int)$node['ngmID']]
         )->fetchAll(\PDO::FETCH_ASSOC);
         foreach ($pools as $pool) {
-            if (rtrim((string)$pool['snpPath'], '/') === rtrim((string)$node['ngmRootPath'], '/')) {
+            if (self::samePath((string)$pool['snpPath'], (string)$node['ngmRootPath'])) {
                 self::statement('UPDATE storageNodePaths SET snpFilesystemUUID = ? WHERE snpID = ?', [$uuid, (int)$pool['snpID']]);
                 $changed = true;
             }
@@ -1535,18 +1539,33 @@ class StoragePaths extends FOGBase
         return 0 === strpos($one, $two) || 0 === strpos($two, $one);
     }
 
-    /** What a user reads for a folder that overlaps the store $other. */
-    public static function overlapText(string $path, string $other, string $nodeName): string
+    /**
+     * What a user reads for a folder that overlaps the folder of a store. The
+     * text names no folder and no storage node that the user cannot see.
+     *
+     * @param string $path   The folder.
+     * @param array  $store  As storesOf() gives it.
+     * @param int    $nodeID The node that has the folder.
+     */
+    public static function overlapText(string $path, array $store, int $nodeID): string
     {
+        foreach ([$nodeID, (int)$store['node']] as $id) {
+            if (!Authorization::objectInScope('storagenode', $id)) {
+                return _('A folder of this storage node overlaps a folder of another storage node on the same machine. One must not be inside the other.');
+            }
+        }
         return sprintf(
-            _('The folder %1$s is, is in, or holds the folder %2$s of the storage node %3$s. Choose another folder.'),
+            _('The folder %1$s overlaps the folder %2$s of the storage node %3$s. One must not be inside the other.'),
             $path,
-            rtrim($other, '/') ?: '/',
-            $nodeName
+            rtrim($store['path'], '/') ?: '/',
+            $store['name']
         );
     }
 
-    /** What a user reads when nobody can tell where a record is. */
+    /**
+     * What a user reads when nobody can tell where a record is. Only an add
+     * asks, and that needs full access, which sees every storage node.
+     */
     private static function unknownText(string $nodeName): string
     {
         return sprintf(
@@ -1574,7 +1593,7 @@ class StoragePaths extends FOGBase
         $problems = [];
         foreach ($stores as $store) {
             if (self::overlaps($path, $store['path'])) {
-                $problems[] = self::overlapText($path, $store['path'], $store['name']);
+                $problems[] = self::overlapText($path, $store, $nodeID);
                 break;
             }
         }
@@ -1598,7 +1617,7 @@ class StoragePaths extends FOGBase
         foreach (self::storesOf($nodes, true) as $store) {
             if (null !== $store['pool']) {
                 $extra[$store['pool']] = $extra[$store['pool']]
-                    ?? rtrim($store['path'], '/') !== rtrim((string)$nodes[$store['node']]['ngmRootPath'], '/');
+                    ?? !self::samePath($store['path'], (string)$nodes[$store['node']]['ngmRootPath']);
             }
         }
         return array_keys(array_filter($extra));
@@ -1610,7 +1629,8 @@ class StoragePaths extends FOGBase
      * wrote the change in the transaction of lockExtraPools(), and rolls back.
      *
      * With no extra pool nothing is asked, so the save is as it was. A name is
-     * looked up only when the texts of two folders overlap.
+     * looked up only when the texts of two folders overlap. A record that nobody
+     * can place refuses nothing here: an add of a pool asks for that.
      *
      * @param int[] $extra The answer of lockExtraPools().
      *
@@ -1649,16 +1669,10 @@ class StoragePaths extends FOGBase
         if (!$pairs) {
             return;
         }
-        [$here, $unknown] = self::machineOf($nodeID, $nodes, true);
+        $here = self::machineOf($nodeID, $nodes, true)[0];
         foreach ($pairs as [$store, $pool]) {
             if (isset($here[$store['node']], $here[$pool['node']])) {
-                throw new \RuntimeException(self::overlapText($store['path'], $pool['path'], $pool['name']), HTTPResponseCodes::HTTP_CONFLICT);
-            }
-        }
-        foreach ($pairs as [$store, $pool]) {
-            $other = $store['node'] === $nodeID ? $pool : $store;
-            if (in_array($nodeID, [$store['node'], $pool['node']], true) && isset($unknown[$other['node']])) {
-                throw new \RuntimeException(self::unknownText($other['name']), HTTPResponseCodes::HTTP_CONFLICT);
+                throw new \RuntimeException(self::overlapText($store['path'], $pool, (int)$store['node']), HTTPResponseCodes::HTTP_CONFLICT);
             }
         }
     }
@@ -1748,11 +1762,18 @@ class StoragePaths extends FOGBase
      */
     public static function isUnrecordedOwn(string $path, string $root, array $pools): bool
     {
-        $trim = static function (string $text): string {
-            return rtrim($text, '/');
-        };
-        return '' !== $trim($path) && $trim($path) === $trim($root)
-            && !in_array($trim($root), array_map($trim, $pools), true);
+        foreach ($pools as $pool) {
+            if (self::samePath($pool, $root)) {
+                return false;
+            }
+        }
+        return '' !== rtrim($path, '/') && self::samePath($path, $root);
+    }
+
+    /** Are two paths the same text, with no look at a slash at the end? */
+    private static function samePath(string $one, string $two): bool
+    {
+        return rtrim($one, '/') === rtrim($two, '/');
     }
 
     /**
@@ -1792,8 +1813,8 @@ class StoragePaths extends FOGBase
      */
     private static function isOwnPool(array $pool, array $node): bool
     {
-        return rtrim((string)$pool['snpPath'], '/') === rtrim((string)$node['ngmRootPath'], '/')
-            && rtrim((string)$pool['snpFtpPath'], '/') === rtrim((string)$node['ngmFTPPath'], '/');
+        return self::samePath((string)$pool['snpPath'], (string)$node['ngmRootPath'])
+            && self::samePath((string)$pool['snpFtpPath'], (string)$node['ngmFTPPath']);
     }
 
     /**
@@ -1896,6 +1917,18 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * Refuse a change of a pool on a storage node.
+     *
+     * @throws \RuntimeException code 409
+     */
+    private static function assertMainServer(): void
+    {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Storage pools must be changed on the main server'), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+    }
+
+    /**
      * Change the minimum, the switch and the default of a pool.
      *
      * @param array{minFree?: int, enabled?: bool, default?: true} $changes
@@ -1907,19 +1940,20 @@ class StoragePaths extends FOGBase
      */
     public static function changePool(int $nodeID, int $poolID, array $changes): array
     {
+        self::assertMainServer();
         return self::$DB->transaction(static function () use ($nodeID, $poolID, $changes): array {
             $node = self::lockNativeNode($nodeID);
             $pool = self::lockPool($node, $poolID);
             $changed = [];
             if (isset($changes['minFree']) && $changes['minFree'] !== $pool['minFree']) {
-                self::statement('UPDATE storageNodePaths SET snpMinFree = ? WHERE snpID = ?', [$changes['minFree'], $poolID]);
+                self::statement('UPDATE `storageNodePaths` SET snpMinFree = ? WHERE snpID = ?', [$changes['minFree'], $poolID]);
                 $changed['minFree'] = [$pool['minFree'], $changes['minFree']];
             }
             if (isset($changes['enabled']) && $changes['enabled'] !== $pool['enabled']) {
                 if (!$changes['enabled']) {
                     self::assertPoolIdle($nodeID, $poolID, $pool);
                 }
-                self::statement('UPDATE storageNodePaths SET snpEnabled = ? WHERE snpID = ?', [(int)$changes['enabled'], $poolID]);
+                self::statement('UPDATE `storageNodePaths` SET snpEnabled = ? WHERE snpID = ?', [(int)$changes['enabled'], $poolID]);
                 $changed['enabled'] = [(int)$pool['enabled'], (int)$changes['enabled']];
             }
             if (isset($changes['default']) && !$pool['default']) {
@@ -1986,6 +2020,7 @@ class StoragePaths extends FOGBase
      */
     public static function assignImage(int $imageID, int $nodeID, int $poolID): void
     {
+        self::assertMainServer();
         self::$DB->transaction(static function () use ($imageID, $nodeID, $poolID): void {
             self::lockNativeNode($nodeID);
             $pool = self::statement(
@@ -2103,7 +2138,7 @@ class StoragePaths extends FOGBase
         return self::$DB->transaction(static function () use ($nodeID, $pathID): array {
             $pool = self::lockPool(self::lockNativeNode($nodeID), $pathID);
             if ($pool['default']) {
-                throw new \RuntimeException(_('Only an additional pool on this storage node can be removed'), HTTPResponseCodes::HTTP_CONFLICT);
+                throw new \RuntimeException(_('The default storage pool cannot be removed. Make another pool the default first.'), HTTPResponseCodes::HTTP_CONFLICT);
             }
             $queued = self::statement(
                 'SELECT q.fdqPathName, q.fdqHoldDoID FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID = t.fdtQueueID'

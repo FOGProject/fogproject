@@ -35,6 +35,7 @@ if (!getenv('FOG_TEST_DSN')) {
 
 require __DIR__ . '/lib/edit-field-db.php';
 require __DIR__ . '/lib/pool-ssh-stub.php';
+require __DIR__ . '/lib/findmnt-stub.php';
 
 use FOG\Items\Image;
 use FOG\Items\NodeAddress;
@@ -43,6 +44,7 @@ use FOG\Items\TaskState;
 use FOG\Items\User;
 use FOG\Managers\ImageRestoreManager;
 use FOG\Router\MetricsCache;
+use FOG\Service\NodeWrites;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
 
@@ -255,7 +257,7 @@ $is('add: a system folder', 400, 'system folder', static function () {
 $is('add: a folder in the new pool names that pool', 409, '/data/images of', static function () {
     StoragePools::add(3, '/data/images/two', 0);
 });
-$is('add: the same path with a slash at the end', 409, 'is, is in', static function () {
+$is('add: the same path with a slash at the end', 409, 'overlaps the folder', static function () {
     StoragePools::add(3, '/data/images/', 0);
 });
 $is('add: a folder above the own folder of the node', 400, '', static function () {
@@ -556,7 +558,7 @@ foreach ([
     'a list' => [400, '0', [3]],
     'the default off' => [400, 'needs a default', ['default' => false]],
     'the default as 1' => [400, 'needs a default', ['default' => 1]],
-    'enabled as text' => [400, 'on or off', ['enabled' => '0']],
+    'enabled as text' => [400, 'must be true or false',['enabled' => '0']],
     'off and the default at once' => [409, 'turned off', ['minFree' => 3, 'enabled' => false, 'default' => true]]
 ] as $name => [$code, $part, $changes]) {
     $is("edit refuses $name", $code, $part, static function () use ($one, $changes) {
@@ -566,7 +568,7 @@ foreach ([
 $is('the default pool stays on', 409, 'default storage pool cannot be turned off', static function () use ($own) {
     StoragePools::edit(3, $own, ['enabled' => false, 'minFree' => 9]);
 });
-$is('the default pool stays', 409, 'additional pool', static function () use ($own) {
+$is('the default pool stays', 409, 'Make another pool the default first',static function () use ($own) {
     StoragePools::remove(3, $own);
 });
 foreach (['of another node' => $foreign, 'that is not there' => 9999] as $name => $id) {
@@ -734,10 +736,26 @@ foreach (['path' => '/data', 'ftppath' => '/data/images/', 'snapinpath' => '/dat
 $is('a node with an extra pool cannot become external', 409, 'external', static function () use ($save) {
     $save(3, ['isExternal' => 1]);
 });
-$is('a record that cannot be placed, with a folder in the pool', 409, 'Correct the address of storage node store2 first.', static function () use ($new) {
-    $new('lost', 'lost.invalid', '/data/images/in');
-});
 $t->check('no refused save is in the database', $before === $column($stored));
+// Nobody can tell where these are. Only an add of a pool asks for that.
+$t->check('a new record with a name that does not resolve is saved', $new('lost', 'lost.invalid', '/data/images/in'));
+$t->check('a new record with only an IPv6 address, beside a store with only IPv4, is saved', $new('six', '2001:db8::5', '/data/images/in'));
+/** Saves a record as the General tab does: it sets each field, and changes one. */
+$form = static function (int $id) use ($save): bool {
+    $record = new StorageNode($id);
+    $fields = ['maxClients' => 7];
+    foreach (['name', 'ip', 'isExternal', 'path', 'ftppath', 'snapinpath', 'sslpath', 'storagegroupID', 'user', 'pass'] as $key) {
+        $fields[$key] = $record->get($key);
+    }
+    return $save($id, $fields);
+};
+$lost = (int)$column("SELECT ngmID FROM nfsGroupMembers WHERE ngmMemberName = 'lost'")[0];
+$t->check('new max clients on a record with a name that does not resolve are saved', $form($lost)
+    && ['7'] === $column("SELECT ngmMaxClients FROM nfsGroupMembers WHERE ngmID = $lost"));
+$node(90, 'old twin', '192.0.2.3', '/data/images/in');
+$t->check('new max clients on a record that overlaps since before are saved', $form(90)
+    && ['7'] === $column('SELECT ngmMaxClients FROM nfsGroupMembers WHERE ngmID = 90'));
+$pdo->exec("DELETE FROM nfsGroupMembers WHERE ngmMemberName IN ('lost', 'six', 'old twin')");
 $t->check('a record of another machine, and a folder beside the pool, are saved', $save(4, ['path' => '/data/images'])
     && $save(3, ['path' => '/images2', 'snapinpath' => '/data/snapins']));
 $is('a new address that joins two records', 409, $overlap, static function () use ($save) {
@@ -752,6 +770,21 @@ $address = static function (int $nodeID, string $ip): bool {
 $is('an extra address that joins two records', 409, $overlap, static function () use ($address) {
     $address(4, '192.0.2.3');
 });
+// A user that cannot see node 3 learns no name and no folder. Without full
+// access "external" is the one field of the check that a user can change.
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '192.0.2.3' WHERE ngmID = 4");
+$perms($plain);
+$external = static function () use ($save) {
+    $save(4, ['isExternal' => 1]);
+};
+$is('a record that overlaps a pool of a node that the user sees: the refusal names it', 409, $overlap, $external);
+$hidden = [['storagenode', 3]];
+$got = $refusal($external);
+$t->check('...and names nothing of a hidden one, got ' . json_encode($got), null !== $got && 409 === $got[0]
+    && false !== strpos($got[1], 'overlaps a folder of another storage node') && !preg_match('~store2|/data~', $got[1]));
+$hidden = [];
+$perms(['*']);
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '192.0.2.4' WHERE ngmID = 4");
 $t->check('...is not saved', [] === $column('SELECT naAddress FROM nodeAddresses'));
 $t->check('another extra address is saved', $address(4, '192.0.2.44') && ['192.0.2.44'] === $column('SELECT naAddress FROM nodeAddresses'));
 $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID) VALUES (1, '/images', '/images', 'aaaa-0001'), (1, '/more/a', '/more/a', 'aaaa-0002')");
@@ -827,13 +860,62 @@ $is('assignNewImage: it never moves an image', 409, 'has a storage pool', static
 });
 $perms(['*']);
 
+// A storage node changes no pool.
+$before = $rows();
+$places = $column('SELECT CONCAT_WS("|", ionImageID, ionPathID) FROM imageOnNode');
+NodeWrites::useForTest(null, true);
+$is('changePool() on a storage node', 409, 'main server', static function () use ($one) {
+    StoragePaths::changePool(3, $one, ['minFree' => 99]);
+});
+$is('assignImage() on a storage node', 409, 'main server', static function () use ($one) {
+    StoragePaths::assignImage(3, 3, $one);
+});
+NodeWrites::useForTest();
+$t->check('...changes nothing', $before === $rows() && $places === $column('SELECT CONCAT_WS("|", ionImageID, ionPathID) FROM imageOnNode'));
+
+// ==== An image with a record for the node's own folder, read on the node.
+findmntStub($dir . '/bin');
+mkdir($dir . '/own');
+symlink($dir . '/own', $dir . '/link');
+foreach (['folder' => realpath($dir . '/own'), 'symbolic link' => $dir . '/link'] as $name => $root) {
+    foreach (['a new default' => true, 'assignNewImage() of the default' => false] as $how => $isSwitch) {
+        $reset();
+        $pdo->exec("UPDATE nfsGroupMembers SET ngmRootPath = '$root/', ngmFTPPath = '$root' WHERE ngmID = 3");
+        $image(1);
+        $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault) VALUES (3, '$root', '$root', 1)");
+        $own = (int)$pdo->lastInsertId();
+        $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID) VALUES (3, '/data/images', '/data/images', 'abcd-1234')");
+        if ($isSwitch) {
+            StoragePools::edit(3, (int)$pdo->lastInsertId(), ['default' => true]);
+        } else {
+            StoragePools::assignNewImage(1, [2], 3, $own);
+        }
+        $t->check("$how, own $name: the image has a record", $own === StoragePools::assignedPool(1, 3));
+        $local = static function (): array {
+            return StoragePaths::resolve(new Image(1), new StorageNode(3), true);
+        };
+        $got = $refusal($local);
+        $t->check("$how, own $name: works with no UUID, got " . json_encode($got), null === $got && $root === $local()['path']);
+        $pdo->exec("UPDATE storageNodePaths SET snpFilesystemUUID = 'abcd-1234' WHERE snpID = $own");
+        $t->check("$how, own $name: works with its UUID", null === $refusal($local));
+        $pdo->exec("UPDATE storageNodePaths SET snpFilesystemUUID = 'ffff-0000' WHERE snpID = $own");
+        $is("$how, own $name: another UUID is refused", 0, 'Filesystem UUID does not match', $local);
+    }
+}
+// Another folder keeps both rules.
+$pdo->exec("UPDATE storageNodePaths SET snpPath = '$dir/link', snpFtpPath = '$dir/link' WHERE snpID = $own");
+$pdo->exec('UPDATE nfsGroupMembers SET ngmRootPath = "/images", ngmFTPPath = "/images" WHERE ngmID = 3');
+$is('an additional pool that is a link is refused', 0, 'is unavailable', $local);
+$pdo->exec("UPDATE storageNodePaths SET snpPath = '" . realpath($dir . '/own') . "', snpFilesystemUUID = NULL WHERE snpID = $own");
+$is('an additional pool with no UUID is refused', 0, 'No filesystem UUID recorded', $local);
+
 // ==== Two at once.
 if (!function_exists('pcntl_fork')) {
     $t->check('this test needs the pcntl extension', false);
     $t->finish();
 }
 $pools = "SELECT snpPath FROM storageNodePaths WHERE snpNodeID = 3 ORDER BY snpID";
-/** Is a folder of a record of node 3's machine in or above the pool? */
+/** A call that adds a pool to node 3. */
 $add = static function (string $path = '/data/images'): callable {
     return static function () use ($path) {
         return StoragePools::add(3, $path, 0);

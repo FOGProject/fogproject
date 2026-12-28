@@ -214,8 +214,17 @@ function moveNodeAddress($oldip, $ip, $interface, $holdsIp)
         if ($interface !== '') {
             $node->set('interface', $interface);
         }
+        try {
+            $saved = $node->save();
+        } catch (\Exception $e) {
+            if (409 !== $e->getCode()) {
+                throw $e;
+            }
+            // A folder of this node overlaps a storage pool at the new address.
+            return [409, 'refused: ' . $e->getMessage()];
+        }
         // GH-2523: a refused save used to answer 200 like a move that landed.
-        if (!$node->save()) {
+        if (!$saved) {
             return [500, "failed: the node record at $oldip was not saved"];
         }
     }

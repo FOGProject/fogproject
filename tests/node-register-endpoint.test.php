@@ -381,6 +381,24 @@ $t->check(
 list($h, $b) = regKey($fileA, $fpA, $move, $now, '', '/fog/service/other.php');
 list($code) = regCall($h, $b, $now, '10.0.5.50');
 $t->check('a signature for another path is refused', 401 === $code);
+// The new address is also one of node B, so both records are one machine, and
+// the folder of node A is above an extra pool of node B (#3995).
+$rootA = rtrim((string)regRows($pdo, '10.0.5.1')[0]['ngmRootPath'], '/');
+$pdo->prepare('INSERT INTO `storageNodePaths` (`snpNodeID`, `snpPath`, `snpFtpPath`) VALUES (?, ?, ?)')
+    ->execute([$idB, $rootA . '/pool', $rootA . '/pool']);
+$pdo->exec("INSERT INTO `nodeAddresses` (`naStorageNodeID`, `naAddress`, `naFamily`) VALUES ($idB, '10.0.5.50', 4)");
+list($h, $b) = regKey($fileA, $fpA, $move, $now);
+list($code, $out) = regCall($h, $b, $now, '10.0.5.50');
+$t->check(
+    'a move that puts a folder above a pool of the same machine is refused (409), and the record stays: ' . json_encode($out),
+    409 === $code && 1 === count(regRows($pdo, '10.0.5.1')) && 0 === count(regRows($pdo, '10.0.5.50'))
+);
+$t->check(
+    '...and the answer names no other node and no folder',
+    false !== strpos($out['error'], 'overlap') && false === strpos($out['error'], $rootA)
+    && false === strpos($out['error'], (string)regRows($pdo, '10.0.5.2')[0]['ngmMemberName'])
+);
+$pdo->exec('DELETE FROM `nodeAddresses`');
 list($h, $b) = regKey($fileA, $fpA, $move, $now);
 list($code, $out) = regCall($h, $b, $now, '10.0.5.50');
 $moved = regRows($pdo, '10.0.5.50');

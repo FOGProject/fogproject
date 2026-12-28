@@ -158,7 +158,7 @@ final class StoragePools extends FOGBase
             if ('minFree' === $key) {
                 $changes[$key] = self::_minFree($value);
             } elseif ('enabled' === $key && !is_bool($value)) {
-                throw new \RuntimeException(_('A storage pool can be turned on or off.'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+                throw new \RuntimeException(_('The value of enabled must be true or false.'), HTTPResponseCodes::HTTP_BAD_REQUEST);
             } elseif ('default' === $key && true !== $value) {
                 throw new \RuntimeException(
                     _('A storage node needs a default storage pool. Make another pool the default instead.'),
@@ -593,7 +593,7 @@ final class StoragePools extends FOGBase
             // A link of another store can lead to this folder.
             $real = (string)($answer['facts'][$store['path']]['realpath'] ?? '');
             if ('' !== $real && StoragePaths::overlaps($path, $real) && !StoragePaths::overlaps($path, $store['path'])) {
-                $refuse(HTTPResponseCodes::HTTP_CONFLICT, StoragePaths::overlapText($path, $store['path'], $store['name']));
+                $refuse(HTTPResponseCodes::HTTP_CONFLICT, StoragePaths::overlapText($path, $store, (int)$node->get('id')));
                 break;
             }
         }

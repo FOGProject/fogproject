@@ -312,8 +312,10 @@ class StorageNode extends FOGController
         try {
             return self::$DB->transaction(function () use ($nodeID, &$saved) {
                 $extra = StoragePaths::lockExtraPools();
+                // The columns of PLACE_FIELDS.
                 $paths = self::$DB->link()->prepare(
-                    'SELECT ngmRootPath, ngmFTPPath FROM nfsGroupMembers WHERE ngmID = ? FOR UPDATE'
+                    'SELECT ngmRootPath, ngmFTPPath, ngmHostname, ngmIsExternal, ngmSnapinPath, ngmSSLPath'
+                    . ' FROM nfsGroupMembers WHERE ngmID = ? FOR UPDATE'
                 );
                 $paths->execute([$nodeID]);
                 $before = $paths->fetch(\PDO::FETCH_ASSOC);
@@ -322,6 +324,7 @@ class StorageNode extends FOGController
                 if (!$saved) {
                     throw new \RuntimeException(_('The storage node could not be saved'));
                 }
+                $after = false;
                 if ($before) {
                     $paths->execute([$nodeID]);
                     $after = $paths->fetch(\PDO::FETCH_ASSOC);
@@ -330,7 +333,11 @@ class StorageNode extends FOGController
                         StoragePaths::syncLegacyDefault($nodeID, $before, $after);
                     }
                 }
-                StoragePaths::assertStoresApart((int)$this->get('id'), $extra);
+                // The edit page sets each field that it shows, so a field that
+                // was set is no proof of a change. The stored row is.
+                if (!$before || $before !== $after) {
+                    StoragePaths::assertStoresApart((int)$this->get('id'), $extra);
+                }
                 return $saved;
             });
         } catch (\Throwable $e) {
