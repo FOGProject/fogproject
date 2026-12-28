@@ -29,6 +29,8 @@
  */
 
 use FOG\Auth\Authorization;
+use FOG\Router\V2Entity;
+use FOG\Router\V2Name;
 use FOG\Router\V2Routes;
 
 require_once __DIR__ . '/lib/openapi-contract-fixture.php';
@@ -299,6 +301,73 @@ $t->check('a temporary maintenance host reads as a missing one: ' . $r['temporar
 $t->check('a decided enrollment is still a 409: ' . $r['decided']['body'], 409 === $r['decided']['status']);
 $t->check('and a bad request for it a 422: ' . $r['decided and bad']['body'], 422 === $r['decided and bad']['status']);
 $t->check('one of a hidden host is a missing one: ' . $r['decided and hidden']['body'], 404 === $r['decided and hidden']['status'] && $seen($r['decided and hidden']) === $seen($r['no enrollment']));
+
+// ---- a field or a list that names an object: hidden and missing are one
+// answer, also for a plugin that answers OBJECT_SCOPE_CHECK only (#4165).
+$requests = [];
+$fieldsSeen = [];
+$classOf = static function (array $parent) {
+    return FogTestHarness::callStatic('V2Entity', '_classOf', [$parent[0]]);
+};
+foreach (V2Routes::all() as $route) {
+    $class = $route['class'];
+    $names = [];
+    if (in_array($route['op'], ['create', 'patch'], true)) {
+        foreach (V2Entity::fields($class) as $name => $field) {
+            if (null !== $field['parent'] && V2Entity::READ_ONLY !== $field['mode']
+                && !('patch' === $route['op'] && V2Entity::CREATE_ONLY === $field['mode'])
+            ) {
+                $names[$name] = [$classOf($field['parent']), false];
+            }
+        }
+        foreach (V2Entity::relations($class) as $name => $relation) {
+            $value = V2Entity::fields($relation['class'])[V2Name::field($relation['value'])];
+            if (null !== $value['parent'] && V2Entity::READ_ONLY !== ($relation['mode'] ?? '')) {
+                $names[$name] = [$classOf($value['parent']), true];
+            }
+        }
+    } elseif ('startTask' === $route['op']) {
+        $names = ['taskTypeId' => ['tasktype', false]] + ('group' === $class ? ['imageId' => ['image', false]] : []);
+    }
+    $row = (array)($lists["own $class"]['json']['data'][0] ?? []);
+    foreach ($names as $name => list($parent, $isList)) {
+        // Not the one that the object has: that is no change. Nor the object.
+        $had = array_map('intval', (array)($row[$name] ?? []));
+        if ($parent === $class) {
+            $had[] = (int)($row['id'] ?? 0);
+        }
+        $id = array_values(array_diff($ids($lists["all $parent"] ?? []), $had))[0] ?? 0;
+        if ($id < 1 || (false !== strpos($route['path'], '{id}') && !isset($row['id']))) {
+            continue;
+        }
+        $key = $route['method'] . ' ' . $route['path'] . ' ' . $name;
+        $fieldsSeen[$key] = $id;
+        foreach (['hidden' => $id, 'missing' => HIM_MISSING] as $which => $sent) {
+            $requests["$which $key"] = $ask(
+                $route['method'],
+                $path($route, $row['id'] ?? 0),
+                [$name => $isList ? [$sent] : $sent],
+                $limited + ['SNAP_HIDE_OBJECT' => "$parent:$id"]
+            );
+        }
+    }
+}
+$t->check('the fields that name an object were found: ' . count($fieldsSeen), count($fieldsSeen) > 40);
+$t->check('a storage group of an image is one of them', isset($fieldsSeen['PATCH /images/{id} storageGroupIds']));
+$answers = $run($requests);
+foreach ($fieldsSeen as $key => $id) {
+    $name = substr($key, strrpos($key, ' ') + 1);
+    $errors = [];
+    foreach (['hidden' => $id, 'missing' => HIM_MISSING] as $which => $sent) {
+        foreach ((array)($answers["$which $key"]['json']['errors'] ?? []) as $error) {
+            if ($name === $error['field']) {
+                $errors[$which] = str_replace('id ' . $sent . '.', 'id N.', json_encode($error));
+            }
+        }
+    }
+    $t->check("$key: a missing one is refused: " . $answers["missing $key"]['body'], 422 === $answers["missing $key"]['status'] && isset($errors['missing']));
+    $t->check("$key: a hidden one ($id) answers as a missing one: " . substr($answers["hidden $key"]['body'], 0, 300), 422 === $answers["hidden $key"]['status'] && ($errors['hidden'] ?? '') === ($errors['missing'] ?? null));
+}
 
 // ---- a repeat, when the object is gone since.
 $send = static function ($request) use ($run) {

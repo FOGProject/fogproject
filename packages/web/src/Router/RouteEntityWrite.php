@@ -2995,6 +2995,7 @@ final class RouteEntityWrite extends FOGBase
                     $policyBefore = self::_firmwarePolicyBefore($class, $classname);
                     $captureBefore = self::_captureKey($class, $classname);
                     $stateBefore = self::_editState($class);
+                    $placed = self::_placedImages($class, $classname);
                     self::_applyEditFields($class, $classname, $classVars, $vars);
                     self::_assertTaskTypeOf($class, $classname);
                     self::_assertCaptureAllowed($class, $classname, $captureBefore);
@@ -3037,9 +3038,13 @@ final class RouteEntityWrite extends FOGBase
                         self::_sendFieldProblems($formatErrors);
                     }
                     self::_assertPrinterType($class);
+                    $placesBefore = StoragePools::places(
+                        array_merge($placed, self::_placedImages($class, $classname))
+                    );
                     // Store the data and recreate.
                     // If failed present so.
                     if (self::_saveEdited($class, $endedTasks, $stateBefore)) {
+                        self::_assertPlacesSeen($classname, $placesBefore);
                         // An object that does not read back answers 404, so it is
                         // checked before the COMMIT.
                         RouteTasking::_requireFound(new $class($id));
@@ -4128,6 +4133,39 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * The images that a write of this object can put in a storage group. Call
+     * it before and after the body is applied: an association can name another
+     * image.
+     *
+     * @param object $class     The object.
+     * @param string $classname The lowercased class name.
+     *
+     * @return int[]
+     */
+    public static function _placedImages($class, $classname): array
+    {
+        $key = ['image' => 'id', 'imageassociation' => 'imageID'][$classname] ?? null;
+        return null === $key ? [] : [(int)$class->get($key)];
+    }
+    /**
+     * StoragePools::assertPlacesSeen(), with the answer of this API version.
+     *
+     * @param string     $classname The lowercased class name.
+     * @param array|null $before    What StoragePools::places() gave.
+     *
+     * @throws RouteProblem 404, on v2 422
+     *
+     * @return void
+     */
+    public static function _assertPlacesSeen($classname, ?array $before): void
+    {
+        try {
+            StoragePools::assertPlacesSeen($before);
+        } catch (\RuntimeException $e) {
+            throw RouteStoragePools::groupRefusal($e, 'image' === $classname ? 'storageGroupIds' : 'primary');
+        }
+    }
+    /**
      * Creates an item.
      *
      * @param string $class The class to work with.
@@ -4194,6 +4232,7 @@ final class RouteEntityWrite extends FOGBase
                     self::_assertPrinterType($class);
                     $site = self::_newObjectSite($classname, $vars);
                     $poolID = 'image' === $classname ? self::_newImagePool($vars) : null;
+                    $placesBefore = StoragePools::places(self::_placedImages($class, $classname));
                     // Store the data and recreate.
                     // If failed present so.
                     if ($class->save()) {
@@ -4207,16 +4246,10 @@ final class RouteEntityWrite extends FOGBase
                                 list($groupIDs, $nodeID) = StoragePools::groupsAndMaster((int)$id);
                                 StoragePools::assignNewImage((int)$id, $groupIDs, $nodeID, $poolID);
                             } catch (\RuntimeException $e) {
-                                $refusal = RouteStoragePools::refusal($e);
-                                if (null !== $refusal && ApiVersion::isV2()) {
-                                    // v2 documents a 422 here and no 404 (#4164).
-                                    $refusal = V2Entity::refuse([
-                                        V2Entity::fieldError('storageGroupIds', 'validation.invalid', $e->getMessage())
-                                    ]);
-                                }
-                                throw $refusal ?? $e;
+                                throw RouteStoragePools::groupRefusal($e, 'storageGroupIds');
                             }
                         }
+                        self::_assertPlacesSeen($classname, $placesBefore);
                         if ('host' === $classname && !empty($vars->macs)) {
                             $class->addMAC($vars->macs);
                         }

@@ -371,6 +371,9 @@ class ImageGenerations extends FOGBase
         $imageGroups = array_values(
             array_map('intval', (array)$Image->get('storagegroups'))
         );
+        // The new image goes to the groups of this one (#4165). Checked before
+        // the text below names a node.
+        StoragePools::assertGroupsSeen(StoragePools::groupsAndMaster($imageID)[0]);
         $Node = new StorageNode($row['nodeID']);
         if (!$Node->isValid()
             || '1' !== (string)$Node->get('isMaster')

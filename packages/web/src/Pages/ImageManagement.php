@@ -4271,8 +4271,13 @@ class ImageManagement extends FOGPage
                         $this->imageGeneralPost();
                         break;
                     case 'image-storagegroup':
-                        $this->imageStoragegroupPost();
-                        break;
+                        StoragePools::writePlaces([(int)$this->obj->get('id')], function (): void {
+                            $this->imageStoragegroupPost();
+                            if (!$this->obj->save()) {
+                                throw new ServerFault(_('Image update failed!'));
+                            }
+                        });
+                        return;
                     case 'image-host':
                         $this->imageHostPost();
                 }

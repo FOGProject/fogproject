@@ -538,10 +538,11 @@ final class V2Entity extends FOGBase
      *
      * @param array $parent The table and its id column.
      * @param array $ids    The ids the client sent.
+     * @param array $had    The ids that the object had already.
      *
      * @return int|null
      */
-    public static function missing(array $parent, array $ids)
+    public static function missing(array $parent, array $ids, array $had = [])
     {
         list($table, $column) = $parent;
         $marks = [];
@@ -565,6 +566,12 @@ final class V2Entity extends FOGBase
             $found = array_filter($found, static function ($id) use ($class) {
                 return self::_ownerInScope($class, $id);
             });
+            // A plugin that answers only this hook is not in visibleIds().
+            if (FOGBase::$HookManager->hasListeners('OBJECT_SCOPE_CHECK')) {
+                $found = array_filter($found, static function ($id) use ($class, $had) {
+                    return in_array($id, $had, true) || Authorization::objectInScope($class, $id);
+                });
+            }
         }
 
         return array_values(array_diff($marks, $found))[0] ?? null;
@@ -1175,7 +1182,7 @@ final class V2Entity extends FOGBase
                 }
                 $relation = self::fields($relations[$name]['class'])[V2Name::field($relations[$name]['value'])];
                 $missing = null !== $relation['parent'] && count($value)
-                    ? self::missing($relation['parent'], $value)
+                    ? self::missing($relation['parent'], $value, (array)($stored[$name] ?? []))
                     : null;
                 if (null !== $missing) {
                     $errors[] = self::noReference($name, $missing);

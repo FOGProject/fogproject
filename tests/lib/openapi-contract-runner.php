@@ -51,6 +51,9 @@ function apiRouteRigHook($db)
     if ('' !== (string)getenv('SNAP_HIDE')) {
         v2fHide(...explode(':', (string)getenv('SNAP_HIDE')));
     }
+    if ('' !== (string)getenv('SNAP_HIDE_OBJECT')) {
+        v2fHideObject(...explode(':', (string)getenv('SNAP_HIDE_OBJECT')));
+    }
     // GET /bandwidth/{dev} reads one fixed path, /sys/class/net: the child
     // points it at the fake interface the parent made.
     if ('' !== (string)getenv('CFW_SYSNET')) {

@@ -18,12 +18,14 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Exception\ServerFault;
 use FOG\Items\Image;
 use FOG\Items\RowSnapshot;
 use FOG\Items\StorageNode;
 use FOG\Net\PoolReader;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\MetricsCache;
+use FOG\Router\Problem;
 use FOG\Service\NodeWrites;
 
 /**
@@ -32,9 +34,9 @@ use FOG\Service\NodeWrites;
  * a pool, for the page and for the API.
  *
  * These check who asks: listing(), readStates(), check(), assertCanAdd(), add(),
- * edit() and remove(). assignNewImage() and imagePools() ask only which records the user
- * can see. The others check nothing, so their caller does that first. A read
- * that signs in to a node, as facts() does, needs `storagenode.edit`.
+ * edit() and remove(). assignNewImage(), assertPlacesSeen(), assertGroupsSeen(),
+ * writePlaces() and imagePools() ask only which records the user can see. The
+ * others check nothing, so their caller does that first. A read that signs in to a node, as facts() does, needs `storagenode.edit`.
  * spaceRefusal() is the one exception, also when copySpaceRefusal() asks it: it
  * takes its paths from the database and returns only free space. lastFacts()
  * and state() sign in nowhere.
@@ -320,6 +322,149 @@ class StoragePools extends FOGBase
         self::$DB->retryTransaction(static function () use ($imageID, $nodeID, $poolID): void {
             StoragePaths::assignImage($imageID, $nodeID, $poolID);
         });
+    }
+
+    /**
+     * The storage groups of some images, for assertPlacesSeen(). Read it before
+     * the write. Null when nothing can be hidden from the user.
+     *
+     * It reads the rows themselves, as groupsAndMaster() does. No row means the
+     * lowest group.
+     *
+     * @param int[] $imageIDs The images that the write can move.
+     *
+     * @throws \PDOException when a read fails
+     *
+     * @return array<int, array{groups: int[], flagged: int[], primary: int}>|null
+     */
+    public static function places(array $imageIDs): ?array
+    {
+        $imageIDs = array_filter(array_unique(array_map('intval', $imageIDs)), static function (int $id): bool {
+            return $id > 0;
+        });
+        if (!$imageIDs || !self::_canHidePlace()) {
+            return null;
+        }
+        $groups = $flagged = [];
+        $rows = RowSnapshot::rows(
+            "SELECT `igaImageID` AS `i`, `igaStorageGroupID` AS `g`, `igaPrimary` = '1' AS `p` FROM `imageGroupAssoc`"
+            . ' WHERE `igaImageID` IN (' . implode(',', $imageIDs) . ') ORDER BY `igaStorageGroupID`'
+        );
+        foreach ($rows as $row) {
+            $groups[(int)$row['i']][] = (int)$row['g'];
+            if (1 === (int)$row['p']) {
+                $flagged[(int)$row['i']][] = (int)$row['g'];
+            }
+        }
+        $default = (int)(RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups`')[0]['g'] ?? 0);
+        $places = [];
+        foreach ($imageIDs as $imageID) {
+            $in = $groups[$imageID] ?? [$default];
+            $places[$imageID] = [
+                'groups' => $in,
+                'flagged' => $flagged[$imageID] ?? [],
+                'primary' => $flagged[$imageID][0] ?? $in[0]
+            ];
+        }
+        return $places;
+    }
+
+    /**
+     * Refuse a write that added an image to a storage group, or made a group
+     * the primary one, when the user cannot see it (#4165). Call it after the
+     * write, in its transaction.
+     *
+     * When the primary group is removed, another group of the image takes its
+     * place. The image was in that one already, so it is not checked.
+     *
+     * @param array|null $before What places() gave before the write.
+     *
+     * @throws \RuntimeException code 404
+     *
+     * @return void
+     */
+    public static function assertPlacesSeen(?array $before): void
+    {
+        if (null === $before) {
+            return;
+        }
+        $check = [];
+        foreach ((array)self::places(array_keys($before)) as $imageID => $now) {
+            $was = $before[$imageID];
+            $known = [$was['primary']];
+            if (!in_array($was['primary'], $now['groups'], true)) {
+                $known[] = $now['primary'];
+            }
+            $made = array_diff($now['flagged'], $was['flagged']);
+            $made[] = $now['primary'];
+            $check = array_merge($check, array_diff($now['groups'], $was['groups']), array_diff($made, $known));
+        }
+        self::assertGroupsSeen($check);
+    }
+
+    /**
+     * Refuse a storage group that the user cannot see, or with a master node
+     * that the user cannot see.
+     *
+     * @param int[] $groupIDs The groups. An ID below 1 means no group.
+     *
+     * @throws \RuntimeException code 404
+     *
+     * @return void
+     */
+    public static function assertGroupsSeen(array $groupIDs): void
+    {
+        if (!self::_canHidePlace()) {
+            return;
+        }
+        foreach (array_unique($groupIDs) as $groupID) {
+            if ($groupID < 1) {
+                continue;
+            }
+            if (!self::_isSeen('storagegroup', $groupID)) {
+                throw new \RuntimeException(_('This storage group was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+            }
+            $nodeID = StorageNode::groupMasterID($groupID);
+            if (null !== $nodeID && !self::_isSeen('storagenode', $nodeID)) {
+                throw self::_notFound();
+            }
+        }
+    }
+
+    /**
+     * Run a write of a page that can move images, and refuse it as
+     * assertPlacesSeen() does.
+     *
+     * @param int[]    $imageIDs The images that the write can move.
+     * @param callable $write    The write.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    public static function writePlaces(array $imageIDs, callable $write): void
+    {
+        if (!self::_canHidePlace()) {
+            $write();
+            return;
+        }
+        try {
+            self::$DB->transaction(static function () use ($imageIDs, $write): void {
+                $before = self::places($imageIDs);
+                $write();
+                self::assertPlacesSeen($before);
+            });
+        } catch (\PDOException $e) {
+            // The driver's text names the SQL, so it goes to the log.
+            Problem::logInternal($e, 'image storage groups');
+            throw new ServerFault(_('The storage groups of the image were not changed.'), 0, $e);
+        }
+    }
+
+    /** Can a storage group or a node be hidden from the user? */
+    private static function _canHidePlace(): bool
+    {
+        return Authorization::mayRefuseObject('storagegroup') || Authorization::mayRefuseObject('storagenode');
     }
 
     /**

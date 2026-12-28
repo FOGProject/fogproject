@@ -76,6 +76,25 @@ v1 and the unversioned route refuse it with a 404. The operation documents a 422
 already, so the document does not change. The answer does not name the node.
 Approved by the maintainer on 2026-12-28.
 
+Amended 2026-12-28 (#4165) [approval pending]: v1 and v2 refuse more writes that
+they accepted. Each one matters only when a plugin hides a record from the caller.
+
+- A write that adds an image to a storage group, or makes a group its primary one,
+  is refused when the caller cannot see that group or its master node. It covers
+  an edit of the image, the image associations, the v1 bulk update and the
+  restore of a copy. An image that loses its last group goes to the default
+  group, so the rule covers that too.
+- v1 answers a 404 with the code `storage_pool.not_found`, as its create does. The
+  unversioned routes answer the same 404. v2 answers a 422 on `storageGroupIds`,
+  on `primary` of an image association, or on `sourceImageId` of an image restore.
+- On v2, every field that names an object now refuses one that a plugin hides
+  through `OBJECT_SCOPE_CHECK` alone. The answer is the 422 of an ID that does not
+  exist. A reference that the object has already is not checked.
+
+A write that does not change the groups still works. The user can still remove a
+visible group. When it was the primary one, another group of the image takes its
+place, also a hidden one. The documents do not change.
+
 ## Amended 2026-12-27 — v2 is frozen
 
 The maintainer approved the freeze on 2026-12-27. Both conditions of the freeze
