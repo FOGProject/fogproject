@@ -6525,19 +6525,21 @@ function fogHasDetailsArrow(cell) {
   return arrow.content !== 'none' && arrow.display !== 'none';
 }
 /**
- * Is a click in a cell a click on its details arrow?
+ * Is a click in a cell a click on the control of its details?
  *
- * The arrow is a ::before of the cell, so it is never the target of a click:
- * only the position tells. Its part of the cell is the space up to the start
- * of the text, and at least 24 px, which a finger can hit. A link or a field
- * in that part keeps its own click.
+ * In a list where a click selects no row, the whole cell is the control. In
+ * any other list only the arrow is. The arrow is a ::before of the cell, so it
+ * is never the target of a click: only the position tells. Its part of the
+ * cell is the space up to the start of the text, and at least 24 px, which a
+ * finger can hit. A link or a field in the cell keeps its own click.
  *
+ * @param {object}  dt    the DataTables API for the table
  * @param {Element} cell  the cell
  * @param {Event}   event the click
  *
  * @return {boolean}
  */
-function fogOnDetailsArrow(cell, event) {
+function fogOnDetailsControl(dt, cell, event) {
   var width = 24,
     rtl,
     box,
@@ -6547,6 +6549,10 @@ function fogOnDetailsArrow(cell, event) {
     || $(event.target).closest('a, button, input, select, textarea, label', cell).length
   ) {
     return false;
+  }
+  // The style of a table without selection, or with selection by code only.
+  if (dt.select.style() === 'api') {
+    return true;
   }
   rtl = window.getComputedStyle(cell).direction === 'rtl';
   box = cell.getBoundingClientRect();
@@ -6567,7 +6573,8 @@ function fogOnDetailsArrow(cell, event) {
  * folded, and Select takes a click in the same cell. So opening the details
  * also selected the row, which could then be deleted or tasked by mistake
  * (#4134). On a phone that cell can be the only one, so it must do both: the
- * arrow is the control, and the rest is a cell like any other.
+ * arrow is the control, and the rest is a cell like any other. Where a click
+ * selects nothing, the whole cell stays the control.
  *
  * Responsive also opens the details on Enter, but it makes the control
  * focusable before it marks the control on the rows of a new draw. A list that
@@ -6579,7 +6586,7 @@ function fogOnDetailsArrow(cell, event) {
 function fogDetailsControl() {
   // Every table asks before a click selects.
   $(document).on('user-select.dt', function(e, dt, type, cell, click) {
-    if (fogOnDetailsArrow(cell.node(), click)) {
+    if (fogOnDetailsControl(dt, cell.node(), click)) {
       e.preventDefault();
     }
   });
@@ -6604,10 +6611,10 @@ function fogDetailsControl() {
         responsive._detailsDisplay(row, false);
       }
     }
-    // Responsive's own two handlers, with the arrow in place of the cell.
+    // Responsive's own two handlers, with our answer to what the control is.
     $(dt.table().body()).off('click.dtr keyup.dtr')
       .on('click.dtr', 'td.dtr-control, th.dtr-control', function(e) {
-        if (fogOnDetailsArrow(this, e)) {
+        if (fogOnDetailsControl(dt, this, e)) {
           toggle(this);
         }
       })

@@ -4,7 +4,8 @@
 # changes the selection. The rest of its cell selects the row (#4134).
 #
 # On a phone the cell with the arrow can be the only one, so the position of
-# the click decides.
+# the click decides. In a list where a click selects no row, the whole cell is
+# the control.
 #
 # This loads the whole fog.common.js in jsdom (tests/lib/fog-page.js), with the
 # real DataTables, Responsive, Select and their style sheet, which draws the
@@ -28,7 +29,7 @@ const { open, check, finish } = require('./tests/lib/fog-page.js');
 
 const table = (id) => '<table id="' + id + '"></table>';
 const win = open('<div class="card"><div class="tab-pane">' + table('list') + '</div></div>'
-  + ['single', 'phone', 'rtl', 'bare', 'wide'].map(table).join(''), { tables: true });
+  + ['single', 'phone', 'rtl', 'bare', 'wide', 'off', 'none', 'api'].map(table).join(''), { tables: true });
 const $ = win.$;
 const left = 100;
 const right = 401;
@@ -152,6 +153,22 @@ win.document.head.insertAdjacentHTML('beforeend',
 const bare = make('bare', [name, folded]);
 click(cell(bare, 0, 0), 12);
 check('a hidden arrow: the first cell selects', { open: [], selected: [0] }, state(bare));
+
+// `null` gives DataTables no select option at all.
+for (const [id, select] of [['off', false], ['none', null], ['api', { style: 'api' }]]) {
+  const dt = select === null
+    ? $('#none').DataTable({ data: rows, columns: [name, folded], responsive: true, autoWidth: false })
+    : make(id, [name, folded], select);
+  const say = (does) => 'no selection by click (' + id + '): ' + does;
+  const whole = cell(dt, 0, 0);
+  click(whole, 150);
+  check(say('a click on the rest of the cell opens the details'), { open: [0], selected: [] }, state(dt));
+  click(whole, 12);
+  check(say('a click on the arrow closes them'), nothing, state(dt));
+  followed = [];
+  click(whole.querySelector('a'), 30);
+  check(say('a click on the link follows it and opens no details'), [['#host1'], []], [followed, state(dt).open]);
+}
 
 finish();
 NODEEOF
