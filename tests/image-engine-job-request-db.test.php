@@ -176,7 +176,7 @@ $text = [
     'generation_node' => 'Generation 2 is on a disabled storage node, so FOG cannot delete it. Enable the node first.',
     'generation_protected' => 'Generation 2 is protected. Remove the protection first.',
     'pool' => "$root/p2/win11 on the storage node node1 is in another storage pool. FOG can delete only below the FTP path of the node. Delete that folder on the node first.",
-    'needed' => "Another image, or an image in Recently Deleted, still needs $root/n1/win11 on the storage node node1.",
+    'needed' => "Another image, or an image in Recently Deleted, still needs $root/n1/win11 on the storage node node1. FOG also counts a path of another storage node, because two storage nodes can use the same folder.",
     'copy_inside' => "$root/n1/win11 on the storage node node1 holds a kept copy of another image. Move that copy out first.",
     'copy_beside' => "$root/n1/win11.movetmp.img99.gen3 on the storage node node1 is an old copy of another image, and the delete would take it too. Move or delete that copy on the node first.",
     'unknown' => "FOG cannot read $root/n1/win11 on the storage node node1. Check its permissions.",
@@ -219,6 +219,17 @@ $cases = [
     ],
     'an image in Recently Deleted with the same folder' => [$bin('win11'), $reason('needed')],
     'an image in Recently Deleted with another folder' => [$bin('win12'), []],
+    // Group 3 has node 5 only, which is another machine (#4176).
+    'an image of another machine with a folder around it' => [
+        $both($rename('branch/win'), $put('n1/branch/win/f'), $sql(
+            "UPDATE `images` SET `imagePath` = 'branch' WHERE `imageID` = 2",
+            'UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = 3 WHERE `igaImageID` = 2'
+        )),
+        ['needed' => str_replace('win11 on', 'branch/win on', $text['needed'])]
+    ],
+    'an image of another machine in Recently Deleted with the same folder' => [static function () use ($rig) {
+        binImage($rig->db, 7, 'secret-binned', 'win11', 3);
+    }, $reason('needed')],
     // Record 6 is a second one of the machine of node 1.
     'an image store in the folder' => [$record("$root/n1/win11"), $reason('needed')],
     'another image has the folder through a second record of the machine' => [
@@ -586,7 +597,7 @@ foreach ([
     ['failed', 'new_data', 'FOG found files in %2$s on %1$s. They were not there when the change was confirmed, so FOG did not delete them. Remove them and retry, or cancel this change.'],
     ['failed', 'data_back', 'Files came back in %2$s on %1$s after FOG deleted them. Find what writes them. A retry deletes them too.'],
     ['failed', 'left', 'Files are left in %2$s on %1$s after the delete. Look at the folder on the node, then retry.'],
-    ['failed', 'used', 'Another image, or an image in Recently Deleted, needs %2$s on %1$s, so FOG did not delete it. Correct that, then retry.'],
+    ['failed', 'used', 'Another image, or an image in Recently Deleted, needs %2$s on %1$s, so FOG did not delete it. FOG also counts a path of another storage node, because two storage nodes can use the same folder. Correct that, then retry.'],
     ['failed', 'other_copy', 'FOG found an old copy of another image, %2$s on %1$s. The delete would take it too, so FOG did not delete the files there. Move or delete that copy on the node, then retry.'],
     ['failed', 'copy_inside', '%2$s on %1$s holds a kept copy of another image, so FOG did not delete it. Move that copy out, then retry.'],
     ['failed', 'node_changed', 'FOG cannot delete %2$s on %1$s, because the address, the SSH port or the FTP path of that node changed. Set the old values and retry, or cancel this change.'],

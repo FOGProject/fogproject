@@ -372,6 +372,57 @@ $t->check(
     'unclassified' === $dtbs['role']
 );
 
+// --- a storage node may not write the record (#4184) ---------------------
+
+/**
+ * The database user of a storage node may only read. Its kernelvers.php asks
+ * for each boot file, and each save was a database error in its log. The page
+ * must not change: only the checksum, which no page of a node shows, is
+ * missing. Reading every file to hash it at each view was for the record only.
+ */
+$rowFile = 'bzImage';
+$rowRole = 'kernel';
+$sizeOff = 0;
+$answer = $db->responder;
+$db->responder = function ($sql, $params) use ($answer, &$sizeOff) {
+    $rows = $answer($sql, $params);
+    if (false === stripos($sql, 'FROM `bootFile`')) {
+        return $rows;
+    }
+    $isFlat = isset($rows['bfID']);
+    $row = ['bfReleaseTag' => ''] + ($isFlat ? $rows : $rows[0]);
+    $row['bfSize'] += $sizeOff;
+    return $isFlat ? $row : [$row];
+};
+// A tag that attr can read is saved too, so the test gives an attr.
+$bin = dirname(FOG_CACHE_DIR) . '/bin';
+mkdir($bin);
+file_put_contents($bin . '/attr', "#!/bin/sh\necho 20261228\n");
+chmod($bin . '/attr', 0755);
+$oldPath = (string)getenv('PATH');
+putenv('PATH=' . $bin . ':' . $oldPath);
+$ask = static function (bool $onNode, string $file) use ($page, $db, $dir): array {
+    \FOG\Service\NodeWrites::useForTest(null, $onNode);
+    FogTestHarness::setStatic($page, '_bootFileRows', null);
+    $before = count($db->log);
+    $info = $page::bootFileInfo($dir . '/' . $file);
+    $writes = count(preg_grep('/^\s*(INSERT|UPDATE)\b.*`bootFile`/i', array_slice($db->log, $before)));
+    \FOG\Service\NodeWrites::useForTest();
+    return [$info, $writes];
+};
+foreach (['a file with no record' => ['init.xz', 0], 'a file that changed' => ['bzImage', 1], 'a record with no release' => ['bzImage', 0]] as $what => $case) {
+    $sizeOff = $case[1];
+    list($main, $mainWrites) = $ask(false, $case[0]);
+    list($node, $nodeWrites) = $ask(true, $case[0]);
+    $t->check("$what: the main server saves it ($mainWrites), a node does not ($nodeWrites)", $mainWrites > 0 && 0 === $nodeWrites);
+    $shown = array_diff_key($node, ['checksum' => 1]);
+    $t->check("$what: a node shows the same: " . json_encode([$main, $node]), $shown === array_diff_key($main, ['checksum' => 1]));
+    if ('a record with no release' !== $what) {
+        $t->check("$what: a node reads no whole file for a checksum", '' === $node['checksum'] && 64 === strlen($main['checksum']));
+    }
+}
+putenv('PATH=' . $oldPath);
+
 // --- the panel no longer hardcodes six names or drops stderr -------------
 
 $panel = file_get_contents(

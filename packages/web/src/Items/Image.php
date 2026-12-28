@@ -608,6 +608,56 @@ class Image extends FOGController
             ->set('generation', $generation + 1);
     }
     /**
+     * Finds an image whose path is a folder, inside it or around it, on any
+     * storage group (#4176).
+     *
+     * FOGFileDeleter asks this before it deletes an image folder on a node.
+     * Two nodes with different addresses can use one share, and nothing in the
+     * database says so. So it compares only the paths, as _assertPathFree()
+     * does. A path with no folder name does not count. A kept copy with no
+     * image ID goes by the path, as in folderUsedAt(). That method answers for
+     * one machine, and a capture keeps its rules.
+     *
+     * @param string $folder        the folder, relative to the image store
+     * @param int    $exceptImageID an image that does not count, 0 for none
+     *
+     * @throws \PDOException when the read fails, so the caller keeps the folder
+     *
+     * @return array|null ['id' => int, 'name' => string, 'path' => string, as
+     *                    stored] of the lowest image ID, or null
+     */
+    public static function pathOverlap(string $folder, int $exceptImageID = 0): ?array
+    {
+        $mine = StorageNode::plainPath($folder);
+        $rows = self::$DB->link()->query('SELECT `imageID`, `imageName`, `imagePath` FROM `images` ORDER BY `imageID`');
+        foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($id, $name, $path)) {
+            if ((int)$id !== $exceptImageID && self::isOverlap($mine, StorageNode::plainPath((string)$path))) {
+                return ['id' => (int)$id, 'name' => (string)$name, 'path' => (string)$path];
+            }
+        }
+        return null;
+    }
+    /**
+     * Can an image use a folder, by the two paths alone (#4176)? True for the
+     * same folder, one inside the other, and a kept copy with no image ID of
+     * the image. An image path with no folder name is no folder.
+     *
+     * @param string $folder the folder, as StorageNode::plainPath() gives it
+     * @param string $image  the path of the image, in the same form
+     *
+     * @return bool
+     */
+    public static function isOverlap(string $folder, string $image): bool
+    {
+        if ('' === $image) {
+            return false;
+        }
+        $copy = self::keptName($folder, $image);
+        return 0 === strpos($folder . '/', $image . '/')
+            || 0 === strpos($image . '/', $folder . '/')
+            || ($copy && $copy['image'] < 1);
+    }
+    /**
      * Refuses the folder of another image, and a path inside it (#3531) or
      * around it.
      *

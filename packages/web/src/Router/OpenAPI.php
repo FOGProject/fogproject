@@ -6345,7 +6345,7 @@ class OpenAPI extends FOGBase
                 . 'An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. '
                 . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. '
                 . 'The answer is also 409 for an edit of the path, pathtype, storagegroupID or stateID of a row that FOG queued with the delete of an image: use /filedeletequeue/{id}/cancel to stop it. '
-                . 'The files stay on a node while an image or a snapin there uses them, and the row is still completed.');
+                . 'The files stay when an image of any storage node has the path, a path inside it or a path around it, or when a snapin of any storage node names the file. The row is still completed, or waits while FOG moves that image to another storage pool or does not know its pool. While such an image or snapin is in Recently Deleted, the files stay too, and the row waits.');
         }
         if ('hardwaremodelimageassociation' === $class) {
             return ' ' . _('The caller must also hold image.edit and must not be limited to sites. '

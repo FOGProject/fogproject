@@ -1184,7 +1184,7 @@ namespace {
         $code = 'php' === $file->getExtension() && 'FOGFTP.php' !== $file->getFilename() ? (string)file_get_contents((string)$file) : '';
         // Each block that runs when a sign-in failed, up to its own brace.
         preg_match_all(
-            '/^( *)if \([^\n]*!(?:(?:self::\$FOGSSH|\$ssh|\$this)->connect\(|[^\n]*->sftpConnect\(|self::_connectSftp\(|\$open\))[^\n]*\{\n(.*?)^\1\}/ms',
+            '/^( *)if \([^\n]*!(?:(?:self::\$FOGSSH|\$ssh|\$this)->connect\(|[^\n]*->sftpConnect\(|self::_connect(?:Sftp)?\(|\$open\))[^\n]*\{\n(.*?)^\1\}/ms',
             $code,
             $blocks
         );

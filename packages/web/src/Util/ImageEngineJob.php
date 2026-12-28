@@ -559,7 +559,7 @@ class ImageEngineJob extends FOGBase
                 );
             case 'used':
                 return sprintf(
-                    _('Another image, or an image in Recently Deleted, needs %1$s on %2$s, so FOG did not delete it. Correct that, then retry.'),
+                    _('Another image, or an image in Recently Deleted, needs %1$s on %2$s, so FOG did not delete it. FOG also counts a path of another storage node, because two storage nodes can use the same folder. Correct that, then retry.'),
                     $what,
                     $node
                 );
