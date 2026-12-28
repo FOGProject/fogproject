@@ -46,17 +46,7 @@ $code = FogReportWiring::check(
     'auditreport-table'
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\AuditStats');
-FogReportWiring::checkTiles(
-    $t,
-    'Audit_Report',
-    [
-        'events' => ['audit-report-events', false],
-        'people' => ['audit-report-people', false],
-        'denied' => ['audit-report-events', true],
-        'failed' => ['audit-report-events', true]
-    ],
-    ['FOG\Audit\AuditStats', '_eventsSql']
-);
+FogReportWiring::checkTiles($t, 'Audit_Report', ['FOG\Audit\AuditStats', '_eventsSql']);
 
 /*
  * 1. The counting rules stay in AuditStats.

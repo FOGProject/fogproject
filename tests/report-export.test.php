@@ -353,8 +353,8 @@ foreach (['Fleet_Report', 'Storage_Report', 'Audit_Report', 'Imaging_Report',
         $web . '/src/Reports/' . $report . '.php'
     );
     $t->check(
-        "$report: shows the cap banner from the shared helper",
-        false !== strpos($src, 'self::renderReportCap(')
+        "$report: shows the cap banner from a shared helper",
+        1 === preg_match('/self::render(Report|Totals)Cap\(/', $src)
     );
 }
 

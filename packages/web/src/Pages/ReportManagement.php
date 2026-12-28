@@ -394,19 +394,36 @@ class ReportManagement extends FOGPage
         $all = (string)array_search([self::shownTab(), false], static::SHOW, true);
 
         return sprintf(
-            '<p>%s <a href="%s">%s</a></p>',
-            \Initiator::e(
-                sprintf(
-                    _('Filter: %s.'),
-                    array_column($tiles, 'label', 'show')[$filter] ?? $filter
-                )
-            ),
+            '<p><strong>%s</strong> <a href="%s">%s</a></p>',
+            \Initiator::e(array_column($tiles, 'label', 'show')[$filter] ?? $filter),
             \Initiator::e(self::showUrl($all, $start, $end, $more)),
             \Initiator::e(_('Show all'))
         );
     }
     /**
-     * The window picker, which keeps `show` when the dates change.
+     * The row limit warning of a report that counts its totals in SQL.
+     *
+     * A filter comes before the limit, so the count of its tile decides.
+     *
+     * @param array $totals the totals; a filter is also a key of them
+     * @param int   $max    the row limit
+     *
+     * @return string the markup, or '' when no row is cut
+     */
+    protected static function renderTotalsCap(array $totals, $max)
+    {
+        $filter = self::shownFilter();
+
+        return self::renderReportCap(
+            '' === $filter ? $totals['truncated'] : $totals[$filter] > $max,
+            $max
+        );
+    }
+    /**
+     * The window picker, which keeps a filter when the dates change.
+     *
+     * An entry of SHOW that only opens a tab is not kept: the form can choose
+     * something that opens another tab, such as a model.
      *
      * @param string $slug  id prefix for the form and its fields
      * @param string $start current lower bound, 'Y-m-d H:i:s'
@@ -421,11 +438,11 @@ class ReportManagement extends FOGPage
         $end,
         $extra = ''
     ) {
-        $show = self::shown();
-        if ('' !== $show) {
+        $filter = self::shownFilter();
+        if ('' !== $filter) {
             $extra .= sprintf(
                 '<input type="hidden" name="show" value="%s">',
-                \Initiator::e($show)
+                \Initiator::e($filter)
             );
         }
 

@@ -57,10 +57,7 @@ class AuditStats extends WindowedStats
     const TOP_N = 8;
 
     /**
-     * The outcomes that are a tile and a filter of the rows.
-     *
-     * One definition for the count and for its rows, so that the two cannot
-     * drift apart.
+     * The outcomes that a tile counts and that filter the rows.
      *
      * @return array key of totals() => SQL condition
      */

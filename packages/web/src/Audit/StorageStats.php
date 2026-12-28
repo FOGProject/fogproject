@@ -64,10 +64,7 @@ class StorageStats extends WindowedStats
     const TOP_IMAGES = 10;
 
     /**
-     * The states of an image that are a tile and a filter of the rows.
-     *
-     * One definition for the count and for its rows, so that the two cannot
-     * drift apart. _read() binds :staleBefore.
+     * The image states that a tile counts and that filter the rows.
      *
      * @return array key of totals() => SQL condition
      */

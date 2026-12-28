@@ -64,12 +64,9 @@ class FleetStats extends WindowedStats
     const AGE_BUCKETS = [30, 90, 365];
 
     /**
-     * The states of a host that are a tile and a filter of the rows.
+     * The host states that a tile counts and that filter the rows.
      *
-     * One definition for the count and for its rows, so that the two cannot
-     * drift apart. The upper bound is :through and not :end, because
-     * _hostsSql() already uses :end for the age, and a named placeholder
-     * cannot be repeated in a statement. _read() binds both.
+     * :through is a second name for :end, which _hostsSql() already uses.
      *
      * @return array key of totals() => SQL condition
      */

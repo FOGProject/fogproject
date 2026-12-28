@@ -322,23 +322,21 @@ class FogReportWiring
     }
 
     /**
-     * What each tile opens, and the parameter that says so.
+     * The rules of the `show` parameter that need no rows.
      *
-     * tests/report-tiles-db.test.php follows the links on a real server.
+     * tests/report-tiles-db.test.php follows the link of each tile.
      *
      * @param FogChecks $t       the check collector
      * @param string    $class   unqualified class name, e.g. 'Snapin_Report'
-     * @param array     $wanted  the SHOW map: key => [tab id, filters]
      * @param array     $builder [rollup class, row builder] when the filter
      *                           is in the SQL of the rows
      *
      * @return void
      */
-    public static function checkTiles($t, $class, array $wanted, array $builder = [])
+    public static function checkTiles($t, $class, array $builder = [])
     {
         $fq = 'FOG\\Reports\\' . $class;
-        $src = (string)file_get_contents((new \ReflectionClass($fq))->getFileName());
-        $t->check("$class: SHOW is the agreed list", $wanted === constant($fq . '::SHOW'));
+        $map = constant($fq . '::SHOW');
         $call = static function ($method, array $args = []) use ($fq) {
             return FogTestHarness::callStatic($fq, $method, $args);
         };
@@ -353,18 +351,8 @@ class FogReportWiring
         $start = new \DateTime('2026-03-01 04:05:06', new \DateTimeZone('UTC'));
         $end = new \DateTime('2026-07-05 23:59:59', new \DateTimeZone('UTC'));
 
-        foreach ($wanted as $show => [$tab, $filters]) {
-            $t->check("$class: $show opens a tab of the page", false !== strpos($src, "'id' => '$tab'"));
-            $t->check(
-                "$class: a tile of the page opens $show",
-                false !== strpos($src, "'show' => '$show'")
-            );
+        foreach ($map as $show => [$tab, $filters]) {
             $get(['show' => $show]);
-            $t->check(
-                "$class: show=$show is read",
-                [$show, $tab, $filters ? $show : '']
-                    === [$call('shown'), $call('shownTab'), $call('shownFilter')]
-            );
             $tile = ['value' => 1, 'label' => 'A&B', 'show' => $show];
             $href = (string)($call('linkTiles', [[$tile], $start, $end, ['model' => 'id:7']])[0]['href'] ?? '');
             parse_str((string)parse_url($href, PHP_URL_QUERY), $query);
@@ -387,20 +375,20 @@ class FogReportWiring
                 $filters === !isset($none[0]['href'])
             );
             $line = $call('filterLine', [[$tile], $start, $end]);
-            $plain = array_search([$tab, false], $wanted, true);
+            $plain = array_search([$tab, false], $map, true);
             $t->check(
                 "$class: $show " . ($filters ? 'names its filter and the way out' : 'has no filter line'),
                 $filters
-                    ? 0 === strpos($line, '<p>Filter: A&amp;B. <a href="../management/index.php?node=report&amp;sub=file')
+                    ? 0 === strpos($line, '<p><strong>A&amp;B</strong> <a href="../management/index.php?node=report&amp;sub=file')
                         && false !== strpos($line, "&amp;show=$plain\">Show all</a>")
                     : '' === $line
             );
             $t->check(
-                "$class: new dates keep show=$show",
-                false !== strpos(
+                "$class: new dates " . ($filters ? 'keep' : 'drop') . " show=$show",
+                $filters === (false !== strpos(
                     $call('renderReportWindow', ['gate', '2026-01-01 00:00:00', '2026-01-02 00:00:00']),
                     '<input type="hidden" name="show" value="' . $show . '">'
-                )
+                ))
             );
             if ($filters && [] !== $builder) {
                 $sql = FogTestHarness::callStatic($builder[0], $builder[1], [$show]);

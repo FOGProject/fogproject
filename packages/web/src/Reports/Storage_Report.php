@@ -133,13 +133,7 @@ class Storage_Report extends ReportManagement
             )
         );
 
-        $filter = self::shownFilter();
-        echo self::renderReportCap(
-            '' === $filter
-                ? $totals['truncated']
-                : $totals[$filter] > StorageStats::MAX_ROWS,
-            StorageStats::MAX_ROWS
-        );
+        echo self::renderTotalsCap($totals, StorageStats::MAX_ROWS);
 
         $tiles = [
             [

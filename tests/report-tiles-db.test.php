@@ -51,6 +51,7 @@ namespace {
     use FOG\Reports\Audit_Report;
     use FOG\Reports\Fleet_Report;
     use FOG\Reports\Hardware_Report;
+    use FOG\Reports\Imaging_Report;
     use FOG\Reports\Performance_Report;
     use FOG\Reports\Snapin_Report;
     use FOG\Reports\Storage_Report;
@@ -104,6 +105,11 @@ namespace {
         'UPDATE `hosts` SET `hostHardwareModelID` = IF(`hostID` = 6, 8, 7)',
         'INSERT INTO `hostPerfTests` (`hptHostID`, `hptDateTime`, `hptDiskMBps`) VALUES '
             . "(1, $in, 500), (2, $in, 100), (3, $in, 510), (4, $in, 90), (5, $in, 520), (6, $in, 500)",
+        // Task 101 is one run of two rows. 104 is before the range.
+        'INSERT INTO `taskLog` (`taskID`, `taskStateID`, `logHostID`, `logHostName`, `logImageName`, `createTime`) VALUES '
+            . "(101, 1, 1, 'north-1', 'fresh', $in), (101, 3, 1, 'north-1', 'fresh', $in), "
+            . "(102, 1, 3, 'north-2', 'fresh', $in), (103, 1, 2, 'south-1', 'fresh', $in), "
+            . "(104, 1, 1, 'north-1', 'fresh', $old)",
     ] as $sql) {
         $pdo->exec($sql);
     }
@@ -137,33 +143,45 @@ namespace {
         $body = json_decode($got['body'], true);
         return is_array($body['data'] ?? null) ? count($body['data']) : -1;
     };
-    // The pane that opens, and whether the filter line is in it.
+    // The pane that opens, and the name of the filter above its table.
     $open = static function (array $got) {
         preg_match('~<div id="([\w-]+)" class="tab-pane fade show active"[^>]*>(.*)~s', $got['body'], $hit);
-        return [$hit[1] ?? '', 1 === preg_match('~^\s*(?:<div[^>]*>\s*)*<p>Filter: ~', $hit[2] ?? '')];
+        preg_match('~^\s*(?:<div[^>]*>\s*)*<p><strong>([^<]*)</strong> <a ~', $hit[2] ?? '', $line);
+        return [$hit[1] ?? '', $line[1] ?? ''];
     };
 
     // --- 1. Each tile that counts rows, for each person ----------------------
 
-    // report => [tile => what the administrator sees, what the north sees].
+    // [report, the tab with its rows, tile => [what the administrator sees,
+    // what the north sees], the other tiles => their tab].
     $walk = [
         [Audit_Report::class, 'audit-report-events', [
             'Events' => ['8', null], 'Refused' => ['4', null], 'Failed' => ['2', '1'],
-        ]],
+        ], ['People' => 'audit-report-people']],
         [Fleet_Report::class, 'fleet-report-hosts', [
             'Hosts' => ['6', '3'], 'Imaged in range' => ['2', '1'], 'Never imaged' => ['2', '1'],
             'No inventory' => ['3', '1'],
-        ]],
-        [Storage_Report::class, 'storage-report-images', ['Images' => ['3', '3'], 'Stale' => ['2', '2']]],
+        ], []],
+        [
+            Storage_Report::class, 'storage-report-images',
+            ['Images' => ['3', '3'], 'Stale' => ['2', '2']], ['Allocated' => 'storage-report-where'],
+        ],
         [Hardware_Report::class, 'hardware-report-inventory', [
             'Inventoried' => ['3', '2'], 'Recorded in range' => ['2', '1'],
-        ]],
-        [Snapin_Report::class, 'snapin-report-runs', ['Snapin runs' => ['4', '2'], 'Failed' => ['3', '1']]],
+        ], ['Manufacturers' => 'hardware-report-make', 'Models' => 'hardware-report-make']],
+        [
+            Imaging_Report::class, 'imaging-runs', ['Imaging runs' => ['3', '2']],
+            ['Machines imaged' => 'imaging-runs', 'Images used' => 'imaging-runs', 'Runs per day' => 'imaging-activity'],
+        ],
+        [
+            Snapin_Report::class, 'snapin-report-runs', ['Snapin runs' => ['4', '2'], 'Failed' => ['3', '1']],
+            ['Snapins used' => 'snapin-report-runs', 'Machines' => 'snapin-report-runs'],
+        ],
         [Performance_Report::class, 'performance-report-computers', [
             'Computers tested' => ['6', '3'], 'Slow computers' => ['2', '1'],
-        ]],
+        ], ['Models compared' => 'performance-report-models']],
     ];
-    foreach ($walk as [$class, $pane, $expected]) {
+    foreach ($walk as [$class, $pane, $expected, $others]) {
         $name = substr((string)strrchr($class, '\\'), 1);
         foreach (['admin', 'member', 'role', 'usergroup'] as $who) {
             $page = $run($who, $class, 'file', $window);
@@ -182,7 +200,7 @@ namespace {
                 $filters = $class::SHOW[$query['show'] ?? ''][1] ?? null;
                 $t->check(
                     "$name: the link of $label opens $pane" . ($filters ? ' and names its filter' : ''),
-                    [$pane, $filters] === $open($run($who, $class, 'file', (array)$query))
+                    [$pane, $filters ? $label : ''] === $open($run($who, $class, 'file', (array)$query))
                 );
                 if ($filters) {
                     $csv = trim($run($who, $class, 'exportAll', (array)$query)['body']);
@@ -192,6 +210,20 @@ namespace {
                     );
                 }
             }
+            if ('admin' !== $who) {
+                continue;
+            }
+            foreach ($others as $label => $tab) {
+                $query = $got[$label][1] ?? null;
+                $t->check(
+                    "$name: the link of $label opens $tab",
+                    null !== $query && [$tab, ''] === $open($run($who, $class, 'file', $query))
+                );
+            }
+            $t->check(
+                "$name: no other tile is on the page, got " . json_encode(array_keys($got)),
+                [] === array_diff(array_keys($got), array_keys($expected + $others), ['Storage nodes'])
+            );
         }
         $t->check(
             "$name: an unknown show gives every row",
@@ -228,6 +260,21 @@ namespace {
             '0' === $slow
                 ? null === $query
                 : (int)$slow === $rows($run('admin', Performance_Report::class, 'reportRows', (array)$query))
+        );
+    }
+
+    // What the browser sends for Show: the fields of the form, with a model.
+    $submit = static function (array $page) {
+        preg_match('~<form[^>]*data-report-window.*?</form>~s', $page['body'], $form);
+        preg_match_all('~<input[^>]* name="(\w+)"[^>]* value="([^"]*)"~', $form[0] ?? '', $hits);
+        return ['model' => 'id:7'] + array_combine($hits[1], $hits[2]);
+    };
+    foreach (['models' => ['performance-report-computers', ''], 'slow' => ['performance-report-computers', 'Slow computers']] as $show => $want) {
+        $sent = $submit($run('admin', Performance_Report::class, 'file', $window + ['show' => $show]));
+        $t->check(
+            "after show=$show, a model chosen in the form opens the computers, sent " . json_encode($sent),
+            isset($sent['start'], $sent['end'])
+            && $want === $open($run('admin', Performance_Report::class, 'file', $sent))
         );
     }
 

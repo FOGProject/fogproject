@@ -121,13 +121,7 @@ class Audit_Report extends ReportManagement
             $end->format('Y-m-d H:i:s')
         );
 
-        $filter = self::shownFilter();
-        echo self::renderReportCap(
-            '' === $filter
-                ? $totals['truncated']
-                : $totals[$filter] > AuditStats::MAX_ROWS,
-            AuditStats::MAX_ROWS
-        );
+        echo self::renderTotalsCap($totals, AuditStats::MAX_ROWS);
 
         $tiles = [
             [

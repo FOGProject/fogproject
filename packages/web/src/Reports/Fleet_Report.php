@@ -119,13 +119,7 @@ class Fleet_Report extends ReportManagement
             )
         );
 
-        $filter = self::shownFilter();
-        echo self::renderReportCap(
-            '' === $filter
-                ? $totals['truncated']
-                : $totals[$filter] > FleetStats::MAX_ROWS,
-            FleetStats::MAX_ROWS
-        );
+        echo self::renderTotalsCap($totals, FleetStats::MAX_ROWS);
 
         $tiles = [
             [

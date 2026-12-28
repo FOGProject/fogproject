@@ -380,10 +380,7 @@ class SnapinStats extends WindowedStats
     }
 
     /**
-     * Whether a row of runs() is a failure.
-     *
-     * totals() counts with it and the report filters its rows with it, so
-     * the two cannot drift apart. The code decides, as in the class note.
+     * Whether a row of runs() is a failure, for the count and for its rows.
      *
      * @param array $row a row of runs()
      *
