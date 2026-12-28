@@ -5739,6 +5739,13 @@ function fogMeasureScroller(dt) {
  * page length) runs as before. Installed once, on the prototype, the same way
  * as fogMemoizeResponsiveMeasure().
  *
+ * The row height is skipped too while a details row is open. Scroller clones
+ * the first rows and takes the height of the second one, which can be the
+ * details row. It then sizes the scroll range as rows x that height, and the
+ * list ends in blank space. Scroller measures on every window resize, a phone
+ * that rotates or hides its address bar included, so the guard is here and not
+ * in FOG's own callers.
+ *
  * @return {void}
  */
 function fogGuardScrollerRowHeight() {
@@ -5753,8 +5760,11 @@ function fogGuardScrollerRowHeight() {
   var original = Scroller.prototype.measure;
   Scroller.prototype.measure = function() {
     var auto = this.s.autoHeight,
-      empty = !this.s.dt.aiDisplay.length;
-    if (empty && this.s._fogRowHeight) {
+      empty = !this.s.dt.aiDisplay.length,
+      // Children of this body only: a table nested in a details row has its
+      // own Scroller, or none.
+      open = $(this.s.dt.nTBody).children('tr.child').length > 0;
+    if ((empty || open) && this.s._fogRowHeight) {
       this.s.autoHeight = false;
     }
     try {

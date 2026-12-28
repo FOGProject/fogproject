@@ -18,7 +18,9 @@
  *   its first rows from an Add) and installs the row-height guard;
  * - fogGuardScrollerRowHeight() keeps the row height from real rows while the
  *   table shows none, so a resize during an empty search does not take the
- *   33 px "No matching records" row;
+ *   33 px "No matching records" row. It keeps it while a details row is open
+ *   too, or the scroll range becomes rows x the height of the details. That
+ *   part runs the function in node, and is skipped without node;
  * - the Responsive memo does not cache a measurement taken in a hidden tab.
  *
  * Usage: php tests/scroller-row-height.test.php
@@ -106,8 +108,8 @@ if ($guard === null) {
     $fails[] = 'fogGuardScrollerRowHeight() is gone: a resize during an empty '
         . 'search takes the 33 px "No matching records" row height';
 } elseif (!preg_match(
-    '#empty = !this\.s\.dt\.aiDisplay\.length;\s*'
-    . 'if \(empty && this\.s\._fogRowHeight\) \{\s*this\.s\.autoHeight = false;\s*\}\s*'
+    '#empty = !this\.s\.dt\.aiDisplay\.length,.*?'
+    . 'if \(\(empty \|\| open\) && this\.s\._fogRowHeight\) \{\s*this\.s\.autoHeight = false;\s*\}\s*'
     . 'try \{\s*return original\.apply\(this, arguments\);\s*\} finally \{\s*'
     . 'this\.s\.autoHeight = auto;\s*if \(!empty\) \{\s*'
     . 'this\.s\._fogRowHeight = this\.s\.heights\.row;#s',
@@ -115,6 +117,61 @@ if ($guard === null) {
 )) {
     $fails[] = 'fogGuardScrollerRowHeight() does not skip the row height while '
         . 'the table is empty, or does not restore autoHeight afterward';
+}
+
+// Run the guard itself: what matters is the value of autoHeight while
+// Scroller's own measure() runs, and after it.
+$harness = <<<'JS'
+const m = SOURCE.match(/^function fogGuardScrollerRowHeight\(\) \{[\s\S]*?\n\}/m);
+let childRows = 0, seen, fail = false;
+const body = {};
+function Scroller() {}
+Scroller.prototype.measure = function() {
+  seen = this.s.autoHeight;
+  if (fail) { throw new Error('measure'); }
+};
+const $ = (node) => ({
+  // Only the own rows of this body count, so only children() answers.
+  children: (sel) => ({ length: node === body && sel === 'tr.child' ? childRows : 0 }),
+});
+$.fn = { dataTable: { Scroller } };
+new Function('$', m[0] + '\nfogGuardScrollerRowHeight();')($);
+const make = () => Object.assign(new Scroller(), {
+  s: { autoHeight: true, heights: { row: 33 }, dt: { aiDisplay: [0, 1], nTBody: body } },
+});
+const out = [];
+const check = (ok, what) => { if (!ok) { out.push(what); } };
+let s = make();
+s.measure(false);
+check(seen === true, 'with no details row, the row height is not measured');
+childRows = 1;
+s.measure(false);
+check(seen === false, 'with a details row open, the row height is measured');
+check(s.s.autoHeight === true, 'autoHeight is not restored after the measure');
+fail = true;
+try { s.measure(false); } catch (e) {}
+check(seen === false && s.s.autoHeight === true, 'autoHeight is not restored when measure throws');
+fail = false;
+s = make();
+s.measure(false);
+check(seen === true, 'a table with no row height yet is not measured');
+process.stdout.write(out.join('\n'));
+JS;
+$node = trim((string)shell_exec('command -v node'));
+if ('' === $node) {
+    echo "SKIP: node is not installed, the guard was not run\n";
+} else {
+    $proc = proc_open(
+        [$node],
+        [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
+        $pipes
+    );
+    fwrite($pipes[0], 'const SOURCE = ' . json_encode($js) . ";\n" . $harness);
+    fclose($pipes[0]);
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    if (0 !== proc_close($proc) || '' !== $out) {
+        $fails[] = 'fogGuardScrollerRowHeight() run in node: ' . $out;
+    }
 }
 
 if (!preg_match(
