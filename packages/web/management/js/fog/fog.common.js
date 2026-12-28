@@ -10044,6 +10044,9 @@ function clearAllIntervals(){
   if(!AJAX_PAGE_LOADING_ENABLED) return;
 
   var ajaxPageLoading = false;
+  // For a timer of the old page, which runs on until the new page is here: it
+  // must not reload the window meanwhile, which would drop the new page.
+  $.pageLoading = function(){ return ajaxPageLoading; };
   // Back and Forward change the address before the page. True from then until
   // a page is shown: the address and the page on the screen do not agree.
   var addressMoved = false;
