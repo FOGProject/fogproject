@@ -338,6 +338,7 @@ class RemoteServerManagement extends FOGPage
                     // The same buttons, while their list is open (#3042).
                     'hide-images' => _('Hide source images'),
                     'hide-groups' => _('Hide source groups'),
+                    'toggle-menu' => _('Toggle Dropdown'),
                     'test' => _('Test'),
                     'side-source' => _('On the source server'),
                     'side-here' => _('On this server'),

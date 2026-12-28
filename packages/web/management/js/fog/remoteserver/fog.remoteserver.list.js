@@ -239,6 +239,29 @@
       + '<div class="remoteserver-host-comparison mt-2" aria-live="polite"></div></details>';
   }
 
+  // One button for related actions, with the markup of FOGPage::makeActionGroup():
+  // the first action that the user may use is the button, the rest are its menu.
+  function actionGroup(side, color, actions) {
+    var buttonOpen = '<button type="button" class="btn btn-' + color;
+    actions = actions.filter(function(action) {
+      return action.may;
+    });
+    if (!actions.length) {
+      return '';
+    }
+    var main = actions.shift(), mainTail = ' ' + main.handler + '">' + e(main.text) + '</button>';
+    if (!actions.length) {
+      return buttonOpen + ' float-' + side + mainTail;
+    }
+    return '<div class="btn-group float-' + side + '">' + buttonOpen + mainTail
+      + buttonOpen + ' dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" data-bs-reference="parent">'
+      + '<span class="visually-hidden">' + e(t('toggle-menu')) + '</span></button>'
+      + '<ul class="dropdown-menu" role="menu">'
+      + actions.map(function(action) {
+        return '<li><button type="button" class="dropdown-item ' + action.handler + '">' + e(action.text) + '</button></li>';
+      }).join('') + '</ul></div>';
+  }
+
   function stateButton(s) {
     if (!t('may-edit') && s.state !== states.ready) {
       return '';
@@ -251,15 +274,15 @@
       return '<button class="btn btn-primary float-end remoteserver-save-token">'
         + e(t('save-token')) + '</button>';
     }
-    // Bare floats: the primary is emitted first and lands rightmost.
-    return '<button class="btn btn-primary float-end remoteserver-show-images">'
-      + e(t('show-images')) + '</button>'
-      + '<button class="btn btn-secondary float-end remoteserver-show-groups">'
-      + e(t('show-groups')) + '</button>'
-      + (t('may-pick-snapin') ? '<button class="btn btn-secondary float-end remoteserver-show-snapins">'
-        + e(t('show-snapins')) + '</button>' : '')
-      + (t('may-apply-host-snapins') ? '<button type="button" class="btn btn-secondary float-end remoteserver-host-snapins">'
-        + e(t('apply-host-snapins')) + '</button>' : '');
+    // Floats in a block footer: the primary is emitted first and lands rightmost.
+    return actionGroup('end', 'primary', [
+      {may: true, handler: 'remoteserver-show-images', text: t('show-images')},
+      {may: true, handler: 'remoteserver-show-groups', text: t('show-groups')},
+      {may: t('may-pick-snapin'), handler: 'remoteserver-show-snapins', text: t('show-snapins')}
+    ]) + actionGroup('end', 'secondary', [
+      {may: s.canPullFirmware, handler: 'remoteserver-pull-firmware', text: t('pull-firmware')},
+      {may: t('may-apply-host-snapins'), handler: 'remoteserver-host-snapins', text: t('apply-host-snapins')}
+    ]);
   }
 
   function status(s) {
@@ -316,18 +339,14 @@
           status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s) + bindingSection(s) + scheduleSection(s))
         + '</div>'
         + '<div class="card-footer">'
-        + (t('may-delete')
-          ? '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
-          : '')
-        // Bare floats in a block footer: the first emitted lands rightmost.
+        + actionGroup('start', 'danger', [
+          {may: t('may-delete'), handler: 'remoteserver-delete', text: t('delete-server')}
+        ])
+        + actionGroup('start', 'secondary', [
+          {may: t('may-edit'), handler: 'remoteserver-edit', text: t('edit')},
+          {may: true, handler: 'remoteserver-test-run', text: t('test')}
+        ])
         + stateButton(s)
-        + (s.canPullFirmware
-          ? '<button class="btn btn-secondary float-end remoteserver-pull-firmware">' + e(t('pull-firmware')) + '</button>'
-          : '')
-        + (t('may-edit')
-          ? '<button class="btn btn-secondary float-end remoteserver-edit">' + e(t('edit')) + '</button>'
-          : '')
-        + '<button class="btn btn-secondary float-end remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
     if (t('may-bind-host')) {
@@ -753,13 +772,17 @@
   // rechecks. Only a page here (?node=) or the source's https page is linked.
   root.on('click', '.remoteserver-test-run', function() {
     var btn = $(this), card = btn.closest('.remoteserver-card'), box = card.find('.remoteserver-test'),
+      // The arrow of the group, when Test is in its menu.
+      toggle = btn.closest('.dropdown-menu').siblings('.dropdown-toggle-split'),
       icons = {
         ok: 'fa-check text-success', warn: 'fa-exclamation-triangle text-warning', fail: 'fa-times text-danger'
       };
     btn.prop('disabled', true);
+    fogMenuToggle(toggle, true);
     get('testServer&id=' + encodeURIComponent(card.data('id')), function(err, res) {
       var html = '';
       btn.prop('disabled', false);
+      fogMenuToggle(toggle, false);
       if (err) {
         return;
       }
