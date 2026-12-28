@@ -9232,7 +9232,7 @@ class OpenAPI extends FOGBase
                         . 'another name, or change that snapin first. '
                         . '`request.conflict`: the storage server is deleting '
                         . 'an old file with one of the names now. No file was '
-                        . 'written. Try again in a few minutes.'),
+                        . 'written. Try again later.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [

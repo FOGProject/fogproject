@@ -87,6 +87,34 @@ class FileDeleteQueueManager extends FOGManagerController
         );
     }
     /**
+     * Marks a row in progress, only while it is still queued or in progress.
+     * One statement, so a cancel and this claim cannot both win. A row that
+     * is in progress already is one that a stopped worker left.
+     *
+     * @param int $id the queue row id
+     *
+     * @throws \PDOException when the row cannot be read: nothing is deleted
+     *
+     * @return bool whether the caller may delete the files of the row
+     */
+    public function claim($id)
+    {
+        $progress = (int)self::getProgressState();
+        $statement = self::$DB->link()->prepare(
+            'UPDATE `fileDeleteQueue` SET `fdqState` = ? WHERE `fdqID` = ? AND `fdqState` IN ('
+            . implode(',', array_map('intval', (array)self::getQueuedStates())) . ')'
+        );
+        $statement->execute([$progress, (int)$id]);
+        if (1 === $statement->rowCount()) {
+            return true;
+        }
+        $statement = self::$DB->link()->prepare(
+            'SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqID` = ? AND `fdqState` = ?'
+        );
+        $statement->execute([(int)$id, $progress]);
+        return 1 === (int)$statement->fetchColumn();
+    }
+    /**
      * Takes back the queued deletes of a snapin file that is about to be
      * uploaded again.
      *

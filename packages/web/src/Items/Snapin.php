@@ -1173,7 +1173,7 @@ class Snapin extends FOGController
                 )) {
                     throw new \RuntimeException(
                         sprintf(
-                            _('The storage server is deleting an old file with the name %s now. Try again in a few minutes.'),
+                            _('The storage server is deleting an old file with the name %s now. Try again later.'),
                             $t['basename']
                         ),
                         409

@@ -234,6 +234,29 @@ relSeed($pdo, [1 => ['app.msi', 'Snapin', 1, 1], 2 => ['app.msi', 'Snapin', 1, 3
 $t->check('(c) a row in progress: false', false === $release());
 $t->check('(c) nothing changes', [1 => 1, 2 => 3] === relStates($pdo));
 
+// (c2) the worker takes a row only while it is open, so a cancel stays.
+$claim = static function ($id) {
+    return (new \FOG\Managers\FileDeleteQueueManager())->claim($id);
+};
+relSeed($pdo, [
+    1 => ['a.msi', 'Snapin', 1, 1],
+    2 => ['b.msi', 'Snapin', 1, 3],
+    3 => ['c.msi', 'Snapin', 1, 5],
+    4 => ['d.msi', 'Snapin', 1, 4],
+]);
+$t->check('(c2) a queued row is taken', true === $claim(1));
+$t->check('(c2) a row that a stopped worker left is taken again', true === $claim(2));
+$t->check('(c2) a canceled row is not taken', false === $claim(3));
+$t->check('(c2) a completed row is not taken', false === $claim(4));
+$t->check('(c2) a row that is gone is not taken', false === $claim(99));
+$t->check('(c2) only the open rows are in progress', [1 => 3, 2 => 3, 3 => 5, 4 => 4] === relStates($pdo));
+$worker = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Service/FileDeleter.php');
+$t->check(
+    '(c2) the worker takes a row with claim(), and does not save the state itself',
+    1 === substr_count($worker, '->claim((int)$filedelete->id)')
+    && 0 === preg_match('/getProgressState\(\)\)\s*->save\(\)/', $worker)
+);
+
 // (d) the place: another group counts only at the same address and path.
 relSeed($pdo, [
     1 => ['app.msi', 'Snapin', 2, 1],
@@ -309,7 +332,7 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $t->check("(g) $label: a running delete answers 409 [" . $r['status'] . ']', 409 === $r['status']);
     $t->check(
         "(g) $label: the answer says what to do",
-        'The storage server is deleting an old file with the name app.msi now. Try again in a few minutes.'
+        'The storage server is deleting an old file with the name app.msi now. Try again later.'
         === ($body['error'] ?? '')
     );
     $t->check("(g) $label: no file of the request is written", '' === (string)file_get_contents($sshLog));
