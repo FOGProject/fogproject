@@ -10404,7 +10404,9 @@ function clearAllIntervals(){
 
       // Set new page information
       var pageTitle = req.getResponseHeader('X-FOG-PageTitle');
-      if(pageTitle !== null) document.title = decodeURIComponent(pageTitle);
+      // The full page puts the server name before the title. The header does not.
+      var serverName = $('.fog-server-identity').attr('data-label');
+      if(pageTitle !== null) document.title = (serverName ? serverName + ' \u00b7 ' : '') + decodeURIComponent(pageTitle);
       // The page's scripts read node and sub from the address, so after a
       // redirect the address is the page that answered.
       var landed = redirectedPage(targetPage, native && native.responseURL);
