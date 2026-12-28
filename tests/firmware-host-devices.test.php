@@ -23,7 +23,8 @@
  *    empty, a device with two offered releases has two rows
  *  - the Decision column: approved, excluded or empty, per release
  *  - a host with no inventory row lists with (blank) manufacturer and model
- *  - gethostdevicelist maps to host.view, and the page passes the scope
+ *  - gethostdevicelist and gethostfirmwarelist map to host.view, and the
+ *    page passes the scope
  *
  * Needs no database.
  *
@@ -281,7 +282,7 @@ $t->check(
 );
 $t->check(
     'the Host devices table and the script carry the policy column last',
-    1 === preg_match("/_\('Reported'\),\s*_\('Firmware policy'\)\s*\] as \\\$index => \\\$title/", $fwPage)
+    1 === preg_match("/'firmware-hosts',[^;]*?_\('Reported'\),\s*_\('Firmware policy'\)\s*\]\s*\);/", $fwPage)
         && 1 === preg_match("/escaped\('date'\),\s*escaped\('policy'\)\s*\],/", $js)
 );
 
@@ -339,6 +340,12 @@ $t->check(
     'gethostdevicelist maps to host.view on GET',
     'host.view' === Authorization::resolvePagePermission('firmware', 'getHostDeviceList', false)
 );
+foreach ([false, true] as $isPost) {
+    $t->check(
+        'gethostfirmwarelist maps to host.view on ' . ($isPost ? 'POST' : 'GET'),
+        'host.view' === Authorization::resolvePagePermission('firmware', 'getHostFirmwareList', $isPost)
+    );
+}
 $page = (string)file_get_contents($web . '/src/Pages/FirmwareManagement.php');
 $t->check(
     'the page passes the host scope to both lists',
