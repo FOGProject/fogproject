@@ -114,7 +114,7 @@ $t->check(
 );
 $t->check(
     'the stalest hosts sort to the top, which is the point of the grid',
-    false !== strpos($hostsSql, 'ORDER BY `ageDays` DESC')
+    false !== strpos($hostsSql, 'ORDER BY `ageDays` IS NULL DESC, `ageDays` DESC')
 );
 $t->check(
     'a host with no image or no inventory still appears',
