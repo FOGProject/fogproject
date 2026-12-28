@@ -804,6 +804,8 @@ class PoolRemoveSsh extends LocalDiskSsh
     public static $isMounted = true;
     /** @var string A file that cannot be deleted. */
     public static $keeps = '';
+    /** @var bool No answer about .chunks, as from a session that dropped. */
+    public static $isLost = false;
     /** @var int */
     public static $open = 0;
 
@@ -820,6 +822,14 @@ class PoolRemoveSsh extends LocalDiskSsh
     public function matchesCapturePool(string $root, string $alias, string $uuid): bool
     {
         return self::$isMounted && '/data/images' === $root && 'abcd-1234' === $uuid;
+    }
+    public function sftp_lstat($path)
+    {
+        return self::$isLost && false !== strpos($path, '/.chunks') ? false : parent::sftp_lstat($path);
+    }
+    public function isGone($path)
+    {
+        return !(self::$isLost && false !== strpos($path, '/.chunks')) && parent::isGone($path);
     }
     public function unlinkFile($path)
     {
@@ -897,6 +907,42 @@ $is('uploads: a delete that stops halfway refuses', 409, $whole, static function
 });
 $t->check('uploads: ...and the audit row names the folder: ' . $audit(), $has($one) && "pool $one not removed, deleted: $mac" === $audit());
 PoolRemoveSsh::$keeps = '';
+
+// ==== remove() and the older generations of this server (#4185).
+$uuid = static function (string $value) use ($pdo): void {
+    $pdo->prepare("REPLACE INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_UUID', '', ?, 'General Settings')")
+        ->execute([$value]);
+    StoragePools::clearSettingsCache('FOG_UUID');
+};
+$chunks = '/data/images/.chunks/fog-one-1';
+$stays = " The folder $chunks stays on the disk. It can hold older generations of images. FOG does not delete it.";
+$unknown = " FOG could not look for older generations of images in this storage pool. They are in the folder $chunks, if there are any. FOG does not delete them.";
+$uuid('one-1');
+$one = $upload(['.chunks/fog-one-1/archive/r.json' => 'x', '.chunks/fog-two/archive/r.json' => 'x']);
+$got = StoragePools::remove(3, $one);
+$t->check("generations: the message names the folder of this server, and it stays: $got", $notice . $stays === $got && !$has($one)
+    && is_file("$disk/.chunks/fog-one-1/archive/r.json"));
+$one = $upload(['.chunks/fog-two/archive/r.json' => 'x']);
+$t->check('generations: a folder of another server has no message', $notice === StoragePools::remove(3, $one));
+$one = $upload(['image/d1.mbr' => 'x']);
+$t->check('generations: with no .chunks there is no message', $notice === StoragePools::remove(3, $one));
+$one = $upload(['.chunks/fog-one-1/archive/r.json' => 'x']);
+PoolRemoveSsh::$isMounted = false;
+$got = StoragePools::remove(3, $one);
+$t->check("generations: a pool that FOG could not read says so, with the path: $got", "$notice $unread$unknown" === $got);
+PoolRemoveSsh::$isMounted = true;
+$one = $upload(['.chunks/fog-one-1/archive/r.json' => 'x']);
+PoolRemoveSsh::$isLost = true;
+$got = StoragePools::remove(3, $one);
+PoolRemoveSsh::$isLost = false;
+$t->check("generations: ...also when the session is lost after the uploads were read: $got", $notice . $unknown === $got);
+$one = $upload(['.chunks/fog-one-1/archive/r.json' => 'x']);
+$pdo->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/data/images', ngmFTPPath = '$disk' WHERE ngmID = 3");
+$t->check('generations: the record of the own folder has no message', null === StoragePools::remove(3, $one));
+$pdo->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images/', ngmFTPPath = '/ftp/images' WHERE ngmID = 3");
+$uuid('');
+$one = $upload(['.chunks/fog-one-1/archive/r.json' => 'x']);
+$t->check('generations: a server with no ID says nothing', $notice === StoragePools::remove(3, $one));
 
 $one = $upload(["$mac/d1p1.img.part" => 'x']);
 $pdo->exec("INSERT INTO tasks (taskName, taskHostID, taskTypeID, taskStateID, taskCapturePathID) VALUES ('cap', 1, 2, $live, $one)");
