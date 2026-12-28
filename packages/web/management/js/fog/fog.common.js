@@ -6454,9 +6454,21 @@ function fogMeasureScroller(dt) {
  * page length) runs as before. Installed once, on the prototype, the same way
  * as fogMemoizeResponsiveMeasure().
  *
+ * The row height is skipped too while a details row is open. Scroller clones
+ * the first rows and takes the height of the second one, which can be the
+ * details row. It then sizes the scroll range as rows x that height, and the
+ * list ends in blank space. Scroller measures on every window resize, a phone
+ * that rotates or hides its address bar included, so the guard is here and not
+ * in FOG's own callers.
+ *
+ * The info line is corrected for the same row. Scroller reads "Showing N" off
+ * the scroll position as if everything above it were rows, so the height of a
+ * details row put N past the last row ("Showing 13 to 3 of 3"). While a
+ * details row is open, _info() is told the row that is at the top of the box.
+ *
  * @return {void}
  */
-function fogGuardScrollerRowHeight() {
+function fogGuardScroller() {
   var Scroller = $.fn.dataTable ? $.fn.dataTable.Scroller : null;
   if (!Scroller || !Scroller.prototype ||
     typeof Scroller.prototype.measure !== 'function' ||
@@ -6468,8 +6480,11 @@ function fogGuardScrollerRowHeight() {
   var original = Scroller.prototype.measure;
   Scroller.prototype.measure = function() {
     var auto = this.s.autoHeight,
-      empty = !this.s.dt.aiDisplay.length;
-    if (empty && this.s._fogRowHeight) {
+      empty = !this.s.dt.aiDisplay.length,
+      // Children of this body only: a table nested in a details row has its
+      // own Scroller, or none.
+      open = $(this.s.dt.nTBody).children('tr.child').length > 0;
+    if ((empty || open) && this.s._fogRowHeight) {
       this.s.autoHeight = false;
     }
     try {
@@ -6479,6 +6494,47 @@ function fogGuardScrollerRowHeight() {
       if (!empty) {
         this.s._fogRowHeight = this.s.heights.row;
       }
+    }
+  };
+  var info = Scroller.prototype._info;
+  Scroller.prototype._info = function() {
+    // Most lists: nothing is open, and no row is measured.
+    if (!$(this.s.dt.nTBody).children('tr.child').length) {
+      return info.apply(this, arguments);
+    }
+    var rows = this.s.dt.nTBody.children,
+      view = this.dom.scroller.getBoundingClientRect(),
+      place = -1,
+      first = null,
+      last = this.s.lastScrollTop,
+      topRow = this.s.topRowFloat,
+      rect, i;
+    // Read the first row off the drawn rows, not off the scroll position:
+    // Scroller moves the table by its height, which holds the details too.
+    // A details row belongs to the parent row above it.
+    for (i = 0; i < rows.length && first === null; i++) {
+      place += rows[i].classList.contains('child') ? 0 : 1;
+      rect = rows[i].getBoundingClientRect();
+      if (rect.bottom > view.top + 1 && rect.top < view.bottom) {
+        first = this.s.dt._iDisplayStart + place;
+      }
+    }
+    // No drawn row in view: a jump that has not been redrawn yet.
+    if (first === null) {
+      return info.apply(this, arguments);
+    }
+    try {
+      // Both of Scroller's ways to the first row are pointed at it. The small
+      // fractions keep its floor() from losing a row to float error. The last
+      // number still counts the rows that fit in the box, the ones the details
+      // push out of view included.
+      this.s.lastScrollTop = this.s.baseScrollTop +
+        (first - this.s.baseRowTop) * this.s.heights.row + 0.001;
+      this.s.topRowFloat = first + 0.000001;
+      return info.apply(this, arguments);
+    } finally {
+      this.s.lastScrollTop = last;
+      this.s.topRowFloat = topRow;
     }
   };
 }
@@ -7415,7 +7471,7 @@ $.fn.registerTable = function(onSelect, opts) {
 
   // Idempotent; every grid calls this and only the first does any work.
   fogMemoizeResponsiveMeasure();
-  fogGuardScrollerRowHeight();
+  fogGuardScroller();
 
   // Resolved on the first rowCallback; see the note there.
   var unadjustedTable = null;
@@ -9381,15 +9437,25 @@ var AJAX_PAGE_LOADING_ENABLED = true;
  */
 $.xhrPool = { pool: [] };
 
-$.xhrPool.abortAll = function() {
-  $(this.pool).each(function(i, jqXHR) {   //  cycle through list of recorded connection
-    jqXHR.abort();  //  aborts connection
-    $.xhrPool.pool.splice(i, 1); //  removes from list by index
+$.xhrPool.abortAll = function(readsOnly) {
+  // The list is emptied first: an abort runs the handlers of that request,
+  // and one that starts a new request must not lose it from the list.
+  var pool = this.pool, kept = [];
+  this.pool = kept;
+  pool.forEach(function(jqXHR) {
+    if (readsOnly && jqXHR.fogMethod !== 'GET') {
+      kept.push(jqXHR);
+      return;
+    }
+    jqXHR.abort();
   });
 };
 
 $.ajaxSetup({
-  beforeSend: function(jqXHR) { $.xhrPool.pool.push(jqXHR); }, //  annd connection to list
+  beforeSend: function(jqXHR, options) { //  add connection to list
+    jqXHR.fogMethod = options.type;
+    $.xhrPool.pool.push(jqXHR);
+  },
   complete: function(jqXHR) {
     if($.xhrPool == null) return;
     var i = $.xhrPool.pool.indexOf(jqXHR);   //  get index for current connection completed
@@ -9978,6 +10044,12 @@ function clearAllIntervals(){
   if(!AJAX_PAGE_LOADING_ENABLED) return;
 
   var ajaxPageLoading = false;
+  // For a timer of the old page, which runs on until the new page is here: it
+  // must not reload the window meanwhile, which would drop the new page.
+  $.pageLoading = function(){ return ajaxPageLoading; };
+  // Back and Forward change the address before the page. True from then until
+  // a page is shown: the address and the page on the screen do not agree.
+  var addressMoved = false;
 
   reinitialize();
 
@@ -9995,6 +10067,7 @@ function clearAllIntervals(){
         return this.href === window.location.href;
       });
     }
+    addressMoved = true;
     doPageLoad(target, targetElement, false);
   };
 
@@ -10031,21 +10104,9 @@ function clearAllIntervals(){
     $("body").addClass("scroll-lock");
     $("html, body").animate({ scrollTop: 0 }, 300);
 
-    // Prepare to display new page
-    clearAllIntervals();
+    // Cancels an earlier page load too. The timers of the old page run on until
+    // the new one is here, because the old page stays when the load fails.
     $.xhrPool.abortAll();
-
-    // AL4 treeview visibility is gated purely by the .menu-open class on the
-    // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
-    // branch that does not contain the target link. AL4's own expand animation
-    // leaves an inline "display:block" on the .nav-treeview; removing the class
-    // alone would leave that inline style winning over the CSS, so strip it too.
-    $(".sidebar-menu .nav-item.menu-open").each(function(){
-      if($(this).find(targetElement).length === 0){
-        $(this).removeClass('menu-open')
-          .children('.nav-treeview').removeAttr('style');
-      }
-    });
 
     // Load the page asynchronously.
     var native;
@@ -10068,6 +10129,11 @@ function clearAllIntervals(){
         window.location.assign(targetPage);
         return;
       }
+      // End the old page: what it started while this one loaded, then its
+      // timers, so that neither meets the new content. Reads only: a save that
+      // the user started meanwhile ends, and says how it ended.
+      $.xhrPool.abortAll(true);
+      clearAllIntervals();
       var ajaxPageWrapper = $("#ajaxPageWrapper");
       ajaxPageWrapper.empty().html(data);
 
@@ -10082,6 +10148,7 @@ function clearAllIntervals(){
       } else if(landed) {
         history.replaceState({ target: landed }, document.title, landed);
       }
+      addressMoved = false;
 
       // Reinitialize, render and display the new page.
       reinitialize();
@@ -10093,6 +10160,18 @@ function clearAllIntervals(){
 
       ajaxPageLoading = false;
 
+      // AL4 treeview visibility is gated purely by the .menu-open class on the
+      // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
+      // branch that does not contain the target link. AL4's own expand animation
+      // leaves an inline "display:block" on the .nav-treeview; removing the class
+      // alone would leave that inline style winning over the CSS, so strip it too.
+      $(".sidebar-menu .nav-item.menu-open").each(function(){
+        if($(this).find(targetElement).length === 0){
+          $(this).removeClass('menu-open')
+            .children('.nav-treeview').removeAttr('style');
+        }
+      });
+
       // Update the sidebar. AL4: active highlights the .nav-link; parent
       // branches get .menu-open (which the CSS expands) and their own .nav-link
       // marked active so the open ancestor is visibly highlighted too.
@@ -10103,6 +10182,28 @@ function clearAllIntervals(){
       // Clear any inline style AL4 left from a prior collapse (display:none)
       // so the CSS .menu-open rule can expand this branch.
       $branch.children('.nav-treeview').removeAttr('style');
+    }).fail(function(req, status){
+      // The next page load aborted this one, and the loading state is its.
+      if (status === 'abort') return;
+
+      $("#ajaxPageWrapper").setLoading(false);
+      $("body").removeClass("scroll-lock");
+      ajaxPageLoading = false;
+
+      // The page's own scripts read the node and the id from the address, so
+      // the old page must not stay under another one. The reload shows the
+      // page of the address, or the server's own answer to it.
+      if (addressMoved) {
+        window.location.reload();
+        return;
+      }
+
+      var res = req.responseJSON || {};
+      $.notify(
+        res.title || 'Error',
+        res.error || 'The page could not be loaded. Try again.',
+        'error'
+      );
     });
   }
 

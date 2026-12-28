@@ -1116,7 +1116,8 @@
     }
 
     function engineJobPoll() {
-        if (!engineJobShown() || engineJobOpen > 0) {
+        // Its answer can reload the window, and the user just left this page.
+        if (!engineJobShown() || engineJobOpen > 0 || $.pageLoading()) {
             return;
         }
         engineJobCall(engineQuiet, 'enginestatus', function(answer) {
@@ -1154,7 +1155,7 @@
         }
     });
     if (engineJobCard) {
-        // An interval, because doPageLoad() clears those.
+        // An interval, because doPageLoad() clears those when the new page is here.
         engineJobTimer = setInterval(engineJobPoll, 10000);
     }
 

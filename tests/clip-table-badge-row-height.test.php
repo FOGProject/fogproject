@@ -43,4 +43,40 @@ $check(
     false !== strpos($min, '.fog-table-clip td .badge{margin-top:.15em;vertical-align:top}'),
     'the compiled fog-default-ui.min.css carries the rule'
 );
+
+// The details row of folded columns wraps instead of clipping, and the scroll
+// box grows to hold it. `tbody` is what beats the vendored nowrap rule.
+$check(
+    1 === preg_match(
+        '/tbody tr\.child > td \{\s*overflow: visible;\s*text-overflow: clip;'
+        . '\s*white-space: normal;\s*overflow-wrap: anywhere;\s*\}/',
+        $block
+    ),
+    'the details row of a clipped table wraps, with no ellipsis'
+);
+$check(
+    false !== strpos(
+        $min,
+        '.fog-table-clip tbody tr.child>td{overflow:visible;text-overflow:clip;'
+        . 'white-space:normal;overflow-wrap:anywhere}'
+    ),
+    'the compiled stylesheet wraps the details row'
+);
+$check(
+    1 === preg_match(
+        '/\ndiv\.dts div\.dt-scroll-body:has\(tr\.child\) \{\s*'
+        . '> table \{\s*position: relative !important;\s*\}\s*'
+        . '> table \+ div \{\s*position: absolute !important;\s*\}\s*\}/',
+        $scss
+    ),
+    'an open details row sets the height of the scroll box'
+);
+$check(
+    false !== strpos(
+        $min,
+        'div.dts div.dt-scroll-body:has(tr.child)>table{position:relative !important}'
+        . 'div.dts div.dt-scroll-body:has(tr.child)>table+div{position:absolute !important}'
+    ),
+    'the compiled stylesheet sizes the box to the details row'
+);
 exit($fail);

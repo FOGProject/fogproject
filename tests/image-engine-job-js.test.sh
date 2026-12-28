@@ -12,6 +12,7 @@
 #  - a failed poll changes nothing, and shows no toast;
 #  - an answer with no job loads the page again, once;
 #  - no request without the card, or with the card of another page;
+#  - no request while the next page loads: its answer can reload the window;
 #  - a late answer does not draw over a new one;
 #  - Retry and Cancel ask first, and Cancel says if files can be gone.
 #
@@ -85,6 +86,9 @@ $.each = (list, run) => list.forEach((item, i) => run(i, item));
 $.map = (list, run) => list.map(run);
 $.extend = Object.assign;
 $.noop = () => {};
+// fog.common.js: true from the click on a link until the new page is here.
+let leaving = false;
+$.pageLoading = () => leaving;
 // As fog.common.js does it.
 $.escapeHtml = str => (str ? String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : '');
 $.notifyFromAPI = res => { toasts.push(res); };
@@ -284,6 +288,10 @@ tick();
 same('no second request while one is open', 1, calls.length);
 ok(0, status());
 same('the answer is drawn, with no toast', [drawn, []], [shown(), toasts]);
+leaving = true;
+tick();
+leaving = false;
+same('no request while the next page loads', 1, calls.length);
 for (const [state, step] of Object.entries(cardI18n.steps)) {
     tick();
     ok(calls.length - 1, status({ state }));
