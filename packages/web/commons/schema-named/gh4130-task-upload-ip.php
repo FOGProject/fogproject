@@ -1,9 +1,9 @@
 <?php
 /**
- * The address that got the upload token of a task (#4130). A later boot from
- * the same address that captures over NFS ends that token
- * (UploadToken::forTask()). '' for a task that has none, and for a token from
- * before this step: no boot ends that one.
+ * The address that got the upload token of a task (#4130), or
+ * UploadToken::ASKED_AGAIN after that PC called hostinfo.php again without
+ * contentup=1. '' for a task that has no token, and for a token from before
+ * this step.
  */
 return [
     'id' => 'gh4130-task-upload-ip',

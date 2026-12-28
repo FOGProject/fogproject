@@ -1,20 +1,21 @@
 <?php
 /**
- * service/hostinfo.php mints and ends the upload token of a capture (#4130).
+ * service/hostinfo.php mints the upload token of a capture and marks a later
+ * call of the PC (#4130).
  *
  * THE RISK. FOS sends contentup=1 only when it can upload over HTTPS. A boot
- * that does not send it captures over NFS, and checkout must then not take
- * the HTTPS folder of an earlier boot. The rule is in UploadToken, but it
- * holds only when hostinfo.php reads the parameter and passes it on.
+ * over NFS does not send it. A post-init script that calls fetchHostInfo
+ * during an HTTPS capture does not send it either, and that capture still
+ * needs its token.
  *
  * WHAT THIS PINS, by running the real service in a php-cgi child with a fake
  * database that answers the rows and records the writes:
  *
  *   - with contentup=1: the reply has the three values, and one write binds
  *     the sha256 of the token to the address of the caller;
- *   - without it: the three values are empty, and one write ends the stored
- *     token for the address of the caller;
- *   - when that write fails: the reply is the reason, with no value for FOS.
+ *   - without it: the three values are empty, one write sets the mark, and
+ *     the token of the first call still opens the task;
+ *   - when a write fails: the answer is the one that FOS always gets.
  *
  * The WHERE of the write is tested on a real database in
  * tests/upload-token-new-boot-db.test.php. The cases SKIP without php-cgi.
@@ -35,7 +36,6 @@ const HUT_MAC = 'aa:bb:cc:dd:ee:ff';
 const HUT_IP = '10.0.0.50';
 const HUT_MARK = "\n@@HUT ";
 const HUT_TOKEN = 'the host token';
-const HUT_FAIL = 'Unable to end the upload token of the task';
 
 // ---------------------------------------------------------------- child mode
 
@@ -85,10 +85,11 @@ if ('cli' !== PHP_SAPI) {
         'taskTypeID' => TaskType::CAPTURE,
         'taskUploadTokenHash' => $case['earlier'],
     ]));
-    // The binds of every write of the upload token.
+    // The binds of every write of the upload token, and the hash after them.
     $writes = [];
+    $hash = $case['earlier'];
     $db->affected = 1;
-    $db->responder = function ($sql, $params) use ($db, $case, $hostRow, $nodeRow, $type, $task, &$writes) {
+    $db->responder = function ($sql, $params) use ($db, $case, $hostRow, $nodeRow, $type, $task, &$writes, &$hash) {
         $sql = preg_replace('/\s+/', ' ', $sql);
         $db->error = false;
         if (false !== strpos($sql, 'SELECT `hmHostID` FROM `hostMAC`')) {
@@ -117,6 +118,10 @@ if ('cli' !== PHP_SAPI) {
             $writes[] = $params;
             if ($case['fails']) {
                 $db->error = 'the write failed';
+            } elseif (0 === strpos($sql, 'UPDATE `tasks` SET `taskUploadTokenHash` = :hash')) {
+                $hash = $params[':hash'];
+            } elseif (0 === strpos($sql, "UPDATE `tasks` SET `taskUploadTokenHash` = ''")) {
+                $hash = '';
             }
         }
         return null;
@@ -154,8 +159,8 @@ if ('cli' !== PHP_SAPI) {
     $DB = $db;
     $HookManager = FogTestHarness::getStatic('FOGBase', 'HookManager');
     // The service calls exit, so the marker goes out from a shutdown function.
-    register_shutdown_function(function () use (&$writes) {
-        echo HUT_MARK . json_encode($writes) . "\n";
+    register_shutdown_function(function () use (&$writes, &$hash) {
+        echo HUT_MARK . json_encode([$writes, $hash]) . "\n";
     });
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/hostinfo.php');
     $src = str_replace("require '../commons/base.inc.php';", '', $src);
@@ -180,7 +185,8 @@ if ('' === problemCgiBinary()) {
  * @param string $earlier the hash that the task stores
  * @param bool   $fails   whether the write of the token fails
  *
- * @return array body, values (the upload values FOS gets) and writes
+ * @return array body, values (the upload values FOS gets), writes and hash
+ *               (what the task stores after the request)
  */
 function hutRun(bool $asked, string $earlier, bool $fails = false): array
 {
@@ -202,10 +208,12 @@ function hutRun(bool $asked, string $earlier, bool $fails = false): array
     foreach (UploadToken::NAMES as $name) {
         $values[$name] = preg_match("/export $name='([^']*)'/", $parts[0], $m) ? $m[1] : null;
     }
+    $end = json_decode(trim($parts[1] ?? 'null'), true);
     return [
         'body' => trim($parts[0]),
         'values' => $values,
-        'writes' => json_decode(trim($parts[1] ?? 'null'), true),
+        'writes' => $end[0] ?? null,
+        'hash' => $end[1] ?? null,
     ];
 }
 
@@ -225,21 +233,30 @@ $t->check(
     [[':hash' => hash('sha256', $token), ':ip' => HUT_IP, ':id' => 7]] === $run['writes']
 );
 
-$run = hutRun(false, $earlier);
+// The same PC asks again without contentup=1: a post-init script that calls
+// fetchHostInfo during the capture, or a later boot over NFS.
+$run = $again = hutRun(false, (string)$run['hash']);
 $t->check('without contentup=1 the three values are empty', $none === $run['values']);
 $t->check(
-    'one write ends the stored token for the address of the caller',
-    [[':id' => 7, ':hash' => $earlier, ':ip' => HUT_IP]] === $run['writes']
+    'the token of the first call still opens the task',
+    '' !== $token && hash('sha256', $token) === $run['hash']
+);
+$t->check(
+    'one write sets the mark for the stored token and the address of the caller',
+    [[':mark' => 'asked again', ':id' => 7, ':hash' => hash('sha256', $token), ':ip' => HUT_IP]] === $run['writes']
 );
 $run = hutRun(false, '');
 $t->check('without contentup=1 and with no stored token there is no write', $none === $run['values'] && [] === $run['writes']);
 
-foreach (['with' => true, 'without' => false] as $how => $asked) {
-    $run = hutRun($asked, $earlier, true);
-    $t->check(
-        "$how contentup=1, a failed write answers the reason and no value (got: " . substr($run['body'], 0, 120) . ')',
-        HUT_FAIL === $run['body']
-    );
-}
+$run = hutRun(false, hash('sha256', $token), true);
+$t->check(
+    'a failed write of the mark changes nothing in the answer (got: ' . substr($run['body'], 0, 120) . ')',
+    '' !== $run['body'] && $again['body'] === $run['body'] && 1 === count((array)$run['writes'])
+);
+$run = hutRun(true, $earlier, true);
+$t->check(
+    'with contentup=1, a token that cannot be stored is not sent, and FOS gets the other values (got: ' . substr($run['body'], 0, 120) . ')',
+    $none === $run['values'] && $earlier === $run['hash']
+);
 
 $t->finish();

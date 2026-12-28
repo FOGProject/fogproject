@@ -1,14 +1,15 @@
 <?php
 /**
- * A boot that captures over NFS ends the upload token of an earlier boot (#4130).
+ * A call without contentup=1 marks the task and ends no upload token (#4130).
  *
- * TaskQueue::_moveUpload() takes the HTTPS folder while the task stores an
- * upload token hash. A USB boot, an http:// boot and a boot with no fogpin=
- * capture over NFS and ask hostinfo.php for no token. When an earlier boot of
- * the task had one, a partial upload could replace the good image.
+ * TaskQueue::_moveUpload() takes the NFS folder of a task with an upload token
+ * hash only when the PC asked again. A USB boot, an http:// boot and a boot
+ * with no fogpin= capture over NFS and ask hostinfo.php for no token. A
+ * post-init script that calls fetchHostInfo sends the same request during an
+ * HTTPS capture, so the token must stay.
  *
- * Any computer that knows the MAC of a host can make the same request. So the
- * token ends only for the address that it was sent to. This runs the real
+ * Any computer that knows the MAC of a host can make the same request. So only
+ * the address that the token was sent to can set the mark. This runs the real
  * UploadToken::forTask() on a real database, because the rule is in the WHERE
  * of one UPDATE.
  *
@@ -70,8 +71,8 @@ $pdo->exec(
     . "`taskUploadTokenHash` char(64) NOT NULL DEFAULT '', "
     . "`taskUploadIP` varchar(45) NOT NULL DEFAULT '')"
 );
-$stored = function (int $id) use ($pdo): string {
-    return (string)$pdo->query("SELECT `taskUploadTokenHash` FROM `tasks` WHERE `taskID` = $id")->fetchColumn();
+$stored = function (int $id, string $column = 'taskUploadTokenHash') use ($pdo): string {
+    return (string)$pdo->query("SELECT `$column` FROM `tasks` WHERE `taskID` = $id")->fetchColumn();
 };
 class NewBootLog
 {
@@ -155,25 +156,32 @@ $request = function (int $id, string $ip, bool $asked, ?string $loaded = null, b
 };
 $pc = '10.0.0.50';
 $other = '10.0.0.66';
+$empty = array_fill_keys(UploadToken::NAMES, '');
 $pdo->exec('INSERT INTO `tasks` (`taskID`) VALUES (1), (2), (3), (4), (5), (6)');
 
-// The bug: HTTPS first, then a boot of the same PC that uses NFS.
+// The PC that got the token asks again without contentup=1.
 $first = $request(1, $pc, true);
-$t->check('the first boot gets a token', '' !== $first['fogcontentuptoken'] && hash('sha256', $first['fogcontentuptoken']) === $stored(1));
-$request(2, $other, true);
+$firstHash = hash('sha256', $first['fogcontentuptoken']);
+$t->check('the first boot gets a token', '' !== $first['fogcontentuptoken'] && $firstHash === $stored(1));
+$t->check('a task that only got a token has no mark', !UploadToken::askedAgain(1));
+$request(2, $pc, true);
 $none = $request(1, $pc, false);
-$t->check('a later boot of the PC that does not ask ends the token, so checkout takes the NFS folder', '' === $stored(1));
-$t->check('that boot gets no upload values', array_fill_keys(UploadToken::NAMES, '') === $none);
-$t->check('the token of another task stays', '' !== $stored(2));
+$t->check('a later call of the PC ends no token', $firstHash === $stored(1));
+$t->check('it marks the task', UploadToken::askedAgain(1));
+$t->check('that call gets no upload values', $empty === $none);
+$t->check('another task gets no mark', !UploadToken::askedAgain(2));
 $request(1, $pc, false);
-$t->check('a repeat of that boot changes nothing', '' === $stored(1));
-$t->check('none of these boots writes a log line', [] === $log->take());
+$t->check('a repeat of that call changes nothing', $firstHash === $stored(1) && UploadToken::askedAgain(1));
+$t->check('none of these calls writes a log line', [] === $log->take());
 
 // The same request from another computer.
 $held = $request(3, $pc, true);
 $heldHash = hash('sha256', $held['fogcontentuptoken']);
 $request(3, $other, false);
-$t->check('another computer that does not ask cannot end a running capture', $heldHash === $stored(3));
+$t->check(
+    'another computer cannot end a running capture and cannot mark it',
+    $heldHash === $stored(3) && !UploadToken::askedAgain(3)
+);
 $lines = $log->take();
 $line = implode("\n", $lines);
 $t->check(
@@ -186,77 +194,69 @@ $t->check(
     false === strpos($line, $heldHash) && false === strpos($line, $held['fogcontentuptoken'])
 );
 $request(3, '', false);
-$t->check('a request with no address cannot end it', $heldHash === $stored(3));
-
-// A second try over HTTPS.
-$again = $request(3, $pc, true);
-$t->check('a second boot over HTTPS replaces the token', $held['fogcontentuptoken'] !== $again['fogcontentuptoken'] && hash('sha256', $again['fogcontentuptoken']) === $stored(3));
+$t->check('a request with no address cannot mark it', !UploadToken::askedAgain(3));
 
 // The address belongs to the newest token.
-$moved = $request(3, '2001:db8::50', true);
+$request(3, '2001:db8::50', true);
 $request(3, $pc, false);
-$t->check('the address of an earlier token cannot end a newer one', hash('sha256', $moved['fogcontentuptoken']) === $stored(3));
+$t->check('the address of an earlier token cannot mark a newer one', !UploadToken::askedAgain(3));
 $request(3, '2001:db8::50', false);
-$t->check('the address of the newest token ends it', '' === $stored(3));
+$t->check('the address of the newest token marks it', UploadToken::askedAgain(3));
+$again = $request(3, $pc, true);
+$t->check(
+    'a new token takes the mark away',
+    !UploadToken::askedAgain(3) && $pc === $stored(3, 'taskUploadIP')
+        && hash('sha256', $again['fogcontentuptoken']) === $stored(3)
+);
 
 // A request that loaded the task before a new token was stored.
 $old = hash('sha256', $request(4, $pc, true)['fogcontentuptoken']);
-$new = hash('sha256', $request(4, $pc, true)['fogcontentuptoken']);
+$request(4, $pc, true);
 $log->take();
 $request(4, $pc, false, $old);
-$t->check('a request that read an older token leaves the new one', $new === $stored(4));
+$t->check('a request that read an older token does not mark the new one', !UploadToken::askedAgain(4));
 $t->check('and logs nothing', [] === $log->take());
 
 // A token from before this column existed has no address.
 $pdo->exec("UPDATE `tasks` SET `taskUploadTokenHash` = '$old' WHERE `taskID` = 5");
 $request(5, $pc, false);
 $request(5, '', false);
-$t->check('a token with no stored address stays, as before', $old === $stored(5));
+$t->check('a token with no stored address stays and gets no mark', $old === $stored(5) && !UploadToken::askedAgain(5));
 $lines = $log->take();
-$t->check('and the log says so', 1 === count($lines) && false !== strpos($lines[0], 'it has no address'));
+$t->check('and the log says so', 1 === count($lines) && false !== strpos($lines[0], 'the token has no address'));
 
-// NFS from the start, and a server that has no offer.
+// NFS from the start, a deploy, and a server that has no offer.
 $request(6, $pc, false);
-$t->check('a capture over NFS from the start stores no token', '' === $stored(6));
+$t->check('a capture over NFS from the start stores nothing', '' === $stored(6) && '' === $stored(6, 'taskUploadIP'));
 $request(6, $pc, true);
+$request(6, $pc, false, null, true, new NewBootFakeType(false));
+$t->check('a deploy that does not ask sets no mark', !UploadToken::askedAgain(6));
 $request(6, $pc, true, null, false);
 $t->check('a boot that asks and gets no offer clears the token, as before', '' === $stored(6));
 
 // The write fails. PDODB answers its object also then, so only its error says
 // so. The statements and the exec seams are the real ones.
-$reason = function (callable $call): string {
-    try {
-        $call();
-        return '';
-    } catch (\Exception $e) {
-        return $e->getMessage();
-    }
-};
-$failed = 'Unable to end the upload token of the task';
 $request(6, $pc, true);
 $kept = $stored(6);
 $pdo->exec('ALTER TABLE `tasks` DROP COLUMN `taskUploadIP`');
-$t->check('an NFS boot that cannot end the token says so', $failed === $reason(function () use ($request, $pc) {
-    $request(6, $pc, false);
-}) && $kept === $stored(6));
-$t->check('a deploy that does not ask goes on', '' === $reason(function () use ($request, $pc) {
-    $request(6, $pc, false, null, true, new NewBootFakeType(false));
-}));
+$log->take();
+$t->check(
+    'a mark that cannot be stored changes no answer and no token',
+    $empty === $request(6, $pc, false) && $kept === $stored(6)
+);
+$lines = $log->take();
+$t->check('and the log says so', 1 === count($lines) && false !== strpos($lines[0], 'the write failed'));
+$t->check('a mark that cannot be read is no mark', !UploadToken::askedAgain(1));
 $got = $request(6, $pc, true);
 $t->check(
     'a token that cannot be stored is not given out, and the old one is cleared',
-    array_fill_keys(UploadToken::NAMES, '') === $got && '' === $stored(6)
+    $empty === $got && '' === $stored(6)
 );
 $pdo->exec('ALTER TABLE `tasks` DROP COLUMN `taskUploadTokenHash`');
-$t->check('a boot that asks, gets no offer and holds no token goes on over NFS', '' === $reason(function () use ($request, $pc) {
-    $request(6, $pc, true, '', false);
-}));
-$t->check('a boot that asks, gets no offer and cannot clear its token stops', $failed === $reason(function () use ($request, $pc, $kept) {
-    $request(6, $pc, true, $kept, false);
-}));
-$t->check('a boot whose new token cannot be stored or cleared stops', $failed === $reason(function () use ($request, $pc) {
-    $request(6, $pc, true, '');
-}));
+$t->check(
+    'a clear that fails changes no answer',
+    $empty === $request(6, $pc, true, $kept, false) && $empty === $request(6, $pc, true, $kept)
+);
 
 // The other token classes have the same seam.
 $Task = new NewBootFakeModel(['id' => 6, 'reportTokenHash' => '']);

@@ -8309,7 +8309,8 @@ class Route extends FOGBase
                 ':expires' => $expires->format('Y-m-d H:i:s'),
             ]
         );
-        if (false === $stored) {
+        // query() returns its object also when the statement failed.
+        if (!empty($stored->error)) {
             self::refuse(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                 'server.internal',

@@ -486,7 +486,7 @@ try {
     // and the node's staging folder allow it: no listener and no kernel
     // argument decides them. An older FOS never asks, so it gets them empty.
     // Minting it replaces the task's stored hash. A call that does not ask
-    // ends the token that an earlier boot got at this same address (#4130).
+    // ends no token. It only marks the task, from the same address (#4130).
     foreach (UploadToken::forTask(
         $Task,
         $TaskType,

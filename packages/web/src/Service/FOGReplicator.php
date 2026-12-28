@@ -298,7 +298,8 @@ abstract class FOGReplicator extends FOGService
                 [],
                 [':now' => self::storageNow()]
             );
-            if (false === $done) {
+            // query() returns its object also when the statement failed.
+            if (!empty($done->error)) {
                 throw new \RuntimeException(_('the query failed'));
             }
         } catch (\Throwable $e) {

@@ -125,6 +125,11 @@ $run = function (array $o = []) use ($pin, $livePin) {
             $writes[] = ['sql' => $sql] + $b;
             return ($o['exec'] ?? true) ? 1 : -1;
         },
+        'who' => function () {
+            return 'lab-4';
+        },
+        'log' => function () {
+        },
         'ip' => function () use ($o) {
             return $o['ip'] ?? '10.0.0.50';
         },
@@ -220,42 +225,32 @@ foreach ($closed as $label => $o) {
             && 1 === count($w) && '' === $w[0][':hash']
     );
 }
-// A call that does not ask is a boot that captures over NFS. It ends the
-// token of an earlier boot only from the address that got it (#4130).
-list($v, $w) = $run(['asked' => false, 'task' => ['uploadTokenHash' => $earlier]]);
+// A call that does not ask only sets the mark, and only from the address that
+// got the token (#4130).
+list($v, $w, $task) = $run(['asked' => false, 'task' => ['uploadTokenHash' => $earlier]]);
 $t->check(
-    'FOS did not ask: the values are empty, and the one write names the hash and the address',
-    $empty === $v && 1 === count($w)
-    && [99, $earlier, '10.0.0.50'] === [$w[0][':id'], $w[0][':hash'], $w[0][':ip']]
+    'FOS did not ask: the values are empty, the hash stays, and the one write sets the mark for the hash and the address',
+    $empty === $v && $earlier === $task->get('uploadTokenHash')
+    && 1 === count($w) && 0 === strpos($w[0]['sql'], 'UPDATE `tasks` SET `taskUploadIP` = :mark WHERE ')
+    && [UploadToken::ASKED_AGAIN, 99, $earlier, '10.0.0.50'] === [$w[0][':mark'], $w[0][':id'], $w[0][':hash'], $w[0][':ip']]
 );
+$t->check('the mark is no address', false === filter_var(UploadToken::ASKED_AGAIN, FILTER_VALIDATE_IP));
 $t->check('FOS did not ask and the task holds no token: no write', [] === $run(['asked' => false])[1]);
 $t->check(
     'FOS did not ask and the request has no address: no write',
     [] === $run(['asked' => false, 'ip' => '', 'task' => ['uploadTokenHash' => $earlier]])[1]
 );
-$threw = false;
-try {
-    $run(['asked' => false, 'exec' => false, 'task' => ['uploadTokenHash' => $earlier]]);
-} catch (\Exception $e) {
-    $threw = true;
+// A failed write changes no answer. No token goes out that is not stored.
+foreach ([
+    'the mark' => ['asked' => false],
+    'the token' => [],
+    'the clear' => ['prepare' => false],
+] as $what => $o) {
+    $t->check(
+        "a failed write of $what: the values are empty",
+        $empty === $run($o + ['exec' => false, 'task' => ['uploadTokenHash' => $earlier]])[0]
+    );
 }
-$t->check('a failed end of an earlier token throws, so hostinfo.php answers an error', $threw);
-// A failed save, of the token or of the clear, throws, so hostinfo.php fails
-// rather than FOS capturing over NFS with a stale hash on the task.
-$threw = false;
-try {
-    $run(['exec' => false, 'task' => ['uploadTokenHash' => $earlier]]);
-} catch (\Exception $e) {
-    $threw = true;
-}
-$t->check('a failed save throws', $threw);
-$threw = false;
-try {
-    $run(['exec' => false, 'prepare' => false, 'task' => ['uploadTokenHash' => $earlier]]);
-} catch (\Exception $e) {
-    $threw = true;
-}
-$t->check('a failed clear throws', $threw);
 // The roots: a trailing slash is not a difference.
 list($v) = $run(['node' => ['ftppath' => '/images/', 'path' => '/images']]);
 $t->check('an FTP path and a root path that differ only by a trailing slash mint', '' !== $v['fogcontentuptoken']);

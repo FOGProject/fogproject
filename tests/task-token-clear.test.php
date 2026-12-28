@@ -84,23 +84,15 @@ $capture = new class {
         return false;
     }
 };
-// The reason of a failed clear, or '' when the request goes on.
-$refusal = function ($type, string $hash) use ($task, $io): string {
+// A failed clear answers no token and stops nothing.
+$goesOn = function ($type, string $hash) use ($task, $io): bool {
     $task->set('uploadTokenHash', $hash);
-    try {
-        UploadToken::forTask($task, $type, null, true, $io);
-        return '';
-    } catch (\Exception $e) {
-        return $e->getMessage();
-    }
+    return array_fill_keys(UploadToken::NAMES, '') === UploadToken::forTask($task, $type, null, true, $io);
 };
-$t->check('a failed clear of a capture that holds no hash stops nothing', '' === $refusal($capture, ''));
+$t->check('a failed clear of a capture that holds no hash stops nothing', $goesOn($capture, ''));
 $t->check('a requested upload must attempt a clear even with an empty task field', [$uploadClear] === $writer->takeWrites());
-$t->check(
-    'a failed clear of a capture that holds a hash throws',
-    'Unable to end the upload token of the task' === $refusal($capture, $previous)
-);
-$t->check('a failed clear of a deploy that holds a hash stops nothing', '' === $refusal($notCapture, $previous));
+$t->check('a failed clear of a capture that holds a hash stops nothing', $goesOn($capture, $previous));
+$t->check('a failed clear of a deploy that holds a hash stops nothing', $goesOn($notCapture, $previous));
 $t->check('both attempt the clear', [$uploadClear, $uploadClear] === $writer->takeWrites());
 $task->set('uploadTokenHash', '');
 

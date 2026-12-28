@@ -396,26 +396,18 @@ This slice decides:
   "Accept captures over HTTPS" is off by default, so a default install
   uploads over NFS.
 - **The boot decides the hash.** The call that sends `contentup=1` either
-  mints a token and stores its hash, or clears the hash. A boot that captures
-  over NFS (from USB, over `http://` or with no `fogpin=`) calls
-  `hostinfo.php` and does not ask. That call gets the three values empty, and
-  it ends the token of an earlier boot (#4130). It does so only from the
-  address that got the token (`tasks.taskUploadIP`), because any client that
-  knows the MAC can make the call. From another address it writes nothing.
-  In a capture, FOS makes no such call after it asked. All tokens of a task
-  end with the task.
-- **When the hash is from an earlier boot.** The checkout reads a stored hash
-  as "this boot captures over HTTPS". That is wrong for a boot over NFS when:
-  - its address is not the one that got the token (a new lease, or IPv4 in one
-    boot and IPv6 in the other); a line in the fault log says so;
-  - the token is from before the column `taskUploadIP`;
-  - the boot made no `hostinfo.php` call that the server accepted;
-  - the write that ends the token failed.
-- **A failed write.** A failed mint gives no token, and the hash is cleared.
-  A failed clear, or a failed end of an earlier token, makes `hostinfo.php`
-  fail, but only for a capture that can hold a hash. After a call that asked,
-  FOS stops the capture. A USB boot gets no settings and stops. A PXE boot
-  that did not ask goes on over NFS with its kernel arguments.
+  mints a token and stores its hash, or clears the hash. All tokens of a task
+  end with the task. When the store fails, no token goes out.
+- **A call that does not ask only sets a mark (#4130).** Two callers send no
+  `contentup=1`. The first is a boot that captures over NFS (from USB, over
+  `http://` or with no `fogpin=`). An earlier boot of the same task can have
+  left a token. The second is a post-init script that calls `fetchHostInfo`
+  while this boot captures over HTTPS. The server cannot tell them apart, and
+  the second one needs its token. So the call ends no token. It writes the
+  value `asked again` to `tasks.taskUploadIP`, over the address that got the
+  token. Only that address can set the mark, because any client that knows the
+  MAC can make the call. From another address the call writes a line in the
+  fault log. A failed write also gives a line, and the answer stays the same.
 - **A folder that NFS cannot write.** The files go to
   `<root>/dev-https/<host MAC>/`. The `dev/` export is read-write for every
   NFS client, so a client could swap `dev/<mac>` for a symlink between a check
@@ -448,27 +440,37 @@ This slice decides:
 - **Two requests at once.** A `put` and a `commit` take `flock` on the
   `.part` file without waiting. A request that finds it taken answers 409 and
   writes nothing.
-- **The move.** `TaskQueue::_moveUpload()` takes its source from
-  `dev-https/<mac>` when the task's `taskUploadTokenHash` is not empty.
-  Otherwise it takes `dev/<mac>`. There is no fallback between the two. A
-  stale NFS capture must never land as the image. FOS can fail to use a
-  minted token, for example when the reply is lost. Then `dev-https/<mac>`
-  stays empty. So the move first lists the staging folder. With no committed
-  file in it, the checkout fails, and the previous image stays. FOS also
-  stops the task in that case, so it never captures over NFS. The move writes nothing to
-  the database and deletes nothing before the rename. The endpoint never
-  creates the staging folder, so after the rename no `put` or `commit` can
-  add to it. The move then deletes each `*.part` file in the image folder.
-  A failed delete is recorded as a partial outcome and does not fail the
-  move, because the capture has landed. A checkout retry after a failed
-  rename finds the same hash and the same folder. ImageVerify records the
-  manifest as before.
-- **Old NFS files.** A custom script can call `hostinfo.php` during an HTTPS
-  capture and so end its token. The move then looks at `dev/<mac>`, which can
-  hold files of an older capture. So it refuses `dev/<mac>` when a file in
-  `dev-https/<mac>` is newer than that folder and all its files. Both times
-  are from the node. There is no check the other way round: any NFS client can
-  write `dev/<mac>`, and could then stop an HTTPS capture.
+- **The move.** `TaskQueue::_moveUpload()` takes `dev/<mac>` when the task has
+  no hash. When the task has a hash, it compares `dev-https/<mac>` with
+  `dev/<mac>` on the node. The time of a folder is the newest time of the
+  folder and its files.
+
+  | `dev/<mac>` | Mark | The move takes |
+  |---|---|---|
+  | missing, or no files | any | `dev-https/<mac>` |
+  | older | any | `dev-https/<mac>` |
+  | newer | yes | `dev/<mac>`: a later boot captured over NFS |
+  | newer | no | nothing, and the previous image stays |
+  | the same time, or an unknown time | any | nothing, and the previous image stays |
+
+  An HTTPS capture never mounts the share, so it leaves `dev/<mac>` as it was.
+  A post-init script sets the mark, but `dev/<mac>` stays older.
+- **Why the mark.** Each NFS client can write `dev/<mac>` and so make it newer.
+  Without the mark, such a client could replace the image of an HTTPS
+  capture. It can still make the checkout refuse the capture.
+- **A retry of the move.** Before the move takes `dev/<mac>`, it clears the
+  hash. A retry then never puts the partial HTTPS folder over the capture that
+  landed. With a hash and no `dev-https/<mac>`, the capture landed already, so
+  the move takes nothing.
+- **A token that FOS did not use.** FOS can fail to use a minted token, for
+  example when the reply is lost. Then `dev-https/<mac>` stays empty. So the
+  move needs a committed file in it. Without one, the checkout fails, and the
+  previous image stays. FOS also stops the task in that case.
+- **After the move.** The move deletes nothing before the rename. The endpoint
+  never creates the staging folder, so after the rename no `put` or `commit`
+  can add to it. The move then deletes each `*.part` file in the image folder.
+  A failed delete is a partial outcome and does not fail the move, because the
+  capture landed. ImageVerify records the manifest as before.
 - **Web server limits.** Each request carries at most 32 MiB with a known
   length. The installer caps the `content.php` location at 40 MiB: nginx
   `client_max_body_size 40m`, Apache `LimitRequestBody 41943040`. The rest of
@@ -479,8 +481,11 @@ token writes to that task's folder over HTTPS, and nothing follows a symlink":
 
 - **NFS stays open (today's behavior).** The `dev/` export stays read-write
   while NFS is the fallback. Any client that reaches it can write any `dev/`
-  folder. That does not reach an HTTPS capture, because `dev-https/` and the
-  image folder sit under the read-only export.
+  folder. It cannot write the files of an HTTPS capture, because `dev-https/`
+  and the image folder sit under the read-only export. When the task has the
+  mark (#4130), a newer `dev/<mac>` lands instead of the HTTPS files. A
+  post-init script that calls `fetchHostInfo` sets the mark, so such a capture
+  has the trust of an NFS capture.
 - **The host key (today's behavior).** With `FOG_HOSTKEY_ALLOWED_SOURCES`
   empty, any client that knows a host MAC can get that host's key and mint its
   upload token. That replaces the real token. Over NFS, that client can

@@ -33,6 +33,7 @@ use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
+use FOG\Net\ContentToken;
 use FOG\Net\UploadToken;
 use FOG\Router\Route;
 use FOG\Service\MulticastManager;
@@ -1613,17 +1614,15 @@ class TaskQueue extends TaskingElement
         );
         // A capture that holds an upload token (#3028) wrote over HTTPS into
         // dev-https/<host MAC>, a folder no NFS client can write. Any other
-        // capture wrote over NFS into dev/<MAC>. The hash picks the folder:
-        // the one hostinfo.php call that asks for a token clears it when it
-        // mints none, and FOS never falls back to NFS once it holds a token.
-        // UploadToken names the cases where the hash is from an earlier boot.
-        // So there is no NFS fallback here, and a missing staging folder
-        // fails the rename below, as a missing dev/<MAC> does.
-        $src = sprintf(
+        // capture wrote over NFS into dev/<MAC>. A task with no hash takes
+        // dev/<MAC>. A task with a hash takes dev-https/<MAC>, except after a
+        // later boot over NFS (below). A missing folder fails the rename.
+        $nfs = sprintf(
             '%s/dev/%s',
             $this->StorageNode->get('ftppath'),
             $macftp
         );
+        $src = $nfs;
         $staged = '' !== (string)$this->Task->get('uploadTokenHash');
         $isPart = function ($entry): bool {
             $suffix = UploadToken::PART_SUFFIX;
@@ -1647,13 +1646,52 @@ class TaskQueue extends TaskingElement
             trim((string)$this->Image->get('path'), '/')
         );
         $this->_connectNode();
+        // The hash can be from an earlier boot of the task (#4130). The PC then
+        // booted again and captured over NFS, so dev/<MAC> is newer. Both
+        // times are from the node. Each NFS client can write dev/<MAC>, so the
+        // folder counts only with the mark of UploadToken::askedAgain(). With
+        // no HTTPS folder there is no choice: a retry after the capture landed.
+        $entries = $staged ? self::$FOGSSH->listDir($src) : null;
+        $written = is_array($entries) && false !== @self::$FOGSSH->sftp_lstat($nfs)
+            ? self::$FOGSSH->listDir($nfs)
+            : [];
+        if ([] !== $written) {
+            // The newest time of a folder and its files, 0 when one is unknown.
+            $newest = function (string $dir, $names): int {
+                if (!is_array($names)) {
+                    return 0;
+                }
+                $times = [];
+                foreach (array_merge([''], $names) as $name) {
+                    $stat = @self::$FOGSSH->sftp_lstat('' === $name ? $dir : $dir . '/' . $name);
+                    $times[] = is_array($stat) ? (int)($stat['mtime'] ?? 0) : 0;
+                }
+                return min($times) > 0 ? max($times) : 0;
+            };
+            $https = $newest($src, $entries);
+            $later = $newest($nfs, $written);
+            if ($https < 1 || $later < 1 || $later >= $https) {
+                // The hash goes before the move. A retry then never takes the
+                // partial HTTPS folder over the capture that landed.
+                if ($https < 1 || $later <= $https
+                    || !UploadToken::askedAgain((int)$this->Task->get('id'))
+                    || !ContentToken::storeTaskHash($this->Task, 'uploadTokenHash', '', ContentToken::defaultIo())
+                ) {
+                    self::$FOGSSH->disconnect();
+                    throw new \Exception(
+                        _('FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one.')
+                    );
+                }
+                $src = $nfs;
+                $staged = false;
+            }
+        }
         // A token was minted, but FOS may not have used it: a lost or unusable
         // reply leaves FOS on NFS, and dev-https/<MAC> stays as prepareFolder()
         // made it, empty. Moving that over the image would delete the previous
         // image for nothing. So the staging folder must hold a committed file
         // (not a .part, not a dotfile), or the checkout fails and both stay.
         if ($staged) {
-            $entries = self::$FOGSSH->listDir($src);
             $committed = is_array($entries) ? array_filter(
                 $entries,
                 function ($entry) use ($isPart): bool {
@@ -1667,48 +1705,6 @@ class TaskQueue extends TaskingElement
                     sprintf(
                         '%s: %s',
                         _('No file was uploaded over HTTPS; the previous image is kept'),
-                        $src
-                    )
-                );
-            }
-        } else {
-            // A script on the PC can call hostinfo.php during an HTTPS capture
-            // and so end its token (#4130). dev/<MAC> then holds no file of
-            // this capture, but it can hold files of an older one. A capture
-            // over NFS writes after every upload of an earlier boot, so NFS
-            // files that are older than an uploaded file are not this capture.
-            // Both times are from the node, so no other clock counts.
-            $newest = function (string $dir, array $entries): int {
-                $times = [0];
-                foreach ($entries as $entry) {
-                    $stat = @self::$FOGSSH->sftp_lstat($dir . $entry);
-                    $times[] = is_array($stat) ? (int)($stat['mtime'] ?? 0) : 0;
-                }
-                return max($times);
-            };
-            $hostDir = UploadToken::macDir((string)self::$Host->get('mac'));
-            $https = sprintf(
-                '%s/%s/%s',
-                $this->StorageNode->get('ftppath'),
-                UploadToken::STAGING,
-                $hostDir
-            );
-            $uploaded = '' === $hostDir
-                ? 0
-                : $newest($https . '/', (array)self::$FOGSSH->listDir($https));
-            // The folder itself counts: the node sets its time when FOS makes
-            // a file in it, whatever clock the PC has. No folder is no
-            // capture to land, which is refused below.
-            $written = max(
-                $newest($src, ['']),
-                $newest($src . '/', (array)self::$FOGSSH->listDir($src))
-            );
-            if ($written > 0 && $uploaded > $written) {
-                self::$FOGSSH->disconnect();
-                throw new \Exception(
-                    sprintf(
-                        '%s: %s',
-                        _('The upload over HTTPS was ended before the capture was complete, and the NFS folder has no newer files. The previous image is kept. Start the capture again'),
                         $src
                     )
                 );
