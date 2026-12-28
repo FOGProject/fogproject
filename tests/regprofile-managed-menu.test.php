@@ -121,6 +121,16 @@ $db->responder = function ($sql, $params) use ($db, $world) {
             'rpMenuID' => $p['rpMenuID']
         ]] : [];
     }
+    // Route::deletemass() resolves the ids first (#3158): getIds().
+    if (0 === strpos($sql, 'SELECT `rpID` FROM `regProfiles` WHERE `rpID` IN')) {
+        $rows = [];
+        foreach ($world->profiles as $p) {
+            if (in_array((int) $p['rpID'], array_map('intval', $params), true)) {
+                $rows[] = ['rpID' => $p['rpID']];
+            }
+        }
+        return $rows;
+    }
     // The REST cascade: Route::getIds('regprofile', ..., 'menuID').
     if (0 === strpos($sql, 'SELECT `rpMenuID` FROM `regProfiles` WHERE `rpID` IN')) {
         $rows = [];
@@ -136,6 +146,17 @@ $db->responder = function ($sql, $params) use ($db, $world) {
         foreach ($world->profiles as $p) {
             if (in_array((int) $p['rpMenuID'], array_map('intval', $params), true)) {
                 $rows[] = ['rpMenuID' => $p['rpMenuID'], 'rpName' => $p['rpName']];
+            }
+        }
+        return $rows;
+    }
+    // A profile delete goes to Recently Deleted (#3158, unit 3), which locks
+    // the whole rows it copies: SELECT * ... FOR UPDATE, by the ids.
+    if (preg_match('/^\s*SELECT \* FROM `regProfiles`.*FOR UPDATE/s', $sql)) {
+        $rows = [];
+        foreach ($world->profiles as $p) {
+            if (in_array((int) $p['rpID'], array_map('intval', $params), true)) {
+                $rows[] = $p;
             }
         }
         return $rows;
@@ -235,21 +256,26 @@ $db->responder = function ($sql, $params) use ($db, $world) {
         $world->menuWrites[] = 'UPDATE ' . $id;
         return [];
     }
+    // A DELETE binds :pxeID or :rpID from destroy(), or an IN list from
+    // Route::deletemass(), which a profile's destroy() reaches (#3158).
     if (0 === strpos($sql, 'DELETE FROM `pxeMenu`')) {
-        $id = (int) $params[':pxeID'];
-        unset($world->menu[$id]);
-        // The foreign key: a deleted entry leaves the profile.
-        foreach ($world->profiles as &$p) {
-            if ($world->fk && (int) $p['rpMenuID'] === $id) {
-                $p['rpMenuID'] = null;
+        foreach (array_map('intval', array_values($params)) as $id) {
+            unset($world->menu[$id]);
+            // The foreign key: a deleted entry leaves the profile.
+            foreach ($world->profiles as &$p) {
+                if ($world->fk && (int) $p['rpMenuID'] === $id) {
+                    $p['rpMenuID'] = null;
+                }
             }
+            unset($p);
+            $world->menuWrites[] = 'DELETE ' . $id;
         }
-        unset($p);
-        $world->menuWrites[] = 'DELETE ' . $id;
         return [];
     }
     if (0 === strpos($sql, 'DELETE FROM `regProfiles`')) {
-        unset($world->profiles[(int) $params[':rpID']]);
+        foreach (array_map('intval', array_values($params)) as $id) {
+            unset($world->profiles[$id]);
+        }
         return [];
     }
     if (false !== strpos($sql, 'COUNT(')) {
@@ -609,13 +635,13 @@ $world->profiles[3] = [
     'rpManageMenu' => 1, 'rpMenuID' => 20,
     'rpCreatedTime' => '2026-01-01 00:00:00', 'rpCreatedBy' => 'x'
 ];
-$cascade = FogTestHarness::callStatic('Route', '_removeItemsFor', ['regprofile', [3]]);
+$cascade = FogTestHarness::callStatic('RouteEntityDelete', '_cascadeMapFor', ['regprofile', [3]]);
 $t->check(
     'the REST delete cascade removes the owned menu row by id',
     ['pxemenuoptions' => ['id' => [20]]] === $cascade
 );
 $world->profiles[3]['rpMenuID'] = null;
-$cascade = FogTestHarness::callStatic('Route', '_removeItemsFor', ['regprofile', [3]]);
+$cascade = FogTestHarness::callStatic('RouteEntityDelete', '_cascadeMapFor', ['regprofile', [3]]);
 $t->check('the cascade names no table when no profile owns a row', [] === $cascade);
 
 // --- a new entry goes in beside Quick Registration (#3052) -----------------

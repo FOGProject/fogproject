@@ -1,0 +1,744 @@
+<?php
+/**
+ * The state of the storage folders of a node (#3995).
+ *
+ * PHP version 7.4+
+ *
+ * @category StoragePools
+ * @package  FOGProject
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+declare(strict_types=1);
+
+namespace FOG\Util;
+
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
+use FOG\Items\StorageNode;
+use FOG\Net\PoolReader;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Router\MetricsCache;
+use FOG\Service\NodeWrites;
+
+/**
+ * Asks a node about its storage folders, at most once a minute, and says what
+ * the answer means for a pool. It also has the rules to add, change and remove
+ * a pool, for the page and for the API.
+ *
+ * These check who asks: listing(), readStates(), check(), assertCanAdd(), add(),
+ * edit() and remove(). assignNewImage() and imagePools() ask only which records the user
+ * can see. The others check nothing, so their caller does that first: facts()
+ * signs in to a node and needs `storagenode.edit`. lastFacts() and state() sign
+ * in nowhere.
+ *
+ * A refusal is a \RuntimeException with code 400, 404 or 409. A missing
+ * permission is the exception of Authorization::assertPermission(), code 403.
+ *
+ * @category StoragePools
+ * @package  FOGProject
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class StoragePools extends FOGBase
+{
+    /**
+     * How many seconds an answer is kept.
+     *
+     * @var int
+     */
+    const KEEP = 60;
+    /**
+     * How many seconds to wait for another reader of the same node. Longer than
+     * its read (PoolReader::$_seconds), so two readers never start two ssh.
+     *
+     * @var int
+     */
+    const WAIT = 20;
+    /**
+     * Every `key` that state() gives, in the order in which it looks for them.
+     *
+     * @var string[]
+     */
+    const STATES = ['disabled', 'unknown', 'notmounted', 'notready', 'notexported', 'belowminimum', 'ready'];
+
+    /**
+     * May the user add a pool to this node? The check that add() starts with,
+     * for a caller that must know it before it reads anything else.
+     *
+     * @param int $nodeID The node.
+     *
+     * @throws \Exception code 403 with no full access, 404 for a hidden node
+     *
+     * @return void
+     */
+    public static function assertCanAdd(int $nodeID): void
+    {
+        self::_node($nodeID, '*');
+    }
+
+    /** What a user reads for a minimum that is not a whole number of bytes. */
+    public static function minFreeText(): string
+    {
+        return _('The minimum free space is a whole number of bytes, 0 or more.');
+    }
+
+    /**
+     * The storage pools of a node, from the database and the answer that was
+     * kept last. It signs in nowhere.
+     *
+     * The node's own folder is always a row. Its `id` is null when it has no
+     * record.
+     *
+     * @param int $nodeID The node.
+     *
+     * @return array<int, array<string, mixed>> `id`, `nodeID`, `path`,
+     *   `ftppath`, `own`, `filesystemUUID`, `default`, `enabled`, `minFree`,
+     *   `images`, `generations` and `state`, see state()
+     */
+    public static function listing(int $nodeID): array
+    {
+        $node = self::_node($nodeID, 'storagenode.view');
+        return self::_withStates($nodeID, self::lastFacts($node));
+    }
+
+    /**
+     * listing(), with the states of now. It asks the node, at most once a
+     * minute.
+     *
+     * @param int $nodeID The node.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function readStates(int $nodeID): array
+    {
+        $node = self::_node($nodeID, 'storagenode.edit');
+        return self::_withStates($nodeID, self::facts($node, self::_recorded($node), false));
+    }
+
+    /**
+     * What add() would say about a folder. It saves nothing, and does not stop
+     * at the first problem.
+     *
+     * @param int    $nodeID The node.
+     * @param string $path   The folder.
+     *
+     * @return array{facts: ?array, problems: array<int, array{code: int, text: string}>, needsShared: bool}
+     *   `needsShared` is true when add() needs $sharedFilesystem. That problem
+     *   is in the list too.
+     */
+    public static function check(int $nodeID, string $path): array
+    {
+        $looked = self::_look(self::_node($nodeID, '*'), $path, false);
+        return array_intersect_key($looked, ['facts' => 1, 'problems' => 1, 'needsShared' => 1]);
+    }
+
+    /**
+     * Add a storage pool to a node. The new pool is on, and it is not the
+     * default, except the node's own folder when the node has no default.
+     *
+     * @param int    $nodeID           The node.
+     * @param string $path             The folder.
+     * @param mixed  $minFree          The minimum of free bytes, 0 for none.
+     * @param bool   $sharedFilesystem True when the user confirmed a folder on
+     *                                 the disk of / or of another folder of FOG.
+     *
+     * @return int the ID of the pool
+     */
+    public static function add(int $nodeID, string $path, $minFree, bool $sharedFilesystem = false): int
+    {
+        $node = self::_node($nodeID, '*');
+        $minFree = self::_minFree($minFree);
+        $looked = self::_look($node, $path, $sharedFilesystem);
+        foreach ($looked['problems'] as $problem) {
+            throw new \RuntimeException($problem['text'], $problem['code']);
+        }
+        return self::$DB->retryTransaction(static function () use ($nodeID, $node, $path, $minFree, $looked): int {
+            $poolID = StoragePaths::addPool($nodeID, $path, $looked['facts']['uuid'], $minFree, $node, $looked['ownUuid']);
+            self::_audit(
+                Audit::STORAGENODE_POOL_ADDED,
+                $node,
+                '*',
+                sprintf('pool %d %s: minFree %d', $poolID, rtrim($path, '/'), $minFree)
+            );
+            return $poolID;
+        });
+    }
+
+    /**
+     * Change the minimum, the switch or the default of a pool. All the changes
+     * are saved, or none.
+     *
+     * @param int   $nodeID  The node.
+     * @param int   $poolID  The pool.
+     * @param array $changes `minFree`, `enabled` (a boolean) and `default`
+     *                       (true only).
+     *
+     * @return array<string, mixed> the row as listing() gives it, with `notice`
+     */
+    public static function edit(int $nodeID, int $poolID, array $changes): array
+    {
+        $node = self::_node($nodeID, 'storagenode.edit');
+        foreach ($changes as $key => $value) {
+            if ('minFree' === $key) {
+                $changes[$key] = self::_minFree($value);
+            } elseif ('enabled' === $key && !is_bool($value)) {
+                throw new \RuntimeException(_('The value of enabled must be true or false.'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+            } elseif ('default' === $key && true !== $value) {
+                throw new \RuntimeException(
+                    _('A storage node needs a default storage pool. Make another pool the default instead.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            } elseif (!in_array($key, ['enabled', 'default'], true)) {
+                throw new \RuntimeException(
+                    sprintf(_('A storage pool has no setting %s that can be changed.'), $key),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+        }
+        self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node, $changes): void {
+            $changed = StoragePaths::changePool($nodeID, $poolID, $changes);
+            if (!$changed) {
+                return;
+            }
+            $texts = [];
+            foreach ($changed as $key => [$old, $new]) {
+                $texts[] = sprintf('%s %d -> %d', $key, $old, $new);
+            }
+            self::_audit(
+                Audit::STORAGENODE_POOL_CHANGED,
+                $node,
+                'storagenode.edit',
+                sprintf('pool %d: %s', $poolID, implode(', ', $texts))
+            );
+        });
+        foreach (self::_withStates($nodeID, self::lastFacts($node)) as $row) {
+            if ($poolID === $row['id']) {
+                $isOff = false === ($changes['enabled'] ?? null);
+                return $row + ['notice' => $isOff && !$row['own'] ? self::_exportNotice() : null];
+            }
+        }
+        throw self::_notFound();
+    }
+
+    /**
+     * Remove a pool that nothing uses. The files on the disk stay.
+     *
+     * @param int $nodeID The node.
+     * @param int $poolID The pool.
+     *
+     * @return string|null what the user must still do on the node
+     */
+    public static function remove(int $nodeID, int $poolID): ?string
+    {
+        $node = self::_node($nodeID, '*');
+        return self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node): ?string {
+            $pool = StoragePaths::removePool($nodeID, $poolID);
+            self::_audit(Audit::STORAGENODE_POOL_REMOVED, $node, '*', sprintf('pool %d %s', $poolID, $pool['path']));
+            return $pool['own'] ? null : self::_exportNotice();
+        });
+    }
+
+    /**
+     * Put a new image in the pool that was chosen for it. The caller checked
+     * `image.create`. With no pool nothing is written, and the image goes to the
+     * default pool.
+     *
+     * @param int      $imageID  The new image.
+     * @param int[]    $groupIDs Every storage group of the image.
+     * @param int|null $nodeID   The master node of the primary group, if any.
+     * @param int|null $poolID   The pool, null when none was sent.
+     *
+     * @return void
+     */
+    public static function assignNewImage(int $imageID, array $groupIDs, ?int $nodeID, ?int $poolID): void
+    {
+        foreach ($groupIDs as $groupID) {
+            if (!self::_isSeen('storagegroup', (int)$groupID)) {
+                throw new \RuntimeException(_('This storage group was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+            }
+        }
+        if (null !== $nodeID && !self::_isSeen('storagenode', $nodeID)) {
+            throw self::_notFound();
+        }
+        if (null === $poolID) {
+            return;
+        }
+        if (null === $nodeID) {
+            throw new \RuntimeException(
+                _('The storage group of this image has no master node, so no storage pool can be chosen.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        self::$DB->retryTransaction(static function () use ($imageID, $nodeID, $poolID): void {
+            StoragePaths::assignImage($imageID, $nodeID, $poolID);
+        });
+    }
+
+    /**
+     * The pools that a new image can go to, the default one first. The `id` of
+     * the default is null when it has no record.
+     *
+     * @param int $groupID The storage group of the image.
+     * @param int $nodeID  The master node of that group.
+     *
+     * @return array<int, array{id: ?int, path: string, default: bool}> empty
+     *   when the user cannot see the group or the node
+     */
+    public static function imagePools(int $groupID, int $nodeID): array
+    {
+        if (!self::_isSeen('storagegroup', $groupID) || !self::_isSeen('storagenode', $nodeID)) {
+            return [];
+        }
+        $first = [];
+        $others = [];
+        foreach (StoragePaths::poolRows($nodeID, false) as $pool) {
+            $row = ['id' => $pool['id'], 'path' => $pool['path'], 'default' => $pool['default']];
+            if ($pool['default']) {
+                $first[] = $row;
+            } elseif ($pool['enabled'] && '' !== (string)$pool['filesystemUUID']) {
+                $others[] = $row;
+            }
+        }
+        return array_merge($first, $others);
+    }
+
+    /**
+     * The pool that is recorded for an image on a node, or null.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The node.
+     *
+     * @return int|null
+     */
+    public static function assignedPool(int $imageID, int $nodeID): ?int
+    {
+        return StoragePaths::assignedPool($imageID, $nodeID);
+    }
+
+    /**
+     * The facts of some folders of a node, in the shape of PoolReader::read().
+     *
+     * A read asks for all recorded folders of the node too, because its answer
+     * takes the place of the one that was kept.
+     *
+     * @param StorageNode $node  The node.
+     * @param string[]    $paths The folders.
+     * @param bool        $fresh True always asks the node. False takes the answer
+     *                           of the last minute when it has these folders.
+     *
+     * @return array
+     */
+    public static function facts(StorageNode $node, array $paths, bool $fresh): array
+    {
+        $name = self::_name($node);
+        $read = static function () use ($node, $paths): array {
+            return PoolReader::read($node, array_values(array_unique(array_merge(self::_recorded($node), $paths))));
+        };
+        if ($fresh) {
+            return MetricsCache::remember($name, 0, self::WAIT, $read);
+        }
+        $answer = MetricsCache::remember($name, self::KEEP, self::WAIT, $read);
+        if (self::_hasPaths($answer, $paths)) {
+            return $answer;
+        }
+        return MetricsCache::remember($name, 0, self::WAIT, static function () use ($name, $paths, $read): array {
+            // Another reader can have asked for the same folders in the wait.
+            $kept = MetricsCache::last($name);
+            $isNew = null !== $kept && abs(time() - $kept['at']) < self::KEEP;
+            return $isNew && self::_hasPaths($kept, $paths) ? $kept : $read();
+        });
+    }
+
+    /**
+     * The answer that was read last, of any age, or null. It starts nothing.
+     *
+     * @param StorageNode $node The node.
+     *
+     * @return array|null
+     */
+    public static function lastFacts(StorageNode $node): ?array
+    {
+        return MetricsCache::last(self::_name($node));
+    }
+
+    /**
+     * What a user reads for a reason that there are no facts.
+     *
+     * @param string $why The reason.
+     *
+     * @return string Empty for an unknown reason
+     */
+    public static function whyText(string $why): string
+    {
+        $texts = [
+            'nokey' => _('This server has no key to read storage folders. Run the installer on this server.'),
+            'address' => _('Enter the IP address of this node on the General tab, then run its installer.'),
+            'hung' => _('This folder does not answer. Check its disk on the node.'),
+            'nouuid' => _('FOG cannot read a filesystem UUID for this folder. Check the filesystem of its disk on the node.'),
+            'nohostkey' => _('Run the installer on this node. If its node key waits for approval, approve it first.'),
+            'hostkey' => _('The SSH host key of this node changed. Run the installer on this node, if you expected that.'),
+            'refused' => _('Run the installer on this node. If that does not help, allow key sign-in for its storage account in sshd, and check `AuthorizedKeysFile` and `ForceCommand`.'),
+            'unreachable' => _('The node does not answer over SSH.'),
+            'badanswer' => _('The node gave no usable answer. Run the installer on this node.')
+        ];
+        return $texts[$why] ?? '';
+    }
+
+    /**
+     * What an answer means for one pool. The first match wins: disabled,
+     * unknown, notmounted, notready, notexported, belowminimum, ready.
+     *
+     * The node's own folder works with no recorded UUID, as a symbolic link and
+     * without a pool export. So those are not judged for it.
+     *
+     * @param array      $pool   `path`, `own`, `filesystemUUID`, `enabled` and
+     *                           `minFree`, as in a row of the pool list.
+     * @param array|null $answer The whole answer of facts() or lastFacts(), null
+     *                           when nothing was read yet.
+     *
+     * @return array{key: string, why: ?string, problem: ?string, at: ?int, total: ?int, used: ?int, free: ?int, exported: ?bool}
+     */
+    public static function state(array $pool, ?array $answer): array
+    {
+        $state = [
+            'key' => 'unknown', 'why' => null, 'problem' => null, 'at' => $answer['at'] ?? null,
+            'total' => null, 'used' => null, 'free' => null, 'exported' => null
+        ];
+        if (!$pool['enabled']) {
+            return ['key' => 'disabled'] + $state;
+        }
+        if (null === $answer) {
+            return $state;
+        }
+        $path = rtrim((string)$pool['path'], '/');
+        $facts = $answer['facts'][$pool['path']] ?? $answer['facts'][$path] ?? null;
+        if (null === $facts) {
+            return ['why' => $answer['why'] ?? 'badanswer'] + $state;
+        }
+        if (isset($facts['hung'])) {
+            return ['why' => 'hung'] + $state;
+        }
+        if ('' === $facts['realpath']) {
+            return ['key' => 'notmounted'] + $state;
+        }
+        $uuid = strtolower((string)$pool['filesystemUUID']);
+        if ('' === $facts['uuid'] && !($pool['own'] && '' === $uuid)) {
+            return ['why' => 'nouuid'] + $state;
+        }
+        // The folder is on another disk, so its space is not the space of the pool.
+        if ('' !== $uuid && strtolower($facts['uuid']) !== $uuid) {
+            return ['key' => 'notmounted'] + $state;
+        }
+        foreach (['total', 'used', 'free'] as $key) {
+            $state[$key] = $facts[$key];
+        }
+        if (!$pool['own']) {
+            $state['exported'] = self::_isExported($path, $facts);
+        }
+        if (!$pool['own'] && $facts['realpath'] !== $path) {
+            $state['problem'] = 'link';
+        } elseif (!$pool['own'] && '' === $uuid) {
+            $state['problem'] = 'uuid';
+        } elseif (!$facts['owned']) {
+            $state['problem'] = 'owner';
+        } elseif (!$facts['writable']) {
+            $state['problem'] = 'writable';
+        } elseif (!$facts['dev']) {
+            $state['problem'] = 'dev';
+        }
+        if (null !== $state['problem']) {
+            $state['key'] = 'notready';
+        } elseif (!$pool['own'] && !($state['exported'] && $facts['marks'])) {
+            $state['key'] = 'notexported';
+        } elseif (null !== $facts['free'] && $facts['free'] < (int)$pool['minFree']) {
+            $state['key'] = 'belowminimum';
+        } else {
+            $state['key'] = 'ready';
+        }
+        return $state;
+    }
+
+    /**
+     * The node, when the user has the permission and can see it.
+     *
+     * assertPermission() and not assertActorPermission(): a call with no user
+     * is refused too.
+     *
+     * @throws \Exception code 403 with no permission, 404 for a hidden node
+     */
+    private static function _node(int $nodeID, string $permission): StorageNode
+    {
+        Authorization::assertPermission($permission);
+        $node = new StorageNode($nodeID);
+        if (!self::_isSeen('storagenode', $nodeID) || !$node->isValid()) {
+            throw self::_notFound();
+        }
+        return $node;
+    }
+
+    /** Can the user see this record? objectInScope() allows an ID below 1. */
+    private static function _isSeen(string $class, int $id): bool
+    {
+        return $id > 0 && Authorization::objectInScope($class, $id);
+    }
+
+    /** A hidden node and one that is not there read the same. */
+    private static function _notFound(): \RuntimeException
+    {
+        return new \RuntimeException(_('This storage node was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+    }
+
+    /** What stays on the node until its installer runs. */
+    private static function _exportNotice(): string
+    {
+        return _('The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk.');
+    }
+
+    /**
+     * Write the audit row of a change. With no row the exception rolls the
+     * change back.
+     */
+    private static function _audit(string $type, StorageNode $node, string $permission, string $text): void
+    {
+        $audit = Audit::recordAside(
+            [
+                'type' => $type,
+                'subjectType' => 'storagenode',
+                'subjectID' => (int)$node->get('id'),
+                'subjectLabel' => (string)$node->get('name'),
+                'permission' => $permission,
+                'outcome' => Audit::ALLOWED,
+                'renderable' => 1,
+                'text' => $text
+            ]
+        );
+        if (!$audit) {
+            throw new \RuntimeException(_('The audit log could not be written. Nothing was changed.'));
+        }
+    }
+
+    /**
+     * The rows of listing(), with the states that an answer gives.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private static function _withStates(int $nodeID, ?array $answer): array
+    {
+        return array_map(static function (array $row) use ($answer): array {
+            return $row + ['state' => self::state($row, $answer)];
+        }, StoragePaths::poolRows($nodeID, true));
+    }
+
+    /**
+     * A minimum of free bytes. '' or 1.5 is refused, not read as another number.
+     *
+     * @param mixed $value
+     */
+    private static function _minFree($value): int
+    {
+        $bytes = is_int($value) || is_string($value)
+            ? filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]])
+            : false;
+        if (false === $bytes) {
+            throw new \RuntimeException(self::minFreeText(), HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
+        return $bytes;
+    }
+
+    /**
+     * The rules for a new folder, in the order in which add() refuses.
+     *
+     * StoragePaths::addPool() asks again, under its locks, what another request
+     * can change in the meantime.
+     *
+     * @return array{facts: ?array, problems: array<int, array{code: int, text: string}>, needsShared: bool, ownUuid: ?string}
+     */
+    private static function _look(StorageNode $node, string $path, bool $sharedFilesystem): array
+    {
+        $looked = ['facts' => null, 'problems' => [], 'needsShared' => false, 'ownUuid' => null];
+        $refuse = static function (int $code, string $text) use (&$looked): void {
+            $looked['problems'][] = ['code' => $code, 'text' => $text];
+        };
+        if (NodeWrites::active()) {
+            $refuse(HTTPResponseCodes::HTTP_CONFLICT, _('Storage pools must be added on the main server.'));
+        }
+        if ((int)$node->get('isExternal')) {
+            $refuse(HTTPResponseCodes::HTTP_CONFLICT, _('A NAS storage node has one storage folder only.'));
+        }
+        $path = rtrim($path, '/');
+        if (!StoragePaths::isPoolPath($path)) {
+            $refuse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                _('Enter a full path of letters, digits, spaces and the characters . _ - with no . or .. folder.')
+            );
+        }
+        if ($looked['problems']) {
+            // The node cannot have this folder, so there is nothing to ask it.
+            return $looked;
+        }
+        if (SyncPathRules::isPoolAliasPath($path)) {
+            $refuse(HTTPResponseCodes::HTTP_BAD_REQUEST, _('This folder name is reserved for the NFSv4 exports of FOG.'));
+        }
+        $root = rtrim((string)$node->get('path'), '/');
+        $isOwn = StoragePaths::isUnrecordedOwn($path, $root, array_slice(self::_recorded($node), 1));
+        $stores = [];
+        if (!$isOwn) {
+            $isSystem = in_array('.ssh', explode('/', $path), true);
+            foreach (SyncPathRules::DENIED as $denied) {
+                $isSystem = $isSystem || StoragePaths::overlaps($path, $denied);
+            }
+            if ($isSystem) {
+                $refuse(HTTPResponseCodes::HTTP_BAD_REQUEST, _('A storage pool cannot be a system folder, or a folder in one or above one.'));
+            } elseif (StorageNode::isProgramPath($path)) {
+                $refuse(HTTPResponseCodes::HTTP_BAD_REQUEST, _('A storage pool cannot be a folder that FOG uses for its own files, or a folder in one or above one.'));
+            }
+            $machine = StoragePaths::machineStores((int)$node->get('id'), $path);
+            $stores = $machine['stores'];
+            foreach ($machine['problems'] as $text) {
+                $refuse(HTTPResponseCodes::HTTP_CONFLICT, $text);
+            }
+        }
+        $answer = self::facts($node, array_merge([$path], array_column($stores, 'path')), true);
+        $facts = $answer['facts'][$path] ?? null;
+        $looked['facts'] = $facts;
+        $why = null === $facts || !$answer['home'] ? $answer['why'] ?? 'badanswer' : null;
+        if (isset($facts['hung'])) {
+            $why = 'hung';
+        }
+        if (null !== $why) {
+            $refuse(HTTPResponseCodes::HTTP_CONFLICT, self::whyText($why));
+            return $looked;
+        }
+        $looked['ownUuid'] = StoragePaths::normalizeUuid((string)($answer['facts'][(string)$node->get('path')]['uuid'] ?? ''));
+        foreach ($stores as $store) {
+            // A link of another store can lead to this folder. With no facts
+            // nobody knows. A folder that is not there has facts, with no path.
+            $real = $answer['facts'][$store['path']]['realpath'] ?? null;
+            if (null === $real) {
+                $refuse(HTTPResponseCodes::HTTP_CONFLICT, StoragePaths::unreadText($store, (int)$node->get('id')));
+                break;
+            }
+            if ('' !== $real && StoragePaths::overlaps($path, $real) && !StoragePaths::overlaps($path, $store['path'])) {
+                $refuse(HTTPResponseCodes::HTTP_CONFLICT, StoragePaths::overlapText($path, $store, (int)$node->get('id')));
+                break;
+            }
+        }
+        foreach (self::_folderProblems($path, $facts, (string)$answer['home'], $isOwn) as $text) {
+            $refuse(HTTPResponseCodes::HTTP_CONFLICT, $text);
+        }
+        if (!$isOwn && '' !== $facts['realpath']) {
+            $text = self::_sharedText($facts, $answer, $stores);
+            $looked['needsShared'] = null !== $text;
+            if (null !== $text && !$sharedFilesystem) {
+                $refuse(HTTPResponseCodes::HTTP_CONFLICT, $text);
+            }
+        }
+        return $looked;
+    }
+
+    /**
+     * What is wrong with the folder itself.
+     *
+     * @param string $path  The folder.
+     * @param array  $facts Its facts.
+     * @param string $home  The home folder of the storage account.
+     * @param bool   $isOwn True for the node's own folder. It can be a link.
+     *
+     * @return string[]
+     */
+    private static function _folderProblems(string $path, array $facts, string $home, bool $isOwn): array
+    {
+        if ('' === $facts['realpath']) {
+            return [_('This folder is not on the storage node. Make it first.')];
+        }
+        $problems = [];
+        if (!$isOwn && $facts['realpath'] !== $path) {
+            $problems[] = _('This folder is a symbolic link, or is under one. Enter the real path.');
+        }
+        if (null === StoragePaths::normalizeUuid($facts['uuid'])) {
+            $problems[] = self::whyText('nouuid');
+        }
+        if (StoragePaths::overlaps($path, $home) || StoragePaths::overlaps($facts['realpath'], $home)) {
+            $problems[] = _('A storage pool cannot be the home folder of the storage account, or a folder in it or above it.');
+        }
+        if (!$facts['owned']) {
+            $problems[] = _('The storage account of the node does not own this folder. Change the owner on the node.');
+        }
+        if (!$facts['writable']) {
+            $problems[] = _('The storage account of the node cannot write to this folder.');
+        }
+        if (!$facts['dev']) {
+            $problems[] = _('This folder has no usable dev folder. Make a folder dev in it that the storage account owns and can write to.');
+        }
+        return $problems;
+    }
+
+    /**
+     * What a user reads when a folder is on the disk of / or of another store.
+     *
+     * @param array $facts  The facts of the folder.
+     * @param array $answer The whole answer of facts().
+     * @param array $stores As StoragePaths::machineStores() gives them.
+     *
+     * @return string|null null when it has a disk of its own
+     */
+    private static function _sharedText(array $facts, array $answer, array $stores): ?string
+    {
+        $isShared = static function (?array $other) use ($facts): bool {
+            return ('' !== $facts['uuid'] && 0 === strcasecmp($facts['uuid'], (string)($other['uuid'] ?? '')))
+                || ('' !== (string)$facts['target'] && $facts['target'] === ($other['target'] ?? ''));
+        };
+        if ($isShared($answer['root'])) {
+            return _('This folder is on the disk of /. Mount the disk first, or confirm that you want a folder on this disk.');
+        }
+        foreach ($stores as $store) {
+            if ($isShared($answer['facts'][$store['path']] ?? null)) {
+                return sprintf(
+                    _('This folder is on the disk of the folder %s. Mount the disk first, or confirm that you want a folder on this disk.'),
+                    $store['path']
+                );
+            }
+        }
+        return null;
+    }
+
+    /** Does the node export the folder and its dev? */
+    private static function _isExported(string $path, array $facts): bool
+    {
+        if (null !== $facts['etab']) {
+            return StoragePaths::hasExportPair($path, implode("\n", $facts['etab']));
+        }
+        // The script writes a space of showmount as exports(5) does.
+        $mountd = str_replace('\\040', ' ', implode("\n", $facts['showmount']));
+        return StoragePaths::hasExportPair($path, implode("\n", $facts['poolexports']))
+            && StoragePaths::hasMountdPair($path, $mountd);
+    }
+
+    /** The name of the kept answer of a node. */
+    private static function _name(StorageNode $node): string
+    {
+        return 'pool-facts-' . (int)$node->get('id');
+    }
+
+    /**
+     * The folders that FOG has for a node: its own one and each pool, also a
+     * disabled one.
+     *
+     * @return string[]
+     */
+    private static function _recorded(StorageNode $node): array
+    {
+        $st = self::$DB->link()->prepare('SELECT `snpPath` FROM `storageNodePaths` WHERE `snpNodeID` = ? ORDER BY `snpID`');
+        $st->execute([(int)$node->get('id')]);
+        return array_merge([(string)$node->get('path')], array_map('strval', $st->fetchAll(\PDO::FETCH_COLUMN)));
+    }
+
+    /** Did an answer come from a read that asked for all of these folders? */
+    private static function _hasPaths(array $answer, array $paths): bool
+    {
+        return !array_diff_key(array_flip($paths), $answer['facts']);
+    }
+}

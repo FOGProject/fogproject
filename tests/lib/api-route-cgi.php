@@ -32,6 +32,11 @@ require_once __DIR__ . '/problem-cgi.php';
  * SNAP_RACE_SKIP=<n> skips the first n matches. SNAP_RACE_OWN_CONN=1 runs the
  * statement on a second, autocommitting connection, so a request that holds a
  * transaction open does not roll the rival write back with its own.
+ *
+ * SNAP_LOCK_WAIT=<n> makes a GET_LOCK() wait n seconds at most. For a case
+ * that holds the lock itself and asks what a request does when it does not get
+ * it: the answer is the same after one second as after ten. A test that uses
+ * it also runs one such case with the real wait.
  */
 class ApiRouteSlowPdo extends \PDO
 {
@@ -80,11 +85,25 @@ class ApiRouteSlowPdo extends \PDO
                 $raced = true;
                 if ('1' === (string)getenv('SNAP_RACE_OWN_CONN')) {
                     $rival = new \PDO(...$this->_connArgs);
-                    $rival->exec((string)getenv('SNAP_RACE_SQL'));
+                    $rival->exec('SET SESSION innodb_lock_wait_timeout = 2');
+                    try {
+                        $rival->exec((string)getenv('SNAP_RACE_SQL'));
+                    } catch (\PDOException $e) {
+                        // The request holds the row in a transaction, so the
+                        // rival cannot write between: it comes after.
+                        if (1205 !== (int)($e->errorInfo[1] ?? 0)) {
+                            throw $e;
+                        }
+                    }
                 } else {
                     $this->exec((string)getenv('SNAP_RACE_SQL'));
                 }
             }
+        }
+
+        $wait = (int)getenv('SNAP_LOCK_WAIT');
+        if ($wait > 0) {
+            $statement = preg_replace('/\bGET_LOCK\((.+), ?(:\w+|\d+)\)/', 'GET_LOCK($1, LEAST($2, ' . $wait . '))', $statement);
         }
 
         return parent::prepare($statement, $options);
@@ -139,6 +158,8 @@ function apiRouteChild()
     }
     if (!defined('FOG_CHANNEL')) {
         define('FOG_CHANNEL', 'snapshot');
+        define('FOG_COMMIT', '');
+        define('FOG_COMMIT_TIME', '');
     }
     // php-cgi answers NULL to filter_input(INPUT_SERVER); see the shim.
     require_once __DIR__ . '/problem-server-shim.php';
@@ -156,7 +177,7 @@ function apiRouteChild()
     $userRow['uId'] = 1;
     $userRow['uName'] = 'snapshot';
     $userRow['uAllowAPI'] = 1;
-    $userRow['uAPIToken'] = 'usertoken';
+    $userRow['uAPIToken'] = 'sha256:' . hash('sha256', 'usertoken');
     // SNAP_ROLE_ROW=1: a role 1, a user 1 and a user group 1 exist, for the
     // role edit cases.
     $roleVars = \FOG\Base\FOGCore::getClass('Role', '', true);
@@ -190,12 +211,21 @@ function apiRouteChild()
         // LoadGlobals builds this too; a storage node read asks it whether
         // the node answers (StorageNode::loadOnline()).
         FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    } else {
+        // The canned host fixture predates maintenance reservations. Keep
+        // its full field inventory for sort and filter validation.
+        $manifest = require dirname(__DIR__, 2) . '/packages/web/commons/schema-expected.php';
+        $fields = array_diff(
+            array_keys($manifest['tables']['hosts']['columns']),
+            ['hostMaintenanceOnly', 'hostMaintenanceSiteID']
+        );
+        FogTestHarness::setStatic('DatabaseManager', '_tableColumns', ['hosts' => array_map('strtolower', $fields)]);
     }
     $db->responder = $realDb ? null : function ($sql, $params) use ($userRow, $osRow, $withOsRow, $roleRow, $groupRow, $withRoleRow, $apiEnabled, $webroot) {
         if (false !== strpos($sql, 'globalSettings')) {
             return [
                 ['settingKey' => 'FOG_API_ENABLED', 'settingValue' => $apiEnabled],
-                ['settingKey' => 'FOG_API_TOKEN', 'settingValue' => 'servertoken'],
+                ['settingKey' => 'FOG_API_TOKEN', 'settingValue' => 'sha256:' . hash('sha256', 'servertoken')],
                 ['settingKey' => 'FOG_WEB_ROOT', 'settingValue' => $webroot],
             ];
         }
@@ -228,6 +258,9 @@ function apiRouteChild()
     $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
     foreach (
         [
+            // The tables of a test are current: no update is pending.
+            'mySchema' => FOG_SCHEMA,
+            '_schemaCurrent' => true,
             '_initialized' => true,
             'requesturi' => $uri,
             'reqmethod' => (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'),
