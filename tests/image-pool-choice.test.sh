@@ -65,7 +65,7 @@ const form = (pools, folder) => '<form id="create-form">'
     + '<input name="path" id="path"></div></div>'
     + '<div class="row mb-3"><select name="storagegroup" id="storagegroup">'
     + '<option value="1" selected>Main</option><option value="2">Second</option><option value="3">Third</option>'
-    + '</select></div>' + pools + '<div class="row mb-3" id="after"></div></form>';
+    + '</select></div>' + pools + '<div class="row mb-3" id="after"></div></form><button id="send"></button>';
 
 function page(body) {
     const w = new jsdom.JSDOM('<!doctype html><body></body>', {
@@ -118,8 +118,10 @@ function page(body) {
     check('a change of the group asks for its pools', p.asked.length === 1 && p.asked[0].group === '2'
         && /node=image&sub=addPoolChoices$/.test(p.asked[0].url));
     check('the pools of the old group are gone at once', p.el('storagePoolID') === null);
+    check('no create before the answer', p.el('send').disabled);
     p.asked[0].answer.resolve({row: '', path: '/one'});
     check('a group with one pool has its folder and no row', p.prefix() === '/one/' && p.el('pool-row') === null);
+    check('...and a create can start', !p.el('send').disabled);
     p.set('storagegroup', '1');
     p.asked[1].answer.resolve({row: row('/data/images'), path: '/images'});
     check('the row is back below the storage group',
@@ -131,16 +133,24 @@ function page(body) {
     // ----- answers in another order
     p.set('storagegroup', '2');
     p.set('storagegroup', '3');
-    p.asked[3].answer.resolve({row: '', path: '/third'});
     p.asked[2].answer.resolve({row: row('/wrong'), path: '/wrong'});
-    check('a late answer for another group is not used', p.prefix() === '/third/' && p.el('pool-row') === null);
+    check('an early answer for another group is not used', p.prefix() === '/data/images/' && p.el('pool-row') === null
+        && p.el('send').disabled);
+    p.asked[3].answer.resolve({row: '', path: '/third'});
+    check('the last group wins', p.prefix() === '/third/' && p.el('pool-row') === null && !p.el('send').disabled);
+    p.set('storagegroup', '2');
+    p.set('storagegroup', '3');
+    p.asked[5].answer.resolve({row: '', path: '/third'});
+    p.asked[4].answer.resolve({row: row('/wrong'), path: '/wrong'});
+    check('...also when its answer is the first one', p.prefix() === '/third/' && p.el('pool-row') === null);
 
     // ----- a failure
     p.set('storagegroup', '2');
-    p.asked[4].answer.reject({status: 500, responseJSON: {error: 'no'}});
-    check('a failed load says so, and shows no folder', p.said.length === 1 && p.said[0].error === 'no' && p.prefix() === 0);
+    p.asked[6].answer.reject({status: 500, responseJSON: {error: 'no'}});
+    check('a failed load says so, and shows no folder', p.said.length === 1 && p.said[0].error === 'no' && p.prefix() === 0
+        && !p.el('send').disabled);
     p.set('storagegroup', '1');
-    p.asked[5].answer.resolve({row: row('/data/images'), path: '/images'});
+    p.asked[7].answer.resolve({row: row('/data/images'), path: '/images'});
     check('the next load shows the folder again', p.prefix() === '/images/' && p.el('pool-row') !== null);
 
     // ----- the reset of the modal

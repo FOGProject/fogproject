@@ -6089,6 +6089,7 @@ $.fn.initPrinterFormUI = function(opts) {
 $.fn.initImagePoolUI = function() {
   var root = this,
     group = root.find('[name="storagegroup"]'),
+    send = $('#send'),
     loaded = group.val(),
     asked = 0;
 
@@ -6114,6 +6115,8 @@ $.fn.initImagePoolUI = function() {
     loaded = group.val();
     // The pools of the other group must not be sent with this one.
     pool().closest('.row').remove();
+    // A create before the answer would use the default pool, and nobody chose it.
+    send.prop('disabled', true);
     $.ajax({
       url: '../management/index.php?node=image&sub=addPoolChoices',
       data: {storagegroup: loaded},
@@ -6128,6 +6131,10 @@ $.fn.initImagePoolUI = function() {
         loaded = null;
         showPrefix('');
         $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+      }
+    }).always(function() {
+      if (mine === asked) {
+        send.prop('disabled', false);
       }
     });
   }

@@ -4154,11 +4154,15 @@ class OpenAPI extends FOGBase
                     self::_createBadRequest($class) . self::_idempotencyKeyInvalid()
                     . (self::$_v1 ? '' : self::_createRefusedNote($class))
                 )
+                + ('image' === $class ? self::_errorResponse('404', _('`storage_pool.not_found`: no such storage '
+                    . 'group, or its master node has no such storage pool.')) : [])
                 + self::_errorResponse(
                     '409',
                     self::_nameTaken() . self::_duplicateResource()
                     . self::_macOwned($class)
                     . self::_nodeAddressTaken($class)
+                    . ('image' === $class ? ' ' . _('`storage_pool.conflict`: the storage pool is turned off, it is '
+                        . 'on another storage node, or the storage group has no master node.') : '')
                     . self::_idempotencyInProgress()
                 )
                 // The refused classes (task, hostdirectory) never reach here
@@ -4510,6 +4514,7 @@ class OpenAPI extends FOGBase
                             . 'Nothing is read or written.')
                         . self::_badReferenceNote($class)
                         . self::_storageNodeMoveNote($class)
+                        . self::_imagePoolMoveNote($class)
                         . self::_protectedCaptureNote($class)
                     )
                     + self::_storageNodeMoveResponse($class)
@@ -6134,6 +6139,7 @@ class OpenAPI extends FOGBase
             . '(see maxLength). One answer names every missing or refused '
             . 'field, each in `errors`.')
             . ('snapin' === $class ? ' ' . _('Also answered when allowRemotePull is on: share a snapin in an edit.') : '')
+            . ('image' === $class ? ' ' . _('`storage_pool.invalid`: storagePoolID is not the ID of a pool.') : '')
             . self::_badReferenceNote($class, true)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
@@ -6154,7 +6160,22 @@ class OpenAPI extends FOGBase
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class)
+            . self::_imagePoolMoveNote($class)
             . self::_protectedCaptureNote($class);
+    }
+
+    /**
+     * The 400 cause of an edit that names another storage pool (#4098).
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _imagePoolMoveNote($class)
+    {
+        return 'image' === $class
+            ? ' ' . _('`storage_pool.invalid`: storagePoolID is another value than the image has.')
+            : '';
     }
 
     /**

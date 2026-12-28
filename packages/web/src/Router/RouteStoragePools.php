@@ -177,6 +177,27 @@ final class RouteStoragePools extends FOGBase
     }
 
     /**
+     * The answer for a refusal of StoragePools, with its problem code. Null
+     * for any other failure.
+     *
+     * @param \Exception $e What a call of StoragePools threw.
+     *
+     * @return RouteProblem|null
+     */
+    public static function refusal(\Exception $e): ?RouteProblem
+    {
+        $codes = [
+            HTTPResponseCodes::HTTP_BAD_REQUEST => 'storage_pool.invalid',
+            HTTPResponseCodes::HTTP_NOT_FOUND => 'storage_pool.not_found',
+            HTTPResponseCodes::HTTP_CONFLICT => 'storage_pool.conflict'
+        ];
+        $status = (int)$e->getCode();
+        return $e instanceof \PDOException || !isset($codes[$status])
+            ? null
+            : RouteProblem::coded($status, $codes[$status], $e->getMessage());
+    }
+
+    /**
      * Run a call of StoragePools. Its refusal gets a problem code.
      *
      * A 403 goes on unchanged: it can carry the scope that the token lacks, and
@@ -186,30 +207,21 @@ final class RouteStoragePools extends FOGBase
      */
     private static function _call(callable $call): array
     {
-        $codes = [
-            HTTPResponseCodes::HTTP_BAD_REQUEST => 'storage_pool.invalid',
-            HTTPResponseCodes::HTTP_NOT_FOUND => 'storage_pool.not_found',
-            HTTPResponseCodes::HTTP_CONFLICT => 'storage_pool.conflict'
-        ];
         try {
             return $call();
         } catch (\Exception $e) {
             if ($e instanceof \PDOException) {
                 throw RouteProblem::caughtWrite($e);
             }
-            $status = (int)$e->getCode();
-            if (HTTPResponseCodes::HTTP_FORBIDDEN === $status) {
+            if (HTTPResponseCodes::HTTP_FORBIDDEN === (int)$e->getCode()) {
                 throw $e;
             }
-            if (!isset($codes[$status])) {
-                // The emitter logs this text and does not send it.
-                throw RouteProblem::coded(
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                    'server.internal',
-                    $e->getMessage()
-                );
-            }
-            throw RouteProblem::coded($status, $codes[$status], $e->getMessage());
+            // The emitter logs the text of the 500 and does not send it.
+            throw self::refusal($e) ?? RouteProblem::coded(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                'server.internal',
+                $e->getMessage()
+            );
         }
     }
 }

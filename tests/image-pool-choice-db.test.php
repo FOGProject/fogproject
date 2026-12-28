@@ -434,6 +434,9 @@ foreach ($cases as $name => $case) {
         $t->check(
             "$version: $name is refused, and no image is left" . $say([$r['status'], $r['body']]),
             in_array($r['status'], $codes, true) && false !== strpos($r['body'], $part) && [] === $images() && [] === $pools()
+            && (in_array(403, $codes, true)
+                || [400 => 'storage_pool.invalid', 404 => 'storage_pool.not_found', 409 => 'storage_pool.conflict'][$r['status']]
+                === ($r['json']['code'] ?? ''))
         );
     }
 }

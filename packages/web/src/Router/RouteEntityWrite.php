@@ -4202,12 +4202,16 @@ final class RouteEntityWrite extends FOGBase
                         $class = new $class($id);
                         // Also with no pool: it checks the storage groups.
                         if ('image' === $classname) {
-                            StoragePools::assignNewImage(
-                                (int)$id,
-                                (array)$class->get('storagegroups'),
-                                $class->masterNodeID(),
-                                $poolID
-                            );
+                            try {
+                                StoragePools::assignNewImage(
+                                    (int)$id,
+                                    (array)$class->get('storagegroups'),
+                                    $class->masterNodeID(),
+                                    $poolID
+                                );
+                            } catch (\RuntimeException $e) {
+                                throw RouteStoragePools::refusal($e) ?? $e;
+                            }
                         }
                         if ('host' === $classname && !empty($vars->macs)) {
                             $class->addMAC($vars->macs);
