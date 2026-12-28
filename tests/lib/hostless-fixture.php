@@ -39,6 +39,12 @@ final class HostlessImageLockStatement extends \PDOStatement
     }
 
     #[\ReturnTypeWillChange]
+    public function fetch($mode = \PDO::FETCH_BOTH, $orientation = \PDO::FETCH_ORI_NEXT, $offset = 0)
+    {
+        return $this->fixture->fetch($mode);
+    }
+
+    #[\ReturnTypeWillChange]
     public function fetchColumn($column = 0)
     {
         return $this->fixture->fetchColumn();

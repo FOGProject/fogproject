@@ -20,6 +20,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
 use FOG\Base\WimReadinessPage;
 use FOG\Db\DatabaseManager;
+use FOG\Exception\ServerFault;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
 use FOG\Items\Image;
@@ -39,6 +40,7 @@ use FOG\Managers\OSManager;
 use FOG\Managers\RemoteImageManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\CaptureFacts;
 use FOG\Util\ImageEngineChange;
@@ -47,6 +49,8 @@ use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Util\WimEdition;
 use FOG\Util\WimImport;
 
@@ -106,45 +110,75 @@ class ImageManagement extends FOGPage
         ];
     }
     /**
-     * Resolve a storage node purely for displaying the image-path prefix.
+     * The folder in front of the image path, as the start of an input group.
      *
-     * getMasterStorageNode() only returns a node that probes as online and
-     * throws "No master nodes available" otherwise. The path prefix it feeds
-     * is informational, so a transiently-offline (or absent) master node must
-     * not 500 the whole page. On that throw, fall back to a master node in the
-     * group ignoring online status, then to any node, and finally null so the
-     * caller can omit the prefix.
+     * @param string $path the folder, empty for none
      *
-     * @param StorageGroup $StorageGroup the group to resolve a node for
-     *
-     * @return \FOG\Items\StorageNode|null
+     * @return string
      */
-    private function _displayStorageNode($StorageGroup)
+    private static function _pathPrefix(string $path): string
     {
-        try {
-            return $StorageGroup->getMasterStorageNode();
-        } catch (\Exception $e) {
-            $getter = count($StorageGroup->get('enablednodes')) > 0
-                ? 'enablednodes'
-                : 'allnodes';
-            $ids = $StorageGroup->get($getter);
-            if (count($ids) < 1) {
-                return null;
+        return '' === $path
+            ? ''
+            : '<span class="input-group-text mw-100 text-wrap text-break text-start">' . \Initiator::e(rtrim($path, '/') . '/') . '</span>';
+    }
+    /**
+     * The row "Storage pool" of the create form, and the folder of the default
+     * pool. The row is empty when there is only one pool.
+     *
+     * @param int $groupID the storage group of the form, 0 for the first one
+     *
+     * @return array{row: array<string, string>, path: string}
+     */
+    private static function _poolChoices(int $groupID): array
+    {
+        $groupID = $groupID ?: self::minId(Route::getIds('storagegroup', false));
+        $nodeID = StorageNode::groupMasterID((int)$groupID);
+        $pools = null === $nodeID ? [] : StoragePools::imagePools((int)$groupID, $nodeID);
+        $path = '';
+        $options = '';
+        foreach ($pools as $pool) {
+            $folder = \Initiator::e($pool['path']);
+            if ($pool['default']) {
+                $path = $pool['path'];
             }
-            $masterIds = Route::getIds(
-                'storagenode',
-                [
-                    'id' => $ids,
-                    'isEnabled' => 1,
-                    'isMaster' => 1
-                ]
-            );
-            if (count($masterIds) < 1) {
-                $masterIds = $ids;
-            }
-            $StorageNode = new StorageNode(array_shift($masterIds));
-            return $StorageNode->isValid() ? $StorageNode : null;
+            $options .= '<option value="' . ($pool['default'] ? '' : $pool['id']) . '"'
+                . ' data-path="' . $folder . '">'
+                . ($pool['default'] ? sprintf(_('Default pool (%s)'), $folder) : $folder)
+                . '</option>';
         }
+        $row = [];
+        if (count($pools) > 1) {
+            $label = self::makeLabel('col-sm-3 col-form-label', 'storagePoolID', _('Storage pool'));
+            $row[$label] = '<select name="storagePoolID" id="storagePoolID" class="form-control">'
+                . $options
+                . '</select><p class="form-text">'
+                . sprintf(
+                    _('This sets the folder on %s. Other storage nodes use their own default pool.'),
+                    \Initiator::e((new StorageNode($nodeID))->get('name'))
+                )
+                . '</p>';
+        }
+        return ['row' => $row, 'path' => $path];
+    }
+    /**
+     * The row "Storage pool" and the path prefix for another storage group of
+     * the create form.
+     *
+     * @return void
+     */
+    public function addPoolChoices()
+    {
+        header('Content-type: application/json');
+        try {
+            $choices = self::_poolChoices((int)filter_input(INPUT_GET, 'storagegroup'));
+        } catch (\Exception $e) {
+            self::sendFail($e, _('Storage pool'));
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(['row' => self::formFields($choices['row']), 'path' => $choices['path']])
+        );
     }
     /**
      * The attribute of a field that only one imaging engine uses (#3385).
@@ -340,14 +374,13 @@ class ImageManagement extends FOGPage
         } else {
             $sgID = self::minId(Route::getIds('storagegroup', false));
         }
-        $StorageGroup = new StorageGroup($sgID);
         $StorageGroups = (new StorageGroupManager())
             ->buildSelectBox(
                 $sgID,
                 '',
                 'id'
             );
-        $StorageNode = $this->_displayStorageNode($StorageGroup);
+        $pools = self::_poolChoices((int)$sgID);
         $OSs = (new OSManager())
             ->buildSelectBox($os);
         $itID = 1;
@@ -478,12 +511,7 @@ class ImageManagement extends FOGPage
                 'path',
                 _('Image Path')
             ) => '<div class="input-group">'
-            . ($StorageNode
-                ? '<span class="input-group-text">'
-                . $StorageNode->get('path')
-                . '/'
-                . '</span>'
-                : '')
+            . self::_pathPrefix($pools['path'])
             . self::makeInput(
                 'form-control imagepath-input',
                 'path',
@@ -524,7 +552,8 @@ class ImageManagement extends FOGPage
                 $labelClass,
                 'storagegroup',
                 _('Image Storage Group')
-            ) => $StorageGroups,
+            ) => $StorageGroups
+        ] + $pools['row'] + [
             self::makeLabel(
                 $labelClass,
                 'os',
@@ -735,7 +764,7 @@ class ImageManagement extends FOGPage
             _('Image added!'),
             _('Image Create Success'),
             _('Image Create Fail'),
-            function (&$serverFault) {
+            function () {
                 $image = trim(
                     (string)filter_input(INPUT_POST, 'image')
                 );
@@ -773,6 +802,11 @@ class ImageManagement extends FOGPage
                     (string)filter_input(INPUT_POST, 'imagemanage')
                 );
                 self::_assertRequiredFields($image, $path, $os, $imagetype, $imagepartitiontype);
+                $poolID = filter_input(INPUT_POST, 'storagePoolID', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                // The first choice of the select is empty.
+                if (false === $poolID && '' !== filter_input(INPUT_POST, 'storagePoolID')) {
+                    throw new \Exception(_('Choose a storage pool from the list.'));
+                }
                 // The select offers 0 to 6 only; refuse a forged value as
                 // the other bad input here is refused (#2694).
                 if ($imagemanage < Image::FORMAT_MIN
@@ -822,18 +856,62 @@ class ImageManagement extends FOGPage
                     ->set('allowRemotePull', $allowRemotePull)
                     ->set('cleanBootEntries', $cleanBootEntries)
                     ->addGroup($storagegroup);
-                if (!self::savePlainInsert($Image, _('Add image failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add image failed!'));
+                try {
+                    // All or nothing: a refused storage pool leaves no image.
+                    return self::$DB->retryTransaction(static function () use ($Image, $storagegroup, $poolID): Image {
+                        // A new object for each try: a save gives it an ID.
+                        $New = clone $Image;
+                        if (!self::savePlainInsert($New, _('Add image failed!'))) {
+                            throw new ServerFault(_('Add image failed!'));
+                        }
+                        /**
+                         * During image creation we only allow a single group anyway.
+                         * This will set it to be the primary master.
+                         */
+                        Image::setPrimaryGroup($storagegroup, $New->get('id'));
+                        // Also with no pool: it checks the storage group.
+                        StoragePools::assignNewImage(
+                            (int)$New->get('id'),
+                            (array)$New->get('storagegroups'),
+                            $New->masterNodeID(),
+                            $poolID ?: null
+                        );
+                        return $New;
+                    });
+                } catch (\PDOException $e) {
+                    // The driver's text names the SQL, so it goes to the log.
+                    Problem::logInternal($e, 'image add');
+                    throw new ServerFault(_('Add image failed!'), 0, $e);
                 }
-                /**
-                 * During image creation we only allow a single group anyway.
-                 * This will set it to be the primary master.
-                 */
-                Image::setPrimaryGroup($storagegroup, $Image->get('id'));
-                return $Image;
             }
         );
+    }
+    /**
+     * Where the image is on the master node of its primary storage group. A user
+     * who cannot see that node gets no folder, and nothing about a pool.
+     *
+     * @return string[] the folder, empty when it cannot be used, and the text
+     *                  of the line "Storage pool"
+     */
+    private function _shownPool(): array
+    {
+        try {
+            $nodeID = $this->obj->masterNodeID();
+            if (null === $nodeID) {
+                return ['', _('The primary storage group of this image has no enabled master node.')];
+            }
+            if (!Authorization::objectInScope('storagenode', $nodeID)) {
+                return ['', _('You cannot see the storage node of this image.')];
+            }
+            $folder = StoragePaths::placement($this->obj, new StorageNode($nodeID))['path'];
+            return [$folder, $folder];
+        } catch (\PDOException $e) {
+            // The text of a database error holds the statement.
+            Problem::logInternal($e, 'image storage pool');
+            return ['', _('The storage pool of this image could not be read.')];
+        } catch (\RuntimeException $e) {
+            return ['', $e->getMessage()];
+        }
     }
     /**
      * Diplay image general information.
@@ -854,7 +932,7 @@ class ImageManagement extends FOGPage
             filter_input(INPUT_POST, 'description') ?:
             ($this->obj->get('description') ?: '')
         );
-        $StorageNode = $this->_displayStorageNode($this->obj->getStorageGroup());
+        list($folder, $poolText) = $this->_shownPool();
         $osID = (int)(
             filter_input(INPUT_POST, 'os') ?:
             ($this->obj->get('osID') ?: '')
@@ -1078,12 +1156,7 @@ class ImageManagement extends FOGPage
                 'path',
                 _('Image Path')
             ) => '<div class="input-group">'
-            . ($StorageNode
-                ? '<span class="input-group-text">'
-                . $StorageNode->get('path')
-                . '/'
-                . '</span>'
-                : '')
+            . self::_pathPrefix($folder)
             . self::makeInput(
                 'form-control imagepath-input',
                 'path',
@@ -1098,6 +1171,10 @@ class ImageManagement extends FOGPage
                 self::fogField('path')
             )
             . '</div>',
+            self::makeLabel($labelClass, 'storage-pool', _('Storage pool')) =>
+                '<p class="form-control-plaintext text-break" id="storage-pool">'
+                . \Initiator::e($poolText)
+                . '</p>',
             self::makeLabel(
                 $labelClass,
                 'compression',

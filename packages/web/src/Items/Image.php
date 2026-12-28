@@ -26,6 +26,7 @@ use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageSource;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Util\SyncPathRules;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
@@ -2082,6 +2083,26 @@ class Image extends FOGController
             $groupid = self::minId($groupids);
         }
         return new StorageGroup($groupid);
+    }
+    /**
+     * The enabled master node of the primary storage group, or null.
+     *
+     * @return int|null
+     */
+    public function masterNodeID(): ?int
+    {
+        return StorageNode::groupMasterID((int)$this->getPrimaryStorageGroup()->get('id'));
+    }
+    /**
+     * The storage pool that is recorded for this image on masterNodeID(), or
+     * null when the image follows the default pool.
+     *
+     * @return int|null
+     */
+    public function storagePoolID(): ?int
+    {
+        $nodeID = $this->masterNodeID();
+        return null === $nodeID ? null : StoragePools::assignedPool((int)$this->get('id'), $nodeID);
     }
     /**
      * Sets the primary group for the image

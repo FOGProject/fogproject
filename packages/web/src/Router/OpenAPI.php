@@ -153,6 +153,7 @@ class OpenAPI extends FOGBase
      * And those of #3829: `order`, and the first match wins (amended 2026-12-25).
      * And `apiVersions` on system/info (#4020).
      * And `captureFacts` on the read of one image (#4032).
+     * And `storagePoolID` on the read and the create of one image (#4098).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -3257,6 +3258,17 @@ class OpenAPI extends FOGBase
         }
         if ('image' === $class) {
             $shape['fields']['captureFacts'] = ['x-fog-computed' => true] + self::captureFacts();
+            $shape['fields']['storagePoolID'] = [
+                'type' => 'integer',
+                'nullable' => true,
+                'x-fog-computed' => true,
+                'description' => $single . ' ' . _(
+                    'The storage pool of the image on the master node of its primary storage group. '
+                    . 'null is the default pool. A create can name a pool of that node. An edit can '
+                    . 'only send the value that the image has, because an image cannot be moved to '
+                    . 'another pool.'
+                )
+            ];
         }
         if ('scheduledtask' === $class) {
             $shape['retype']['isActive'] = [
@@ -4142,11 +4154,15 @@ class OpenAPI extends FOGBase
                     self::_createBadRequest($class) . self::_idempotencyKeyInvalid()
                     . (self::$_v1 ? '' : self::_createRefusedNote($class))
                 )
+                + ('image' === $class ? self::_errorResponse('404', _('`storage_pool.not_found`: no such storage '
+                    . 'group, no such storage pool on the master node of the group, or the caller cannot see that node.')) : [])
                 + self::_errorResponse(
                     '409',
                     self::_nameTaken() . self::_duplicateResource()
                     . self::_macOwned($class)
                     . self::_nodeAddressTaken($class)
+                    . ('image' === $class ? ' ' . _('`storage_pool.conflict`: the storage pool is turned off, '
+                        . 'or the storage group has no master node.') : '')
                     . self::_idempotencyInProgress()
                 )
                 // The refused classes (task, hostdirectory) never reach here
@@ -4498,6 +4514,7 @@ class OpenAPI extends FOGBase
                             . 'Nothing is read or written.')
                         . self::_badReferenceNote($class)
                         . self::_storageNodeMoveNote($class)
+                        . self::_imagePoolMoveNote($class)
                         . self::_protectedCaptureNote($class)
                     )
                     + self::_storageNodeMoveResponse($class)
@@ -6122,6 +6139,7 @@ class OpenAPI extends FOGBase
             . '(see maxLength). One answer names every missing or refused '
             . 'field, each in `errors`.')
             . ('snapin' === $class ? ' ' . _('Also answered when allowRemotePull is on: share a snapin in an edit.') : '')
+            . ('image' === $class ? ' ' . _('`storage_pool.invalid`: storagePoolID is not the ID of a pool.') : '')
             . self::_badReferenceNote($class, true)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
@@ -6142,7 +6160,22 @@ class OpenAPI extends FOGBase
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class)
+            . self::_imagePoolMoveNote($class)
             . self::_protectedCaptureNote($class);
+    }
+
+    /**
+     * The 400 cause of an edit that names another storage pool (#4098).
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _imagePoolMoveNote($class)
+    {
+        return 'image' === $class
+            ? ' ' . _('`storage_pool.invalid`: storagePoolID is another value than the image has.')
+            : '';
     }
 
     /**

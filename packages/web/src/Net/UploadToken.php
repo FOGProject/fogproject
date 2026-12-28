@@ -47,16 +47,30 @@ use FOG\Util\StoragePaths;
  * The token is 64 hex characters from random_bytes(32), and the task stores
  * only its sha256, in its own column: ContentToken::forTask() clears the read
  * token hash for every capture. A successful mint replaces any earlier hash,
- * so only the latest boot of the task can upload. FOS calls hostinfo.php
- * several times per boot and only one call asks with contentup=1. A call that
- * does not ask writes nothing. The call that asks mints a hash or clears it,
- * so a stored hash always means "this boot uploads over HTTPS".
- * TaskQueue::_moveUpload() relies on that: it moves the staging folder when
- * the hash is set, with no NFS fallback, and never clears the hash. The
- * live-state check in ContentEndpoint ends the token when the task ends.
+ * so only the latest boot of the task can upload. The call that asks with
+ * contentup=1 mints a hash or clears it.
  *
- * The UPDATE, the host MAC and the SFTP step go through $io, so a test needs
- * no database and no node.
+ * A call without contentup=1 never ends a token, because two callers send it
+ * during a task (#4130):
+ *
+ *  - a boot that captures over NFS (from USB, over http:// or with no
+ *    fogpin=). An earlier boot of the task can have left a token;
+ *  - a post-init script that calls fetchHostInfo while this boot captures
+ *    over HTTPS. That capture needs its token.
+ *
+ * So the call only sets a mark, and only from the address that got the token:
+ * any computer that knows the MAC can make the call. The mark is
+ * ASKED_AGAIN in taskUploadIP. The next mint writes an address over it.
+ *
+ * TaskQueue::_moveUpload() then compares the two capture folders on the node.
+ * For a task with a hash, the NFS folder must be newer and the task must have
+ * the mark. Each NFS client can write the NFS folder, so a
+ * newer folder alone proves nothing.
+ *
+ * The live-state check in ContentEndpoint ends the token when the task ends.
+ *
+ * The statements, the address, the host MAC, the log and the SFTP step go
+ * through $io, so a test needs no database and no node.
  *
  * @category UploadToken
  * @package  FOGProject
@@ -92,14 +106,20 @@ class UploadToken extends FOGBase
      */
     const PART_SUFFIX = '.part';
     /**
+     * The value of taskUploadIP after the PC asked again. It is no address.
+     *
+     * @var string
+     */
+    const ASKED_AGAIN = 'asked again';
+    /**
      * The variables for one task, with the token's hash saved.
      *
      * @param object      $Task        the task: get(), set()
      * @param object      $TaskType    the task type: isCapture(), isMulticast()
      * @param object|null $StorageNode the node hostinfo.php chose: get()
      * @param bool        $asked       whether FOS asked for them (contentup=1)
-     * @param array       $io          seams: exec, mac, isLocal, livePin,
-     *                                 prepare
+     * @param array       $io          seams: exec, changed, rows, ip, mac,
+     *                                 who, log, isLocal, livePin, prepare
      *
      * @return array fogcontentupurl, fogcontentuppin and fogcontentuptoken;
      *               all three are '' when a condition fails
@@ -113,20 +133,18 @@ class UploadToken extends FOGBase
     ): array {
         $io += self::defaultIo();
         $none = array_fill_keys(self::NAMES, '');
-        // A call that does not ask never touches the stored hash: FOS makes
-        // several hostinfo.php calls per boot, and only one of them asks.
         if (!$asked) {
+            if ($TaskType->isCapture()) {
+                self::_markAskedAgain($Task, $io);
+            }
             return $none;
         }
         // The one call that asks decides the transport of this boot. With no
         // token, FOS captures over NFS, so the hash of an earlier boot must
-        // go: TaskQueue::_moveUpload() reads a stored hash as "the capture is
-        // in the staging folder". A failed clear throws, so hostinfo.php fails
-        // and FOS stops, rather than capturing over NFS with a stale hash.
+        // go. When the clear fails and the task has no mark,
+        // TaskQueue::_moveUpload() refuses the newer NFS folder.
         $clear = function () use ($Task, $none, $io): array {
-            if (!ContentToken::storeTaskHash($Task, 'uploadTokenHash', '', $io)) {
-                throw new \Exception(_('Unable to end the upload token of the task'));
-            }
+            ContentToken::storeTaskHash($Task, 'uploadTokenHash', '', $io);
             return $none;
         };
         $offer = self::_offer($Task, $TaskType, $StorageNode, $io);
@@ -139,14 +157,89 @@ class UploadToken extends FOGBase
         }
         $token = bin2hex(random_bytes(32));
         $hash = hash('sha256', $token);
-        if (!ContentToken::storeTaskHash($Task, 'uploadTokenHash', $hash, $io)) {
+        // One statement: a token never has the address of an earlier one,
+        // which could then set the mark (_markAskedAgain()).
+        if (!$io['exec'](
+            'UPDATE `tasks` SET `taskUploadTokenHash` = :hash, `taskUploadIP` = :ip WHERE `taskID` = :id',
+            [':hash' => $hash, ':ip' => (string)$io['ip'](), ':id' => (int)$Task->get('id')]
+        )) {
             return $clear();
         }
+        $Task->set('uploadTokenHash', $hash);
         return [
             'fogcontentupurl' => $offer['url'],
             'fogcontentuppin' => $offer['pin'],
             'fogcontentuptoken' => $token,
         ];
+    }
+    /**
+     * Mark a task whose PC called hostinfo.php without contentup=1.
+     *
+     * Only the address that got the token can set the mark. The host key that
+     * opens hostinfo.php proves only that the caller knows the MAC. A request
+     * from another address changes nothing and is logged. The statement also
+     * names the hash that this request read, so it never marks a newer token.
+     * A failed write is logged, and hostinfo.php answers as always.
+     *
+     * @param object $Task the task: get()
+     * @param array  $io   the changed, rows, ip, who and log seams
+     *
+     * @return void
+     */
+    private static function _markAskedAgain($Task, array $io): void
+    {
+        $hash = (string)$Task->get('uploadTokenHash');
+        $ip = (string)$io['ip']();
+        if ('' === $hash || '' === $ip) {
+            return;
+        }
+        $id = (int)$Task->get('id');
+        $changed = $io['changed'](
+            'UPDATE `tasks` SET `taskUploadIP` = :mark '
+            . 'WHERE `taskID` = :id AND `taskUploadTokenHash` = :hash '
+            . 'AND `taskUploadIP` = :ip',
+            [':mark' => self::ASKED_AGAIN, ':id' => $id, ':hash' => $hash, ':ip' => $ip]
+        );
+        if ($changed > 0) {
+            return;
+        }
+        $why = 'the write failed';
+        if (0 === $changed) {
+            $row = $io['rows'](
+                'SELECT `taskUploadIP` FROM `tasks` '
+                . 'WHERE `taskID` = :id AND `taskUploadTokenHash` = :hash',
+                [':id' => $id, ':hash' => $hash]
+            )[0] ?? null;
+            $owner = (string)($row['taskUploadIP'] ?? '');
+            // A newer request changed the token, or the mark is there.
+            if (null === $row || self::ASKED_AGAIN === $owner) {
+                return;
+            }
+            $why = '' === $owner ? 'the token has no address' : 'the token belongs to ' . $owner;
+        }
+        $io['log'](TaskBootArm::line(
+            'uploadtoken',
+            $id,
+            (string)$io['who']($Task),
+            $ip,
+            'the new boot is not marked: ' . $why
+        ));
+    }
+    /**
+     * Whether the PC of a task called hostinfo.php again after it got its
+     * token (_markAskedAgain()).
+     *
+     * @param int $taskID the task
+     *
+     * @return bool false also when the read fails
+     */
+    public static function askedAgain(int $taskID): bool
+    {
+        $rows = ContentToken::rows(
+            'SELECT `taskUploadIP` FROM `tasks` WHERE `taskID` = :id',
+            [':id' => $taskID]
+        );
+        return self::ASKED_AGAIN === ($rows[0]['taskUploadIP'] ?? null);
     }
     /**
      * The default seams: the FOG database, this machine's addresses and the
@@ -157,8 +250,17 @@ class UploadToken extends FOGBase
     public static function defaultIo(): array
     {
         return [
-            'exec' => function (string $sql, array $binds): bool {
-                return false !== self::$DB->query($sql, [], $binds);
+            'exec' => [ContentToken::class, 'exec'],
+            'changed' => [ContentToken::class, 'changed'],
+            'rows' => [ContentToken::class, 'rows'],
+            'ip' => function (): string {
+                return (string)self::$remoteaddr;
+            },
+            'who' => function ($Task): string {
+                return (string)$Task->getHost()->get('name');
+            },
+            'log' => function (string $line): void {
+                self::logFault($line);
             },
             'mac' => function ($Task): string {
                 return self::primaryMac(

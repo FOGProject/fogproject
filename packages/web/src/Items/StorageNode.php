@@ -1642,6 +1642,22 @@ class StorageNode extends FOGController
         )[0] ?? null;
     }
     /**
+     * The ID of groupMasterRow(). It asks no node. A failed read throws.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int|null
+     */
+    public static function groupMasterID(int $groupID): ?int
+    {
+        $master = self::groupMasterRow($groupID, static function (string $sql, array $binds): array {
+            $statement = self::$DB->link()->prepare($sql);
+            $statement->execute($binds);
+            return $statement->fetchAll(\PDO::FETCH_ASSOC);
+        });
+        return null === $master ? null : (int)$master['ngmID'];
+    }
+    /**
      * The storage groups at a node's location: its own group, and each group
      * with a node at the same address and path. A failed read throws.
      *

@@ -146,9 +146,7 @@ class ContentToken extends FOGBase
     {
         return [
             'rows' => [self::class, 'rows'],
-            'exec' => function (string $sql, array $binds): bool {
-                return false !== self::$DB->query($sql, [], $binds);
-            },
+            'exec' => [self::class, 'exec'],
             'isLocal' => function (string $host): bool {
                 return FosTlsPin::isLocalHost($host);
             },
@@ -156,6 +154,34 @@ class ContentToken extends FOGBase
                 return FosTlsPin::localPin($url);
             },
         ];
+    }
+    /**
+     * Run a write and count the rows it changed, for the default seams of the
+     * token classes.
+     *
+     * @param string $sql   the statement
+     * @param array  $binds its named binds
+     *
+     * @return int the rows, or -1 when the statement failed
+     */
+    public static function changed(string $sql, array $binds): int
+    {
+        return self::exec($sql, $binds) ? (int)self::$DB->affectedRows() : -1;
+    }
+    /**
+     * Run a write, for the default `exec` seams.
+     *
+     * PDODB::query() returns its object also when the statement failed. Only
+     * its error says so.
+     *
+     * @param string $sql   the statement
+     * @param array  $binds its named binds
+     *
+     * @return bool whether the statement ran; it may have changed no row
+     */
+    public static function exec(string $sql, array $binds): bool
+    {
+        return empty(self::$DB->query($sql, [], $binds)->error);
     }
     /**
      * The rows a bound query returns, for the default `rows` seam here and in

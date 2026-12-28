@@ -6095,6 +6095,87 @@ $.fn.initPrinterFormUI = function(opts) {
   return this;
 };
 /**
+ * Image create-form UI, shared by the image add page and the create modal of
+ * the image list: the row "Storage pool" and the folder in front of the path.
+ *
+ * The server makes the row, and answers no row for a storage group with only
+ * one pool. The folder is that of the chosen pool.
+ *
+ * @return {jQuery} this
+ */
+$.fn.initImagePoolUI = function() {
+  var root = this,
+    group = root.find('[name="storagegroup"]'),
+    send = $('#send'),
+    loaded = group.val(),
+    asked = 0,
+    // Shown at the storage group while its pools could not be read.
+    unread = $('<p class="form-text" role="status"></p>')
+      .text('The storage pools could not be read. The image goes to the default pool.');
+
+  function pool() {
+    return root.find('[name="storagePoolID"]');
+  }
+  function showPrefix(folder) {
+    var path = root.find('[name="path"]');
+    path.siblings('.input-group-text').remove();
+    if (folder) {
+      $('<span class="input-group-text mw-100 text-wrap text-break text-start"></span>')
+        .text(folder.replace(/\/+$/, '') + '/')
+        .insertBefore(path);
+    }
+  }
+  function showChosen() {
+    if (pool().length) {
+      showPrefix(pool().find('option:selected').attr('data-path'));
+    }
+  }
+  function load() {
+    var mine = ++asked;
+    loaded = group.val();
+    // The pools of the other group must not be sent with this one.
+    pool().closest('.row').remove();
+    // A create before the answer would use the default pool, and nobody chose it.
+    send.prop('disabled', true);
+    $.ajax({
+      url: '../management/index.php?node=image&sub=addPoolChoices',
+      data: {storagegroup: loaded},
+      dataType: 'json'
+    }).done(function(data) {
+      if (mine === asked) {
+        unread.remove();
+        group.closest('.row').after(data.row);
+        showPrefix(data.path);
+      }
+    }).fail(function(jqXHR) {
+      if (mine === asked) {
+        loaded = null;
+        showPrefix('');
+        group.parent().append(unread);
+        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+      }
+    }).always(function() {
+      if (mine === asked) {
+        send.prop('disabled', false);
+      }
+    });
+  }
+
+  group.on('change', load);
+  root.on('change', '[name="storagePoolID"]', showChosen);
+  // The modal resets its form each time it opens, and that fires no change.
+  root.on('reset', function() {
+    setTimeout(function() {
+      if (group.val() === loaded) {
+        showChosen();
+      } else {
+        load();
+      }
+    }, 0);
+  });
+  return this;
+};
+/**
  * Selector required elements.
  */
 $.fn.finishReAuth = function() {

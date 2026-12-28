@@ -85,9 +85,7 @@ class ReportToken extends FOGBase
     public static function defaultIo(): array
     {
         return [
-            'exec' => function (string $sql, array $binds): bool {
-                return false !== self::$DB->query($sql, [], $binds);
-            },
+            'exec' => [ContentToken::class, 'exec'],
         ];
     }
     /**
