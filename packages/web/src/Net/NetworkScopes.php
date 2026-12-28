@@ -1479,12 +1479,17 @@ class NetworkScopes
      *                               is shared across resolvers, so a test
      *                               must use hostnames no earlier call
      *                               resolved.
+     * @param bool          $withExtra true adds the 'extra' addresses of each
+     *                               row after the resolved ones (#4182). They
+     *                               are never in the memo: two nodes can have
+     *                               one name.
      *
      * @return array node id => string[], as nodeAddresses() answers
      */
     public static function addressesByNode(
         array $nodes,
-        ?callable $resolve = null
+        ?callable $resolve = null,
+        bool $withExtra = false
     ): array {
         static $resolved = [];
         $resolve = $resolve ?? [self::class, 'nodeAddresses'];
@@ -1494,7 +1499,9 @@ class NetworkScopes
             if (!isset($resolved[$hostname])) {
                 $resolved[$hostname] = $resolve($hostname);
             }
-            $addresses[$id] = $resolved[$hostname];
+            $addresses[$id] = $withExtra
+                ? array_merge($resolved[$hostname], $node['extra'] ?? [])
+                : $resolved[$hostname];
         }
         return $addresses;
     }
@@ -1556,17 +1563,21 @@ class NetworkScopes
      *
      * @param Host|null $Host the host, null or invalid for the address
      * @param string    $ip   the client's address
+     * @param bool      $withExtra true counts the extra addresses of a node
+     *                        too (#4182). For unicast imaging only: every
+     *                        other caller builds a URL from the primary
+     *                        address.
      *
      * @return int[] node ids, ascending
      */
-    public static function siteNodeIDsForHost(?Host $Host, string $ip): array
+    public static function siteNodeIDsForHost(?Host $Host, string $ip, bool $withExtra = false): array
     {
         $scope = self::scopeForHost(
             $Host,
             $ip,
             (new NetworkScopeManager())->all()
         );
-        return null === $scope ? [] : self::_siteNodeIDsOf($scope);
+        return null === $scope ? [] : self::_siteNodeIDsOf($scope, $withExtra);
     }
     /**
      * The site node ids of every scope (#3670).
@@ -1589,18 +1600,21 @@ class NetworkScopes
     /**
      * The site node ids of one scope row.
      *
-     * @param array $scope the scope row
+     * @param array $scope     the scope row
+     * @param bool  $withExtra as siteNodeIDsForHost()
      *
      * @return int[] node ids, ascending
      */
-    private static function _siteNodeIDsOf(array $scope): array
+    private static function _siteNodeIDsOf(array $scope, bool $withExtra = false): array
     {
         // DNS only when the scope has no explicit list and no storage group:
         // either is the set as it stands, so no name is resolved.
         $addresses = [];
         if (self::needsAddresses($scope)) {
             $addresses = self::addressesByNode(
-                (new NetworkScopeManager())->storageNodes()
+                (new NetworkScopeManager())->storageNodes(),
+                null,
+                $withExtra
             );
         }
         return self::siteNodeIDs($scope, $addresses);

@@ -2012,7 +2012,8 @@ class StorageNodeManagement extends FOGPage
      * The node's extra addresses (#2152).
      *
      * The node's own address (General tab) stays its primary address. An
-     * address here lets a multicast session be sent in the other IP family.
+     * address here lets a multicast session be sent in the other IP family,
+     * and a client image over NFS from an address in its network (#4182).
      *
      * @return void
      */
@@ -2050,6 +2051,11 @@ class StorageNodeManagement extends FOGPage
             . 'tab stays the primary address. A multicast task sent in '
             . 'IPv4 or IPv6 uses an address of that family from here when '
             . 'the primary address is of the other family.'
+        );
+        echo ' ' . _(
+            'FOG uses the address in the network of the client for image '
+            . 'deploys and captures over NFS. Add the network under Network '
+            . 'Management.'
         );
         echo '</p>';
         echo '<table class="table table-striped">';

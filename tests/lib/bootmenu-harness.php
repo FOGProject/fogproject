@@ -1876,6 +1876,31 @@ class FOGBase
         return $address;
     }
     /**
+     * A fixture, not the real FOGBase::nodeAddressForClient():
+     * tests/node-address-for-client.test.php covers the real rule. The same
+     * answer, from the scopes and the extra addresses a scenario gives
+     * (`siteNodeExtra`), for a node whose `ip` is a literal.
+     *
+     * @param int    $nodeID   the storage node id
+     * @param string $primary  the node's primary address
+     * @param string $clientIP the address of the client
+     *
+     * @return string
+     */
+    public static function nodeAddressForClient(int $nodeID, string $primary, string $clientIP): string
+    {
+        $scope = \FOG\Net\NetworkScopes::scopeForAddress($clientIP, NetworkScopeManager::$scopes);
+        if (null === $scope || null !== \FOG\Net\NetworkScopes::scopeForAddress($primary, [$scope])) {
+            return $primary;
+        }
+        foreach (NetworkScopeManager::$extra[$nodeID] ?? [] as $address) {
+            if (null !== \FOG\Net\NetworkScopes::scopeForAddress($address, [$scope])) {
+                return $address;
+            }
+        }
+        return $primary;
+    }
+    /**
      * The chkdsk value FOS reads. Same as the real FOGBase::chkdskFlag().
      *
      * @param mixed $disabled the FOG_DISABLE_CHKDSK setting
@@ -2872,6 +2897,13 @@ class NetworkScopeManager
      * @var array
      */
     public static $nodes = [];
+    /**
+     * The extra addresses a scenario gives (#4182): node id => addresses, by
+     * the id of the nodeAddresses row.
+     *
+     * @var array
+     */
+    public static $extra = [];
     /**
      * How many times storageNodes() was read. The boot menu reads it only to
      * resolve hostnames, so 0 means no name reached the resolver.

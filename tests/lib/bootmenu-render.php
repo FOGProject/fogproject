@@ -480,12 +480,15 @@ if (!class_exists('FOG\\Net\\SiteBootFiles', false)) {
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/WinpeStore.php';
 \FOG\NetworkScopeManager::$scopes = (array)($scenario['scopes'] ?? []);
 \FOG\NetworkScopeManager::$limits = (array)($scenario['menuLimits'] ?? []);
+// 'siteNodeExtra': the extra addresses of a node (#4182), node id => addresses.
+\FOG\NetworkScopeManager::$extra = (array)($scenario['siteNodeExtra'] ?? []);
 \FOG\NetworkScopeManager::$nodes = [];
 foreach ((array)($scenario['siteNodes'] ?? []) as $nodeID => $address) {
     \FOG\NetworkScopeManager::$nodes[(int)$nodeID] = [
         'name' => 'Node' . $nodeID,
         'group' => 'default',
         'address' => (string)$address,
+        'extra' => \FOG\NetworkScopeManager::$extra[(int)$nodeID] ?? [],
     ];
 }
 \FOG\StorageNode::$loads = [];
