@@ -340,7 +340,7 @@ $t->check(
 // The confirm script, by shape.
 $confirm = methodBody($menuSrc, '_pinConfirm');
 foreach ([
-    "'menu Join this multicast session?'",
+    "titleLines('Join this multicast session?')",
     "'item --key j pinjoin Join'",
     "'item --key b pinback Back'",
     "'choose --default pinjoin pinchoice || goto pinback'",
@@ -784,7 +784,7 @@ $t->check(
 );
 $confirmImg = methodBody($menuSrc, '_pinImageConfirm');
 foreach ([
-    "'menu Deploy this image?'",
+    "titleLines('Deploy this image?')",
     "'item --key d pindeploy Deploy'",
     "'item --key b pinback Back'",
     "'choose --default pindeploy pinchoice || goto pinback'",

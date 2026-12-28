@@ -44,12 +44,24 @@ final class MenuBackground
         'FOG_SERVER_LABEL',
     ];
     /**
-     * The pictures FOG ships, and the color of a text on each. Any other name
+     * The pictures FOG ships: the SHA-256 of the content, and the color of a
+     * text on it. The installer keeps a picture that an admin put in place of
+     * one of these, so a name alone does not make it stock. Any other content
      * is a picture of the admin, and it is never changed.
+     *
+     * Each file has not changed since 1.3.0. When one changes, keep its old
+     * hash too.
      *
      * @var array
      */
-    const STOCK = ['bg.png' => '00567a', 'bgdark.png' => 'ffffff'];
+    const STOCK = [
+        'bg.png' => [
+            '3cc1a91e36e94ef9ecee60a09d15db065de385577f154cd1794ac9cd857e0f42' => '00567a',
+        ],
+        'bgdark.png' => [
+            '6075e0a11d054b3ce1db3a9a72be9ed336b03bb36f41a6d02d00d4f3d971a143' => 'ffffff',
+        ],
+    ];
     /**
      * The lowest contrast ratio (WCAG) a color may have to be used for text.
      *
@@ -83,6 +95,12 @@ final class MenuBackground
      */
     private $_file;
     /**
+     * The color of a text on the stock picture. Empty for an own picture.
+     *
+     * @var string
+     */
+    private $_stockText = '';
+    /**
      * The menu colors, or null when the server color is not used.
      *
      * @var array|null
@@ -115,14 +133,11 @@ final class MenuBackground
             return;
         }
         $identity = FOGPage::serverIdentity((string)$label, $color);
-        // GD, and a picture of the size and the place of the logo as shipped.
-        $stock = isset(self::STOCK[$this->_file])
-            && function_exists('imagecreatefrompng')
-            && [800, 600, IMAGETYPE_PNG] === array_slice(
-                @getimagesize(self::_dir() . $this->_file) ?: [],
-                0,
-                3
-            );
+        if (isset(self::STOCK[$this->_file])) {
+            $hash = (string)@hash_file('sha256', self::_dir() . $this->_file);
+            $this->_stockText = self::STOCK[$this->_file][$hash] ?? '';
+        }
+        $stock = '' !== $this->_stockText && function_exists('imagecreatefrompng');
         if ($stock && '' !== $identity['color'] && is_readable(self::_dir() . 'bglogo.png')) {
             $this->_colors = self::_pick($identity);
         }
@@ -161,6 +176,25 @@ final class MenuBackground
     public function colors(): ?array
     {
         return $this->_colors;
+    }
+    /**
+     * The lines that open a menu with a title.
+     *
+     * iPXE draws the title bold. When that cannot be read on the server color,
+     * the title is the first line of the menu, which is not bold.
+     *
+     * @param string $title the title, safe for iPXE, or '' for none
+     *
+     * @return string[]
+     */
+    public function titleLines(string $title): array
+    {
+        if ('' === $title) {
+            return ['menu'];
+        }
+        return null === $this->_colors || $this->_colors['boldTitle']
+            ? ["menu $title"]
+            : ['menu', "item --gap -- $title"];
     }
     /**
      * The server line as an item of the menu, or '' when it is off.
@@ -297,7 +331,7 @@ final class MenuBackground
                 array_unshift($lines, self::_shorten($label));
             }
         }
-        $hex = null === $this->_colors ? self::STOCK[$this->_file] : $this->_colors['text'];
+        $hex = null === $this->_colors ? $this->_stockText : $this->_colors['text'];
         $color = imagecolorallocate($image, ...sscanf($hex, '%2x%2x%2x'));
         $y = self::LINE['bottom'];
         foreach (array_reverse($lines) as $line) {

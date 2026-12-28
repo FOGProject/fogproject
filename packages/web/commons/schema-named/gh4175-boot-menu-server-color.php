@@ -10,7 +10,7 @@ return [
             . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES "
             . "('FOG_IPXE_USE_SERVER_COLOR','Use the server color (FOG_SERVER_COLOR) "
             . "as the background of the network boot menu. This does nothing when no "
-            . "server color is set, or when FOG_IPXE_BG_FILE names your own picture. "
+            . "server color is set, or when the background picture is your own. "
             . "While it is on, the other FOG_IPXE settings for colors and color "
             . "pairs are not used, except on a text-only screen. "
             . "Anyone who can reach the boot menu sees the color. (Default off)',"

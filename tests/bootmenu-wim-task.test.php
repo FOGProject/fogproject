@@ -316,6 +316,13 @@ $check('an open verification request renders a manual retry on the live boot end
         && false === strpos($out, ':MENU')
         && false === strpos($out, 'wimboot')
         && false === strpos($out, 'type=down'));
+// The bold title is not readable on a middle color (#4175).
+$middle = $waiting;
+$middle['settings'] = ['FOG_IPXE_USE_SERVER_COLOR' => '1', 'FOG_SERVER_COLOR' => '#808080'] + $waiting['settings'];
+$check('the wait screen has its title as a line on a middle server color', false !== strpos(
+    $render($middle, $ipxe),
+    "\nmenu\nitem --gap -- Waiting for WIM image verification\nitem --key r "
+));
 $check('waiting preserves the task assignment and does not save or arm',
     false !== strpos($out, "#harness-task-node 2\n")
         && false !== strpos($out, "#harness-task-group 2\n")

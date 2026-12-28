@@ -389,7 +389,100 @@ foreach ($labels as $label => $safe) {
     }
 }
 
-// 6. The settings.
+// 6. An own picture under the name of a stock one. The installer keeps it.
+foreach (['bg.png', 'bgdark.png'] as $name) {
+    $check(
+        "the $name of this release is stock",
+        isset(MenuBackground::STOCK[$name][hash_file('sha256', $dir . $name)])
+    );
+}
+// A tree of links with its own copy of the class, so it reads its own picture.
+$tree = sys_get_temp_dir() . '/fog-own-picture-' . getmypid() . '-' . bin2hex(random_bytes(4));
+$treeWeb = "$tree/packages/web";
+$fill = static function (string $to, string $from, array $skip): void {
+    mkdir($to, 0700, true);
+    foreach (array_diff((array)scandir($from), ['.', '..'], $skip) as $name) {
+        symlink("$from/$name", "$to/$name");
+    }
+};
+$fill($treeWeb, $web, ['src', 'service']);
+$fill("$treeWeb/src", "$web/src", ['Boot']);
+$fill("$treeWeb/src/Boot", "$web/src/Boot", ['MenuBackground.php']);
+$fill("$treeWeb/service/ipxe", "$web/service/ipxe", ['bg.png']);
+$fill("$tree/tests/lib", "$root/tests/lib", ['bootmenu-render.php']);
+copy("$web/src/Boot/MenuBackground.php", "$treeWeb/src/Boot/MenuBackground.php");
+copy("$root/tests/lib/bootmenu-render.php", "$tree/tests/lib/bootmenu-render.php");
+$mine = imagecreatetruecolor(800, 600);
+imagepng($mine, "$treeWeb/service/ipxe/bg.png");
+$class = "$treeWeb/src/Boot/MenuBackground.php";
+$both = $show + $on + ['FOG_SERVER_COLOR' => '#1f3a5f', 'FOG_SERVER_LABEL' => 'Test'];
+$ownRender = static function (array $settings) use ($tree, $web): string {
+    return (string)shell_exec(implode(' ', array_map('escapeshellarg', [
+        PHP_BINARY,
+        "$tree/tests/lib/bootmenu-render.php",
+        (string)json_encode([
+            'request' => ['arch' => 'x86_64', 'platform' => 'efi'],
+            'settings' => $settings,
+        ]),
+        "$web/src/Boot/IpxeBootMenu.php",
+    ])));
+};
+$script = $ownRender($both);
+$check('replaced bg.png: it is loaded', false !== strpos($script, '/ipxe/bg.png --left 100'));
+$check('replaced bg.png: the server is one item', ["item --gap -- Test - $host"] === $items($script));
+$check('replaced bg.png: the colors stay', $stockColors($script) === $stockColors($render([], false)));
+$check(
+    'replaced bg.png: the color alone changes nothing',
+    $render([], false) === $ownRender($on + ['FOG_SERVER_COLOR' => '#1f3a5f'])
+);
+$check(
+    'the same tree with a stock picture uses the server color',
+    false !== strpos($ownRender(['FOG_IPXE_BG_FILE' => 'bgdark.png'] + $both), '/ipxe/background.php --left 100')
+);
+// The endpoint sends the own picture too.
+$code = 'require ' . var_export("$web/src/Base/FOGBase.php", true) . ';'
+    . 'require ' . var_export("$web/src/Base/FOGPageRender.php", true) . ';'
+    . 'require ' . var_export("$web/src/Base/FOGPagePost.php", true) . ';'
+    . 'require ' . var_export("$web/src/Base/FOGPage.php", true) . ';'
+    . 'require ' . var_export($class, true) . ';'
+    . "echo sha1((new FOG\\Boot\\MenuBackground(['bg.png', '1', '#1f3a5f', '1', 'Test']))->picture());";
+$check(
+    'replaced bg.png: the endpoint sends it as it is',
+    sha1_file("$treeWeb/service/ipxe/bg.png")
+        === trim((string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code)))
+);
+$left = new \RecursiveIteratorIterator(
+    new \RecursiveDirectoryIterator($tree, \FilesystemIterator::SKIP_DOTS),
+    \RecursiveIteratorIterator::CHILD_FIRST
+);
+foreach ($left as $entry) {
+    // A link is removed, never what it points to.
+    if ($entry->isDir() && !$entry->isLink()) {
+        rmdir($entry->getPathname());
+    } else {
+        unlink($entry->getPathname());
+    }
+}
+rmdir($tree);
+
+// 7. The title of a menu.
+$title = static function (string $color, string $title): array {
+    return (new MenuBackground(['bg.png', '1', $color, '0', '']))->titleLines($title);
+};
+$check('a title on a dark color', ['menu Deploy this image?'] === $title('#1f3a5f', 'Deploy this image?'));
+$check('a title with the option off', ['menu Deploy this image?'] === $title('', 'Deploy this image?'));
+$check(
+    'a title on a middle color is a line',
+    ['menu', 'item --gap -- Deploy this image?'] === $title('#808080', 'Deploy this image?')
+);
+$check('no title', ['menu'] === $title('#808080', ''));
+// Every screen with a title asks titleLines().
+$check('no screen writes its own title', 0 === preg_match(
+    '/[\'"]menu [^\'"]*[\'"]/',
+    (string)file_get_contents("$web/src/Boot/IpxeBootMenu.php")
+));
+
+// 8. The settings.
 foreach (['FOG_IPXE_USE_SERVER_COLOR' => 'color', 'FOG_IPXE_SHOW_SERVER' => 'name'] as $key => $id) {
     $step = require "$web/commons/schema-named/gh4175-boot-menu-server-$id.php";
     $sql = implode("\n", $step['run']());

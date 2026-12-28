@@ -1965,8 +1965,9 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _printWimVerificationWait(): void
     {
-        $lines = [
-            'menu ' . self::_setSafe(_('Waiting for WIM image verification')),
+        $lines = array_merge(MenuBackground::current()->titleLines(
+            self::_setSafe(_('Waiting for WIM image verification'))
+        ), [
             'item --key r wimverifyretry ' . self::_setSafe(_('Retry deployment')),
             'item --key x wimverifyexit ' . self::_setSafe(_('Exit iPXE')),
             // An unattended deploy has nobody to choose: after the timeout
@@ -1976,7 +1977,7 @@ class IpxeBootMenu extends BootMenuBase
             . ' || goto wimverifyexit',
             'goto ${wimverifychoice}',
             ':wimverifyretry',
-        ];
+        ]);
         $retry = $this->_chainParams([], true, true);
         $retry[count($retry) - 1] .= ' || goto wimverifyerror';
         $this->_parseMe(['wimverifywait' => array_merge($lines, $retry, [
@@ -3016,8 +3017,8 @@ class IpxeBootMenu extends BootMenuBase
         // `item --gap` line is drawn inside the menu and cannot be chosen.
         $Send['bootpinconfirm'] = array_merge(
             self::_archDetect(),
+            MenuBackground::current()->titleLines('Join this multicast session?'),
             [
-                'menu Join this multicast session?',
                 'item --gap Multicast session: '
                 . self::_nameSafe($session->get('name')),
                 'item --gap ' . self::_sessionImageText($session),
@@ -3365,8 +3366,8 @@ class IpxeBootMenu extends BootMenuBase
         // _pinConfirm() gives: `menu` clears the screen.
         $Send['bootpinimageconfirm'] = array_merge(
             self::_archDetect(),
+            MenuBackground::current()->titleLines('Deploy this image?'),
             [
-                'menu Deploy this image?',
                 'item --gap Image: '
                 . self::_nameSafe($image->get('name')),
                 'item --gap OS: '
@@ -5322,8 +5323,8 @@ class IpxeBootMenu extends BootMenuBase
         $this->_parseMe([
             'archivegenerationmenu' => array_merge(
                 self::_archDetect(),
+                MenuBackground::current()->titleLines(self::_setSafe(_('Select image generation'))),
                 [
-                    'menu ' . self::_setSafe(_('Select image generation')),
                     'item --gap ' . self::_nameSafe($image->get('name')),
                 ],
                 $details,
@@ -7729,22 +7730,13 @@ class IpxeBootMenu extends BootMenuBase
         // Right after :MENU, so every way back to the top menu forgets the
         // passwords, `goto MENU` from an item script included.
         $forget = self::_clearLines($clear);
-        // A bold title that cannot be read on the server color is the first
-        // line of the menu, which is not bold.
-        $titleLine = [];
-        if (null !== $colors && '' !== $title && !$colors['boldTitle']) {
-            $titleLine = ["item --gap -- $title"];
-            $title = '';
-        }
         $Send['menustart'] = self::fastmerge(
             [':MENU'],
             $forget,
-            [
-                // The title is the submenu's description; the top menu has
-                // none and keeps the bare command.
-                '' === $title ? 'menu' : "menu $title",
-            ],
-            null === $colors ? $hostColors : $titleLine,
+            // The title is the submenu's description; the top menu has none
+            // and keeps the bare command.
+            $background->titleLines((string)$title),
+            null === $colors ? $hostColors : [],
             [
                 "item --gap Host is $reg_string",
             ],
