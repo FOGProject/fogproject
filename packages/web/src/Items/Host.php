@@ -1858,7 +1858,9 @@ class Host extends FOGController
             $taskName .= ' - '
                 . $this->get('name')
                 . ' '
-                . self::niceDate()->format('Y-m-d H:i:s');
+                . self::niceDate()
+                    ->setTimezone(self::defaultDisplayTimeZone())
+                    ->format('Y-m-d H:i:s');
         }
         $serverFault = false;
         // A session this call created, until a task is associated with it.

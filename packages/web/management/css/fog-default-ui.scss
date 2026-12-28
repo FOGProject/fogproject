@@ -1003,6 +1003,12 @@ body:not(.login-page) .select2-container--default .select2-dropdown {
     min-width: 0;
   }
 }
+// The row count wraps. datatables.min.css sets nowrap on the same selector, and
+// on a phone the text then runs out of the card (#4081). This file loads after
+// it, so the same specificity wins.
+div.dt-container div.dt-info {
+  white-space: normal;
+}
 // -- Per-column search row ---------------------------------------------
 // A second header row of boxes, one per filterable column, built by
 // fogColumnSearchRow() in fog.common.js and revealed by the Column search

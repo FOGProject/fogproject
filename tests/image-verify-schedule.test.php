@@ -161,6 +161,8 @@ class SchedLookService extends ImageVerify
     public $served = [];
     /** @var callable|null fn(int $id) run after each image is served */
     public $afterServe = null;
+    /** @var bool true to put 'look' in $served in place of a real look */
+    public $countLooks = false;
 
     protected function _myNodes()
     {
@@ -185,6 +187,21 @@ class SchedLookService extends ImageVerify
     {
         // A time already past: the wait before the look is the short one.
         $this->waitUntilDue(new \DateTime('-1 hour'));
+    }
+
+    protected function _serveRequests()
+    {
+        if (!$this->countLooks) {
+            parent::_serveRequests();
+            return;
+        }
+        $this->served[] = 'look';
+        throw new \RuntimeException('db gone');
+    }
+
+    public function pass(array $ids)
+    {
+        $this->verifyImages($this->_myNodes()[0], $ids);
     }
 
     public function serveFor($verifications)
@@ -1060,6 +1077,24 @@ $svc7->serveFor($lm4);
 $t->check(
     'a request that ends in an error is served once for the look, and the next one follows',
     [41, 42] === $svc7->served
+);
+
+// A full pass takes hours, so it looks for requests between two images: once,
+// and again when REQUEST_TICK is over.
+$svc8 = (new \ReflectionClass(SchedLookService::class))->newInstanceWithoutConstructor();
+$svc8->countLooks = true;
+$tick = new \ReflectionProperty(ImageVerify::class, '_nextRequestTick');
+$tick->setAccessible(true);
+$svc8->afterServe = function ($id) use ($svc8, $tick) {
+    if (53 === $id) {
+        $tick->setValue($svc8, time() - 1);
+    }
+};
+$svc8->pass([51, 52, 53, 54]);
+$t->check(
+    'a full pass looks for requests between two images, at most once for each tick, and an error in it does not end the pass',
+    [51, 'look', 52, 53, 'look', 54] === $svc8->served
+        && $tick->getValue($svc8) > time()
 );
 
 // The schedule window starts when the service starts, so a minute that falls
