@@ -1109,6 +1109,9 @@ class OpenAPI extends FOGBase
                 ]]
             ];
             $exact['POST /host/{id}/seat/remove'] = ['os' => 'windows'];
+            // The sampler would make the pool the default: `default` accepts
+            // only true.
+            $exact['PATCH /storagenode/{id}/pools/{poolID}'] = ['minFree' => 0];
             // regMenu 7 hides the item from every menu (RegProfile::MENU_HIDDEN).
             $exact['POST /pxemenuoptions'] = [
                 'name' => 'example',
