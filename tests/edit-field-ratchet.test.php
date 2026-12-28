@@ -1317,8 +1317,16 @@ function ratchetRender($class, $model, $full, $mode = 'edit', array $overrides =
     // iPXE menu password, a node's extra addresses).
     $rows = (array)($overrides['@rows'] ?? []);
     unset($overrides['@rows']);
-    if ($rows) {
-        FogTestHarness::getStatic('FOGBase', 'DB')->responder = function ($sql) use ($rows) {
+    // The Storage Pools tab loads the node again, through StoragePools.
+    $stored = 'StorageNode' !== $class ? [] : [
+        'ngmID' => 1, 'ngmMemberName' => 'node', 'ngmHostname' => '192.0.2.1', 'ngmGroupID' => 1,
+        'ngmRootPath' => '/images', 'ngmFTPPath' => '/images', 'ngmUser' => 'fogproject', 'ngmPass' => 'x'
+    ];
+    if ($rows || $stored) {
+        FogTestHarness::getStatic('FOGBase', 'DB')->responder = function ($sql) use ($rows, $stored) {
+            if ($stored && 1 === preg_match('/ FROM `nfsGroupMembers` .* WHERE `ngmID`=:/s', $sql)) {
+                return $stored;
+            }
             foreach ($rows as $table => $answer) {
                 if (false !== strpos($sql, '`' . $table . '`')) {
                     return $answer;
