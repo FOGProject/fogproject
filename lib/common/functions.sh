@@ -6278,7 +6278,8 @@ configureTFTPandPXE() {
     [[ -d ${tftpdirdst}.prev ]] && rm -rf ${tftpdirdst}.prev >>$error_log 2>&1
     [[ -e ${tftpdirdst}.fogbackup ]] && rm -rf ${tftpdirdst}.fogbackup >>$error_log 2>&1
     [[ -d $tftpdirdst && ! -d ${tftpdirdst}.prev ]] && mkdir -p ${tftpdirdst}.prev >>$error_log 2>&1
-    [[ -d ${tftpdirdst}.prev ]] && cp -Rf $tftpdirdst/* ${tftpdirdst}.prev/ >>$error_log 2>&1
+    # A fresh install has an empty folder, and cp then reports a file named "*".
+    [[ -d ${tftpdirdst}.prev ]] && compgen -G "$tftpdirdst/*" >/dev/null && cp -Rf $tftpdirdst/* ${tftpdirdst}.prev/ >>$error_log 2>&1
     _copyIpxeTree
     if [[ -n $ipxeBuildStampPending ]]; then
         printf '%s' "$ipxeBuildStampPending" > "${tftpdirdst%/}/.fog-ipxe-build" 2>>$error_log
@@ -11194,6 +11195,26 @@ installUtilities() {
         -exec chmod 755 {} \; >>$error_log 2>&1 || st=1
     errorStat $st
 }
+# writeBasePathConf <dest>
+#
+# Writes fog.conf, the file that tells the next installer run where this install
+# lives, to <dest>. Reads fogprogramdir. Returns the status of the write.
+#
+# Sourced by the installer before lib/common/config.sh on the next run, so a
+# non-default base path survives an upgrade without having to be re-supplied
+# on the command line. Deliberately holds fogprogramdir and nothing else --
+# every other setting stays in $fogprogramdir/.fogsettings.
+writeBasePathConf() {
+    local base=${fogprogramdir%/}
+    # A ' becomes '\'', as in .fogsettings. bin/bootstrap.sh reads that form.
+    base=${base//\'/\'\\\'\'}
+    {
+        echo "## Written by the FOG installer -- DO NOT EDIT."
+        echo "## Records where this FOG install lives so the installer can find"
+        echo "## it again. To move it, re-run the installer with --fogprogramdir."
+        echo "fogprogramdir='${base}'"
+    } > "$1"
+}
 linkOptFogDir() {
     # GH-850: guard on `! -e` rather than the old `! -h`, and go through
     # linkIfAbsent. `! -h` is false for a *dangling* symlink, so a stale
@@ -11247,16 +11268,7 @@ linkOptFogDir() {
     linkIfAbsent "$servicedst/etc/config.php" /etc/fog/config.php
     errorStat $?
     dots "Recording FOG base path"
-    # Sourced by the installer before lib/common/config.sh on the next run, so a
-    # non-default base path survives an upgrade without having to be re-supplied
-    # on the command line. Deliberately holds fogprogramdir and nothing else --
-    # every other setting stays in $fogprogramdir/.fogsettings.
-    {
-        echo "## Written by the FOG installer -- DO NOT EDIT."
-        echo "## Records where this FOG install lives so the installer can find"
-        echo "## it again. To move it, re-run the installer with --fogprogramdir."
-        echo "fogprogramdir='${fogprogramdir%/}'"
-    } > /etc/fog/fog.conf 2>>$error_log
+    writeBasePathConf /etc/fog/fog.conf 2>>$error_log
     errorStat $?
     # Forum 18336: `>` keeps an existing file's mode, so an install made under
     # umask 027 left it 0640. It holds only the base path.
@@ -17940,7 +17952,7 @@ createSSLCA() {
                     # further down actually detect a change; nginx was calling
                     # diffconfig without ever taking this backup first, so it was
                     # comparing the new file to nothing and never fired.
-                    mv -fv "${etcconf}" "${etcconf}.${timestamp}" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                    [[ -e $etcconf ]] && mv -fv "${etcconf}" "${etcconf}.${timestamp}" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                     # Everything below writes to the scratch file; endManagedVhost
                     # splices it into the real one before nginx -t sees it.
                     beginManagedVhost
@@ -18406,7 +18418,9 @@ createSSLCA() {
                     if [[ ${FOG_os_id} -eq 2 ]]; then
                         # Before a2dissite: neither a2* tool touches a real file.
                         _unshadowVhostSite "$etcconf" "$timestamp"
-                        a2dissite 001-fog >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                        if [[ -e /etc/apache2/sites-available/001-fog.conf ]]; then
+                            a2dissite 001-fog >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                        fi
                         a2ensite 000-default >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         # A switch from nginx: drop FOG's own nginx site link,
                         # so no FOG nginx site stays enabled. The nginx service
@@ -18424,7 +18438,7 @@ createSSLCA() {
                     # exactly one name; the extras go on ServerAlias, which is
                     # variadic, so a multi-homed server still answers to every
                     # address it has.
-                    mv -fv "${etcconf}" "${etcconf}.${timestamp}" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                    [[ -e $etcconf ]] && mv -fv "${etcconf}" "${etcconf}.${timestamp}" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                     # See the nginx branch above -- same scratch-file swap, so
                     # none of the write sites below change.
                     beginManagedVhost
@@ -19402,6 +19416,14 @@ _replaceWebBackup() {
 # (_stageRootCode). Reads fogprogramdir, webdirdest and PKI_root_dir. Returns
 # the status of the write.
 writeFogPaths() {
+    # The values go into PHP single quotes, where \ and ' need a backslash.
+    local base=${fogprogramdir%/} web=$webdirdest pki=${PKI_root_dir:-/etc/fog/pki}
+    base=${base//\\/\\\\}
+    base=${base//\'/\\\'}
+    web=${web//\\/\\\\}
+    web=${web//\'/\\\'}
+    pki=${pki//\\/\\\\}
+    pki=${pki//\'/\\\'}
     echo "<?php
 /**
  * Filesystem paths chosen at install time.
@@ -19413,13 +19435,13 @@ writeFogPaths() {
  * Loaded by commons/init.php before the autoloader, so it must contain
  * defines and nothing else.
  */
-define('FOG_BASE_DIR', '${fogprogramdir%/}');
+define('FOG_BASE_DIR', '${base}');
 // The folder the web server serves, also for code that runs from another one.
-define('FOG_WEB_DIR', rtrim('${webdirdest}', '/'));
+define('FOG_WEB_DIR', rtrim('${web}', '/'));
 // The PKI root, read by PHP for secrets/bootpin.key and secrets/webhook.key
 // only. PKI_root_dir and not _pkiRootDir: that accessor also runs the PKI
 // migration.
-define('FOG_PKI_DIR', '${PKI_root_dir:-/etc/fog/pki}');" > "$1"
+define('FOG_PKI_DIR', '${pki}');" > "$1"
 }
 # writeFogConfig <dest> <token>
 #
@@ -20155,7 +20177,7 @@ configureHttpd() {
                 ;;
         esac
         cp -Rf "$i" "${webdirdest}/management/other/" >>$error_log 2>&1 || webrestorefailed=1
-    done < <(find "${DB_backup_path}/fog_web_${version}.BACKUP/management/other/" -maxdepth 1 -type f -not -name 'ca.*' -print0 2>>$error_log)
+    done < <([[ -d ${DB_backup_path}/fog_web_${version}.BACKUP/management/other/ ]] && find "${DB_backup_path}/fog_web_${version}.BACKUP/management/other/" -maxdepth 1 -type f -not -name 'ca.*' -print0 2>>$error_log)
     if [[ ${FOG_install_lang} == yes ]]; then
         dots "Creating the language binaries"
         langpath="${webdirdest}/management/languages"
@@ -20653,8 +20675,11 @@ downloadfiles() {
         tries=10
         [[ $internet_ok -ne 1 ]] && tries=1
         while [[ $checksum -ne 0 && $cnt -lt $tries ]]; do
-            [[ -f $hashfile ]] && sha256sum -c $hashfile >>$error_log 2>&1
-            checksum=$?
+            # With either file missing, checksum keeps its non-zero value.
+            if [[ -f $hashfile && -f $filename ]]; then
+                sha256sum -c $hashfile >>$error_log 2>&1
+                checksum=$?
+            fi
             if [[ $checksum -ne 0 ]]; then
                 # No -k, same reasoning as fetchipxeasset(): the hash file
                 # travels the same connection as the payload, so skipping
@@ -25359,7 +25384,10 @@ setupFogReporting() {
     mkdir -p /var/log/fog >>$error_log 2>&1
     # If the report settings file does not exist, create it.
     if [[ ! -f $reportingdir/settings ]]; then
-        /usr/bin/awk -f $workingdir/../utils/reporting/reportingcronrandom.awk >> $reportingdir/settings
+        # This runs from the source tree, and busybox awk refuses the carriage
+        # returns of a checkout made on Windows.
+        tr -d '\r' < "$workingdir/../utils/reporting/reportingcronrandom.awk" \
+            | /usr/bin/awk -f - >> $reportingdir/settings
     fi
     # Pull in our reporting settings
     source $reportingdir/settings >>$error_log 2>&1
@@ -25372,7 +25400,7 @@ setupFogReporting() {
     if [[ ${FOG_os_id} -eq 3 ]]; then
         crondfile="/etc/crontabs/${user_to_run_as}"
         mkdir -p /etc/crontabs >>$error_log 2>&1
-        mv -fv "${crondfile}" "${crondfile}.${timestamp}" >>$error_log 2>&1
+        [[ -e $crondfile ]] && mv -fv "${crondfile}" "${crondfile}.${timestamp}" >>$error_log 2>&1
         # APPEND to that file, never replace it. On the other distros the
         # cron.d file below is FOG's own and rewriting it whole is correct;
         # /etc/crontabs/root is the host's, and Alpine ships it carrying
@@ -25409,7 +25437,7 @@ setupFogReporting() {
         rc-service crond status >/dev/null 2>&1 || rc-service crond start >>$error_log 2>&1
     else
         crondfile="/etc/cron.d/fog_reporting"
-        mv -fv "${crondfile}" "${crondfile}.${timestamp}" >>$error_log 2>&1
+        [[ -e $crondfile ]] && mv -fv "${crondfile}" "${crondfile}.${timestamp}" >>$error_log 2>&1
         # Build the cron.d file
         cat > ${crondfile} <<END_OF_REPORTING_FILE
 SHELL=/bin/bash
@@ -25419,7 +25447,7 @@ END_OF_REPORTING_FILE
     fi
     diffconfig "${crondfile}"
     # If the reporting script exists, create a backup of it.
-    mv -fv "${rreports}" "${rreports}.${timestamp}" >>$error_log 2>&1
+    [[ -e $rreports ]] && mv -fv "${rreports}" "${rreports}.${timestamp}" >>$error_log 2>&1
     # Copy the new reporting script
     cp $workingdir/../utils/reporting/report.sh ${rreports} >>$error_log 2>&1
     # List change into backupconfig variable
