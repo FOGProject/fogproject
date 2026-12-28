@@ -70,18 +70,29 @@ class DuplicateKey extends \Exception
     private $fields = [];
 
     /**
+     * The sentence of a model that has its own. '' for the general one.
+     *
+     * @var string
+     */
+    private $sentence = '';
+
+    /**
      * Construct.
      *
-     * @param string   $table   the table
-     * @param string   $key     the unique key name
-     * @param string[] $columns the key's database columns
-     * @param string[] $fields  the key's field names
+     * @param string   $table    the table
+     * @param string   $key      the unique key name
+     * @param string[] $columns  the key's database columns
+     * @param string[] $fields   the key's field names
+     * @param string   $sentence a translated sentence for sentence() to give
+     *                           in place of the general one. Never the entry
+     *                           value.
      */
     public function __construct(
         $table = '',
         $key = '',
         array $columns = [],
-        array $fields = []
+        array $fields = [],
+        $sentence = ''
     ) {
         parent::__construct(
             sprintf('Duplicate key on table %s (key %s)', $table, $key)
@@ -90,6 +101,7 @@ class DuplicateKey extends \Exception
         $this->key = (string)$key;
         $this->columns = $columns;
         $this->fields = $fields;
+        $this->sentence = (string)$sentence;
     }
 
     /**
@@ -133,13 +145,16 @@ class DuplicateKey extends \Exception
     }
 
     /**
-     * The sentence for a person or an API client: the clashing fields, never
-     * the entry value.
+     * The sentence for a person or an API client: the one the model gave, or
+     * the clashing fields. Never the entry value.
      *
      * @return string
      */
     public function sentence()
     {
+        if ('' !== $this->sentence) {
+            return $this->sentence;
+        }
         if (count($this->fields) < 1) {
             return _('A matching item already exists');
         }

@@ -581,8 +581,9 @@ foreach (["n\nx", "n\rx", "n\xffx"] as $name) {
 
 $r = runPair(['a.img' => 'new!'], ['a.img' => 'aaaa']);
 $t->check(
-    'every file readable: lftp gets the two fixed --exclude of an image only (.srvprivate, and the kept copies of #3549)',
-    1 === $r['starts'] && 2 === substr_count($r['stdin'], '--exclude') && [] === lftpExcludes($r['stdin'])
+    'every file readable: lftp gets only the fixed exclusions for an image',
+    1 === $r['starts'] && 3 === substr_count($r['stdin'], '--exclude') && [] === lftpExcludes($r['stdin'])
+        && false !== strpos($r['stdin'], '--exclude "(^|/)[.]fog-pools-[^/]*(/|$)"')
 );
 // ---------------------------------------------------------------------------
 // A file that root reads and the storage account, which runs lftp, does not.

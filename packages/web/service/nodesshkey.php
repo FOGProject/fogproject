@@ -51,7 +51,13 @@ use FOG\Router\Route;
  * The signed forms, for the node side to match exactly:
  *   request  hmac = HMAC-SHA256("sshkey\n" . nonce)
  *   response hmac = HMAC-SHA256(nonce . "\n" . key)
- * Both use FOG_STORAGENODE_MYSQLPASS as the secret.
+ *   response poolHmac = HMAC-SHA256("poolkey\n" . nonce . "\n" . poolKey)
+ * All use FOG_STORAGENODE_MYSQLPASS as the secret.
+ *
+ * poolKey is the public half of the key that can only read the state of
+ * storage folders (#3995, ADR 0070). Its signed text starts with another word,
+ * so nobody can swap the two keys: the node gives a shell to the first one.
+ * The answer has no poolKey when this server has no such key.
  *
  * @category NodeSshKey
  * @package  FOGProject
@@ -145,10 +151,20 @@ if ($key === '') {
     );
 }
 
-nodesshkeyRespond(
-    200,
-    [
-        'key' => $key,
-        'hmac' => hash_hmac('sha256', $nonce . "\n" . $key, $secret),
-    ]
-);
+$answer = [
+    'key' => $key,
+    'hmac' => hash_hmac('sha256', $nonce . "\n" . $key, $secret),
+];
+// The type and the key only. The comment in the file is not sent.
+$poolFile = dirname($pubfile) . '/fog_pool_read_key.pub';
+if (is_readable($poolFile)
+    && preg_match(
+        '/\A(ecdsa-sha2-nistp256 [A-Za-z0-9+\/]+={0,2})(?:\s|\z)/',
+        (string) file_get_contents($poolFile),
+        $found
+    )
+) {
+    $answer['poolKey'] = $found[1];
+    $answer['poolHmac'] = hash_hmac('sha256', "poolkey\n" . $nonce . "\n" . $found[1], $secret);
+}
+nodesshkeyRespond(200, $answer);

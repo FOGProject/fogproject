@@ -10,15 +10,16 @@ sweep), 382 (host-owned junctions and satellites, 14 constraints), 383
 corrected), 386 (the `0` sentinel becomes NULL), 387 (a sweep for the one
 group 5 relationship that becomes a CASCADE), 388 (configuration references,
 12), 389 (a repair for the four rows group 6 cannot be declared over) and 390
-(tasks and work, 16). The seven plugin groups -- location 4, ou 2,
-windowskey 2, ldap 9, oidc 8, capone 2, subnetgroup 1 -- are declared in
+(tasks and work, 16). The five plugin groups -- windowskey 2, ldap 9, oidc 8,
+subnetgroup 1, directorygroups 4 (capone 2 was one until #3584 retired that
+plugin, and location 4 and ou 2 until #3688 did) -- are declared in
 core's map and applied by a step in each plugin's own `schema()` in
 `FOGProject/fog-plugins`.
 
-**205 of the map's 238 relationships are declared.** The other 33 are not
+**229 of the map's 270 relationships are declared.** The other 41 are not
 pending work: they carry action `none`, which the map's docblock defines as a
-decision rather than an omission. Twenty-three are audit rows, which MUST NOT
-constrain the thing they record (ADR 0021, `schema.php` step 341); ten are
+decision rather than an omission. Twenty-seven are audit rows, which MUST NOT
+constrain the thing they record (ADR 0021, `schema.php` step 341). Fourteen are
 polymorphic columns whose target table is chosen by a sibling column, where
 no constraint is expressible at all. Nothing in the map is waiting on a
 future step. (There were seven polymorphic rows until GH-328 removed the

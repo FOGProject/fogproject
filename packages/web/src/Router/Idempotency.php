@@ -13,19 +13,24 @@
 
 namespace FOG\Router;
 
+use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
+use FOG\Webhook\SecretBox;
 
 /**
  * Makes a retried POST safe.
  *
- * Two routes read the header: the generic create, `POST /{class}`, and the
- * task create, `POST /{class}/{id}/task`. Route::create() and Route::task()
- * call begin() first. Every other POST ignores the header.
+ * WHO READS THE HEADER. On v1 and the unversioned routes: the generic create
+ * and the task create, which call begin() first, and the routes of
+ * Route::IDEMPOTENT_POST_ROUTES, for which the dispatcher does. The routes of
+ * Route::IDEMPOTENT_POST_EXCLUDED ignore it. On v2: every POST (V2Router).
  *
  * FLOW
  *  1. No header: nothing happens. A header that is empty, longer than 255
  *     characters or not printable ASCII answers 400 `idempotency.key_invalid`.
- *  2. The request hash is sha256(METHOD "\n" logical path "\n" raw body).
+ *  2. The request hash is sha256(METHOD "\n" logical path "\n" raw body), with
+ *     "v1\n" or "v2\n" in front on a versioned request. On v2 it also covers
+ *     the token's scope list: see TOKEN SCOPES.
  *  3. INSERT IGNORE one row for (user, key) with a NULL status. If it was
  *     inserted this request owns the key and runs. finish() is called from
  *     Route::sendResponse(), the one place every answer leaves through, and
@@ -40,6 +45,21 @@ use FOG\Base\FOGBase;
  * basic auth or session. A key never crosses users: it is half of the unique
  * index.
  *
+ * SECRETS. A v2 POST whose answer holds a secret (a webhook, a boot PIN, an
+ * agent token) stores its answer sealed by SecretBox, with a key that is not
+ * in the database. The same caller gets it back for the same 24 hours, and
+ * nobody else: the request hash also covers the OAuth client or user and the token's
+ * scope list, so another OAuth client of the same user, or a token with other
+ * scopes, gets 422. With no key file the request answers 503 before it runs.
+ * An answer that cannot be sealed is never stored in clear. v1 is frozen: its
+ * routes that answer a secret ignore the header.
+ *
+ * TOKEN SCOPES. On v2 the request hash of every POST covers the token's scope
+ * list. The preview of an engine change names folders and nodes only to a token
+ * with image.delete (#3858), so a narrower token of the same user must not get
+ * the stored answer of a wider one. It gets 422. v1 is frozen, and there the
+ * preview is a GET, which stores nothing.
+ *
  * RETENTION. 24 hours. Every insert first deletes up to 500 older rows, so
  * there is no daemon. begin() also treats a row older than 24 hours that the
  * clean-up has not reached yet as absent, so an old key never replays.
@@ -48,6 +68,12 @@ use FOG\Base\FOGBase;
  * or an exit that does not go through sendResponse) would leave a NULL row
  * and the key would answer 409 for 24 hours. A shutdown function deletes the
  * row of a request that was never finished.
+ *
+ * A MISSING OBJECT. On v2 a POST whose path names no object the caller may see
+ * is a 404, and it never owns a key (#3769). A repeat of a request that ran
+ * while the object was there still gets its stored answer, or the 409 when the
+ * first one still runs. Any other key is ignored: one that was claimed, compared
+ * or refused would tell a missing object from a hidden one.
  *
  * WHEN THE STORE CANNOT BE USED. A client that sends the header relies on it.
  * If the table cannot be read, the request answers 503 `server.unavailable`
@@ -86,6 +112,12 @@ class Idempotency extends FOGBase
      * @var int|null
      */
     private static $_row = null;
+    /**
+     * Whether the answer of this request holds a secret, so it is sealed.
+     *
+     * @var bool
+     */
+    private static $_sealed = false;
     /**
      * Whether the shutdown function is registered.
      *
@@ -126,23 +158,31 @@ class Idempotency extends FOGBase
      *
      * @param string $method The HTTP method.
      * @param string $path   The logical request path (ADR 0050), so the
-     *                       versioned and unversioned spellings are one.
+     *                       v1 and unversioned spellings are one. A v2 path
+     *                       keeps its prefix.
      * @param string $body   The raw request body.
-     * @param string $v1Base For a v1 request, the URL of its class
+     * @param string $v1Base For a v1 or v2 request, the URL of its class
      *                       collection (no trailing slash); null otherwise.
-     *                       It marks the request as v1 in the fingerprint, so
-     *                       a key reused across the prefixes is a mismatch,
-     *                       and it rebuilds Location when a 201 is replayed.
+     *                       It rebuilds Location when a 201 is replayed. Such
+     *                       a request also carries its version in the
+     *                       fingerprint, so a key reused across the prefixes
+     *                       is a mismatch.
+     * @param bool   $sealed Whether the answer holds a secret.
+     * @param bool   $gone   Whether the caller answers 404 for the object of
+     *                       the path: see A MISSING OBJECT above.
      *
      * @return void
      */
-    public static function begin($method, $path, $body, $v1Base = null)
+    public static function begin($method, $path, $body, $v1Base = null, $sealed = false, $gone = false)
     {
         $key = self::_key();
         if (null === $key) {
             return;
         }
         if (1 !== preg_match('/^[\x20-\x7e]{1,' . self::MAX_KEY . '}$/', $key)) {
+            if ($gone) {
+                return;
+            }
             Route::refuse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 'idempotency.key_invalid',
@@ -153,15 +193,37 @@ class Idempotency extends FOGBase
             );
         }
         $user = (int)self::$FOGUser->get('id');
-        // Only a v1 request carries its version in the fingerprint, so the
-        // unversioned fingerprints are the ones stored before v1 existed.
+        // Only a versioned request carries its version in the fingerprint, so
+        // the unversioned fingerprints are the ones stored before v1 existed.
         $hash = hash(
             'sha256',
-            (null === $v1Base ? '' : "v1\n") . $method . "\n" . $path . "\n" . $body
+            (ApiVersion::isV2() ? "v2\n" : (null === $v1Base ? '' : "v1\n")) . $method . "\n" . $path . "\n" . $body
         );
+        if ($sealed) {
+            if (null === SecretBox::key()) {
+                if ($gone) {
+                    return;
+                }
+                Route::refuse(
+                    HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                    'server.unavailable',
+                    _('The server has no key to seal the stored answer. Run the FOG installer, or send the request without an Idempotency-Key.')
+                );
+            }
+            // The row is one for each user and key. A secret goes only to the
+            // caller that made it: see SECRETS above.
+            $hash = hash(
+                'sha256',
+                $hash . "\n" . RouteAuth::bearerPrincipal() . "\n" . json_encode(TokenScope::boundScopes())
+            );
+        } elseif (ApiVersion::isV2()) {
+            // Some answers show more to a wider token: see TOKEN SCOPES above.
+            $hash = hash('sha256', $hash . "\n" . json_encode(TokenScope::boundScopes()));
+        }
+        self::$_sealed = (bool)$sealed;
         $existing = null;
         try {
-            $existing = self::_claim($user, $key, $hash);
+            $existing = $gone ? self::_stored($user, $key, $hash) : self::_claim($user, $key, $hash);
         } catch (\Throwable $e) {
             Problem::logInternal($e, 'idempotency store');
             Route::refuse(
@@ -171,7 +233,7 @@ class Idempotency extends FOGBase
             );
         }
         if (null === $existing) {
-            // This request owns the key and runs.
+            // This request owns the key and runs, or its object is gone.
             return;
         }
         if (!hash_equals((string)$existing['ikRequestHash'], $hash)) {
@@ -189,13 +251,29 @@ class Idempotency extends FOGBase
                 ['Retry-After: 1']
             );
         }
+        if ($sealed) {
+            $existing['ikBody'] = SecretBox::decrypt($existing['ikBody']);
+            // The cipher has no check of its own: another key gives noise.
+            if (!is_array(json_decode((string)$existing['ikBody'], true))) {
+                Route::refuse(
+                    HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                    'server.unavailable',
+                    _('The stored answer cannot be opened: the key of the server changed. The first request did run.')
+                );
+            }
+        }
+        // A boot PIN and an agent token have no URL of their own.
+        $located = !$sealed || V2Routes::hasTag((string)(Route::$matches['params']['class'] ?? ''));
         // The same request again: send the stored answer. Not through
         // sendResponse(), so the answer is not stored a second time.
         if (!headers_sent()) {
             header('Idempotent-Replayed: true');
+            if ($sealed) {
+                header('Cache-Control: no-store');
+            }
             // The stored answer holds no headers: a v1 create answered 201
             // with a Location, so the replay rebuilds it from the stored id.
-            if (null !== $v1Base && 201 === (int)$existing['ikStatus']) {
+            if (null !== $v1Base && $located && 201 === (int)$existing['ikStatus']) {
                 $stored = json_decode((string)$existing['ikBody'], true);
                 $newId = is_array($stored) ? ($stored['id'] ?? null) : null;
                 if (is_int($newId)) {
@@ -221,6 +299,49 @@ class Idempotency extends FOGBase
             (string)$existing['ikBody'],
             (string)$existing['ikContentType']
         );
+    }
+    /**
+     * Reads the row for (user, key), past retention or not.
+     *
+     * @param int    $user The acting user id.
+     * @param string $key  The key.
+     *
+     * @throws \PDOException when the table cannot be used.
+     *
+     * @return array|null
+     */
+    private static function _row($user, $key)
+    {
+        $select = self::$DB->link()->prepare(
+            'SELECT `ikID`, `ikRequestHash`, `ikStatus`, `ikContentType`, `ikBody`, '
+            . '(`ikCreated` < (NOW() - INTERVAL ' . (int)self::RETAIN_HOURS . ' HOUR)) AS `ikExpired` '
+            . 'FROM `apiIdempotencyKeys` WHERE `ikUserID` = :user AND `ikKey` = :key'
+        );
+        $select->execute([':user' => $user, ':key' => $key]);
+        $row = $select->fetch(\PDO::FETCH_ASSOC);
+        $select->closeCursor();
+
+        return is_array($row) ? $row : null;
+    }
+    /**
+     * Reads the row of the same request, and claims nothing.
+     *
+     * @param int    $user The acting user id.
+     * @param string $key  The key.
+     * @param string $hash The request hash.
+     *
+     * @throws \PDOException when the table cannot be used.
+     *
+     * @return array|null Null for no row, for one past retention and for the
+     *                    row of a different request.
+     */
+    private static function _stored($user, $key, $hash)
+    {
+        $row = self::_row($user, $key);
+
+        return null !== $row && '1' !== (string)$row['ikExpired'] && hash_equals((string)$row['ikRequestHash'], $hash)
+            ? $row
+            : null;
     }
     /**
      * Inserts the row for (user, key), or reads the row that is there.
@@ -257,15 +378,8 @@ class Idempotency extends FOGBase
 
                 return null;
             }
-            $select = $pdo->prepare(
-                'SELECT `ikID`, `ikRequestHash`, `ikStatus`, `ikContentType`, `ikBody`, '
-                . '(`ikCreated` < (NOW() - INTERVAL ' . (int)self::RETAIN_HOURS . ' HOUR)) AS `ikExpired` '
-                . 'FROM `apiIdempotencyKeys` WHERE `ikUserID` = :user AND `ikKey` = :key'
-            );
-            $select->execute([':user' => $user, ':key' => $key]);
-            $row = $select->fetch(\PDO::FETCH_ASSOC);
-            $select->closeCursor();
-            if (!is_array($row)) {
+            $row = self::_row($user, $key);
+            if (null === $row) {
                 continue;
             }
             if ('1' !== (string)$row['ikExpired']) {
@@ -348,7 +462,8 @@ class Idempotency extends FOGBase
                 [
                     ':status' => (int)$status,
                     ':type' => (string)$contentType,
-                    ':body' => (string)$body,
+                    // encrypt() throws with no key, and nothing is stored.
+                    ':body' => self::$_sealed ? SecretBox::encrypt($body) : (string)$body,
                     ':id' => $id
                 ]
             );

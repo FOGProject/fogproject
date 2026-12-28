@@ -13,12 +13,19 @@
 
 namespace FOG\Service;
 
+use FOG\Exception\ArchivePreparing;
+use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
+use FOG\Items\ImagePartitionType;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 
 /**
  * Multicast task generator/finder
@@ -250,40 +257,97 @@ class MulticastTask extends FOGService
                     count(MulticastSession::familyTaskIDs((int)$Task->parentID))
                 );
             }
-            // This guard stays, and it is narrower than it was. getItem()
-            // below ends the half of #907 that killed the daemon: a deleted
-            // image now answers null instead of reaching indiv()'s
-            // sendResponse(404) and breakHead()'s exit.
-            //
-            // It does not end the other half. getItem() establishes
-            // *existence*, while indiv() gates on isValid(), so an image that
-            // is present but does not validate -- osID of 0, a blank name or
-            // path -- still reaches indiv() and still fails. It raises rather
-            // than exiting now, so the daemon survives, but the exception
-            // unwinds the whole collection pass and takes every other queued
-            // session with it. Testing validity here keeps the failure scoped
-            // to the one session it belongs to. Refs #907, ADR 0011.
-            if (!(new Image($Task->image))->isValid()) {
-                self::outall(
-                    sprintf(
-                        ' | ' . _('Image %s for session %s is missing or invalid; skipping'),
-                        $Task->image,
-                        $Task->name
-                    )
+            $session = new MulticastSession($Task->id);
+            $archive = null;
+            if (null !== $session->archiveGeneration()) {
+                try {
+                    $archive = $session->archivedSource((int)$myStorageNodeID, 0, true);
+                    // The path only. A missing copy waits below, as a missing
+                    // image does; startTask() checks where the path leads.
+                    $fullPath = rtrim($archive['root'], '/') . '/' . $archive['path'];
+                } catch (ArchivePreparing $error) {
+                    // A normal wait: the next pass looks again.
+                    continue;
+                } catch (DeployRefused $error) {
+                    $failed = (new ImageArchiveManager())->deploymentFailed('session', (int)$Task->id);
+                    // A store that is not mounted can come back, so the
+                    // session waits as long as it does for a missing image.
+                    // A database fault says nothing about the store, and a
+                    // running sender has its files open.
+                    if (!$failed
+                        && ((int)$session->get('senderpid') > 0
+                        || $error->getPrevious() instanceof \PDOException
+                        || !$session->mayEndWithoutImage((int)$myStorageNodeID))
+                    ) {
+                        self::_noteSession(_('Session %1$d (%2$s) cannot start: %3$s'), $Task, $error->getMessage());
+                        continue;
+                    }
+                    // Nothing prepares a failed source again, so the session
+                    // can never start. End it as a failed sender's session
+                    // ends: its hosts, its port and its slot are released.
+                    self::_noteSession(
+                        $failed
+                            ? _('Session %1$d (%2$s): the archived generation could not be prepared; canceling the session')
+                            : _('Session %1$d (%2$s): the archived generation is still unavailable after the maximum wait; canceling the session'),
+                        $Task
+                    );
+                    if (!MulticastSessionWrites::cancel($session)) {
+                        self::_noteSession(_('Session %1$d (%2$s) could not be canceled'), $Task);
+                    }
+                    continue;
+                }
+                $osID = (int)$archive['settings']['osID'];
+            } else {
+                // An invalid or incompatible image prevents only its own
+                // session from starting. Refs #907, #3029 and ADR 0011.
+                $imageModel = new Image($Task->image);
+                if (!$imageModel->isValid()) {
+                    self::outall(
+                        sprintf(
+                            ' | ' . _('Image %s for session %s is missing or invalid; skipping'),
+                            $Task->image,
+                            $Task->name
+                        )
+                    );
+                    continue;
+                }
+                $osID = $imageModel->get('osID');
+                $reason = ImagingEngine::refusal($imageModel, true);
+                if ('' !== $reason) {
+                    self::outall(' | ' . $reason);
+                    continue;
+                }
+                // The clients read the partition files from the pool of the
+                // image (BootMenuBase::taskKernelArgs()), so send from it.
+                try {
+                    $placement = StoragePaths::placement($imageModel, new StorageNode((int)$myStorageNodeID), true);
+                } catch (\PDOException $error) {
+                    self::logFault($error->getMessage());
+                    continue;
+                } catch (\RuntimeException $error) {
+                    // No path: the session waits and ends as one whose image
+                    // is missing. A running sender stays listed, so the
+                    // manager sees when it stops.
+                    self::_noteSession(_('Session %1$d (%2$s) cannot start: %3$s'), $Task, $error->getMessage());
+                    if ((int)$session->get('senderpid') < 1
+                        && !$session->mayEndWithoutImage((int)$myStorageNodeID)
+                    ) {
+                        continue;
+                    }
+                    $placement = null;
+                }
+                $fullPath = null === $placement ? '' : sprintf(
+                    '%s/%s',
+                    $placement['managed'] ? rtrim($placement['path'], '/') : $root,
+                    $Task->logpath
                 );
-                continue;
             }
-            $Image = Route::getItem(
-                'image',
-                $Task->image
-            );
-            $fullPath = sprintf('%s/%s', $root, $Task->logpath);
             // A missing path can be a mount that comes back, so the session
             // waits as long as its sender would. After that it goes on to the
             // manager, which ends it. See mayEndWithoutImage() for which
             // node may do that.
-            if (!file_exists($fullPath)
-                && !(new MulticastSession($Task->id))->mayEndWithoutImage((int)$myStorageNodeID)
+            if ('' !== $fullPath && !file_exists($fullPath)
+                && !$session->mayEndWithoutImage((int)$myStorageNodeID)
             ) {
                 self::outall(
                     sprintf(
@@ -309,20 +373,24 @@ class MulticastTask extends FOGService
             if (null === $sessionInterface) {
                 continue;
             }
-            $NewTasks[] = new self(
+            $sender = new self(
                 $Task->id,
                 $Task->name,
                 $Task->port,
                 $fullPath,
                 $sessionInterface,
                 $count,
-                $Task->isDD,
-                $Image->osID,
+                $archive['settings']['imageTypeID'] ?? $Task->isDD,
+                $osID,
                 ($Task->clients == -2 ? 1 : 0),
                 $taskIDs,
                 $myStorageNodeID,
                 $family
             );
+            if (null !== $archive) {
+                $sender->_applyArchive($archive['settings']);
+            }
+            $NewTasks[] = $sender;
         }
         return array_filter($NewTasks);
     }
@@ -501,6 +569,12 @@ class MulticastTask extends FOGService
      * @var string
      */
     private $_strImage;
+
+    /** @var int|null Format of the verified archived source. */
+    private $_archiveFormat;
+
+    /** @var int|null Partition choice of the verified archived source. */
+    private $_archivePartition;
     /**
      * The session interface to use
      *
@@ -728,7 +802,7 @@ class MulticastTask extends FOGService
      */
     public function getImageFormat()
     {
-        return (int)(new Image($this->_MultiSess->get('image')))->get('format');
+        return $this->_archiveFormat ?? (int)(new Image($this->_MultiSess->get('image')))->get('format');
     }
     /**
      * Returns the client count
@@ -834,12 +908,45 @@ class MulticastTask extends FOGService
         return $this->_senderMaster()->get('helloInterval');
     }
     /**
+     * The partition choice recorded with an archived generation.
+     *
+     * The boot line sends FOS the same one (BootMenuBase::taskKernelArgs()),
+     * so the sender and the client agree on the files.
+     *
+     * @param array $settings The capture settings of the generation.
+     *
+     * @return int|null Null when none is recorded: the image's Current one.
+     */
+    private static function _recordedPartition(array $settings): ?int
+    {
+        return isset($settings['imagePartitionTypeID'])
+            ? (int)(new ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type')
+            : null;
+    }
+    /**
+     * Sends what an archived generation recorded, not the image's Current.
+     *
+     * @param array $settings The capture settings of the generation.
+     *
+     * @return void
+     */
+    private function _applyArchive(array $settings): void
+    {
+        $this->_archiveFormat = (int)($settings['format'] ?? 0);
+        $this->_archivePartition = self::_recordedPartition($settings);
+        $this->_intImageType = (int)($settings['imageTypeID'] ?? $this->_intImageType);
+        $this->_intOSID = (int)($settings['osID'] ?? 0);
+    }
+    /**
      * Returns the partition id to be cloned, 0 for all
      *
      * @return int
      */
     public function getPartitions()
     {
+        if (null !== $this->_archivePartition) {
+            return $this->_archivePartition;
+        }
         // getItem(), not indiv(): a session whose image was deleted while it
         // was running used to exit the daemon child here. 0 is the same
         // answer a whole-disk image gives -- send every file -- which is the
@@ -973,22 +1080,34 @@ class MulticastTask extends FOGService
         return $lvimages;
     }
     /**
-     * Logs a message once per message and value, not on every session.
+     * Logs a line once, not on every session.
      *
-     * @param string $message What was ignored.
-     * @param string $value   The setting value.
+     * @param string $line The line.
      *
      * @return void
      */
-    private static function _noteOnce($message, $value)
+    private static function _noteOnce($line)
     {
         static $noted = [];
-        $key = $message . '|' . $value;
-        if (isset($noted[$key])) {
+        if (isset($noted[$line])) {
             return;
         }
-        $noted[$key] = true;
-        self::outall(sprintf(' | %s: %s', $message, $value));
+        $noted[$line] = true;
+        self::outall(' | ' . $line);
+    }
+    /**
+     * Logs a message about one session, once.
+     *
+     * @param string $format  The whole translated phrase. %1$d is the session
+     *                        ID and %2$s its name.
+     * @param object $session The session row.
+     * @param string $detail  The %3$s of the phrase, when it has one.
+     *
+     * @return void
+     */
+    private static function _noteSession(string $format, $session, string $detail = ''): void
+    {
+        self::_noteOnce(sprintf($format, (int)$session->id, $session->name, $detail));
     }
     /**
      * Drops a multicast address of the other IP family than the session.
@@ -1012,10 +1131,10 @@ class MulticastTask extends FOGService
             return $value;
         }
         self::_noteOnce(
-            $sessionIsV6
+            ($sessionIsV6
             ? _('Ignoring IPv4 multicast address on an IPv6 session')
-            : _('Ignoring IPv6 multicast address on an IPv4 session'),
-            $value
+            : _('Ignoring IPv6 multicast address on an IPv4 session'))
+            . ': ' . $value
         );
         return '';
     }
@@ -1052,7 +1171,7 @@ class MulticastTask extends FOGService
         $multicastrdv = self::_dropOtherFamily($multicastrdv, $sessionIsV6);
         // A session pinned to a site node sends on that node's network: the
         // rendezvous address belongs to the group master's (#2892).
-        if ($this->_MultiSess && $this->_MultiSess->isPinned()) {
+        if ($this->_MultiSess && $this->_MultiSess->skipsRendezvous()) {
             $multicastrdv = '';
         }
         if ($address) {
@@ -1086,8 +1205,7 @@ class MulticastTask extends FOGService
                     );
                 } else {
                     self::_noteOnce(
-                        _('Ignoring invalid multicast address'),
-                        $address
+                        _('Ignoring invalid multicast address') . ': ' . $address
                     );
                     $address = '';
                 }
@@ -1604,6 +1722,18 @@ class MulticastTask extends FOGService
      */
     public function startTask()
     {
+        $this->_MultiSess = new MulticastSession($this->getID());
+        if (null !== $this->_MultiSess->archiveGeneration()) {
+            try {
+                $archive = $this->_MultiSess->archivedSource($this->_intNodeID, 0, true);
+                $this->_strImage = self::_archiveDirectory($archive);
+            } catch (DeployRefused $error) {
+                return false;
+            }
+            $this->_applyArchive($archive['settings']);
+        } elseif ('' !== ImagingEngine::refusal($this->_MultiSess->getImage(), true)) {
+            return false;
+        }
         if (file_exists($this->getUDPCastLogFile())) {
             unlink($this->getUDPCastLogFile());
         }
@@ -1637,6 +1767,25 @@ class MulticastTask extends FOGService
         // A storage node asks the main server to write (#2988, ADR 0062).
         MulticastSessionWrites::state($this->_MultiSess, $fields);
         return $running;
+    }
+    /**
+     * Resolve the verified tree on the sending node.
+     *
+     * @param array $archive What MulticastSession::archivedSource() returned.
+     *
+     * @return string
+     */
+    private static function _archiveDirectory(array $archive): string
+    {
+        $path = rtrim($archive['root'], '/') . '/' . $archive['path'];
+        $root = realpath($archive['root']);
+        $resolved = realpath($path);
+        if (false === $root || false === $resolved || !is_dir($resolved)
+            || $resolved !== rtrim($root, '/') . '/' . $archive['path']
+        ) {
+            throw new DeployRefused(_('The archived multicast image tree is unavailable'));
+        }
+        return $resolved;
     }
     /**
      * The exit code of a sender that no longer runs.
@@ -1875,16 +2024,7 @@ class MulticastTask extends FOGService
         // TaskQueue::checkIn() then moves it to in progress. Either state
         // means "this host has arrived". Counting checked-in alone never
         // matched a live session, so the start message was never sent.
-        $arrivedIDs = (array)Route::getIds(
-            'task',
-            [
-                'id' => $liveIDs,
-                'stateID' => [
-                    self::getCheckedInState(),
-                    self::getProgressState()
-                ]
-            ]
-        );
+        $arrivedIDs = MulticastSession::arrivedTaskIDs((array)$liveIDs);
         // A hostless token task (forum 18086) from an old FOS never checks
         // in. While it is still Queued it does not hold the registered hosts
         // back, as the unregistered joiner (no task) never did. A registered
