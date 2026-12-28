@@ -47,7 +47,10 @@ body.
   stored as the record's pending key and signs nothing. An admin approves it on
   the storage node page (the `Approve pending key` button, a POST with CSRF,
   `storagenode.edit`). The button posts the fingerprint that the page showed,
-  so a key that arrived later is not approved by mistake.
+  so a key that arrived later is not approved by mistake. Changed 2026-12-28: when
+  the node has reported its SSH host keys, the approval takes full access (`*`). It
+  empties these keys, so it decides which server gets the storage password next
+  (ADR 0070). Without reported keys it stays `storagenode.edit`.
 - **D4. The master stores keys where `fogstorage` cannot write.** Table
   `nodeIdentities` (one row for each node record, with a foreign key to
   `nfsGroupMembers`, `ON DELETE CASCADE`) and `nodeReportNonces`. `fogstorage`

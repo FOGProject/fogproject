@@ -35,8 +35,8 @@
         });
     });
 
-    // Shows the confirm modal for one action ('set', 'remove' or
-    // 'regenerate'): only the title, body and button of that action are
+    // Shows the confirm modal for one action ('set', 'remove', 'regenerate'
+    // or 'hostkey'): only the title, body and button of that action are
     // shown. onYes runs once on confirm, with keyConfirmed set for the
     // click it sends.
     function askKeyConfirm(action, onYes) {
@@ -193,6 +193,34 @@
             $('#reportKeyState').attr('data-state', 'enrolled').text(keyApprove.data('enrolled') || 'Enrolled');
             $('#reportKeyPending').addClass('d-none').text('');
             keyApprove.addClass('d-none');
+        });
+    });
+
+    // ----------------------------------------------------
+    // SSH HOST KEY (ADR 0070)
+    // Accept is there when FOG refused the key of a server, or held back the
+    // first report of the node. Remove is there for each saved key beside
+    // the reported ones. Each button posts the key that the page shows, and
+    // the server takes only that one.
+    var hostKeyButtons = $('.accept-ssh-host-key, .remove-ssh-host-key');
+
+    function sendHostKey(sub, data) {
+        hostKeyButtons.prop('disabled', true);
+        $.apiCall('POST', pinBase + sub + '&id=' + Common.id, data, function(err) {
+            hostKeyButtons.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $.reloadKeepingToasts();
+        });
+    }
+    $('.accept-ssh-host-key').on('click', function() {
+        sendHostKey('accepthostkey', {key: $(this).data('key')});
+    });
+    $('.remove-ssh-host-key').on('click', function() {
+        var data = {row: $(this).data('row'), key: $(this).data('key')};
+        askKeyConfirm('hostkey', function() {
+            sendHostKey('removehostkey', data);
         });
     });
 

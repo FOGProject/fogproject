@@ -1197,6 +1197,9 @@ renderSmb() {
     printf '    path = %s\n' "$path"
     printf '    read only = %s\n    write list =\n    admin users =\n    printable = no\n' "$readOnly"
     printf '    follow symlinks = no\n    wide links = no\n'
+    # New files and folders get the read and write rights of the folder. Without
+    # it, a member of a @group cannot change what another member made.
+    [[ $access != writable ]] || printf '    inherit permissions = yes\n'
     if [[ -n $users ]]; then
         printf '    guest ok = no\n    guest only = no\n    force user =\n    force group =\n    invalid users = %s\n    valid users = %s\n' "$invalid" "$users"
     else
@@ -1261,6 +1264,23 @@ usersWithoutWrite() {
     done
     REPLY="$out"
 }
+# Put the names of $1, the value of "valid users", that this server does not know
+# in $REPLY. A domain can be away for a moment, so this is a reason for a note and
+# not for a refusal. Samba also takes a netgroup for a @group.
+unknownNames() {
+    local item name out=""
+    local -a USER_ITEMS
+    userItems "$1"
+    for item in "${USER_ITEMS[@]}"; do
+        name="${item#@}"
+        if [[ $item == @* ]]; then
+            getent group -- "$name" || getent group -- "${name,,}" || [[ -n $(getent netgroup -- "$name") ]]
+        else
+            id -u -- "$name" || id -u -- "${name,,}"
+        fi >/dev/null 2>&1 </dev/null || out+="${out:+, }$item"
+    done
+    REPLY="$out"
+}
 # What an administrator must know after "add smb --writable". $1 is the value of
 # "valid users" and $2 the folder.
 writableNotes() {
@@ -1277,6 +1297,9 @@ writableNotes() {
 smbNotes() {
     local value
     if [[ -n $1 ]]; then
+        unknownNames "$1"
+        [[ -z $REPLY ]] ||
+            note "This server does not know these names now: $REPLY. They cannot open the share. Write a user or a group of a Windows domain with the domain, such as DOMAIN\\name or @DOMAIN\\name. To correct a name, remove the share, then add it again."
         note "Each user needs a Samba password. Set it with: smbpasswd -a <user>. A user of a Windows domain does not."
     else
         note "Current Windows versions refuse a guest share by default. Use --users for them."

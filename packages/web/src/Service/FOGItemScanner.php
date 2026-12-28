@@ -488,6 +488,7 @@ abstract class FOGItemScanner extends FOGService
             )
         );
         if (!$StorageNode->sftpConnect(self::$FOGSSH)) {
+            $why = self::$FOGSSH->failureText('');
             self::outall(
                 sprintf(
                     ' * %s',
@@ -495,7 +496,7 @@ abstract class FOGItemScanner extends FOGService
                         _('Cannot connect to %s over SFTP, skipping its group'),
                         $StorageNode->get('name')
                     )
-                )
+                ) . ('' === $why ? '' : ': ' . $why)
             );
             return;
         }

@@ -81,6 +81,10 @@ class FdrSsh
         $this->open += $ok ? 1 : 0;
         return $ok;
     }
+    public function failureText(string $text): string
+    {
+        return $text;
+    }
     /** @var int the sessions that are open */
     public $open = 0;
     /** @var array "host path" that throws, as FOGSSH::sftp() does */

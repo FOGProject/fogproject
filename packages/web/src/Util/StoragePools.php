@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\Image;
+use FOG\Items\RowSnapshot;
 use FOG\Items\StorageNode;
 use FOG\Net\PoolReader;
 use FOG\Net\UploadToken;
@@ -451,6 +452,26 @@ class StoragePools extends FOGBase
         return true;
     }
 
+    /**
+     * The storage groups of an image, and the master node of its primary one.
+     * It reads the rows themselves: a list leaves out what a plugin hides, so
+     * it would give a hidden default group as another one (#4164). No row
+     * means the lowest group.
+     *
+     * @param int $imageID The image.
+     *
+     * @return array [int[], int|null]
+     */
+    public static function groupsAndMaster(int $imageID): array
+    {
+        $rows = RowSnapshot::rows(
+            'SELECT `igaStorageGroupID` AS `g` FROM `imageGroupAssoc` WHERE `igaImageID` = :id'
+            . " ORDER BY `igaPrimary` = '1' DESC, `igaStorageGroupID`",
+            [':id' => $imageID]
+        ) ?: RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups`');
+        $groupIDs = array_map('intval', array_column($rows, 'g'));
+        return [$groupIDs, StorageNode::groupMasterID($groupIDs[0] ?? 0)];
+    }
     /**
      * Put a new image in the pool that was chosen for it. The caller checked
      * `image.create`. With no pool nothing is written, and the image goes to the

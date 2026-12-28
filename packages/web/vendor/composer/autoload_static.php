@@ -489,6 +489,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Net\\ReportToken' => __DIR__ . '/../..' . '/src/Net/ReportToken.php',
         'FOG\\Net\\SiteBootFiles' => __DIR__ . '/../..' . '/src/Net/SiteBootFiles.php',
         'FOG\\Net\\SnapinTransfer' => __DIR__ . '/../..' . '/src/Net/SnapinTransfer.php',
+        'FOG\\Net\\SshKnownKeys' => __DIR__ . '/../..' . '/src/Net/SshKnownKeys.php',
         'FOG\\Net\\TaskBootArm' => __DIR__ . '/../..' . '/src/Net/TaskBootArm.php',
         'FOG\\Net\\UploadToken' => __DIR__ . '/../..' . '/src/Net/UploadToken.php',
         'FOG\\Pages\\ActivityManagement' => __DIR__ . '/../..' . '/src/Pages/ActivityManagement.php',

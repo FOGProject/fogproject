@@ -570,10 +570,10 @@ class Snapin extends FOGController
             if (!self::_connectSftp($StorageNode)) {
                 throw new \RuntimeException(
                     sprintf(
-                        '%s: %s: %s.',
+                        '%s: %s: %s',
                         _('Storage Node'),
                         $StorageNode->get('ip'),
-                        _('SSH Connection has failed')
+                        self::$FOGSSH->failureText(_('SSH Connection has failed') . '.')
                     )
                 );
             }
@@ -1068,7 +1068,7 @@ class Snapin extends FOGController
     private static function _moveIntoPlace($StorageNode, $tmp, $dest)
     {
         if (!self::_connectSftp($StorageNode)) {
-            throw self::_notInPlace($dest);
+            throw self::_notInPlace($dest, self::$FOGSSH->failureText(''));
         }
         try {
             self::_replaceFile($tmp, $dest);
@@ -1106,13 +1106,13 @@ class Snapin extends FOGController
         }
     }
     /** The error for an upload that cannot take its final name. */
-    private static function _notInPlace(string $dest): \RuntimeException
+    private static function _notInPlace(string $dest, string $why = ''): \RuntimeException
     {
         return new \RuntimeException(
             sprintf(
                 _('Failed to move the uploaded snapin file into place: %s'),
                 basename($dest)
-            )
+            ) . ('' === $why ? '' : '. ' . $why)
         );
     }
     /**
@@ -1336,10 +1336,10 @@ class Snapin extends FOGController
         if (!self::$FOGSSH->connect('', $StorageNode->sshPort())) {
             throw new \RuntimeException(
                 sprintf(
-                    '%s: %s: %s.',
+                    '%s: %s: %s',
                     _('Storage Node'),
                     $StorageNode->get('ip'),
-                    _('SSH Connection has failed')
+                    self::$FOGSSH->failureText(_('SSH Connection has failed') . '.')
                 )
             );
         }

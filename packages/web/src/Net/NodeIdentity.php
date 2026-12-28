@@ -354,7 +354,13 @@ class NodeIdentity extends FOGBase
     /**
      * Approves the pending key of a node record: it becomes the key. Only the
      * key the admin saw is approved: a different key that arrived since waits.
-     * The SSH host keys go: the old node key signed them (NodeSshHostKeys).
+     * The SSH host keys go: the old node key signed them (NodeSshHostKeys). So
+     * do the accepted and offered keys beside them
+     * (SshKnownKeys::forgetForApproval()).
+     *
+     * It checks no permission. A caller that acts for a user asks for full
+     * access when SshKnownKeys::lockReports() says that the node has reported
+     * keys, in the same transaction (ADR 0059, D3).
      *
      * @param int    $nodeID      The node record.
      * @param string $fingerprint The fingerprint of the pending key.
@@ -363,6 +369,7 @@ class NodeIdentity extends FOGBase
      */
     public static function approvePending($nodeID, $fingerprint)
     {
+        SshKnownKeys::forgetForApproval((int)$nodeID, (string)$fingerprint);
         $st = self::$DB->link()->prepare(
             'UPDATE `nodeIdentities` SET `niPublicKey` = `niPendingKey`,'
             . ' `niFingerprint` = `niPendingFingerprint`, `niPendingKey` = NULL,'
@@ -381,24 +388,26 @@ class NodeIdentity extends FOGBase
      *
      * @return array ['state' => 'pending' (a key waits for approval),
      *               'enrolled' or 'none', 'fingerprint' => the approved
-     *               key's, 'pending' => the waiting key's, '' for none]
+     *               key's, 'pending' => the waiting key's, '' for none,
+     *               'hasHostKeys' => the node reported its SSH host keys]
      */
     public static function stateOf($nodeID)
     {
         $st = self::$DB->link()->prepare(
-            'SELECT `niFingerprint`, `niPendingFingerprint` FROM `nodeIdentities`'
+            'SELECT `niFingerprint`, `niPendingFingerprint`, `niSshHostKeys` FROM `nodeIdentities`'
             . ' WHERE `niNodeID` = ?'
         );
         $st->execute([(int)$nodeID]);
         $row = $st->fetch(\PDO::FETCH_ASSOC);
         $st->closeCursor();
         if (false === $row) {
-            return ['state' => 'none', 'fingerprint' => '', 'pending' => ''];
+            return ['state' => 'none', 'fingerprint' => '', 'pending' => '', 'hasHostKeys' => false];
         }
         return [
             'state' => null === $row['niPendingFingerprint'] ? 'enrolled' : 'pending',
             'fingerprint' => (string)$row['niFingerprint'],
-            'pending' => (string)$row['niPendingFingerprint']
+            'pending' => (string)$row['niPendingFingerprint'],
+            'hasHostKeys' => '' !== trim((string)$row['niSshHostKeys'])
         ];
     }
 

@@ -73,6 +73,15 @@ caller with the same access. See the amendment below.
 Amended 2026-12-28 (#4158): after a committed change, a repeat with the same
 `Idempotency-Key` never runs the change again. See the next section.
 
+Amended 2026-12-28 (#4164): `POST /api/v2/images` refuses input that v2 accepted.
+The answer is a 422 on `storageGroupIds` when a plugin hides from the caller a
+storage group of the image, or the master node of its primary group. The same
+rule holds for the default group, when the body names none. This is a security
+fix: a caller could place an image on a storage node that the caller may not see.
+v1 and the unversioned route refuse it with a 404. The operation documents a 422
+already, so the document does not change. The answer does not name the node.
+Approved by the maintainer on 2026-12-28.
+
 ## Amended 2026-12-28 — a key stays after a change (#4158)
 
 A request can fail after its change was committed. The 5xx deleted the key, and
