@@ -35,8 +35,9 @@ use FOG\Service\NodeWrites;
  *
  * These check who asks: listing(), readStates(), check(), assertCanAdd(), add(),
  * edit() and remove(). assignNewImage(), assertPlacesSeen(), assertGroupsSeen(),
- * writePlaces() and imagePools() ask only which records the user can see. The
- * others check nothing, so their caller does that first. A read that signs in to a node, as facts() does, needs `storagenode.edit`.
+ * assertItemSeen(), writePlaces() and imagePools() ask only which records the
+ * user can see. The others check nothing, so their caller does that first. A
+ * read that signs in to a node, as facts() does, needs `storagenode.edit`.
  * spaceRefusal() is the one exception, also when copySpaceRefusal() asks it: it
  * takes its paths from the database and returns only free space. lastFacts()
  * and state() sign in nowhere.
@@ -64,6 +65,16 @@ class StoragePools extends FOGBase
      * @var int
      */
     const WAIT = 20;
+    /**
+     * The table of the storage groups of a class, and its columns: the item,
+     * the group and the primary flag.
+     *
+     * @var array<string, string[]>
+     */
+    private const LINKS = [
+        'image' => ['imageGroupAssoc', 'igaImageID', 'igaStorageGroupID', 'igaPrimary'],
+        'snapin' => ['snapinGroupAssoc', 'sgaSnapinID', 'sgaStorageGroupID', 'sgaPrimary']
+    ];
     /**
      * Every `key` that state() gives, in the order in which it looks for them.
      *
@@ -263,21 +274,22 @@ class StoragePools extends FOGBase
     }
 
     /**
-     * The storage groups of an image, and the master node of its primary one.
-     * It reads the rows themselves: a list leaves out what a plugin hides, so
-     * it would give a hidden default group as another one (#4164). No row
-     * means the lowest group.
+     * The storage groups of an image or a snapin, and the master node of its
+     * primary one. It reads the rows themselves: a list leaves out what a plugin
+     * hides, so it would give a hidden default group as another one (#4164). No
+     * row means the lowest group.
      *
-     * @param int $imageID The image.
+     * @param int    $id    The image or the snapin.
+     * @param string $class `image` or `snapin`.
      *
      * @return array [int[], int|null]
      */
-    public static function groupsAndMaster(int $imageID): array
+    public static function groupsAndMaster(int $id, string $class = 'image'): array
     {
+        list($table, $item, $group, $primary) = self::LINKS[$class];
         $rows = RowSnapshot::rows(
-            'SELECT `igaStorageGroupID` AS `g` FROM `imageGroupAssoc` WHERE `igaImageID` = :id'
-            . " ORDER BY `igaPrimary` = '1' DESC, `igaStorageGroupID`",
-            [':id' => $imageID]
+            "SELECT `$group` AS `g` FROM `$table` WHERE `$item` = :id ORDER BY `$primary` = '1' DESC, `$group`",
+            [':id' => $id]
         ) ?: RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups`');
         $groupIDs = array_map('intval', array_column($rows, 'g'));
         return [$groupIDs, StorageNode::groupMasterID($groupIDs[0] ?? 0)];
@@ -320,30 +332,33 @@ class StoragePools extends FOGBase
     }
 
     /**
-     * The storage groups of some images, for assertPlacesSeen(). Read it before
-     * the write. Null when nothing can be hidden from the user.
+     * The storage groups of some images or snapins, for assertPlacesSeen(). Read
+     * it before the write. Null when nothing can be hidden from the user.
      *
      * It reads the rows themselves, as groupsAndMaster() does. No row means the
      * lowest group.
      *
-     * @param int[] $imageIDs The images that the write can move.
+     * @param int[]  $ids   The items that the write can move.
+     * @param string $class `image` or `snapin`.
      *
      * @throws \PDOException when a read fails
      *
-     * @return array<int, array{groups: int[], flagged: int[], primary: int}>|null
+     * @return array<string, array<int, array{groups: int[], flagged: int[], primary: int}>>|null
+     *   by class and ID
      */
-    public static function places(array $imageIDs): ?array
+    public static function places(array $ids, string $class = 'image'): ?array
     {
-        $imageIDs = array_filter(array_unique(array_map('intval', $imageIDs)), static function (int $id): bool {
+        $ids = array_filter(array_unique(array_map('intval', $ids)), static function (int $id): bool {
             return $id > 0;
         });
-        if (!$imageIDs || !self::canHidePlace()) {
+        if (!$ids || !self::canHidePlace()) {
             return null;
         }
+        list($table, $item, $group, $primary) = self::LINKS[$class];
         $groups = $flagged = [];
         $rows = RowSnapshot::rows(
-            "SELECT `igaImageID` AS `i`, `igaStorageGroupID` AS `g`, `igaPrimary` = '1' AS `p` FROM `imageGroupAssoc`"
-            . ' WHERE `igaImageID` IN (' . implode(',', $imageIDs) . ') ORDER BY `igaStorageGroupID`'
+            "SELECT `$item` AS `i`, `$group` AS `g`, `$primary` = '1' AS `p` FROM `$table`"
+            . " WHERE `$item` IN (" . implode(',', $ids) . ") ORDER BY `$group`"
         );
         foreach ($rows as $row) {
             $groups[(int)$row['i']][] = (int)$row['g'];
@@ -353,24 +368,24 @@ class StoragePools extends FOGBase
         }
         $default = (int)(RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups`')[0]['g'] ?? 0);
         $places = [];
-        foreach ($imageIDs as $imageID) {
-            $in = $groups[$imageID] ?? [$default];
-            $places[$imageID] = [
+        foreach ($ids as $id) {
+            $in = $groups[$id] ?? [$default];
+            $places[$id] = [
                 'groups' => $in,
-                'flagged' => $flagged[$imageID] ?? [],
-                'primary' => $flagged[$imageID][0] ?? $in[0]
+                'flagged' => $flagged[$id] ?? [],
+                'primary' => $flagged[$id][0] ?? $in[0]
             ];
         }
-        return $places;
+        return [$class => $places];
     }
 
     /**
-     * Refuse a write that added an image to a storage group, or made a group
-     * the primary one, when the user cannot see it (#4165). Call it after the
-     * write, in its transaction.
+     * Refuse a write that added an image or a snapin to a storage group, or made
+     * a group the primary one, when the user cannot see it (#4165). Call it
+     * after the write, in its transaction.
      *
-     * When the primary group is removed, another group of the image takes its
-     * place. The image was in that one already, so it is not checked.
+     * When the primary group is removed, another group of the item takes its
+     * place. The item was in that one already, so it is not checked.
      *
      * @param array|null $before What places() gave before the write.
      *
@@ -383,9 +398,10 @@ class StoragePools extends FOGBase
         if (null === $before) {
             return;
         }
+        $class = (string)key($before);
         $check = [];
-        foreach ((array)self::places(array_keys($before)) as $imageID => $now) {
-            $was = $before[$imageID];
+        foreach ((self::places(array_keys($before[$class]), $class) ?? [])[$class] ?? [] as $id => $now) {
+            $was = $before[$class][$id];
             $known = [$was['primary']];
             if (!in_array($was['primary'], $now['groups'], true)) {
                 $known[] = $now['primary'];
@@ -427,32 +443,56 @@ class StoragePools extends FOGBase
     }
 
     /**
-     * Run a write of a page that can move images, and refuse it as
+     * assertGroupsSeen() for every storage group of an image or a snapin.
+     *
+     * @param int    $id    The image or the snapin.
+     * @param string $class `image` or `snapin`.
+     *
+     * @throws \RuntimeException code 404
+     *
+     * @return void
+     */
+    public static function assertItemSeen(int $id, string $class = 'image'): void
+    {
+        if (self::canHidePlace()) {
+            self::assertGroupsSeen(self::groupsAndMaster($id, $class)[0]);
+        }
+    }
+
+    /**
+     * Run a write of a page that can move images or snapins, and refuse it as
      * assertPlacesSeen() does.
      *
-     * @param int[]    $imageIDs The images that the write can move.
-     * @param callable $write    The write.
+     * @param int[]    $ids   The items that the write can move.
+     * @param callable $write The write.
+     * @param string   $class `image` or `snapin`.
      *
      * @throws \Exception
      *
      * @return void
      */
-    public static function writePlaces(array $imageIDs, callable $write): void
+    public static function writePlaces(array $ids, callable $write, string $class = 'image'): void
     {
         if (!self::canHidePlace()) {
             $write();
             return;
         }
         try {
-            self::$DB->transaction(static function () use ($imageIDs, $write): void {
-                $before = self::places($imageIDs);
+            self::$DB->transaction(static function () use ($ids, $write, $class): void {
+                $before = self::places($ids, $class);
                 $write();
                 self::assertPlacesSeen($before);
             });
         } catch (\PDOException $e) {
             // The driver's text names the SQL, so it goes to the log.
-            Problem::logInternal($e, 'image storage groups');
-            throw new ServerFault(_('The storage groups of the image were not changed.'), 0, $e);
+            Problem::logInternal($e, "$class storage groups");
+            throw new ServerFault(
+                'snapin' === $class
+                    ? _('The storage groups of the snapin were not changed.')
+                    : _('The storage groups of the image were not changed.'),
+                0,
+                $e
+            );
         }
     }
 

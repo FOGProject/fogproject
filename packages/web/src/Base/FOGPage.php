@@ -7604,7 +7604,7 @@ abstract class FOGPage extends FOGBase
                     if ($isHost || $isGroup) {
                         $Item->markImportedOrigin($remote);
                     }
-                    if ($Item instanceof Image) {
+                    if ($Item instanceof Image || $Item instanceof Snapin) {
                         self::assertImportGroupsSeen($assocConfig['storagegroups'] ?? [], $rowVals['associations'] ?? '');
                     }
                     // The site the row names, else the importer's only one.

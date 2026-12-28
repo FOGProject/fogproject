@@ -919,6 +919,7 @@ class StorageGroupManagement extends FOGPage
                         $this->storagegroupGeneralPost();
                         break;
                     case 'storagegroup-image':
+                    case 'storagegroup-snapin':
                         $posted = (array)filter_input_array(
                             INPUT_POST,
                             [
@@ -926,17 +927,19 @@ class StorageGroupManagement extends FOGPage
                                 'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]
                             ]
                         );
-                        $images = array_merge((array)($posted['additems'] ?? []), (array)($posted['remitems'] ?? []));
-                        StoragePools::writePlaces($images, function (): void {
-                            $this->storagegroupImagePost();
+                        $items = array_merge((array)($posted['additems'] ?? []), (array)($posted['remitems'] ?? []));
+                        $class = 'storagegroup-snapin' === $tab ? 'snapin' : 'image';
+                        StoragePools::writePlaces($items, function () use ($class): void {
+                            if ('snapin' === $class) {
+                                $this->storagegroupSnapinPost();
+                            } else {
+                                $this->storagegroupImagePost();
+                            }
                             if (!$this->obj->save()) {
                                 throw new ServerFault(_('Storage Group Update Failed'));
                             }
-                        });
+                        }, $class);
                         return;
-                    case 'storagegroup-snapin':
-                        $this->storagegroupSnapinPost();
-                        break;
                     case 'storagegroup-storagenode':
                         $this->storagegroupStoragenodePost();
                         break;

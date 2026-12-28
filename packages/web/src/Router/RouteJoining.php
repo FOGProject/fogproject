@@ -22,7 +22,6 @@ use FOG\Exception\DuplicateKey;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Site;
-use FOG\Util\StoragePools;
 
 /**
  * Joining rows: the association routes that add, update and remove the links between two entities.
@@ -356,7 +355,7 @@ final class RouteJoining extends FOGBase
                         RouteEntityWrite::_assertTaskTypeOf($c, $classname);
                         $policyBefore = RouteEntityWrite::_firmwarePolicyBefore($c, $classname);
                         $stateBefore = RouteEntityWrite::_editState($c);
-                        $placed = RouteEntityWrite::_placedImages($c, $classname);
+                        $placed = RouteEntityWrite::_placedItems($c, $classname);
                         RouteEntityWrite::_applyEditFields(
                             $c,
                             $classname,
@@ -370,8 +369,9 @@ final class RouteJoining extends FOGBase
                             $classname,
                             $vars
                         );
-                        $placesBefore = StoragePools::places(
-                            array_merge($placed, RouteEntityWrite::_placedImages($c, $classname))
+                        $placesBefore = RouteEntityWrite::_places(
+                            $classname,
+                            array_merge($placed, RouteEntityWrite::_placedItems($c, $classname))
                         );
                         // Store the data and recreate.
                         // If failed present so.

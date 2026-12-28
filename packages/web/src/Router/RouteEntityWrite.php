@@ -74,6 +74,16 @@ final class RouteEntityWrite extends FOGBase
      */
     private const GIVES_IMAGE = ['host', 'regprofile', 'setting'];
     /**
+     * The classes whose write can put an image or a snapin in a storage group:
+     * the class of the item, and the field with its ID (#4165).
+     */
+    public const PLACED = [
+        'image' => ['image', 'id'],
+        'imageassociation' => ['image', 'imageID'],
+        'snapin' => ['snapin', 'id'],
+        'snapingroupassociation' => ['snapin', 'snapinID']
+    ];
+    /**
      * Starts the Idempotency-Key protocol for the request, when it is a REST
      * request that sent the header.
      *
@@ -2995,7 +3005,7 @@ final class RouteEntityWrite extends FOGBase
                     $policyBefore = self::_firmwarePolicyBefore($class, $classname);
                     $captureBefore = self::_captureKey($class, $classname);
                     $stateBefore = self::_editState($class);
-                    $placed = self::_placedImages($class, $classname);
+                    $placed = self::_placedItems($class, $classname);
                     self::_applyEditFields($class, $classname, $classVars, $vars);
                     self::_assertTaskTypeOf($class, $classname);
                     self::_assertCaptureAllowed($class, $classname, $captureBefore);
@@ -3038,8 +3048,9 @@ final class RouteEntityWrite extends FOGBase
                         self::_sendFieldProblems($formatErrors);
                     }
                     self::_assertPrinterType($class);
-                    $placesBefore = StoragePools::places(
-                        array_merge($placed, self::_placedImages($class, $classname))
+                    $placesBefore = self::_places(
+                        $classname,
+                        array_merge($placed, self::_placedItems($class, $classname))
                     );
                     // Store the data and recreate.
                     // If failed present so.
@@ -4133,19 +4144,31 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
-     * The images that a write of this object can put in a storage group. Call
-     * it before and after the body is applied: an association can name another
-     * image.
+     * The images or snapins that a write of this object can put in a storage
+     * group. Call it before and after the body is applied: an association can
+     * name another item.
      *
      * @param object $class     The object.
      * @param string $classname The lowercased class name.
      *
      * @return int[]
      */
-    public static function _placedImages($class, $classname): array
+    public static function _placedItems($class, $classname): array
     {
-        $key = ['image' => 'id', 'imageassociation' => 'imageID'][$classname] ?? null;
+        $key = self::PLACED[$classname][1] ?? null;
         return null === $key ? [] : [(int)$class->get($key)];
+    }
+    /**
+     * StoragePools::places() for a write of this class.
+     *
+     * @param string $classname The lowercased class name.
+     * @param int[]  $ids       What _placedItems() gave.
+     *
+     * @return array|null
+     */
+    public static function _places($classname, array $ids): ?array
+    {
+        return isset(self::PLACED[$classname]) ? StoragePools::places($ids, self::PLACED[$classname][0]) : null;
     }
     /**
      * StoragePools::assertPlacesSeen(), with the answer of this API version.
@@ -4162,7 +4185,7 @@ final class RouteEntityWrite extends FOGBase
         try {
             StoragePools::assertPlacesSeen($before);
         } catch (\RuntimeException $e) {
-            throw RouteStoragePools::groupRefusal($e, 'image' === $classname ? 'storageGroupIds' : 'primary');
+            throw RouteStoragePools::groupRefusal($e, 'id' === self::PLACED[$classname][1] ? 'storageGroupIds' : 'primary');
         }
     }
     /**
@@ -4232,19 +4255,20 @@ final class RouteEntityWrite extends FOGBase
                     self::_assertPrinterType($class);
                     $site = self::_newObjectSite($classname, $vars);
                     $poolID = 'image' === $classname ? self::_newImagePool($vars) : null;
-                    $placesBefore = StoragePools::places(self::_placedImages($class, $classname));
+                    $placesBefore = self::_places($classname, self::_placedItems($class, $classname));
                     // Store the data and recreate.
                     // If failed present so.
                     if ($class->save()) {
                         $id = $class->get('id');
                         Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
-                        // Also with no pool, as on v2, which has no field for it:
-                        // it checks the storage groups and the master node.
-                        if ('image' === $classname) {
+                        if ('id' === (self::PLACED[$classname][1] ?? '')) {
                             try {
-                                list($groupIDs, $nodeID) = StoragePools::groupsAndMaster((int)$id);
-                                StoragePools::assignNewImage((int)$id, $groupIDs, $nodeID, $poolID);
+                                StoragePools::assertItemSeen((int)$id, $classname);
+                                if (null !== $poolID) {
+                                    list($groupIDs, $nodeID) = StoragePools::groupsAndMaster((int)$id);
+                                    StoragePools::assignNewImage((int)$id, $groupIDs, $nodeID, $poolID);
+                                }
                             } catch (\RuntimeException $e) {
                                 throw RouteStoragePools::groupRefusal($e, 'storageGroupIds');
                             }
@@ -4386,6 +4410,11 @@ final class RouteEntityWrite extends FOGBase
                 json_encode(['error' => $e->getMessage()])
             );
         } catch (\RuntimeException $e) {
+            // #4165: a storage group that the user cannot see.
+            $refusal = RouteStoragePools::refusal($e);
+            if (null !== $refusal) {
+                throw $refusal;
+            }
             // Covers SnapinSaveException (subclass) and any SSH/SFTP failure.
             // The text names a storage node address and a remote path, so
             // it goes to the log and the emitter redacts the body.

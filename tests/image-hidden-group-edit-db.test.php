@@ -33,66 +33,12 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 
-require_once __DIR__ . '/lib/api-write-safety-db.php';
-require_once __DIR__ . '/lib/edit-field-db.php';
-require_once __DIR__ . '/lib/pages-filter-input-array-fixture.php';
+require_once __DIR__ . '/lib/hidden-group-rig.php';
 
 use FOG\Items\Image;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\StorageGroupManagement;
 use FOG\Router\Route;
-
-/** The plugin that hides one record: `class:id`, or `class:id:lists` when it filters lists too. */
-class HiddenGroupPlugin
-{
-    const PERMS = ['image.*', 'storagegroup.*', 'storagenode.*'];
-    /** Storage group 1 or its master node. */
-    const FIRST = ['storagenode:71', 'storagegroup:1', 'storagenode:71:lists', 'storagegroup:1:lists'];
-    /** Storage group 2 or its master node. */
-    const SECOND = ['storagenode:72', 'storagegroup:2', 'storagenode:72:lists', 'storagegroup:2:lists'];
-    /** @var string */
-    public static $what = '';
-
-    public static function set(string $what): void
-    {
-        self::$what = $what;
-        FogTestHarness::setStatic('Authorization', '_permCache', [1 => '' === $what ? ['*'] : self::PERMS]);
-    }
-
-    public static function register(): void
-    {
-        FogTestHarness::getStatic('FOGBase', 'HookManager')->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
-            if (0 === strpos(self::$what . ':', $arguments['node'] . ':' . $arguments['id'] . ':')) {
-                $arguments['allowed'] = false;
-            }
-        });
-        FogTestHarness::getStatic('FOGBase', 'HookManager')->register('API_SCOPE_WHERE', static function ($arguments) {
-            list($class, $id, $lists) = explode(':', self::$what . '::');
-            if ('lists' === $lists && $class === $arguments['classname']) {
-                $arguments['where'] = $arguments['idExpr'] . ' <> ' . (int)$id;
-            }
-        });
-    }
-}
-
-/** A read of a storage group asks whether its nodes answer: no. */
-class HiddenGroupOffline
-{
-    public function isAvailable($ip, $timeout = 1, $port = -1)
-    {
-        return [false];
-    }
-}
-
-/** The child of a request calls this before the route runs. */
-function apiRouteRigHook($db)
-{
-    FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new HiddenGroupOffline());
-    if ('' !== (string)getenv('GROUP_HIDE')) {
-        HiddenGroupPlugin::$what = (string)getenv('GROUP_HIDE');
-        HiddenGroupPlugin::register();
-    }
-}
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -104,25 +50,10 @@ if ('' === problemCgiBinary()) {
     FogTestHarness::failIfCiLacksCgi('the image storage group requests did not run');
     $t->skip('image hidden group edit: no php-cgi binary');
 }
-FogTestHarness::boot('image-hidden-group-edit-db');
-$db = wsafeSetup();
-$pdo = wsafePdo($db);
-$pdo->exec("SET SESSION sql_mode = ''");
-$own = efdConnect($db);
-$own->exec("SET SESSION sql_mode = ''");
-efdBind($own, $db);
-FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new HiddenGroupOffline());
-HiddenGroupPlugin::register();
+list($db, $pdo) = hiddenGroupBoot('image-hidden-group-edit-db');
 
 $pdo->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (1, 'Single Disk', 'n')");
 $pdo->exec("INSERT INTO imagePartitionTypes (imagePartitionTypeID, imagePartitionTypeName, imagePartitionTypeValue) VALUES (1, 'Everything', 'all')");
-// Group 1 is the default one: an image in no group uses it. The node of a
-// group has another number, so an answer that names it is found.
-$pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'first'), (2, 'second'), (3, 'third')");
-foreach ([71 => 1, 72 => 2, 73 => 3] as $id => $group) {
-    $pdo->exec('INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmIsMasterNode, ngmIsEnabled, ngmHostname, ngmRootPath,'
-        . " ngmFTPPath, ngmUser, ngmPass, ngmMaxClients) VALUES ($id, 'store$id', $group, '1', '1', '192.0.2.$id', '/images', '/images', 'fog', 'x', 10)");
-}
 /**
  * One image, in these groups: id => primary. Its archive is on node 73.
  */
@@ -156,17 +87,7 @@ $images = static function () use ($pdo): int {
 
 // ---- The writes. Each answers [status, body as text].
 $api = static function (string $method, string $path, ?array $body, string $what) use ($db): array {
-    $r = wsafeRequest(
-        __FILE__,
-        $db,
-        $method,
-        '/fog/' . $path,
-        null === $body ? '' : (string)json_encode($body),
-        ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER]
-        + ('' === $what ? [] : ['GROUP_HIDE' => $what, 'SNAP_PERMS' => implode(',', HiddenGroupPlugin::PERMS)]),
-        false
-    );
-    return [$r['status'], $r['body']];
+    return hiddenGroupApi($db, $method, $path, $body, $what);
 };
 $imagePage = static function () {
     return new class extends ImageManagement {
@@ -180,17 +101,7 @@ $groupPage = static function () {
 };
 /** Posts one tab of an edit page, or a method of the image page. */
 $post = static function (string $node, int $id, string $tab, array $fields, string $what, string $method = 'editPost') use ($imagePage, $groupPage): array {
-    HiddenGroupPlugin::set($what);
-    efdRequest($node, $tab, $fields);
-    $GLOBALS['filter_input_array_fixture'] = $fields;
-    $GLOBALS['id'] = $id;
-    $page = 'image' === $node ? $imagePage() : $groupPage();
-    try {
-        $page->$method();
-    } catch (EfdSent $e) {
-        return [$e->status, (string)json_encode($e->body)];
-    }
-    return [0, ''];
+    return hiddenGroupPost('image' === $node ? $imagePage : $groupPage, $node, $id, $tab, $fields, $what, $method);
 };
 $legacy = ['unversioned' => 'image', 'v1' => 'api/v1/image'];
 /** The whole object as this user reads it on v2, with changes. */

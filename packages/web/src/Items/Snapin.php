@@ -24,6 +24,7 @@ use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Util\SyncPathRules;
 use FOG\Util\UploadLimit;
 
@@ -426,7 +427,7 @@ class Snapin extends FOGController
      *  - \InvalidArgumentException — bad/missing/duplicate name,
      *    missing file, reserved filename ('ssl'), or upload error
      *  - \RuntimeException — SSH connect, SFTP mkdir, delete, or put
-     *    failure
+     *    failure; with code 404, a storage group that the user cannot see
      *  - SnapinSaveException — $Snapin->save() returned false after
      *    the file was already on the node (leaves an orphaned file
      *    behind; matches existing UI behavior)
@@ -512,6 +513,8 @@ class Snapin extends FOGController
         // both. Was an open-coded copy of the 'ssl' check plus the
         // normalization regex, which let '.' through (035 / 2.3.1).
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
+        // Before the name is checked on the group, or a node is asked (#4165).
+        StoragePools::assertGroupsSeen([$storagegroup]);
         $StorageNode = $verifiedFile === null ? (new StorageGroup($storagegroup))->getMasterStorageNode() : null;
         if ($uploadfile) {
             // Scorecard row 22: another snapin row that names this file on

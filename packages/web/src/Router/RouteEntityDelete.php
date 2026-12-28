@@ -321,13 +321,16 @@ final class RouteEntityDelete extends FOGBase
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
             // instead of a bare row delete that orphaned every association.
-            if (!$isAsked || 'imageassociation' !== $classname || !StoragePools::canHidePlace()) {
+            if (!$isAsked
+                || !in_array($classname, ['imageassociation', 'snapingroupassociation'], true)
+                || !StoragePools::canHidePlace()
+            ) {
                 return self::deletemass($class, $whereItems);
             }
-            // An image that loses its last storage group goes to the default
-            // one (#4165).
+            // An image or a snapin that loses its last storage group goes to
+            // the default one (#4165).
             return self::$DB->retryTransaction(static function () use ($class, $classname, $whereItems, $entity) {
-                $before = StoragePools::places(RouteEntityWrite::_placedImages($entity, $classname));
+                $before = RouteEntityWrite::_places($classname, RouteEntityWrite::_placedItems($entity, $classname));
                 $deleted = self::deletemass($class, $whereItems);
                 RouteEntityWrite::_assertPlacesSeen($classname, $before);
                 return $deleted;
