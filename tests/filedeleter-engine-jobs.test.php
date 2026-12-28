@@ -18,6 +18,8 @@
  *     queue does not run in it. The connection opens for it and closes.
  *  3. Not when the queue is turned off, and not on a storage node. A delete
  *     that a stopped service left is looked for with the queue off too.
+ *  4. After a pass, the wait of FileDeleter and of SyncReplicator runs no
+ *     query before it connects, with an empty settings cache (#4086).
  *
  * Usage: php tests/filedeleter-engine-jobs.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -29,6 +31,7 @@ FogTestHarness::boot('filedeleter-engine-jobs');
 
 use FOG\Service\FileDeleter;
 use FOG\Service\NodeWrites;
+use FOG\Service\SyncReplicator;
 
 /** The answer to one read of the jobs. The code wants a real statement. */
 class EngineJobStatement extends \PDOStatement
@@ -92,6 +95,8 @@ class EngineJobDb extends FogFakeDb
     public $leftFails;
     /** @var \Exception|null what a statement for the queue throws */
     public $queueFails;
+    /** @var string[] the statements that ran while no link was open */
+    private $_unlinked = [];
     /** @var string[] 'left', 'jobs', 'job' (one read again: its pass runs) and 'queue' */
     private $_events = [];
 
@@ -125,6 +130,17 @@ class EngineJobDb extends FogFakeDb
         $this->_events = [];
         return $events;
     }
+    /**
+     * The statements since the last call that ran while no link was open.
+     *
+     * @return string the statements, in order
+     */
+    public function takeUnlinked(): string
+    {
+        $unlinked = implode('; ', $this->_unlinked);
+        $this->_unlinked = [];
+        return $unlinked;
+    }
     public function link()
     {
         if (!FogTestHarness::getStatic('PDODB', '_link')) {
@@ -135,6 +151,9 @@ class EngineJobDb extends FogFakeDb
     }
     public function query($sql, $a = [], $params = [])
     {
+        if (!FogTestHarness::getStatic('PDODB', '_link')) {
+            $this->_unlinked[] = $sql;
+        }
         if (false !== strpos($sql, 'fileDeleteQueue')) {
             $this->note('queue', $this->queueFails);
         }
@@ -152,6 +171,19 @@ class EngineJobService extends FileDeleter
     public function idle(): void
     {
         // A time already past: the wait before the look is the short one.
+        $this->waitUntilDue(new \DateTime('-1 hour'));
+    }
+}
+
+/** The sync service, with no start-up. */
+class IdleSyncService extends SyncReplicator
+{
+    public function __construct()
+    {
+    }
+    /** One turn of the loop of run() between two passes. */
+    public function idle(): void
+    {
         $this->waitUntilDue(new \DateTime('-1 hour'));
     }
 }
@@ -279,5 +311,35 @@ list($service, $db) = $new();
 $service->idle();
 $t->check('a storage node never looks, and opens no connection', '' === $db->take() && 0 === $db->connects);
 NodeWrites::useForTest();
+
+// ----- 4. no query on the closed connection, with the real answer of active()
+
+define('DATABASE_USERNAME', 'fog');
+$ticks = [EngineJobService::class => $tick, IdleSyncService::class => new \ReflectionProperty(SyncReplicator::class, '_nextApplyTick')];
+foreach ($ticks as $class => $nextTick) {
+    $nextTick->setAccessible(true);
+    // The user of the storage nodes: another one, then the one of this install.
+    foreach (['fogstorage' => 1, 'fog' => 0] as $nodeUser => $connects) {
+        list(, $db) = $new();
+        $db->responder = static function (string $sql) use ($nodeUser): ?array {
+            return false === strpos($sql, 'FOG_STORAGENODE_MYSQLUSER') ? null
+                : [['settingKey' => 'FOG_STORAGENODE_MYSQLUSER', 'settingValue' => $nodeUser]];
+        };
+        FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+        $service = new $class();
+        // As run() does it: connect, one pass, and release.
+        $service->waitDbReady();
+        $service->serviceRun();
+        FogTestHarness::setStatic('PDODB', '_link', null);
+        FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+        $nextTick->setValue($service, 0);
+        $db->connects = 0;
+        $db->takeUnlinked();
+        $service->idle();
+        $got = $db->takeUnlinked();
+        $t->check("$class, node user $nodeUser: the wait runs no query before it connects: $got", '' === $got);
+        $t->check("$class, node user $nodeUser: the wait opens $connects connections: $db->connects", $connects === $db->connects);
+    }
+}
 
 $t->finish();
