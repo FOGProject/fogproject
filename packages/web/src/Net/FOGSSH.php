@@ -31,6 +31,7 @@ use FOG\Util\SyncPathRules;
  * @method array|false sftp_lstat(string $path) ssh2_sftp_lstat(), via __call
  * @method string|false sftp_realpath(string $path) ssh2_sftp_realpath(), via __call
  * @method bool sftp_mkdir(string $dirname, int $mode = 0777, bool $recursive = false) ssh2_sftp_mkdir(), via __call
+ * @method bool sftp_rmdir(string $dirname) ssh2_sftp_rmdir(), via __call
  * @method bool sftp_rename(string $from, string $to) ssh2_sftp_rename(), via __call
  * @method bool auth_pubkey_file(string $username, string $pubkeyfile, string $privkeyfile) ssh2_auth_pubkey_file(), via __call
  */

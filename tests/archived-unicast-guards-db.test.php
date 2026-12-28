@@ -242,7 +242,7 @@ foreach (['Current' => $currentTask, 'archived' => []] as $copy => $readIo) {
     }
 }
 $checks->check('content: each refused read logs why the pool was refused',
-    4 === substr_count((string)@file_get_contents($faultLog), 'FOG content: task 20: Filesystem UUID does not match'));
+    4 === substr_count((string)@file_get_contents($faultLog), 'FOG content: task 20: The disk of the storage pool '));
 $db->exec('UPDATE imageArchive SET iaPathID = NULL WHERE iaImageID = 10 AND iaGeneration = 0');
 $db->exec('DELETE FROM imageOnNode WHERE ionImageID = 10');
 $db->exec('DELETE FROM storageNodePaths WHERE snpID = 31');

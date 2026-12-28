@@ -2616,7 +2616,7 @@ class TaskQueue extends TaskingElement
         }
         // A token was minted, but FOS may not have used it: a lost or unusable
         // reply leaves FOS on NFS, and dev-https/<MAC> stays as prepareFolder()
-        // made it, empty. Moving that over the image would delete the previous
+        // left it, with no new file. Moving that over the image would delete the previous
         // image for nothing. So the staging folder must hold a committed file
         // (not a .part, not a dotfile), or the checkout fails and both stay.
         if ($staged) {

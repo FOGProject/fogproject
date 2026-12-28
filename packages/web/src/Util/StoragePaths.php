@@ -37,6 +37,13 @@ class StoragePaths extends FOGBase
      */
     const POOL_PATH = '~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D';
     /**
+     * For how many seconds a recorded "not mounted" of another node refuses a
+     * deploy.
+     *
+     * @var int
+     */
+    const FACTS_AGE = 3600;
+    /**
      * The answer of lockPlaces() before the first save of asOneChange().
      *
      * @var array|null
@@ -104,13 +111,18 @@ class StoragePaths extends FOGBase
             if ((int)$row['moving']) {
                 throw new \RuntimeException(_('The image is being moved on this storage node.'));
             }
-            if ((int)$row['isExternal'] || !(int)$row['poolEnabled'] || '' === (string)$row['poolPath']) {
+            if (!(int)$row['isExternal'] && !(int)$row['poolEnabled'] && '' !== (string)$row['poolPath']) {
+                throw new \RuntimeException(sprintf(_('The storage pool %s is turned off.'), (string)$row['poolPath']));
+            }
+            if ((int)$row['isExternal'] || '' === (string)$row['poolPath']) {
                 throw new \RuntimeException(sprintf(
                     _('Assigned storage path %s is unavailable on this node.'),
                     (string)($row['poolPath'] ?? $row['poolID'])
                 ));
             }
-        } elseif ('' === (string)$row[$pool . 'Path'] || ('default' === $pool && !(int)$row['defaultEnabled'])) {
+        } elseif ('default' === $pool && !(int)$row['defaultEnabled'] && '' !== (string)$row['defaultPath']) {
+            throw new \RuntimeException(sprintf(_('The storage pool %s is turned off.'), (string)$row['defaultPath']));
+        } elseif ('' === (string)$row[$pool . 'Path']) {
             throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable.'), (string)$row[$pool . 'Path']));
         }
 
@@ -801,8 +813,22 @@ class StoragePaths extends FOGBase
      */
     private static function selection(int $imageID, int $nodeID)
     {
+        return self::selections($imageID, 'WHERE n.ngmID = ?', [$nodeID])[0] ?? false;
+    }
+
+    /**
+     * selection() for each node that a condition gives.
+     *
+     * @param string    $where The condition on nfsGroupMembers n.
+     * @param list<int> $binds Its values.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function selections(int $imageID, string $where, array $binds): array
+    {
         return self::statement(
-            'SELECT n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacyFtpPath, n.ngmIsExternal AS isExternal, '
+            'SELECT n.ngmID AS nodeID, n.ngmGroupID AS groupID, n.ngmMemberName AS nodeName, n.ngmHostname AS nodeAddress, '
+            . 'n.ngmIsEnabled AS nodeEnabled, n.ngmMaxClients AS maxClients, n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacyFtpPath, n.ngmIsExternal AS isExternal, '
             . 'i.ionImageID AS imageID, i.ionMoving AS moving, i.ionPathID AS poolID, '
             . 'p.snpPath AS poolPath, p.snpFtpPath AS poolFtpPath, p.snpEnabled AS poolEnabled, p.snpFilesystemUUID AS poolUuid, '
             . 'd.snpID AS defaultID, d.snpPath AS defaultPath, d.snpFtpPath AS defaultFtpPath, d.snpEnabled AS defaultEnabled, '
@@ -811,9 +837,9 @@ class StoragePaths extends FOGBase
             . 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ? '
             . 'LEFT JOIN storageNodePaths p ON p.snpID = i.ionPathID AND p.snpNodeID = n.ngmID '
             . 'LEFT JOIN storageNodePaths d ON d.snpNodeID = n.ngmID AND d.snpDefault = 1 '
-            . 'WHERE n.ngmID = ?',
-            [$imageID, $nodeID]
-        )->fetchAll(\PDO::FETCH_ASSOC)[0] ?? false;
+            . $where,
+            array_merge([$imageID], $binds)
+        )->fetchAll(\PDO::FETCH_ASSOC);
     }
 
     /**
@@ -902,7 +928,7 @@ class StoragePaths extends FOGBase
     public static function assertFilesystem(string $path, ?string $expectedUuid): void
     {
         if (null !== $expectedUuid && self::filesystemUuid($path) !== $expectedUuid) {
-            throw new \RuntimeException(sprintf(_('Filesystem UUID does not match storage path %s.'), $path));
+            throw new \RuntimeException(sprintf(_('The disk of the storage pool %s is not mounted, or another disk is mounted there.'), $path));
         }
     }
 
@@ -1197,6 +1223,132 @@ class StoragePaths extends FOGBase
             throw new DeployRefused($refusal);
         }
         return $poolID;
+    }
+
+    /**
+     * Refuse a deploy before its task is made, when no storage node can serve
+     * the image: each copy is in a storage pool that is turned off, or is not
+     * mounted (#4172). Each writer of a new deploy of the current generation
+     * asks this.
+     *
+     * One copy that can serve, or that nobody knows about, lets the deploy
+     * start. The computer still asks its own node at its boot, and that check
+     * decides. This one asks no node over SSH.
+     *
+     * @param object $image       The image that holds the files.
+     * @param int    ...$groupIDs The storage groups of the deploy. A location
+     *                            can choose one that the image is not in. An ID
+     *                            below 1 is none.
+     *
+     * @throws DeployRefused code 400
+     * @throws \PDOException when a read fails, so nothing starts
+     */
+    public static function assertDeployable($image, int ...$groupIDs): void
+    {
+        $imageID = (int)$image->get('id');
+        if ($imageID < 1) {
+            return;
+        }
+        // Plain SQL: a list of the API leaves out the nodes that the user
+        // cannot see, and a computer can still get the image from those. An
+        // image with no group row is on the lowest group.
+        $rows = self::selections(
+            $imageID,
+            'WHERE n.ngmGroupID IN (SELECT igaStorageGroupID FROM imageGroupAssoc WHERE igaImageID = ?) '
+            . 'OR (n.ngmGroupID = (SELECT MIN(ngID) FROM nfsGroups) '
+            . 'AND NOT EXISTS (SELECT 1 FROM imageGroupAssoc WHERE igaImageID = ?)) '
+            . ($groupIDs ? 'OR n.ngmGroupID IN (' . implode(',', array_fill(0, count($groupIDs), '?')) . ') ' : '')
+            . 'ORDER BY n.ngmIsMasterNode DESC, n.ngmID',
+            array_merge([$imageID, $imageID], array_values($groupIDs))
+        );
+        // As StorageGroup::deployNodeIDs(): the enabled nodes of a group with
+        // client slots, or every node when it has none.
+        $isUsable = static function (array $row): bool {
+            return 1 === (int)$row['nodeEnabled'] && (int)$row['maxClients'] > 0;
+        };
+        $served = array_column(array_filter($rows, $isUsable), 'groupID', 'groupID');
+        $refusal = '';
+        foreach ($rows as $row) {
+            if (isset($served[$row['groupID']]) && !$isUsable($row)) {
+                continue;
+            }
+            $why = self::whyNotServed($row);
+            if ('' === $why) {
+                return;
+            }
+            $refusal = $refusal ?: self::deployRefusal($image, $row, $why);
+        }
+        if ('' !== $refusal) {
+            throw new DeployRefused($refusal, HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
+    }
+
+    /**
+     * Why a node cannot serve the copy of an image, from what is known now.
+     *
+     * Only a pool that is off, or a disk that is not there, is a reason. A
+     * folder of the node itself is judged by its switch only.
+     *
+     * @param array<string, mixed> $row A row of selections().
+     *
+     * @return string 'off', 'gone' (this machine), 'recorded' (another node),
+     *                or '' when it can serve or nobody knows
+     */
+    private static function whyNotServed(array $row): string
+    {
+        $pool = self::selectedPool($row);
+        if ('legacy' === $pool || (int)$row['isExternal'] || (int)$row['moving'] || '' === (string)$row[$pool . 'Path']) {
+            return '';
+        }
+        if (!(int)$row[$pool . 'Enabled']) {
+            return 'off';
+        }
+        $path = rtrim((string)$row[$pool . 'Path'], '/');
+        $uuid = self::normalizeUuid((string)$row[$pool . 'Uuid']);
+        if (null === $uuid || self::isOwnRow($row, $pool) || !self::isManaged($row, $pool)) {
+            return '';
+        }
+        if (FosTlsPin::ownsHost((string)$row['nodeAddress'])) {
+            // The disk is on this machine, so the answer is the one of now.
+            $found = self::filesystemUuid($path);
+            return !is_dir($path) || (null !== $found && $found !== $uuid) ? 'gone' : '';
+        }
+        // The answer that was read last. An old one says too little: the disk
+        // can be back since then, and nothing reads the node again on its own.
+        $facts = StoragePools::lastFacts(new StorageNode((int)$row['nodeID']));
+        if (null === $facts || abs(time() - (int)$facts['at']) > self::FACTS_AGE) {
+            return '';
+        }
+        $state = StoragePools::state(
+            ['path' => $path, 'own' => false, 'filesystemUUID' => $uuid, 'enabled' => true, 'minFree' => 0],
+            $facts
+        );
+        return 'notmounted' === $state['key'] ? 'recorded' : '';
+    }
+
+    /**
+     * What a user reads when no storage node can serve an image. The pool and
+     * the node have a name only for a user who can see the node.
+     *
+     * @param object               $image The image.
+     * @param array<string, mixed> $row   A row of selections().
+     * @param string               $why   From whyNotServed().
+     */
+    private static function deployRefusal($image, array $row, string $why): string
+    {
+        $name = WimEdition::shownName((int)$image->get('id'), (string)$image->get('name'));
+        if (!self::canName((int)$row['nodeID'])) {
+            return sprintf(
+                _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.'),
+                $name
+            );
+        }
+        $texts = [
+            'off' => _('The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node can serve it.'),
+            'gone' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node can serve it.'),
+            'recorded' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
+        ];
+        return sprintf($texts[$why], $name, $row[self::selectedPool($row) . 'Path'], $row['nodeName']);
     }
 
     /**
@@ -2398,17 +2550,21 @@ class StoragePaths extends FOGBase
 
     /**
      * Remove a pool that is not the default and that nothing uses. It can be the
-     * record of the node's own folder. The files stay.
+     * record of the node's own folder. The images and other files stay.
+     *
+     * @param callable|null $clear Runs after each check of the records and before
+     *   the delete, with the pool that goes. The lock on the pool stops a new
+     *   capture to it. It throws to refuse.
      *
      * @return array{path: string, own: bool, default: bool, enabled: bool, minFree: int, uuid: string}
      *   the pool that is gone
      *
      * @throws \RuntimeException code 404 or 409
      */
-    public static function removePool(int $nodeID, int $pathID): array
+    public static function removePool(int $nodeID, int $pathID, ?callable $clear = null): array
     {
         self::assertMainServer();
-        return self::$DB->transaction(static function () use ($nodeID, $pathID): array {
+        return self::$DB->transaction(static function () use ($nodeID, $pathID, $clear): array {
             $pool = self::lockPool(self::lockNativeNode($nodeID), $pathID);
             if ($pool['default']) {
                 throw new \RuntimeException(_('The default storage pool cannot be removed. Make another pool the default first.'), HTTPResponseCodes::HTTP_CONFLICT);
@@ -2423,7 +2579,7 @@ class StoragePaths extends FOGBase
                     // A held row waits for its entry, so it cannot finish.
                     null !== $queued['fdqHoldDoID']
                         ? _('The files of the image %s in Recently Deleted are in this storage pool. Restore the image or delete it permanently in Recently Deleted before removing this storage pool.')
-                        : _('Finish or cancel the queued image delete for %s before removing this storage pool.'),
+                        : _('The files of the image %s are in this storage pool, and their delete still waits. It runs by itself. Remove the storage pool after that. To see the delete or to cancel it, open Task Management, tab Queued Path Deletions.'),
                     $queued['fdqPathName']
                 ), HTTPResponseCodes::HTTP_CONFLICT);
             }
@@ -2475,6 +2631,9 @@ class StoragePaths extends FOGBase
                         throw new \RuntimeException(_('An archived generation in Recently Deleted is using this storage pool'), HTTPResponseCodes::HTTP_CONFLICT);
                     }
                 }
+            }
+            if (null !== $clear) {
+                $clear($pool);
             }
             self::statement('DELETE FROM imageArchiveStats WHERE iasNodeID = ? AND iasStoreID = ?', [$nodeID, $pathID]);
             self::statement('DELETE FROM storageNodePaths WHERE snpID = ? AND snpNodeID = ?', [$pathID, $nodeID]);

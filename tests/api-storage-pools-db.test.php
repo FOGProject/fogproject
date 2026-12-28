@@ -222,7 +222,7 @@ foreach ($apis as $label => $api) {
     [$status] = $ask($api, 'PATCH', "3/pools/$own", ['default' => true]);
     $t->check("$label, the own folder is the default again: $status", 200 === $status);
     [$status, $got] = $ask($api, 'DELETE', "3/pools/$id");
-    $t->check("$label, remove answers the notice only: $status", 200 === $status && ['notice' => $notice] === $got && 1 === count($rows()[0]));
+    $t->check("$label, remove answers the notice only: $status", 200 === $status && ['notice'] === array_keys($got) && 0 === strpos($got['notice'], $notice) && 1 === count($rows()[0]));
     // The add, four changes and the remove.
     $t->check("$label, each change has its audit row", 6 === count($rows()[1]));
 

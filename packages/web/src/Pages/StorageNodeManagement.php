@@ -2613,7 +2613,10 @@ class StorageNodeManagement extends FOGPage
             . '<details class="mt-3" id="storagenode-pools-node"><summary>' . _('On the node') . '</summary>'
             . '<p class="mt-2">' . _('Run these commands on the node, as root. FOG never runs them from this page.') . '</p>'
             . '<ol><li><p>'
-            . _('Mount the disk and put it in /etc/fstab first. Then make the folders of the pool, and give them to the storage account:')
+            . sprintf(
+                _('Mount the disk and put it in /etc/fstab first. Then make the folders of the pool, and give them to the storage account %s:'),
+                '<strong>' . \Initiator::e($account) . '</strong>'
+            )
             . '</p><div id="storagenode-pools-commands"></div></li>'
             . '<li><p>'
             . _('Run the FOG installer again on this node, in the bin folder of the FOG source. It writes the NFS exports, the .mntcheck files and the web server entry:')
@@ -2798,15 +2801,21 @@ class StorageNodeManagement extends FOGPage
             case 'uuid':
                 return [_('FOG has no filesystem UUID for this pool. Remove this pool, and add it again.'), null];
             case 'owner':
-                return [_('The storage account does not own this folder. Correct it as root on the node.'), $command];
+                return [sprintf(_('The storage account %s does not own this folder. Correct it as root on the node.'), $account), $command];
             case 'writable':
                 return [
-                    _('The storage account cannot write to this folder. Check that its disk is not mounted read-only, and correct it as root on the node.'),
+                    sprintf(
+                        _('The storage account %s cannot write to this folder. Check that its disk is not mounted read-only, and correct it as root on the node.'),
+                        $account
+                    ),
                     null === $command ? null : "chmod u+rwx $path"
                 ];
             default:
                 return [
-                    _('This folder has no dev folder that the storage account owns and can write to. Correct it as root on the node.'),
+                    sprintf(
+                        _('This folder has no dev folder that the storage account %s owns and can write to. Correct it as root on the node.'),
+                        $account
+                    ),
                     $command
                 ];
         }
@@ -2983,6 +2992,9 @@ class StorageNodeManagement extends FOGPage
             . '<dl class="mb-0 d-none" id="storagenode-pool-facts">' . $facts . '</dl>'
             . '<p class="d-none" id="storagenode-pool-passed">' . _('FOG can use this folder.') . '</p>'
             . '<ul class="text-danger text-break" id="storagenode-pool-problems"></ul>'
+            . '<div class="d-none" id="storagenode-pool-command"><p>'
+            . _('Mount the disk first. Then run this command on the node, as root, and check the folder again. FOG never runs it from this page.')
+            . '</p><pre class="user-select-all"></pre></div>'
             . '</div>'
             . '<div class="form-check d-none" id="storagenode-pool-shared">'
             . self::_poolCheckbox('poolshared', _('Use a folder on this disk'))
@@ -3027,7 +3039,7 @@ class StorageNodeManagement extends FOGPage
             'storagenode-pool-remove-modal',
             _('Remove storage pools'),
             '<p>'
-            . _('FOG stops using this folder. The files on the disk stay. The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk.')
+            . _('FOG stops using this folder and deletes the uploads of captures that were cut off. The other files on the disk stay. The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk.')
             . '</p><ul class="text-break mb-0" id="storagenode-pool-remove-list" aria-live="polite"></ul>',
             self::makeButton('storagenode-pool-remove', _('Remove'), 'btn btn-danger float-end', 'type="button"'),
             'danger'
@@ -3074,8 +3086,9 @@ class StorageNodeManagement extends FOGPage
      */
     public function poolcheckPost()
     {
-        $this->_poolSub(_('Storage Pool Check Fail'), true, static function (int $id): array {
-            $looked = StoragePools::check($id, self::_postedPoolPath());
+        $this->_poolSub(_('Storage Pool Check Fail'), true, function (int $id): array {
+            $path = self::_postedPoolPath();
+            $looked = StoragePools::check($id, $path);
             $facts = $looked['facts'] ?? [];
             $uuid = (string)($facts['uuid'] ?? '');
             return [
@@ -3084,6 +3097,9 @@ class StorageNodeManagement extends FOGPage
                 // The shared disk is a problem in the list that the user can
                 // confirm.
                 'passed' => count($looked['problems']) === (int)$looked['needsShared'],
+                // Never for a folder that cannot be a pool, such as /etc: a
+                // person runs it as root.
+                'command' => $looked['needsFolder'] ? (string)self::_poolCommand($path, (string)$this->obj->get('user')) : '',
                 'type' => trim(($facts['type'] ?? '') . ('' === $uuid ? '' : " ($uuid)")),
                 'mount' => $facts['target'] ?? '',
                 'size' => isset($facts['total']) ? self::formatByteSize($facts['total']) : ''
@@ -3163,7 +3179,8 @@ class StorageNodeManagement extends FOGPage
         self::methodNotAllowed();
     }
     /**
-     * Removes one storage pool. The files on the disk stay.
+     * Removes one storage pool. The files on the disk stay, except the uploads
+     * of captures that were cut off.
      *
      * @return void
      */

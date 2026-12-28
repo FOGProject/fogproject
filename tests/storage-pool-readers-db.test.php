@@ -316,14 +316,14 @@ $log = (string)file_get_contents("$base.log");
 $t->check('the log names the node and the pool', false !== strpos($log, "storage node node1: the storage pool $pool is not mounted"));
 
 foreach ([
-    'a pool that is off' => ['UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 2', "409 Assigned storage path $pool is unavailable on this node."],
+    'a pool that is off' => ['UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 2', "409 The storage pool $pool is turned off."],
     'an image that moves' => ['UPDATE `imageOnNode` SET `ionMoving` = 1', '409 The image is being moved on this storage node.'],
     'a pool with no UUID' => [
         'UPDATE `storageNodePaths` SET `snpFilesystemUUID` = NULL WHERE `snpID` = 2', '409 The capture storage pool is unavailable.'
     ],
     'a default pool that is off' => [
         'DELETE FROM `imageOnNode`; UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 1',
-        "409 Default storage path $main is unavailable."
+        "409 The storage pool $main is turned off."
     ],
 ] as $what => list($change, $want)) {
     foreach (['place', 'read', 'import'] as $call) {

@@ -287,6 +287,7 @@ function open(html, hash) {
   check('Add is on after a check that passed', !p.isOff('#storagenode-pool-add'));
   same('the facts are text', ['ext4 (abcd-1234)', '/da<b>ta', '1.00 TiB'],
     p.$('#storagenode-pool-facts dd').toArray().map(function(dd) { return p.$(dd).text(); }));
+  check('a folder that passed has no command', !p.shows('#storagenode-pool-command'));
   check('and show, with no checkbox', p.shows('#storagenode-pool-facts') && p.shows('#storagenode-pool-passed') && !p.shows('#poolshared'));
   p.type('#poolpath', '/data/new2');
   check('another text turns Add off, and the facts go', p.isOff('#storagenode-pool-add') && !p.shows('#storagenode-pool-facts'));
@@ -296,11 +297,16 @@ function open(html, hash) {
   await settle();
   check('an answer for an old text is not used', p.isOff('#storagenode-pool-add') && !p.shows('#storagenode-pool-facts'));
   p.click('#storagenode-pool-check');
-  p.last().reply(200, {passed: false, needsShared: false, problems: ['<b>one</b>', 'two'], type: '', mount: '', size: ''});
+  p.last().reply(200, {passed: false, needsShared: false, problems: ['<b>one</b>', 'two'], command: "mkdir -p '/data/<b>'", type: '', mount: '', size: ''});
   await settle();
   same('each problem shows, as text', ['<b>one</b>', 'two'],
     p.$('#storagenode-pool-problems li').toArray().map(function(li) { return p.$(li).text(); }));
   check('and Add is off', p.isOff('#storagenode-pool-add') && !p.shows('#storagenode-pool-facts'));
+  check('the command shows', p.shows('#storagenode-pool-command'));
+  same('as text', "mkdir -p '/data/<b>'", p.$('#storagenode-pool-command pre').text());
+  p.type('#poolpath', '/data/new4');
+  check('another text hides the command', !p.shows('#storagenode-pool-command') && '' === p.$('#storagenode-pool-command pre').text());
+  p.type('#poolpath', '/data/new3');
   p.click('#storagenode-pool-check');
   p.last().reply(500, {error: 'x'});
   await settle();

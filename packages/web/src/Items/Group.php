@@ -2078,6 +2078,12 @@ class Group extends FOGController
                     $archiveGeneration,
                     (int)$family
                 );
+                if (null === $archiveGeneration) {
+                    // Before anything is canceled or written.
+                    StoragePaths::assertDeployable($Image, ...array_map(static function (array $bucket): int {
+                        return (int)$bucket['group']->get('id');
+                    }, array_values($buckets)));
+                }
                 // Each host against the generation's own architecture, before
                 // anything is canceled or written. Current has no such check
                 // in a group deploy.
@@ -2366,7 +2372,11 @@ class Group extends FOGController
                 // insertBatch() skips Task::save(), so each image of the rows
                 // is checked here, before the cancels below (#3973).
                 foreach (array_filter(array_unique(array_column($rowImages, 'imageID'))) as $rowImageID) {
-                    ImagingEngine::assertWimMedia(new Image($rowImageID));
+                    $RowImage = new Image($rowImageID);
+                    ImagingEngine::assertWimMedia($RowImage);
+                    if ($TaskType->isDeploy) {
+                        StoragePaths::assertDeployable($RowImage);
+                    }
                 }
                 // Past the one-host check: cancel the leftover snapins of the
                 // hosts being tasked, just before their task rows are written

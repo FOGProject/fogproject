@@ -3103,6 +3103,9 @@ class Host extends FOGController
                 // The last refusal before the first write (#3973). An
                 // archived generation is Partclone, whatever the image is now.
                 if (null === $archiveGeneration && null === $multicastGeneration && !$archivedJoin) {
+                    if (!$isCapture) {
+                        StoragePaths::assertDeployable($Image, (int)$StorageGroup->get('id'));
+                    }
                     ImagingEngine::assertWimMedia($Image);
                 }
                 // A picked image leaves the host alone: its assigned image

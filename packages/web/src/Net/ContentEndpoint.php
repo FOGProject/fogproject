@@ -1721,7 +1721,7 @@ class ContentEndpoint extends FOGBase
         $prefix = $found['prefix'];
         try {
             if ('reset' === $op) {
-                return self::_uploadReset($dir, $io);
+                return self::_uploadReset($dir, $prefix, $io);
             }
             if ('put' === $op) {
                 return self::_uploadPut($dir, $prefix, $name, $query, $io);
@@ -1822,12 +1822,13 @@ class ContentEndpoint extends FOGBase
     /**
      * Remove every regular file in the staging folder.
      *
-     * @param string $dir the folder
-     * @param array  $io  the seams
+     * @param string $dir    the folder
+     * @param string $prefix the folder with a trailing slash
+     * @param array  $io     the seams
      *
      * @return array
      */
-    private static function _uploadReset(string $dir, array $io): array
+    private static function _uploadReset(string $dir, string $prefix, array $io): array
     {
         $names = @scandir($dir);
         if (false === $names) {
@@ -1838,7 +1839,13 @@ class ContentEndpoint extends FOGBase
                 continue;
             }
             $path = $dir . '/' . $entry;
-            if ('file' === self::_kind(self::_lstat($path)) && !@unlink($path)) {
+            if ('file' !== self::_kind(self::_lstat($path))) {
+                continue;
+            }
+            if (UploadToken::PART_SUFFIX === substr($entry, -strlen(UploadToken::PART_SUFFIX))) {
+                self::_emptyPart($path, $prefix);
+            }
+            if (!@unlink($path)) {
                 $io['log']('FOG content: an upload reset could not remove a file');
                 return self::_text(500, 'server error');
             }
@@ -1846,7 +1853,65 @@ class ContentEndpoint extends FOGBase
         return self::_text(200, 'ok');
     }
     /**
+     * Give back the disk space of a partial upload before its name goes (#4172).
+     *
+     * When a client is cut off, the PHP worker of its last put waits for the
+     * rest of the body and keeps the file open. A file with no name keeps its
+     * space until that worker ends, so the file is emptied first. This is best
+     * effort: the caller deletes the name in any case.
+     *
+     * @param string $path   the .part file
+     * @param string $prefix the folder with a trailing slash
+     *
+     * @return void
+     */
+    private static function _emptyPart(string $path, string $prefix): void
+    {
+        $fh = @fopen($path, 'r+b');
+        if (false === $fh) {
+            return;
+        }
+        $st = self::confined($fh, $prefix, $path) ? fstat($fh) : false;
+        // Never a file that has a second name somewhere else.
+        if (false !== $st && 1 === $st['nlink']) {
+            @ftruncate($fh, 0);
+        }
+        fclose($fh);
+    }
+    /**
+     * Did a reset delete the file that this request has open?
+     *
+     * @param resource $fh the open .part file
+     *
+     * @return bool
+     */
+    private static function _isDiscarded($fh): bool
+    {
+        $st = fstat($fh);
+        return false === $st || $st['nlink'] < 1;
+    }
+    /**
+     * Is the open file still the one with this name? A newer boot can have
+     * made another file with the same name.
+     *
+     * @param resource $fh   the open file
+     * @param string   $path the name
+     *
+     * @return bool
+     */
+    private static function _isStillAt($fh, string $path): bool
+    {
+        $own = fstat($fh);
+        $now = self::_lstat($path);
+        return false !== $own && null !== $now
+            && $own['ino'] === $now['ino'] && $own['dev'] === $now['dev'];
+    }
+    /**
      * Append one piece to <name>.part.
+     *
+     * A reset by a newer boot can delete the file while this request waits for
+     * its body. The request then writes no more, and touches no file that the
+     * newer boot made under the same name (#4172).
      *
      * @param string $dir    the staging folder
      * @param string $prefix the folder with a trailing slash
@@ -1934,6 +1999,9 @@ class ContentEndpoint extends FOGBase
                 $short = true;
                 break;
             }
+            if (self::_isDiscarded($fh)) {
+                break;
+            }
             $size = strlen($chunk);
             if (fwrite($fh, $chunk) !== $size) {
                 $failed = true;
@@ -1944,10 +2012,18 @@ class ContentEndpoint extends FOGBase
         if (!$short && !$failed && !fflush($fh)) {
             $failed = true;
         }
+        if (self::_isDiscarded($fh)) {
+            // The reset can have come between the last test and the write.
+            ftruncate($fh, 0);
+            fclose($fh);
+            return self::_text(409, 'conflict');
+        }
         if ($failed) {
             // A failed or short write leaves a file of unknown content.
+            if (self::_isStillAt($fh, $part)) {
+                @unlink($part);
+            }
             fclose($fh);
-            @unlink($part);
             $io['log']('FOG content: an upload write failed');
             return self::_text(500, 'server error');
         }
@@ -1955,10 +2031,10 @@ class ContentEndpoint extends FOGBase
             // The body was shorter than Content-Length: put the file back
             // as it was before this request.
             ftruncate($fh, $offset);
-            fclose($fh);
-            if (0 === $offset) {
+            if (0 === $offset && self::_isStillAt($fh, $part)) {
                 @unlink($part);
             }
+            fclose($fh);
             return self::_text(500, 'server error');
         }
         fclose($fh);
@@ -2014,9 +2090,17 @@ class ContentEndpoint extends FOGBase
         $read = hash_update_stream($ctx, $fh);
         $hash = hash_final($ctx);
         if ((int)$sizeText !== $read || !hash_equals($sha, $hash)) {
+            if (self::_isStillAt($fh, $part)) {
+                @unlink($part);
+            }
             fclose($fh);
-            @unlink($part);
             return self::_text(409, $name . ': size or sha256 mismatch');
+        }
+        // The hash of a large file takes time. A reset in that time means that
+        // the name can now be the file of a newer boot (#4172).
+        if (!self::_isStillAt($fh, $part)) {
+            fclose($fh);
+            return $conflict;
         }
         $renamed = rename($part, $final);
         fclose($fh);

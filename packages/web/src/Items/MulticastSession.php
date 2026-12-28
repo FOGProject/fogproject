@@ -35,6 +35,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 
 /**
  * Handles the session in db.
@@ -149,6 +150,10 @@ class MulticastSession extends FOGController
             && ((int)$this->get('id') < 1 || isset($this->dirty['image']))
         ) {
             ImagingEngine::assertAllowed($this->getImage(), true);
+            // Not the session of a site: its parent passed this.
+            if ((int)$this->get('parentID') < 1) {
+                StoragePaths::assertDeployable($this->getImage(), (int)$this->get('storagegroupID'));
+            }
         }
         return parent::save();
     }
@@ -2956,6 +2961,7 @@ class MulticastSession extends FOGController
         // Under Require Verified the master needs a verified copy (#2429),
         // refused before anything is canceled.
         DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+        StoragePaths::assertDeployable($Image, (int)$StorageGroup->get('id'));
         // Read before anything is canceled too (#3535).
         $siteID = $this->_retrySite($hostIDs);
         // Past every check: a Deploy starts clean, so cancel the snapins an

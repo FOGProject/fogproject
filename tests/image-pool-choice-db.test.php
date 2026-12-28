@@ -320,7 +320,7 @@ $line = efdParse($html)->getElementById('storage-pool');
 $t->check(
     'General: a pool that cannot be used shows the reason as text, and no folder',
     null === $prefix($html) && false === strpos($html, '<b>')
-    && null !== $line && 'Assigned storage path /data/<b>x</b> is unavailable on this node.' === $line->textContent
+    && null !== $line && 'The storage pool /data/<b>x</b> is turned off.' === $line->textContent
 );
 $own->before = ['LEFT JOIN imageOnNode', static function (): void {
     throw new \PDOException('SQLSTATE secret statement');

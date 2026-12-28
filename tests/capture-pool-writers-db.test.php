@@ -416,7 +416,7 @@ foreach (['`snpEnabled` = 0' => 'storageNodePaths', '`ionMoving` = 1' => 'imageO
     list($class, $text) = $thrown(static function () use ($capture) {
         (new Host(2))->createImagePackage($capture, 'Task');
     });
-    $why = 'storageNodePaths' === $table ? 'Assigned storage path /pool2 is unavailable on this node.' : 'The image is being moved on this storage node.';
+    $why = 'storageNodePaths' === $table ? 'The storage pool /pool2 is turned off.' : 'The image is being moved on this storage node.';
     $t->check("$set on the target: refused ($class $text)", $why === $text && '' === $tasks());
 }
 $pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');

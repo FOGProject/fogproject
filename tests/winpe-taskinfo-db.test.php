@@ -515,7 +515,7 @@ foreach ([
     ],
     'a disabled pool on the node' => [
         'storage',
-        'Assigned storage path /pool is unavailable on this node.',
+        'The storage pool /pool is turned off.',
         [
             "INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled) VALUES (5, 2, '/pool', '/pool', 0)",
             'INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (1, 2, 5)'

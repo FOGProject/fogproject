@@ -418,6 +418,7 @@
             facts = $('#storagenode-pool-facts'),
             passed = $('#storagenode-pool-passed'),
             problems = $('#storagenode-pool-problems'),
+            command = $('#storagenode-pool-command'),
             sharedBox = $('#storagenode-pool-shared'),
             // What the last check of the text in the field said, null for none.
             checked = null,
@@ -433,6 +434,7 @@
             facts.addClass('d-none').find('[data-fact]').text('');
             passed.addClass('d-none');
             problems.empty();
+            command.addClass('d-none').find('pre').text('');
             sharedBox.addClass('d-none');
             shared.prop('checked', false);
             syncAdd();
@@ -466,6 +468,8 @@
                 problems.append($.map(answer.problems, function(problem) {
                     return $('<li></li>').text(problem);
                 }));
+                command.toggleClass('d-none', !answer.command)
+                    .find('pre').text(answer.command || '');
                 passed.toggleClass('d-none', !answer.passed || answer.needsShared);
                 sharedBox.toggleClass('d-none', !answer.passed || !answer.needsShared);
                 syncAdd();

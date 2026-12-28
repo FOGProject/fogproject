@@ -257,9 +257,9 @@ foreach ([
     'notmounted' => [$mount('9999-0000'), $data, 'danger', 'Not mounted', 'The disk of this pool is not mounted. FOG does not write here. Mount it. An export that was there works again without the installer.', '', false],
     'notready, a link' => [['realpath' => '/data/other'], $data, 'danger', 'Not ready', 'is a symbolic link', "readlink -f '/data/images'", true],
     'notready, no UUID' => [[], [3 => null] + $data, 'danger', 'Not ready', 'FOG has no filesystem UUID for this pool.', '', true],
-    'notready, the owner' => [['owned' => 'no'], $data, 'danger', 'Not ready', 'does not own this folder', $make, true],
-    'notready, not writable' => [['writable' => 'no'], $data, 'danger', 'Not ready', 'cannot write to this folder', "chmod u+rwx '/data/images'", true],
-    'notready, no dev' => [['dev' => 'no'], $data, 'danger', 'Not ready', 'has no dev folder', $make, true],
+    'notready, the owner' => [['owned' => 'no'], $data, 'danger', 'Not ready', 'The storage account fogproject does not own this folder', $make, true],
+    'notready, not writable' => [['writable' => 'no'], $data, 'danger', 'Not ready', 'The storage account fogproject cannot write to this folder', "chmod u+rwx '/data/images'", true],
+    'notready, no dev' => [['dev' => 'no'], $data, 'danger', 'Not ready', 'has no dev folder that the storage account fogproject owns', $make, true],
     'notexported' => [['etab' => ''], $data, 'warning', 'Not exported', 'Clients cannot use this pool yet. Run the FOG installer again on this node, as root.', '', true],
     'belowminimum' => [[], [4 => 1024 ** 5] + $data, 'warning', 'Below the minimum', 'Deploys work. FOG refuses new captures and copies until there is more space.', '', false],
     'disabled' => [[], [2 => 0] + $data, 'secondary', 'Disabled', 'No capture and no deploy uses this pool. The files stay.', '', false],
@@ -425,6 +425,27 @@ $t->check('and has its size', $has((string)($answer['size'] ?? ''), '1000'));
 $is('poolcheck reads the node each time', 1, count($asked()));
 $post('poolcheck', ['poolpath' => '/data/new']);
 $is('also in the same minute', 1, count($asked()));
+$typed = "mkdir -p '/data/new one/dev' && chown fogproject: '/data/new one' '/data/new one/dev'";
+foreach ([
+    'not there' => [['realpath' => '', 'mount' => '', 'size' => ''], '/data/new one', $typed],
+    'of another owner' => [['owned' => 'no'], '/data/new one/', $typed],
+    'with no dev' => [['dev' => 'no'], '/data/new one', $typed],
+    'good' => [[], '/data/new one', ''],
+    'that is a link' => [['realpath' => '/data/b', 'owned' => 'no'], '/data/new one', ''],
+    'read-only' => [['writable' => 'no'], '/data/new one', ''],
+    'of the system' => [['owned' => 'no'], '/etc/x', ''],
+    'with a quote' => [['owned' => 'no'], "/data/a'; id; '", '']
+] as $label => list($facts, $path, $command)) {
+    $world([rtrim($path, '/') => $facts]);
+    $is("the command for a folder $label", $command, $post('poolcheck', ['poolpath' => $path])[1]['command'] ?? null);
+}
+$pdo->exec("UPDATE nfsGroupMembers SET ngmUser = 'a;id' WHERE ngmID = 1");
+$world(['/data/new' => ['owned' => 'no']]);
+$is('no command with an account that is no plain name', '', $post('poolcheck', ['poolpath' => '/data/new'])[1]['command'] ?? null);
+$pdo->exec("UPDATE nfsGroupMembers SET ngmUser = 'fogproject' WHERE ngmID = 1");
+$t->check('the part On the node names the storage account', $has($render(), 'give them to the storage account <strong>fogproject</strong>:'));
+$world(['/data/new' => ['mount' => 'UUID="abcd-1234" TARGET="/data" FSTYPE="ext4"']]);
+$asked();
 $answer = $post('poolcheck', ['poolpath' => '/data/"quote'])[1];
 $is('a path that the installer refuses', [false, 1], [$answer['passed'] ?? null, count($answer['problems'] ?? [])]);
 $world(['/data/new' => ['mount' => 'UUID="9999-0000" TARGET="/" FSTYPE="xfs"']]);

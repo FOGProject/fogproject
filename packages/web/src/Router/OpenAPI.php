@@ -10119,7 +10119,7 @@ class OpenAPI extends FOGBase
                     '',
                     'storagepooldelete',
                     _('Remove a storage pool'),
-                    _('Removes the pool from FOG. The files on the disk stay. '
+                    _('Removes the pool from FOG. The files on the disk stay, except the uploads of captures that were cut off. '
                         . 'Needs full access: a user, and the scopes of a token, that hold `*`.'),
                     [
                         '200' => [
@@ -10128,7 +10128,7 @@ class OpenAPI extends FOGBase
                         ]
                     ] + $noPool + self::_errorResponse(
                         '409',
-                        _('`storage_pool.conflict`: the pool is the default, or an image, an archived generation or a task uses it. '
+                        _('`storage_pool.conflict`: the pool is the default, or an image, an archived generation or a task uses it, or it has the upload of a failed capture. '
                             . 'Nothing changed.')
                     ),
                     [$id, $poolID]
