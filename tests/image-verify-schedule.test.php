@@ -196,6 +196,7 @@ class SchedLookService extends ImageVerify
             return;
         }
         $this->served[] = 'look';
+        throw new \RuntimeException('db gone');
     }
 
     public function pass(array $ids)
@@ -1091,7 +1092,7 @@ $svc8->afterServe = function ($id) use ($svc8, $tick) {
 };
 $svc8->pass([51, 52, 53, 54]);
 $t->check(
-    'a full pass looks for requests between two images, at most once for each tick',
+    'a full pass looks for requests between two images, at most once for each tick, and an error in it does not end the pass',
     [51, 'look', 52, 53, 'look', 54] === $svc8->served
         && $tick->getValue($svc8) > time()
 );

@@ -1346,8 +1346,8 @@ $t->check(
         && 1 === preg_match('/\|\| \(int\)self::getSetting\(\'IMAGECHUNKINDEX\'\) < 1\s*\) \{\s*return;/', $body('_chunkIndexSweep'))
 );
 $t->check(
-    'the hook is in _verifyNode(), after its loop over the images; the sweep is in _commonOutput(), after its loop over the nodes and the archive step (#2331); they and the archive step are the only starts',
-    1 === preg_match('/foreach \(\$imageIDs as \$imageID\) \{\s*\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
+    'the hook is in _verifyNode(), after verifyImages(); the sweep is in _commonOutput(), after its loop over the nodes and the archive step (#2331); they and the archive step are the only starts',
+    1 === preg_match('/\$this->verifyImages\(\$StorageNode, \$imageIDs\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
         && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
@@ -1362,7 +1362,7 @@ $t->check(
         && 3 === substr_count($body('_restoreStart'), '->startChunkIndex(')
 );
 $look = $body('waitUntilDue') . $body('serveNodeRequests') . $body('_serveRequests')
-    . $body('serveImage') . $body('_verifyImage');
+    . $body('serveImage') . $body('_verifyImage') . $body('verifyImages');
 $t->check(
     'serveImage(), _verifyImage() and the $tick look never start the child; the look only reaps',
     0 === preg_match('/startChunkIndex|_chunkIndexNode|_chunkIndexSweep/', $look)

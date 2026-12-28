@@ -1180,7 +1180,12 @@ class ImageVerify extends FOGService
             $this->_verifyImage($StorageNode, (int)$imageID);
             if (time() >= $this->_nextRequestTick) {
                 $this->_nextRequestTick = time() + self::REQUEST_TICK;
-                $this->_serveRequests();
+                try {
+                    $this->_serveRequests();
+                } catch (\Throwable $e) {
+                    // The rest of the pass must still run.
+                    self::outall(sprintf(' * %s', $e->getMessage()));
+                }
             }
         }
     }
