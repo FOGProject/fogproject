@@ -3012,8 +3012,8 @@ trait FOGPageRender
      * form having wiped the page.
      *
      * @param string $slug  id prefix for the form and its fields
-     * @param string $start current lower bound, 'Y-m-d H:i:s'
-     * @param string $end   current upper bound, 'Y-m-d H:i:s'
+     * @param string $start current lower bound, FOG's clock, 'Y-m-d H:i:s'
+     * @param string $end   current upper bound, FOG's clock, 'Y-m-d H:i:s'
      * @param string $extra already-escaped markup for report-specific
      *                      controls, dropped in before the submit button
      *
@@ -3048,11 +3048,14 @@ trait FOGPageRender
                 \Initiator::e($slug),
                 \Initiator::e($key),
                 \Initiator::e($key),
+                // In the zone of the viewer, because ReportWindow reads it
+                // back in that zone.
                 // datetime-local wants the ISO 'T' separator; a space-
                 // separated value is simply ignored by the control, which
                 // then renders blank and posts nothing.
                 \Initiator::e(
-                    str_replace(' ', 'T', 'start' === $key ? $start : $end)
+                    self::toDisplay('start' === $key ? $start : $end)
+                        ->format('Y-m-d\TH:i:s')
                 )
             );
             echo '</div>';
