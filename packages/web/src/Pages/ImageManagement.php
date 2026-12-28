@@ -870,12 +870,9 @@ class ImageManagement extends FOGPage
                          */
                         Image::setPrimaryGroup($storagegroup, $New->get('id'));
                         // Also with no pool: it checks the storage group.
-                        StoragePools::assignNewImage(
-                            (int)$New->get('id'),
-                            (array)$New->get('storagegroups'),
-                            $New->masterNodeID(),
-                            $poolID ?: null
-                        );
+                        $newID = (int)$New->get('id');
+                        list($groupIDs, $nodeID) = StoragePools::groupsAndMaster($newID);
+                        StoragePools::assignNewImage($newID, $groupIDs, $nodeID, $poolID ?: null);
                         return $New;
                     });
                 } catch (\PDOException $e) {

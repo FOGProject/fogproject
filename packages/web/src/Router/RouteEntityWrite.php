@@ -4204,12 +4204,8 @@ final class RouteEntityWrite extends FOGBase
                         // it checks the storage groups and the master node.
                         if ('image' === $classname) {
                             try {
-                                StoragePools::assignNewImage(
-                                    (int)$id,
-                                    (array)$class->get('storagegroups'),
-                                    $class->masterNodeID(),
-                                    $poolID
-                                );
+                                list($groupIDs, $nodeID) = StoragePools::groupsAndMaster((int)$id);
+                                StoragePools::assignNewImage((int)$id, $groupIDs, $nodeID, $poolID);
                             } catch (\RuntimeException $e) {
                                 $refusal = RouteStoragePools::refusal($e);
                                 if (null !== $refusal && ApiVersion::isV2()) {

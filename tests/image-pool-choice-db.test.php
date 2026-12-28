@@ -65,6 +65,15 @@ class PoolChoiceHide
                 $arguments['allowed'] = false;
             }
         });
+        // POOL_LISTS: the plugin filters lists too. `it` hides the record
+        // there, and `all` hides every record of that class.
+        $lists = (string)getenv('POOL_LISTS');
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register('API_SCOPE_WHERE', static function ($arguments) use ($lists) {
+            list($class, $id) = explode(':', self::$what . ':');
+            if ('' !== $lists && $class === $arguments['classname']) {
+                $arguments['where'] = 'all' === $lists ? '1=0' : $arguments['idExpr'] . ' <> ' . (int)$id;
+            }
+        });
     }
 }
 
@@ -523,6 +532,17 @@ foreach (['no plugin' => '', 'another node is hidden' => 'storagenode:3'] as $na
         $r = $send('POST', 'api/v2/images', $more + $v2, $hide($what));
         $t->check("v2: $name, $which: the image is saved" . $say([$r['status'], $r['body']]), 201 === $r['status']
             && 1 === count($images()) && [] === $pools());
+    }
+}
+// A plugin that also filters lists must not turn the default group into the
+// next one that the user can see, or into none.
+foreach (['image' => [], 'api/v1/image' => [], 'api/v2/images' => $v2] as $path => $body) {
+    foreach (['it' => 'hidden in lists', 'all' => 'every group is hidden in lists'] as $lists => $name) {
+        $reset();
+        $env = ['POOL_LISTS' => $lists] + $hide('storagegroup:1');
+        $r = [] === $body ? $create($path, ['storagegroups' => []], $env) : $send('POST', $path, $body, $env);
+        $t->check("$path: the default group, $name, is refused" . $say([$r['status'], $r['body']]),
+            ('api/v2/images' === $path ? 422 : 404) === $r['status'] && [] === $images() && [] === $traces());
     }
 }
 $reset();
