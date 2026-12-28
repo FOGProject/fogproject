@@ -153,6 +153,7 @@ class OpenAPI extends FOGBase
      * And those of #3829: `order`, and the first match wins (amended 2026-12-25).
      * And `apiVersions` on system/info (#4020).
      * And `captureFacts` on the read of one image (#4032).
+     * And `storagePoolID` on the read and the create of one image (#4098).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -3257,6 +3258,17 @@ class OpenAPI extends FOGBase
         }
         if ('image' === $class) {
             $shape['fields']['captureFacts'] = ['x-fog-computed' => true] + self::captureFacts();
+            $shape['fields']['storagePoolID'] = [
+                'type' => 'integer',
+                'nullable' => true,
+                'x-fog-computed' => true,
+                'description' => $single . ' ' . _(
+                    'The storage pool of the image on the master node of its primary storage group. '
+                    . 'null is the default pool. A create can name a pool of that node. An edit can '
+                    . 'only send the value that the image has, because an image cannot be moved to '
+                    . 'another pool.'
+                )
+            ];
         }
         if ('scheduledtask' === $class) {
             $shape['retype']['isActive'] = [

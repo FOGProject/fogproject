@@ -2239,6 +2239,7 @@ final class RouteRead extends FOGBase
             if ('image' === $classname) {
                 $id = (int)$class->get('id');
                 $data['captureFacts'] = self::_captureFacts([$id => $class->get('engine')])[$id];
+                $data['storagePoolID'] = $class->storagePoolID();
             }
             self::$HookManager->processEvent(
                 'API_INDIVDATA_MAPPING',

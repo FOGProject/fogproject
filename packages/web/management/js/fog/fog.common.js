@@ -6078,6 +6078,75 @@ $.fn.initPrinterFormUI = function(opts) {
   return this;
 };
 /**
+ * Image create-form UI, shared by the image add page and the create modal of
+ * the image list: the row "Storage pool" and the folder in front of the path.
+ *
+ * The server makes the row, and answers no row for a storage group with only
+ * one pool. The folder is that of the chosen pool.
+ *
+ * @return {jQuery} this
+ */
+$.fn.initImagePoolUI = function() {
+  var root = this,
+    group = root.find('[name="storagegroup"]'),
+    loaded = group.val(),
+    asked = 0;
+
+  function pool() {
+    return root.find('[name="storagePoolID"]');
+  }
+  function showPrefix(folder) {
+    var path = root.find('[name="path"]');
+    path.siblings('.input-group-text').remove();
+    if (folder) {
+      $('<span class="input-group-text mw-100 text-wrap text-break text-start"></span>')
+        .text(folder.replace(/\/+$/, '') + '/')
+        .insertBefore(path);
+    }
+  }
+  function showChosen() {
+    if (pool().length) {
+      showPrefix(pool().find('option:selected').attr('data-path'));
+    }
+  }
+  function load() {
+    var mine = ++asked;
+    loaded = group.val();
+    // The pools of the other group must not be sent with this one.
+    pool().closest('.row').remove();
+    $.ajax({
+      url: '../management/index.php?node=image&sub=addPoolChoices',
+      data: {storagegroup: loaded},
+      dataType: 'json'
+    }).done(function(data) {
+      if (mine === asked) {
+        group.closest('.row').after(data.row);
+        showPrefix(data.path);
+      }
+    }).fail(function(jqXHR) {
+      if (mine === asked) {
+        loaded = null;
+        showPrefix('');
+        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+      }
+    });
+  }
+
+  group.on('change', load);
+  root.on('change', '[name="storagePoolID"]', showChosen);
+  // The modal resets its form each time it opens, and that fires no change.
+  root.on('reset', function() {
+    setTimeout(function() {
+      if (group.val() === loaded) {
+        showChosen();
+      } else {
+        load();
+      }
+    }, 0);
+  });
+  return this;
+};
+/**
  * Selector required elements.
  */
 $.fn.finishReAuth = function() {
