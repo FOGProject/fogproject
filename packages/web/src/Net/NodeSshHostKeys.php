@@ -129,8 +129,7 @@ final class NodeSshHostKeys extends FOGBase
         $isStored = (int)$st->fetchColumn() > 0;
         $st->closeCursor();
         if ($isStored) {
-            // The reported keys win over the ones of a first contact.
-            SshKnownKeys::forget($nodes);
+            SshKnownKeys::forget($nodes, explode("\n", $text));
         }
         return $isStored;
     }
@@ -138,11 +137,12 @@ final class NodeSshHostKeys extends FOGBase
     /**
      * The public host keys of this machine.
      *
-     * The installer asks as root. On a storage node the web server and the
-     * services ask too (SshKnownKeys::at()). "sshd -T" gives them no answer, so
-     * they get the .pub files in /etc/ssh, which everybody can read. When those
-     * cannot be read, or sshd uses a key from another folder, the node does not
-     * sign in at an address that it does not own.
+     * The installer asks as root. On a storage node the services, which run as
+     * root too, and the web user ask as well (SshKnownKeys::at()). "sshd -T"
+     * gives the web user no answer, so it gets the .pub files in /etc/ssh, which
+     * everybody can read. When those cannot be read, or sshd uses a key from
+     * another folder, a page of the node does not sign in at an address that the
+     * node does not own.
      *
      * @return string[] Empty when none can be read
      */

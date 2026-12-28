@@ -2771,8 +2771,8 @@ class StorageNodeManagement extends FOGPage
 
     /**
      * The SSH Host Key row of the edit form: where the key that FOG expects
-     * comes from, and each key that FOG refused, with its Accept button
-     * (ADR 0070).
+     * comes from, the key that it saved itself, and each key that FOG refused or
+     * that a report offered, with its Accept button (ADR 0070).
      *
      * @return string
      */
@@ -2805,31 +2805,31 @@ class StorageNodeManagement extends FOGPage
             'ssh-dss' => 'dsa',
         ];
         foreach ($key['offers'] as $n => $offer) {
-            $html .= '<div class="alert alert-warning mt-1 mb-0" role="alert"><p>'
+            $html .= '<div class="alert alert-warning mt-1 mb-0 clearfix" role="alert"><p>'
                 . \Initiator::e(sprintf(
                     _('The SSH host key of %s is not the one that FOG saved. FOG does not sign in to a server with the new key before a user accepts it.'),
                     $offer['address']
                 ))
                 . '</p><dl>'
-                . '<dt>' . _('Saved key') . '</dt><dd><code class="text-break">'
+                . ('' === $offer['key'] ? '' : '<dt>' . _('Saved key') . '</dt><dd><code class="text-break">'
                 . \Initiator::e($offer['key'] . ' (' . $offer['type'] . ')') . '</code><br>'
-                . \Initiator::e($time($offer['since'])) . '</dd>'
+                . \Initiator::e($time($offer['since'])) . '</dd>')
                 . '<dt>' . _('New key') . '</dt><dd><code class="text-break">'
                 . \Initiator::e($offer['newKey'] . ' (' . $offer['newType'] . ')') . '</code><br>'
                 . \Initiator::e($time($offer['newSince'])) . '</dd></dl><p>'
                 . sprintf(
-                    \Initiator::e(_('Run this command on the server itself and compare: %s. If the keys differ, or if nobody replaced or reset this server, do not accept the key: another machine may answer at this address.')),
+                    \Initiator::e(_('Run this command on the server itself: %s. Compare its output with the new key above. If they differ, or if nobody replaced or reset this server, do not accept the key: another machine may answer at this address.')),
                     // ssh-keygen shows SHA-256 when nobody asks for another hash.
                     '<code class="text-break">ssh-keygen ' . (0 === strpos($offer['newKey'], 'SHA1:') ? '-E sha1 ' : '')
                     . '-lf /etc/ssh/ssh_host_'
-                    .\Initiator::e($files[$offer['newType']] ?? $offer['newType']) . '_key.pub</code>'
+                    . \Initiator::e($files[$offer['newType']] ?? $offer['newType']) . '_key.pub</code>'
                 ) . '</p>'
                 // The key decides which server gets the storage password, as
                 // the address does (StorageNode::FULL_ACCESS_FIELDS).
                 . (Authorization::can('*') ? self::makeButton(
                     'accept-ssh-host-key-' . $n . '-save',
                     _('Accept new key'),
-                    'btn btn-primary accept-ssh-host-key',
+                    'btn btn-primary float-end accept-ssh-host-key',
                     'type="button" data-key="' . \Initiator::e($offer['newKey']) . '"'
                 ) : '<p class="mb-0">' . _('A user with full access can accept the new key.') . '</p>')
                 . '</div>';
@@ -2849,7 +2849,7 @@ class StorageNodeManagement extends FOGPage
 
     /**
      * Accepts the SSH host key that the page showed, in place of the
-     * remembered one (ADR 0070).
+     * remembered one or beside the reported ones (ADR 0070).
      *
      * The sub takes storagenode.edit on a POST (Authorization::_subToAction),
      * and the accept itself takes full access, like a change of the address: it

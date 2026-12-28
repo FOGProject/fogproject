@@ -355,7 +355,8 @@ class NodeIdentity extends FOGBase
      * Approves the pending key of a node record: it becomes the key. Only the
      * key the admin saw is approved: a different key that arrived since waits.
      * The SSH host keys go: the old node key signed them (NodeSshHostKeys). So
-     * do the offers beside them (SshKnownKeys::forgetForApproval()).
+     * do the accepted and offered keys beside them
+     * (SshKnownKeys::forgetForApproval()).
      *
      * @param int    $nodeID      The node record.
      * @param string $fingerprint The fingerprint of the pending key.

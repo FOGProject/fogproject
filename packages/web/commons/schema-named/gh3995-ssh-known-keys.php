@@ -1,8 +1,10 @@
 <?php
 /**
- * The SSH host key that FOG saw at the first sign-in to a node that reports
- * none, and the last one that it refused (ADR 0070). FOG\Net\SshKnownKeys reads
- * and writes it.
+ * The SSH host keys that FOG saved for an address and port of a node (ADR 0070).
+ * nskFingerprint is the key of the first sign-in to a server that reports none,
+ * or a key that a user accepted. It is empty when the row is only an offer.
+ * nskNewFingerprint is the offer: the last key that FOG refused, or the first
+ * key of a report that it held back. FOG\Net\SshKnownKeys reads and writes it.
  *
  * No grant and no view: a storage node cannot read the table.
  */

@@ -12,25 +12,33 @@ reading. It builds on ADR 0059 (the key of a node) and ADR 0037 (keys are in
 the server that answers with them before it signs in. When none matches, the server
 gets no password and no key signature.
 
-- **A key that the node reported counts first** (D5). Another key is refused until
-  the installer of the node reports again, or until a user accepts it: a server that
-  cannot report can have the address now.
+- **A server is right when it has a reported key or a saved key.** The reported keys
+  come from the node itself (D5) and count at each of its addresses. The saved keys
+  are in `nodeSshKnownKeys`, and each counts for its own address and port only. Any
+  other key is refused, until the installer of the node reports it or a user accepts
+  it: a server that cannot report can have the address now, or share it.
+- **A refused key is an offer, and an offer never counts.** It waits in the row of the
+  address and port. For a node that reported its keys and has no saved key there, FOG
+  makes a row with an empty key. That row lets no server in, and it stops no first
+  contact and no report. It goes when a server with a reported key answers.
 - **A server that reports no key is remembered.** A NAS cannot run the installer.
   After the first sign-in that worked, its key goes into `nodeSshKnownKeys`, for the
   node record and its address. The first contact itself is not checked.
 - **A first report does not replace a remembered key.** The shared storage password
-  is enough to enroll the first node key of a record. When the report has the
-  remembered key, it is stored, and the remembered key goes. When not, FOG stores
-  nothing, and the first reported key waits on the page. The node sees no error.
-  Only a key of an address and a port that the node still has can hold a report back.
+  is enough to enroll the first node key of a record. When the report has every
+  remembered key, it is stored. When it lacks one, FOG stores nothing, and the first
+  reported key waits on the page. The node sees no error. Only a key of an address and
+  a port that the node still has can hold a report back.
+- **A stored report deletes** the offers without a key and the saved keys that it has.
+  Another saved key stays: a server that shares the address can have it.
 - **A storage node signs in only to itself.** It cannot read the saved keys, so it
   asks the database for none and writes none. At an IP address of its own interfaces it
   checks nothing, because the connection stays on the machine. At another address,
   such as an outside address behind NAT, and at a name, only its own host keys from
   `/etc/ssh` are right. With another key, or when it cannot read its own, it does not sign in.
-- **The approval of another node key** empties the reported keys, and deletes what
-  the page offers for that node. A remembered key of a node without reported keys
-  stays.
+- **The approval of another node key** empties the reported keys, and deletes the
+  saved keys and the offers of that node. A remembered key of a node without reported
+  keys stays.
 - **The pool reader still trusts only a reported key.** A remembered key came from
   the network, so it never goes into `niSshHostKeys`.
 - **Two node records with one address:** the keys of both count.
@@ -40,11 +48,12 @@ gets no password and no key signature.
   records with this port count.
 - **When the keys cannot be read, FOG does not sign in.** So between a code update
   and its schema step, FOG signs in to no node.
-- **"Accept new key" on the storage node page** replaces a remembered or a reported
-  key, for every record of the address that has the same offer. It takes full access
-  (`*`), and only the key that the page shows. It empties the reported keys of these
-  records, for all their addresses, because reported keys would still win. It writes
-  an audit row with both fingerprints.
+- **"Accept new key" on the storage node page** saves the offered key for its address
+  and port, for every record that has the same offer there. It replaces the saved key
+  of these rows. It does not change the reported keys: they still count beside it, so
+  two servers that share an address both sign in after one accept. It takes full
+  access (`*`), and only the key that the page shows. It writes an audit row. The page
+  shows no offer for an address that the node has no more.
 - **The API has no such action.** The safety is a person who compares the
   fingerprint with the one that the server shows. An API client would copy it from
   the answer into the next request. `approvekey` and `confirmpin` have none either.
