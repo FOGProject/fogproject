@@ -15,6 +15,7 @@
 namespace FOG\Agent;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\AgentEnrollToken;
 use FOG\Router\Route;
@@ -113,7 +114,10 @@ class Token extends FOGBase
     public static function revoke($id, $by)
     {
         $Row = new AgentEnrollToken((int)$id);
-        if (!$Row->isValid()) {
+        // One answer for both, so it does not say that the token exists.
+        if (!$Row->isValid()
+            || !Authorization::objectInScope('agentenrolltoken', (int)$id)
+        ) {
             throw new \RuntimeException('no such token', 404);
         }
         $name = (string)$Row->get('name');

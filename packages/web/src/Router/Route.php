@@ -7386,14 +7386,21 @@ class Route extends FOGBase
     {
         $by = (string)self::$FOGUser->get('name');
         // An enrollment is bound to a host: one out of the caller's sites is
-        // not theirs to decide (site scope). 404, as delete().
+        // not theirs to decide (site scope). 404, as delete(). A plugin can
+        // also hide the enrollment itself (#4153).
         try {
+            self::_assertReferencesInScope('agentenrollment', [$id]);
             self::_assertReferencesInScope(
                 'host',
                 self::rowHostIDs('agentenrollment', [$id])
             );
         } catch (\Exception $e) {
-            self::_sendCaughtFor($e, 'agentenrollment');
+            // One answer for a hidden and a missing enrollment.
+            if (HTTPResponseCodes::HTTP_NOT_FOUND === (int)$e->getCode()) {
+                self::_sendRuntime(new \RuntimeException('no such enrollment', 404));
+                return;
+            }
+            self::_sendCaught($e);
             return;
         }
         try {
@@ -11915,6 +11922,29 @@ class Route extends FOGBase
         return self::REFERENCE_SCOPE_FIELDS[$key];
     }
     /**
+     * Refuses the object of a fixed route when the caller may not see it.
+     *
+     * The unversioned API gets the 403 of the generic routes. On /api/v1 the
+     * route must answer as for a missing object, in its own words. Another
+     * text would tell the caller that the object exists.
+     *
+     * @param string $class The class of the object.
+     * @param int    $id    The id from the path.
+     *
+     * @return bool True when the route must answer that nothing is there.
+     */
+    private static function _refuseHidden($class, $id)
+    {
+        if (Authorization::objectInScope($class, (int)$id)) {
+            return false;
+        }
+        if (!Problem::$strict) {
+            Authorization::requireApiObjectScope($class, (int)$id);
+        }
+
+        return true;
+    }
+    /**
      * Refuses a body that names an object outside the caller's scope.
      *
      * 404, as for an id the caller cannot open, so the answer does not say
@@ -16283,7 +16313,9 @@ class Route extends FOGBase
         try {
             self::_refuseDroppedUpload();
             $StorageGroup = new StorageGroup((int)$id);
-            if (!$StorageGroup->isValid()) {
+            if (self::_refuseHidden('storagegroup', $id)
+                || !$StorageGroup->isValid()
+            ) {
                 self::sendResponse(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound('storagegroup')
@@ -16410,7 +16442,7 @@ class Route extends FOGBase
     {
         try {
             $Plugin = new Plugin((int)$id);
-            if (!$Plugin->isValid()) {
+            if (self::_refuseHidden('plugin', $id) || !$Plugin->isValid()) {
                 // setErrorMessage(), not sendResponse(): every error this
                 // route can answer with is documented as the Error schema,
                 // and sendResponse() writes the bare string into a body
@@ -22154,7 +22186,7 @@ class Route extends FOGBase
     {
         $node = new StorageNode($id);
         // A missing node read as 200 with an empty body. GH-1952.
-        if (!$node->isValid()) {
+        if (self::_refuseHidden('storagenode', $id) || !$node->isValid()) {
             self::setErrorMessage(
                 _('Not found'),
                 HTTPResponseCodes::HTTP_NOT_FOUND
