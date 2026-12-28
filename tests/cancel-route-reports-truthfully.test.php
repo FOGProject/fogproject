@@ -26,10 +26,12 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $web = $root . '/packages/web';
 
-$route = file_get_contents($web . '/src/Router/Route.php');
+$route = fogRouteSource();
 $openapi = file_get_contents($web . '/src/Router/OpenAPI.php');
 
 $fails = [];
@@ -59,7 +61,7 @@ if (!preg_match(
     $route,
     $helper
 )) {
-    $fails[] = 'Route::_notCancellable() does not exist, so the 409s are'
+    $fails[] = 'RouteTasking::_notCancellable() does not exist, so the 409s are'
         . ' hand-rolled at each call site';
 } elseif (false === strpos($helper[1], 'HTTP_CONFLICT')
     || false === strpos($helper[1], 'json_encode')
@@ -93,7 +95,7 @@ if (!preg_match(
 }
 // listem() is paginated, so it was also the reason only one page of the
 // intended work happened. Reading ids has no page.
-if (false !== strpos($cancel, 'Route::listem(')) {
+if (preg_match('/\bRoute(Read)?::listem\(/', $cancel)) {
     $fails[] = 'the group arm still reads tasks through listem(), whose'
         . ' response is a paginated envelope, so it cancels one page';
 }

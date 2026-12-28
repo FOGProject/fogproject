@@ -290,6 +290,7 @@ buildFixture() {
 
 if buildFixture; then
     mkdir -p "$uwork/tmp"
+    # fogprogramdir: on a computer with FOG, the script must not find that install.
     out=$( cd "$uwork/bin" && VICTIM="$uwork/bin/updatefog.sh" TMPDIR="$uwork/tmp" fogprogramdir="$uwork/none"            bash ./updatefog.sh --channel beta --yes 2>&1 )
     st=$?
     check "updatefog.sh keeps executing after its own file is emptied mid-run"         "$(grep -q 'No existing FOG install found' <<< "$out"; echo $?)"

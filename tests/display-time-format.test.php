@@ -13,6 +13,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $web = $root . '/packages/web';
 $fails = [];
@@ -189,7 +191,7 @@ if (!preg_match("#case 'FOG_TIME_FORMAT':\s+\\\$vals = .*?foreach \(array_keys\(
 if (false === strpos($config, "'FOG_TIME_FORMAT' => true")) {
     $fails[] = 'FOG_TIME_FORMAT must be in the page-refresh map of FOGConfigurationPage';
 }
-$route = tfRead($web . '/src/Router/Route.php');
+$route = implode('', array_map('tfRead', fogRouteFiles()));
 if (false === strpos($route, "'dt' => 'starttime__display'")) {
     $fails[] = 'the scheduled tasks grid must emit starttime__display';
 }

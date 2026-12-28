@@ -93,6 +93,35 @@ class UserPrefManager extends FOGManagerController
     }
 
     /**
+     * Reads the preferences of a user whose key starts with a text.
+     *
+     * Not fetchAll(): a caller on every page must not load every saved grid
+     * layout of the user.
+     *
+     * @param int    $userID The user.
+     * @param string $prefix What the keys start with.
+     *
+     * @return array key => value; empty when the read fails.
+     */
+    public function fetchPrefix($userID, $prefix)
+    {
+        $rows = self::$DB
+            ->query(
+                'SELECT `upKey`, `upValue` FROM `userPrefs`'
+                . ' WHERE `upUserID` = :uid AND `upKey` LIKE :prefix',
+                [],
+                [
+                    ':uid' => (int)$userID,
+                    ':prefix' => addcslashes((string)$prefix, '\\%_') . '%'
+                ]
+            )
+            ->fetch('', 'fetch_all')
+            ->get();
+
+        return is_array($rows) ? array_column($rows, 'upValue', 'upKey') : [];
+    }
+
+    /**
      * Writes one preference, replacing any previous value.
      *
      * An empty value DELETES rather than storing emptiness. Resetting a grid

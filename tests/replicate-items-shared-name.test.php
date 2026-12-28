@@ -116,4 +116,26 @@ $t->check(
     'the two transfers write two transfer logs',
     2 === count(array_unique($svc->startedLogs))
 );
+
+// With two nodes to fill, the pass for the second one follows a started
+// transfer. It must not read a variable that the first pass unset. The first
+// item goes through the folder branch, and the second through the file branch.
+\FOGTest\Route::$nodes[3] = $mk(3, false, '/images', '/opt/fog/snapins');
+foreach (['a sync path' => [$syncPath, false], 'a snapin' => [$snapin, true]] as $what => list($item, $isFile)) {
+    $svc = new \FOGTest\Svc();
+    $undefined = [];
+    set_error_handler(static function ($no, $text) use (&$undefined) {
+        if (0 === strpos($text, 'Undefined ')) {
+            $undefined[] = $text;
+        }
+        return true;
+    });
+    try {
+        $svc->replicateItems(1, 1, $item, false, $isFile);
+    } finally {
+        restore_error_handler();
+    }
+    $t->check("$what starts a transfer to each of two nodes, got " . count($svc->started), 2 === count($svc->started));
+    $t->check("$what reads no undefined variable, got " . implode(', ', $undefined), [] === $undefined);
+}
 $t->finish();

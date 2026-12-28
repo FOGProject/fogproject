@@ -165,7 +165,7 @@ _enrollNodeIdentity() {
     # cannot sign then; the web path is no worse off. A failure here only
     # warns: the services, which run as root, still sign.
     _nodeKeyWebReadable "$keyfile" "${apacheuser:-}" \
-        || echo " * The web server cannot read the node key, so its writes through the master fail until the next installer run."
+        || { installRetry=1; echo " * The web server cannot read the node key, so its writes through the master fail until the next installer run."; }
     pub=$(openssl pkey -in "$keyfile" -pubout 2>>"$errlog") || return 1
     [[ -n $pub ]] || return 1
     # The fingerprint the master will answer with: SHA-256 of the DER key, hex.
@@ -225,13 +225,28 @@ _enrollNodeIdentity() {
 # root can change, not the one in the web folder (#3929).
 #
 # Returns non-zero on any failure, and the caller carries on: the first daemon
-# pass asks again.
+# pass or the next installer run asks again.
+#
+# The script also reports the SSH host keys of this node (#3995). Status 3 to 5
+# are a failure of that part only: one warning, and the credentials are here.
 _fetchNodeCreds() {
     local errlog="${error_log:-/dev/null}"
-    local script="${fogprogramdir%/}/lib/web/maintenance/node_creds.php"
+    local script st=0
     _nodeCertPhp >/dev/null || return 1
-    [[ -f $script ]] || return 1
-    "$(_nodeCertPhp)" "$script" >>"$errlog" 2>&1
+    # In lib/common/functions.sh. Only the installer calls this function.
+    if ! script=$(_rootCodeScript node_creds.php); then
+        echo " * $script." | tee -a "$errlog"
+        return 1
+    fi
+    "$(_nodeCertPhp)" "$script" >>"$errlog" 2>&1 || st=$?
+    # The warnings are in lib/common/functions.sh, too.
+    case $st in
+        3) _warnPoolRead "the SSH host keys of this node were not stored there, see ${errlog}" ;;
+        4) _warnPoolRead "this node has no readable SSH host keys" ;;
+        5) _warnPoolReadMainNotReady ;;
+        *) return $st ;;
+    esac
+    return 0
 }
 
 # Ask the master for a certificate, as a storage node.

@@ -550,9 +550,15 @@ $t->check(
         $quickMatch
     )
     && false !== strpos($quickMatch[1], '$.openGroupTaskForm(')
-    && false !== strpos($quickMatch[1], 'sub=deploy')
-    && 1 === preg_match('#&id=\'\s*\+\s*encodeURIComponent\(btn\.data\(\'id\'\)\)#', $quickMatch[1])
-    && 1 === preg_match('#&type=\'\s*\+\s*encodeURIComponent\(btn\.data\(\'type\'\)\)#', $quickMatch[1])
+    && false !== strpos($quickMatch[1], "\$.groupTaskFormUrl([btn.data('id')], btn.data('type'))")
+    && 1 === preg_match(
+        '#\$\.groupTaskFormUrl = function\(ids, type\) \{(.*?)\n\s*\};#s',
+        $commonJs,
+        $urlMatch
+    )
+    && false !== strpos($urlMatch[1], 'sub=deploy&id=')
+    && 1 === preg_match('#&id=\'\s*\+\s*encodeURIComponent\(ids\[0\]\)#', $urlMatch[1])
+    && 1 === preg_match('#&type=\'\s*\+\s*encodeURIComponent\(type\)#', $urlMatch[1])
 );
 $t->check(
     'the Tasks tab handler uses the same shared loader, which is the only one',

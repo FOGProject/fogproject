@@ -15,6 +15,8 @@
  *  4. the REST API: create and edit answer 400 and write nothing;
  *  5. the edit page and the CSV import;
  *  6. the restore of a generation of an inner image: no new image is left.
+ *     Also when the folder of the new image has the files of an image in
+ *     Recently Deleted (#3781).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: wsafeSetup() names it with getmypid().
@@ -35,6 +37,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 
 use FOG\Items\Image;
 use FOG\Router\Route;
@@ -260,5 +263,26 @@ $t->check(
     "a restore into the folder of another image is a 409, and no image is left ($got)",
     "409 $used" === $got && ['office/w10', 'w10', 'w10_gen3/'] === $paths()
 );
+
+// An image in Recently Deleted has it, or a folder in it (#3781).
+foreach (['W10_gen3/' => true, 'w10_gen3/x' => true, 'w10_gen30' => false] as $path => $refused) {
+    $seed();
+    $pdo->exec("UPDATE `images` SET `imagePath` = 'w10' WHERE `imageID` = 2");
+    $pdo->exec('DELETE FROM `deletedObjects`');
+    binImage($pdo, 50, 'Old', $path);
+    $got = '';
+    try {
+        ImageGenerations::requestRestore(new Image(2), 3);
+    } catch (\Exception $e) {
+        $got = $e->getCode() . ' ' . $e->getMessage();
+    }
+    $t->check(
+        "a restore into w10_gen3 with $path in Recently Deleted ($got)",
+        $refused
+            ? 0 === strpos($got, '409 The image "Old" in Recently Deleted still has its files in the folder w10_gen3. ')
+                && ['office/w10', 'w10', 'lab'] === $paths()
+            : '' === $got && ['office/w10', 'w10', 'lab', 'w10_gen3'] === $paths()
+    );
+}
 
 $t->finish();

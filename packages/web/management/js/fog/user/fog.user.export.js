@@ -7,6 +7,7 @@
         {data: 'display'},
         {data: 'api', visible: false},
         {data: 'authsource', visible: false},
-        {data: 'apionly', visible: false}
+        {data: 'apionly', visible: false},
+        {data: 'disabled', visible: false}
     ]);
 })(jQuery);

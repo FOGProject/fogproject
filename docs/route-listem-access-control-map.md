@@ -260,3 +260,13 @@ mechanisms it describes that a plausible assertion does not actually cover:
 - §4's `stripSensitivePayload()` behaves correctly whether or not `printer()
   ` calls it. The call site needs its own assertion, driving `printer()`
   through `asValue()` and reading the wire bytes.
+
+### Added 2026-12-22: the v2 read (ADR 0050)
+
+`/api/v2` reads through `listem()` too. `V2Handler` calls
+`ReadScope::useV2List()`, and `listem()` then takes `_modelColumns()` in place
+of `_listColumns()`. So the rows it returns hold the secret columns. One line
+removes them: `RouteFieldPolicy::stripSensitive()` in `V2Entity::rows()`. The
+site and row-owner boundaries are the same lines as for v1.
+`tests/api-v2.test.php` and `tests/api-v2-plugin-class.test.php` fail when the
+strip is gone.

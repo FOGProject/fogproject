@@ -40,6 +40,7 @@ require __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('multicast-auto-speed-split');
 $db = FogTestHarness::fakeDb();
 require __DIR__ . '/lib/two-group-fixture.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $t = new FogChecks();
 
@@ -224,7 +225,7 @@ $read = function ($file) use ($root) {
 };
 $groupPage = $read('src/Pages/GroupManagement.php');
 $hostPage = $read('src/Pages/HostManagement.php');
-$route = $read('src/Router/Route.php');
+$route = fogRouteSource();
 $sched = $read('src/Service/TaskScheduler.php');
 $model = $read('src/Items/Group.php');
 

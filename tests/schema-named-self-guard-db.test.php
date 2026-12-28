@@ -70,42 +70,13 @@ register_shutdown_function(static function () use ($pdo, &$guardDbs) {
 });
 
 /**
- * Copy every table of $from, with its rows, into a new database $to.
- */
-$guardClone = static function (string $from, string $to) use ($pdo, &$guardDbs) {
-    $guardDbs[] = $to;
-    $pdo->exec("DROP DATABASE IF EXISTS `$to`");
-    $pdo->exec("CREATE DATABASE `$to`");
-    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-    $tables = $pdo->query(
-        "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$from' AND TABLE_TYPE = 'BASE TABLE'"
-    )->fetchAll(\PDO::FETCH_COLUMN);
-    foreach ($tables as $table) {
-        $pdo->exec("CREATE TABLE `$to`.`$table` LIKE `$from`.`$table`");
-        $pdo->exec("INSERT INTO `$to`.`$table` SELECT * FROM `$from`.`$table`");
-    }
-    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-};
-
-/**
  * What a database holds, for one comparison: each table's definition
  * (without the AUTO_INCREMENT counter, which a duplicate INSERT IGNORE moves)
  * and its checksum. The ledger is left out.
  */
 $guardSnapshot = static function (string $db) use ($pdo): array {
-    $out = [];
-    $tables = $pdo->query(
-        "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$db' AND TABLE_TYPE = 'BASE TABLE'"
-    )->fetchAll(\PDO::FETCH_COLUMN);
-    foreach ($tables as $table) {
-        if ('schemaNamedSteps' === $table) {
-            continue;
-        }
-        $create = (string)$pdo->query("SHOW CREATE TABLE `$db`.`$table`")->fetch(\PDO::FETCH_NUM)[1];
-        $create = preg_replace('/ AUTO_INCREMENT=\d+/', '', $create);
-        $sum = $pdo->query("CHECKSUM TABLE `$db`.`$table`")->fetch(\PDO::FETCH_ASSOC)['Checksum'];
-        $out[$table] = $create . '|' . $sum;
-    }
+    $out = namedTableStates($pdo, $db);
+    unset($out['schemaNamedSteps']);
     return $out;
 };
 
@@ -182,15 +153,19 @@ $guardClosure = static function (array $steps, int $index): array {
  *
  * @return array A list of strings.
  */
-$guardProblems = static function (string $base, array $steps) use ($pdo, $guardClone, $guardSnapshot, $guardRun, $guardClosure): array {
+$guardProblems = static function (string $base, array $steps) use ($pdo, &$guardDbs, $guardSnapshot, $guardRun, $guardClosure): array {
     $problems = [];
+    // One working copy of $base. Before each run it is brought back to $base
+    // by copying only the tables the last run changed (#3329), not by a full
+    // copy of every table per step.
+    $db = $base . '_gwork';
+    $guardDbs[] = $db;
+    $baseState = null;
     // 1. Each step, with only its requires.
     foreach ($steps as $i => $step) {
-        $db = $base . '_g' . $i;
-        $guardClone($base, $db);
+        namedSyncDatabase($pdo, $base, $db, $baseState);
         namedUseDatabase($pdo, $db);
         $err = $guardRun($guardClosure($steps, $i));
-        $pdo->exec("DROP DATABASE `$db`");
         if (null !== $err) {
             $problems[] = sprintf(
                 'step %s does not run from the cutoff with only its requires: %s',
@@ -200,8 +175,7 @@ $guardProblems = static function (string $base, array $steps) use ($pdo, $guardC
         }
     }
     // 2. All steps in file order, then each one a second time.
-    $db = $base . '_gall';
-    $guardClone($base, $db);
+    namedSyncDatabase($pdo, $base, $db, $baseState);
     namedUseDatabase($pdo, $db);
     $err = $guardRun($steps);
     if (null !== $err) {
