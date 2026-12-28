@@ -233,7 +233,7 @@ final class RouteImages extends FOGBase
         try {
             return WimImport::read((int)$id);
         } catch (\Exception $e) {
-            throw self::_refusal('imagewim', $e);
+            throw self::_refusal($e);
         }
     }
     /**
@@ -252,7 +252,7 @@ final class RouteImages extends FOGBase
         if (!is_int($index) || $index < 1) {
             throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                'imagewim.bad_request',
+                'request.invalid',
                 _('index must be a whole number, 1 or more.')
             );
         }
@@ -260,7 +260,7 @@ final class RouteImages extends FOGBase
         if (property_exists($given, 'fileId') && !is_string($given->fileId)) {
             throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                'imagewim.bad_request',
+                'request.invalid',
                 _('fileId must be the text that the read of the file gave.')
             );
         }
@@ -268,7 +268,7 @@ final class RouteImages extends FOGBase
         try {
             $body = WimImport::import((int)$id, $index, $given->fileId ?? null);
         } catch (\Exception $e) {
-            throw self::_refusal('imagewim', $e);
+            throw self::_refusal($e);
         }
         Audit::record(WimImport::auditRow((int)$id, (string)(new Image((int)$id))->get('name'), $index));
 
@@ -305,7 +305,7 @@ final class RouteImages extends FOGBase
         if (!is_string($name) || !is_int($index) || $index < 1) {
             throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                'imagewim.bad_request',
+                'request.invalid',
                 is_string($name)
                     ? _('index must be a whole number, 1 or more.')
                     : _('An image name is required')
@@ -315,7 +315,7 @@ final class RouteImages extends FOGBase
         try {
             $newID = WimEdition::create((int)$id, $name, $index);
         } catch (\Exception $e) {
-            throw self::_refusal('imagewim', $e);
+            throw self::_refusal($e);
         }
         Audit::record(WimEdition::auditRow($newID, trim($name), $index));
 
@@ -344,7 +344,7 @@ final class RouteImages extends FOGBase
             }
             $body = ImageEngineChange::preview((int)$id, Authorization::can('image.delete'));
         } catch (\Exception $e) {
-            throw self::_refusal('imageengine', $e);
+            throw self::_refusal($e);
         }
         // The dialog of the page needs the name. A client has the image.
         unset($body['name']);
@@ -405,7 +405,7 @@ final class RouteImages extends FOGBase
             if (!is_string($given->{$field} ?? null)) {
                 throw RouteProblem::coded(
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
-                    'imageengine.bad_request',
+                    'request.invalid',
                     $text
                 );
             }
@@ -413,7 +413,7 @@ final class RouteImages extends FOGBase
         if (property_exists($given, 'deleteData') && !is_bool($given->deleteData)) {
             throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                'imageengine.bad_request',
+                'request.invalid',
                 _('deleteData must be true or false.')
             );
         }
@@ -423,7 +423,7 @@ final class RouteImages extends FOGBase
             try {
                 $job = ImageEngineJob::request((int)$id, $given->engine, $given->token);
             } catch (\Exception $e) {
-                throw self::_refusal('imageengine', $e);
+                throw self::_refusal($e);
             }
             Audit::record(
                 ImageEngineJob::auditRow(
@@ -440,7 +440,7 @@ final class RouteImages extends FOGBase
         try {
             $body = ImageEngineChange::change((int)$id, $given->engine, $given->token);
         } catch (\Exception $e) {
-            throw self::_refusal('imageengine', $e);
+            throw self::_refusal($e);
         }
         Audit::record(
             ImageEngineChange::auditRow(
@@ -469,7 +469,7 @@ final class RouteImages extends FOGBase
         try {
             $job = ImageEngineJob::retry((int)$id);
         } catch (\Exception $e) {
-            throw self::_refusal('imageengine', $e);
+            throw self::_refusal($e);
         }
         Audit::record(
             ImageEngineJob::auditRow(
@@ -505,7 +505,7 @@ final class RouteImages extends FOGBase
             }
             $body = ImageEngineJob::cancel((int)$id);
         } catch (\Exception $e) {
-            throw self::_refusal('imageengine', $e);
+            throw self::_refusal($e);
         }
         Audit::record(
             ImageEngineJob::auditRow(
@@ -544,7 +544,7 @@ final class RouteImages extends FOGBase
         try {
             Image::assertDeleteInScope([$id]);
         } catch (\Exception $e) {
-            throw self::_refusal('imageengine', $e);
+            throw self::_refusal($e);
         }
     }
     /**
@@ -667,7 +667,7 @@ final class RouteImages extends FOGBase
         try {
             $body = $work($Image);
         } catch (\Exception $e) {
-            throw self::_refusal('imagegeneration', $e);
+            throw self::_refusal($e);
         }
         Audit::record($audit((int)$id, $Image->get('name'), (int)$gen));
 
@@ -677,29 +677,24 @@ final class RouteImages extends FOGBase
      * The answer for a refusal of ImageGenerations, WimImport,
      * ImageEngineChange or ImageEngineJob: its exception code is the status. A 400
      * (Image::save() refusing the derived name or path, or an engine that FOG
-     * does not know) stays a 400.
+     * does not know) stays a 400. It names no problem code, so the answer has
+     * the code of its status.
      *
-     * @param string     $prefix the first part of the problem code
-     * @param \Exception $e      the refusal
+     * @param \Exception $e the refusal
      *
      * @return RouteProblem
      */
-    private static function _refusal(string $prefix, \Exception $e)
+    private static function _refusal(\Exception $e)
     {
         $status = (int)$e->getCode();
-        $names = [
-            HTTPResponseCodes::HTTP_BAD_REQUEST => 'bad_request',
-            HTTPResponseCodes::HTTP_NOT_FOUND => 'not_found',
-            HTTPResponseCodes::HTTP_CONFLICT => 'conflict'
-        ];
-        if (!isset($names[$status])) {
+        if (!in_array($status, [
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            HTTPResponseCodes::HTTP_NOT_FOUND,
+            HTTPResponseCodes::HTTP_CONFLICT
+        ], true)) {
             $status = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
         }
-        return RouteProblem::coded(
-            $status,
-            $prefix . '.' . ($names[$status] ?? 'failed'),
-            $e->getMessage()
-        );
+        return new RouteProblem($status, json_encode(['error' => $e->getMessage()]));
     }
     /**
      * Revokes a boot PIN.
