@@ -27,7 +27,7 @@ ok()  { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 is()  { [[ $1 == "$2" ]] && ok "$3" || bad "$3 (expected '$2', got '$1')"; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 # The folder pattern allows these characters only, whatever TMPDIR is.
 [[ $WORK =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "ERROR: cannot use $WORK" >&2; exit 1; }
 hungJobs() { pgrep -f "^sleep 60.$$" | wc -l; }

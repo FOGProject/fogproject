@@ -53,7 +53,7 @@ if [[ $EUID -ne 0 ]]; then
     unshare --map-root-user --map-auto true >/dev/null 2>&1 && flags+=(--map-auto)
 fi
 if [[ ${1:-} == --probe ]]; then
-    probe="$(mktemp -d)"
+    probe="$(mktemp -d)" || exit 1
     trap 'rm -rf "$probe"' EXIT
     unshare "${flags[@]}" bash "$self" --inside "$probe" true >/dev/null 2>&1
     exit

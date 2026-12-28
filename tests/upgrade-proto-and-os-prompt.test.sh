@@ -42,7 +42,7 @@ INSTALLER="$REPO/bin/installfog.sh"
 [[ -f $FUNCS ]]     || { echo "ERROR: $FUNCS not found" >&2; exit 1; }
 [[ -f $INSTALLER ]] || { echo "ERROR: $INSTALLER not found" >&2; exit 1; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0

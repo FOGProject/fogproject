@@ -10783,9 +10783,10 @@ class OpenAPI extends FOGBase
                     'description' => ltrim(self::_duplicateResource())
                         . ' ' . _('The fields are `name` and `file`.')
                         . ' ' . _('`request.conflict`: a snapin in Recently '
-                            . 'Deleted needs the file, or FOG could not check '
-                            . 'that. `detail` says what to do. Nothing is '
-                            . 'written.'),
+                            . 'Deleted needs the file, FOG could not check '
+                            . 'that, or the storage server is deleting an old '
+                            . 'file with this name now. `detail` says what to '
+                            . 'do. Nothing is written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
@@ -10942,9 +10943,11 @@ class OpenAPI extends FOGBase
                         . 'address and snapin path). The field in `errors` is '
                         . '`snapinfiles`. Upload under another name, or change '
                         . 'that snapin first. `request.conflict`: a snapin in '
-                        . 'Recently Deleted needs one of the files, or FOG '
-                        . 'could not check that. `detail` names the file and '
-                        . 'says what to do. No file was written.'),
+                        . 'Recently Deleted needs one of the files, FOG could '
+                        . 'not check that, or the storage server is deleting '
+                        . 'an old file with one of the names now. `detail` '
+                        . 'names the file and says what to do. No file was '
+                        . 'written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [

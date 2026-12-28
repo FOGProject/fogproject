@@ -350,6 +350,11 @@ final class RemoteSnapinPick extends FOGBase
             self::answer($child, 'ready', dirname($path));
             RemoteSnapinSource::download($grant, [$child, 'snapinSend']);
             self::answer($child, 'wrote', dirname($path));
+            // Before the transaction: its reads would not see a row that the
+            // delete worker takes meanwhile. The name is checked first: a
+            // refused pick must leave the old delete in the queue.
+            self::free($config['fields'], $node, $path);
+            Snapin::takeBackDeletes([basename($path)], $group, $node);
             self::$DB->transaction(static function () use ($id, $peer, $actor, $group, $config, $node, $path, $child, $source): void {
                 self::paired($peer, $config['pair'], _('The pairing changed during the download.'), true);
                 self::assumeUser($actor, $peer, $group);
@@ -391,7 +396,7 @@ final class RemoteSnapinPick extends FOGBase
                 if ($error instanceof SnapinFileProtected) {
                     // Its own text can name a snapin that not every reader of
                     // this job may see (#3910).
-                    $message = _('A snapin in Recently Deleted needs this file name, or FOG could not check that. Delete it there for good, or use another file name. If the check failed, the FOG error log has the cause.');
+                    $message = _('A snapin in Recently Deleted needs this file name, or FOG deletes an old file of this name now. Delete the snapin there for good, use another file name, or try again later. If the check failed, the FOG error log has the cause.');
                 }
                 if ($child) {
                     $child->snapinEnd();

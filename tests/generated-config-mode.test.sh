@@ -32,7 +32,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fn="$repo/lib/common/functions.sh"
 [[ -r $fn ]] || { echo "FAIL: cannot read $fn"; exit 1; }
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 failures=0

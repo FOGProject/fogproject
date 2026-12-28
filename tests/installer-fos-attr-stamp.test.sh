@@ -50,7 +50,7 @@ echo "2. the helper skips an unknown value and stamps a known one"
 if [[ -z $helper ]]; then
     bad "_stampFosAttr() not found in $FUNCS"
 else
-    tmp="$(mktemp -d)"
+    tmp="$(mktemp -d)" || exit 1
     trap 'rm -rf "$tmp"' EXIT
     run() {
         # $1 = value, $2 = what the attr stub exits with
@@ -92,7 +92,7 @@ fetch="$(printf '%s\n' "$dl" | awk '/local fosApi fosApiCode/ { on = 1; next } o
 if [[ -z $fetch ]]; then
     bad "downloadfiles() keeps no status for the API call"
 else
-    tmp2="$(mktemp -d)"
+    tmp2="$(mktemp -d)" || exit 1
     api() {
         # $1 = body, $2 = status the curl stub reports
         (

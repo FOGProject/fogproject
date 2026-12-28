@@ -2,7 +2,7 @@
 # Drive the FOS check-in loop and report transport against the test HTTP server.
 set -e
 overlay="$FOG_TEST_FOS_TREE/Buildroot/board/FOG/FOS/rootfs_overlay"
-stage=$(mktemp -d)
+stage=$(mktemp -d) || exit 1
 trap 'rm -rf -- "$stage"' EXIT
 lib="$overlay/usr/share/fog/lib"
 sed -e "s#/tmp/#$stage/#g" -e "s#/usr/share/fog/lib/#$lib/#g" "$lib/funcs.sh" > "$stage/funcs.sh"

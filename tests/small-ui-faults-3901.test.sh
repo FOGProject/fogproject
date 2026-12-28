@@ -101,7 +101,7 @@ assert.deepEqual(click(-1, 5, 5, {isNumeric: true}), [5, 5], 'a numeric mask is 
 console.log('ok  the export grid cells and the click handler');
 NODEEOF
 
-work="$(mktemp -d)"
+work="$(mktemp -d)" || exit 1
 trap 'rm -rf "$work"' EXIT
 # Prints the page after its scripts ran.
 dump() {

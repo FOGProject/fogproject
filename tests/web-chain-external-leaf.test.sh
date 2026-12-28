@@ -48,7 +48,7 @@ FUNCS="$REPO/lib/common/functions.sh"
 [[ -f $FUNCS ]] || { echo "ERROR: $FUNCS not found" >&2; exit 1; }
 command -v openssl >/dev/null 2>&1 || { echo "SKIP: openssl is not installed"; exit 0; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0
@@ -93,7 +93,7 @@ mkleaf() {
 # written on. See tests/web-chain-feedback.test.sh for the run that caught it.
 subjects() {
     [[ -s $1 ]] || return 0
-    local d; d=$(mktemp -d); local f
+    local d; d=$(mktemp -d) || exit 1; local f
     awk -v d="$d" '/-----BEGIN CERTIFICATE-----/{n++} n{print > (d "/c" n ".pem")}' "$1"
     for f in "$d"/c*.pem; do
         [[ -f $f ]] || continue

@@ -34,7 +34,7 @@ REPO="$(cd "$HERE/.." && pwd)"
 FUNCS="$REPO/lib/common/functions.sh"
 COMMONCFG="$REPO/lib/common/config.sh"
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 PASS=0; FAIL=0
 ok()    { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }

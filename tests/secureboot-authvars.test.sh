@@ -38,7 +38,7 @@ for t in cert-to-efi-sig-list sign-efi-sig-list; do
     }
 done
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0

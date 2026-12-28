@@ -74,7 +74,7 @@ fi
 # ---------------------------------------------------------------------------
 # Run it against a fixture standing in for one upgrade.
 # ---------------------------------------------------------------------------
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 DB_backup_path="$work/backup"

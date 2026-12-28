@@ -1676,6 +1676,7 @@ class SnapinManagement extends FOGPage
                 // The file at $dest is then not this snapin's, so it must not
                 // move aside.
                 $assertFileFree();
+                Snapin::takeBackDeletes([$snapinfile], $group, $StorageNode);
             } catch (\Throwable $e) {
                 try {
                     self::$FOGSSH->unlinkFile($tmp);

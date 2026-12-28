@@ -49,7 +49,7 @@ if ! declare -F _ensureSvcUserHome >/dev/null; then
     exit 1
 fi
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 error_log="$WORK/error.log"
 : > "$error_log"

@@ -39,7 +39,7 @@ check() {
 
 # The mode of the backup is one of the checks, and cp applies the umask to it.
 umask 022
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 error_log="$work/error.log"

@@ -19,7 +19,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 
 if [[ ${1:-} != --as-root ]]; then
-    WORK="$(mktemp -d)"
+    WORK="$(mktemp -d)" || exit 1
     chmod 0755 "$WORK"
     trap 'rm -rf "$WORK"' EXIT
     if ! bash "$HERE/lib/ns-root.sh" --probe 2>/dev/null; then
