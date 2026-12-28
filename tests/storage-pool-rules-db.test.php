@@ -996,16 +996,31 @@ $hidden = [['storagegroup', 2]];
 $is('assignNewImage: a hidden group and no node', 404, 'storage group was not found', static function () {
     StoragePools::assignNewImage(1, [1, 2], null, null);
 });
+$is('assignNewImage: no group beside a hidden one', 404, 'storage group was not found', static function () {
+    StoragePools::assignNewImage(1, [0, 2], null, null);
+});
 $hidden = [];
+$is('assignNewImage: a pool and no group', 404, 'storage group was not found', static function () use ($one) {
+    StoragePools::assignNewImage(1, [0], null, $one);
+});
+$got = 'accepted';
+try {
+    // A server with no storage group gives an image the group 0.
+    StoragePools::assignNewImage(1, [0], null, null);
+} catch (\RuntimeException $e) {
+    $got = $e->getMessage();
+}
+$t->check("assignNewImage: no group and no pool is accepted, got $got", 'accepted' === $got);
 StoragePools::assignNewImage(1, [1, 2], 3, null);
 StoragePools::assignNewImage(1, [1, 2], null, null);
 $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $two");
 $pdo->exec("INSERT INTO tasks (taskID, taskStateID, taskTypeID, taskImageID) VALUES (1, $live, 2, 2)");
 foreach ([
     'a pool with no node' => [409, 'master node', 1, null, $one],
-    'a pool of another node' => [409, 'another storage node', 1, 3, $foreign],
+    // The same answer for these two: an ID cannot be probed.
+    'a pool of another node' => [404, 'This storage pool was not found on the storage node.', 1, 3, $foreign],
+    'a pool that is not there' => [404, 'This storage pool was not found on the storage node.', 1, 3, 9999],
     'a pool that is off' => [409, 'turned off', 1, 3, $two],
-    'a pool that is not there' => [404, 'storage pool was not found', 1, 3, 9999],
     'an image that is not there' => [404, 'image was not found', 99, 3, $one],
     'an image with data' => [409, 'data or an active task', 8, 3, $one],
     'an image with a task' => [409, 'data or an active task', 2, 3, $one]
