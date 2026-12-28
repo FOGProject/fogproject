@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-scratch=$(mktemp -d)
+scratch=$(mktemp -d) || exit 1
 trap 'rm -rf -- "$scratch"' EXIT
 awk '/^_publishFwupdEfi\(\) \(/ { copy=1 } copy { print } copy && /^\)$/ { exit }' \
     "$root/lib/common/functions.sh" > "$scratch/installer.bash"
