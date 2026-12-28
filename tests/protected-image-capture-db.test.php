@@ -354,4 +354,77 @@ $t->check(
 $t->check('the scheduler goes on: the next task is made, got ' . $tasks(), '2:1' === $tasks());
 unlink($log);
 
+// --- who reads the name of the other image ------------------------------------
+// Image 2 is in the folder of image 1: in the same store, or in a second store
+// record around part of it (#3890). The refusal is the same for everyone.
+require_once __DIR__ . '/lib/refusal-readers.php';
+refusalReaders();
+$same = static function () use ($pdo, $seed) {
+    $seed(false);
+    $pdo->exec("UPDATE `images` SET `imagePath` = 'img1/inner' WHERE `imageID` = 2");
+};
+$other = static function () use ($pdo, $seed) {
+    $seed(false);
+    $pdo->exec("UPDATE `images` SET `imagePath` = 'branch/win' WHERE `imageID` = 1");
+    $pdo->exec("UPDATE `images` SET `imagePath` = 'win' WHERE `imageID` = 2");
+    $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'second')");
+    $pdo->exec('UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = 2 WHERE `igaImageID` = 2');
+    $pdo->exec(
+        'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmFTPPath`)'
+        . " VALUES (2, 'n2', 2, '127.0.0.1', '/images/branch', '/images/branch')"
+    );
+};
+$why = static function () {
+    try {
+        (new \FOG\Items\Image(1))->assertCapturable();
+    } catch (\FOG\Exception\ImageProtected $e) {
+        return $e->getCode() . ' ' . $e->getMessage();
+    }
+    return '';
+};
+$cases = [
+    'the same store' => [
+        $same,
+        '400 The folder of image img1 contains the folder of image img2, so a capture of img1 would remove the files of img2. '
+        . 'Change the image path of img1 to a folder of its own.',
+        '400 The folder of image img1 contains the folder of another image, so a capture of img1 would remove the files of that image. '
+        . 'Change the image path of img1 to a folder of its own.'
+    ],
+    'another store record' => [
+        $other,
+        '400 The folder of image img1 is, or contains, the folder of image img2 in the image store of another storage node record '
+        . 'of the same machine, so a capture of img1 would remove the files of img2. Change the image path of img1 to a folder of its own.',
+        '400 The folder of image img1 is, or contains, the folder of another image in the image store of another storage node record '
+        . 'of the same machine, so a capture of img1 would remove the files of that image. Change the image path of img1 to a folder of its own.'
+    ]
+];
+foreach ($cases as $where => list($arrange, $full, $unnamed)) {
+    $arrange();
+    foreach ([
+        'an administrator' => [1, [], true],
+        'a user without image.view' => [2, [], false],
+        'a site-limited user, the image in its site' => [3, [2], true],
+        'a site-limited user, the image outside it' => [3, [1], false]
+    ] as $who => list($user, RefusalScope::$images, $named)) {
+        refusalSignIn($user);
+        refusalLog();
+        $got = $why();
+        $logged = refusalLog();
+        $t->check("$where, $who ($got)", ($named ? $full : $unnamed) === $got);
+        $t->check(
+            "$where, $who: the log has the full text only when the answer does not ($logged)",
+            $named === (false === strpos($logged, substr($full, 4)))
+        );
+    }
+}
+// A client at checkout has no user, and its text keeps the name. Last: the
+// constant stays.
+define('FOG_MACHINE_REQUEST', true);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User(0));
+foreach ($cases as $where => list($arrange, $full)) {
+    $arrange();
+    $got = $why();
+    $t->check("$where, a client ($got)", $full === $got);
+}
+
 $t->finish();

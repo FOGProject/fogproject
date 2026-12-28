@@ -450,22 +450,56 @@ class Image extends FOGController
             );
         }
         $query = self::$DB->link()->prepare(
-            'SELECT `imageName`, `imagePath` FROM `images` WHERE `imageID` <> ? ORDER BY `imageID`'
+            'SELECT `imageID`, `imageName`, `imagePath` FROM `images` WHERE `imageID` <> ? ORDER BY `imageID`'
         );
         $query->execute([(int)$this->get('id')]);
-        foreach ($query->fetchAll(\PDO::FETCH_NUM) as list($name, $other)) {
+        foreach ($query->fetchAll(\PDO::FETCH_NUM) as list($id, $name, $other)) {
             $theirs = StorageNode::plainPath((string)$other);
             if ('' === $theirs) {
                 continue;
             }
             if (0 === strpos($mine, $theirs . '/')) {
                 $text = _('The image path %1$s is inside %2$s, the folder of image %3$s. A capture or a delete of that image would remove the files of this one. Use a path outside that folder.');
+                $unnamed = _('The image path %s is inside the folder of another image. A capture or a delete of that image would remove the files of this one. Use a path outside that folder.');
             } elseif (0 === strpos($theirs, $mine . '/')) {
                 $text = _('The image path %1$s contains %2$s, the folder of image %3$s. A capture or a delete of this image would remove the files of that one. Use another path.');
+                $unnamed = _('The image path %s contains the folder of another image. A capture or a delete of this image would remove the files of that one. Use another path.');
             } else {
                 continue;
             }
-            throw new \InvalidArgumentException(sprintf($text, $path, $other, $name), 400);
+            $text = sprintf($text, $path, $other, $name);
+            // The name and the folder of an image the user may not see go to
+            // the log only, so an administrator can still find it.
+            if (!self::_mayName((int)$id, false)) {
+                self::logFault($text);
+                $text = sprintf($unnamed, $path);
+            }
+            throw new \InvalidArgumentException($text, 400);
+        }
+    }
+    /**
+     * May the user read the name of an image in a refusal?
+     *
+     * A client or a service has no user, and its texts have the names. Any
+     * other caller with no user does not get them.
+     *
+     * @param int  $id      the image ID
+     * @param bool $deleted not used: this line has no Recently Deleted. The
+     *                      signature is that of working-1.9, so the merge-up
+     *                      is simple
+     *
+     * @return bool false also when the check fails
+     */
+    private static function _mayName(int $id, bool $deleted): bool
+    {
+        try {
+            if (!self::$FOGUser->isValid()) {
+                return defined('FOG_MACHINE_REQUEST');
+            }
+            return Authorization::can('image.view')
+                && Authorization::objectInScope('image', $id);
+        } catch (\Throwable $e) {
+            return false;
         }
     }
     /**
@@ -768,14 +802,19 @@ class Image extends FOGController
             $here = $inside ? StorageNode::itemsAt('image', (int)$group, (string)$ip, (string)$root) : [];
             foreach ($here as $row) {
                 if (isset($inside[$row['id']])) {
-                    throw new ImageProtected(
-                        sprintf(
-                            _('The folder of image %1$s contains the folder of image %2$s, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own.'),
-                            $this->get('name'),
-                            $row['name']
-                        ),
-                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    $text = sprintf(
+                        _('The folder of image %1$s contains the folder of image %2$s, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own.'),
+                        $this->get('name'),
+                        $row['name']
                     );
+                    if (!self::_mayName((int)$row['id'], false)) {
+                        self::logFault($text);
+                        $text = sprintf(
+                            _('The folder of image %1$s contains the folder of another image, so a capture of %1$s would remove the files of that image. Change the image path of %1$s to a folder of its own.'),
+                            $this->get('name')
+                        );
+                    }
+                    throw new ImageProtected($text, HTTPResponseCodes::HTTP_BAD_REQUEST);
                 }
             }
         }
@@ -805,17 +844,24 @@ class Image extends FOGController
         if (null === $other) {
             return;
         }
-        throw new ImageProtected(
-            sprintf(
-                0 === $other['id']
-                    ? _('The folder of image %1$s is, holds or is part of the image store of storage node %2$s, so a capture of %1$s would remove files that this store needs. Change the image path of %1$s to a folder of its own.')
-                    : _('The folder of image %1$s is, or contains, the folder of image %2$s in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own.'),
-                $this->get('name'),
-                // No name: the store of the node that was asked about.
-                '' === $other['name'] ? $node : $other['name']
-            ),
-            HTTPResponseCodes::HTTP_BAD_REQUEST
+        $text = sprintf(
+            0 === $other['id']
+                ? _('The folder of image %1$s is, holds or is part of the image store of storage node %2$s, so a capture of %1$s would remove files that this store needs. Change the image path of %1$s to a folder of its own.')
+                : _('The folder of image %1$s is, or contains, the folder of image %2$s in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own.'),
+            $this->get('name'),
+            // No name: the store of the node that was asked about.
+            '' === $other['name'] ? $node : $other['name']
         );
+        // ID 0 is a store, whose text names a storage node and no image. A
+        // client at checkout has no user, so its text keeps the name.
+        if (0 !== $other['id'] && !self::_mayName((int)$other['id'], false)) {
+            self::logFault($text);
+            $text = sprintf(
+                _('The folder of image %1$s is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of that image. Change the image path of %1$s to a folder of its own.'),
+                $this->get('name')
+            );
+        }
+        throw new ImageProtected($text, HTTPResponseCodes::HTTP_BAD_REQUEST);
     }
     /**
      * The images whose folder is inside a folder, on any storage group.

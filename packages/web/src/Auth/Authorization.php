@@ -4122,16 +4122,13 @@ class Authorization extends FOGBase
             }
             $sql .= ' WHERE `uType` IN (' . implode(',', $names) . ')';
         }
-        $db = self::$DB->query(self::_guardSql($sql), [], $params);
         // A failed read of the special user types counted them as
-        // administrators: refuse (#3351).
-        if ($db->error) {
-            self::refuseGuardUnreadable('users');
-        }
-        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // administrators (#3351), and a read that broke at the fetch counted
+        // as no users at all, so nobody was left to protect. _guardRows()
+        // looks after the fetch and refuses both.
+        $rows = self::_guardRows('users', $sql, $params);
         $ids = [];
-        // A failed fetch reads as no rows; see rolesHolding() (#2658).
-        foreach ($rows ?: [] as $row) {
+        foreach ($rows as $row) {
             $ids[] = (int)$row['uID'];
         }
         return $ids;
