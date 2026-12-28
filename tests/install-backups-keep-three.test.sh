@@ -60,7 +60,7 @@ for f in pruneInstallBackups _pruneBackupSet backupDB; do
 done
 
 eval "$(grep -E '^webbackup(marker|kept)=' "$functions")"
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 error_log="$work/error.log"
 last=" * Keeping the 3 most recent install backups."

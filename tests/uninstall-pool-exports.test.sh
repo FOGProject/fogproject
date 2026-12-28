@@ -31,7 +31,7 @@ UNINST="$REPO/lib/common/uninstall.sh"
 
 [[ -f $FUNCS && -f $UNINST ]] || { echo "ERROR: functions.sh or uninstall.sh not found" >&2; exit 1; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'command rm -rf "$WORK"' EXIT
 
 PASS=0
