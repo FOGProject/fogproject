@@ -17,6 +17,7 @@
  *    third one changes nothing;
  *  - a requested and a scheduled copy of one item never run together;
  *  - what stops a copy, what does not, and what a restart does;
+ *  - a target that does not answer while its copy runs: the row says so;
  *  - no answer of the main server starts nothing and stops nothing;
  *  - a lock that is lost during a compare: nothing is changed without it;
  *  - a file over 10 MiB is done only after a full compare;
@@ -74,6 +75,12 @@ class World
     public static $deleted = [];
     /** @var string[] The target addresses that refuse a connection. */
     public static $down = [];
+    /** @var string[] The target addresses that refuse the login. */
+    public static $badLogin = [];
+    /** @var array Each FTP connection: [address, user, password, port, timeout]. */
+    public static $dialed = [];
+    /** @var int How many FTP connections were closed. */
+    public static $closed = 0;
     /** @var int How many times the database connection was closed. */
     public static $released = 0;
     /** @var array The calls of the image pass: [item, delete flag, transfer log]. */
@@ -190,8 +197,16 @@ stream_wrapper_register('ftp', FtpWrap::class);
     <<<'PHP'
     public $_link;
     public $cwd = '';
-    public function connect() { $this->_link = $this; return !in_array($this->host, \FOG\SyncNowTest\World::$down, true); }
-    public function lastFailure() { return 'net'; }
+    private $_failure = '';
+    public function connect($host = '', $port = 0, $timeout = 90) {
+        $this->_link = $this;
+        \FOG\SyncNowTest\World::$dialed[] = [$this->host, $this->username, $this->password, $port, $timeout];
+        $this->_failure = in_array($this->host, \FOG\SyncNowTest\World::$down, true) ? 'connect'
+            : (in_array($this->host, \FOG\SyncNowTest\World::$badLogin, true) ? 'login' : '');
+        return '' === $this->_failure;
+    }
+    public function close() { \FOG\SyncNowTest\World::$closed++; return true; }
+    public function lastFailure() { return $this->_failure; }
     public function size($p) { clearstatcache(); return is_file($p) ? filesize($p) : 0; }
     public function mdtm($p) { clearstatcache(); return is_file($p) ? filemtime($p) : -1; }
     public function delete($p) { \FOG\SyncNowTest\World::$deleted[] = $p; return is_file($p) && unlink($p); }
@@ -286,6 +301,9 @@ class Route
 
     public static function getList(string $class, array $find = []): array
     {
+        if ('storagenode' === $class) {
+            return array_values(array_intersect_key(\FOGTest\Route::$nodes, array_flip((array)$find['id'])));
+        }
         return array_map(static function ($id): object {
             return (object)['id' => $id, 'name' => World::$items[$id]['name'] ?? 'image' . $id];
         }, array_values((array)$find['id']));
@@ -368,6 +386,8 @@ abstract class FOGService
 {
     /** @var object|null */
     public static $DB;
+    /** @var object|null The connection that the copier uses too. */
+    protected static $FOGFTP;
     /** @var string */
     public static $sleeptime = '';
     /** @var string */
@@ -396,6 +416,12 @@ abstract class FOGService
         $this->_copier->mayChange = function (): bool {
             return $this->mayChangeTarget();
         };
+    }
+
+    /** One FTP object for the service and the copier, as in the real base. */
+    public static function useFtp(object $ftp): void
+    {
+        self::$FOGFTP = \FOGTest\Svc::$FOGFTP = $ftp;
     }
 
     protected function mayChangeTarget(): bool
@@ -668,6 +694,7 @@ class Client extends \FOG\Service\NodeReportClient
 class_alias(Route::class, 'FOG\\Router\\Route');
 class_alias(SyncPath::class, 'FOG\\Items\\SyncPath');
 class_alias(Image::class, 'FOG\\Items\\StubImage');
+class_alias('FOGTest\\StorageNode', 'FOG\\Items\\StorageNode');
 class_alias(FOGService::class, 'FOG\\Service\\FOGService');
 class_alias(RemoteSnapinPick::class, 'FOG\\Service\\RemoteSnapinPick');
 class_alias(SyncNow::class, 'FOG\\Util\\SyncNow');
@@ -823,16 +850,16 @@ function world(): Service
     World::$mine = [1];
     World::$settings = ['SYNCREPLICATORGLOBALENABLED' => 1, 'SYNCREPLICATORIMAGESENABLED' => 0, 'IMAGEVERIFYGLOBALENABLED' => 1];
     World::$requests = World::$reports = World::$takes = World::$log = World::$runs = World::$stopped = [];
-    World::$deleted = World::$down = World::$images = World::$locks = [];
+    World::$deleted = World::$down = World::$badLogin = World::$dialed = World::$images = World::$locks = [];
     World::$takesReports = true;
     World::$lockError = false;
     World::$onImage = World::$onHash = null;
-    World::$released = 0;
+    World::$released = World::$closed = 0;
     \FogTestHarness::setStatic('FOG\Service\SyncItemLock', '_held', []);
     NodeWrites::useForTest(null, false);
     \FOGTest\SyncStateManager::$calls = [];
     \FileHashFakes::$rows = [];
-    \FOGTest\Svc::$FOGFTP = new \FOGTest\Ftp();
+    FOGService::useFtp(new \FOGTest\Ftp());
     \FOGTest\Svc::$FOGURLRequests = new \FOGTest\UrlRequests();
     \FOGTest\Svc::$out = [];
     return started();
@@ -1478,6 +1505,82 @@ $t->check('the source node waits for the files itself: nothing starts', [] === W
 World::$requests[3]['hold'] = false;
 $service->look();
 $t->check('it has them: the copy starts', [3] === World::running());
+
+// ---------------------------------------------------------------------------
+// The target goes away while its copy runs (#4080).
+// ---------------------------------------------------------------------------
+$gone = 'node3 does not answer. FOG keeps trying.';
+$service = $copying();
+\FOGTest\Route::$nodes[3]->ftpport = 2121;
+World::$down = ['10.0.0.3'];
+World::$reports = World::$dialed = [];
+World::$closed = 0;
+$service->look();
+$t->check('the target does not answer: its row says so, and no other row', [[3, 'copying', $gone]] === World::now('reports'));
+$t->check(
+    'each target is dialed once, with its own login and port, and 5 seconds',
+    [['10.0.0.2', 'u', 'p', 21, 5], ['10.0.0.3', 'u', 'p', 2121, 5]] === World::now('dialed')
+);
+$t->check('only the connection that was made is closed', 1 === World::now('closed'));
+$service->look();
+$t->check('it still does not answer: nothing new is reported', 1 === count(World::now('reports')));
+World::$down = [];
+$service->look();
+$t->check('it answers again: the next look clears the message', [3, 'copying', ''] === (World::now('reports')[1] ?? null) && 2 === count(World::now('reports')));
+$service->look();
+$t->check('it still answers: nothing new is reported', 2 === count(World::now('reports')));
+$t->check(
+    'the test stops, starts and counts no copy',
+    [] === World::now('stopped') && [2, 3] === World::running() && 2 === count(World::now('runs'))
+        && 1 === $service->known(3)['copies']
+);
+finish(3);
+$service->look();
+$t->check('and the request ends as before', 'done' === last(3)[0]);
+
+$service = $copying();
+World::$badLogin = ['10.0.0.3'];
+World::$reports = [];
+World::$closed = 0;
+$service->look();
+$t->check('a refused login is an answer, and its connection is closed too', [] === World::now('reports') && 2 === World::now('closed'));
+
+// The report of the start did not arrive, and the target went away.
+$service = $copying();
+World::$requests[3]['state'] = 'checking';
+World::$down = ['10.0.0.3'];
+$service->look();
+$t->check('a row that is not copying yet gets the state and the message in one report', ['copying', $gone] === last(3));
+
+// Two items go to one node.
+$service = world();
+ask(3);
+$service->look();
+World::$requests[33] = ['id' => 33, 'item' => 8, 'itemName' => 'Manual'] + World::$requests[3];
+World::$requests[33]['state'] = 'waiting';
+$service->look();
+$t->check('two copies to one node run', [3, 3] === World::running());
+World::$down = ['10.0.0.3'];
+World::$reports = World::$dialed = [];
+$service->look();
+$t->check(
+    'the node is tested once, and both rows say that it does not answer',
+    1 === count(World::now('dialed')) && [[3, 'copying', $gone], [33, 'copying', $gone]] === World::now('reports')
+);
+
+// The node cannot be read.
+foreach (['' => [], $gone => ['10.0.0.3']] as $said => $down) {
+    $service = $copying();
+    World::$down = $down;
+    $service->look();
+    World::$reports = [];
+    unset(\FOGTest\Route::$nodes[3]);
+    $service->look();
+    $t->check(
+        "a target that FOG cannot look up keeps its message '$said'",
+        [] === World::now('reports') && $said === World::now('requests')[3]['message'] && [] === World::now('stopped')
+    );
+}
 
 // ---------------------------------------------------------------------------
 // A storage node asks the main server.

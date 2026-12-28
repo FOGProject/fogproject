@@ -1006,12 +1006,13 @@ class TaskQueue extends TaskingElement
     {
         $ended = false;
         try {
-            $ended = $this->Task->endOnce(TaskState::getFailedState(), Outbox::TASK_FAILED, [], function () use ($report, $answer, $reason): void {
+            $ended = $this->Task->endOnce(TaskState::getFailedState(), Outbox::TASK_FAILED, [], function () use ($report, $answer): void {
                 $hash = (string)$this->Task->get('reportTokenHash');
                 if ('' !== ReportToken::refusalForHash($hash, $report)) {
                     throw new \RuntimeException('The report token changed before the firmware refusal.');
                 }
-                if (!TaskLog::recordState($this->Task, $reason)) {
+                // No text: logReport() writes the reason, in a row of its own.
+                if (!TaskLog::recordState($this->Task)) {
                     throw new \RuntimeException('Could not record the firmware refusal.');
                 }
                 FirmwareObservation::refuse((int)$this->Task->get('id'), $hash, $answer);

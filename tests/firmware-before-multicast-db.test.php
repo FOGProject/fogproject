@@ -420,6 +420,17 @@ $after = static function ($id) use ($events, $rows) {
         array_column($rows("SELECT logText FROM taskLog WHERE taskID = $id AND logType = 'error'"), 0),
     ];
 };
+// The types of the task log rows that contain the reason, and the number of
+// state rows for Failed.
+$refusalRows = static function ($id, string $reason) use ($other, $rows): array {
+    $found = $other->prepare('SELECT logType FROM taskLog WHERE taskID = ? AND INSTR(logText, ?) > 0 ORDER BY id');
+    $found->execute([$id, $reason]);
+    return [
+        $found->fetchAll(\PDO::FETCH_COLUMN),
+        (int)$rows("SELECT COUNT(*) FROM taskLog WHERE taskID = $id AND logType = 'state' AND taskStateID = "
+            . (int)TaskState::getFailedState())[0][0],
+    ];
+};
 // The lines of a task in fosreports.log.
 @mkdir(FOG_LOG_DIR . '/' . TaskError::LOG_SUBDIR, 0700, true);
 $reports = static function ($id): array {
@@ -481,6 +492,9 @@ foreach ([$first => '1.2.2', $second => '1.2.3'] as $id => $version) {
         $text = (string)$other->query("SELECT logText FROM taskLog WHERE taskID = $id AND taskStateID = $failedState ORDER BY id DESC LIMIT 1")->fetchColumn();
         $t->check('the refusal keeps the decisive result and both versions', false !== strpos($text, 'Below required minimum')
             && false !== strpos($text, '1.2.2') && false !== strpos($text, '1.2.3'));
+        [$reasonTypes, $failedRows] = $refusalRows($id, substr($admission, 8));
+        $t->check('the task log has the reason once, as an error' . $say($reasonTypes), ['error'] === $reasonTypes);
+        $t->check('and one state row for Failed' . $say($failedRows), 1 === $failedRows);
     } else {
         $t->check('the other participant joins and can obtain its image offer' . $say($admission),
             '##@GO' === $admission && 1 === $mc($ms)[0]
@@ -640,6 +654,9 @@ $t->check('it queues no task that the error report of FOS would fail', 0 === (in
     "SELECT COUNT(*) FROM tasks WHERE taskHostID = $cHost AND taskID <> $c"
 )[0][0]);
 $reason = substr($out, 8);
+[$reasonTypes, $failedRows] = $refusalRows($c, $reason);
+$t->check('the task log of the unicast deploy has the reason once, as an error' . $say($reasonTypes), ['error'] === $reasonTypes);
+$t->check('and one state row for Failed' . $say($failedRows), 1 === $failedRows);
 $t->check('the reason stays with the ended task', $reason === FirmwareObservation::refusedReason($cHost, $token));
 $t->check('for the token of that boot only', '' === FirmwareObservation::refusedReason($cHost, '')
     && '' === FirmwareObservation::refusedReason($cHost, str_repeat('a', 64))

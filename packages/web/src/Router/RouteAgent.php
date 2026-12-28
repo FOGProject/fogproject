@@ -703,7 +703,7 @@ final class RouteAgent extends FOGBase
         }
         $body = json_encode(SharedSettings::export(FOG_VERSION));
         if ($body === false || strlen($body) > SharedSettings::MAX_BYTES) {
-            throw RouteProblem::coded(500, 'settings.export_failed', _('Could not export the shared settings.'));
+            throw RouteProblem::coded(500, 'server.internal', _('Could not export the shared settings.'));
         }
         return $body;
     }

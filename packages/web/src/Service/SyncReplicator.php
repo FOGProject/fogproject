@@ -12,7 +12,9 @@
  */
 namespace FOG\Service;
 
+use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
+use FOG\Router\Route;
 use FOG\Util\SyncNow;
 
 /**
@@ -166,6 +168,14 @@ class SyncReplicator extends FOGReplicator
      * @var array
      */
     private $_syncNow = [];
+
+    /**
+     * Which targets of running copies answered in this look: node ID => bool,
+     * or null when it is not known.
+     *
+     * @var array
+     */
+    private $_syncNowAnswered = [];
 
     /**
      * The item locks of this process: 'of' (the arguments of SyncItemLock)
@@ -520,6 +530,7 @@ class SyncReplicator extends FOGReplicator
      */
     private function _syncNowLook(): void
     {
+        $this->_syncNowAnswered = [];
         foreach ($this->_syncNow as $rowID => $known) {
             if (!$this->isRunning($known['proc'])) {
                 $this->_syncNow[$rowID]['proc'] = null;
@@ -693,9 +704,18 @@ class SyncReplicator extends FOGReplicator
         foreach ($rows as $row) {
             $known = $this->_syncNow[$row['id']] ?? null;
             if (null !== $known && null !== $known['proc']) {
-                // The report of the start did not arrive.
-                if (SyncNow::COPYING !== $row['state']) {
-                    $this->_syncNowReport($row, SyncNow::COPYING);
+                // Another state: the report of the start did not arrive.
+                $copying = SyncNow::COPYING === $row['state'];
+                $answers = $this->_syncNowAnswers($row['node']);
+                if (null === $answers) {
+                    $message = $copying ? $row['message'] : '';
+                } else {
+                    $message = $answers
+                        ? ''
+                        : SyncNow::storable(sprintf(_('%s does not answer. FOG keeps trying.'), $row['name']));
+                }
+                if (!$copying || $message !== $row['message']) {
+                    $this->_syncNowReport($row, SyncNow::COPYING, $message);
                 }
                 continue;
             }
@@ -764,6 +784,46 @@ class SyncReplicator extends FOGReplicator
         }
         // The next item can take hours, and a pass can have this one now.
         $this->_freeItemLock($lock);
+    }
+
+    /**
+     * Does the target of a running copy answer over FTP? lftp tries again by
+     * itself for a long time, and does not say so (#4080). Each node is asked
+     * once in a look. This changes nothing for the copy.
+     *
+     * A refused login is an answer.
+     *
+     * @param int $nodeID The target node.
+     *
+     * @return bool|null null when FOG could not look up the node
+     */
+    private function _syncNowAnswers(int $nodeID): ?bool
+    {
+        if (array_key_exists($nodeID, $this->_syncNowAnswered)) {
+            return $this->_syncNowAnswered[$nodeID];
+        }
+        $answers = null;
+        try {
+            // The list row, not getItem(): that one tests the web and ssh
+            // ports of the node too, for `online`.
+            $node = Route::getList('storagenode', ['id' => [$nodeID]])[0] ?? null;
+            if (null !== $node) {
+                // As in replicateItems(): a storage node has the login from
+                // the main server.
+                $login = static::onStorageNodeInstall() ? NodeCredsCache::target($nodeID) : null;
+                self::$FOGFTP->username = $login['user'] ?? $node->user;
+                self::$FOGFTP->password = $login['pass'] ?? $node->pass;
+                self::$FOGFTP->host = $node->ip;
+                $answers = self::$FOGFTP->connect('', StorageNode::resolveFtpPort($node->ftpport ?? 0), 5)
+                    || 'login' === self::$FOGFTP->lastFailure();
+                if ($answers) {
+                    self::$FOGFTP->close();
+                }
+            }
+        } catch (\Throwable $e) {
+            self::outall(' * ' . sprintf(_('Sync now: %s'), addcslashes($e->getMessage(), "\0..\37\177")));
+        }
+        return $this->_syncNowAnswered[$nodeID] = $answers;
     }
 
     /**

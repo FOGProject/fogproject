@@ -579,7 +579,12 @@ $code = static function (callable $work): string {
     try {
         $work();
     } catch (RouteProblem $e) {
-        return $e->getCode() . ' ' . (json_decode((string)$e->body(), true)['code'] ?? '');
+        $own = json_decode((string)$e->body(), true)['code'] ?? null;
+        // The server logs an unregistered code and answers another one.
+        if (null !== $own && !\FOG\Router\ProblemCode::isRegistered($own)) {
+            return "unregistered $own";
+        }
+        return $e->getCode() . ' ' . \FOG\Router\Problem::build($e->getCode(), (string)$e->body())['code'];
     } catch (\Error $e) {
         return $e->getMessage();
     }
@@ -605,7 +610,7 @@ $seed(false);
 $got = [$start($good()), $start(['deleteData' => 1] + $good()), $retry(), $cancel()];
 $t->check(
     'the codes of the refusals: ' . json_encode($got),
-    ['409 imageengine.conflict', '400 imageengine.bad_request', '409 imageengine.conflict', '409 imageengine.conflict'] === $got
+    ['409 request.conflict', '400 request.invalid', '409 request.conflict', '409 request.conflict'] === $got
 );
 $seed();
 $body = $good();
@@ -615,7 +620,7 @@ $got = [$rig->failing('INSERT', 'imageEngineJobs', '1', static function () use (
 $job($stopped);
 $got[] = $rig->failing('UPDATE', 'imageEngineJobs', '1', $retry);
 $got[] = $rig->failing('DELETE', 'imageEngineJobs', '1', $cancel);
-$t->check('the code of a failed query: ' . json_encode($got), array_fill(0, 3, '500 imageengine.failed') === $got);
+$t->check('the code of a failed query: ' . json_encode($got), array_fill(0, 3, '500 server.internal') === $got);
 
 // ------------------------------------------------------------- 6. two at once
 
