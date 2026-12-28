@@ -507,6 +507,41 @@ markInstallCommit() {
     [[ -n $head ]] && FOG_last_good_commit="$head"
     return 0
 }
+# The commit of the last installer run that finished every step. updatefog.sh
+# compares the next nightly run with it (nothingNew). FOG_last_good_commit cannot
+# say this: it is recorded before the last steps, and a later run that fails on
+# the same commit leaves it as it is.
+installRecordFile=/var/lib/fog/install-commit
+# Removes the record when an install starts, so a run that stops leaves none.
+startInstallRecord() {
+    installRetry=0
+    rm -f "$installRecordFile" >>"$error_log" 2>&1
+    return 0
+}
+# Prints what differs from the commit in the folders that an install reads. Another
+# file of the admin in the checkout, such as a note, changes no install.
+installerChanges() {
+    repoGit "${FOG_git_path}" status --porcelain -- bin lib packages src
+}
+# Writes the record when an install ends. Never fails the install: without the
+# record the next nightly run installs. There is no record:
+#  - with -X, which carries on after any failure;
+#  - when a step that carries on after a failure set installRetry. A step sets it
+#    when a later run can succeed by itself, such as a download or an answer from
+#    the main server. A step that waits for the admin does not, or the server
+#    would install every night until then;
+#  - from a changed checkout, whose commit does not say what was installed.
+finishInstallRecord() {
+    local head changes tmp
+    [[ -z $exitFail && ${installRetry:-0} -eq 0 ]] || return 0
+    head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
+    changes=$(installerChanges 2>/dev/null) || return 0
+    [[ $head =~ ^[0-9a-f]{40}$ && -z $changes ]] || return 0
+    mkdir -p "${installRecordFile%/*}" >>"$error_log" 2>&1 || return 0
+    tmp=$(mktemp "${installRecordFile%/*}/.install-commit.XXXXXX" 2>>"$error_log") || return 0
+    echo "$head" > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$installRecordFile" || rm -f "$tmp"
+    return 0
+}
 # Names the way back after a failed install, and does not take it.
 #
 # Deliberately an OFFER. Reverting means git-resetting the working copy and
@@ -1467,6 +1502,7 @@ _runMaintenanceScript() {
 # call.
 _reportNodeStepFailure() {
     local status="${1:-1}" body="$2" what="$3" recovery="$4"
+    installRetry=1
     echo "Failed"
     echo " * ${webdirdest%/}/maintenance/create_update_node.php"
     echo "   exited ${status}, so ${what}."
@@ -1677,6 +1713,7 @@ _enrollMainNodeKey() {
         [[ -n $line ]] && echo " * ${line}"
         return 0
     fi
+    installRetry=1
     echo "main_node_key.php: ${line}" >>$error_log
     echo " * The main server's node key is not ready, so the signed file check of copied images does not work yet (${line:-see the error log})."
     return 0
@@ -6340,6 +6377,7 @@ downloadipxesecureboot() {
     # set costs nothing to any client that boots today, so failing the whole
     # install over it would be a regression for every site that does not use it.
     if ! fetchipxeasset "$tarball" "$dest"; then
+        installRetry=1
         echo "Skipped (unavailable)"
         echo " * Could not download $tarball from ${ipxeurl}/${ipxeVer}/"
         echo " * Secure Boot clients will not have a signed chain to boot; every"
@@ -8181,6 +8219,7 @@ _configureFirewalld() {
     firewall-cmd --reload >>$error_log 2>&1 || failed=1
     if [[ $failed -ne 0 ]]; then
         echo "Failed"
+        installRetry=1
         echo " * Could not apply all firewall rules. See $error_log."
         _firewallAdvice
         return 0
@@ -8204,6 +8243,7 @@ _configureUfw() {
     done < <(_firewallPortList)
     if [[ $failed -ne 0 ]]; then
         echo "Failed"
+        installRetry=1
         echo " * Could not apply all firewall rules. See $error_log."
         _firewallAdvice
         return 0
@@ -10290,6 +10330,7 @@ _installNodeWebCert() {
             echo "Failed"
             echo " * The chain the master returned does not verify the new web"
             echo "   certificate, so the files the web server serves were not rebuilt."
+            installRetry=1
             echo "   Check that this node's clock matches the master's, then re-run"
             echo "   the installer."
         fi
@@ -10299,6 +10340,7 @@ _installNodeWebCert() {
         systemctl reload "${WEB_server_engine}" >>$error_log 2>&1 || \
             systemctl restart "${WEB_server_engine}" >>$error_log 2>&1
     elif [[ $issued -eq 1 ]]; then
+        [[ -z ${nodeCertDeclined:-} ]] && installRetry=1
         # The master issued the leaf this node keeps serving, so the trust
         # anchor is still the master's chain, the same as the early return
         # above. Without this, a refused renewal anchors the node's own
@@ -10332,6 +10374,7 @@ _installNodeWebCert() {
             fi
         fi
     else
+        [[ -z ${nodeCertDeclined:-} ]] && installRetry=1
         echo "Skipped"
         echo " * This node keeps its own self-signed certificate, which is what"
         echo "   storage nodes have always used and works exactly as before. It"
@@ -10585,6 +10628,7 @@ _warnPoolRead() {
 # The main server is old, or has no pool read key. An old one fails in two
 # places, so both use the same text.
 _warnPoolReadMainNotReady() {
+    installRetry=1
     _warnPoolRead "it is not ready for that. Update it and run its installer, then run the installer here again"
 }
 # Print why sshd, with settings $2 from sshd -T, does not use the
@@ -10726,6 +10770,7 @@ _fetchFogSshKey() {
         fi
     fi
     if [[ $rc -ne 0 ]]; then
+        installRetry=1
         echo " * FOG keeps using the password for this node. Update the master"
         echo "   and re-run the installer here to switch to the SSH key."
     fi
@@ -11504,6 +11549,7 @@ _installCATrustAnchor() {
         # Deliberately not errorStat: that aborts the install, and a server
         # whose trust store could not be updated is still a working server.
         echo "Failed"
+        installRetry=1
         echo " * Could not update the system trust store at ${caTrustDir}."
         echo "   The install is otherwise fine -- HTTPS calls made on this"
         echo "   server will need the CA passed to them explicitly."
@@ -11711,7 +11757,7 @@ _hardenPkiPermissions() {
         "$(_pkiRootDir)/node-cert-request.sh"
     # The daily --if-due job (#2590). A failure here must not fail the install.
     _installCertRenewalJob \
-        || echo " * WARNING: could not install the daily web certificate renewal job. See $error_log"
+        || { installRetry=1; echo " * WARNING: could not install the daily web certificate renewal job. See $error_log"; }
     # A storage node does not hold the fleet's root CA -- whatever CA it
     # minted (or was issued) is local to itself, so "restore it to issue a
     # certificate for a new storage node" is nonsense advice on the node
@@ -12282,6 +12328,7 @@ _ensureFosScriptGroupDirs() {
     local store="${fogprogramdir%/}/fos-scripts" body id name pending="" made=0
     [[ -d $store && ! -L $store ]] || return 0
     body=$(_runMaintenanceScript create_update_node.php listGroups) || {
+        installRetry=1
         echo " * The storage groups could not be listed, so no script folders were made."
         return 0
     }
@@ -12298,6 +12345,7 @@ _ensureFosScriptGroupDirs() {
             && _asWebUser chmod 2770 "$store/$id" "$store/$id/postinit" "$store/$id/postdownload" >>$error_log 2>&1; then
             made=$((made + 1))
         else
+            installRetry=1
             echo " * The script folders of storage group ${id} could not be made; see ${error_log}."
         fi
     done < <(_parseStorageGroupList "$body")
@@ -12323,6 +12371,7 @@ _importFosScripts() {
         st=$?
         [[ -n $out ]] && printf '   %s\n' "${out//$'\n'/$'\n'   }"
         if [[ $st -ne 0 ]]; then
+            installRetry=1
             echo " * The import did not run (exit ${st}); see ${error_log}."
             echo "   Use \"Import from the master node\" on the Post-download Scripts page, per group."
         fi
@@ -22539,6 +22588,7 @@ _ensureEfitools() {
     if ! curl -fsSL --connect-timeout $inetConnectTimeout \
         --speed-time 30 --speed-limit 1024 "$url" -o "${work}/efitools.tar.gz" >>$error_log 2>&1; then
         echo "Failed"
+        installRetry=1
         echo " * Could not download efitools ${ver} from ${url}."
         rm -rf "$work" >>$error_log 2>&1
         return 1
@@ -22905,6 +22955,7 @@ _resignKernels() {
     done
     if [[ $failed -ne 0 ]]; then
         echo "Failed"
+        installRetry=1
         echo " * At least one kernel could not be signed. See $error_log."
         echo "   Secure Boot clients will not boot until this is fixed."
         return 0
@@ -23038,6 +23089,7 @@ _resignRefind() {
     [[ $signed -eq 0 ]] && return 0
     if [[ $failed -ne 0 ]]; then
         echo "Failed"
+        installRetry=1
         echo " * At least one rEFInd binary could not be signed. See $error_log."
         echo "   Secure Boot clients will fail with SECURITY VIOLATION when they"
         echo "   exit the boot menu until this is fixed."
@@ -23226,6 +23278,7 @@ _signLocalIpxe() {
     [[ $signed -eq 0 ]] && return 0
     if [[ $failed -ne 0 ]]; then
         echo "Failed"
+        installRetry=1
         echo " * At least one iPXE binary could not be signed. See $error_log."
         echo "   With Secure Boot off, netboot is unaffected. With it on, a client"
         echo "   cannot load an unsigned binary: that covers a machine booting one"
@@ -24616,6 +24669,7 @@ _publishLocalBootFiles() {
     chown -R "${apacheuser}":"${apacheuser}" "$bootdir" >>$error_log 2>&1
     if [[ $failed -ne 0 || $built -eq 0 || ! -s ${bootdir}/manifest.json ]]; then
         echo "Failed"
+        installRetry=1
         echo " * Could not publish the local ESP boot archives to $bootdir."
         echo "   Netboot is unaffected; assembling an ESP from that URL will be"
         echo "   missing files. See $error_log."
@@ -24714,6 +24768,7 @@ _resignCustomKernels() {
     [[ $signed -eq 0 ]] && return 0
     if [[ $failed -ne 0 ]]; then
         echo "Failed"
+        installRetry=1
         echo " * At least one custom kernel could not be signed. See $error_log."
         echo "   Hosts booting it will fail under Secure Boot until this is fixed."
         return 0

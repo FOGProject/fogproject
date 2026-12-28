@@ -887,7 +887,14 @@ class TaskQueue extends TaskingElement
                         $minimums
                     );
                     $status = $verdict['status'];
-                    $reason = FirmwareCompliance::refusal($verdict);
+                    // The name of a device that this computer did not report
+                    // comes from the other computers of its model.
+                    $reason = FirmwareCompliance::refusal(
+                        $verdict,
+                        FirmwareCompliance::UNKNOWN !== $status ? [] : FirmwareCompliance::deviceNames(
+                            FirmwareCompliance::knownDevices((int)$this->Task->getHost()->get('hardwareModelID'))
+                        )
+                    );
                     if ('' !== $reason) {
                         $firmwareRefusal = FirmwareCompliance::reportMessage($status, $reason);
                         throw new \RuntimeException('##@FAIL ' . $reason);
