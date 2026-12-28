@@ -9077,7 +9077,10 @@ class OpenAPI extends FOGBase
                 ] : []),
                 '409' => [
                     'description' => ltrim(self::_duplicateResource())
-                        . ' ' . _('The fields are `name` and `file`.'),
+                        . ' ' . _('The fields are `name` and `file`.')
+                        . ' ' . _('`request.conflict`: the storage server is '
+                        . 'deleting an old file with this name now. Nothing '
+                        . 'was written. Try again later.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [

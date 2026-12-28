@@ -16238,6 +16238,15 @@ class Route extends FOGBase
                 json_encode(['error' => $e->getMessage()])
             );
         } catch (\RuntimeException $e) {
+            // 409: FOG deletes an old file of this name now. Nothing was
+            // written, and the text names only the file that was sent.
+            if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+                self::sendResponse(
+                    HTTPResponseCodes::HTTP_CONFLICT,
+                    json_encode(['error' => $e->getMessage()])
+                );
+                return;
+            }
             // Covers SnapinSaveException (subclass) and any SSH/SFTP failure.
             // The text names a storage node address and a remote path, so
             // it goes to the log and the emitter redacts the body.

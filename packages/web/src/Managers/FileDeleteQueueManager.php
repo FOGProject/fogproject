@@ -115,12 +115,14 @@ class FileDeleteQueueManager extends FOGManagerController
         return 1 === (int)$statement->fetchColumn();
     }
     /**
-     * Takes back the queued deletes of a snapin file that is about to be
+     * Takes back the queued deletes of snapin files that are about to be
      * uploaded again.
      *
      * An upload with no snapin row (Snapin::uploadFilesToNode()) gives
      * FOGFileDeleter nothing that names the new file, so a delete queued for
-     * an older snapin of the same name would remove it, hours later.
+     * an older snapin of the same name would remove it, hours later. An upload
+     * with a row can still lose its file when the worker read the names just
+     * before that row was saved.
      *
      * Every row counts, whoever asks: a direct query, not Route::getIds(),
      * which narrows to the caller's sites. An error is thrown, so that
@@ -128,20 +130,23 @@ class FileDeleteQueueManager extends FOGManagerController
      *
      * A delete that already runs cannot be stopped: cancel() would mark its
      * row and the worker would still remove the file. So this refuses then.
+     * It looks at every file before it cancels the first row, so a refusal
+     * leaves the queue as it was. Only a row that the worker takes in between
+     * is found by the second look.
      *
-     * @param string $file       the file name the upload writes
-     * @param int    $group      the storage group of the upload
-     * @param string $ip         the address of the upload's node
-     * @param string $snapinpath the snapin path of the upload's node
+     * @param string[] $files      the file names the upload writes
+     * @param int      $group      the storage group of the upload
+     * @param string   $ip         the address of the upload's node
+     * @param string   $snapinpath the snapin path of the upload's node
      *
-     * @return bool false when a delete of this file is in progress
+     * @return string|null the first file whose delete is in progress, or null
      */
-    public function releaseSnapinFile(
-        string $file,
+    public function releaseSnapinFiles(
+        array $files,
         int $group,
         string $ip,
         string $snapinpath
-    ): bool {
+    ): ?string {
         // This file at this place. BINARY: the node's disk knows letter case
         // and the collation does not. The place is the one of
         // Snapin::fileNamedAtLocation().
@@ -153,13 +158,14 @@ class FileDeleteQueueManager extends FOGManagerController
             . 'AND `n`.`ngmHostname` = :ip '
             . "AND TRIM(BOTH '/' FROM `n`.`ngmSnapinPath`) = :path))";
         $place = [
-            ':file' => $file,
             ':group' => $group,
             ':ip' => $ip,
             ':path' => trim($snapinpath, '/')
         ];
-        if ($this->_deleteRuns($where, $place)) {
-            return false;
+        foreach ($files as $file) {
+            if ($this->_deleteRuns($where, $place + [':file' => $file])) {
+                return $file;
+            }
         }
         // The state is in the WHERE, so a row the worker just took is not
         // marked canceled here. The second look below finds it.
@@ -169,18 +175,26 @@ class FileDeleteQueueManager extends FOGManagerController
             . implode(',', array_map('intval', (array)self::getQueuedStates()))
             . ') AND ' . $where
         );
-        $statement->execute(
-            $place + [
-                ':canceled' => (int)self::getCancelledState(),
-                ':completed' => self::storageNow()
-            ]
-        );
-        return !$this->_deleteRuns($where, $place);
+        foreach ($files as $file) {
+            $statement->execute(
+                $place + [
+                    ':file' => $file,
+                    ':canceled' => (int)self::getCancelledState(),
+                    ':completed' => self::storageNow()
+                ]
+            );
+        }
+        foreach ($files as $file) {
+            if ($this->_deleteRuns($where, $place + [':file' => $file])) {
+                return $file;
+            }
+        }
+        return null;
     }
     /**
      * Whether a row that matches is in progress.
      *
-     * @param string $where the condition of releaseSnapinFile()
+     * @param string $where the condition of releaseSnapinFiles()
      * @param array  $place its parameters
      *
      * Impure: the worker changes the answer between two calls.

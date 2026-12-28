@@ -1534,6 +1534,11 @@ class SnapinManagement extends FOGPage
             )) {
                 throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
             }
+            Snapin::takeBackDeletes(
+                [$snapinfile],
+                (int)$this->obj->getStorageGroup()->get('id'),
+                $StorageNode
+            );
             // * We must remove the prexisting file to overwrite
             // * So the only way is to phsyically delete it
             // * unforutnately.

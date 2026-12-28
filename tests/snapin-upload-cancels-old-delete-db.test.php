@@ -7,7 +7,7 @@
  * row, so nothing told the worker that the name was in use again, and it
  * deleted the new file.
  *
- * FileDeleteQueueManager::releaseSnapinFile() cancels the queued rows of the
+ * FileDeleteQueueManager::releaseSnapinFiles() cancels the queued rows of the
  * file at that place, and refuses while one is in progress. It runs here
  * against real tables. The upload route runs through the real router in a
  * php-cgi child (tests/lib/api-write-safety-db.php), where a stand-in for
@@ -208,7 +208,7 @@ function relStates(\PDO $pdo)
 }
 
 $release = static function ($file = 'app.msi') {
-    return (new \FOG\Managers\FileDeleteQueueManager())->releaseSnapinFile($file, 1, REL_IP, REL_PATH);
+    return null === (new \FOG\Managers\FileDeleteQueueManager())->releaseSnapinFiles((array)$file, 1, REL_IP, REL_PATH);
 };
 
 // (a) the worker takes a row between the first look and the UPDATE.
@@ -256,6 +256,20 @@ $t->check(
     1 === substr_count($worker, '->claim((int)$filedelete->id)')
     && 0 === preg_match('/getProgressState\(\)\)\s*->save\(\)/', $worker)
 );
+
+// (c3) one of two files is being deleted: the row of the other one stays.
+relSeed($pdo, [1 => ['a.msi', 'Snapin', 1, 1], 2 => ['b.msi', 'Snapin', 1, 3]]);
+$t->check('(c3) two files, the second is being deleted: false', false === $release(['a.msi', 'b.msi']));
+$t->check('(c3) and the row of the first stays queued', [1 => 1, 2 => 3] === relStates($pdo));
+relSeed($pdo, [1 => ['a.msi', 'Snapin', 1, 1], 2 => ['b.msi', 'Snapin', 1, 1]]);
+$t->check('(c3) two queued files: both are canceled', true === $release(['a.msi', 'b.msi']) && [1 => 5, 2 => 5] === relStates($pdo));
+foreach (['Items/Snapin.php' => 'self', 'Pages/SnapinManagement.php' => 'Snapin'] as $file => $class) {
+    $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/' . $file);
+    $t->check(
+        "(c3) $file: an upload with a snapin row takes the deletes back after the name check",
+        1 === preg_match('/\[\'file\'\]\);\s*\}\s*' . $class . '::takeBackDeletes\(/', $src)
+    );
+}
 
 // (d) the place: another group counts only at the same address and path.
 relSeed($pdo, [
