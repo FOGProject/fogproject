@@ -56,7 +56,7 @@ $fetcher = new class {
 $fetcher->routes = [
     "$base/tags/$releaseTag" => [200, $release($releaseTag)],
     "$base/latest" => [200, $release($latestTag)],
-    $base => [200, [$release($latestTag), $release($releaseTag)]],
+    "$base?per_page=100" => [200, [$release($latestTag), $release($releaseTag)]],
 ];
 FogTestHarness::setStatic(Route::class, 'FOGURLRequests', $fetcher);
 

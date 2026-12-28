@@ -159,8 +159,8 @@ $serve();
 $clear();
 $r = $call('/availablekernels', [], 'v1');
 $t->check(
-    'v1 keeps its own request: ' . json_encode($asked()),
-    200 === $r['status'] && ['GET https://api.github.com/repos/FOGProject/fos/releases false'] === $asked()
+    'v1 asks for 100 releases too: ' . json_encode($asked()),
+    200 === $r['status'] && ['GET https://api.github.com/repos/FOGProject/fos/releases?per_page=100 false'] === $asked()
 );
 $clear();
 

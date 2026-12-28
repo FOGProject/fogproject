@@ -44,8 +44,8 @@ final class RouteSystem extends FOGBase
      */
     private static $_sysClassNet = '/sys/class/net';
     /**
-     * The releases /api/v2 reads: the newest 100. v1 and the web catalog keep
-     * their own request.
+     * The newest 100 releases. GitHub answers 30 without per_page, and 100 at
+     * most.
      */
     const FOS_NEWEST = 'https://api.github.com/repos/FOGProject/fos/releases?per_page=100';
     /**
@@ -612,7 +612,7 @@ final class RouteSystem extends FOGBase
     {
         $url = 'https://api.github.com/repos/FOGProject/fos/releases';
         if ($channel === null) {
-            $response = self::$FOGURLRequests->process($url);
+            $response = self::$FOGURLRequests->process(self::FOS_NEWEST);
             return ['data' => self::kernelOrInitJson(json_decode((string)($response[0] ?? '')), $role)];
         }
         return self::_fosCatalog($url, $role, $channel);
@@ -642,6 +642,8 @@ final class RouteSystem extends FOGBase
             $url .= '/tags/' . rawurlencode($tag);
         } elseif ($channel === 'latest') {
             $url .= '/latest';
+        } else {
+            $url = self::FOS_NEWEST;
         }
         $fetched = self::_fetchReleases($url, static function ($result) {
             return is_array($result)

@@ -941,7 +941,8 @@ class StorageNode extends FOGController
                 false,
                 false,
                 false,
-                false
+                // Seconds, as for the other listings below.
+                10
             );
             $listing = json_decode((string)($response[0] ?? ''), true);
             if (!is_array($listing) || !is_array($listing['files'] ?? null) || !is_array($listing['pools'] ?? null)) {
@@ -990,7 +991,9 @@ class StorageNode extends FOGController
             false,
             false,
             false,
-            false
+            // Seconds. The default is a day, and a node that hangs would
+            // hold the page or the API request that long.
+            10
         );
         return self::filterListing(json_decode($response[0], true) ?? []);
     }
