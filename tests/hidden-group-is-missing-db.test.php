@@ -166,7 +166,7 @@ foreach (HGM as $class => $c) {
             };
             $reset([]);
             $missing = $upload(99, $hidden[0]);
-            $t->check("$version upload: a missing group is refused" . $say($missing), 404 === $missing[0] && $missing === $upload(99, ''));
+            $t->check("$version upload: a missing group is refused" . $say($missing), 400 === $missing[0] && $missing === $upload(99, ''));
             foreach ($hidden as $what) {
                 $t->check("$version upload: hidden $what: the answer of a missing group", $missing === $upload(2, $what));
             }
@@ -179,7 +179,7 @@ foreach (HGM as $class => $c) {
         $plain = $write(99, '');
         $t->check("$class, $name: a missing group is refused" . $say([$missing, $plain]), $missing === $plain
             && (0 === strpos($name, 'v') ? 422 : 400) === $missing[0]
-            && (!$isPage || false !== strpos($missing[1], 'This storage group was not found.')));
+            && (!$isPage || 1 === preg_match('/This storage group was not found|A referenced object does not exist/', $missing[1])));
         foreach ($hidden as $what) {
             $got = $write(2, $what);
             $got[1] = str_replace('the id 2.', 'the id 99.', $got[1]);
@@ -187,6 +187,63 @@ foreach (HGM as $class => $c) {
         }
         $t->check("$class, $name: nothing is written", ['1:3', '2:3'] === $links($class) && 2 === $count('SELECT COUNT(*) FROM ' . $c['v2']));
     }
+    // ---- A second thing is wrong with the request. The answer is still the one
+    // of a missing group.
+    foreach (['unversioned' => '', 'v1' => 'api/v1/', 'v2' => 'api/v2/'] as $version => $base) {
+        $path = $base . ('v2' === $version ? $c['v2'] : $class);
+        $field = 'v2' === $version ? 'storageGroupIds' : 'storagegroups';
+        $send = 'v2' === $version ? array_combine(array_map([\FOG\Router\V2Name::class, 'field'], array_keys($new)), $new) : $new;
+        $wrong = [
+            'a create with no name' => ['POST', $path, array_diff_key($send, ['name' => 1])],
+            'a create with a name in use' => ['POST', $path, ['name' => 'one'] + $send],
+            'an edit with a name in use' => ['PATCH', "$path/1", ['name' => 'two']]
+        ];
+        if ('image' === $class) {
+            $wrong += [
+                'a create with a bad path' => ['POST', $path, ['path' => '../x'] + $send],
+                'an edit with a bad path' => ['PATCH', "$path/1", ['path' => '../x']],
+                'an edit with the path of another image' => ['PATCH', "$path/1", ['path' => 'two']]
+            ];
+        }
+        if ('v2' !== $version) {
+            $wrong += [
+                'a second bad list' => ['PATCH', "$path/1", ['hosts' => [9999]]],
+                'a bulk update with a missing item' => ['PUT', "$path/join", ['ids' => [1, 9999]]],
+                'an association of a missing item' => ['POST', "$base$link", ["{$class}ID" => 9999]],
+                'an association that is there' => ['POST', "$base$link", ["{$class}ID" => 2]],
+                'a change to an association that is there' => ['PUT', "$base$link/523", []]
+            ];
+        }
+        foreach ($wrong as $name => list($method, $uri, $body)) {
+            $key = false !== strpos($uri, $link) ? 'storagegroupID' : $field;
+            $ask = static function (int $group, $what) use ($api, $reset, $method, $uri, $body, $key) {
+                $reset([1 => [3 => 1], 2 => [2 => 0, 3 => 1]]);
+                return $api($method, $uri, $body + [$key => 'storagegroupID' === $key ? $group : [$group]], $what);
+            };
+            $missing = $ask(99, $hidden[0]);
+            $t->check("$class, $version, $name, and a missing group: refused" . $say($missing), in_array($missing[0], false !== strpos($name, 'a name in use') ? [409, 422] : [400, 422], true)
+                && ('a second bad list' !== $name || (false !== strpos($missing[1], '"storagegroups"') && false !== strpos($missing[1], '"hosts"'))));
+            foreach ($hidden as $what) {
+                $got = $ask(2, $what);
+                $got[1] = str_replace('the id 2.', 'the id 99.', $got[1]);
+                $t->check("$class, $version, $name, and hidden $what: the answer of a missing group" . $say([$got, $missing]), $got === $missing);
+            }
+        }
+    }
+
+    // ---- A group that the item has already is no new place.
+    foreach (['', 'api/v1/'] as $base) {
+        foreach ([
+            'an edit' => ['PATCH', "$base$class/2", ['storagegroups' => [2, 3]]],
+            'a bulk update' => ['PUT', "$base$class/join", ['ids' => [2], 'storagegroups' => [2]]],
+            'its association' => ['PUT', "$base$link/522", ['storagegroupID' => 2]]
+        ] as $name => list($method, $uri, $body)) {
+            $reset([1 => [3 => 1], 2 => [2 => 0, 3 => 1]]);
+            $got = $api($method, $uri, $body, 'storagegroup:2');
+            $t->check("$class, $base: $name that names its hidden group works" . $say($got), $got[0] < 300 && ['1:3', '2:2', '2:3'] === $links($class));
+        }
+    }
+
     // The user can see the group, so its hidden node has its own answer.
     $got = $writes['v1 PATCH'](2, 'storagenode:72');
     $t->check("$class: a visible group with a hidden node keeps its answer" . $say($got), 404 === $got[0] && false !== strpos($got[1], '"storage_pool.not_found"'));
@@ -294,7 +351,7 @@ foreach ($deletes as $name => $delete) {
             $pdo->exec("DELETE FROM `$other`");
             $got = $delete([3], $what);
             $t->check("$name: delete of the last group of $kind, hidden $what: refused" . $say($got), 409 === $got[0]
-                && false !== strpos($got[1], "$kind would lose their last storage group.") && 0 === preg_match('/store7|\b71\b/', $got[1])
+                && false !== strpos($got[1], "$kind would lose their last storage group.") && false !== strpos($got[1], 'ask an administrator') && 0 === preg_match('/store7|\b71\b/', $got[1])
                 && '1,2,3' === $groups() && 2 === count(array_merge($links('image'), $links('snapin'))));
         }
     }

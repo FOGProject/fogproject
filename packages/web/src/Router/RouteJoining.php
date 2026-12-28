@@ -196,7 +196,7 @@ final class RouteJoining extends FOGBase
         }
         RouteEntityWrite::_assertGrantIdsWhole($classname, $vars);
         // Every id looked up before anything is written (#3392).
-        RouteEntityWrite::_assertListIdsExist($classname, $vars);
+        RouteEntityWrite::_assertListIdsExist($classname, $vars, null, false, $ids);
         $classes = self::_joinRows($classname, $classVars, $ids);
         // One MAC belongs to one host: a MAC list for two or more hosts
         // would give the same MAC to each, moving it from the first to the

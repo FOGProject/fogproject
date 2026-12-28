@@ -45,6 +45,7 @@ use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
 use FOG\Util\SharedSettings;
+use FOG\Util\StoragePools;
 use FOG\Util\TokenIssueForm;
 use FOG\Util\UpdateInformation;
 
@@ -156,7 +157,7 @@ class RemoteServerManagement extends FOGPage
         $labelClass = 'col-sm-3 col-form-label';
         $groups = [];
         foreach ((array)Route::getIds('storagegroup') as $groupID) {
-            if (null !== RemotePull::localMaster((int)$groupID)) {
+            if (null !== self::_seenMaster((int)$groupID)) {
                 $names = Route::getIds('storagegroup', ['id' => $groupID], 'name');
                 $groups[(int)$groupID] = (string)array_shift($names);
             }
@@ -1170,7 +1171,9 @@ class RemoteServerManagement extends FOGPage
             $row = self::_serverRow((int)self::requestParam('id', 0));
             $name = trim((string)self::requestParam('name', (string)$row['rsName']));
             $url = rtrim(trim((string)self::requestParam('url', (string)$row['rsURL'])), '/');
-            $groupID = (int)self::requestParam('groupid', (int)$row['rsStorageGroupID']);
+            // The form sends an empty group when its list does not have the
+            // stored one: that is no change (#4165).
+            $groupID = (int)self::requestParam('groupid', 0) ?: (int)$row['rsStorageGroupID'];
             $enabled = (int)(1 === (int)self::requestParam('enabled', (int)$row['rsEnabled']));
             // Only a field that changed is checked: a server whose host no
             // longer resolves, or whose group is gone, can still be renamed
@@ -1579,7 +1582,8 @@ class RemoteServerManagement extends FOGPage
             }
             $row = self::_serverRow((int)self::requestParam('id', 0));
             $token = self::_readyToken($row);
-            $master = RemotePull::localMaster((int)$row['rsStorageGroupID']);
+            // Before the source is asked: a pick puts an image in this group.
+            $master = self::_seenMaster((int)$row['rsStorageGroupID']);
             if (null === $master) {
                 throw new \Exception(
                     _('The master node of the storage group is not on this machine.'),
@@ -3575,12 +3579,25 @@ class RemoteServerManagement extends FOGPage
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        if ($checkGroup && null === RemotePull::localMaster($groupID)) {
+        if ($checkGroup && null === self::_seenMaster($groupID)) {
             throw new \Exception(
                 _('The master node of this storage group is not on this machine.'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+    }
+    /**
+     * RemotePull::localMaster() of a group that new images can go to. A group
+     * that the user cannot see, or whose master node the user cannot see, reads
+     * as a missing one (#4165).
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return object|null
+     */
+    private static function _seenMaster(int $groupID)
+    {
+        return null === StoragePools::hiddenGroup([$groupID]) ? RemotePull::localMaster($groupID) : null;
     }
     /**
      * A request to a source: pinned to the confirmed pin, with the Bearer

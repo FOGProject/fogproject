@@ -6875,8 +6875,7 @@ abstract class FOGPage extends FOGBase
         $unresolved = [];
         // As importDefaultStorageGroup(), then as an image with no row.
         $ids = ($tokens ? self::resolveAssociationIds($entry['class'], $entry['namefield'], $tokens, $unresolved) : [])
-            ?: array_filter([(int)self::minId(Route::getIds('storagegroup', false) ?: [])])
-            ?: StoragePools::groupsAndMaster(0)[0];
+            ?: [self::_importDefaultGroupID() ?: StoragePools::defaultGroupID()];
         StoragePools::assertGroupsSeen($ids);
     }
     /**
@@ -7011,7 +7010,7 @@ abstract class FOGPage extends FOGBase
         if (Route::getCount($assoc, [$key => $id]) > 0) {
             return '';
         }
-        $sgid = self::minId(Route::getIds('storagegroup', false) ?: []);
+        $sgid = self::_importDefaultGroupID();
         if ($sgid < 1) {
             return '';
         }
@@ -7019,6 +7018,16 @@ abstract class FOGPage extends FOGBase
         $Item::setPrimaryGroup($sgid, $id);
         $Item->load();
         return (string)(new StorageGroup($sgid))->get('name');
+    }
+    /**
+     * The group that importDefaultStorageGroup() gives: the lowest one in the
+     * list of the user.
+     *
+     * @return int 0 when there is none
+     */
+    private static function _importDefaultGroupID(): int
+    {
+        return (int)self::minId(Route::getIds('storagegroup', false) ?: []);
     }
     /**
      * Imports a CSV or JSON text into this page's class.

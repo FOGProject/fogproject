@@ -3735,11 +3735,15 @@ final class RouteEntityWrite extends FOGBase
      *                               already links is not looked up.
      * @param bool        $create    A group create reads imageID only with
      *                               hosts.
+     * @param int[]       $items     The stored objects of a bulk update.
      *
      * @return void
      */
-    public static function _assertListIdsExist($classname, $vars, $class = null, $create = false)
+    public static function _assertListIdsExist($classname, $vars, $class = null, $create = false, array $items = [])
     {
+        if (null !== $class) {
+            $items = [(int)$class->get('id')];
+        }
         $problems = [];
         foreach (RouteFieldPolicy::LIST_REFERENCES[$classname] ?? [] as $field => $node) {
             if (!isset($vars->$field)) {
@@ -3753,8 +3757,21 @@ final class RouteEntityWrite extends FOGBase
                     self::positiveIntIds(self::_linkedIds($class, $classname, $field))
                 );
             }
-            if (!self::_idsExist($node, $ids)) {
+            if (!self::_idsExist($node, $ids)
+                || ('storagegroup' === $node && self::_isNewGroupHidden($classname, $ids, $items))
+            ) {
                 $problems[] = $field;
+            }
+        }
+        // An association names one group. The foreign key refuses a missing one
+        // later, so with no plugin nothing is looked up here (#4165).
+        if (isset($vars->storagegroupID)
+            && 'id' !== (self::PLACED[$classname][1] ?? 'id')
+            && StoragePools::canHidePlace()
+        ) {
+            $ids = self::positiveIntIds((array)$vars->storagegroupID);
+            if (!self::_idsExist('storagegroup', $ids) || self::_isNewGroupHidden($classname, $ids, $items)) {
+                $problems[] = 'storagegroupID';
             }
         }
         if ('group' === $classname
@@ -3772,6 +3789,37 @@ final class RouteEntityWrite extends FOGBase
             }
         }
         self::_sendBadReferences($problems);
+    }
+    /**
+     * Does the body name a storage group that the user cannot see, and that is
+     * new to one of the objects (#4165)?
+     *
+     * @param string $classname The lowercased class name, one of PLACED.
+     * @param int[]  $groupIDs  The groups that the body names.
+     * @param int[]  $items     The stored objects, none for a create.
+     *
+     * @return bool
+     */
+    private static function _isNewGroupHidden($classname, array $groupIDs, array $items): bool
+    {
+        $isHidden = static function (array $ids): bool {
+            return 'storagegroup' === (StoragePools::hiddenGroup($ids)[0] ?? '');
+        };
+        // On v2, V2Entity::missing() has refused it.
+        if (ApiVersion::isV2() || !$isHidden($groupIDs)) {
+            return false;
+        }
+        foreach ($items as $id) {
+            // As stored: the caller can have changed its own object.
+            $class = RouteRead::_newEntity($classname, $id);
+            $had = !$class->isValid() ? [] : ('id' === self::PLACED[$classname][1]
+                ? self::_linkedIds($class, $classname, 'storagegroups')
+                : [$class->get('storagegroupID')]);
+            if ($isHidden(array_diff($groupIDs, self::positiveIntIds($had)))) {
+                return true;
+            }
+        }
+        return !$items;
     }
     /**
      * The ids an object already links in one of its lists.

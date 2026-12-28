@@ -255,18 +255,24 @@ foreach ($legacy + ['v2' => 'api/v2/snapins'] as $version => $path) {
 $create = static function (string $group, string $what) use ($post): array {
     return $post('snapin', 0, '', ['snapin' => 'New', 'snapinfileexist' => 'new.ps1', 'storagegroup' => $group], $what, 'addPost');
 };
-foreach (['2' => HiddenGroupPlugin::SECOND, '' => ['storagenode:71', 'storagegroup:1', 'storagenode:71:lists']] as $group => $hidden) {
+foreach (['2' => HiddenGroupPlugin::SECOND, '' => ['storagenode:71', 'storagenode:71:lists']] as $group => $hidden) {
     $group = (string)$group;
     foreach ($hidden as $what) {
         $reset([3 => 1]);
         $got = $create($group, $what);
-        $t->check("page: a create in group '$group', hidden $what: refused" . $say($got), 400 === $got[0] && false !== strpos($got[1], 'was not found.')
+        // A hidden group is answered as a missing one.
+        $text = 0 === strpos($what, 'storagegroup') ? 'A referenced object does not exist.' : 'This storage node was not found.';
+        $t->check("page: a create in group '$group', hidden $what: refused" . $say($got), 400 === $got[0] && false !== strpos($got[1], $text)
             && 0 === preg_match('/store7|\b7[12]\b/', $got[1]) && 1 === $snapins());
     }
     $reset([3 => 1]);
     $got = $create($group, 'storagenode:73');
     $t->check("page: a create in group '$group' works" . $say($got), 201 === $got[0] && ['new:' . ($group ?: 1) . ':1'] === $links('sgaSnapinID <> 1'));
 }
+// The page takes the lowest group that the user can see (#4155).
+$reset([3 => 1]);
+$got = $create('', 'storagegroup:1');
+$t->check('page: a create in no group, the first group hidden: in the next one' . $say($got), 201 === $got[0] && ['new:2:1'] === $links('sgaSnapinID <> 1'));
 // An upload is refused before the node is asked: the rig has no SSH.
 $part = "--rig\r\nContent-Disposition: form-data; name=\"";
 $upload = "{$part}snapin\"\r\n\r\nNew\r\n{$part}storagegroup\"\r\n\r\n2\r\n{$part}snapinfile\"; filename=\"new.ps1\"\r\n"
@@ -275,8 +281,9 @@ foreach ($legacy as $version => $path) {
     foreach (HiddenGroupPlugin::SECOND as $what) {
         $reset([3 => 1]);
         $got = $api('POST', "$path/createwithfile", $upload, $what, ['CONTENT_TYPE' => 'multipart/form-data; boundary=rig']);
-        $t->check("$version: an upload to a hidden $what is refused" . $say($got), 404 === $got[0]
-            && false !== strpos($got[1], '"storage_pool.not_found"') && 1 === $snapins());
+        $isGroup = 0 === strpos($what, 'storagegroup');
+        $t->check("$version: an upload to a hidden $what is refused" . $say($got), ($isGroup ? 400 : 404) === $got[0]
+            && false !== strpos($got[1], $isGroup ? 'A referenced object does not exist.' : '"storage_pool.not_found"') && 1 === $snapins());
     }
 }
 

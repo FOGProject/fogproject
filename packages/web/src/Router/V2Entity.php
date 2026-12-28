@@ -542,10 +542,11 @@ final class V2Entity extends FOGBase
      * @param array $had    The ids that the object had already.
      * @param array $read   The ids that the first write of this request found
      *                      there. A refusal now would come after that write.
+     * @param string $for   The lowercased class of the object.
      *
      * @return int|null
      */
-    public static function missing(array $parent, array $ids, array $had = [], array $read = [])
+    public static function missing(array $parent, array $ids, array $had = [], array $read = [], $for = '')
     {
         list($table, $column) = $parent;
         $marks = [];
@@ -570,8 +571,13 @@ final class V2Entity extends FOGBase
             $found = array_filter($found, static function ($id) use ($class) {
                 return self::_ownerInScope($class, $id);
             });
-            // A plugin that answers only this hook is not in visibleIds().
-            if (FOGBase::$HookManager->hasListeners('OBJECT_SCOPE_CHECK')) {
+            // A plugin that answers only this hook is not in visibleIds(). The
+            // write services ask it for these classes too, and answer a 404.
+            // They ask nothing for the others, so those stay accepted (#4165).
+            if ((in_array($class, Route::REFERENCE_SCOPE_FIELDS, true)
+                || ('storagegroup' === $class && isset(RouteEntityWrite::PLACED[$for])))
+                && FOGBase::$HookManager->hasListeners('OBJECT_SCOPE_CHECK')
+            ) {
                 $found = array_filter($found, static function ($id) use ($class, $had) {
                     return in_array($id, $had, true) || Authorization::objectInScope($class, $id);
                 });
@@ -1186,7 +1192,7 @@ final class V2Entity extends FOGBase
                 }
                 $relation = self::fields($relations[$name]['class'])[V2Name::field($relations[$name]['value'])];
                 $missing = null !== $relation['parent'] && count($value)
-                    ? self::missing($relation['parent'], $value, (array)($stored[$name] ?? []), (array)($read[$name] ?? []))
+                    ? self::missing($relation['parent'], $value, (array)($stored[$name] ?? []), (array)($read[$name] ?? []), $class)
                     : null;
                 if (null !== $missing) {
                     $errors[] = self::noReference($name, $missing);
@@ -1237,7 +1243,7 @@ final class V2Entity extends FOGBase
                 continue;
             }
             if (null !== $field['parent'] && null !== $converted
-                && (null !== self::missing($field['parent'], [$converted], [], (array)($read[$name] ?? []))
+                && (null !== self::missing($field['parent'], [$converted], [], (array)($read[$name] ?? []), $class)
                 // An edition whose owner is hidden reads as a hidden image (#3571).
                 || ('images' === $field['parent'][0]
                 && in_array($class, RouteEntityWrite::GIVES_IMAGE, true)

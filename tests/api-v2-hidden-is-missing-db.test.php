@@ -303,7 +303,8 @@ $t->check('and a bad request for it a 422: ' . $r['decided and bad']['body'], 42
 $t->check('one of a hidden host is a missing one: ' . $r['decided and hidden']['body'], 404 === $r['decided and hidden']['status'] && $seen($r['decided and hidden']) === $seen($r['no enrollment']));
 
 // ---- a field or a list that names an object: hidden and missing are one
-// answer, also for a plugin that answers OBJECT_SCOPE_CHECK only (#4165).
+// answer, also for a plugin that answers OBJECT_SCOPE_CHECK only (#4165). For
+// such a plugin, that covers some classes only: v2 is frozen.
 $requests = [];
 $fieldsSeen = [];
 $classOf = static function (array $parent) {
@@ -336,12 +337,16 @@ foreach (V2Routes::all() as $route) {
         if ($parent === $class) {
             $had[] = (int)($row['id'] ?? 0);
         }
-        $id = array_values(array_diff($ids($lists["all $parent"] ?? []), $had))[0] ?? 0;
+        // v2 accepted a hidden one of every other class before it was frozen.
+        $isRefused = in_array($parent, ['host', 'group', 'user', 'usergroup', 'task', 'image'], true)
+            || ('storageGroupIds' === $name && in_array($class, ['image', 'snapin'], true));
+        // One that the sites of the user hide is refused anyway.
+        $id = array_values(array_diff($ids($lists[($isRefused ? 'all ' : 'own ') . $parent] ?? []), $had))[0] ?? 0;
         if ($id < 1 || (false !== strpos($route['path'], '{id}') && !isset($row['id']))) {
             continue;
         }
         $key = $route['method'] . ' ' . $route['path'] . ' ' . $name;
-        $fieldsSeen[$key] = $id;
+        $fieldsSeen[$key] = [$id, $isRefused];
         foreach (['hidden' => $id, 'missing' => HIM_MISSING] as $which => $sent) {
             $requests["$which $key"] = $ask(
                 $route['method'],
@@ -354,8 +359,9 @@ foreach (V2Routes::all() as $route) {
 }
 $t->check('the fields that name an object were found: ' . count($fieldsSeen), count($fieldsSeen) > 40);
 $t->check('a storage group of an image is one of them', isset($fieldsSeen['PATCH /images/{id} storageGroupIds']));
+$t->check('fields that keep a hidden object are there too', isset($fieldsSeen['PATCH /storage-nodes/{id} storageGroupId'], $fieldsSeen['POST /hosts snapinIds']));
 $answers = $run($requests);
-foreach ($fieldsSeen as $key => $id) {
+foreach ($fieldsSeen as $key => list($id, $isRefused)) {
     $name = substr($key, strrpos($key, ' ') + 1);
     $errors = [];
     foreach (['hidden' => $id, 'missing' => HIM_MISSING] as $which => $sent) {
@@ -366,6 +372,10 @@ foreach ($fieldsSeen as $key => $id) {
         }
     }
     $t->check("$key: a missing one is refused: " . $answers["missing $key"]['body'], 422 === $answers["missing $key"]['status'] && isset($errors['missing']));
+    if (!$isRefused) {
+        $t->check("$key: a hidden one ($id) is still accepted: " . substr($answers["hidden $key"]['body'], 0, 300), !isset($errors['hidden']));
+        continue;
+    }
     $t->check("$key: a hidden one ($id) answers as a missing one: " . substr($answers["hidden $key"]['body'], 0, 300), 422 === $answers["hidden $key"]['status'] && ($errors['hidden'] ?? '') === ($errors['missing'] ?? null));
 }
 
