@@ -270,7 +270,7 @@ class Authorization extends FOGBase
         ],
         // The Firmware page (#2457, phase 3). Every sub is listed: without an
         // entry, _subToAction() maps a sub to firmware.view or firmware.edit,
-        // which no role can hold. Reading the page and its grid takes
+        // which no role can hold. Reading the page and its grids takes
         // host.view, as the Firmware tab does. approve, exclude and clear
         // take firmware.approve on both verbs, as requestpin maps to
         // task.task on both: one approval flashes the whole fleet.
@@ -279,6 +279,7 @@ class Authorization extends FOGBase
             'list' => 'host.view',
             'getfirmwarelist' => 'host.view',
             'gethostdevicelist' => 'host.view',
+            'gethostfirmwarelist' => 'host.view',
             'approve' => 'firmware.approve',
             'exclude' => 'firmware.approve',
             'clear' => 'firmware.approve',
