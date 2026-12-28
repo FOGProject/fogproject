@@ -23,16 +23,12 @@ final class PoolSshStub
     /** @var string[] snpPath of every node. */
     public static $pools = [];
 
-    /**
-     * Puts the stub first in PATH, sets the key file, and installs a fake
-     * database.
-     */
-    public static function install(): void
+    /** A new folder with bin/ and the key file, gone when this process ends. */
+    private static function _folder(string $prefix): string
     {
-        self::$dir = (string)tempnam(sys_get_temp_dir(), 'fog-pool-ssh-');
-        unlink(self::$dir);
-        mkdir(self::$dir . '/bin', 0700, true);
-        $dir = self::$dir;
+        $dir = (string)tempnam(sys_get_temp_dir(), $prefix);
+        unlink($dir);
+        mkdir($dir . '/bin', 0700, true);
         $pid = getmypid();
         register_shutdown_function(static function () use ($dir, $pid): void {
             if (getmypid() === $pid) {
@@ -40,6 +36,16 @@ final class PoolSshStub
             }
         });
         file_put_contents($dir . '/key', self::KEY_TEXT);
+        return $dir;
+    }
+
+    /**
+     * Puts the stub first in PATH, sets the key file, and installs a fake
+     * database.
+     */
+    public static function install(): void
+    {
+        $dir = self::$dir = self::_folder('fog-pool-ssh-');
         file_put_contents($dir . '/bin/ssh', <<<SH
 #!/bin/bash
 cd '$dir' || exit 99
@@ -82,16 +88,7 @@ SH
      */
     public static function installWorld(): string
     {
-        $dir = (string)tempnam(sys_get_temp_dir(), 'fog-pool-world-');
-        unlink($dir);
-        mkdir($dir . '/bin', 0700, true);
-        $pid = getmypid();
-        register_shutdown_function(static function () use ($dir, $pid): void {
-            if (getmypid() === $pid) {
-                exec('rm -rf ' . escapeshellarg($dir));
-            }
-        });
-        file_put_contents($dir . '/key', self::KEY_TEXT);
+        $dir = self::_folder('fog-pool-world-');
         file_put_contents($dir . '/bin/ssh', "#!/bin/sh\nexec " . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($dir . '/ssh.php') . "\n");
         chmod($dir . '/bin/ssh', 0755);
         file_put_contents($dir . '/ssh.php', '<?php require ' . var_export(__FILE__, true) . '; PoolSshStub::answerWorld(__DIR__);');
