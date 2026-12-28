@@ -262,7 +262,6 @@ $t->check(
     false !== strpos($select('id:9'), '<option value="id:9" selected>')
 );
 
-
 /*
  * 7. The name of the test image needs image.view.
  */
@@ -280,7 +279,7 @@ $table = static function (array $perms) {
     );
     return (string)ob_get_clean();
 };
-FogTestHarness::setStatic('Authorization', 'FOGUser', (new \FOG\Items\User())->set('id', 1));
+FogTestHarness::setStatic('Authorization', 'FOGUser', (new \FOG\Items\User())->set('id', 1)->set('name', 'fog'));
 $t->check(
     'with image.view the set names its image',
     false !== strpos($table(['host.view', 'image.view']), '1000 (zstd, Win11/d1p2.img)')
