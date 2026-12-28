@@ -9168,21 +9168,36 @@ function clearAllIntervals(){
   // Back and Forward change the address before the page. True from then until
   // a page is shown: the address and the page on the screen do not agree.
   var addressMoved = false;
+  // The address, without its #, of the page on the screen.
+  var shownPage = pageAddress();
+  // A page can also change its own address: an overview page names the
+  // selected item there. It stays the page on the screen.
+  var replaceState = history.replaceState;
+  history.replaceState = function(){
+    replaceState.apply(history, arguments);
+    if(!addressMoved) shownPage = pageAddress();
+  };
 
   reinitialize();
 
+  function pageAddress(){
+    return window.location.pathname + window.location.search;
+  }
+
   window.onpopstate = function(event){
+    // Only the # changed: a jump on the page that is on the screen. While a
+    // page loads, that load decides what the screen shows, so load again.
+    if(!ajaxPageLoading && pageAddress() === shownPage) return;
     var target = event.state && event.state.target;
     var targetElement;
     if(target){
       targetElement = $(".ajax-page-link[href='" + target + "']");
     } else {
       // An entry without a target: the first page of this browser tab, or a
-      // jump to an anchor (#), which shows the same page.
-      if(window.location.href.indexOf('#') !== -1) return;
-      target = window.location.pathname + window.location.search;
+      // jump to an anchor (#) on a page that is no longer on the screen.
+      target = pageAddress();
       targetElement = $('.ajax-page-link').filter(function(){
-        return this.href === window.location.href;
+        return this.href === window.location.href.split('#')[0];
       });
     }
     addressMoved = true;
@@ -9242,6 +9257,7 @@ function clearAllIntervals(){
       if(pageTitle !== null) document.title = decodeURIComponent(pageTitle);
       if(shouldPushState) history.pushState({ target: targetPage }, document.title, targetPage);
       addressMoved = false;
+      shownPage = pageAddress();
 
       // Reinitialize, render and display the new page.
       reinitialize();
