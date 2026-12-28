@@ -64,7 +64,7 @@ trait ClientModulesPage
         if (false === self::$showhtml) {
             return;
         }
-        $this->title = _('Agent/Client Settings');
+        $this->title = _('Settings and hosts of each client module');
         $Module = $this->_requestedModule();
         echo '<div class="card mb-3">';
         echo '<div class="card-body">';
