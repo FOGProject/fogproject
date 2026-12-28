@@ -917,6 +917,8 @@ foreach ([
     'off' => [['cleanBootEntries' => 0] + $partcloneDef, 0],
     'a source without the option' => [$partcloneDef, 0],
     'a value that this server does not know' => [['cleanBootEntries' => 3] + $partcloneDef, 0],
+    'a value that is not a number' => [['cleanBootEntries' => '2abc'] + $partcloneDef, 0],
+    'a list' => [['cleanBootEntries' => [1]] + $partcloneDef, 0],
     'a WIM image' => [['cleanBootEntries' => 2] + $wimDef, 0],
 ] as $label => list($def, $stored)) {
     $imageDef = $def;
