@@ -37,7 +37,7 @@ FUNCS="$REPO/lib/common/functions.sh"
 [[ -f $FUNCS ]] || { echo "ERROR: $FUNCS not found" >&2; exit 1; }
 command -v openssl >/dev/null 2>&1 || { echo "SKIP: openssl is not installed"; exit 0; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0

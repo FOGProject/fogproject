@@ -282,7 +282,7 @@ fi
 echo
 echo "4. the helper behaves (behavioral)"
 
-tmp=$(mktemp -d)
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 error_log="$tmp/error.log"
 fogprogramdir="$tmp/opt-fog"

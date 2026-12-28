@@ -55,7 +55,7 @@ if [[ ${1:-} != --as-root ]]; then
     for f in "$APPROVE" "$UPLOADS" "$FUNCS"; do
         [[ -f $f ]] || { echo "ERROR: $f not found" >&2; exit 1; }
     done
-    WORK="$(mktemp -d)"
+    WORK="$(mktemp -d)" || exit 1
     chmod 0755 "$WORK"
     trap 'rm -rf "$WORK"' EXIT
 

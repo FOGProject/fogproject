@@ -36,7 +36,7 @@ for f in "$FUNCS" "$UNINSTALL" "$APPLY" "$INSTALLER"; do
     [[ -f $f ]] || { echo "ERROR: $f not found" >&2; exit 1; }
 done
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0

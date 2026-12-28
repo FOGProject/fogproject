@@ -45,7 +45,7 @@ fi
 resolve() {
     local label=$1 expect=$2 d got n
     shift 2
-    d=$(mktemp -d "$tmp/bin.XXXXXX")
+    d=$(mktemp -d "$tmp/bin.XXXXXX") || exit 1
     for n in "$@"; do
         printf '#!/bin/sh\nexit 0\n' > "$d/$n"
         chmod +x "$d/$n"

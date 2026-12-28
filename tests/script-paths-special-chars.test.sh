@@ -31,7 +31,7 @@ check() {
     fi
 }
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 odd="$work/a b'c\"d\$HOME"

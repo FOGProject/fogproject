@@ -27,7 +27,7 @@ set -u
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 src="$repo/lib/common/functions.sh"
 fail=0
-tmp=$(mktemp -d)
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 ok() { echo "  ok    $1"; }
 bad() { echo "  FAIL  $1"; fail=1; }

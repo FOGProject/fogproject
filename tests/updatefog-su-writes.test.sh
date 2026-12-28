@@ -34,7 +34,7 @@ as_owner() { grep -qE -- "^-u alice -- git -C .* $2( |\$)" "$1" && ok "$3" || ba
 # no_runuser <log> <label>: the log holds no runuser line at all.
 no_runuser() { [[ ! -s $1 ]] && ok "$2" || bad "$2 (runuser ran: $(cat "$1"))"; }
 
-tmp=$(mktemp -d)
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 log="$tmp/runuser.log"
 

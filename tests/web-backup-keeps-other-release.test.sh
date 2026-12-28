@@ -44,7 +44,7 @@ if ! declare -F _setAsideOtherVersionWebBackup _datedWebBackup >/dev/null; then
     exit 1
 fi
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 error_log="$work/error.log"
 version="1.6.0-RC-19"

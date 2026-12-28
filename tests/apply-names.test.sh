@@ -52,7 +52,7 @@ hasnt() { [[ $1 != *"$2"* ]] && ok "$3" || bad "$3 (unexpectedly present: '$2')"
 
 ROOT="${FOG_TEST_WORK:-${TMPDIR:-/tmp}}"
 mkdir -p "$ROOT" || { echo "ERROR: cannot make $ROOT" >&2; exit 1; }
-WORK="$(mktemp -d "$ROOT/apply-names.XXXXXX")"
+WORK="$(mktemp -d "$ROOT/apply-names.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 FOG="$WORK/fog"
 VHOST="$WORK/vhost.conf"

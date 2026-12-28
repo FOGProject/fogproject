@@ -52,7 +52,7 @@ if [[ -z $helper ]]; then
 fi
 eval "$helper"
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 error_log="$work/error.log"
 timestamp="20261104.000000"
