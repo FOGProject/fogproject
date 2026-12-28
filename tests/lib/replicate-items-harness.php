@@ -431,6 +431,11 @@ final class ReplicateItemsHarness
             . "    public static \$replicaPools = [];\n"
             . "    public static \$replicaManifest = [];\n"
             . "    public function replicaSourceManifest(int \$imageID, int \$generation): array { return self::\$replicaManifest; }\n"
+            // The pool of an image on a target with too little free space
+            // (#4097): a test sets $space to a function of the node ID. The
+            // rule runs in tests/storage-pool-minimum-db.test.php.
+            . "    public static \$space = null;\n"
+            . "    public function copySpaceRefusal(\$image, int \$nodeID): ?array { return self::\$space ? (self::\$space)(\$nodeID) : null; }\n"
             . "    public function imageReplicaPlacement(\$image, \$node, \$local) {\n"
             . "        \$id = (int)\$node->id;\n"
             . "        \$pool = \$this->selectedPools[\$id] ?? self::\$replicaPools[\$id] ?? ['path' => \$node->ftppath, 'ftppath' => \$node->ftppath, 'managed' => false];\n"

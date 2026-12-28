@@ -1459,6 +1459,10 @@ class RpfPoolPull extends RpfPull
         self::$_asked[] = $node->id . ':' . $imageID;
         return self::$placed ?? ImagePull::receiverRoot($node, $imageID);
     }
+    protected function copySpaceRefusal($node, int $imageID): ?array
+    {
+        return ImagePull::copySpaceRefusal($node, $imageID);
+    }
     protected function nestedFolders(int $imageID, string $path): array
     {
         if (self::$nestedFails) {

@@ -1,21 +1,23 @@
 <?php
 /**
- * Pre_Stage1.php, Post_Stage2.php and Post_Stage3.php name a missing task in
- * a header (#3388, #4083).
+ * Pre_Stage1.php, mc_checkin.php, Post_Stage2.php and Post_Stage3.php name a
+ * missing task in a header (#3388, #4083).
  *
  * THE RISK. The FOG WinPE script waits at check-in on every answer that is
  * not ##@GO. A task canceled before that would keep a locally staged WinPE
  * there for good, and the body text is translated. The script waits at the
  * checkout in the same way, on every answer that is not ##. So the reply carries
  * X-FOG-Task: none when, and only when, the host has no active task. FOS
- * reads the body and the status, so both stay as they were.
+ * reads the body and the status, so both stay as they were. FOS stops its
+ * check-in on that header, in Pre_Stage1.php and in mc_checkin.php.
  *
- * WHAT THIS DRIVES. The real service/Pre_Stage1.php, and at the end the real
- * Post_Stage2.php and Post_Stage3.php, against real tables, in a php-cgi child
- * so that the headers are real:
+ * WHAT THIS DRIVES. The real service/Pre_Stage1.php and mc_checkin.php, and at
+ * the end the real Post_Stage2.php and Post_Stage3.php, against real tables, in
+ * a php-cgi child so that the headers are real:
  *   - no task, and a canceled task, answer the header, status 200 and the
  *     same text as before;
  *   - a waiting task answers no header, and an unknown MAC does;
+ *   - a lookup with a failed database read answers no header;
  *   - a boot token (#3576) with no active task answers the header, also when
  *     a host with that MAC has a task. One with a waiting task does not;
  *   - at the checkout, a canceled task answers the header, and a task that is
@@ -86,7 +88,7 @@ if ('cli' !== PHP_SAPI) {
     });
     ob_start();
     $page = (string)($_GET['page'] ?? '');
-    if (!in_array($page, ['Pre_Stage1.php', 'Post_Stage2.php', 'Post_Stage3.php'], true)) {
+    if (!in_array($page, ['Pre_Stage1.php', 'mc_checkin.php', 'Post_Stage2.php', 'Post_Stage3.php'], true)) {
         exit;
     }
     require dirname(__DIR__) . "/packages/web/service/$page";
@@ -117,7 +119,7 @@ $pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (1, 'seat')");
 $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (1, '" . MAC . "', 1)");
 $pdo->exec(
     'INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (' . TaskType::DEPLOY . ", 'deploy', 'download'), ("
-    . TaskType::CAPTURE . ", 'capture', 'upload')"
+    . TaskType::CAPTURE . ", 'capture', 'upload'), (" . TaskType::MULTICAST . ", 'multicast', 'share')"
 );
 
 // The child does not inherit the environment.
@@ -227,6 +229,35 @@ foreach ([
     $t->check(
         "$label: the task of the host stays as it was",
         $before === $pdo->query('SELECT * FROM tasks WHERE taskID = 9')->fetch(\PDO::FETCH_ASSOC)
+    );
+}
+
+// A multicast task checks in at mc_checkin.php.
+$task((int)TaskState::getCancelledState(), TaskType::MULTICAST);
+$reply = $send(MAC, [], 'mc_checkin.php');
+$t->check(
+    'mc_checkin.php, a canceled task: the header, status 200 and the same text: ' . $reply['body'],
+    'none' === ($reply['headers']['x-fog-task'] ?? null)
+    && 200 === $reply['status'] && $gone === $reply['body']
+);
+$task((int)TaskState::getQueuedState(), TaskType::MULTICAST);
+$reply = $send(MAC, [], 'mc_checkin.php');
+$t->check(
+    'mc_checkin.php, a waiting task: no header, and it goes on to the node: ' . $reply['body'],
+    !isset($reply['headers']['x-fog-task']) && 'No master nodes available' === $reply['body']
+);
+
+// A failed read looks like "no rows" to the lookup. The task can still be
+// there, so the reply must not say that it is gone. (A failed read of hostMAC
+// answers status 500, and FOS does not count that one.)
+$table = 'tasks';
+foreach ([[], ['fogtoken' => str_repeat('f', 64)]] as $more) {
+    $pdo->exec("RENAME TABLE `$table` TO `{$table}_away`");
+    $reply = $send(MAC, $more, 'mc_checkin.php');
+    $pdo->exec("RENAME TABLE `{$table}_away` TO `$table`");
+    $t->check(
+        "$table cannot be read" . ($more ? ', with a boot token' : '') . ': no header: ' . $reply['body'],
+        !isset($reply['headers']['x-fog-task']) && 200 === $reply['status'] && '' !== $reply['body']
     );
 }
 
