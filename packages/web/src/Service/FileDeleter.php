@@ -178,7 +178,8 @@ class FileDeleter extends FOGService
      *
      * The second one counts on any storage node (#4176). Two nodes with
      * different addresses can use one share, and FOG cannot tell. So the log
-     * names the full folder, and an admin can delete it by hand.
+     * names the full folder, and an admin can delete it by hand after a check
+     * of the disks.
      *
      * @param string $path        the folder, relative to the node's ftppath
      * @param string $shown       the folder as the log line names it
@@ -206,12 +207,48 @@ class FileDeleter extends FOGService
         }
         $other = Image::pathOverlap($path);
         return null === $other ? null : sprintf(
-            _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) has the image path %5$s. FOG cannot tell whether the storage nodes share one disk. If that image does not need this folder, delete it by hand.'),
+            _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) has the image path %5$s. It can use these files, because storage nodes can share one disk. Before you delete the folder by hand, check that the storage nodes of that image do not use the same disk.'),
             rtrim($root, '/') . '/' . ltrim($path, '/'),
             $StorageNode->name,
             $other['name'],
             $other['id'],
             $other['path']
+        );
+    }
+    /**
+     * The same for a snapin file: another snapin names it at the address of
+     * the node (#2949), or on any storage node (#4176).
+     *
+     * @param string $file        the file, relative to the node's snapinpath
+     * @param int    $groupId     the group of the queue row
+     * @param object $StorageNode the node
+     *
+     * @throws \Exception when that cannot be told, so the caller keeps the file
+     *
+     * @return string|null the log line, or null to delete the file
+     */
+    private static function _namedText($file, $groupId, $StorageNode)
+    {
+        $root = (string)$StorageNode->snapinpath;
+        // 0: the queue row carries no object ID, so every snapin is another.
+        $other = Snapin::fileNamedByOtherAt($file, 0, $groupId, (string)$StorageNode->ip, trim($root, '/'));
+        if (null !== $other) {
+            return sprintf(
+                _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.'),
+                $file,
+                $StorageNode->name,
+                $other['name'],
+                $other['id']
+            );
+        }
+        $other = Snapin::fileNamedAnywhere($file);
+        return null === $other ? null : sprintf(
+            _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) names the file %5$s. It can use this file, because storage nodes can share one disk. Before you delete the file by hand, check that the storage nodes of that snapin do not use the same disk.'),
+            rtrim($root, '/') . '/' . ltrim($file, '/'),
+            $StorageNode->name,
+            $other['name'],
+            $other['id'],
+            $other['file']
         );
     }
     /**
@@ -478,26 +515,17 @@ class FileDeleter extends FOGService
                         self::outall(_('Skipping unsafe queued delete path'));
                         continue;
                     }
-                    // Another snapin may name this file on this node (#2949),
-                    // or another image use this folder, also through another
-                    // node (#4176). Deleting it would leave that one with no
+                    // Another snapin may name this file (#2949), or another
+                    // image use this folder, on this node or through another
+                    // one (#4176). Deleting it would leave that one with no
                     // file. The queue row carries no object id, so every row
                     // counts as another one. The row is still completed below:
                     // skipping is the answer.
                     $isSnapin = 'snapin' === strtolower((string)$filedelete->pathtype);
                     try {
                         $used = $isSnapin
-                            ? null
+                            ? self::_namedText($queued, (int)$filedelete->storagegroupID, $StorageNode)
                             : self::_usedText($queued, $queued, (int)$filedelete->storagegroupID, $StorageNode);
-                        $other = $isSnapin
-                            ? Snapin::fileNamedByOtherAt(
-                                $queued,
-                                0,
-                                (int)$filedelete->storagegroupID,
-                                (string)$StorageNode->ip,
-                                trim((string)$StorageNode->snapinpath, '/')
-                            )
-                            : null;
                     } catch (\Throwable $e) {
                         // Fail closed: no check, no delete.
                         self::outall(
@@ -513,15 +541,6 @@ class FileDeleter extends FOGService
                         // The row is tried again (#3158).
                         $unfinished = true;
                         continue;
-                    }
-                    if (null !== $other) {
-                        $used = sprintf(
-                            _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.'),
-                            $queued,
-                            $StorageNode->name,
-                            $other['name'],
-                            $other['id']
-                        );
                     }
                     if (null !== $used) {
                         self::outall($used);

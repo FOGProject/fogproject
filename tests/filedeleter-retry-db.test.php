@@ -612,9 +612,10 @@ foreach ([
     );
     $t->check("(t) another image has $what: the row is done", '4' === fdrState($pdo));
     $t->check(
-        "(t) another image has $what: the log names the folder, the node and the image ($text)",
+        "(t) another image has $what: the log names the folder, the node, the image and the check to make ($text)",
         false !== strpos($text, "Not deleting image folder /images/$queued on n1: image shared (id 12) has the image path $path.")
             && false !== strpos($text, "Not deleting image folder /images/$queued on n2: ")
+            && false !== strpos($text, 'check that the storage nodes of that image do not use the same disk.')
     );
 }
 // What must still go. The last image has no folder name.

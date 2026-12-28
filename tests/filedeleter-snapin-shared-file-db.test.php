@@ -11,7 +11,9 @@
  *
  *  - the node whose group another snapin names the file on gets no delete
  *    call, and the log says why;
- *  - the other node of the same queue row still gets the delete;
+ *  - no other node gets it either: two nodes with different addresses can use
+ *    one share (#4176);
+ *  - a file that no other snapin names goes, on every node;
  *  - the queue row is completed either way;
  *  - a failed check (the association table is gone) refuses the delete and
  *    logs it;
@@ -152,17 +154,45 @@ function fdRun(FdSsh $ssh, $log)
     return [$ssh->deleted, (string)file_get_contents($log)];
 }
 
-// (a) snapin 7 names f.exe on group 2: node 2 keeps it, node 1 loses it.
+// (a) snapin 7 names f.exe on group 2: node 2 keeps it, and so does node 1,
+// because the two nodes can use one share (#4176).
 fdSeed($pdo, 'Snapin', true);
 list($deleted, $text) = fdRun($ssh, $log);
-$t->check('(a) group 1 node still gets the delete', ['10.9.0.1 /opt/fog/snapins/f.exe'] === $deleted);
-$t->check('(a) group 2 node gets no delete call', !preg_grep('/^10\.9\.0\.2 /', $deleted));
+$t->check('(a) no node gets the delete (' . json_encode($deleted) . ')', [] === $deleted);
 $t->check(
     '(a) the log names the file, node and snapin',
     false !== strpos($text, 'Not deleting snapin file f.exe on n2: snapin keeper (id 7) still names it.')
 );
 $states = $pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_COLUMN);
 $t->check('(a) both queue rows are completed', ['4', '4'] === array_map('strval', $states));
+$t->check(
+    "(a) the log of node 1 names the full path, the snapin and the check to make ($text)",
+    false !== strpos($text, 'Not deleting snapin file /opt/fog/snapins/f.exe on n1: snapin keeper (id 7) names the file f.exe.')
+        && false !== strpos($text, 'Before you delete the file by hand, check that the storage nodes of that snapin do not use the same disk.')
+);
+// The same file in another spelling, and one that is not the same.
+foreach (['F.EXE' => 0, './/f.exe' => 0, 'g.exe' => 2, 'f.exe.bak' => 2, 'sub/f.exe' => 2] as $file => $gone) {
+    fdSeed($pdo, 'Snapin', true);
+    $pdo->prepare('UPDATE `snapins` SET `sFilePath` = ?')->execute([$file]);
+    list($deleted, $text) = fdRun($ssh, $log);
+    $t->check("(a) snapin 7 names $file: $gone nodes get the delete (" . json_encode($deleted) . ')', $gone === count($deleted));
+}
+// The file of snapin 7 changed from f.exe to new.exe, on both groups: the old
+// one goes, on every node of a group too.
+fdSeed($pdo, 'Snapin', true);
+$pdo->exec("UPDATE `snapins` SET `sFilePath` = 'new.exe'");
+$pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (7, 1, 0)');
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`,'
+    . ' `ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`)'
+    . " VALUES ('n3', 2, '/', '/images', '/opt/fog/snapins', '1', '10.9.0.3', 'u', 'p')"
+);
+list($deleted, $text) = fdRun($ssh, $log);
+sort($deleted);
+$t->check(
+    '(a) the snapin has another file now: the old one goes on every node (' . json_encode($deleted) . ')',
+    ['10.9.0.1 /opt/fog/snapins/f.exe', '10.9.0.2 /opt/fog/snapins/f.exe', '10.9.0.3 /opt/fog/snapins/f.exe'] === $deleted
+);
 
 // (b) no other snapin: both nodes delete.
 fdSeed($pdo, 'Snapin', false);
@@ -179,6 +209,8 @@ fdSeed($pdo, 'Snapin', true);
 $pdo->exec('DROP TABLE `snapinGroupAssoc`');
 list($deleted, $text) = fdRun($ssh, $log);
 $t->check('(c) a failed check deletes nothing', [] === $deleted);
+$states = $pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('(c) both queue rows wait for the next pass', ['1', '1'] === array_map('strval', $states));
 $t->check(
     '(c) the log says the check failed',
     false !== strpos($text, 'Not deleting snapin file f.exe on n1: could not check whether another snapin names it:')
