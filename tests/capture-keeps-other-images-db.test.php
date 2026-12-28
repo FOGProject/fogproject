@@ -623,7 +623,7 @@ $capture = static function (array $case) use ($pdo, $root, $put, $tree, $addCapt
 $ofStore = 'The folder of image Mine is, holds or is part of the image store of storage node node4, ';
 $ofImage = 'The folder of image Mine is, or contains, the folder of image Theirs in the image store of another storage node record ';
 $unknown = 'FOG cannot tell whether 10.9.1.1 and node.invalid (storage node node4) are one machine';
-$kept = ' Nothing was moved or deleted. This upload is kept in the capture folder.';
+$kept = ' Nothing was moved or deleted. This upload is kept in the capture folder for 7 days.';
 $inner = ['mine' => 'branch/win'];
 $binned = 'The image "Binned there" in Recently Deleted still has its files in the folder branch/win. ';
 foreach ([
@@ -661,7 +661,7 @@ foreach ([
         $t->check("$name: refused before it starts ($early)", 0 === strpos($early, "400 $why"));
         $t->check(
             "$name: the checkout gives the same reason, and says once that nothing moved ($got)",
-            substr($early, 4) . ' This upload is kept in the capture folder.' === $got && $kept === substr($got, -strlen($kept))
+            substr($early, 4) . ' This upload is kept in the capture folder for 7 days.' === $got && $kept === substr($got, -strlen($kept))
                 && 1 === substr_count($got, 'othing was moved or deleted')
         );
         $t->check("$name: every file is there: " . json_encode($after), $before === $after);

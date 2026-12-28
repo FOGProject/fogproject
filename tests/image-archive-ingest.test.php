@@ -327,6 +327,7 @@ eval(
     . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
     . "    protected static function _chunkIndexScript() { return self::\$script; }\n"
     . "    protected function _myNodes() { return self::\$nodes; }\n"
+    . "    private function _captureSweep(array \$nodes) {}\n"
     . "    private function _checkDeployments(array \$nodes) {}\n"
     . "    protected function serveReplicaHashes() {}\n"
     // _verifyNode()'s chunk-index hook, as far as the sweep: with

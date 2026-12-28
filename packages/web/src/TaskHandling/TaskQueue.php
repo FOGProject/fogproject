@@ -2155,7 +2155,7 @@ class TaskQueue extends TaskingElement
         if (null === $release) {
             throw new \Exception(
                 sprintf(
-                    _('Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    _('Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder for 7 days, and nothing was moved or deleted.'),
                     $folder,
                     $this->StorageNode->get('name')
                 )
@@ -2212,7 +2212,7 @@ class TaskQueue extends TaskingElement
             throw new \Exception(
                 sprintf(
                     /* translators: %s is the sentence that gives the reason */
-                    _('%s This upload is kept in the capture folder.'),
+                    _('%s This upload is kept in the capture folder for 7 days.'),
                     $e->getMessage()
                 ),
                 0,
@@ -2318,7 +2318,7 @@ class TaskQueue extends TaskingElement
         if (!$image->wasFound()) {
             throw new \Exception(
                 sprintf(
-                    _('Image %s could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    _('Image %s could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder for 7 days, and nothing was moved or deleted.'),
                     $this->Image->get('name')
                 )
             );
@@ -2326,7 +2326,7 @@ class TaskQueue extends TaskingElement
         if ((string)$image->get('path') !== (string)$this->Image->get('path')) {
             throw new \Exception(
                 sprintf(
-                    _('The path of image %s changed while its capture waited. This upload is kept in the capture folder, and nothing was moved or deleted. The next try uses the new path.'),
+                    _('The path of image %s changed while its capture waited. This upload is kept in the capture folder for 7 days, and nothing was moved or deleted. The next try uses the new path.'),
                     $image->get('name')
                 )
             );
@@ -2334,7 +2334,7 @@ class TaskQueue extends TaskingElement
         if ('' !== ImagingEngine::dataRefusal($image, true)) {
             throw new \Exception(
                 sprintf(
-                    _('The imaging engine of image %s is being changed. This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    _('The imaging engine of image %s is being changed. This upload is kept in the capture folder for 7 days, and nothing was moved or deleted.'),
                     $image->get('name')
                 )
             );

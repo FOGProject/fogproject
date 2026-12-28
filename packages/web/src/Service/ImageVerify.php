@@ -16,12 +16,16 @@ use FOG\Audit\Audit;
 use FOG\Db\PDODB;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskState;
+use FOG\Items\TaskType;
 use FOG\Managers\FileHashManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageRestoreManager;
 use FOG\Managers\ImageVerificationManager;
+use FOG\Net\UploadToken;
 use FOG\Router\Route;
+use FOG\Util\CaptureLeftovers;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
@@ -321,6 +325,13 @@ class ImageVerify extends FOGService
      * @var int[]
      */
     private $_chunkSweepLast = [0, 0];
+    /**
+     * When _captureSweep() last ran (unix time), 0 for never. In memory only:
+     * a restart of the service looks again.
+     *
+     * @var int
+     */
+    protected $captureSweepAt = 0;
     /**
      * True once "needs 64-bit PHP" is logged.
      *
@@ -1266,6 +1277,8 @@ class ImageVerify extends FOGService
             if (count($nodes) < 1) {
                 throw new \Exception(_(' | This is not a storage node'));
             }
+            // Before the images: they can take hours to read.
+            $this->_captureSweep($nodes);
             $this->_chunkSweepDue = [];
             $this->_checkDeployments($nodes);
             foreach ($nodes as $StorageNode) {
@@ -1291,6 +1304,250 @@ class ImageVerify extends FOGService
                 )
             );
         }
+    }
+    /**
+     * Deletes the files that failed HTTPS captures left in the stores and the
+     * storage pools of this machine, once a day.
+     *
+     * CaptureLeftovers judges what is on the disk. This side asks for the
+     * tasks, and asks again just before each delete: a capture has a queued
+     * task before it writes, so one that starts meanwhile is seen. A read that
+     * fails ends the sweep of this day. dev/<MAC> of the NFS captures is not
+     * looked at.
+     *
+     * @param array $nodes The node objects this machine is.
+     *
+     * @return void
+     */
+    private function _captureSweep(array $nodes): void
+    {
+        if (time() - $this->captureSweepAt < 86400) {
+            return;
+        }
+        $this->captureSweepAt = time();
+        try {
+            $nodeIDs = [];
+            $own = [];
+            foreach ($nodes as $node) {
+                $nodeIDs[] = (int)$node->id;
+                $root = rtrim((string)$node->ftppath, '/');
+                if ('' !== $root) {
+                    $own[$root] = [];
+                }
+            }
+            $inUse = $this->captureFoldersInUse();
+            // A folder that is a pool too gets the stricter check of the pool.
+            foreach (StoragePaths::archivePools($nodeIDs)['extra'] + $own as $root => $pools) {
+                $this->_captureSweepStore((string)$root, $pools, $inUse);
+            }
+        } catch (\Throwable $e) {
+            self::outall(sprintf(
+                ' * %s: %s',
+                _('Old files of failed captures are not deleted now'),
+                addcslashes($e->getMessage(), "\0..\37\177")
+            ));
+        }
+    }
+    /**
+     * _captureSweep() in one store.
+     *
+     * @param string          $root  The store.
+     * @param array<int, int> $pools Pool ID => node ID of the pools there; empty
+     *                               for the own folder of a node.
+     * @param array           $inUse From captureFoldersInUse().
+     *
+     * @throws \Throwable when a read of the database fails
+     *
+     * @return void
+     */
+    private function _captureSweepStore(string $root, array $pools, array $inUse): void
+    {
+        $shown = addcslashes($root, "\0..\37\177");
+        $uuid = null;
+        clearstatcache(true);
+        foreach ($pools as $poolID => $nodeID) {
+            try {
+                // The recorded disk of the pool must be the one mounted there.
+                $uuid = StoragePaths::archiveStore($nodeID, $poolID, true, true)['uuid'];
+                break;
+            } catch (\PDOException $e) {
+                throw $e;
+            } catch (\RuntimeException $e) {
+                self::outall(sprintf(
+                    ' * %s: %s',
+                    sprintf(_('Old files of failed captures are not looked for in %s'), $shown),
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                ));
+            }
+        }
+        if ($pools && null === $uuid) {
+            return;
+        }
+        if (!CaptureLeftovers::isMounted($root)) {
+            self::outall(sprintf(
+                ' * %s: %s',
+                sprintf(_('Old files of failed captures are not looked for in %s'), $shown),
+                _('no .mntcheck file (is the storage mounted?)')
+            ));
+            return;
+        }
+        $names = CaptureLeftovers::names($root);
+        if (null === $names) {
+            self::outall(sprintf(
+                ' * %s',
+                sprintf(_('The capture folder %s cannot be read'), $shown . '/' . CaptureLeftovers::STAGING)
+            ));
+            return;
+        }
+        foreach ($names as $name) {
+            if (isset($inUse[$name])) {
+                continue;
+            }
+            $path = $shown . '/' . CaptureLeftovers::STAGING . '/' . addcslashes($name, "\0..\37\177");
+            $facts = CaptureLeftovers::look($root, $name);
+            if (CaptureLeftovers::OTHER_CONTENT === $facts['why']) {
+                self::outall(sprintf(
+                    ' * %s',
+                    sprintf(_('The capture folder %s stays: it holds something that is not a regular file'), $path)
+                ));
+            } elseif (CaptureLeftovers::UNREADABLE === $facts['why']) {
+                self::outall(sprintf(' * %s', sprintf(_('The capture folder %s cannot be read'), $path)));
+            }
+            if ('' !== $facts['why']) {
+                continue;
+            }
+            $host = self::_captureHost($name);
+            if (isset($this->captureFoldersInUse()[$name])) {
+                continue;
+            }
+            $why = $this->_captureDrop($root, $name, $uuid);
+            if ('' !== $why) {
+                self::outall(sprintf(
+                    ' * %s: %s',
+                    sprintf(_('The capture folder %s was not deleted'), $path),
+                    addcslashes($why, "\0..\37\177")
+                ));
+                continue;
+            }
+            self::outall(sprintf(
+                ' * %s',
+                sprintf(
+                    _('Deleted the files of a failed capture: MAC %1$s, host %2$s, %3$d files, %4$s, %5$d days old'),
+                    implode(':', str_split($name, 2)),
+                    '' === $host ? _('unknown') : addcslashes($host, "\0..\37\177"),
+                    count($facts['files']),
+                    self::formatByteSize($facts['size']),
+                    intdiv($facts['age'], 86400)
+                )
+            ));
+        }
+    }
+    /**
+     * The folder names that a live capture task can write to: every MAC of its
+     * host, and the MAC of a task that has no host.
+     *
+     * Plain SQL through link(): PDODB::query() hides an error, and a list that
+     * is empty by mistake would let a running upload go. Protected so a test
+     * can act between the two reads.
+     *
+     * @throws \Throwable when a read fails
+     *
+     * @return array<string, true>
+     */
+    protected function captureFoldersInUse(): array
+    {
+        $types = TaskType::captureIDs(TaskType::OR_THROW);
+        $states = TaskState::getLiveStates();
+        $marks = static function (array $ids): string {
+            return implode(',', array_fill(0, count($ids), '?'));
+        };
+        $tasks = self::$DB->link()->prepare(
+            'SELECT `taskMAC`, `hmMAC` FROM `tasks` LEFT JOIN `hostMAC` ON `hmHostID` = `taskHostID`'
+            . ' WHERE `taskTypeID` IN (' . $marks($types) . ') AND `taskStateID` IN (' . $marks($states) . ')'
+        );
+        $tasks->execute(array_merge($types, $states));
+        $inUse = [];
+        foreach ($tasks->fetchAll(\PDO::FETCH_NUM) as $macs) {
+            foreach ($macs as $mac) {
+                $inUse[UploadToken::macDir((string)$mac)] = true;
+            }
+        }
+        return $inUse;
+    }
+    /**
+     * The name of the host that has a MAC now, for the log.
+     *
+     * @param string $name The folder name: the MAC with no separators.
+     *
+     * @return string '' when no host has it
+     */
+    private static function _captureHost(string $name): string
+    {
+        $host = self::$DB->link()->prepare(
+            'SELECT `hostName` FROM `hosts` INNER JOIN `hostMAC` ON `hmHostID` = `hostID`'
+            . " WHERE REPLACE(REPLACE(REPLACE(`hmMAC`, ':', ''), '-', ''), '.', '') = ?"
+        );
+        $host->execute([$name]);
+        return (string)($host->fetchAll(\PDO::FETCH_COLUMN)[0] ?? '');
+    }
+    /**
+     * Deletes one folder as the storage account, never as root, and waits for
+     * it: the task list that allows the delete must not get old in a queue.
+     *
+     * The launch has the rules of startChunkIndex(). It is not in that one
+     * place, which an archive job can hold for hours.
+     *
+     * @param string      $root The store.
+     * @param string      $name The folder name.
+     * @param string|null $uuid The recorded filesystem of a storage pool.
+     *
+     * @return string '' when the folder is gone, else why it is not
+     */
+    private function _captureDrop(string $root, string $name, ?string $uuid): string
+    {
+        $runAs = static::_runAsAccount();
+        $setpriv = static::_setprivPath();
+        $script = static::_chunkIndexScript();
+        $classFile = static::_chunkerClassFile();
+        if (!$runAs || 0 === $runAs['uid'] || 0 === $runAs['gid'] || !$setpriv) {
+            return _('no storage account');
+        }
+        if (null === $script || null === $classFile) {
+            return _('the delete could not start');
+        }
+        $proc = proc_open(
+            [
+                $setpriv,
+                '--reuid=' . $runAs['uid'],
+                '--regid=' . $runAs['gid'],
+                '--init-groups',
+                '--',
+                PHP_BINARY,
+                $script,
+                $classFile,
+                $root,
+                'capture-drop',
+                $name
+            ],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            null,
+            (null === $uuid ? [] : ['FOG_POOL_UUID' => $uuid])
+                + static::_runAsEnv($runAs) + ['FOG_CHUNK_PARENT' => (string)getmypid()]
+        );
+        if (!is_resource($proc)) {
+            return _('the delete could not start');
+        }
+        $why = trim((string)stream_get_contents($pipes[2]));
+        fclose($pipes[2]);
+        proc_close($proc);
+        // The daemon can reap the child first, so the exit status is no proof.
+        // Neither is a folder that is gone alone: the disk can be gone too.
+        clearstatcache();
+        if ('' === $why && false !== @lstat($root . '/' . CaptureLeftovers::STAGING . '/' . $name)) {
+            $why = _('the delete did not end');
+        }
+        return $why;
     }
     /**
      * Verifies every image associated with one node's group.

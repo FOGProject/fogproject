@@ -49,6 +49,7 @@ $allowed = [
     'packages/web/src/Service/PluginRunner.php' => [1, 'the plugin tasks'],
     'packages/web/src/Service/ReplicaFileHash.php' => [6, 'the hash queue'],
     'packages/web/src/TaskHandling/TaskQueue.php' => [3, 'one image folder, and the names beside it'],
+    'packages/web/src/Util/CaptureLeftovers.php' => [2, 'the names in the upload staging folder, and one folder there'],
     'packages/web/src/Util/FosScriptImport.php' => [2, 'the FOS script folder'],
     'packages/web/src/Util/ImageArchiveStore.php' => [3, 'one image folder and .chunks'],
     'packages/web/src/Util/ImageEngineChange.php' => [2, 'one image folder, and the names beside it'],

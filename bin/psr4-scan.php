@@ -250,6 +250,9 @@ const TABLE = [
     // chunk-index.php requires it beside ImageChunker by its installed path,
     // src/Util/ImageArchiveStore.php. Util, beside ImageChunker.
     'ImageArchiveStore' => 'Util',
+    // The files that a failed capture left. It extends nothing, and
+    // chunk-index.php requires it by its installed path too.
+    'CaptureLeftovers' => 'Util',
     // ArchiveUnicast resolves the authorized task's pinned archive source.
     'ArchiveUnicast' => 'Util',
     // The list, delete and restore of archived generations (#2807), shared by

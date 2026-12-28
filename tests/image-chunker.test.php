@@ -855,8 +855,10 @@ $t->check(
         && 1 === preg_match('/\nrequire \$classFile;\n(?:\/\/[^\n]*\n)*if \(\\\\FOG\\\\Util\\\\ImageChunker::isRoot\(/', $src)
 );
 $t->check(
-    'chunk-index.php requires no file but the class file and, for an archive mode, ImageArchiveStore.php beside it (so it reads no FOG config)',
-    2 === preg_match_all('/^\s*(require|include)(_once)?[\s(]/m', $src)
+    'chunk-index.php requires no file but the class file and, beside it, ImageArchiveStore.php for an archive mode or CaptureLeftovers.php for capture-drop (so it reads no FOG config)',
+    3 === preg_match_all('/^\s*(require|include)(_once)?[\s(]/m', $src)
+        && 1 === preg_match('/\n    require \$leftoversFile;\n/', $src)
+        && 1 === preg_match('/\$leftoversFile = dirname\(\$classFile\) \. \'\/CaptureLeftovers\.php\';/', $src)
         && 1 === preg_match('/\nrequire \$classFile;\n/', $src)
         && 1 === preg_match('/\n    require \$archiveFile;\n/', $src)
         && 1 === preg_match('/\$archiveFile = dirname\(\$classFile\) \. \'\/ImageArchiveStore\.php\';/', $src)
@@ -902,6 +904,7 @@ eval(
     // The pass: every node this machine is, and for each the hook of
     // _verifyNode() after its image loop (pinned in the source checks).
     . "    protected function _myNodes() { return self::\$nodes; }\n"
+    . "    private function _captureSweep(array \$nodes) {}\n"
     . "    private function _checkDeployments(array \$nodes) {}\n"
     . "    protected function serveReplicaHashes() {}\n"
     . "    private function _verifyNode(\$n) { \$this->_chunkIndexNode(\$n, [1]); }\n"
@@ -1474,10 +1477,18 @@ foreach ($tree as $f) {
     }
 }
 $t->check(
-    'chunk-index.php has no launch site in packages/ but startChunkIndex() (through _chunkIndexScript())',
+    'chunk-index.php has no launch site in packages/ but startChunkIndex() and _captureDrop() (through _chunkIndexScript())',
     ['packages/web/src/Service/ImageVerify.php:$script = dirname($self, 2) . \'/lib/chunk-index.php\';'] === $sites
-        && 1 === substr_count($iv, 'static::_chunkIndexScript()')
+        && 2 === substr_count($iv, 'static::_chunkIndexScript()')
         && false !== strpos($start, 'static::_chunkIndexScript()')
+        && false !== strpos($body('_captureDrop'), 'static::_chunkIndexScript()')
+);
+$drop = $body('_captureDrop');
+$t->check(
+    '_captureDrop() starts it by the same rules: never root, through setpriv --init-groups, with the clean environment',
+    1 === preg_match('/if \(!\$runAs \|\| 0 === \$runAs\[\'uid\'\] \|\| 0 === \$runAs\[\'gid\'\] \|\| !\$setpriv\) \{\s*return /', $drop)
+        && 1 === preg_match('/proc_open\(\s*\[\s*\$setpriv,\s*\'--reuid=\' \. \$runAs\[\'uid\'\],\s*\'--regid=\' \. \$runAs\[\'gid\'\],\s*\'--init-groups\',\s*\'--\',/', $drop)
+        && 1 === preg_match('/proc_open\([^;]*static::_runAsEnv\(\$runAs\)\s*\+\s*\[\'FOG_CHUNK_PARENT\' => \(string\)getmypid\(\)\]\s*\)/s', $drop)
 );
 
 // ---------------------------------------------------------------------------
