@@ -208,7 +208,7 @@ function relStates(\PDO $pdo)
 
 $release = static function ($file = 'app.msi') {
     $places = \FOG\Util\StoragePaths::snapinPlaces(
-        (object)['id' => 1, 'ip' => REL_IP, 'storagegroupID' => 1, 'snapinpath' => REL_PATH]
+        (object)['id' => 1, 'name' => 'n', 'ip' => REL_IP, 'storagegroupID' => 1, 'ftppath' => '', 'snapinpath' => REL_PATH]
     );
 
     return null === (new \FOG\Managers\FileDeleteQueueManager())->releaseSnapinFiles((array)$file, array_column($places, 0));
@@ -317,8 +317,22 @@ $t->check(
     '(h) only the targets of the canceled row are gone',
     [2] === array_map('intval', $pdo->query('SELECT `fdtQueueID` FROM `fileDeleteTargets`')->fetchAll(\PDO::FETCH_COLUMN))
 );
+$held = static function ($file = 'app.msi') {
+    return (new \FOG\Managers\FileDeleteQueueManager())->heldSnapinFile([$file], [1]);
+};
+$t->check('(h) the held file is named', 'app.msi' === $held());
+$t->check('(h) another file is not held', null === $held('other.msi'));
+$threw = null;
+try {
+    \FOG\Items\Snapin::takeBackDeletes(['app.msi'], 1, new \FOG\Items\StorageNode(1));
+} catch (\FOG\Exception\SnapinFileProtected $e) {
+    $threw = $e->getCode();
+}
+$t->check('(h) an upload over a held delete is refused with 409', 409 === $threw);
+$t->check('(h) the refusal cancels nothing', [1 => 5, 2 => 1] === relStates($pdo));
 $pdo->exec('DELETE FROM `fileDeleteTargets`');
 $pdo->exec('DELETE FROM `deletedObjects`');
+$t->check('(h) a row whose entry is gone is not held', null === $held());
 
 // (f) a failing query throws.
 $pdo->exec('RENAME TABLE `fileDeleteQueue` TO `fdqAway`');

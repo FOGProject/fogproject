@@ -397,7 +397,10 @@ $lossy = new class extends \FOG\Db\PDODB {
 
     public function transaction(callable $work)
     {
-        if ($this->lose === '') {
+        // Only the transaction of the pick, not the one that takes back an old
+        // delete before it.
+        $scope = (new \ReflectionFunction($work))->getClosureScopeClass();
+        if ($this->lose === '' || $scope === null || $scope->getName() !== RemoteSnapinPick::class) {
             return parent::transaction($work);
         }
         $when = $this->lose;
@@ -597,6 +600,26 @@ $forget('Binned');
 $pick('Binned');
 RemoteSnapinPick::runOne();
 $test->check('an entry that is gone refuses nothing', 'complete' === $row()[0] && $bytes === @file_get_contents($file('Binned')));
+// An old delete of the same file name that still waits does not take the new
+// file. One that runs now stops the pick.
+$queued = static function (int $state) use ($pdo): void {
+    $pdo->exec('DELETE FROM fileDeleteQueue');
+    $pdo->exec("INSERT INTO fileDeleteQueue (fdqID,fdqPathName,fdqPathType,fdqStorageGroupID,fdqState)
+        VALUES (1,'binned.bin','Snapin',9,$state)");
+};
+$state = static fn (): int => (int)$pdo->query('SELECT fdqState FROM fileDeleteQueue WHERE fdqID=1')->fetchColumn();
+foreach ([3 => 'failed', 1 => 'complete'] as $before => $result) {
+    $forget('Binned');
+    @unlink($file('Binned'));
+    $pick('Binned');
+    $control->onDownload = static fn () => $queued($before);
+    RemoteSnapinPick::runOne();
+    $control->onDownload = null;
+    $test->check("an old delete in state $before: the pick is $result " . json_encode([$row(), $state()]),
+        $result === $row()[0] && ($before === 3 ? 3 : 5) === $state()
+        && ($before === 1) === file_exists($file('Binned')));
+}
+$pdo->exec('DELETE FROM fileDeleteQueue');
 // 13. The files that a stopped worker published stay for a snapin in Recently
 // Deleted (#3910): a restore needs them.
 $leave = static function () use ($stage, $root): void {

@@ -710,7 +710,8 @@ class Snapin extends FOGController
      * @param object   $StorageNode  the node the upload goes to
      *
      * @throws SnapinFileProtected code 409 when FOG deletes one of the old
-     *                             files now
+     *                             files now, or when Recently Deleted holds a
+     *                             delete of one
      *
      * @return void
      */
@@ -719,12 +720,26 @@ class Snapin extends FOGController
         $places = StoragePaths::snapinPlaces(
             (object)[
                 'id' => (int)$StorageNode->get('id'),
+                'name' => (string)$StorageNode->get('name'),
                 'ip' => (string)$StorageNode->get('ip'),
                 'storagegroupID' => $storagegroup,
+                'ftppath' => (string)$StorageNode->get('ftppath'),
                 'snapinpath' => (string)$StorageNode->get('snapinpath')
             ]
         );
-        $busyFile = (new FileDeleteQueueManager())->releaseSnapinFiles($files, array_column($places, 0));
+        $queue = new FileDeleteQueueManager();
+        $groups = array_column($places, 0);
+        $heldFile = $queue->heldSnapinFile($files, $groups);
+        if (null !== $heldFile) {
+            throw new SnapinFileProtected(
+                sprintf(
+                    _('A snapin in Recently Deleted still needs the file %s. Delete it there for good, or use another file name. If you do not see it there, ask an administrator. The file is not replaced.'),
+                    $heldFile
+                ),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        $busyFile = $queue->releaseSnapinFiles($files, $groups);
         if (null !== $busyFile) {
             throw new SnapinFileProtected(
                 sprintf(

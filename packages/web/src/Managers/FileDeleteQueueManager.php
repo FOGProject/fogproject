@@ -180,7 +180,8 @@ class FileDeleteQueueManager extends FOGManagerController
      * is found by the second look.
      *
      * A row that Recently Deleted holds stays: its entry still needs it, and
-     * claim() does not take it.
+     * claim() does not take it. Ask heldSnapinFile() first: the row would
+     * delete the new file when its entry goes.
      *
      * @param string[] $files  the file names the upload writes
      * @param int[]    $groups the storage groups with a node at the place of
@@ -192,12 +193,10 @@ class FileDeleteQueueManager extends FOGManagerController
      */
     public function releaseSnapinFiles(array $files, array $groups): ?string
     {
-        // BINARY: the node's disk knows letter case and the collation does not.
-        $where = "LOWER(`f`.`fdqPathType`) = 'snapin' "
-            . "AND BINARY TRIM(LEADING '/' FROM `f`.`fdqPathName`) = BINARY :file "
-            . 'AND `f`.`fdqStorageGroupID` IN (' . implode(',', array_map('intval', $groups)) . ')';
+        $where = self::_snapinWhere($groups);
+        $running = '`f`.`fdqState` = ' . (int)self::getProgressState();
         foreach ($files as $file) {
-            if ($this->_deleteRuns($where, $file)) {
+            if ($this->_rowMatches($running, $where, $file)) {
                 return $file;
             }
         }
@@ -222,28 +221,67 @@ class FileDeleteQueueManager extends FOGManagerController
             }
         });
         foreach ($files as $file) {
-            if ($this->_deleteRuns($where, $file)) {
+            if ($this->_rowMatches($running, $where, $file)) {
                 return $file;
             }
         }
         return null;
     }
     /**
-     * Whether a row that matches is in progress. Impure: the worker changes
-     * the answer between two calls.
+     * The first of these snapin files whose queued delete Recently Deleted
+     * holds.
      *
-     * @param string $where the condition of releaseSnapinFiles()
-     * @param string $file  the file name
+     * Snapin::assertFileFree() finds most of them by the saved copy of the
+     * entry. An entry with a damaged copy names no file there, but its row
+     * here still does, and it deletes the file when the entry is purged.
+     *
+     * @param string[] $files  the file names the upload writes
+     * @param int[]    $groups as for releaseSnapinFiles()
+     *
+     * @throws \PDOException when the queue cannot be read
+     *
+     * @return string|null
+     */
+    public function heldSnapinFile(array $files, array $groups): ?string
+    {
+        $where = self::_snapinWhere($groups);
+        foreach ($files as $file) {
+            if ($this->_rowMatches(self::HELD, $where, $file)) {
+                return $file;
+            }
+        }
+        return null;
+    }
+    /**
+     * The condition on a queue row `f` for one snapin file, :file, at a place.
+     *
+     * @param int[] $groups the storage groups with a node at the place
+     *
+     * @return string
+     */
+    private static function _snapinWhere(array $groups): string
+    {
+        // BINARY: the node's disk knows letter case and the collation does not.
+        return "LOWER(`f`.`fdqPathType`) = 'snapin' "
+            . "AND BINARY TRIM(LEADING '/' FROM `f`.`fdqPathName`) = BINARY :file "
+            . 'AND `f`.`fdqStorageGroupID` IN (' . implode(',', array_map('intval', $groups)) . ')';
+    }
+    /**
+     * Whether a row for this file meets a condition. Impure: the worker
+     * changes the answer between two calls.
+     *
+     * @param string $condition the condition on the row `f`
+     * @param string $where     _snapinWhere()
+     * @param string $file      the file name
      *
      * @phpstan-impure
      *
      * @return bool
      */
-    private function _deleteRuns(string $where, string $file): bool
+    private function _rowMatches(string $condition, string $where, string $file): bool
     {
         $statement = self::$DB->link()->prepare(
-            'SELECT COUNT(*) FROM `fileDeleteQueue` `f` WHERE `f`.`fdqState` = '
-            . (int)self::getProgressState() . ' AND ' . $where
+            'SELECT COUNT(*) FROM `fileDeleteQueue` `f` WHERE ' . $condition . ' AND ' . $where
         );
         $statement->execute([':file' => $file]);
         $count = (int)$statement->fetchColumn();
