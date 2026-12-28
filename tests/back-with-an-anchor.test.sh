@@ -2,9 +2,8 @@
 #
 # Back and Forward show the page of the address, also when it has a # (#4137).
 #
-# window.onpopstate took each address with a # for a jump on the same page and
-# stopped. So Back to a page that was opened with a # changed the address, and
-# the other page stayed on the screen.
+# A # in the address does not mean a jump on the same page. The page loads when
+# the address without its # names another page than the one on the screen.
 #
 # This runs the real page loader in jsdom (tests/lib/fog-page.js), on the
 # browser history of jsdom. Only the answers of the server are made here.

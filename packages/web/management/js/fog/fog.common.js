@@ -6570,9 +6570,9 @@ function fogOnDetailsControl(dt, cell, event) {
  * Make the details arrow of a row open and close the details, and only that.
  *
  * Responsive makes the whole first cell of a row the control while columns are
- * folded, and Select takes a click in the same cell. So opening the details
- * also selected the row, which could then be deleted or tasked by mistake
- * (#4134). On a phone that cell can be the only one, so it must do both: the
+ * folded, and Select takes a click in the same cell. A row that is selected
+ * by opening its details can be deleted or tasked by mistake (#4134). On a
+ * phone that cell can be the only one, so it must do both: the
  * arrow is the control, and the rest is a cell like any other. Where a click
  * selects nothing, the whole cell stays the control.
  *

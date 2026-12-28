@@ -3,9 +3,9 @@
 # The height of a list box does not depend on how far the page is scrolled
 # (#4133).
 #
-# fogSizeScroller() gives the box what is left of the window below its top. It
-# read that top from the visible window, so a resize on a scrolled page (a
-# phone that turns) made the box higher by the scrolled distance.
+# fogSizeScroller() gives the box what is left of the window below its top. The
+# top is the one with nothing scrolled, so a resize on a scrolled page (a phone
+# that turns) gives the same height.
 #
 # This runs the real fogSizeScroller() in jsdom (tests/lib/fog-page.js). jsdom
 # has no layout, so the test gives the positions: each box is at a fixed place
