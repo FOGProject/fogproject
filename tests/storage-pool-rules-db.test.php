@@ -884,6 +884,22 @@ $is('...but a second folder in the pool is not', 409, $overlap, static function 
 $is('...and another folder in it for the root is not', 409, $overlap, static function () use ($save) {
     $save(4, ['path' => '/data/images/other']);
 });
+// A snapin folder in the pool since before does not let the images follow it.
+$fourth = $pdo->query('SELECT ngmRootPath, ngmFTPPath, ngmSnapinPath FROM nfsGroupMembers WHERE ngmID = 4')->fetch(\PDO::FETCH_NUM);
+$put = $pdo->prepare('UPDATE nfsGroupMembers SET ngmRootPath = ?, ngmFTPPath = ?, ngmSnapinPath = ? WHERE ngmID = 4');
+$put->execute(['/fourth', '/fourth', '/data/images/in']);
+$is('...and the root in the folder that only the snapins had there is not', 409, $overlap, static function () use ($save) {
+    $save(4, ['path' => '/data/images/in', 'ftppath' => '/data/images/in']);
+});
+$put->execute($fourth);
+// An external node that had an extra pool before the rules.
+$pdo->exec('UPDATE nfsGroupMembers SET ngmIsExternal = 1 WHERE ngmID = 3');
+$t->check('an external node with an extra pool from before: a snapin path and an extra address are saved',
+    $save(3, ['snapinpath' => '/snapins3/new']) && $address(3, '192.0.2.57'));
+$pdo->exec('UPDATE nfsGroupMembers SET ngmIsExternal = 0 WHERE ngmID = 3');
+$is('...and one that is not external still cannot become it', 409, 'external', static function () use ($save) {
+    $save(3, ['isExternal' => 1]);
+});
 $pdo->exec("INSERT INTO nodeIdentities (niNodeID, niPublicKey, niFingerprint) VALUES (4, 'key', 'one') ON DUPLICATE KEY UPDATE niFingerprint = 'one'");
 $pdo->exec("UPDATE nodeIdentities SET niFingerprint = 'one' WHERE niNodeID = 3");
 $t->check('...and a new address of a record that stays on the machine by its key is saved', $save(4, ['ip' => '192.0.2.4']));
