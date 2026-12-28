@@ -204,6 +204,8 @@ const TABLE = [
     'StoragePaths' => 'Util',
     // The state of the storage folders of a node (#3995), beside StoragePaths.
     'StoragePools' => 'Util',
+    // The ID of an image store in its .mntcheck (#4177), beside StoragePaths.
+    'StoreId' => 'Util',
     'ImagingEngine' => 'Util',           // image and task compatibility policy
     // The image deploy policy (#2429): off, warn or require verified. Static,
     // and it extends FOGBase only for the database handle and the settings,

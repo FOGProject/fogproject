@@ -1,0 +1,23 @@
+<?php
+/**
+ * The image store ID that FOG read in each folder of a node (#4177).
+ * ispPath is the FTP path of the folder. ispPathHash is the sha256 of that
+ * path with its letter case, so /mnt/A and /mnt/a are two places. ispStoreID
+ * is the text of the .mntcheck file. It is not unique: two nodes on one store
+ * have the same one. FOG\Util\StoreId reads and writes it.
+ *
+ * No grant and no view: a storage node cannot read the table.
+ */
+return [
+    'id' => 'gh4177-image-stores',
+    'requires' => [],
+    'run' => function (): array {
+        $tables = (require dirname(__DIR__) . '/schema-expected.php')['tables'];
+        return [
+            $tables['imageStorePlaces']['create'],
+            static function () {
+                return \FOG\Db\SchemaReconciler::applyConstraints(42);
+            },
+        ];
+    },
+];

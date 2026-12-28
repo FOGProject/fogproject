@@ -298,6 +298,13 @@ $storageRequired = [
         'nskaddress' => true, 'nsktype' => true, 'nskalgo' => true,
         'nskfingerprint' => true, 'nsktime' => true
     ],
+    // Another raw-SQL store, not a model: StoreId::store() writes it with one
+    // INSERT that always names these columns (#4177). A place without its
+    // path or its ID would match no folder. So they stay bare on purpose.
+    'imagestoreplaces' => [
+        'isppath' => true, 'isppathhash' => true, 'ispstoreid' => true,
+        'ispcheckedtime' => true
+    ],
     // The target insert always names the captured SFTP root. There is no
     // default path that a delayed image delete can safely use.
     'filedeletetargets' => ['fdtroot' => true],

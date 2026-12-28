@@ -1163,6 +1163,17 @@ return [
                 'imageCaptureFacts' => 'text DEFAULT NULL',
             ],
         ],
+        'imageStorePlaces' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageStorePlaces` ( `ispID` int(11) NOT NULL AUTO_INCREMENT, `ispNodeID` int(11) NOT NULL, `ispPath` longtext NOT NULL, `ispPathHash` char(64) NOT NULL, `ispStoreID` char(32) NOT NULL, `ispCheckedTime` datetime NOT NULL, PRIMARY KEY (`ispID`), UNIQUE KEY `ispNodePath` (`ispNodeID`,`ispPathHash`), KEY `ispStoreID` (`ispStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ispID' => 'int(11) NOT NULL',
+                'ispNodeID' => 'int(11) NOT NULL',
+                'ispPath' => 'longtext NOT NULL',
+                'ispPathHash' => 'char(64) NOT NULL',
+                'ispStoreID' => 'char(32) NOT NULL',
+                'ispCheckedTime' => 'datetime NOT NULL',
+            ],
+        ],
         'imageTypes' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `imageTypes` ( `imageTypeID` mediumint(9) NOT NULL AUTO_INCREMENT, `imageTypeName` varchar(100) NOT NULL, `imageTypeValue` varchar(10) NOT NULL, PRIMARY KEY (`imageTypeID`), UNIQUE KEY `imageTypeValue` (`imageTypeValue`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
