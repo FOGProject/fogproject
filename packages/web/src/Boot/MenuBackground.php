@@ -255,32 +255,32 @@ final class MenuBackground
         ];
     }
     /**
-     * The picture as PNG bytes. When FOG does not draw it, the stock one.
+     * The picture as PNG bytes, or '' when FOG does not or cannot draw it.
+     *
+     * Another picture in its place could hide the text: the script already
+     * set the colors for this one.
      *
      * @return string
      */
     public function picture(): string
     {
-        $stock = isset(self::STOCK[$this->_file]) ? $this->_file : 'bg.png';
         $image = false;
         if (null !== $this->_colors) {
             $image = $this->_logo();
         } elseif ($this->_drawn) {
-            $image = @imagecreatefrompng(self::_dir() . $stock);
+            $image = @imagecreatefrompng(self::_dir() . $this->_file);
         }
-        if (false !== $image) {
-            if ($this->_drawn) {
-                $this->_drawServer($image);
-            }
-            ob_start();
-            // Level 1 is fast. iPXE loads the picture from the local network.
-            $done = imagepng($image, null, 1);
-            $png = (string)ob_get_clean();
-            if ($done && '' !== $png) {
-                return $png;
-            }
+        if (false === $image) {
+            return '';
         }
-        return (string)file_get_contents(self::_dir() . $stock);
+        if ($this->_drawn) {
+            $this->_drawServer($image);
+        }
+        ob_start();
+        // Level 1 is fast. iPXE loads the picture from the local network.
+        $done = imagepng($image, null, 1);
+        $png = (string)ob_get_clean();
+        return $done ? $png : '';
     }
     /**
      * The logo on the server color.

@@ -4,9 +4,9 @@
  * server (#4175).
  *
  *  - Off (the settings, no color, a bad color, an own picture): the script is
- *    byte for byte the one without the feature, and the picture is the stock
- *    one. bootmenu-ipxe-output.test.php compares that script with its golden
- *    file too.
+ *    byte for byte the one without the feature, and the endpoint has no
+ *    picture. bootmenu-ipxe-output.test.php compares that script with its
+ *    golden file too.
  *  - On: every color pair of iPXE is set, no color of today is left on the
  *    graphical menu, and each text can be read on its background, with bold
  *    text as iPXE draws it.
@@ -18,7 +18,7 @@
  *  - A storage node may read the settings, because it renders the menu.
  *    The paired-server sync carries none of them.
  *
- * Usage: php tests/boot-menu-server-color.test.php
+ * Usage: php tests/boot-menu-server-identity.test.php
  * Exit status 0 = pass, 1 = fail.
  */
 
@@ -232,12 +232,9 @@ foreach (['001f3f' => 0xffffff, 'ffe680' => 0x000000] as $color => $text) {
     }
     $check("$color: the logo is where bg.png has it ($wrong wrong pixels)", 0 === $wrong);
 }
-foreach ([['bg.png', '0', '#cc0000', 'bg.png'], ['bgdark.png', '1', '', 'bgdark.png'],
-    ['../../commons/config.class.php', '1', '#cc0000', 'bg.png'], [null, null, null, 'bg.png']] as $case) {
-    $check(
-        'not active: the stock picture ' . json_encode($case),
-        $picture($case[0], $case[1], $case[2]) === file_get_contents($dir . $case[3])
-    );
+foreach ([['bg.png', '0', '#cc0000'], ['bgdark.png', '1', ''], ['mine.png', '1', '#cc0000'],
+    ['../../commons/config.class.php', '1', '#cc0000'], [null, null, null]] as $case) {
+    $check('not active: no picture ' . json_encode($case), '' === $picture(...$case));
 }
 $source = (string)file_get_contents($dir . 'background.php');
 $check('the endpoint reads no input', !preg_match('/filter_input|requestParam|\$_[A-Z]/i', $source));
@@ -282,7 +279,7 @@ $box = static function (string $one, string $two): array {
 };
 $wide = str_repeat('W', 32);
 foreach ([['bg.png', '0', ''], ['bgdark.png', '0', ''], ['bg.png', '1', '#1f3a5f']] as $base) {
-    $before = $picture(...$base);
+    $before = '1' === $base[1] ? $picture(...$base) : (string)file_get_contents($dir . $base[0]);
     foreach (['', 'Test', $wide, 'Büro #1 ${ip} || x'] as $label) {
         $what = json_encode($base) . " label '$label'";
         $area = $box($before, $picture($base[0], $base[1], $base[2], '1', $label));
@@ -408,12 +405,13 @@ $fill = static function (string $to, string $from, array $skip): void {
 $fill($treeWeb, $web, ['src', 'service']);
 $fill("$treeWeb/src", "$web/src", ['Boot']);
 $fill("$treeWeb/src/Boot", "$web/src/Boot", ['MenuBackground.php']);
-$fill("$treeWeb/service/ipxe", "$web/service/ipxe", ['bg.png']);
+$fill("$treeWeb/service/ipxe", "$web/service/ipxe", ['bg.png', 'bglogo.png']);
 $fill("$tree/tests/lib", "$root/tests/lib", ['bootmenu-render.php']);
 copy("$web/src/Boot/MenuBackground.php", "$treeWeb/src/Boot/MenuBackground.php");
 copy("$root/tests/lib/bootmenu-render.php", "$tree/tests/lib/bootmenu-render.php");
 $mine = imagecreatetruecolor(800, 600);
 imagepng($mine, "$treeWeb/service/ipxe/bg.png");
+file_put_contents("$treeWeb/service/ipxe/bglogo.png", 'not a picture');
 $class = "$treeWeb/src/Boot/MenuBackground.php";
 $both = $show + $on + ['FOG_SERVER_COLOR' => '#1f3a5f', 'FOG_SERVER_LABEL' => 'Test'];
 $ownRender = static function (array $settings) use ($tree, $web): string {
@@ -439,18 +437,61 @@ $check(
     'the same tree with a stock picture uses the server color',
     false !== strpos($ownRender(['FOG_IPXE_BG_FILE' => 'bgdark.png'] + $both), '/ipxe/background.php --left 100')
 );
-// The endpoint sends the own picture too.
+// The endpoint has no picture then, and none when the drawing fails.
 $code = 'require ' . var_export("$web/src/Base/FOGBase.php", true) . ';'
     . 'require ' . var_export("$web/src/Base/FOGPageRender.php", true) . ';'
     . 'require ' . var_export("$web/src/Base/FOGPagePost.php", true) . ';'
     . 'require ' . var_export("$web/src/Base/FOGPage.php", true) . ';'
     . 'require ' . var_export($class, true) . ';'
-    . "echo sha1((new FOG\\Boot\\MenuBackground(['bg.png', '1', '#1f3a5f', '1', 'Test']))->picture());";
+    . 'foreach (["bg.png", "bgdark.png"] as $name) {'
+    . '$one = new FOG\Boot\MenuBackground([$name, "1", "#1f3a5f", "1", "Test"]);'
+    . 'echo $one->file(), " ", strlen($one->picture()), "\n"; }';
 $check(
-    'replaced bg.png: the endpoint sends it as it is',
-    sha1_file("$treeWeb/service/ipxe/bg.png")
-        === trim((string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code)))
+    'a replaced picture and a logo that GD cannot read give no picture',
+    "bg.png 0\nbackground.php 0\n"
+        === (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code))
 );
+// The answers of the endpoint, with a class that only holds an answer.
+mkdir("$tree/stub/service/ipxe", 0700, true);
+mkdir("$tree/stub/commons");
+copy($dir . 'background.php', "$tree/stub/service/ipxe/background.php");
+file_put_contents("$tree/stub/commons/base.inc.php", <<<'STUB'
+<?php
+namespace FOG\Boot;
+
+final class MenuBackground
+{
+    public static function current(): self
+    {
+        return new self();
+    }
+    public function file(): string
+    {
+        return (string)getenv('STUB_FILE');
+    }
+    public function picture(): string
+    {
+        return (string)getenv('STUB_PNG');
+    }
+}
+http_response_code(200);
+ob_start();
+register_shutdown_function(static function (): void {
+    echo '|', http_response_code();
+});
+STUB
+);
+foreach ([
+    'a picture is sent' => ['background.php', 'PNG', 'PNG|200'],
+    'not active is 404 with no body' => ['bg.png', '', '|404'],
+    'a drawing that fails is 500 with no body' => ['background.php', '', '|500'],
+] as $what => $case) {
+    $check("the endpoint: $what", $case[2] === (string)shell_exec(
+        'cd ' . escapeshellarg("$tree/stub/service/ipxe")
+        . ' && STUB_FILE=' . escapeshellarg($case[0]) . ' STUB_PNG=' . escapeshellarg($case[1])
+        . ' ' . escapeshellarg(PHP_BINARY) . ' background.php'
+    ));
+}
 $left = new \RecursiveIteratorIterator(
     new \RecursiveDirectoryIterator($tree, \FilesystemIterator::SKIP_DOTS),
     \RecursiveIteratorIterator::CHILD_FIRST
