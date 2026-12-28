@@ -23,7 +23,9 @@
  *  - a rollback that cannot restore empties the hashes, so the row is
  *    incomplete;
  *  - delete removes the folder first; a host that cannot remove it keeps the
- *    row.
+ *    row;
+ *  - the WIM imaging flag (#3029) is 0 on a new row, and a save sets and
+ *    clears it without touching the hashes.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
  * fog_named_<pid>, made by tests/lib/named-schema-db.php.
@@ -66,7 +68,8 @@ Schema::$namedFile = null;
 $sink = new NamedErrorSink();
 $exec = namedExecutor($sink);
 foreach (Schema::namedSteps() as $step) {
-    if ('gh2914-winpe-media' === $step['id']) {
+    if (in_array($step['id'], ['gh2914-winpe-media', 'gh3029-winpe-wim-imaging'], true)) {
+        FOG\Db\DatabaseManager::forgetTableColumns();
         $statements = $step['run']();
         foreach ($statements as $statement) {
             $exec($statement, $step['id'], $statements);
@@ -278,6 +281,22 @@ $fake5->failOn('put', '.fogupload-');
 $err = $runStore(new WinpeMedia($id5), $set4);
 $t->check('an edit that fails during upload reports an error', null !== $err);
 $t->check('an edit that fails during upload keeps the hashes', $before5 === $row($id5));
+
+// --- the WIM imaging flag saves (#3029) ------------------------------------------
+$t->check('a new row is not flagged for WIM imaging', '0' === (string)$row($id5)['wpmWimImaging']);
+$flag = new WinpeMedia($id5);
+$flag->set('wimImaging', 1);
+$t->check('a save of the flag succeeds', false !== $flag->save());
+$t->check('the flag is stored', '1' === (string)$row($id5)['wpmWimImaging']);
+$t->check('a reload reads the flag', 1 === (int)(new WinpeMedia($id5))->get('wimImaging'));
+$t->check('the flag save keeps the hashes', $before5['wpmWimSHA256'] === $row($id5)['wpmWimSHA256']);
+$unflag = new WinpeMedia($id5);
+$unflag->set('wimImaging', 0);
+$unflag->save();
+$t->check('a save clears the flag', '0' === (string)$row($id5)['wpmWimImaging']);
+$flagNew = (new WinpeMedia())->set('name', 'flagged at create')->set('wimImaging', 1);
+$flagNew->save();
+$t->check('a new row saved with the flag stores it', '1' === (string)$row((int)$flagNew->get('id'))['wpmWimImaging']);
 
 // --- save() never writes the hash columns back ------------------------------------
 $stale = new WinpeMedia($id4);

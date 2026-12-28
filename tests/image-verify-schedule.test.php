@@ -181,6 +181,14 @@ class SchedLookService extends ImageVerify
         return true;
     }
 
+    /** @var int[] how many images were served at each serveReplicaHashes() */
+    public $hashedAfter = [];
+
+    protected function serveReplicaHashes()
+    {
+        $this->hashedAfter[] = count($this->served);
+    }
+
     public function look()
     {
         // A time already past: the wait before the look is the short one.
@@ -1013,6 +1021,10 @@ $svc4->serveFor($lm);
 $t->check(
     'a request (1) that appears after the first scheduled image (3) is served next, before the other 3s',
     [11, 99, 12, 13, 14] === $svc4->served
+);
+$t->check(
+    'the replica files that a group master waits for are hashed after each image, not only after the list',
+    [1, 2, 3, 4, 5] === $svc4->hashedAfter
 );
 // A flag that stays after its image was served (a young file kept for a
 // retry) is not served again in the same look.

@@ -25,6 +25,11 @@
 # reason restorekernel.sh is: it has to be usable when the thing you must not
 # re-run is the installer.
 #
+# The installer keeps only the 3 most recent dumps and the 3 most recent web
+# copies (pruneInstallBackups, #3796). So the 1.5 dump or the 1.5 web copy goes
+# when there are three newer ones, and this script then says that it found none.
+# The web copy of a run that did not finish stays, and it does not count (#3824).
+#
 # WHY THERE IS NO DOWN-MIGRATION, AND WHY THERE NEVER WILL BE
 # -----------------------------------------------------------
 # The obvious-looking alternative -- walk commons/schema.php backwards from
@@ -464,7 +469,11 @@ else
                  "" \
                  "$(printf '%s' "$rejects")" \
                  "Every candidate is a 1.6 dump or unreadable. Restoring one onto" \
-                 "1.5 code would leave a database 1.5 cannot migrate."
+                 "1.5 code would leave a database 1.5 cannot migrate." \
+                 "" \
+                 "The installer keeps only the 3 most recent dumps, so three more" \
+                 "installs after the upgrade remove the 1.5 one. If you copied it to" \
+                 "another folder, name it with --dump."
         fi
     fi
 fi
@@ -567,9 +576,9 @@ elif [[ -n $websUnreadable ]]; then
     echo "      bin/installfog.sh from your 1.5 checkout after this finishes."
 else
     echo "   4. SKIP the web tree -- no 1.5-era fog_web_*.BACKUP was found under"
-    echo "      ${DB_backup_path%/}. An older installer that ran twice can have"
-    echo "      replaced the 1.5 copy with the 1.6 one. Re-run bin/installfog.sh from"
-    echo "      your 1.5 checkout after this finishes."
+    echo "      ${DB_backup_path%/}. The installer keeps only the 3 most recent web"
+    echo "      copies, so the 1.5 one is gone when there are three newer ones."
+    echo "      Re-run bin/installfog.sh from your 1.5 checkout after this finishes."
 fi
 echo "   5. add the pre-1.6 key spellings back to ${fogprogramdir}/.fogsettings"
 echo "      (a copy of the current file is kept alongside it)"

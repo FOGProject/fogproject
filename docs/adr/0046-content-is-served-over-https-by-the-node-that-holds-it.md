@@ -257,6 +257,13 @@ proven.** A per-node setting picks the transport for that node's consumers.
 Its default is the old transport. Removing NFS or FTP is a later decision, and
 this ADR does not make it.
 
+*Amended 2026-12-18 (#3043).* The default moves for new nodes. A new storage
+node, and the master node a fresh install creates, start with
+`serveHttps = 1`. An upgrade changes no existing node. A local master serves
+over HTTPS as soon as an image is verified on it: `ContentToken::nodeConnection()`
+reads the live pin of the web certificate for a node on the server's own
+machine, so no stored pin is needed. A remote node still needs its stored pin.
+
 The order:
 
 1. **FOS deploy (fos#126).** FOS fetches the manifest and stages the metadata

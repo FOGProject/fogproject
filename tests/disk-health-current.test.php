@@ -233,7 +233,7 @@ $t->check(
     'Hosts Overview sends diskIssues from the scoped ids',
     false !== strpos(
         $host,
-        'HostDiskHealthManager::reportedHostIds($where)'
+        'HostDiskHealthManager::reportedHostIds(RouteQuery::_andWhere($where, $regular))'
     )
     && false !== strpos($host, "'diskIssues' => \$diskIssues")
 );

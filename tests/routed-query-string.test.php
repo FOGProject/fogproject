@@ -31,6 +31,8 @@
  * @link     https://fogproject.org
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $failures = [];
 $checks = 0;
@@ -97,9 +99,7 @@ foreach ($apache[1] as $i => $flags) {
 // ---------------------------------------------------------------
 // 2. Route::queryParam() is public and still falls back.
 // ---------------------------------------------------------------
-$route = file_get_contents(
-    $root . '/packages/web/src/Router/Route.php'
-);
+$route = fogRouteSource();
 $squashed = preg_replace('#\s+#', '', $route);
 
 $signature = 'publicstaticfunctionqueryParam($key)';

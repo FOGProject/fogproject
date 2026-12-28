@@ -139,6 +139,11 @@ PHP
  */
 class StagedPull extends ImagePull
 {
+    public function receiverRoot($node, int $imageID): string
+    {
+        return (string)$node->ftppath;
+    }
+
     public static $records = [];
     public static $hashes = [];
     public static $onRecord = null;
@@ -164,6 +169,15 @@ class StagedPull extends ImagePull
     {
         // A constant clock: pullNode() called alone has no pass start.
         return 0;
+    }
+    // Recently Deleted (#3834) needs a database: see
+    // tests/node-copy-keeps-deleted-items-db.test.php.
+    protected function folderRefusal($node, int $imageID, string $path, array $nested): ?string
+    {
+        return null;
+    }
+    protected function showRefused(int $imageID, int $nodeID, int $generation, ?string $why): void
+    {
     }
     protected function eligible(int $nodeID, int $imageID): bool
     {
@@ -973,7 +987,8 @@ $keep = $newPull()->pullNode($node);
 $t->check(
     'the pull: the images cannot be read: nothing is asked, recorded or changed, and the log says why',
     [10] === $keep && $original === $live() && [] === StagedMaster::$requests && [] === StagedPull::$records
-    && 1 === count(preg_grep('/Image Win11: waiting, .*images table is gone/', $log))
+    && 1 === count(preg_grep('/Image Win11: Waiting: could not check /', $log))
+    && 1 === count(preg_grep('/Image Win11: .*images table is gone/', $log))
 );
 
 ImagePull::$fetcher = null;

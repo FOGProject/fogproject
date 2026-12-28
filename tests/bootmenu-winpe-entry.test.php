@@ -250,6 +250,54 @@ $check(
     ))
 );
 
+// 6. The stock WinPE submenu inside the Imaging submenu (#3104). An empty
+// submenu is dropped, so a WinPE submenu with no usable entry must vanish
+// and Imaging must stay.
+$menuItemsOf = function (string $out) {
+    $at = strrpos($out, "\n:MENU\n");
+    $menu = false === $at ? $out : substr($out, $at);
+    preg_match_all('/^item (?:--key \S+ )?([^-\s]\S*) /m', $menu, $m);
+    return $m[1];
+};
+$nestedRows = function (int $mediaID) {
+    return [
+        ['id' => 300, 'name' => 'fog.menu.imaging', 'submenu' => 1],
+        ['id' => 301, 'name' => 'fog.deploy', 'parent' => 300,
+            'params' => 'echo DEPLOY_PARAMS'],
+        ['id' => 302, 'name' => 'fog.menu.winpe', 'parent' => 300, 'submenu' => 1],
+        ['id' => 303, 'name' => 'fog.winpe.' . $mediaID, 'parent' => 302,
+            'winpeID' => $mediaID],
+    ];
+};
+$topReady = $render([], ['menuRows' => $nestedRows(5)]);
+$imagingReady = $render(['menuitem' => '300'], ['menuRows' => $nestedRows(5)]);
+$winpeReady = $render(['menuitem' => '302'], ['menuRows' => $nestedRows(5)]);
+$check(
+    'nested, complete media: Imaging is on the top menu',
+    in_array('fog.menu.imaging', $itemsOf($topReady), true)
+);
+$check(
+    'nested, complete media: the Imaging menu lists Deploy and WinPE',
+    ['fog.deploy', 'fog.menu.winpe', 'fog.back'] === $menuItemsOf($imagingReady)
+);
+$check(
+    'nested, complete media: the WinPE menu lists the entry',
+    ['fog.winpe.5', 'fog.back'] === $menuItemsOf($winpeReady)
+);
+$imagingPartial = $render(['menuitem' => '300'], ['menuRows' => $nestedRows(6)]);
+$check(
+    'nested, incomplete media: Imaging still lists Deploy, with no WinPE',
+    ['fog.deploy', 'fog.back'] === $menuItemsOf($imagingPartial)
+);
+$imagingArm = $render(
+    ['menuitem' => '300', 'arch' => 'arm64', 'platform' => 'efi'],
+    ['menuRows' => $nestedRows(5)]
+);
+$check(
+    'nested, arm64: Imaging still lists Deploy, with no WinPE',
+    ['fog.deploy', 'fog.back'] === $menuItemsOf($imagingArm)
+);
+
 if ($fails) {
     echo "FAIL (" . count($fails) . "):\n  - " . implode("\n  - ", $fails) . "\n";
     exit(1);

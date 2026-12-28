@@ -30,6 +30,10 @@ class LocalDiskSsh
         clearstatcache();
         return file_exists($path);
     }
+    public function isFolder($path)
+    {
+        return is_dir($path);
+    }
     public function isGone($path)
     {
         return !$this->exists($path);

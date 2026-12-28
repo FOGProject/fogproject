@@ -14,8 +14,13 @@
 namespace FOG\Util;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGManagerController;
+use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Managers\FirmwareDecisionManager;
+use FOG\Net\FirmwareCache;
 
 /**
  * Decides which firmware releases the Firmware Update task may flash
@@ -113,29 +118,184 @@ class FirmwareApproval extends FOGBase
      */
     const FIRMWARE_UPDATE_TASK = 30;
     /**
-     * The task type id of the unicast deploy, the only type that may carry
-     * the firmware first flag. A literal for the same reason as above.
+     * The task type id of the unicast deploy, the only type a person may set
+     * the firmware first flag on. A literal for the same reason as above.
      *
      * @var int
      */
     const DEPLOY_TASK = 1;
+    /**
+     * The task type id of the multicast deploy. Only DEPLOY_SETTING flags it
+     * (#3147): a flag from a person waits for the firmware window, and a host
+     * that waits would miss its session. A literal, as above.
+     *
+     * @var int
+     */
+    const MULTICAST_TASK = 8;
+    /**
+     * The task type id of Deploy - No Snapins, which only DEPLOY_SETTING
+     * flags as well (#3147). A literal, as above.
+     *
+     * @var int
+     */
+    const DEPLOY_NO_SNAPINS_TASK = 17;
+    /**
+     * The task types that can carry the firmware first flag.
+     *
+     * @var array
+     */
+    const FIRST_TYPES = [
+        self::DEPLOY_TASK,
+        self::MULTICAST_TASK,
+        self::DEPLOY_NO_SNAPINS_TASK
+    ];
+    /**
+     * Task field firmwareStage: the host of a flagged multicast deploy runs
+     * the firmware step and has not joined its session (#3147).
+     *
+     * @var int
+     */
+    const STAGE_RUNNING = 1;
+    /**
+     * Task field firmwareStage: that host has joined its session.
+     *
+     * @var int
+     */
+    const STAGE_JOINED = 2;
+    /**
+     * Task field firmwareStage: the Firmware Update task that FOG made after
+     * a deploy (#3147). Nobody waits at its screen.
+     *
+     * @var int
+     */
+    const STAGE_AFTER_DEPLOY = 3;
+    /**
+     * The globalSettings key that puts firmware on every deploy (#3147).
+     *
+     * @var string
+     */
+    const DEPLOY_SETTING = 'FOG_FIRMWARE_WITH_DEPLOY';
+    /**
+     * DEPLOY_SETTING value: update firmware before every deploy.
+     *
+     * @var string
+     */
+    const BEFORE = 'before';
+    /**
+     * DEPLOY_SETTING value: update firmware after every deploy, in a task of
+     * its own (FirmwareAfterDeploy).
+     *
+     * @var string
+     */
+    const AFTER = 'after';
+    /**
+     * The values DEPLOY_SETTING may hold.
+     *
+     * @var array
+     */
+    const DEPLOY_MODES = [self::OFF, self::BEFORE, self::AFTER];
 
+    /**
+     * Whether the setting puts firmware updates before every deploy (#3147).
+     *
+     * @return bool true only for a stored `before`
+     */
+    public static function beforeEveryDeploy(): bool
+    {
+        return self::BEFORE === self::_deployMode();
+    }
+    /**
+     * Whether the setting puts a firmware update after every deploy (#3147).
+     *
+     * @return bool true only for a stored `after`
+     */
+    public static function afterEveryDeploy(): bool
+    {
+        return self::AFTER === self::_deployMode();
+    }
+    /**
+     * The stored DEPLOY_SETTING. A value that is not one of DEPLOY_MODES
+     * matches neither question above, so it is off.
+     *
+     * @return string
+     */
+    private static function _deployMode(): string
+    {
+        return strtolower(trim((string)self::getSetting(self::DEPLOY_SETTING)));
+    }
+    /**
+     * Whether the setting may flag a task (#3147): one of FIRST_TYPES whose
+     * image is not WIM, because WinPE cannot run the firmware step.
+     *
+     * @param int $typeID  the task type id
+     * @param int $imageID the image the task deploys
+     *
+     * @return bool
+     */
+    public static function settingMayFlag(int $typeID, int $imageID): bool
+    {
+        return in_array($typeID, self::FIRST_TYPES, true)
+            && ImagingEngine::WIM !== (new Image($imageID))->get('engine');
+    }
+    /**
+     * The firmware first fields of a new task (#3147).
+     *
+     * Host::createImagePackage(), Group::createImagePackage() and
+     * MulticastSession::createForHosts() ask this for each task row, so every
+     * path that creates a deploy follows the setting.
+     * The setting leaves out a debug task, as it leaves out Deploy - Debug.
+     * The setting skips a WIM image, so it never refuses a deploy. A request
+     * for the flag on a WIM image is refused before this, by
+     * ImagingEngine::taskRefusal().
+     *
+     * @param bool $asked   whether the person asked for firmware first
+     * @param int  $typeID  the task type id
+     * @param int  $imageID the image the task deploys
+     * @param bool $debug   whether it is a debug task
+     *
+     * @return array firmwareFirst and firmwareBySetting, each 0 or 1
+     */
+    public static function flagsFor(bool $asked, int $typeID, int $imageID, bool $debug = false): array
+    {
+        $asked = $asked && self::DEPLOY_TASK === $typeID;
+        $bySetting = !$asked
+            && !$debug
+            && self::beforeEveryDeploy()
+            && self::settingMayFlag($typeID, $imageID);
+        return [
+            'firmwareFirst' => (int)($asked || $bySetting),
+            'firmwareBySetting' => (int)$bySetting
+        ];
+    }
     /**
      * Whether a deploy task installs firmware updates first (#2457, phase 4).
      *
      * @param object|null $task the host's task
      *
-     * @return bool true for a unicast deploy with firmwareFirst '1'
+     * @return bool true for one of FIRST_TYPES with firmwareFirst '1'
      */
     public static function isFirmwareFirst($task): bool
     {
         return $task
-            && self::DEPLOY_TASK === (int)$task->get('typeID')
+            && in_array((int)$task->get('typeID'), self::FIRST_TYPES, true)
             && '1' === (string)$task->get('firmwareFirst');
     }
     /**
+     * Whether a task is a Firmware Update that follows a deploy.
+     *
+     * @param object|null $task the host's task
+     *
+     * @return bool
+     */
+    public static function isAfterDeploy($task): bool
+    {
+        return $task
+            && self::FIRMWARE_UPDATE_TASK === (int)$task->get('typeID')
+            && self::STAGE_AFTER_DEPLOY === (int)$task->get('firmwareStage');
+    }
+    /**
      * Whether a task runs firmware updates: a Firmware Update task (ttID 30)
-     * or a unicast deploy with the firmware first flag. A dbx Update task
+     * or a deploy with the firmware first flag. A dbx Update task
      * (ttID 32) is not one; it keeps its own handling.
      *
      * @param object $task the host's task
@@ -259,8 +419,18 @@ class FirmwareApproval extends FOGBase
      */
     public static function modeForHost(int $hostID): string
     {
+        return self::_modeForHost($hostID, false);
+    }
+
+    /**
+     * Temporary writes require an existing host and a readable model policy.
+     * The registered task keeps its existing required-on-read-error behavior.
+     */
+    private static function _modeForHost(int $hostID, bool $maintenance): string
+    {
+        $fallback = $maintenance ? self::NONE : self::REQUIRED;
         try {
-            $global = self::mode();
+            $global = $maintenance ? self::REQUIRED : self::mode();
             $rows = self::$DB->query(
                 'SELECT `hardwareModels`.`hwmFirmwarePolicy` FROM `hosts` '
                 . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
@@ -270,8 +440,8 @@ class FirmwareApproval extends FOGBase
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
             // The query swallows a failure unless told to throw, and then
             // get() has no rows array. That is a read error: fail closed.
-            if (!is_array($rows)) {
-                return self::REQUIRED;
+            if (!is_array($rows) || ($maintenance && !is_array($rows[0] ?? null))) {
+                return $fallback;
             }
             $policy = '';
             if (is_array($rows[0] ?? null)) {
@@ -279,7 +449,7 @@ class FirmwareApproval extends FOGBase
             }
             return self::effectiveMode($global, $policy);
         } catch (\Throwable $e) {
-            return self::REQUIRED;
+            return $fallback;
         }
     }
     /**
@@ -407,6 +577,75 @@ class FirmwareApproval extends FOGBase
         }
         return !self::cabAllowed($mode, $states);
     }
+
+    /**
+     * Checks local policy for a candidate of an already authorized attempt.
+     * The caller supplies the complete GUID set bound to that candidate.
+     * Reevaluate this before delivery and again before granting a write.
+     *
+     * @param int      $hostID  the temporary host for the attempt
+     * @param string[] $guids   all device GUIDs bound to the candidate
+     * @param string   $version the exact release version
+     * @param string   $cab     the exact CAB name
+     * @param string   $sha256  the expected CAB digest
+     * @param bool     $lock    keep the evaluated decisions stable for a write grant
+     *
+     * @return bool whether the candidate has current local approval
+     */
+    public static function maintenanceReleaseApproved(
+        int $hostID,
+        array $guids,
+        string $version,
+        string $cab,
+        string $sha256,
+        bool $lock = false
+    ): bool {
+        if ($hostID < 1 || [] === $guids || '' === $version || strlen($version) > 128
+            || !FirmwareCache::validCab($cab, $sha256)
+            || self::NONE === self::_modeForHost($hostID, true)
+        ) {
+            return false;
+        }
+        $guids = array_map('strtolower', $guids);
+        $params = [':version' => $version, ':sha' => $sha256];
+        $placeholders = [];
+        foreach ($guids as $guid) {
+            $placeholder = ':guid' . count($placeholders);
+            $placeholders[] = $placeholder;
+            $params[$placeholder] = $guid;
+        }
+        $guidParams = implode(', ', $placeholders);
+        try {
+            $rows = self::$DB->query(
+                'SELECT `fdGuid`, `fdVersion`, `fdCab`, `fdSha256`, `fdState` '
+                . 'FROM `firmwareDecision` WHERE (`fdVersion` = :version AND `fdGuid` IN (' . $guidParams . ')) '
+                . 'OR `fdSha256` = :sha' . ($lock ? ' FOR UPDATE' : ''),
+                [],
+                $params
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        } catch (\Throwable $e) {
+            return false;
+        }
+        if (!is_array($rows)) {
+            return false;
+        }
+        $states = [];
+        foreach ($rows as $row) {
+            $sameRelease = $row['fdVersion'] === $version
+                && in_array(strtolower((string)$row['fdGuid']), $guids, true);
+            $sameCab = $row['fdCab'] === $cab && $row['fdSha256'] === $sha256;
+            $state = $row['fdState'];
+            // Keep the native CAB exclusion as well as a device-release
+            // exclusion whose row may have no package facts.
+            if (self::EXCLUDED === $state && ($sameRelease || $sameCab)) {
+                return false;
+            }
+            if ($sameRelease && $sameCab) {
+                $states[] = $state;
+            }
+        }
+        return self::cabAllowed(self::REQUIRED, $states);
+    }
     /**
      * Every decision, as the rows stateFor() reads.
      *
@@ -469,6 +708,18 @@ class FirmwareApproval extends FOGBase
         }
         return $out;
     }
+    private const HOST_DEVICE_FROM =
+        ' FROM `hostFirmware` '
+        . 'LEFT JOIN `hosts` ON `hosts`.`hostID` = '
+        . '`hostFirmware`.`hfHostID` '
+        . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
+        . '`hosts`.`hostHardwareModelID` '
+        . 'LEFT JOIN `inventory` ON `inventory`.`iHostID` = '
+        . '`hostFirmware`.`hfHostID` '
+        . 'LEFT JOIN `firmwareOffer` ON `firmwareOffer`.`foHostID` = '
+        . '`hostFirmware`.`hfHostID` AND `firmwareOffer`.`foDeviceID` = '
+        . '`hostFirmware`.`hfDeviceID`';
+
     /**
      * The Firmware page's Host devices rows: one per reported device and
      * offered release.
@@ -493,21 +744,12 @@ class FirmwareApproval extends FOGBase
         $rows = self::$DB->query(
             'SELECT `hostFirmware`.`hfHostID`, `hosts`.`hostName`, '
             . '`inventory`.`iSysman`, `inventory`.`iSysproduct`, '
-            . '`hardwareModels`.`hwmName`, '
+            . '`' . Host::ASSET_COLUMNS['hardwareModel'] . '`, '
             . '`hardwareModels`.`hwmFirmwarePolicy`, '
             . '`hostFirmware`.`hfName`, `hostFirmware`.`hfVendor`, '
             . '`hostFirmware`.`hfVersion`, `hostFirmware`.`hfDate`, '
             . '`firmwareOffer`.`foGuids`, `firmwareOffer`.`foVersion` '
-            . 'FROM `hostFirmware` '
-            . 'LEFT JOIN `hosts` ON `hosts`.`hostID` = '
-            . '`hostFirmware`.`hfHostID` '
-            . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
-            . '`hosts`.`hostHardwareModelID` '
-            . 'LEFT JOIN `inventory` ON `inventory`.`iHostID` = '
-            . '`hostFirmware`.`hfHostID` '
-            . 'LEFT JOIN `firmwareOffer` ON `firmwareOffer`.`foHostID` = '
-            . '`hostFirmware`.`hfHostID` AND `firmwareOffer`.`foDeviceID` = '
-            . '`hostFirmware`.`hfDeviceID`'
+            . self::HOST_DEVICE_FROM
             . (null === $scope ? '' : ' WHERE (' . $scope . ')')
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $decisions = self::decisionRows();
@@ -530,7 +772,7 @@ class FirmwareApproval extends FOGBase
                 'model' => '' === $model ? _('(blank)') : $model,
                 // The hardware model of the host (#2651), blank for a host
                 // with none.
-                'hardwareModel' => (string)($row['hwmName'] ?? ''),
+                'hardwareModel' => (string)($row[Host::ASSET_COLUMNS['hardwareModel']] ?? ''),
                 'device' => (string)$row['hfName'],
                 'vendor' => (string)$row['hfVendor'],
                 'installed' => (string)$row['hfVersion'],
@@ -555,6 +797,83 @@ class FirmwareApproval extends FOGBase
         }
         return $out;
     }
+    /**
+     * The Host devices grid, with filtering and ordering before pagination.
+     *
+     * @return array DataTables response
+     */
+    public static function hostDeviceGrid(?string $scope, array $request): array
+    {
+        $columns = [];
+        foreach ([
+            'id', 'hostID', 'host', 'manufacturer', 'model',
+            'hardwareModel', 'device', 'vendor', 'installed', 'offered',
+            'decision', 'date', 'policy',
+        ] as $key) {
+            $columns[] = ['db' => $key, 'dt' => $key];
+        }
+        $assetSelect = '';
+        foreach (Host::assetGridColumns($request) as $column) {
+            if ($column['dt'] === 'hardwareModel') {
+                continue;
+            }
+            $assetSelect .= ", `{$column['db']}` AS `{$column['dt']}`";
+            $columns[] = ['db' => $column['dt'], 'dt' => $column['dt']];
+        }
+
+        // FOS records newline-separated GUIDs. Match a whole GUID and the
+        // exact version. As in stateFor(), an exclusion takes precedence.
+        $guids = 'LOWER(REPLACE(REPLACE(REPLACE(REPLACE(`foGuids`,'
+            . ' CONCAT(CHAR(13), CHAR(10)), CHAR(10)), CHAR(13), CHAR(10)), CHAR(9), '
+            . "''), ' ', ''))";
+        $matchingDecision = "FROM `firmwareDecision` WHERE BINARY `fdVersion` = BINARY `foVersion`"
+            . " AND LOCATE(CONCAT(CHAR(10), LOWER(`fdGuid`), CHAR(10)),"
+            . " CONCAT(CHAR(10), $guids, CHAR(10))) > 0";
+        $decision = "CASE WHEN COALESCE(`foVersion`, '') = '' THEN ''"
+            . " WHEN EXISTS (SELECT 1 $matchingDecision AND `fdState` = 'excluded') THEN 'excluded'"
+            . " WHEN EXISTS (SELECT 1 $matchingDecision AND `fdState` = 'approved') THEN 'approved'"
+            . " ELSE '' END";
+        $globalPolicy = self::mode();
+        $policy = 'CASE `hwmFirmwarePolicy`';
+        $labels = self::policyLabels();
+        foreach (array_keys($labels) as $mode) {
+            $effective = self::effectiveMode($globalPolicy, $mode);
+            $hex = bin2hex($labels[$effective]);
+            $policy .= " WHEN '$mode' THEN CONVERT(X'$hex' USING utf8mb4)";
+        }
+        $defaultPolicy = bin2hex($labels[$globalPolicy]);
+        $policy .= " ELSE CONVERT(X'$defaultPolicy' USING utf8mb4) END";
+        $blank = bin2hex(_('(blank)'));
+        $hardwareModel = Host::ASSET_COLUMNS['hardwareModel'];
+
+        // Keep the scope inside the derived table so it restricts both counts
+        // as well as the data. The row id breaks ties between offered releases.
+        $from = "(SELECT CONCAT(`hfID`, ':', COALESCE(`foID`, 0)) AS `id`, "
+            . "`hfHostID` AS `hostID`, COALESCE(`hostName`, '') AS `host`, "
+            . "COALESCE(NULLIF(TRIM(`iSysman`), ''), CONVERT(X'$blank' USING utf8mb4)) AS `manufacturer`, "
+            . "COALESCE(NULLIF(TRIM(`iSysproduct`), ''), CONVERT(X'$blank' USING utf8mb4)) AS `model`, "
+            . "COALESCE(`$hardwareModel`, '') AS `hardwareModel`, "
+            . "`hfName` AS `device`, `hfVendor` AS `vendor`, `hfVersion` AS `installed`, "
+            . "COALESCE(`foVersion`, '') AS `offered`, $decision AS `decision`, "
+            . "`hfDate` AS `date`, $policy AS `policy`$assetSelect"
+            . self::HOST_DEVICE_FROM
+            . ($scope === null ? '' : ' WHERE (' . str_replace('%', '%%', $scope) . ')')
+            . ') AS `%s`';
+
+        return FOGManagerController::complex(
+            $request,
+            'firmwareDevices',
+            'id',
+            $columns,
+            "SELECT `%s` FROM $from %s %s %s",
+            "SELECT COUNT(`%s`) FROM $from %s",
+            "SELECT COUNT(`%s`) FROM $from",
+            ($request['offeredOnly'] ?? '') === 'true' ? "`offered` <> ''" : null,
+            null,
+            'host'
+        );
+    }
+
     /**
      * Every decision with its release facts, as the rows groups() reads.
      *
@@ -599,7 +918,7 @@ class FirmwareApproval extends FOGBase
      *
      * @return array fwapproval and fwdecisions
      */
-    public static function hostinfoFields($Task): array
+    public static function hostinfoFields($Task, bool $maintenance = false): array
     {
         if (!$Task || !self::isFirmwareTask($Task)) {
             return ['fwapproval' => '', 'fwdecisions' => ''];
@@ -608,7 +927,7 @@ class FirmwareApproval extends FOGBase
         // policy of its hardware model, read now (ADR 0057). `none` is sent
         // as `required` with no decision rows, so an older FOS approves
         // nothing; the CAB gate in FirmwareCache::resolve() is the backstop.
-        $mode = self::modeForHost((int)$Task->get('hostID'));
+        $mode = self::_modeForHost((int)$Task->get('hostID'), $maintenance);
         $list = [];
         if (self::NONE !== $mode) {
             foreach (self::decisionRows() as $row) {
@@ -630,38 +949,74 @@ class FirmwareApproval extends FOGBase
      * The release groups the Firmware page lists for one user.
      *
      * groups() over the offer rows inside the host site limit, without a
-     * decided release that is offered only to hosts outside that limit.
+     * decided release that is offered only to hosts outside that limit. A
+     * release offered to a temporary firmware host (#3146) of the user's sites
+     * is in the list too, or nobody could approve it. That host is not counted.
      *
-     * @param ?string $scope Authorization::scopedObjectWhere() on
+     * @param ?string $scope RouteQuery::_requestScopeWhere() on
      *                       foHostID, or null for no limit
      *
      * @return array rows as groups() returns them
      */
     public static function scopedGroups(?string $scope): array
     {
+        /** @var \FOG\Items\User|null $user */
+        $user = self::$FOGUser;
+        $userID = $user ? (int)$user->get('id') : 0;
+        // The host list does not limit an administrator to their sites.
+        $ownTemporary = self::_temporaryOffers(
+            Authorization::can('*', $userID) ? null : Host::maintenanceSites($userID)
+        );
         $groups = self::groups(
-            self::offerRows($scope),
+            array_merge(self::offerRows($scope), $ownTemporary),
             self::fullDecisionRows()
         );
         if (null === $scope) {
             return $groups;
         }
+        $own = array_flip(array_column(self::groups($ownTemporary, []), 'key'));
+        $temporary = array_flip(array_column(self::groups(self::_temporaryOffers(null), []), 'key'));
         // Decisions are server-wide, so a decided release offered only to
         // hosts outside the user's sites would still list, with Hosts 0 and
         // the other site's approver and date. Drop it. A decided release that
-        // no host is offered anywhere stays: it belongs to no site.
+        // no regular host is offered anywhere stays: it belongs to no site.
+        // An offer to another site's temporary host must not take it out of
+        // the list, so that offer hides only the approver and the date.
         $offeredAnywhere = array_flip(
-            array_column(self::groups(self::offerRows(), []), 'key')
-        );
-        return array_values(
-            array_filter(
-                $groups,
-                function ($group) use ($offeredAnywhere) {
-                    return $group['hosts'] > 0
-                        || !isset($offeredAnywhere[$group['key']]);
-                }
+            array_column(
+                self::groups(self::offerRows(Host::regularHostWhere('`firmwareOffer`.`foHostID`')), []),
+                'key'
             )
         );
+        $listed = [];
+        foreach ($groups as $group) {
+            $key = $group['key'];
+            if ($group['hosts'] < 1 && !isset($own[$key])) {
+                if (isset($offeredAnywhere[$key])) {
+                    continue;
+                }
+                if (isset($temporary[$key])) {
+                    $group['user'] = $group['date'] = '';
+                }
+            }
+            $listed[] = $group;
+        }
+        return $listed;
+    }
+    /**
+     * The offer rows of temporary firmware hosts, marked so that groups()
+     * does not count the hosts.
+     *
+     * @param int[]|null $sites the sites of the hosts, or null for all
+     *
+     * @return array
+     */
+    private static function _temporaryOffers(?array $sites): array
+    {
+        $where = Host::maintenanceHostWhere('`firmwareOffer`.`foHostID`', $sites);
+        return null === $where ? [] : array_map(static function (array $row): array {
+            return ['hostID' => 0] + $row;
+        }, self::offerRows($where));
     }
     /**
      * Group offers and decisions into the rows the Firmware page lists.
@@ -673,7 +1028,8 @@ class FirmwareApproval extends FOGBase
      * Offer rows of a uefi_dbx device are left out.
      *
      * @param array $offers    offer rows: guids, name, vendor, plugin,
-     *                         version, cab, sha256, hostID
+     *                         version, cab, sha256, hostID (0 is a
+     *                         temporary host, which is not counted)
      * @param array $decisions decision rows: guid, version, state, cab,
      *                         sha256, name, vendor, plugin, user, date
      *
@@ -703,7 +1059,10 @@ class FirmwareApproval extends FOGBase
                     'hostIDs' => []
                 ];
             }
-            $groups[$key]['hostIDs'][(int)$offer['hostID']] = true;
+            // 0 is a temporary firmware host, which is not counted.
+            if ((int)$offer['hostID'] > 0) {
+                $groups[$key]['hostIDs'][(int)$offer['hostID']] = true;
+            }
         }
         // The decision rows of one approval share a version and the stored
         // release facts, and they are written together, so they share a date.
