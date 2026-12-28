@@ -30,8 +30,8 @@ use FOG\Service\NodeWrites;
  * the answer means for a pool. It also has the rules to add, change and remove
  * a pool, for the page and for the API.
  *
- * These check who asks: listing(), readStates(), check(), add(), edit() and
- * remove(). assignNewImage() and imagePools() ask only which records the user
+ * These check who asks: listing(), readStates(), check(), assertCanAdd(), add(),
+ * edit() and remove(). assignNewImage() and imagePools() ask only which records the user
  * can see. The others check nothing, so their caller does that first. A read
  * that signs in to a node, as facts() does, needs `storagenode.edit`.
  * spaceRefusal() is the one exception, also when copySpaceRefusal() asks it: it
@@ -62,6 +62,12 @@ class StoragePools extends FOGBase
      */
     const WAIT = 20;
     /**
+     * Every `key` that state() gives, in the order in which it looks for them.
+     *
+     * @var string[]
+     */
+    const STATES = ['disabled', 'unknown', 'notmounted', 'notready', 'notexported', 'belowminimum', 'ready'];
+    /**
      * How many seconds one line in the log stands for the copies that a pool
      * refuses.
      *
@@ -75,6 +81,27 @@ class StoragePools extends FOGBase
      * @var array<string, int>
      */
     private static $_refusedAt = [];
+
+    /**
+     * May the user add a pool to this node? The check that add() starts with,
+     * for a caller that must know it before it reads anything else.
+     *
+     * @param int $nodeID The node.
+     *
+     * @throws \Exception code 403 with no full access, 404 for a hidden node
+     *
+     * @return void
+     */
+    public static function assertCanAdd(int $nodeID): void
+    {
+        self::_node($nodeID, '*');
+    }
+
+    /** What a user reads for a minimum that is not a whole number of bytes. */
+    public static function minFreeText(): string
+    {
+        return _('The minimum free space is a whole number of bytes, 0 or more.');
+    }
 
     /**
      * The storage pools of a node, from the database and the answer that was
@@ -635,10 +662,7 @@ class StoragePools extends FOGBase
             ? filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]])
             : false;
         if (false === $bytes) {
-            throw new \RuntimeException(
-                _('The minimum free space is a whole number of bytes, 0 or more.'),
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            throw new \RuntimeException(self::minFreeText(), HTTPResponseCodes::HTTP_BAD_REQUEST);
         }
         return $bytes;
     }

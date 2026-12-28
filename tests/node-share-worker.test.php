@@ -762,7 +762,7 @@ $t->check(
 $shown = (string)shell_exec(
     'bash -c ' . escapeshellarg(
         'source ' . escapeshellarg($root . '/bin/fog-share.sh') . '; SH_KIND=smb SH_NAME=docs SH_PATH="/srv/my docs"'
-        . ' SH_USERS="jane, @staff" SH_GUEST=0 SH_NETWORKS="10.0.5.0/24 fd00::/8" SH_WEB=1 SH_REV=' . $rev
+        . ' SH_USERS=\'jane, "@Lab Staff", "CORP\Domain Users"\' SH_GUEST=0 SH_NETWORKS="10.0.5.0/24 fd00::/8" SH_WEB=1 SH_REV=' . $rev
         . ' SH_STATE="still shared" SH_ACCESS=writable; printShareJson'
     ) . ' 2>&1'
 );
@@ -771,6 +771,10 @@ $t->check(
     'the share that bin/fog-share.sh prints has the fields that the worker sends: ' . $shown,
     is_array($real) && [] === array_diff(array_keys($real), array_merge(NodeShares::FIELDS, ['marked']))
     && null !== NodeShares::parse([array_intersect_key($real, array_flip(NodeShares::FIELDS))])
+);
+$t->check(
+    'a name with a space is one user, without the quotes that Samba needs',
+    ['jane', '@Lab Staff', 'CORP\Domain Users'] === ($real['who']['users'] ?? null)
 );
 
 // ---- FOGScheduler starts it -------------------------------------------------

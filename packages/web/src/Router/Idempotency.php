@@ -163,7 +163,9 @@ class Idempotency extends FOGBase
      * @param string $body   The raw request body.
      * @param string $v1Base For a v1 or v2 request, the URL of its class
      *                       collection (no trailing slash); null otherwise.
-     *                       It rebuilds Location when a 201 is replayed. Such
+     *                       It rebuilds Location when a 201 is replayed. It
+     *                       is '' when the new object is not of that class,
+     *                       so its replay has no such Location. Such
      *                       a request also carries its version in the
      *                       fingerprint, so a key reused across the prefixes
      *                       is a mismatch.
@@ -276,7 +278,7 @@ class Idempotency extends FOGBase
             if (null !== $v1Base && $located && 201 === (int)$existing['ikStatus']) {
                 $stored = json_decode((string)$existing['ikBody'], true);
                 $newId = is_array($stored) ? ($stored['id'] ?? null) : null;
-                if (is_int($newId)) {
+                if (is_int($newId) && '' !== $v1Base) {
                     header('Location: ' . $v1Base . '/' . $newId);
                 } elseif (is_array($stored)
                     && is_array($stored['tasks'] ?? null)

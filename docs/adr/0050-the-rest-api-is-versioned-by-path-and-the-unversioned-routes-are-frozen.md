@@ -301,6 +301,7 @@ route that is not in it.
 | `/bandwidth/{dev}` | A 0.2 second sample of one node's network card, for the dashboard. It is public on v1; v2 has no open route |
 | `/network/leases/import` | A push from a script on a DHCP server, with a size limit before the parse. No API route reads the rows back |
 | `/{class}/export`, `/{class}/import` | The CSV format of the web interface. v2 reads and writes the same objects as JSON |
+| `/storagenode/{id}/pools`, `/storagenode/{id}/pools/state`, `/storagenode/{id}/pools/{poolID}` | The storage pools are new (#3995), and their first step is v1 only (#4095) |
 | `/system/openapi/ui` | The v1 document in the form its page draws |
 | `/ext/*` routes a plugin registers | The plugin owns their format |
 
