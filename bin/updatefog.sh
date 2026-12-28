@@ -486,8 +486,8 @@ activeTaskCount() {
 }
 # Returns 0 when an unattended run has nothing to install: the last installer run,
 # by hand or not, finished every step from this commit (finishInstallRecord), the
-# web tree is from it too, the checkout is clean, and the FOS files are the ones
-# the installer would download.
+# web tree is from it too, the installer's folders are unchanged, and the FOS files
+# are the ones the installer would download.
 # Anything missing, unreadable or malformed returns 1, and the install runs.
 nothingNew() {
     local head done version web changes body wanted got file branch fos unreleased=0
@@ -502,7 +502,7 @@ nothingNew() {
     [[ -n $webdirdest ]] || return 1
     web=$(sed -n "s/^define('FOG_COMMIT', '\([0-9a-f]\{40\}\)');\$/\1/p" "${webdirdest%/}/commons/commit.php" 2>>"$error_log")
     [[ $web == "$head" ]] || return 1
-    changes=$(repoGit "${FOG_git_path}" status --porcelain 2>>"$error_log") || return 1
+    changes=$(installerChanges 2>>"$error_log") || return 1
     [[ -z $changes ]] || return 1
     # The same choice as downloadfiles(): a release takes the FOS release of its
     # own tag, unless the channel is latest. Everything else takes FOS Latest, and

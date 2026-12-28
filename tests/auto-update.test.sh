@@ -463,7 +463,7 @@ reset_nn() {
     rm -f "$WORK/nn/packages/web/commons/version.php"
     printf "<?php\ndefine('FOG_COMMIT', '%s');\ndefine('FOG_COMMIT_TIME', '1');\n" "$head" > "$WORK/web/commons/commit.php"
     stamp 20261201
-    rm -f "$WORK/api-asked" "$WORK/nn/stray"
+    rm -f "$WORK/api-asked" "$WORK/nn/lib/stray"
 }
 # Prints the status of nothingNew. $1: assignments that change the defaults.
 nn() {
@@ -498,7 +498,7 @@ is "$(nn)" "1" "another commit in the web tree installs"
 rm -f "$WORK/web/commons/commit.php"
 is "$(nn)" "1" "a missing commit.php installs"
 reset_nn
-: > "$WORK/nn/stray"
+mkdir -p "$WORK/nn/lib"; : > "$WORK/nn/lib/stray"
 is "$(nn)" "1" "a checkout that is not clean installs"
 reset_nn
 stamp 20261201 20261101
@@ -540,9 +540,34 @@ is "$(rec 'startInstallRecord')" "" "an install that stops leaves no record of t
 is "$(rec 'startInstallRecord; installRetry=1; finishInstallRecord')" "" "nor does one with a step to repeat"
 is "$(rec 'startInstallRecord; _reportNodeStepFailure 1 "" "x"; finishInstallRecord')" "" "such as a node step that failed"
 is "$(rec 'startInstallRecord; php_apk=; _rootCodeScript() { return 1; }; _enrollMainNodeKey; finishInstallRecord')" "" "or the main server's node key"
-: > "$WORK/nn/stray"
+mkdir -p "$WORK/nn/lib"; : > "$WORK/nn/lib/stray"
 is "$(rec 'startInstallRecord; finishInstallRecord')" "" "a changed checkout writes none"
-rm -f "$WORK/nn/stray"
+rm -f "$WORK/nn/lib/stray"
+: > "$WORK/nn/DECISIONS.md"
+is "$(rec 'startInstallRecord; finishInstallRecord')" "$head" "a note beside the installer's folders does not matter"
+rm -f "$WORK/nn/DECISIONS.md"
+is "$(rec 'exitFail=1; startInstallRecord; finishInstallRecord')" "" "-X, which carries on after a failure, writes none"
+is "$(rec 'startInstallRecord; _warnPoolReadMainNotReady; finishInstallRecord')" "" "nor does a node whose main server is not ready"
+# Every step that says it failed and carries on, by its text. A new one that a
+# later run can repair belongs here too.
+missing=""
+while IFS= read -r text; do
+    grep -B2 -F -- "$text" "$REPO/lib/common/functions.sh" | grep -q 'installRetry=1' || missing+="$text; "
+done <<'TXT'
+Could not apply all firewall rules
+At least one kernel could not be signed
+At least one rEFInd binary could not be signed
+At least one iPXE binary could not be signed
+At least one custom kernel could not be signed
+Could not download efitools ${ver}
+Could not update the system trust store at
+could not install the daily web certificate renewal job
+Could not publish the local ESP boot archives to
+Skipped (unavailable)
+The storage groups could not be listed, so no script folders
+The script folders of storage group ${id} could not be made
+TXT
+is "$missing" "" "each step that a later run can repair asks for that run"
 is "$(rec 'FOG_git_path=$WORK/none; startInstallRecord; finishInstallRecord; echo "rc $?" > "$installRecordFile"')" "rc 0" "a folder that is no checkout does not fail the install"
 # Where installfog.sh calls them.
 started=$(grep -n '^ *startInstallRecord$' "$INSTALLER" | cut -d: -f1)
@@ -562,7 +587,7 @@ sed -i "s#^installRecordFile=.*#installRecordFile=$WORK/e2e-commit#" "$origin/li
 stub=": > $WORK/installer-ran; FOG_git_path=\$(cd .. && pwd); startInstallRecord
 printf \"<?php\\ndefine('FOG_COMMIT', '%s');\\n\" \"\$(git rev-parse HEAD)\" > $WORK/web/commons/commit.php
 cp $WORK/tag-next $WORK/web/service/ipxe/bzImage.tag; cp $WORK/tag-next $WORK/web/service/ipxe/init.xz.tag
-rc=\$(cat $WORK/installer-exit); [ \$rc = 0 ] && finishInstallRecord; exit \$rc"
+exitFail=; rc=\$(cat $WORK/installer-exit); [ \$rc = 0 ] && finishInstallRecord; exit \$rc"
 release 1.8.1.4 "$stub"
 a=$(git -C "$origin" rev-parse HEAD)
 stamp 20261201
