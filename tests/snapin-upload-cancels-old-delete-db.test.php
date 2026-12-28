@@ -1,0 +1,319 @@
+<?php
+/**
+ * A new snapin upload is not removed by an older queued delete.
+ *
+ * Deleting a snapin with its files queues a fileDeleteQueue row that
+ * FOGFileDeleter runs hours later. POST uploadsnapinfiles makes no snapin
+ * row, so nothing told the worker that the name was in use again, and it
+ * deleted the new file.
+ *
+ * FileDeleteQueueManager::releaseSnapinFile() cancels the queued rows of the
+ * file at that place, and refuses while one is in progress. It runs here
+ * against real tables. The upload route runs through the real router in a
+ * php-cgi child (tests/lib/api-write-safety-db.php), where a stand-in for
+ * the SSH connection records what the queue row said at each node call.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
+ * The scratch database is per run: wsafeSetup() names it with getmypid().
+ *
+ * Usage: FOG_TEST_DSN=... php tests/snapin-upload-cancels-old-delete-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+/**
+ * The SSH and SFTP connection to the storage node. Every file exists, so the
+ * upload unlinks before it puts. Each call is logged with the state of queue
+ * row 1 at that moment.
+ */
+class RelFakeSsh
+{
+    public $username = '';
+    public $password = '';
+    public $host = '';
+    private $log;
+
+    public function __construct($log)
+    {
+        $this->log = $log;
+    }
+
+    private function note($call)
+    {
+        $state = wsafePdo((string)getenv('SNAP_REAL_DB'))
+            ->query('SELECT `fdqState` FROM `fileDeleteQueue` WHERE `fdqID` = 1')
+            ->fetchColumn();
+        file_put_contents($this->log, $call . ' ' . (int)$state . "\n", FILE_APPEND);
+    }
+
+    public function connect($a = '', $port = 22)
+    {
+        return true;
+    }
+
+    public function sftp()
+    {
+        return $this;
+    }
+
+    public function exists($path)
+    {
+        $this->note('exists');
+
+        return true;
+    }
+
+    public function sftp_mkdir($dir)
+    {
+        $this->note('mkdir');
+
+        return true;
+    }
+
+    public function unlinkFile($path)
+    {
+        $this->note('unlink');
+
+        return true;
+    }
+
+    public function put($src, $dest)
+    {
+        $this->note('put');
+
+        return true;
+    }
+
+    public function disconnect()
+    {
+        return true;
+    }
+}
+
+/**
+ * The probe that asks whether the storage node answers. It always does.
+ */
+class RelFakeUrlRequests
+{
+    public function isAvailable($ip, $timeout = 1, $port = 80)
+    {
+        return [true];
+    }
+}
+
+/**
+ * Called by apiRouteChild() before the request runs.
+ *
+ * @param object $db the fake database (unused: the child has a real one)
+ *
+ * @return void
+ */
+function apiRouteRigHook($db)
+{
+    $log = (string)getenv('SNAP_SSH_LOG');
+    if ('' === $log) {
+        return;
+    }
+    FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new RelFakeUrlRequests());
+    FogTestHarness::setStatic('FOGBase', 'FOGSSH', new RelFakeSsh($log));
+}
+
+if ('1' === (string)getenv('SNAP_CHILD')) {
+    apiRouteChild();
+    exit(0);
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP snapin upload cancels old delete DB: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+
+$t = new FogChecks();
+// wsafeSetup() also boots FOG in this process (portableCreate()).
+$db = wsafeSetup();
+$pdo = efdConnect($db);
+// The bound connection can run one statement just before a chosen one, which
+// stands in for the worker taking a row between the look and the UPDATE.
+putenv('SNAP_RACE_MATCH=/^UPDATE `fileDeleteQueue`/');
+putenv('SNAP_RACE_SKIP=0');
+putenv('SNAP_RACE_SQL=UPDATE `fileDeleteQueue` SET `fdqState` = 3 WHERE `fdqID` = 90');
+$user = false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER');
+$pass = false === getenv('FOG_TEST_PASS') ? '' : getenv('FOG_TEST_PASS');
+efdBind(
+    new ApiRouteSlowPdo(
+        rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';') . ';dbname=' . $db,
+        $user,
+        $pass,
+        [
+            \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+            \PDO::ATTR_EMULATE_PREPARES => false,
+            \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => true,
+        ]
+    ),
+    $db
+);
+
+const REL_IP = '127.0.0.1';
+const REL_PATH = '/opt/fog/snapin';
+
+// Group 1 is the upload's. 2 is at the same address and snapin path, 3 at
+// another address, 4 at the same address with another path.
+foreach ([1 => [REL_IP, REL_PATH], 2 => [REL_IP, 'opt/fog/snapin/'], 3 => ['10.9.0.3', REL_PATH], 4 => [REL_IP, '/srv/other']] as $group => $node) {
+    $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES ($group, 'g$group')");
+    $pdo->exec(
+        'INSERT INTO `nfsGroupMembers` (`ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`,'
+        . ' `ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) VALUES ('
+        . "'n$group', '1', $group, '/images', '/images', " . $pdo->quote($node[1]) . ", '1', "
+        . $pdo->quote($node[0]) . ", 'u', 'p')"
+    );
+}
+
+/**
+ * Empty the queue, then add rows.
+ *
+ * @param \PDO  $pdo  the connection
+ * @param array $rows id => [path, pathtype, group, state]
+ *
+ * @return void
+ */
+function relSeed(\PDO $pdo, array $rows)
+{
+    $pdo->exec('DELETE FROM `fileDeleteQueue`');
+    $insert = $pdo->prepare(
+        'INSERT INTO `fileDeleteQueue` (`fdqID`, `fdqPathName`, `fdqPathType`, `fdqStorageGroupID`, `fdqState`)'
+        . ' VALUES (?, ?, ?, ?, ?)'
+    );
+    foreach ($rows as $id => $row) {
+        $insert->execute(array_merge([$id], $row));
+    }
+}
+
+/**
+ * The state of every row.
+ *
+ * @param \PDO $pdo the connection
+ *
+ * @return array id => state
+ */
+function relStates(\PDO $pdo)
+{
+    $states = [];
+    foreach ($pdo->query('SELECT `fdqID`, `fdqState` FROM `fileDeleteQueue` ORDER BY `fdqID`') as $row) {
+        $states[(int)$row['fdqID']] = (int)$row['fdqState'];
+    }
+
+    return $states;
+}
+
+$release = static function ($file = 'app.msi') {
+    return (new \FOG\Managers\FileDeleteQueueManager())->releaseSnapinFile($file, 1, REL_IP, REL_PATH);
+};
+
+// (a) the worker takes a row between the first look and the UPDATE.
+relSeed($pdo, [90 => ['app.msi', 'Snapin', 1, 1]]);
+$t->check('(a) a row taken after the first look: false', false === $release());
+$t->check('(a) and that row stays in progress, not canceled', [90 => 3] === relStates($pdo));
+
+// (b) queued rows of this file, of every queued state and spelling.
+relSeed($pdo, [
+    1 => ['app.msi', 'Snapin', 1, 1],
+    2 => ['/app.msi', 'snapin', 1, 0],
+    3 => ['//app.msi', 'SNAPIN', 1, 2],
+]);
+$t->check('(b) queued rows: true', true === $release());
+$t->check('(b) every queued row is canceled', [1 => 5, 2 => 5, 3 => 5] === relStates($pdo));
+$t->check(
+    '(b) each has a completed time',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqCompletedDate` IS NULL')->fetchColumn()
+);
+
+// (c) in progress: refused, and the queued row beside it is unchanged.
+relSeed($pdo, [1 => ['app.msi', 'Snapin', 1, 1], 2 => ['app.msi', 'Snapin', 1, 3]]);
+$t->check('(c) a row in progress: false', false === $release());
+$t->check('(c) nothing changes', [1 => 1, 2 => 3] === relStates($pdo));
+
+// (d) the place: another group counts only at the same address and path.
+relSeed($pdo, [
+    1 => ['app.msi', 'Snapin', 2, 1],
+    2 => ['app.msi', 'Snapin', 3, 1],
+    3 => ['app.msi', 'Snapin', 4, 1],
+]);
+$t->check('(d) other groups: true', true === $release());
+$t->check('(d) only the group at the same place is canceled', [1 => 5, 2 => 1, 3 => 1] === relStates($pdo));
+relSeed($pdo, [1 => ['app.msi', 'Snapin', 3, 3], 2 => ['app.msi', 'Snapin', 4, 3]]);
+$t->check('(d) a delete in progress at another place does not refuse', true === $release());
+
+// (e) letter case, another name, pathtype, and ended rows.
+relSeed($pdo, [
+    1 => ['App.msi', 'Snapin', 1, 1],
+    2 => ['App.msi', 'Snapin', 1, 3],
+    3 => ['app.msi', 'Image', 1, 1],
+    4 => ['app.msi', 'Snapin', 1, 4],
+    5 => ['app.msi', 'Snapin', 1, 5],
+    6 => ['sub/app.msi', 'Snapin', 1, 1],
+]);
+$t->check('(e) none of these is this file: true', true === $release());
+$t->check('(e) none of these is touched', [1 => 1, 2 => 3, 3 => 1, 4 => 4, 5 => 5, 6 => 1] === relStates($pdo));
+$t->check(
+    '(e) no completed time is written',
+    6 === (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqCompletedDate` IS NULL')->fetchColumn()
+);
+
+// (f) a failing query throws.
+$pdo->exec('RENAME TABLE `fileDeleteQueue` TO `fdqAway`');
+$threw = false;
+try {
+    $release();
+} catch (\PDOException $e) {
+    $threw = true;
+}
+$pdo->exec('RENAME TABLE `fdqAway` TO `fileDeleteQueue`');
+$t->check('(f) a failing query throws', $threw);
+
+// (g) the upload route: the release comes before the first node call, and a
+// running delete answers 409 with nothing written.
+$sshLog = tempnam(sys_get_temp_dir(), 'fog-rel-ssh-');
+$upload = static function ($prefix, array $names) use ($db, $sshLog) {
+    file_put_contents($sshLog, '');
+    $boundary = '----fogrel' . bin2hex(random_bytes(6));
+    $body = '';
+    foreach ($names as $name) {
+        $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"snapinfiles[]\"; filename=\"$name\"\r\n"
+            . "Content-Type: application/octet-stream\r\n\r\nbytes\r\n";
+    }
+    $body .= "--$boundary--\r\n";
+
+    return wsafeRequest(
+        __FILE__,
+        $db,
+        'POST',
+        $prefix . '/storagegroup/1/uploadsnapinfiles',
+        $body,
+        ['CONTENT_TYPE' => 'multipart/form-data; boundary=' . $boundary, 'SNAP_SSH_LOG' => $sshLog]
+    );
+};
+foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) {
+    relSeed($pdo, [1 => ['app.msi', 'Snapin', 1, 1]]);
+    $r = $upload($prefix, ['app.msi']);
+    $t->check("(g) $label: a queued delete, the upload answers 204 [" . $r['status'] . ']', 204 === $r['status']);
+    $t->check(
+        "(g) $label: the row is canceled before the first node call",
+        "exists 5\nexists 5\nunlink 5\nput 5\n" === (string)file_get_contents($sshLog)
+    );
+
+    relSeed($pdo, [1 => ['app.msi', 'Snapin', 1, 3]]);
+    $r = $upload($prefix, ['free.msi', 'app.msi']);
+    $body = json_decode($r['body'], true) ?: [];
+    $t->check("(g) $label: a running delete answers 409 [" . $r['status'] . ']', 409 === $r['status']);
+    $t->check(
+        "(g) $label: the answer says what to do",
+        'The storage server is deleting an old file with the name app.msi now. Try again in a few minutes.'
+        === ($body['error'] ?? '')
+    );
+    $t->check("(g) $label: no file of the request is written", '' === (string)file_get_contents($sshLog));
+}
+unlink($sshLog);
+
+$t->finish();

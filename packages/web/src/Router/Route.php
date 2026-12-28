@@ -16262,6 +16262,8 @@ class Route extends FOGBase
      * refused with 409 resource.duplicate, field snapinfiles, and nothing is
      * written (scorecard row 62), by the rule createwithfile uses (row 22).
      * A file at that name that no snapin row names is overwritten.
+     * A queued delete of one of the names is canceled first; one that is
+     * running refuses the upload with 409, and nothing is written.
      *
      * @param int $id Storage Group ID
      *
@@ -16323,6 +16325,16 @@ class Route extends FOGBase
                 json_encode(['error' => $e->getMessage()])
             );
         } catch (\RuntimeException $e) {
+            // 409: a queued delete of one of the names is running. Nothing
+            // was written and the caller can try again, so it is not a
+            // server fault and the text stays in the body.
+            if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+                self::sendResponse(
+                    HTTPResponseCodes::HTTP_CONFLICT,
+                    json_encode(['error' => $e->getMessage()])
+                );
+                return;
+            }
             Problem::logInternal($e, 'snapin upload');
             self::sendResponse(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,

@@ -17,6 +17,7 @@ use FOG\Base\FOGController;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
+use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\Route;
@@ -1090,7 +1091,9 @@ class Snapin extends FOGController
      * @throws DuplicateKey              a snapin row names one of the
      *                                   files at this place
      * @throws \RuntimeException         SSH connect / mkdir / delete /
-     *                                   put failure
+     *                                   put failure; code 409 when an old
+     *                                   file of one of the names is being
+     *                                   deleted
      */
     public static function uploadFilesToNode(
         StorageNode $StorageNode,
@@ -1156,6 +1159,27 @@ class Snapin extends FOGController
         try {
             self::$FOGSSH->sftp();
             $rdir = $StorageNode->get('snapinpath');
+            // No snapin row names these files yet, so a delete still queued
+            // for an older snapin of the same name would remove them. Take
+            // those rows back first, for every file, so a refusal writes
+            // nothing. Code 409: Route answers it as a conflict.
+            $Queue = new FileDeleteQueueManager();
+            foreach ($transfers as $t) {
+                if (!$Queue->releaseSnapinFile(
+                    $t['basename'],
+                    $storagegroup,
+                    (string)$StorageNode->get('ip'),
+                    (string)$rdir
+                )) {
+                    throw new \RuntimeException(
+                        sprintf(
+                            _('The storage server is deleting an old file with the name %s now. Try again in a few minutes.'),
+                            $t['basename']
+                        ),
+                        409
+                    );
+                }
+            }
             if (!self::$FOGSSH->exists($rdir)) {
                 if (false === self::$FOGSSH->sftp_mkdir($rdir)) {
                     throw new \RuntimeException(

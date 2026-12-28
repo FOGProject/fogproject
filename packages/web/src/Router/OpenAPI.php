@@ -9229,7 +9229,10 @@ class OpenAPI extends FOGBase
                         . 'storage group, or a group with a node at the same '
                         . 'address and snapin path). The field in `errors` is '
                         . '`snapinfiles`. No file was written. Upload under '
-                        . 'another name, or change that snapin first.'),
+                        . 'another name, or change that snapin first. '
+                        . '`request.conflict`: the storage server is deleting '
+                        . 'an old file with one of the names now. No file was '
+                        . 'written. Try again in a few minutes.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [

@@ -86,4 +86,90 @@ class FileDeleteQueueManager extends FOGManagerController
             ]
         );
     }
+    /**
+     * Takes back the queued deletes of a snapin file that is about to be
+     * uploaded again.
+     *
+     * An upload with no snapin row (Snapin::uploadFilesToNode()) gives
+     * FOGFileDeleter nothing that names the new file, so a delete queued for
+     * an older snapin of the same name would remove it, hours later.
+     *
+     * Every row counts, whoever asks: a direct query, not Route::getIds(),
+     * which narrows to the caller's sites. An error is thrown, so that
+     * nothing is uploaded when the queue cannot be read.
+     *
+     * A delete that already runs cannot be stopped: cancel() would mark its
+     * row and the worker would still remove the file. So this refuses then.
+     *
+     * @param string $file       the file name the upload writes
+     * @param int    $group      the storage group of the upload
+     * @param string $ip         the address of the upload's node
+     * @param string $snapinpath the snapin path of the upload's node
+     *
+     * @return bool false when a delete of this file is in progress
+     */
+    public function releaseSnapinFile(
+        string $file,
+        int $group,
+        string $ip,
+        string $snapinpath
+    ): bool {
+        // This file at this place. BINARY: the node's disk knows letter case
+        // and the collation does not. The place is the one of
+        // Snapin::fileNamedAtLocation().
+        $where = "LOWER(`fdqPathType`) = 'snapin' "
+            . "AND BINARY TRIM(LEADING '/' FROM `fdqPathName`) = BINARY :file "
+            . 'AND (`fdqStorageGroupID` = :group OR EXISTS ('
+            . 'SELECT 1 FROM `nfsGroupMembers` `n` '
+            . 'WHERE `n`.`ngmGroupID` = `fdqStorageGroupID` '
+            . 'AND `n`.`ngmHostname` = :ip '
+            . "AND TRIM(BOTH '/' FROM `n`.`ngmSnapinPath`) = :path))";
+        $place = [
+            ':file' => $file,
+            ':group' => $group,
+            ':ip' => $ip,
+            ':path' => trim($snapinpath, '/')
+        ];
+        if ($this->_deleteRuns($where, $place)) {
+            return false;
+        }
+        // The state is in the WHERE, so a row the worker just took is not
+        // marked canceled here. The second look below finds it.
+        $statement = self::$DB->link()->prepare(
+            'UPDATE `fileDeleteQueue` SET `fdqState` = :canceled, '
+            . '`fdqCompletedDate` = :completed WHERE `fdqState` IN ('
+            . implode(',', array_map('intval', (array)self::getQueuedStates()))
+            . ') AND ' . $where
+        );
+        $statement->execute(
+            $place + [
+                ':canceled' => (int)self::getCancelledState(),
+                ':completed' => self::storageNow()
+            ]
+        );
+        return !$this->_deleteRuns($where, $place);
+    }
+    /**
+     * Whether a row that matches is in progress.
+     *
+     * @param string $where the condition of releaseSnapinFile()
+     * @param array  $place its parameters
+     *
+     * Impure: the worker changes the answer between two calls.
+     *
+     * @phpstan-impure
+     *
+     * @return bool
+     */
+    private function _deleteRuns(string $where, array $place): bool
+    {
+        $statement = self::$DB->link()->prepare(
+            'SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqState` = '
+            . (int)self::getProgressState() . ' AND ' . $where
+        );
+        $statement->execute($place);
+        $count = (int)$statement->fetchColumn();
+        $statement->closeCursor();
+        return $count > 0;
+    }
 }
