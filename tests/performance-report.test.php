@@ -262,4 +262,32 @@ $t->check(
     false !== strpos($select('id:9'), '<option value="id:9" selected>')
 );
 
+
+/*
+ * 7. The name of the test image needs image.view.
+ */
+$table = static function (array $perms) {
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
+    $rows = [];
+    for ($i = 1; $i < 4; $i++) {
+        $rows[] = perfRow($i, ['cpu' => 1000, 'sample' => 'Win11/d1p2.img']);
+    }
+    ob_start();
+    FogTestHarness::callStatic(
+        'FOG\Reports\Performance_Report',
+        '_modelTable',
+        [PerformanceStats::compare($rows)['models']]
+    );
+    return (string)ob_get_clean();
+};
+FogTestHarness::setStatic('Authorization', 'FOGUser', (new \FOG\Items\User())->set('id', 1));
+$t->check(
+    'with image.view the set names its image',
+    false !== strpos($table(['host.view', 'image.view']), '1000 (zstd, Win11/d1p2.img)')
+);
+$t->check(
+    'without it the set names only the format',
+    false !== strpos($table(['host.view']), '1000 (zstd)')
+);
+
 $t->finish();

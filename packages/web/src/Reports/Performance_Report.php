@@ -15,6 +15,7 @@ namespace FOG\Reports;
 
 use FOG\Audit\PerformanceStats;
 use FOG\Audit\ReportWindow;
+use FOG\Auth\Authorization;
 use FOG\Items\HostPerfTest;
 use FOG\Pages\ReportManagement;
 
@@ -330,10 +331,11 @@ class Performance_Report extends ReportManagement
             foreach ($model['medians'] as $medians) {
                 $lines = [];
                 foreach ($medians as $set) {
-                    $image = implode(
-                        ', ',
-                        array_diff([$set['format'], $set['sample']], [''])
-                    );
+                    // The sample is the name of an image file.
+                    $image = implode(', ', array_diff([
+                        $set['format'],
+                        Authorization::can('image.view') ? $set['sample'] : ''
+                    ], ['']));
                     $lines[] = \Initiator::e(
                         sprintf('%d', round($set['median']))
                         . ('' === $image ? '' : ' (' . $image . ')')
