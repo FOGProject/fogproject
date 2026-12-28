@@ -67,6 +67,15 @@ column is new in 1.9, so no release has sent the field.
 Amended 2026-12-27: v2 lists the kernels and initrds of the FOS releases and the
 log files of a storage node. See "Three live lists".
 
+Amended 2026-12-28 (#4164): `POST /api/v2/images` refuses input that v2 accepted.
+The answer is a 422 on `storageGroupIds` when a plugin hides from the caller a
+storage group of the image, or the master node of its primary group. The same
+rule holds for the default group, when the body names none. This is a security
+fix: a caller could place an image on a storage node that the caller may not see.
+v1 and the unversioned route refuse it with a 404. The operation documents a 422
+already, so the document does not change. The answer does not name the node.
+Approved by the maintainer on 2026-12-28.
+
 ## Amended 2026-12-27 — v2 is frozen
 
 The maintainer approved the freeze on 2026-12-27. Both conditions of the freeze

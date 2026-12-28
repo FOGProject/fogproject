@@ -483,11 +483,48 @@ foreach ($cases as $name => $case) {
         $t->check("$version: $name leaves no group link and no audit row of the image" . $say($traces()), [] === $traces());
     }
 }
-// v2 is frozen: no field for the pool, and no new refusal.
-$reset();
+// v2 has no field for the pool. It refuses a hidden node too (#4164).
 $v2 = ['name' => 'Win11', 'path' => 'Win11', 'osId' => 1, 'imageTypeId' => 1, 'imagePartitionTypeId' => 1];
-$r = $send('POST', 'api/v2/images', $v2, $hide('storagenode:1'));
-$t->check('v2: a create answers as before' . $say($r['body']), 201 === $r['status'] && 1 === count($images()) && [] === $pools());
+/** The number of rows of each table. */
+$counts = static function () use ($pdo): array {
+    $got = [];
+    foreach ($pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(\PDO::FETCH_COLUMN) as $table) {
+        $got[$table] = (int)$pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
+    }
+    return $got;
+};
+// A create that names no group goes to the lowest one, which is group 1.
+$named = ['storageGroupIds' => [1]];
+foreach ([
+    'a named group with a hidden node' => [$named, 'storagenode:1', 'This storage node was not found.'],
+    'the default group with a hidden node' => [[], 'storagenode:1', 'This storage node was not found.'],
+    'a hidden default group' => [[], 'storagegroup:1', 'This storage group was not found.'],
+    'a named group that is hidden' => [$named, 'storagegroup:1', null]
+] as $name => [$more, $what, $text]) {
+    $reset();
+    $before = $counts();
+    $r = $send('POST', 'api/v2/images', $more + $v2, $hide($what));
+    $errors = $r['json']['errors'] ?? [];
+    $t->check("v2: $name is refused on its field" . $say([$r['status'], $r['body']]), 422 === $r['status']
+        && 1 === count($errors) && 'storageGroupIds' === $errors[0]['field'] && 'validation.invalid' === $errors[0]['code']
+        && 'validation.invalid' === ($r['json']['code'] ?? ''));
+    // The audit row of the refused request stays, as on v1. It names no image.
+    $left = array_keys(array_diff_assoc($counts(), $before));
+    $t->check("v2: $name leaves no row of the image in any table" . $say([$left, $traces()]), ['auditLog'] === $left && [] === $traces());
+    if (null !== $text) {
+        $told = json_encode([$r['json']['title'] ?? '', $r['json']['detail'] ?? '', $errors]);
+        $t->check("v2: $name: the answer has no name and no ID" . $say($told), $text === ($errors[0]['message'] ?? '')
+            && false === strpos($r['body'], 'store1') && 0 === preg_match('/\d/', $told));
+    }
+}
+foreach (['no plugin' => '', 'another node is hidden' => 'storagenode:3'] as $name => $what) {
+    foreach (['a named group' => $named, 'the default group' => []] as $which => $more) {
+        $reset();
+        $r = $send('POST', 'api/v2/images', $more + $v2, $hide($what));
+        $t->check("v2: $name, $which: the image is saved" . $say([$r['status'], $r['body']]), 201 === $r['status']
+            && 1 === count($images()) && [] === $pools());
+    }
+}
 $reset();
 $r = $send('POST', 'api/v2/images', ['storagePoolId' => POOL_DATA] + $v2);
 $t->check('v2: the field is not known' . $say($r['body']), 422 === $r['status'] && [] === $images());
