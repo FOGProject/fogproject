@@ -41,6 +41,7 @@ use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
 use FOG\Service\BootFileProbe;
+use FOG\Service\NodeWrites;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\PeerExportOrigin;
 use FOG\Util\StoragePools;
@@ -9044,6 +9045,8 @@ abstract class FOGPage extends FOGBase
      * be read at all and served from the row afterward -- a stored tag is
      * never discarded because a later read failed.
      *
+     * On a storage node the checksum is '' for a file that no record matches.
+     *
      * @param string $path     full path to the file
      * @param bool   $readOnly inspect the file and existing cache only
      *
@@ -9163,7 +9166,9 @@ abstract class FOGPage extends FOGBase
         if ('' === $keptTag && $row) {
             $keptTag = (string)$row->get('releaseTag');
         }
-        $checksum = (string)@hash_file('sha256', $path);
+        // The checksum is for the record, and a storage node saves none (#4184).
+        // Without this a node reads each whole file at every view of its page.
+        $checksum = NodeWrites::active() ? '' : (string)@hash_file('sha256', $path);
 
         self::_bootFileStore(
             $row,
@@ -9261,6 +9266,9 @@ abstract class FOGPage extends FOGBase
      * moment to fail a page because a cache write did not land, and the next
      * listing will simply read the file again.
      *
+     * A storage node saves nothing: its database user may only read (ADR 0062),
+     * and the records are those of the main server's files (#4184).
+     *
      * @param mixed $row  existing record or null
      * @param array $data field values to store
      *
@@ -9273,7 +9281,9 @@ abstract class FOGPage extends FOGBase
             foreach ($data as $field => $value) {
                 $obj->set($field, $value);
             }
-            $obj->save();
+            if (!NodeWrites::active()) {
+                $obj->save();
+            }
             // Keep the request's map in step, so a second listing in the same
             // request sees what the first one just inspected rather than
             // inspecting it again.
