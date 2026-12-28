@@ -4225,19 +4225,21 @@ final class RouteEntityWrite extends FOGBase
                         $id = $class->get('id');
                         Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
-                        // Also with no pool: it checks the storage groups. Not on
-                        // v2, which has no field for the pool: a new refusal of a
-                        // frozen operation needs an approval (ADR 0050).
-                        if ('image' === $classname && !ApiVersion::isV2()) {
+                        // Also with no pool, as on v2, which has no field for it:
+                        // it checks the storage groups and the master node.
+                        if ('image' === $classname) {
                             try {
-                                StoragePools::assignNewImage(
-                                    (int)$id,
-                                    (array)$class->get('storagegroups'),
-                                    $class->masterNodeID(),
-                                    $poolID
-                                );
+                                list($groupIDs, $nodeID) = StoragePools::groupsAndMaster((int)$id);
+                                StoragePools::assignNewImage((int)$id, $groupIDs, $nodeID, $poolID);
                             } catch (\RuntimeException $e) {
-                                throw RouteStoragePools::refusal($e) ?? $e;
+                                $refusal = RouteStoragePools::refusal($e);
+                                if (null !== $refusal && ApiVersion::isV2()) {
+                                    // v2 documents a 422 here and no 404 (#4164).
+                                    $refusal = V2Entity::refuse([
+                                        V2Entity::fieldError('storageGroupIds', 'validation.invalid', $e->getMessage())
+                                    ]);
+                                }
+                                throw $refusal ?? $e;
                             }
                         }
                         if ('host' === $classname && !empty($vars->macs)) {
