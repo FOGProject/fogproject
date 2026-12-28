@@ -1616,7 +1616,7 @@ class TaskQueue extends TaskingElement
         // dev-https/<host MAC>, a folder no NFS client can write. Any other
         // capture wrote over NFS into dev/<MAC>. A task with no hash takes
         // dev/<MAC>. A task with a hash takes dev-https/<MAC>, except after a
-        // later boot over NFS (below). A missing folder fails the rename.
+        // later boot over NFS (below). A missing folder ends the checkout.
         $nfs = sprintf(
             '%s/dev/%s',
             $this->StorageNode->get('ftppath'),
@@ -1650,7 +1650,8 @@ class TaskQueue extends TaskingElement
         // booted again and captured over NFS, so dev/<MAC> is newer. Both
         // times are from the node. Each NFS client can write dev/<MAC>, so the
         // folder counts only with the mark of UploadToken::askedAgain(). With
-        // no HTTPS folder there is no choice: a retry after the capture landed.
+        // no HTTPS folder there is no choice, and the checkout ends below: the
+        // capture landed before, or the PC captured to another node.
         $entries = $staged ? self::$FOGSSH->listDir($src) : null;
         $written = is_array($entries) && false !== @self::$FOGSSH->sftp_lstat($nfs)
             ? self::$FOGSSH->listDir($nfs)
@@ -1679,7 +1680,12 @@ class TaskQueue extends TaskingElement
                 ) {
                     self::$FOGSSH->disconnect();
                     throw new \Exception(
-                        _('FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one.')
+                        sprintf(
+                            '%s %s: %s',
+                            _('FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one.'),
+                            _('If a new task fails too, delete this folder on the storage node'),
+                            $nfs
+                        )
                     );
                 }
                 $src = $nfs;
@@ -1703,9 +1709,10 @@ class TaskQueue extends TaskingElement
                 self::$FOGSSH->disconnect();
                 throw new \Exception(
                     sprintf(
-                        '%s: %s',
+                        '%s: %s. %s',
                         _('No file was uploaded over HTTPS; the previous image is kept'),
-                        $src
+                        $src,
+                        _('Cancel this task and create a new one.')
                     )
                 );
             }

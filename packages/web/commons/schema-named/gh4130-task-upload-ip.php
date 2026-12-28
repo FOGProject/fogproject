@@ -1,9 +1,8 @@
 <?php
 /**
- * The address that got the upload token of a task (#4130), or
- * UploadToken::ASKED_AGAIN after that PC called hostinfo.php again without
- * contentup=1. '' for a task that has no token, and for a token from before
- * this step.
+ * The address that got the upload token of a task (#4130). It becomes
+ * UploadToken::ASKED_AGAIN when that PC calls hostinfo.php without contentup=1.
+ * It is '' for a task with no token, and for a token from before this step.
  */
 return [
     'id' => 'gh4130-task-upload-ip',

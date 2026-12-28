@@ -62,8 +62,8 @@ use FOG\Boot\FosTlsPin;
  * ASKED_AGAIN in taskUploadIP. The next mint writes an address over it.
  *
  * TaskQueue::_moveUpload() then compares the two capture folders on the node.
- * It takes the NFS folder of a task with a hash only when that folder is newer
- * and the task has the mark. Each NFS client can write the NFS folder, so a
+ * For a task with a hash, the NFS folder must be newer and the task must have
+ * the mark. Each NFS client can write the NFS folder, so a
  * newer folder alone proves nothing.
  *
  * The live-state check in ContentEndpoint ends the token when the task ends.
@@ -140,8 +140,8 @@ class UploadToken extends FOGBase
         }
         // The one call that asks decides the transport of this boot. With no
         // token, FOS captures over NFS, so the hash of an earlier boot must
-        // go. When the clear fails, TaskQueue::_moveUpload() refuses the newer
-        // NFS folder and keeps the image.
+        // go. When the clear fails and the task has no mark,
+        // TaskQueue::_moveUpload() refuses the newer NFS folder.
         $clear = function () use ($Task, $none, $io): array {
             ContentToken::storeTaskHash($Task, 'uploadTokenHash', '', $io);
             return $none;

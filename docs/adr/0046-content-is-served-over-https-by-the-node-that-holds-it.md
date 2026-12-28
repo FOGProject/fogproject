@@ -460,8 +460,13 @@ This slice decides:
   capture. It can still make the checkout refuse the capture.
 - **A retry of the move.** Before the move takes `dev/<mac>`, it clears the
   hash. A retry then never puts the partial HTTPS folder over the capture that
-  landed. With a hash and no `dev-https/<mac>`, the capture landed already, so
-  the move takes nothing.
+  landed.
+- **No `dev-https/<mac>` on the node.** With a hash, the move then takes
+  nothing. The capture landed already, or the last boot captured to another
+  node. The message says to cancel the task and create a new one.
+- **A node clock that is set back.** The partial HTTPS files can then look
+  newer than the capture over NFS, and the move takes them. The mark does not
+  help, because a post-init script sets it too.
 - **A token that FOS did not use.** FOS can fail to use a minted token, for
   example when the reply is lost. Then `dev-https/<mac>` stays empty. So the
   move needs a committed file in it. Without one, the checkout fails, and the
@@ -490,7 +495,8 @@ token writes to that task's folder over HTTPS, and nothing follows a symlink":
   empty, any client that knows a host MAC can get that host's key and mint its
   upload token. That replaces the real token. Over NFS, that client can
   already write `dev/<mac>/`. A call without `contentup=1` gives that client
-  nothing more: it ends a token only from the address that got it. Clients
+  nothing more: it ends no token, and only the address of the token can set
+  the mark. Clients
   behind one NAT or proxy address count as one address here.
 - **The reply channel.** The token is only as private as the `hostinfo.php`
   reply. FOS uses the upload values only from a reply fetched over TLS pinned
