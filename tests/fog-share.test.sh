@@ -107,6 +107,45 @@ done
 for n in '@Lab Zero' 'Zero User' 'root '; do
     refused "--users cannot name root" add smb media "$media" --users "$n"
 done
+# A SID names an account by number, and S-1-22-1-0 is root. Samba reads the
+# start of the item: dom_sid_parse() does not look at what is after the SID.
+sid="--users cannot use a SID. Give the name of the user or the group"
+for n in S-1-22-1-0 s-1-22-1-0 @S-1-22-2-0 @s-1-22-2-0 S-1-0x16-1-0 S-1-0X16-1-0x0 S-1-22-01-00 S-01-22-1-0 S-0001-026-1-0 \
+    S-1-22-1-1000 S-1-5-32-544 @S-1-5-32-544 S-1-5-21-1-2-3-500 S-1-1-0 S-1-5 S-1-5x S-1-22-1-0.x S-1-22-1-0_ 'S-1-22-1-0 bob' \
+    'S-1-22-1-0\bob' '@S-1-22-2-0\bob' 'CORP\S-1-22-1-0' '@CORP\s-1-22-2-0' 'ann,S-1-22-1-0' 'Lab Staff, @S-1-22-2-0 '; do
+    refused "$sid" add smb media "$media" --users "$n"
+    refused "$sid" add smb media "$media" --writable --users "$n"
+done
+# Samba does not read these as a SID.
+for n in s-team S-1abc S-1 S-1-abc S-1-x5 S-x-1-5 s-2024-01-team @s-2024-01-team XS-1-22-1-0 'Lab S-1-22-1-0' 'CORP\s-team' 'S-team\ann'; do
+    run add smb media "$media" --users "$n"
+    is "$rc $(value media who.users)" "0 $n" "a name that only looks like a SID: $n"
+    run remove media
+done
+# The other ways to name an account by number or by another name.
+for n in 'Unix User\root' 'unix user\root' '@Unix Group\root' 'Unix Group\root' 'Unix User\bob' '"Unix User\root"' 0 00 @0 'CORP\0' '\root' '@\root' \
+    +root '&root' '+&root' '&+root' '@+root' '@&root' @@root %U %u %S '@%G' 'Lab %U' 'root@corp' '*' 'bob;root' 'corp/root' 'corp+root'; do
+    refused "Error: --users" add smb media "$media" --users "$n"
+done
+# A share that has one, from before this check: it can go, and not come back.
+for n in S-1-22-1-0 '@s-1-0x16-2-0' 'ann, S-1-22-1-0' '"S-1-22-1-0 bob"'; do
+    run add smb media "$media" --users ann
+    U="$n" awk '/valid users/ { $0 = "    valid users = " ENVIRON["U"] } 1' "$S/etc/samba/fog-shares.conf" > "$work/half"
+    cp "$work/half" "$S/etc/samba/fog-shares.conf"
+    run list
+    is "$rc" 0 "list works with the SID in: $n"
+    has "$out" "users: $n" "list shows it: $n"
+    run off media
+    is "$rc $(value media state)" "0 off" "off works: $n"
+    refused "$sid" on media
+    is "$(value media state)" off "the share stays off: $n"
+    run remove media
+    is "$rc $(value media state)" "0 none" "remove works on the one that is off: $n"
+    run add smb media "$media" --users ann
+    cp "$work/half" "$S/etc/samba/fog-shares.conf"
+    run remove media
+    is "$rc $(value media state)" "0 none" "remove works on the active one: $n"
+done
 # Each user is asked one time, with the whole name.
 mkdir "$work/idbin"
 printf '#!/bin/bash\nprintf "%%s\\n" "${@:$#}" >> "$STUB/id"\nexit 1\n' > "$work/idbin/id"

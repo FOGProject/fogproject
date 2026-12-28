@@ -306,6 +306,13 @@ isRootName() {
     return 1
 }
 
+# Whether Samba can read --users item $1 as a SID, such as S-1-22-1-0, which is
+# root. A number in it has many forms: 0x16, 022. Samba reads the start of the
+# item only, so S-1-22-1-0.x and S-1-22-1-0\bob are root too. The first number
+# is 255 at most, so s-2024-01 is a name. After an @ or a DOMAIN\ Samba looks up
+# a name, but winbind can ask a domain controller, so that is refused as well.
+isSid() { [[ $1 =~ ^@?([^\\]*\\)?[Ss]-0*[0-9]{1,3}-[0-9] ]]; }
+
 # --users: names and @groups with commas between them. A Windows domain is
 # DOMAIN\name. The name can have single spaces in it, as "Domain Users" has.
 # The result, in $REPLY, is the value for "valid users". A space separates two
@@ -318,6 +325,7 @@ parseUsers() {
         item="${item#"${item%%[! ]*}"}"
         item="${item%"${item##*[! ]}"}"
         [[ $item =~ $re ]] || die "--users needs user names or @groups with commas between them. This one cannot be used: $(printf '%q' "$item")"
+        ! isSid "$item" || die "--users cannot use a SID. Give the name of the user or the group: $item"
         ! isRootName "$item" || die "--users cannot name root, or an account or group with the number 0: $item"
         [[ $item != *" "* ]] || item="\"$item\""
         out+="${out:+, }$item"
