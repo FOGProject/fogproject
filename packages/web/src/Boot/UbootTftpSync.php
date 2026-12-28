@@ -160,7 +160,7 @@ class UbootTftpSync extends FOGBase
         self::$FOGSSH->host = $tftpHost;
         if (!self::$FOGSSH->connect()) {
             throw new \Exception(
-                _('Unable to connect to TFTP server over SSH')
+                self::$FOGSSH->failureText(_('Unable to connect to TFTP server over SSH'))
             );
         }
         $dir = '/' . trim((string)$tftpRoot, '/') . '/pxelinux.cfg';

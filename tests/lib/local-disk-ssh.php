@@ -17,6 +17,10 @@ class LocalDiskSsh
     {
         return true;
     }
+    public function failureText(string $text): string
+    {
+        return $text;
+    }
     public function disconnect()
     {
         return true;

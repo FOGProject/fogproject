@@ -4,10 +4,10 @@
  * none, and the last one that it refused (ADR 0070). FOG\Net\SshKnownKeys reads
  * and writes it.
  *
- * No grant and no view: only the main server signs in to a node.
+ * No grant and no view: a storage node cannot read the table.
  */
 return [
-    'id' => 'gh4094-ssh-known-keys',
+    'id' => 'gh3995-ssh-known-keys',
     'requires' => [],
     'run' => function (): array {
         $tables = (require dirname(__DIR__) . '/schema-expected.php')['tables'];

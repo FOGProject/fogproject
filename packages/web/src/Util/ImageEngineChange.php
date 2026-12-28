@@ -876,7 +876,7 @@ class ImageEngineChange extends FOGBase
                 return $silent;
             }
             if (!$Node->sftpConnect(self::$FOGSSH)) {
-                self::_log($name, 'SSH or SFTP failed at: ' . self::$FOGSSH->lastFailure());
+                self::_log($name, self::$FOGSSH->failureText('SSH or SFTP failed at: ' . self::$FOGSSH->lastFailure()));
                 return $silent;
             }
             $answer = [];

@@ -99,17 +99,24 @@ final class NodeSshHostKeys extends FOGBase
      * The write names the node key again. An admin can approve another one after
      * the request was checked, and the machine of the old key must not store then.
      *
+     * A first report does not replace a remembered key that it does not have: it
+     * waits on the storage node page (SshKnownKeys::holdReport()). The answer is
+     * true then too, because the node did nothing wrong.
+     *
      * @param int[]  $nodes       The node records of its approved key.
      * @param string $fingerprint The fingerprint of that key.
      * @param mixed  $keys        The list as sent (see parse()).
      *
-     * @return bool false when nothing is stored
+     * @return bool false when the report is refused
      */
     public static function store(array $nodes, string $fingerprint, $keys): bool
     {
         $text = self::parse($keys);
         if (null === $text || count($nodes) < 1) {
             return false;
+        }
+        if (SshKnownKeys::holdReport($nodes, $fingerprint, explode("\n", $text))) {
+            return true;
         }
         $where = ' WHERE `niNodeID` IN (' . implode(',', array_fill(0, count($nodes), '?')) . ')'
             . ' AND `niFingerprint` = ?';

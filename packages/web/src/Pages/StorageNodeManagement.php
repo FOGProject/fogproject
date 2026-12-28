@@ -2795,6 +2795,15 @@ class StorageNodeManagement extends FOGPage
         ][$key['state']];
         $html = '<span id="sshHostKeyState" data-state="' . $key['state'] . '">' . \Initiator::e($text) . '</span>'
             . ('' === $key['key'] ? '' : '<br><code class="text-break">' . \Initiator::e($key['key']) . '</code>');
+        // The name that sshd gives the file of each key type.
+        $files = [
+            'ssh-ed25519' => 'ed25519',
+            'ssh-rsa' => 'rsa',
+            'ecdsa-sha2-nistp256' => 'ecdsa',
+            'ecdsa-sha2-nistp384' => 'ecdsa',
+            'ecdsa-sha2-nistp521' => 'ecdsa',
+            'ssh-dss' => 'dsa',
+        ];
         foreach ($key['offers'] as $n => $offer) {
             $html .= '<div class="alert alert-warning mt-1 mb-0" role="alert"><p>'
                 . \Initiator::e(sprintf(
@@ -2808,7 +2817,11 @@ class StorageNodeManagement extends FOGPage
                 . '<dt>' . _('New key') . '</dt><dd><code class="text-break">'
                 . \Initiator::e($offer['newKey'] . ' (' . $offer['newType'] . ')') . '</code><br>'
                 . \Initiator::e($time($offer['newSince'])) . '</dd></dl><p>'
-                . _('Compare the new key with the one that the server shows.') . '</p>'
+                . sprintf(
+                    \Initiator::e(_('Run this command on the server itself and compare: %s. If the keys differ, or if nobody replaced or reset this server, do not accept the key: another machine may answer at this address.')),
+                    '<code class="text-break">ssh-keygen -lf /etc/ssh/ssh_host_'
+                    . \Initiator::e($files[$offer['newType']] ?? $offer['newType']) . '_key.pub</code>'
+                ) . '</p>'
                 // The key decides which server gets the storage password, as
                 // the address does (StorageNode::FULL_ACCESS_FIELDS).
                 . (Authorization::can('*') ? self::makeButton(
@@ -2838,8 +2851,9 @@ class StorageNodeManagement extends FOGPage
      *
      * The sub takes storagenode.edit on a POST (Authorization::_subToAction),
      * and the accept itself takes full access, like a change of the address: it
-     * decides which server gets the storage password. It is no API action, like approvekey and confirmpin: the safety is a
-     * person who compares the key with the server.
+     * decides which server gets the storage password. It is no API action, like
+     * approvekey and confirmpin: the safety is a person who compares the key
+     * with the server.
      *
      * @return void
      */

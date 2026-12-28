@@ -16,13 +16,19 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
+use FOG\Items\StorageNode;
 
 /**
  * The SSH host keys that FOG saved for the address of a storage node.
  *
  * A key that the node reported itself wins (NodeSshHostKeys). A server that
  * reports none, such as a NAS, has the key of the first sign-in that worked, in
- * the table nodeSshKnownKeys. Only that sign-in and accept() write a key there.
+ * the table nodeSshKnownKeys. These write a key there:
+ *  - remember(), the first contact;
+ *  - _giveToAll(), a copy for a second record of the same address;
+ *  - check(), a key that FOG refused, and holdReport(), a first report that has
+ *    none of the remembered keys. Both only offer the key: it does not count;
+ *  - accept(), a user with full access who takes an offered key.
  *
  * Two node records can have one address. The keys of both count, because the
  * address does not say which one is meant.
@@ -61,25 +67,35 @@ final class SshKnownKeys extends FOGBase
     /**
      * The saved keys for an address, for the other methods of this class.
      *
+     * Two SSH servers can share one address, each on its own port. So the
+     * records with this port count alone. When none has it, every record of the
+     * address counts: the reported keys are the keys of the whole machine.
+     *
      * @param string $host The address or the name that FOG connects to.
+     * @param int    $port The SSH port that FOG connects to.
      *
      * @throws \RuntimeException when they cannot be read: then nobody can tell
      *                           if the key is right, and FOG must not sign in
      *
-     * @return array{address: string, nodes: int[], reported: ?array, known: array}|null
-     *         null when no storage node has the address. `reported` is null when
-     *         no node reported a key, and empty when no line of it is a key.
+     * @return array{host: string, port: int, address: string, nodes: int[], reported: ?array, known: array}|null
+     *         null when no storage node has the address. `address` is written as
+     *         in known_hosts. `reported` is null when no node reported a key,
+     *         and empty when no line of it is a key.
      */
-    public static function at(string $host): ?array
+    public static function at(string $host, int $port): ?array
     {
-        $address = self::_plain($host);
+        $plain = self::_plain($host);
+        $address = 22 === $port ? $plain : "[$plain]:$port";
         try {
+            $found = [];
+            foreach (self::_records() as $record) {
+                if (self::_plain((string)$record['address']) === $plain) {
+                    $found[StorageNode::resolveSshPort($record['sshPort']) === $port ? 'port' : 'other'][] = $record;
+                }
+            }
             $nodes = [];
             $reported = null;
-            foreach (self::_records() as $record) {
-                if (self::_plain((string)$record['address']) !== $address) {
-                    continue;
-                }
+            foreach ($found['port'] ?? $found['other'] ?? [] as $record) {
                 $nodes[(int)$record['id']] = (int)$record['id'];
                 $text = trim((string)$record['hostKeys']);
                 if ('' === $text) {
@@ -107,7 +123,10 @@ final class SshKnownKeys extends FOGBase
         } catch (\Throwable $e) {
             throw new \RuntimeException(self::_unchecked($address, $e->getMessage()), 0, $e);
         }
-        return ['address' => $address, 'nodes' => $nodes, 'reported' => $reported, 'known' => $known];
+        return [
+            'host' => $host, 'port' => $port, 'address' => $address,
+            'nodes' => $nodes, 'reported' => $reported, 'known' => $known
+        ];
     }
 
     /**
@@ -155,11 +174,33 @@ final class SshKnownKeys extends FOGBase
         if (null !== $saved['reported']) {
             foreach ($saved['reported'] as $key) {
                 if (hash_equals(hash($hash, $key['key']), $shown)) {
+                    // The right server answers again, so the other key is no offer now.
+                    if (array_filter(array_column($saved['known'], 'nskNewFingerprint'))) {
+                        self::_logged(self::_write(
+                            'DELETE FROM `nodeSshKnownKeys` WHERE `nskNewFingerprint` IS NOT NULL'
+                            . ' AND `nskAddress` = ? AND `nskNodeID` IN ('
+                            . implode(',', array_fill(0, count($saved['nodes']), '?')) . ')',
+                            array_merge([$saved['address']], $saved['nodes'])
+                        ));
+                    }
                     return '';
                 }
             }
+            // The offer: a server that cannot report can have this address now.
+            // The row does not count while the node has reported keys: see at().
+            $old = $saved['reported'][0];
+            foreach ($saved['nodes'] as $node) {
+                self::_logged(self::_write(
+                    'INSERT INTO `nodeSshKnownKeys` (`nskNodeID`, `nskAddress`, `nskType`, `nskAlgo`,'
+                    . ' `nskFingerprint`, `nskTime`, `nskNewType`, `nskNewAlgo`, `nskNewFingerprint`, `nskNewTime`)'
+                    . ' VALUES (?, ?, ?, ?, ?, NOW(), ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE'
+                    . ' `nskNewType` = VALUES(`nskNewType`), `nskNewAlgo` = VALUES(`nskNewAlgo`),'
+                    . ' `nskNewFingerprint` = VALUES(`nskNewFingerprint`), `nskNewTime` = VALUES(`nskNewTime`)',
+                    [$node, $saved['address'], $old['type'], $hash, hash($hash, $old['key']), $type, $hash, $shown]
+                ));
+            }
             return sprintf(
-                _('The SSH host key of %s is not the one that this node reported. FOG did not sign in. If you changed the keys of the node, run the FOG installer on it.'),
+                _('The SSH host key of %s is not the one that this node reported. FOG did not sign in. If you installed the node again, run the FOG installer on it and approve its new key on its storage node page. If another server has this address now, accept the key of that server there.'),
                 $saved['address']
             );
         }
@@ -235,7 +276,7 @@ final class SshKnownKeys extends FOGBase
             if (null !== $fault && 1062 === (int)($fault->errorInfo[1] ?? 0)) {
                 // Stop here: a row for the next record would make the key of
                 // this server count too.
-                $saved = self::at($saved['address']);
+                $saved = self::at($saved['host'], $saved['port']);
                 if (null === $saved) {
                     return '';
                 }
@@ -265,60 +306,129 @@ final class SshKnownKeys extends FOGBase
     }
 
     /**
+     * Deletes the offers of a node whose waiting node key is about to be
+     * approved. The approval empties its reported keys, and the offers would
+     * refuse the new keys then. Without reported keys the rows stay: they are
+     * remembered keys, and they still count.
+     *
+     * @param int    $nodeID      The node record.
+     * @param string $fingerprint The fingerprint of the waiting node key.
+     *
+     * @return void
+     */
+    public static function forgetForApproval(int $nodeID, string $fingerprint): void
+    {
+        self::_logged(self::_write(
+            'DELETE FROM `nodeSshKnownKeys` WHERE `nskNodeID` IN (SELECT `niNodeID` FROM `nodeIdentities`'
+            . " WHERE `niNodeID` = ? AND `niSshHostKeys` <> '' AND `niPendingKey` IS NOT NULL"
+            . ' AND `niPendingFingerprint` = ?)',
+            [$nodeID, $fingerprint]
+        ));
+    }
+
+    /**
+     * Keeps the remembered keys when a first report has none of them. Who holds
+     * the storage password can enroll a node key, and must not replace the key
+     * of a server with that. The first reported key becomes the offer.
+     *
+     * A node that has reported keys can change them: its rows are offers only.
+     *
+     * @param int[]    $nodes       The node records of the report.
+     * @param string   $fingerprint The node key that signed it.
+     * @param string[] $lines       The reported keys (NodeSshHostKeys::isKey()).
+     *
+     * @throws \PDOException when the rows cannot be read
+     *
+     * @return bool true when the report must not be stored
+     */
+    public static function holdReport(array $nodes, string $fingerprint, array $lines): bool
+    {
+        $keys = [];
+        foreach ($lines as $line) {
+            $keys[] = (string)base64_decode(explode(' ', $line)[1], true);
+        }
+        $rows = self::_rows(
+            'SELECT `nskID`, `nskAlgo`, `nskFingerprint` FROM `nodeSshKnownKeys`'
+            . ' JOIN `nodeIdentities` ON `niNodeID` = `nskNodeID` WHERE `nskNodeID` IN ('
+            . implode(',', array_fill(0, count($nodes), '?')) . ')'
+            . " AND `niFingerprint` = ? AND COALESCE(`niSshHostKeys`, '') = ''",
+            array_merge(array_values($nodes), [$fingerprint])
+        );
+        $isHeld = false;
+        foreach ($rows as $row) {
+            $reported = array_map(static function (string $key) use ($row): string {
+                return hash((string)$row['nskAlgo'], $key);
+            }, $keys);
+            if (in_array((string)$row['nskFingerprint'], $reported, true)) {
+                continue;
+            }
+            $isHeld = true;
+            self::_logged(self::_write(
+                'UPDATE `nodeSshKnownKeys` SET `nskNewType` = ?, `nskNewAlgo` = ?, `nskNewFingerprint` = ?,'
+                . ' `nskNewTime` = NOW() WHERE `nskID` = ?',
+                [explode(' ', $lines[0])[0], self::_hash(), hash(self::_hash(), $keys[0]), (int)$row['nskID']]
+            ));
+        }
+        return $isHeld;
+    }
+
+    /**
      * What the storage node page shows.
      *
      * @param int $nodeID The node record.
      *
-     * @throws \RuntimeException as at()
+     * @throws \RuntimeException when the keys cannot be read
      *
      * @return array{state: string, since: int, key: string, offers: array}
-     *         state is reported, known or none, for the main address. offers has
-     *         each key that FOG refused, for every address of the node.
+     *         state is reported, known or none, for the main address and the SSH
+     *         port of the node. offers has each key that waits for accept(), for
+     *         every address and port: each one stops something.
      */
     public static function ofNode(int $nodeID): array
     {
         $answer = ['state' => 'none', 'since' => 0, 'key' => '', 'offers' => []];
-        $addresses = [];
+        $saved = null;
         foreach (self::_records() as $record) {
             if ((int)$record['id'] === $nodeID) {
                 // The main address is the first one.
-                $addresses[] = self::_plain((string)$record['address']);
+                $saved = self::at((string)$record['address'], StorageNode::resolveSshPort($record['sshPort']));
+                break;
             }
         }
-        foreach (array_unique($addresses) as $n => $address) {
-            $saved = self::at($address);
-            if (null === $saved) {
-                continue;
-            }
-            if (null !== $saved['reported']) {
-                $answer['state'] = 0 === $n ? 'reported' : $answer['state'];
-                continue;
-            }
-            foreach ($saved['known'] as $row) {
-                $isOwn = (int)$row['nskNodeID'] === $nodeID;
-                if (0 === $n && ($isOwn || 'none' === $answer['state'])) {
+        if (null !== ($saved['reported'] ?? null)) {
+            $answer['state'] = 'reported';
+        } else {
+            foreach ($saved['known'] ?? [] as $row) {
+                if ('none' === $answer['state'] || (int)$row['nskNodeID'] === $nodeID) {
                     $answer['state'] = 'known';
                     $answer['since'] = (int)$row['since'];
                     $answer['key'] = self::shown((string)$row['nskAlgo'], (string)$row['nskFingerprint']);
                 }
-                if ($isOwn && null !== $row['nskNewFingerprint']) {
-                    $answer['offers'][] = [
-                        'address' => $address,
-                        'type' => (string)$row['nskType'],
-                        'key' => self::shown((string)$row['nskAlgo'], (string)$row['nskFingerprint']),
-                        'since' => (int)$row['since'],
-                        'newType' => (string)$row['nskNewType'],
-                        'newKey' => self::shown((string)$row['nskNewAlgo'], (string)$row['nskNewFingerprint']),
-                        'newSince' => (int)$row['newSince'],
-                    ];
-                }
             }
+        }
+        $offers = self::_rows(
+            'SELECT *, UNIX_TIMESTAMP(`nskTime`) AS `since`, UNIX_TIMESTAMP(`nskNewTime`) AS `newSince`'
+            . ' FROM `nodeSshKnownKeys` WHERE `nskNodeID` = ? AND `nskNewFingerprint` IS NOT NULL ORDER BY `nskID`',
+            [$nodeID]
+        );
+        foreach ($offers as $row) {
+            $answer['offers'][] = [
+                'address' => (string)$row['nskAddress'],
+                'type' => (string)$row['nskType'],
+                'key' => self::shown((string)$row['nskAlgo'], (string)$row['nskFingerprint']),
+                'since' => (int)$row['since'],
+                'newType' => (string)$row['nskNewType'],
+                'newKey' => self::shown((string)$row['nskNewAlgo'], (string)$row['nskNewFingerprint']),
+                'newSince' => (int)$row['newSince'],
+            ];
         }
         return $answer;
     }
 
     /**
-     * Accepts the key that a node showed, in place of the remembered one.
+     * Accepts the key that a node showed, in place of the remembered one, for
+     * every record of the address that has the same offer. Reported keys of
+     * these records go: they would still win over the accepted key.
      *
      * Only a key that FOG refused can be accepted, and only the one that the
      * page showed: the server can show another one by now. Call it in a
@@ -333,6 +443,7 @@ final class SshKnownKeys extends FOGBase
     public static function accept(int $nodeID, string $posted): ?string
     {
         $changes = [];
+        $nodes = [];
         $rows = self::_rows(
             'SELECT * FROM `nodeSshKnownKeys` WHERE `nskNodeID` = ? AND `nskNewFingerprint` IS NOT NULL FOR UPDATE',
             [$nodeID]
@@ -342,12 +453,19 @@ final class SshKnownKeys extends FOGBase
             if (!hash_equals($new, $posted)) {
                 continue;
             }
+            $same = self::_rows(
+                'SELECT `nskID`, `nskNodeID` FROM `nodeSshKnownKeys` WHERE `nskAddress` = ? AND `nskNewAlgo` = ?'
+                . ' AND `nskNewFingerprint` = ? FOR UPDATE',
+                [$row['nskAddress'], $row['nskNewAlgo'], $row['nskNewFingerprint']]
+            );
             // MySQL sets the columns from left to right.
             self::$DB->link()->prepare(
                 'UPDATE `nodeSshKnownKeys` SET `nskType` = `nskNewType`, `nskAlgo` = `nskNewAlgo`,'
                 . ' `nskFingerprint` = `nskNewFingerprint`, `nskTime` = NOW(), `nskNewType` = NULL,'
-                . ' `nskNewAlgo` = NULL, `nskNewFingerprint` = NULL, `nskNewTime` = NULL WHERE `nskID` = ?'
-            )->execute([(int)$row['nskID']]);
+                . ' `nskNewAlgo` = NULL, `nskNewFingerprint` = NULL, `nskNewTime` = NULL WHERE `nskID` IN ('
+                . implode(',', array_fill(0, count($same), '?')) . ')'
+            )->execute(array_map('intval', array_column($same, 'nskID')));
+            $nodes = array_merge($nodes, array_map('intval', array_column($same, 'nskNodeID')));
             $changes[] = sprintf(
                 'SSH host key of %s: %s in place of %s',
                 $row['nskAddress'],
@@ -355,7 +473,18 @@ final class SshKnownKeys extends FOGBase
                 self::shown((string)$row['nskAlgo'], (string)$row['nskFingerprint'])
             );
         }
-        return $changes ? implode('; ', $changes) : null;
+        if (!$changes) {
+            return null;
+        }
+        $reported = self::$DB->link()->prepare(
+            'UPDATE `nodeIdentities` SET `niSshHostKeys` = NULL WHERE `niSshHostKeys` IS NOT NULL AND `niNodeID` IN ('
+            . implode(',', array_fill(0, count($nodes), '?')) . ')'
+        );
+        $reported->execute($nodes);
+        if ($reported->rowCount() > 0) {
+            $changes[] = 'the SSH host keys that the node reported do not count any more';
+        }
+        return implode('; ', $changes);
     }
 
     /**
@@ -391,14 +520,14 @@ final class SshKnownKeys extends FOGBase
     {
         self::logFault("SSH host key of $address: $cause");
         return sprintf(
-            _('FOG could not check the SSH host key of %s, so it did not sign in. This does not say that the key is wrong. The FOG log has the cause.'),
+            _('FOG could not check the SSH host key of %s, so it did not sign in. This does not say that the key is wrong. The FOG error log has the cause.'),
             $address
         );
     }
 
     /**
      * Every address of every node record, the main address first, with the
-     * keys that the node reported.
+     * SSH port of the record and the keys that the node reported.
      *
      * The addresses are compared in PHP: an IPv6 address has many spellings.
      */
@@ -407,13 +536,13 @@ final class SshKnownKeys extends FOGBase
         $reported = ' LEFT JOIN `nodeIdentities` ON `niNodeID` = `ngmID`';
         return array_merge(
             self::_rows(
-                'SELECT `ngmID` AS `id`, `ngmHostname` AS `address`, `niSshHostKeys` AS `hostKeys`'
-                . ' FROM `nfsGroupMembers`' . $reported,
+                'SELECT `ngmID` AS `id`, `ngmHostname` AS `address`, `ngmSshPort` AS `sshPort`,'
+                . ' `niSshHostKeys` AS `hostKeys` FROM `nfsGroupMembers`' . $reported,
                 []
             ),
             self::_rows(
-                'SELECT `ngmID` AS `id`, `naAddress` AS `address`, `niSshHostKeys` AS `hostKeys`'
-                . ' FROM `nodeAddresses` JOIN `nfsGroupMembers` ON `ngmID` = `naStorageNodeID`' . $reported,
+                'SELECT `ngmID` AS `id`, `naAddress` AS `address`, `ngmSshPort` AS `sshPort`,'
+                . ' `niSshHostKeys` AS `hostKeys` FROM `nodeAddresses` JOIN `nfsGroupMembers` ON `ngmID` = `naStorageNodeID`' . $reported,
                 []
             )
         );

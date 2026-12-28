@@ -727,11 +727,12 @@ return [
     // must not bring back an old wish. The table is new, so there is nothing
     // to sweep.
     ['child' => 'nodeShares', 'column' => 'nshNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 37],
-    // The SSH host key that FOG remembers for a node (gh4094-ssh-known-keys,
+    // The SSH host key that FOG remembers for a node (gh3995-ssh-known-keys,
     // ADR 0070). CASCADE: the rows mean nothing without the node. `work`, so
-    // Recently Deleted does not keep them: only a first contact and an admin
-    // who accepts a key write one. The table is new, so there is nothing to
-    // sweep.
+    // Recently Deleted does not keep them. FOG\Net\SshKnownKeys alone writes a
+    // key: the first contact, its copy for a second record, a refused key or a
+    // first report as an offer, and a user who accepts it. The table is new, so
+    // there is nothing to sweep.
     ['child' => 'nodeSshKnownKeys', 'column' => 'nskNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 41],
     // The last Sync now of a sync item on a storage node (gh3848-sync-now,
     // #3848). `work`, so Recently Deleted does not keep them: a restored item

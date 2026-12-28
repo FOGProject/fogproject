@@ -13,7 +13,10 @@
  *    another key is refused after that;
  *  - a key that cannot be checked refuses too, and the text says so;
  *  - two first contacts at once keep one key;
- *  - the page says which case it is, and accepts only the key that it showed.
+ *  - the page says which case it is, and accepts only the key that it showed;
+ *  - a first report does not replace a remembered key, and an offer or an
+ *    approval of another node key never opens the address by itself;
+ *  - each caller that shows a failed connect() shows the refusal.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
  * fog_editfield_hostkey_<pid>.
@@ -89,6 +92,7 @@ namespace {
     use FOG\Auth\Authorization;
     use FOG\Items\User;
     use FOG\Net\FOGSSH;
+    use FOG\Net\NodeIdentity;
     use FOG\Net\NodeSshHostKeys;
     use FOG\Net\SshKnownKeys;
 
@@ -147,7 +151,7 @@ namespace {
         return true;
     });
 
-    $database =(string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+    $database = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
     // The link of the application is unbuffered, as in production.
     $link = efdConnect($database);
     $link->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
@@ -186,14 +190,14 @@ namespace {
         return $GLOBALS['hk']['logins'];
     }
     /** Connects: [signed in, login() ran, passwords sent, lastFailure(), text, client]. */
-    function hkConnect(string $host = '10.9.0.1', bool $autologin = true): array
+    function hkConnect(string $host = '10.9.0.1', bool $autologin = true, int $port = 22): array
     {
         $GLOBALS['hk']['logins'] = 0;
         $GLOBALS['hk']['passwords'] = [];
         $ssh = new HkSsh();
         $ssh->__set('username', 'u');
         $ssh->__set('password', 'the-password');
-        $ok = false !== $ssh->connect($host, 22, $autologin);
+        $ok = false !== $ssh->connect($host, $port, $autologin);
         return [
             $ok, $GLOBALS['hk']['logins'], count($GLOBALS['hk']['passwords']),
             $ssh->lastFailure(), $ssh->hostKeyRefusal(), $ssh
@@ -242,7 +246,7 @@ namespace {
     // ---- the schema step ------------------------------------------------------
     $pdo->exec('DROP TABLE `nodeSshKnownKeys`');
     $step = \Closure::bind(static function () use ($link): array {
-        $step = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh4094-ssh-known-keys.php';
+        $step = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh3995-ssh-known-keys.php';
         return array_map(static function ($do) use ($link) {
             return is_string($do) ? false !== $link->exec(portableCreate($link, $do)) : $do();
         }, $step['run']());
@@ -266,11 +270,11 @@ namespace {
     $r = hkConnect();
     $t->check('another key is refused, and login() never ran: ' . $r[4], $out($r, $notReported) && false !== strpos($r[4], '10.9.0.1'));
     $t->check('also without autologin', $out(hkConnect('10.9.0.1', false), $notReported));
-    $t->check('nothing is remembered for a node that reports', [] === $rows());
+    $t->check('the refused key is only an offer, beside the reported one', [1 => hkShown($ed, 'a')] === $rows() && $out(hkConnect(), $notReported));
     $GLOBALS['hk']['old'] = true;
     $t->check('an ssh2 without SHA-256 refuses it by SHA-1', $out(hkConnect(), $notReported));
     hkServer([$ed => 'a']);
-    $t->check('and signs in to the right one', $in(hkConnect()));
+    $t->check('and signs in to the right one, which takes the offer away', $in(hkConnect()) && [] === $rows());
     $GLOBALS['hk']['old'] = false;
 
     $set = $pdo->prepare('UPDATE `nodeIdentities` SET `niSshHostKeys` = ? WHERE `niNodeID` = ?');
@@ -306,7 +310,8 @@ namespace {
     $t->check('a name with other letter case is the same name', $out(hkConnect('nas.EXAMPLE'), $notReported));
     hkServer([$ed => 'z']);
     $GLOBALS['hk']['noFingerprint'] = true;
-    $t->check('an address of no node signs in as before', $in(hkConnect('10.9.9.9')) && [] === $rows());
+    $before = $rows();
+    $t->check('an address of no node signs in as before', $in(hkConnect('10.9.9.9')) && $before === $rows());
     $GLOBALS['hk']['noFingerprint'] = false;
     $pdo->exec(
         "REPLACE INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES"
@@ -416,11 +421,12 @@ namespace {
     hkServer([$ed => 'm']);
     $t->check('and has its own key then', $out(hkConnect('10.9.0.7'), $changed));
     $t->check(
-        'a reported key deletes the remembered ones',
-        NodeSshHostKeys::store([1], str_repeat('a', 64), [hkLine($ed, 'm')]) && [] === $rows() && $in(hkConnect('10.9.0.7'))
+        'a report that has the remembered keys deletes them',
+        NodeSshHostKeys::store([1], str_repeat('a', 64), [hkLine($ed, 'n'), hkLine($ed, 'a')]) && [] === $rows()
     );
+    $t->check('and its keys are the only ones that count', $out(hkConnect('10.9.0.7'), $notReported));
     hkServer([$ed => 'n']);
-    $t->check('and it is the only one that counts', $out(hkConnect('10.9.0.7'), $notReported));
+    $t->check('the reported one signs in', $in(hkConnect('10.9.0.7')) && [] === $rows());
     $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.9.0.1' WHERE `ngmID` = 1");
 
     // A client that is used again for another server.
@@ -469,6 +475,7 @@ namespace {
         return 0 === strpos(hkRow(), 'id="sshHostKeyState" data-state="' . $state . '"');
     };
     $button = 'accept-ssh-host-key';
+    $pdo->exec('DELETE FROM `nodeSshKnownKeys`');
     $t->check('the page says: reported', $has('reported') && false === strpos(hkRow(), $button));
     $set->execute([null, 1]);
     $t->check('the page says: not seen yet', $has('none') && false === strpos(hkRow(), $button));
@@ -534,21 +541,172 @@ namespace {
     $t->check('the page says when the keys cannot be read', $has('unknown'));
     $pdo->exec('ALTER TABLE `nskAway` RENAME TO `nodeSshKnownKeys`');
 
-    // ---- two servers behind one address -----------------------------------------
+    // ---- two records of one address ----------------------------------------------
+    $audits = static function () use ($pdo): array {
+        return $pdo->query("SELECT `alText` FROM `auditLog` WHERE `alType` = 'storagenode.sshhostkey'")->fetchAll(\PDO::FETCH_COLUMN);
+    };
     $clear();
     $addNode(1, '10.9.0.1');
     $addNode(2, '10.9.0.1');
     hkServer([$ed => 'a']);
     hkConnect();
     hkServer([$ed => 'b']);
-    $t->check('the second server is refused at first', $out(hkConnect(), $changed));
-    $t->check('one accept on the page of its node', 202 === hkAccept(hkShown($ed, 'b')));
-    $second = $in(hkConnect());
+    $t->check('another key is refused', $out(hkConnect(), $changed));
+    $t->check(
+        'one accept changes the row of each record',
+        202 === hkAccept(hkShown($ed, 'b')) && array_fill_keys([1, 2], hkShown($ed, 'b')) === $rows() && $in(hkConnect())
+    );
+    $audit = $audits();
+    $t->check('the audit row names the address once: ' . json_encode($audit), 1 === count($audit) && 1 === substr_count($audit[0], '10.9.0.1'));
     hkServer([$ed => 'a']);
-    $t->check('and both servers work', $second && $in(hkConnect()));
+    $t->check('and the old key does not count for the address any more', $out(hkConnect(), $changed));
+
+    // ---- a first report and a remembered key ---------------------------------------
+    $fp = str_repeat('a', 64);
+    $reported = static function (int $id = 1) use ($pdo): ?string {
+        return $pdo->query("SELECT `niSshHostKeys` FROM `nodeIdentities` WHERE `niNodeID` = $id")->fetchColumn();
+    };
+    $clear();
+    $addNode(1, '10.9.0.1');
+    $addNode(2, '10.9.0.2');
+    hkServer([$ed => 'a']);
+    hkConnect();
+    $t->check(
+        'a first report with other keys stores nothing, for none of its records, and the node sees no error',
+        true === NodeSshHostKeys::store([1, 2], $fp, [hkLine($ed, 'b'), hkLine($rsa, 'b')])
+            && null === $reported() && null === $reported(2) && [1 => hkShown($ed, 'a')] === $rows()
+    );
+    $t->check('its first key is the offer', false !== strpos(hkRow(), 'data-key="' . hkShown($ed, 'b') . '"'));
+    $t->check('the remembered server still signs in', $in(hkConnect()));
+    hkServer([$ed => 'b']);
+    $t->check('the one that reported does not', $out(hkConnect(), $changed));
+    $t->check('a report with an unknown node key is refused', false === NodeSshHostKeys::store([1], str_repeat('c', 64), [hkLine($ed, 'b')]));
+    $t->check('the offer can be accepted', 202 === hkAccept(hkShown($ed, 'b')) && $in(hkConnect()));
+    $t->check(
+        'and the next report is stored',
+        true === NodeSshHostKeys::store([1], $fp, [hkLine($ed, 'b')]) && hkLine($ed, 'b') === $reported() && [] === $rows()
+    );
+    hkServer([$ed => 'c']);
+    hkConnect();
+    $offers = 'SELECT COUNT(*) FROM `nodeSshKnownKeys` WHERE `nskNewFingerprint` IS NOT NULL';
+    $before = (int)$pdo->query($offers)->fetchColumn();
+    $isStored = NodeSshHostKeys::store([1], $fp, [hkLine($ed, 'c')]);
+    $t->check(
+        'a node that reported before can change its keys, also after a refusal',
+        1 === $before && $isStored && hkLine($ed, 'c') === $reported() && 0 === (int)$pdo->query($offers)->fetchColumn()
+    );
+    $clear();
+    $addNode(1, '10.9.0.1');
+    $GLOBALS['hk']['old'] = true;
+    hkConnect();
+    $GLOBALS['hk']['old'] = false;
+    $t->check('a remembered SHA-1 is compared as SHA-1', NodeSshHostKeys::store([1], $fp, [hkLine($ed, 'c')]) && hkLine($ed, 'c') === $reported());
+
+    // ---- another server at the address of a node that reported ------------------------
+    $clear();
+    $addNode(1, '10.9.0.1', hkLine($ed, 'a') . "\n" . hkLine($rsa, 'a'));
+    $addNode(2, '10.9.0.1', hkLine($ed, 'a'));
+    hkServer([$ed => 'b']);
+    $r = hkConnect();
+    $html = hkRow();
+    $t->check(
+        'the refusal says both ways out, and the page of the node has the offer: ' . $r[4],
+        $out($r, 'approve its new key') && false !== strpos($r[4], 'accept the key of that server') && $has('reported')
+            && false !== strpos($html, hkShown($ed, 'a')) && false !== strpos($html, 'data-key="' . hkShown($ed, 'b') . '"')
+    );
+    $t->check('the page has the command to compare', false !== strpos($html, 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>'));
+    $t->check('the offer does not open the address', $out(hkConnect(), $notReported));
+    hkServer([$ed => 'a']);
+    $t->check('a reported key takes the offers away', $in(hkConnect()) && [] === $rows() && 409 === hkAccept(hkShown($ed, 'b')));
+    hkServer([$ed => 'b']);
+    hkConnect();
+    $t->check(
+        'the accept empties the reported keys of each record that changes',
+        202 === hkAccept(hkShown($ed, 'b')) && null === $reported() && null === $reported(2)
+            && array_fill_keys([1, 2], hkShown($ed, 'b')) === $rows()
+    );
+    $audit = $audits();
+    $t->check('and the audit row says so: ' . json_encode($audit), 1 === count($audit) && false !== strpos($audit[0], 'reported do not count any more'));
+    $t->check('the new server signs in', $in(hkConnect()));
+    hkServer([$ed => 'a']);
+    $t->check('and the reported one does not any more', $out(hkConnect(), $changed));
+
+    // ---- the approval of another node key ---------------------------------------------
+    $pending = str_repeat('b', 64);
+    $waits = static function () use ($pdo, $pending): void {
+        $pdo->exec("UPDATE `nodeIdentities` SET `niPendingKey` = 'k2', `niPendingFingerprint` = '$pending' WHERE `niNodeID` = 1");
+    };
+    $clear();
+    $addNode(1, '10.9.0.1', hkLine($ed, 'a'));
+    $waits();
+    hkServer([$ed => 'b']);
+    hkConnect();
+    $t->check('a wrong approval keeps the offer', false === NodeIdentity::approvePending(1, $fp) && [1 => hkShown($ed, 'a')] === $rows());
+    $t->check(
+        'the approval for a rebuilt node takes its offer away, so it is not refused',
+        true === NodeIdentity::approvePending(1, $pending) && null === $reported() && [] === $rows() && $in(hkConnect())
+    );
+    $waits();
+    $t->check(
+        'without reported keys the approval keeps the remembered key',
+        true === NodeIdentity::approvePending(1, $pending) && [1 => hkShown($ed, 'b')] === $rows()
+    );
+    hkServer([$ed => 'c']);
+    $t->check('which still refuses another one', $out(hkConnect(), $changed));
+
+    // ---- the port ------------------------------------------------------------------------
+    $clear();
+    $addNode(1, '10.9.0.1');
+    $addNode(2, '10.9.0.1');
+    $pdo->exec('UPDATE `nfsGroupMembers` SET `ngmSshPort` = 2222 WHERE `ngmID` = 2');
+    hkServer([$ed => 'a']);
+    $first = $in(hkConnect());
+    hkServer([$ed => 'b']);
+    $t->check('two servers on two ports of one address both sign in', $first && $in(hkConnect('10.9.0.1', true, 2222)));
+    $t->check(
+        'each has a row, written as in known_hosts',
+        ['1 10.9.0.1', '2 [10.9.0.1]:2222'] === $pdo->query("SELECT CONCAT(`nskNodeID`, ' ', `nskAddress`) FROM `nodeSshKnownKeys` ORDER BY `nskNodeID`")->fetchAll(\PDO::FETCH_COLUMN)
+    );
+    $t->check('the key of one port does not count for the other', $out(hkConnect(), $changed));
+    hkServer([$ed => 'a']);
+    $t->check('in both directions', $out(hkConnect('10.9.0.1', true, 2222), '[10.9.0.1]:2222 has changed'));
+    $pdo->exec('DELETE FROM `nodeSshKnownKeys`');
+    $set->execute([hkLine($ed, 'r'), 1]);
+    $t->check('a record with this port counts alone', $in(hkConnect('10.9.0.1', true, 2222)));
+    $t->check('reported keys count for a port that no record has', $out(hkConnect('10.9.0.1', true, 2200), $notReported));
+    $t->check('and the page of the node shows that offer too', false !== strpos(hkRow(), '[10.9.0.1]:2200'));
+
+    // ---- what a person sees ---------------------------------------------------------------
+    $r = hkConnect();
+    $t->check('failureText() gives the refusal', $out($r, $notReported) && $r[4] === $r[5]->failureText('other'));
+    hkServer([]);
+    $r = hkConnect();
+    $t->check('and the text of the caller for another failure', 'connect' === $r[3] && 'other' === $r[5]->failureText('other'));
+    hkServer([$ed => 'r']);
+    $t->check('a new connect() forgets the refusal', false !== $r[5]->connect('10.9.0.1', 22) && 'other' === $r[5]->failureText('other'));
+
+    $web = dirname(__DIR__) . '/packages/web/';
+    $shown = 0;
+    $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($web . 'src', \FilesystemIterator::SKIP_DOTS));
+    foreach ($files as $file) {
+        $code = 'php' === $file->getExtension() && 'FOGFTP.php' !== $file->getFilename() ? (string)file_get_contents((string)$file) : '';
+        // Each block that runs when a sign-in failed, up to its own brace.
+        preg_match_all(
+            '/^( *)if \([^\n]*!(?:(?:self::\$FOGSSH|\$ssh|\$this)->connect\(|[^\n]*->sftpConnect\(|self::_connectSftp\(|\$open\))[^\n]*\{\n(.*?)^\1\}/ms',
+            $code,
+            $blocks
+        );
+        foreach ($blocks[2] as $block) {
+            if (1 === preg_match('/throw |outall\(|_log\(|_outcome\(/', $block)) {
+                $shown++;
+                $t->check($file->getFilename() . ' shows the refusal of a failed sign-in', false !== strpos($block, 'failureText('));
+            }
+        }
+    }
+    // FOGPage 2, Snapin 3, and one in each of 11 other files.
+    $t->check("the search finds each caller: $shown", 16 === $shown);
 
     // ---- who else could write the table -----------------------------------------
-    $web = dirname(__DIR__) . '/packages/web/';
     $named = trim((string)shell_exec('grep -rl nodeSshKnownKeys ' . escapeshellarg($web . 'src') . ' ' . escapeshellarg($web . 'service') . ' ' . escapeshellarg($web . 'lib')));
     $t->check("only SshKnownKeys names the table: $named", $web . 'src/Net/SshKnownKeys.php' === $named);
 

@@ -13,19 +13,32 @@ the server that answers with them before it signs in. When none matches, the ser
 gets no password and no key signature.
 
 - **A key that the node reported counts first** (D5). Another key is refused until
-  the installer of the node reports again.
+  the installer of the node reports again, or until a user accepts it: a server that
+  cannot report can have the address now.
 - **A server that reports no key is remembered.** A NAS cannot run the installer.
   After the first sign-in that worked, its key goes into `nodeSshKnownKeys`, for the
-  node record and its address. The first contact itself is not checked. A key that
-  the node reports later deletes the remembered one.
+  node record and its address. The first contact itself is not checked.
+- **A first report does not replace a remembered key.** The shared storage password
+  is enough to enroll the first node key of a record. When the report has the
+  remembered key, it is stored, and the remembered key goes. When not, FOG stores
+  nothing, and the first reported key waits on the page. The node sees no error.
+- **The approval of another node key** empties the reported keys, and deletes what
+  the page offers for that node. A remembered key of a node without reported keys
+  stays.
 - **The pool reader still trusts only a reported key.** A remembered key came from
   the network, so it never goes into `niSshHostKeys`.
 - **Two node records with one address:** the keys of both count.
+- **The port counts, as in `known_hosts`.** An address with a port that is not 22 is
+  saved as `[address]:port`. Reported keys are the keys of the machine, so they count
+  for every port. But when a record of the address has this SSH port, only the
+  records with this port count.
 - **When the keys cannot be read, FOG does not sign in.** So between a code update
   and its schema step, FOG signs in to no node.
-- **"Accept new key" on the storage node page** replaces a remembered key. It takes
-  full access (`*`), and only the key that the page shows. It writes an audit row
-  with both fingerprints.
+- **"Accept new key" on the storage node page** replaces a remembered or a reported
+  key, for every record of the address that has the same offer. It takes full access
+  (`*`), and only the key that the page shows. It empties the reported keys of these
+  records, for all their addresses, because reported keys would still win. It writes
+  an audit row with both fingerprints.
 - **The API has no such action.** The safety is a person who compares the
   fingerprint with the one that the server shows. An API client would copy it from
   the answer into the next request. `approvekey` and `confirmpin` have none either.
@@ -89,8 +102,9 @@ list of allowed folders, because it does not know a pool that is about to be add
 
 - **The other key and the stored password still give a shell.** Since 2026-12-28 SSH
   checks the host key when one is saved. The first contact with a server that reports
-  no key is not checked, and neither is an address that no node record has.
-  Only a user with full access can accept a changed key: it decides which server
+  no key is not checked. Neither is an address that no node record has. That is also
+  another spelling, such as a DNS name for a node that is saved by its IP address,
+  and `FOG_TFTP_HOST` when it is not the address of a node. Only a user with full access can accept a changed key: it decides which server
   gets the password, as the address of the node does.
 - **FTP replication sends the same password without a check** of the server.
 - **The first node key of a record is accepted** with the shared storage password
@@ -118,6 +132,8 @@ list of allowed folders, because it does not know a pool that is about to be add
   node. The same after `/etc/fog` is lost.
 - A node with new SSH host keys is unknown until its installer runs. A node that was
   rebuilt also needs the approval of its new node key first.
+- A FOG server that moves to a machine whose ext-ssh2 has no SHA-256 refuses the
+  servers that it remembered with SHA-256. FOG cannot compare the keys there.
 - A second web server has no key. FOG copies no private key.
 - The uninstaller removes the line and the script. A node that is only deleted in
   FOG keeps the line until its own uninstall.

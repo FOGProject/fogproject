@@ -1632,10 +1632,10 @@ class SnapinManagement extends FOGPage
             if (!self::$FOGSSH->connect('', $StorageNode->sshPort())) {
                 throw new \Exception(
                     sprintf(
-                        '%s: %s: %s.',
+                        '%s: %s: %s',
                         _('Storage Node'),
                         $StorageNode->get('ip'),
-                        _('SSH Connection has failed')
+                        self::$FOGSSH->failureText(_('SSH Connection has failed') . '.')
                     )
                 );
             }

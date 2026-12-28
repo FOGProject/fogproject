@@ -206,6 +206,19 @@ class FOGSSH
         return $this->_hostKeyRefusal;
     }
     /**
+     * What to show or to log when connect() returned false.
+     *
+     * Not for a computer that images: the text has the address of the node.
+     *
+     * @param string $text The text of the caller.
+     *
+     * @return string The host key refusal when there is one, else $text
+     */
+    public function failureText(string $text): string
+    {
+        return '' === $this->_hostKeyRefusal ? $text : $this->_hostKeyRefusal;
+    }
+    /**
      * Sets the variable for us to use later.
      *
      * @param string $key   The key to set.
@@ -370,7 +383,7 @@ class FOGSSH
                 );
             }
             $this->_lastFailure = 'hostkey';
-            $this->_savedKeys = SshKnownKeys::at((string)$host);
+            $this->_savedKeys = SshKnownKeys::at((string)$host, (int)$port);
             $this->_lastFailure = 'connect';
             // A client that is used again must not keep the SFTP handle of the
             // server before: file calls would go to that server.
@@ -454,7 +467,7 @@ class FOGSSH
         $this->data['password'] = $tftpPass;
         $this->data['host'] = $tftpHost;
         if (!$this->connect()) {
-            throw new \Exception(_('Unable to connect to ssh'));
+            throw new \Exception($this->failureText(_('Unable to connect to ssh')));
         }
         return $this;
     }
