@@ -1160,7 +1160,8 @@ invalidUsers() {
     while IFS= read -r item; do
         [[ $item != *[$' \t,;']* ]] || item="\"$item\""
         out+="${out:+, }$item"
-    done < <({ printf '%s\n' "${names[@]}"; listNames "$global"; } | awk '!seen[$0]++')
+    # The SID: create_local_token() of Samba gives it to every login with the number 0, whatever its name.
+    done < <({ printf '%s\n' S-1-22-1-0 "${names[@]}"; listNames "$global"; } | awk '!seen[$0]++')
     REPLY="$out"
 }
 

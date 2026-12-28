@@ -217,15 +217,18 @@ newServer
 line() { grep '^ *invalid users' "$S/etc/samba/fog-shares.conf" | sed 's/.*users = //'; }
 uses() { testparm -s --section-name="$1" --parameter-name="$2" "$S/etc/samba/smb.conf" 2>/dev/null; }
 run add smb media "$media" --users 'ann,@Domain Admins' --writable
-is "$rc $(line)" '0 root, toor, "zero user"' "each account with the number 0, and no other one of group 0"
-is "$(uses media 'invalid users')" 'root toor "zero user"' "testparm shows it"
+is "$rc $(line)" '0 S-1-22-1-0, root, toor, "zero user"' "each account with the number 0, and no other one of group 0"
+is "$(uses media 'invalid users')" 'S-1-22-1-0 root toor "zero user"' "testparm shows it"
+is "$(value media who.users)" "ann|@Domain Admins" "list --json, and so the page, has the named users only"
+run list
+[[ $out == *'users: ann, "@Domain Admins"'* && $out != *S-1-22* && $out != *toor* ]] && ok || bad "list has the named users only" "$out"
 is "$(uses media 'valid users')" 'ann "@Domain Admins"' "the named users stay"
 # A share from before this line.
 sed -i '/invalid users/d' "$S/etc/samba/fog-shares.conf"
 is "$(line)" "" "a share without the line"
 run off media
 run on media
-is "$rc $(line)" '0 root, toor, "zero user"' "off and on give it the line"
+is "$rc $(line)" '0 S-1-22-1-0, root, toor, "zero user"' "off and on give it the line"
 # A guest is nobody in the share.
 run add smb guests "$S/data/my files" --guest
 is "$rc $(line | wc -l)" "0 1" "a guest share has no line"
@@ -233,16 +236,17 @@ is "$rc $(line | wc -l)" "0 1" "a guest share has no line"
 newServer
 sed -i 's/^\[global\]$/&\n\tinvalid users = fred, @wheel "Bad Group" root %U/' "$S/etc/samba/smb.conf"
 run add smb media "$media" --users ann
-is "$rc $(line)" '0 root, toor, "zero user", fred, @wheel, "Bad Group", %U' "the names of [global] stay refused, each one time"
+is "$rc $(line)" '0 S-1-22-1-0, root, toor, "zero user", fred, @wheel, "Bad Group", %U' "the names of [global] stay refused, each one time"
 run add smb guests "$S/data/my files" --guest
 is "$rc $(uses guests 'invalid users')" '0 fred @wheel "Bad Group" root %U' "a guest share keeps the ones of [global]"
 # testparm does not show the line.
 newServer
-for text in "" "\tinvalid users =\n" "\tinvalid users = toor\n" "\tinvalid users = root toor zero user\n" "\tinvalid users = root, toor\n"; do
+for text in "" "\tinvalid users =\n" "\tinvalid users = toor\n" "\tinvalid users = S-1-22-1-0 root toor zero user\n" "\tinvalid users = S-1-22-1-0, root, toor\n" \
+    "\tinvalid users = S-1-22-1-0\n" "\tinvalid users = root toor \"zero user\"\n"; do
     printf "[media]\n\tpath = %s\n$text" "$media" > "$STUB/testparm-hides"
     refused "closed for root" add smb media "$media" --users ann
 done
-printf '[media]\n\tpath = %s\n\tinvalid users = root toor "zero user"\n' "$media" > "$STUB/testparm-hides"
+printf '[media]\n\tpath = %s\n\tinvalid users = S-1-22-1-0 root toor "zero user"\n' "$media" > "$STUB/testparm-hides"
 run add smb media "$media" --users ann
 is "$rc" 0 "it accepts the form of testparm"
 # Samba would read these as something else.
@@ -256,7 +260,7 @@ done
 newServer
 printf '%s\n' 'CORP\administrator:*:0:100::/:/bin/sh' 'second:x:00:0::/:/bin/sh' > "$STUB/accounts"
 run add smb media "$media" --users ann
-is "$rc $(line)" '0 root, toor, "zero user", CORP\administrator, second' "an account of a domain with the number 0"
+is "$rc $(line)" '0 S-1-22-1-0, root, toor, "zero user", CORP\administrator, second' "an account of a domain with the number 0"
 
 newServer
 many=$(printf 'Domain Users %s,' {1..400})
@@ -345,7 +349,7 @@ for eol in with without; do
     guest only = no
     force user =
     force group =
-    invalid users = root, toor, \"zero user\"
+    invalid users = S-1-22-1-0, root, toor, \"zero user\"
     valid users = ann, @staff, DOM\\bob
     hosts allow = 10.0.5.0/24, fd00:5::/64
     hosts deny = ALL
