@@ -268,12 +268,30 @@ $('body').append('<div id="wrap"></div><div class="btn-actionbox" data-select-hi
   + '<ul class="dropdown-menu"><li><button id="one" class="dropdown-item" disabled data-hint="two rows"></button></li>'
   + '<li><button id="any" class="dropdown-item" disabled></button></li></ul>'
   + '<button id="own" title="mine" disabled></button><button id="add"></button></div>');
-const boxTable = {table: function() { return {container: function() { return $('#wrap')[0]; }}; }, rows: table.rows};
+let shown = 3;
+const boxTable = {
+  table: function() { return {container: function() { return $('#wrap')[0]; }}; },
+  rows: table.rows,
+  page: {info: function() { return {recordsDisplay: shown}; }}
+};
 const titles = () => ['main', 'one', 'any', 'own', 'add'].map(id => $('#' + id).attr('title') || '-').join();
 ticked = [];
 w.fogSyncActionBox(boxTable);
 check('no row: a button that is off says what to select', titles() === 'rows first,two rows,rows first,mine,-', titles());
 check('no row: the arrow is off, as every action in its menu', $('#arrow').prop('disabled'));
+shown = 0;
+w.fogSyncActionBox(boxTable);
+check('an empty list: only a hint of the button itself shows', titles() === '-,two rows,-,mine,-', titles());
+shown = 3;
+w.fogSyncActionBox(boxTable);
+check('the list has rows again: the hint is back', titles() === 'rows first,two rows,rows first,mine,-', titles());
+// DataTables on a selector that matches nothing: no container and no page info.
+const noTable = {
+  table: function() { return {container: function() { return null; }}; },
+  rows: table.rows,
+  page: {info: function() { return undefined; }}
+};
+check('a page without the table does not throw', w.fogSyncActionBox(noTable).length === 0);
 ticked = ['7'];
 $('#main, #any').prop('disabled', false);
 w.fogSyncActionBox(boxTable);

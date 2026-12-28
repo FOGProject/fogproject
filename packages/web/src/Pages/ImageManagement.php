@@ -206,7 +206,7 @@ class ImageManagement extends FOGPage
         $labels = [
             _('Off'),
             _('Remove dead UEFI boot entries'),
-            _('Also remove known OS entries on disconnected disks'),
+            _('Also remove disconnected disk entries'),
         ];
         // Disabled too, not only hidden, so a WIM image posts no value and
         // stores Off.
@@ -4024,10 +4024,11 @@ class ImageManagement extends FOGPage
             $reason = '' === $part['reason']
                 ? ''
                 : '<div class="text-muted">' . \Initiator::e($part['reason']) . '</div>';
+            $fs = $part['fs'] ?? $unknown;
             echo '<tr>';
             echo '<td>' . \Initiator::e($part['number']) . '</td>';
             echo '<td>' . \Initiator::e($size($part['size'])) . '</td>';
-            echo '<td>' . \Initiator::e($part['fs'] ?? $unknown) . '</td>';
+            echo '<td>' . \Initiator::e('LVM2_member' === $fs ? 'LVM' : $fs) . '</td>';
             echo '<td>' . \Initiator::e($encryption[(string)$part['encryption']] ?? $unknown) . '</td>';
             echo '<td>' . \Initiator::e($method[(string)$part['method']] ?? $unknown) . $reason . '</td>';
             echo '<td>' . \Initiator::e($flag($part['resize'])) . '</td>';

@@ -5222,10 +5222,12 @@ function fogMenuToggle(toggles, off) {
 }
 // The buttons below a list, after the page set which ones are off
 // (FOGPage::actionBox() and makeActionGroup()): the arrow is off when every
-// action in its menu is off, and a button that is off says what to select.
+// action in its menu is off, and a button that is off says what to select. A list
+// with no rows has nothing to select, so only a button's own hint shows there.
 function fogSyncActionBox(table) {
   var box = $(table.table().container()).nextAll('.btn-actionbox[data-select-hint]').first(),
-    none = !table.rows({selected: true}).count();
+    // No box: the table can be missing too, and then page.info() is undefined.
+    none = box.length && !table.rows({selected: true}).count() && table.page.info().recordsDisplay > 0;
   box.find('.dropdown-toggle-split').each(function() {
     var actions = $(this).siblings('.dropdown-menu').find('button.dropdown-item');
     if (actions.length) {
