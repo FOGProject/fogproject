@@ -864,6 +864,9 @@ abstract class BootMenuBase extends FOGBase
      *                              multicast: the Current copy on a node is
      *                              not what it sends, so Require Verified
      *                              does not filter the set
+     * @param bool          $unicastImaging true for a unicast deploy: the
+     *                              extra addresses of a node count too
+     *                              (#4182, _imagingSiteNodeIDs())
      *
      * @return array|null [StorageGroup, StorageNode], null when no scope
      *                    holds the address, its set is empty, or no group
@@ -875,9 +878,12 @@ abstract class BootMenuBase extends FOGBase
         array $prefer = [],
         ?callable $accept = null,
         ?Host $Host = null,
-        bool $archivedMulticast = false
+        bool $archivedMulticast = false,
+        bool $unicastImaging = false
     ): ?array {
-        $siteNodeIDs = NetworkScopes::siteNodeIDsForHost($Host, $ip);
+        $siteNodeIDs = $unicastImaging
+            ? self::_imagingSiteNodeIDs($Image, $ip, $Host, false)
+            : NetworkScopes::siteNodeIDsForHost($Host, $ip);
         // No scope, or an empty set: no scope hit, and no verification query.
         if ([] === $siteNodeIDs) {
             return null;
@@ -939,6 +945,43 @@ abstract class BootMenuBase extends FOGBase
             }
         }
         return $bestPreferred ?? $best;
+    }
+
+    /**
+     * The site nodes of a unicast deploy or a capture (#4182).
+     *
+     * An extra address of a node counts too, because FOS mounts the node over
+     * NFS at that address (nodeAddressForClient()). HTTPS and WIM use the
+     * primary address only. So a node that only an extra address puts in the
+     * scope is left out for a WIM image, when it serves HTTPS, and for a
+     * capture when it accepts uploads.
+     *
+     * @param Image     $Image   the image
+     * @param string    $ip      the booting client's address
+     * @param Host|null $Host    the booting host when known (#2959)
+     * @param bool      $capture true for a capture
+     *
+     * @return int[] node ids, ascending
+     */
+    private static function _imagingSiteNodeIDs(Image $Image, string $ip, ?Host $Host, bool $capture): array
+    {
+        if (ImagingEngine::WIM === $Image->get('engine')) {
+            return NetworkScopes::siteNodeIDsForHost($Host, $ip);
+        }
+        $siteNodeIDs = NetworkScopes::siteNodeIDsForHost($Host, $ip, true);
+        $overHttps = array_filter(
+            $siteNodeIDs,
+            static function (int $nodeID) use ($capture): bool {
+                $node = new StorageNode($nodeID);
+                return 1 === (int)$node->get('serveHttps')
+                    || ($capture && 1 === (int)$node->get('acceptUpload'));
+            }
+        );
+        if ([] === $overHttps) {
+            return $siteNodeIDs;
+        }
+        $byExtraOnly = array_diff($overHttps, NetworkScopes::siteNodeIDsForHost($Host, $ip));
+        return array_values(array_diff($siteNodeIDs, $byExtraOnly));
     }
 
     /**
@@ -1070,7 +1113,7 @@ abstract class BootMenuBase extends FOGBase
         string $ip,
         ?Host $Host = null
     ): ?array {
-        $siteNodeIDs = NetworkScopes::siteNodeIDsForHost($Host, $ip);
+        $siteNodeIDs = self::_imagingSiteNodeIDs($Image, $ip, $Host, true);
         if ([] === $siteNodeIDs) {
             return null;
         }
@@ -1137,7 +1180,7 @@ abstract class BootMenuBase extends FOGBase
         ) {
             return null;
         }
-        return self::scopeNode($Image, $ip, [], null, $Host);
+        return self::scopeNode($Image, $ip, [], null, $Host, false, true);
     }
 
     /**
@@ -1435,20 +1478,28 @@ abstract class BootMenuBase extends FOGBase
                 // reaches the node at its literal of that family, for NFS,
                 // FTP and the rendezvous check alike. Auto (0) keeps the
                 // node's primary address. No address in the family throws,
-                // as a missing node does above.
-                $ip = self::sessionNodeAddress(
-                    $StorageNode->get('id'),
-                    trim($StorageNode->get('ip')),
-                    (
-                        $MulticastSession && $MulticastSession->isValid()
-                    ) ? $MulticastSession->get('family') : null
-                );
+                // as a missing node does above. With no session, it is the
+                // node's address in the client's network (#4182). A TFTP
+                // render has no client: the address of the request that made
+                // it is the administrator's.
+                $primaryIP = trim($StorageNode->get('ip'));
+                $ip = $MulticastSession && $MulticastSession->isValid()
+                    ? self::sessionNodeAddress(
+                        $StorageNode->get('id'),
+                        $primaryIP,
+                        $MulticastSession->get('family')
+                    )
+                    : self::nodeAddressForClient(
+                        (int)$StorageNode->get('id'),
+                        $primaryIP,
+                        self::$renderOnly ? '' : (string)self::$remoteaddr
+                    );
                 $ftp = $ip;
                 $root = $archive['root'] ?? null;
                 $managedSource = false;
                 if (null === $root && $TaskType->isDeploy()) {
                     try {
-                        $placement = StoragePaths::placement($Image, $StorageNode, FosTlsPin::ownsHost($ip));
+                        $placement = StoragePaths::placement($Image, $StorageNode, FosTlsPin::ownsHost($primaryIP));
                     } catch (\PDOException $e) {
                         throw $e;
                     } catch (\RuntimeException $e) {

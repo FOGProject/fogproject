@@ -3575,7 +3575,9 @@ class IpxeBootMenu extends BootMenuBase
                 (string)self::$remoteaddr,
                 [],
                 null,
-                self::$Host
+                self::$Host,
+                false,
+                true
             );
             if ($scopeHit) {
                 list($StorageGroup, $StorageNode) = $scopeHit;
@@ -3642,13 +3644,20 @@ class IpxeBootMenu extends BootMenuBase
         $osfamily = $Image->getOSFamily();
         // A multicast session sent in one IP family (#2152): storage=,
         // storageip=, ftp= and the rendezvous check all use the node's
-        // literal of that family. Auto keeps the primary address.
+        // literal of that family. Auto keeps the primary address. With no
+        // session, it is the node's address in the client's network (#4182).
         try {
-            $storageip = self::sessionNodeAddress(
-                $StorageNode->get('id'),
-                $StorageNode->get('ip'),
-                $mc ? $mc->get('family') : null
-            );
+            $storageip = $mc
+                ? self::sessionNodeAddress(
+                    $StorageNode->get('id'),
+                    $StorageNode->get('ip'),
+                    $mc->get('family')
+                )
+                : self::nodeAddressForClient(
+                    (int)$StorageNode->get('id'),
+                    (string)$StorageNode->get('ip'),
+                    (string)self::$remoteaddr
+                );
         } catch (\Exception $e) {
             // The message can name a node or session; strip iPXE syntax so
             // it stays one echo line, as the deploy error paths do.
@@ -5437,6 +5446,8 @@ class IpxeBootMenu extends BootMenuBase
             },
             self::$Host,
             // The archive is verified during preparation. Current is not a candidate.
+            true,
+            // One client reads it over NFS, so an extra address counts (#4182).
             true
         );
         $node = null !== $scope ? $scope[1] : self::$Host->resolveStorageTarget($image, $type, false, $generation)['node'];
