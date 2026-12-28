@@ -820,6 +820,9 @@ class StoragePaths extends FOGBase
      * Carry a legacy edit into the default pool while the caller holds the
      * node row lock. A separately selected default keeps its own paths.
      *
+     * A change of only the FTP path also goes to the record of the node's own
+     * folder when that is not the default. So it stays the own folder (#4122).
+     *
      * @param array{ngmRootPath: string, ngmFTPPath: string} $before
      * @param array{ngmRootPath: string, ngmFTPPath: string} $after
      */
@@ -839,6 +842,18 @@ class StoragePaths extends FOGBase
                 $before['ngmRootPath'], $after['ngmRootPath'], $before['ngmFTPPath'], $after['ngmFTPPath']
             ]
         );
+        if (!self::samePath($before['ngmRootPath'], $after['ngmRootPath']) || $before['ngmFTPPath'] === $after['ngmFTPPath']) {
+            return;
+        }
+        $pools = self::statement(
+            'SELECT snpID, snpPath, snpFtpPath FROM storageNodePaths WHERE snpNodeID = ? FOR UPDATE',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        foreach ($pools as $pool) {
+            if (self::isOwnPool($pool, $before)) {
+                self::statement('UPDATE storageNodePaths SET snpFtpPath = ? WHERE snpID = ?', [$after['ngmFTPPath'], $pool['snpID']]);
+            }
+        }
     }
 
     /**
@@ -1736,6 +1751,65 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * Each folder with an extra pool that it overlaps, on any machine. One of
+     * the two is always an extra pool: two records can share the own folder.
+     *
+     * @param array $stores As storesOf() gives them.
+     * @param array $extra  The extra pools by ID, as in places().
+     *
+     * @return array<int, array{0: array, 1: array}> the folder, and the extra pool
+     */
+    private static function overlapPairs(array $stores, array $extra): array
+    {
+        $pairs = [];
+        foreach ($stores as $pool) {
+            if (null === $pool['pool'] || !isset($extra[$pool['pool']])) {
+                continue;
+            }
+            foreach ($stores as $store) {
+                if ($store['pool'] !== $pool['pool'] && self::overlaps($store['path'], $pool['path'])) {
+                    $pairs[] = [$store, $pool];
+                }
+            }
+        }
+        return $pairs;
+    }
+
+    /**
+     * The pools of a node that overlap another folder of its machine now. The
+     * rules refuse a change that makes an overlap. But a node key can join two
+     * records that were saved apart (#4122).
+     *
+     * @return array<int, string> the pool ID, 0 for the own folder with no
+     *   record => what a user reads
+     */
+    public static function overlapsOf(int $nodeID): array
+    {
+        ['nodes' => $nodes, 'stores' => $stores, 'extra' => $extra] = self::places(false);
+        $pairs = array_filter(self::overlapPairs($stores, $extra), static function (array $pair) use ($nodeID): bool {
+            return in_array($nodeID, array_column($pair, 'node'), true);
+        });
+        if (!$pairs) {
+            return [];
+        }
+        $here = self::machineOf($nodeID, $nodes, self::machineMarks(false))[0];
+        $texts = [];
+        foreach ($pairs as [$store, $pool]) {
+            if (!isset($here[$store['node']], $here[$pool['node']])) {
+                continue;
+            }
+            if ($pool['node'] === $nodeID) {
+                $texts[$pool['pool']] = $texts[$pool['pool']] ?? self::overlapText($pool['path'], $store, $nodeID);
+            }
+            if ($store['node'] === $nodeID && in_array($store['column'], ['ngmRootPath', 'ngmFTPPath', 'snpPath', 'snpFtpPath'], true)) {
+                $id = $store['pool'] ?? 0;
+                $texts[$id] = $texts[$id] ?? self::overlapText($store['path'], $pool, $nodeID);
+            }
+        }
+        return $texts;
+    }
+
+    /**
      * Lock every storage node record before a change of one, and keep how it is
      * now. assertStoresApart() takes the answer after the change. In
      * asOneChange() it is how it was before the first change.
@@ -1806,7 +1880,6 @@ class StoragePaths extends FOGBase
         if (!$extra || !isset($nodes[$nodeID])) {
             return;
         }
-        $pairs = [];
         foreach ($stores as $pool) {
             if (null === $pool['pool'] || !isset($extra[$pool['pool']])) {
                 continue;
@@ -1819,12 +1892,8 @@ class StoragePaths extends FOGBase
                     HTTPResponseCodes::HTTP_CONFLICT
                 );
             }
-            foreach ($stores as $store) {
-                if ($store['pool'] !== $pool['pool'] && self::overlaps($store['path'], $pool['path'])) {
-                    $pairs[] = [$store, $pool];
-                }
-            }
         }
+        $pairs = self::overlapPairs($stores, $extra);
         if (!$pairs) {
             return;
         }

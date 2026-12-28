@@ -10163,8 +10163,13 @@ class OpenAPI extends FOGBase
                         'problem' => [
                             'type' => 'string',
                             'nullable' => true,
-                            'description' => _('Why the state is `notready`: link, uuid, owner, writable or dev. '
+                            'description' => _('Why the state is `notready`: link, uuid, owner, writable, dev or overlap. `overlap` can also be there with another state. '
                                 . 'A client must accept a value it does not know.')
+                        ],
+                        'detail' => [
+                            'type' => 'string',
+                            'nullable' => true,
+                            'description' => _('What a person reads when the folder overlaps another folder of the same machine. It names the folders only when the user can see both storage nodes. Otherwise null.')
                         ],
                         'at' => [
                             'type' => 'integer',

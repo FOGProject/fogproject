@@ -399,12 +399,12 @@ final class StoragePools extends FOGBase
      * @param array|null $answer The whole answer of facts() or lastFacts(), null
      *                           when nothing was read yet.
      *
-     * @return array{key: string, why: ?string, problem: ?string, at: ?int, total: ?int, used: ?int, free: ?int, exported: ?bool}
+     * @return array{key: string, why: ?string, problem: ?string, detail: ?string, at: ?int, total: ?int, used: ?int, free: ?int, exported: ?bool}
      */
     public static function state(array $pool, ?array $answer): array
     {
         $state = [
-            'key' => 'unknown', 'why' => null, 'problem' => null, 'at' => $answer['at'] ?? null,
+            'key' => 'unknown', 'why' => null, 'problem' => null, 'detail' => null, 'at' => $answer['at'] ?? null,
             'total' => null, 'used' => null, 'free' => null, 'exported' => null
         ];
         if (!$pool['enabled']) {
@@ -523,12 +523,27 @@ final class StoragePools extends FOGBase
     /**
      * The rows of listing(), with the states that an answer gives.
      *
+     * An overlap with another folder comes from the records, so it needs no
+     * answer (#4122). It adds to the state and hides nothing: `detail` always has
+     * the sentence, and `problem` and the key change only when nothing worse is
+     * known.
+     *
      * @return array<int, array<string, mixed>>
      */
     private static function _withStates(int $nodeID, ?array $answer): array
     {
-        return array_map(static function (array $row) use ($answer): array {
-            return $row + ['state' => self::state($row, $answer)];
+        $overlaps = StoragePaths::overlapsOf($nodeID);
+        return array_map(static function (array $row) use ($answer, $overlaps): array {
+            $state = self::state($row, $answer);
+            $text = $overlaps[(int)$row['id']] ?? null;
+            if (null !== $text) {
+                $state['detail'] = $text;
+                $state['problem'] = $state['problem'] ?? 'overlap';
+                if (!in_array($state['key'], ['disabled', 'unknown', 'notmounted'], true)) {
+                    $state['key'] = 'notready';
+                }
+            }
+            return $row + ['state' => $state];
         }, StoragePaths::poolRows($nodeID, true));
     }
 
