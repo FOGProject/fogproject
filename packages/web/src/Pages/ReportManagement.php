@@ -281,6 +281,174 @@ class ReportManagement extends FOGPage
         return self::titleFor(str_replace('_', ' ', strtolower($short)));
     }
     /**
+     * What `show` in the URL can name: key => [tab id, filters the rows].
+     *
+     * A tile of a report opens the tab that holds its answer. When the tile
+     * counts a subset of the rows, the entry also filters them. Each report
+     * with tiles has its own list. A value that is not in it is ignored.
+     *
+     * A filter needs a second entry with the same tab and no filter: that
+     * is where "Show all" goes.
+     *
+     * @var array<string, array{string, bool}>
+     */
+    const SHOW = [];
+    /**
+     * The entry of SHOW that the URL names, or '' for none.
+     *
+     * @return string
+     */
+    protected static function shown()
+    {
+        $show = (string)filter_input(INPUT_GET, 'show');
+
+        return isset(static::SHOW[$show]) ? $show : '';
+    }
+    /**
+     * The tab that the URL opens, or '' for the first one.
+     *
+     * @return string
+     */
+    protected static function shownTab()
+    {
+        return static::SHOW[self::shown()][0] ?? '';
+    }
+    /**
+     * The entry of SHOW that filters the rows of this request, or ''.
+     *
+     * @return string
+     */
+    protected static function shownFilter()
+    {
+        $show = self::shown();
+
+        return (static::SHOW[$show][1] ?? false) ? $show : '';
+    }
+    /**
+     * This report with the same dates, on the tab of one entry of SHOW.
+     *
+     * The dates are written in the zone of the viewer, because that is how
+     * ReportWindow reads them back.
+     *
+     * @param string    $show  a key of SHOW
+     * @param \DateTime $start current lower bound
+     * @param \DateTime $end   current upper bound
+     * @param array     $more  other parameters of the report to keep
+     *
+     * @return string the URL, not escaped
+     */
+    protected static function showUrl($show, $start, $end, array $more = [])
+    {
+        return '../management/index.php?' . http_build_query(
+            [
+                'node' => 'report',
+                'sub' => 'file',
+                'f' => (string)filter_input(INPUT_GET, 'f'),
+                'start' => self::toDisplay($start)->format('Y-m-d H:i:s'),
+                'end' => self::toDisplay($end)->format('Y-m-d H:i:s')
+            ] + $more + ['show' => $show]
+        );
+    }
+    /**
+     * Gives each tile with a `show` key its link.
+     *
+     * A tile that filters and counts 0 gets none: there is no row to open.
+     *
+     * @param array     $tiles the tiles, as renderStatTiles() takes them
+     * @param \DateTime $start current lower bound
+     * @param \DateTime $end   current upper bound
+     * @param array     $more  other parameters of the report to keep
+     *
+     * @return array the tiles
+     */
+    protected static function linkTiles(array $tiles, $start, $end, array $more = [])
+    {
+        foreach ($tiles as $i => $tile) {
+            $show = $tile['show'] ?? '';
+            if (!isset(static::SHOW[$show])
+                || (static::SHOW[$show][1] && (int)$tile['value'] < 1)
+            ) {
+                continue;
+            }
+            $tiles[$i]['href'] = self::showUrl($show, $start, $end, $more);
+        }
+
+        return $tiles;
+    }
+    /**
+     * The line above a filtered table: which filter is on, and the way out.
+     *
+     * @param array     $tiles the tiles; the filter has the label of its tile
+     * @param \DateTime $start current lower bound
+     * @param \DateTime $end   current upper bound
+     * @param array     $more  other parameters of the report to keep
+     *
+     * @return string the markup, or '' when no filter is on
+     */
+    protected static function filterLine(array $tiles, $start, $end, array $more = [])
+    {
+        $filter = self::shownFilter();
+        if ('' === $filter) {
+            return '';
+        }
+        $all = (string)array_search([self::shownTab(), false], static::SHOW, true);
+
+        return sprintf(
+            '<p><strong>%s</strong> <a href="%s">%s</a></p>',
+            \Initiator::e(array_column($tiles, 'label', 'show')[$filter] ?? $filter),
+            \Initiator::e(self::showUrl($all, $start, $end, $more)),
+            \Initiator::e(_('Show all'))
+        );
+    }
+    /**
+     * The row limit warning of a report that counts its totals in SQL.
+     *
+     * A filter comes before the limit, so the count of its tile decides.
+     *
+     * @param array $totals the totals; a filter is also a key of them
+     * @param int   $max    the row limit
+     *
+     * @return string the markup, or '' when no row is cut
+     */
+    protected static function renderTotalsCap(array $totals, $max)
+    {
+        $filter = self::shownFilter();
+
+        return self::renderReportCap(
+            '' === $filter ? $totals['truncated'] : $totals[$filter] > $max,
+            $max
+        );
+    }
+    /**
+     * The window picker, which keeps a filter when the dates change.
+     *
+     * An entry of SHOW that only opens a tab is not kept: the form can choose
+     * something that opens another tab, such as a model.
+     *
+     * @param string $slug  id prefix for the form and its fields
+     * @param string $start current lower bound, 'Y-m-d H:i:s'
+     * @param string $end   current upper bound, 'Y-m-d H:i:s'
+     * @param string $extra already-escaped markup for report-specific controls
+     *
+     * @return string
+     */
+    public static function renderReportWindow(
+        $slug,
+        $start,
+        $end,
+        $extra = ''
+    ) {
+        $filter = self::shownFilter();
+        if ('' !== $filter) {
+            $extra .= sprintf(
+                '<input type="hidden" name="show" value="%s">',
+                \Initiator::e($filter)
+            );
+        }
+
+        return parent::renderReportWindow($slug, $start, $end, $extra);
+    }
+    /**
      * The rows this report serves, as a DataTables payload.
      *
      * THE SEAM THAT MAKES AN EXPORT POSSIBLE. Every report used to end its

@@ -91,6 +91,8 @@
           : d;
       }
     },
+    byHost = $('#firmware-by-host'),
+    texts = $('#firmware-by-host-texts').data() || {},
     // The shared grid setup, like every other list: Refresh, infinite scroll,
     // column visibility and a saved layout. The shared column search
     // sends its filters with the paged request.
@@ -112,17 +114,157 @@
       select: false,
       processing: true,
       serverSide: true,
-      ajax: {
-        url: base + 'getHostDeviceList',
-        type: 'post',
-        data: function(request) {
-          request.offeredOnly = offeredOnly.is(':checked');
-        }
+      ajax: readFrom('getHostDeviceList')
+    }),
+    byHostTable;
+
+  // Where a table of the Host devices card reads its rows. The checkbox above
+  // the tabs acts on both tables.
+  function readFrom(sub) {
+    return {
+      url: base + sub,
+      type: 'post',
+      data: function(request) {
+        request.offeredOnly = offeredOnly.is(':checked');
+      }
+    };
+  }
+
+  // The By host table: one row per host. The host cell of a host with
+  // reported devices holds the button that opens its devices below the row.
+  function byHostCell(d, t, row) {
+    var link = hostLink.render(d, t, row);
+    if (t !== 'display' || !(row.devices > 0)) {
+      return link;
+    }
+    return '<button type="button" class="btn btn-sm btn-link p-0 me-2'
+      + ' firmware-by-host-toggle" aria-expanded="false" aria-label="'
+      + $.escapeHtml(String(texts.devicesof || '').replace('%s', function() {
+        return d === null ? '' : String(d);
+      }))
+      + '"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>' + link;
+  }
+
+  // Never shown and always empty: the search box and the Filter button find a
+  // host by one of its devices through these columns.
+  function searchOnly(field) {
+    return {
+      data: field,
+      visible: false,
+      orderable: false,
+      className: 'noVis',
+      defaultContent: ''
+    };
+  }
+
+  // The search box skips the two counts, or a search for "2" would list each
+  // host with two devices.
+  byHost.on('preXhr.dt', function(e, settings, request) {
+    $.each(request.columns || [], function(i, column) {
+      if (column.data === 'devices' || column.data === 'updates') {
+        column.globalSearch = false;
       }
     });
+  });
+
+  byHostTable = byHost.registerTable(null, {
+    // The same order as the headers that FirmwareManagement::index() draws.
+    columns: [
+      {data: 'host', className: 'noVis', render: byHostCell},
+      escaped('manufacturer'),
+      escaped('model'),
+      escaped('hardwareModel'),
+      escaped('devices'),
+      {
+        data: 'updates',
+        render: function(d, t, row) {
+          return t === 'display' ? $.escapeHtml(row.updatesText) : d;
+        }
+      },
+      escaped('date'),
+      escaped('policy'),
+      searchOnly('device'),
+      searchOnly('vendor'),
+      searchOnly('installed'),
+      searchOnly('offered')
+    ],
+    order: [[0, 'asc']],
+    select: false,
+    processing: true,
+    serverSide: true,
+    // A row opens its devices as a child row. Responsive owns that child slot
+    // and Scroller assumes one row height, so both stay off here.
+    responsive: false,
+    scroller: false,
+    ajax: readFrom('getHostFirmwareList')
+  });
+
+  // The devices of one host, one row per device and offered release. Every
+  // cell escapes: the text comes from a machine on the network.
+  function devicesHtml(rows) {
+    var html = '<table class="table table-sm mb-0"><thead><tr>';
+    if (!rows.length) {
+      return $.escapeHtml(texts.none);
+    }
+    $.each(['device', 'vendor', 'installed', 'offered', 'decision', 'reported'], function(i, key) {
+      html += '<th>' + $.escapeHtml(texts[key]) + '</th>';
+    });
+    html += '</tr></thead><tbody>';
+    $.each(rows, function(i, row) {
+      html += '<tr>';
+      $.each([
+        row.device,
+        row.vendor,
+        row.installed,
+        row.offered,
+        row.decision,
+        row.date__display || row.date
+      ], function(j, value) {
+        html += '<td>' + $.escapeHtml(value) + '</td>';
+      });
+      html += '</tr>';
+    });
+    return html + '</tbody></table>';
+  }
+
+  byHost.on('click', '.firmware-by-host-toggle', function() {
+    var button = $(this),
+      row = byHostTable.row(button.closest('tr')),
+      open = !row.child.isShown(),
+      holder;
+    // Whole icon names: the icon audit reads the string as it is written.
+    button.attr('aria-expanded', open ? 'true' : 'false')
+      .find('i').attr('class', open ? 'fas fa-chevron-down' : 'fas fa-chevron-right');
+    if (!open) {
+      row.child.hide();
+      return;
+    }
+    holder = $('<div class="table-responsive" aria-live="polite"/>').text(texts.loading || '');
+    row.child(holder).show();
+
+    // Each answer fills the holder of its own click. Closing the row or drawing
+    // the table takes that holder out of the page, so a late answer shows
+    // nowhere.
+    function failed() {
+      holder.html('<span class="text-danger">' + $.escapeHtml(texts.failed) + '</span>');
+    }
+    $.ajax({
+      url: base + 'getHostDeviceList',
+      type: 'post',
+      dataType: 'json',
+      data: {hostID: row.data().hostID}
+    }).done(function(res) {
+      if (!res || !Array.isArray(res.data)) {
+        failed();
+        return;
+      }
+      holder.html(devicesHtml(res.data));
+    }).fail(failed);
+  });
 
   offeredOnly.on('change', function() {
     deviceTable.draw();
+    byHostTable.draw();
   });
 
   approveBtn.on('click', function() {

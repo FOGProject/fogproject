@@ -82,7 +82,7 @@ eval "$snippet"
 # shapes that matter the way a host in $mode would, so the helper's own choice
 # of query is what decides the result.
 # ---------------------------------------------------------------------------
-stubdir=$(mktemp -d)
+stubdir=$(mktemp -d) || exit 1
 trap 'rm -rf "$stubdir"' EXIT
 
 cat > "$stubdir/rpm" <<'STUB'

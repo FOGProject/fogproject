@@ -43,7 +43,7 @@ if [[ ! -f $script ]]; then
     exit 1
 fi
 
-work="$(mktemp -d)"
+work="$(mktemp -d)" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # FosTlsPin's pin of each fixture certificate.

@@ -60,7 +60,7 @@ for fn in _fogShippedReadmeSums _readmeIsFogsOwn _resolveCustomizationsDir \
     eval "$body"
 done
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 error_log="$work/error.log"

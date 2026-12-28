@@ -17,7 +17,8 @@ namespace FOG\Exception;
 
 /**
  * The error Snapin::assertFileFree() throws, code 409: a snapin in Recently
- * Deleted needs the file, or FOG could not check that (#3910).
+ * Deleted needs the file, or FOG could not check that (#3910). Also the one of
+ * Snapin::takeBackDeletes(): FOG deletes an old file of this name now.
  *
  * It is not a DuplicateKey: no snapin row names the file, and its text says
  * what to do. The text can be shown to the user as it is.

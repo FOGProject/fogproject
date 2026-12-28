@@ -63,6 +63,16 @@ class Hardware_Report extends ReportManagement
      */
     const DEFAULT_WINDOW = '-90 days';
     /**
+     * What a tile opens. See ReportManagement::SHOW.
+     *
+     * @var array<string, array{string, bool}>
+     */
+    const SHOW = [
+        'inventory' => ['hardware-report-inventory', false],
+        'make' => ['hardware-report-make', false],
+        'recorded' => ['hardware-report-inventory', true]
+    ];
+    /**
      * Display page.
      *
      * @return void
@@ -184,18 +194,30 @@ class Hardware_Report extends ReportManagement
             )
         );
 
-        echo self::renderStatTiles(
+        $tiles = [
             [
-                ['value' => $totals['records'], 'label' => _('Inventoried')],
-                ['value' => $totals['vendors'], 'label' => _('Manufacturers')],
-                ['value' => $totals['models'], 'label' => _('Models')],
-                [
-                    'value' => $totals['recorded'],
-                    'label' => _('Recorded in range')
-                ]
+                'value' => $totals['records'],
+                'label' => _('Inventoried'),
+                'show' => 'inventory'
             ],
-            4
-        );
+            [
+                'value' => $totals['vendors'],
+                'label' => _('Manufacturers'),
+                'show' => 'make'
+            ],
+            [
+                'value' => $totals['models'],
+                'label' => _('Models'),
+                'show' => 'make'
+            ],
+            [
+                'value' => $totals['recorded'],
+                'label' => _('Recorded in range'),
+                'show' => 'recorded'
+            ]
+        ];
+        echo self::renderStatTiles(self::linkTiles($tiles, $start, $end), 4);
+        $line = self::filterLine($tiles, $start, $end);
 
         echo self::tabFields(
             [
@@ -268,7 +290,8 @@ class Hardware_Report extends ReportManagement
                 [
                     'name' => _('Inventory'),
                     'id' => 'hardware-report-inventory',
-                    'generator' => function () {
+                    'generator' => function () use ($line) {
+                        echo $line;
                         // The whole record, not a summary of it. Five
                         // columns show by default and the other 28 are
                         // behind the Column Visibility button, which is
@@ -279,7 +302,8 @@ class Hardware_Report extends ReportManagement
                     }
                 ]
             ],
-            0
+            0,
+            self::shownTab()
         );
 
         echo '</div>';
@@ -295,7 +319,15 @@ class Hardware_Report extends ReportManagement
      */
     protected function reportRows()
     {
-        Route::listem('inventory');
+        if ('recorded' === self::shownFilter()) {
+            [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
+            Route::listem(
+                'inventory',
+                InventoryStats::recordedFilter($start, $end)
+            );
+        } else {
+            Route::listem('inventory');
+        }
 
         // Decoded rather than echoed straight through, because exportAll()
         // needs the rows as data and Route hands its payload back encoded.

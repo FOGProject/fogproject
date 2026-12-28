@@ -345,7 +345,7 @@ fi
 # from a live server, where every PXE client then stopped at "Permission
 # denied". The leaf is FOG's when it chains to ${PKI_root_ca_cert}.
 if command -v openssl >/dev/null 2>&1; then
-    PWC="$(mktemp -d)"
+    PWC="$(mktemp -d)" || exit 1
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=FOG Server CA" \
         -keyout "$PWC/ca.key" -out "$PWC/ca.pem" >/dev/null 2>&1
     openssl req -newkey rsa:2048 -nodes -subj "/CN=fog.example.org" \

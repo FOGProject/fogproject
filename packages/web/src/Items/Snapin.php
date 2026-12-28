@@ -19,6 +19,7 @@ use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinFileProtected;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
+use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -450,7 +451,8 @@ class Snapin extends FOGController
      * @throws SnapinSaveException
      * @throws DuplicateKey another snapin row names this uploaded file on
      *                      the group, or a unique key refused the insert
-     * @throws SnapinFileProtected a snapin in Recently Deleted needs the file
+     * @throws SnapinFileProtected a snapin in Recently Deleted needs the file,
+     *                             or an old file of its name is being deleted
      */
     public static function uploadAndCreate(array $post, array $files, ?array $verifiedFile = null)
     {
@@ -569,6 +571,7 @@ class Snapin extends FOGController
                 self::$FOGSSH->put($src, $tmp);
                 // The transfer can take minutes, so ask again.
                 self::assertFileFree($snapinfile, $storagegroup, $StorageNode, 'file');
+                self::takeBackDeletes([$snapinfile], $storagegroup, $StorageNode);
             } catch (\Throwable $e) {
                 self::_removeTempFile($StorageNode, $tmp, true);
                 throw $e;
@@ -695,6 +698,57 @@ class Snapin extends FOGController
             return true;
         }
         return $count > 0;
+    }
+    /**
+     * Cancels the queued deletes of files that an upload puts in place now, so
+     * that the delete of an older snapin never removes the new file. Call it
+     * when the files are on the node under a temporary name: a node that does
+     * not answer then keeps the queued delete.
+     *
+     * @param string[] $files        the sanitized file names
+     * @param int      $storagegroup the group the upload goes to
+     * @param object   $StorageNode  the node the upload goes to
+     *
+     * @throws SnapinFileProtected code 409 when FOG deletes one of the old
+     *                             files now, or when Recently Deleted holds a
+     *                             delete of one
+     *
+     * @return void
+     */
+    public static function takeBackDeletes(array $files, int $storagegroup, $StorageNode): void
+    {
+        $places = StoragePaths::snapinPlaces(
+            (object)[
+                'id' => (int)$StorageNode->get('id'),
+                'name' => (string)$StorageNode->get('name'),
+                'ip' => (string)$StorageNode->get('ip'),
+                'storagegroupID' => $storagegroup,
+                'ftppath' => (string)$StorageNode->get('ftppath'),
+                'snapinpath' => (string)$StorageNode->get('snapinpath')
+            ]
+        );
+        $queue = new FileDeleteQueueManager();
+        $groups = array_column($places, 0);
+        $heldFile = $queue->heldSnapinFile($files, $groups);
+        if (null !== $heldFile) {
+            throw new SnapinFileProtected(
+                sprintf(
+                    _('A snapin in Recently Deleted still needs the file %s. Delete it there for good, or use another file name. If you do not see it there, ask an administrator. The file is not replaced.'),
+                    $heldFile
+                ),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        $busyFile = $queue->releaseSnapinFiles($files, $groups);
+        if (null !== $busyFile) {
+            throw new SnapinFileProtected(
+                sprintf(
+                    _('The storage server is deleting an old file with the name %s now. Try again later.'),
+                    $busyFile
+                ),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
     }
     /**
      * Refuses an upload that would replace a file that another snapin needs:
@@ -1197,7 +1251,8 @@ class Snapin extends FOGController
      * @throws DuplicateKey              a snapin row names one of the
      *                                   files at this place
      * @throws SnapinFileProtected       a snapin in Recently Deleted needs
-     *                                   one of the files
+     *                                   one of the files, or an old file of
+     *                                   one of the names is being deleted
      * @throws \RuntimeException         SSH connect / mkdir / put / rename
      *                                   failure
      */
@@ -1289,6 +1344,9 @@ class Snapin extends FOGController
             // The transfers can take minutes, so ask again: a remote pick or
             // a create can take a name in that time (#3089).
             $assertAllFree();
+            // For every file, before the first one moves, so a refusal
+            // replaces nothing.
+            self::takeBackDeletes(array_column($transfers, 'basename'), $storagegroup, $StorageNode);
             foreach ($staged as $tmp => $dest) {
                 self::_replaceFile($tmp, $dest);
                 unset($staged[$tmp]);

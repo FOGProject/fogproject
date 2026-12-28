@@ -61,7 +61,7 @@ if [[ ${1:-} != --as-root ]]; then
     is "$(awk 'NF == 1 && $1 ~ /^(checkRootCodeParent|configureUsers|configureMySql|downloadplugins)$/ { print $1; exit }' "$REPO/bin/installfog.sh")" \
         "checkRootCodeParent" "the folders above are checked before anything changes or stops"
 
-    WORK="$(mktemp -d)"
+    WORK="$(mktemp -d)" || exit 1
     chmod 0755 "$WORK"
     trap 'rm -rf "$WORK"' EXIT
     if ! bash "$HERE/lib/ns-root.sh" --probe 2>/dev/null; then

@@ -45,7 +45,7 @@ if [[ ${1:-} != --as-root ]]; then
     fi
     is "$(grep -rlE 'fog-service-code' "$REPO/packages" "$REPO/lib" 2>/dev/null)" "" \
         "no helper of the web server user knows the command"
-    WORK="$(mktemp -d)"
+    WORK="$(mktemp -d)" || exit 1
     chmod 0755 "$WORK"
     trap 'rm -rf "$WORK"' EXIT
     if ! bash "$HERE/lib/ns-root.sh" --probe 2>/dev/null; then

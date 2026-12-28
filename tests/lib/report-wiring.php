@@ -21,6 +21,7 @@
  */
 
 require_once __DIR__ . '/route-source.php';
+require_once __DIR__ . '/pages-filter-input-fixture.php';
 
 /**
  * The checks shared by every report built on ADR 0030's panel helpers.
@@ -318,6 +319,102 @@ class FogReportWiring
             strpos($js, 'form[data-report-window]')
             < strpos($js, "typeof Chart === 'undefined'")
         );
+    }
+
+    /**
+     * The rules of the `show` parameter that need no rows.
+     *
+     * tests/report-tiles-db.test.php follows the link of each tile.
+     *
+     * @param FogChecks $t       the check collector
+     * @param string    $class   unqualified class name, e.g. 'Snapin_Report'
+     * @param array     $wanted  the keys of SHOW that filter the rows
+     * @param array     $builder [rollup class, row builder] when the filter
+     *                           is in the SQL of the rows
+     *
+     * @return void
+     */
+    public static function checkTiles($t, $class, array $wanted = [], array $builder = [])
+    {
+        $fq = 'FOG\\Reports\\' . $class;
+        $map = constant($fq . '::SHOW');
+        $call = static function ($method, array $args = []) use ($fq) {
+            return FogTestHarness::callStatic($fq, $method, $args);
+        };
+        $was = $GLOBALS['filter_input_fixture'] ?? null;
+        $get = static function (array $fields) {
+            $GLOBALS['filter_input_fixture'] = [INPUT_GET => $fields + ['f' => 'YWJj']];
+        };
+        // A viewer five or six hours behind the storage zone. The link names
+        // the same instants as the tile that carries it.
+        FogTestHarness::setStatic('FOGBase', 'TimeZone', 'UTC');
+        FogTestHarness::setStatic('FOGBase', '_displayTimeZone', new \DateTimeZone('America/Chicago'));
+        $start = new \DateTime('2026-03-01 04:05:06', new \DateTimeZone('UTC'));
+        $end = new \DateTime('2026-07-05 23:59:59', new \DateTimeZone('UTC'));
+
+        $t->check("$class: SHOW holds the filters", [] === array_diff($wanted, array_keys($map)));
+        foreach ($map as $show => [$tab]) {
+            $filters = in_array($show, $wanted, true);
+            $get(['show' => $show]);
+            $tile = ['value' => 1, 'label' => 'A&B', 'show' => $show];
+            $href = (string)($call('linkTiles', [[$tile], $start, $end, ['model' => 'id:7']])[0]['href'] ?? '');
+            parse_str((string)parse_url($href, PHP_URL_QUERY), $query);
+            $bounds = [];
+            foreach (['start', 'end'] as $bound) {
+                $bounds[] = $call('viewerDate', [$query[$bound] ?? ''])->getTimestamp();
+                unset($query[$bound]);
+            }
+            $t->check(
+                "$class: the link of $show is this report, got $href",
+                ['node' => 'report', 'sub' => 'file', 'f' => 'YWJj', 'model' => 'id:7', 'show' => $show] === $query
+            );
+            $t->check(
+                "$class: and it reads back as the same window",
+                [$start->getTimestamp(), $end->getTimestamp()] === $bounds
+            );
+            $none = $call('linkTiles', [[['value' => 0] + $tile], $start, $end]);
+            $t->check(
+                "$class: $show with the value 0 is " . ($filters ? 'no link' : 'a link'),
+                $filters === !isset($none[0]['href'])
+            );
+            $line = $call('filterLine', [[$tile], $start, $end]);
+            $plain = array_search([$tab, false], $map, true);
+            $t->check(
+                "$class: $show " . ($filters ? 'names its filter and the way out' : 'has no filter line'),
+                $filters
+                    ? 0 === strpos($line, '<p><strong>A&amp;B</strong> <a href="../management/index.php?node=report&amp;sub=file')
+                        && false !== strpos($line, "&amp;show=$plain\">Show all</a>")
+                    : '' === $line
+            );
+            $t->check(
+                "$class: new dates " . ($filters ? 'keep' : 'drop') . " show=$show",
+                $filters === (false !== strpos(
+                    $call('renderReportWindow', ['gate', '2026-01-01 00:00:00', '2026-01-02 00:00:00']),
+                    '<input type="hidden" name="show" value="' . $show . '">'
+                ))
+            );
+            if ($filters && [] !== $builder) {
+                $sql = FogTestHarness::callStatic($builder[0], $builder[1], [$show]);
+                preg_match_all('/:[a-z_]+/i', $sql, $hits);
+                $t->check(
+                    "$class: the rows of $show are filtered in SQL and bind each placeholder once",
+                    $sql !== FogTestHarness::callStatic($builder[0], $builder[1])
+                    && $hits[0] === array_unique($hits[0])
+                );
+            }
+        }
+        foreach (['nope', '', '"><b>'] as $bad) {
+            $get(['show' => $bad]);
+            $t->check(
+                "$class: show=" . json_encode($bad) . ' is ignored',
+                ['', '', ''] === [$call('shown'), $call('shownTab'), $call('shownFilter')]
+                && '' === $call('filterLine', [[], $start, $end])
+                && false === strpos($call('renderReportWindow', ['gate', '', '']), 'name="show"')
+            );
+        }
+
+        FogTestHarness::setStatic('FOGBase', '_displayTimeZone', null);
+        $GLOBALS['filter_input_fixture'] = $was;
     }
 
     /**

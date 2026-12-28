@@ -35,7 +35,7 @@ given() { grep -qxF -- "$(printf 'path %q' "$1")" "$CHOWN_LOG" && ok "$2" || bad
 kept() { ! grep -qxF -- "$(printf 'path %q' "$1")" "$CHOWN_LOG" && ok "$2" || bad "$2"; }
 none() { [[ ! -s $CHOWN_LOG ]] && ok "$1" || bad "$1 (chown ran: $(head -n 3 "$CHOWN_LOG"))"; }
 
-tmp=$(mktemp -d)
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 stub="$tmp/stub"
 mkdir "$stub"

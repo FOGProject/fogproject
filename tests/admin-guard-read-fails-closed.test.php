@@ -67,11 +67,20 @@ class AdminGuardReadFixture
      * @var string
      */
     public $failUsers = '';
+    /**
+     * Which read of `users` breaks at the fetch, after the statement ran:
+     * the names of $failUsers, or 'special' for the read of the users of the
+     * special account types.
+     *
+     * @var string
+     */
+    public $fetchUsers = '';
 }
 $fx = new AdminGuardReadFixture();
 $db->responder = function ($sql, $params) use ($fx, $db) {
     $flat = preg_replace('/\s+/', ' ', trim($sql));
     $db->error = false;
+    $db->fetchError = false;
     if (false !== strpos($flat, 'FROM `roleUserAssoc` WHERE')) {
         $projection = (string)substr($flat, 0, (int)strpos($flat, ' FROM'));
         if ('SELECT `ruaID`' === $projection && 'fail' === $fx->idRead) {
@@ -97,9 +106,18 @@ $db->responder = function ($sql, $params) use ($fx, $db) {
                 $column = $extra;
             }
         }
+        $special = false !== strpos($flat, 'WHERE `uType` IN');
         if ($column === $fx->failUsers) {
             $db->error = 'Table users is not readable';
             return [];
+        }
+        if (($special ? 'special' : $column) === $fx->fetchUsers) {
+            $db->fetchError = 'Table users broke while it was read';
+            return [];
+        }
+        // User 2 is the one of a special account type.
+        if ($special) {
+            return [['uID' => 2]];
         }
         if ('uAuthSource' === $column) {
             return [['uID' => 1, 'uAuthSource' => ''], ['uID' => 2, 'uAuthSource' => '']];
@@ -212,6 +230,56 @@ foreach (['uID', 'uAuthSource', 'uAPIOnly', 'uType', 'uDisabled'] as $column) {
     );
 }
 $fx->failUsers = '';
+
+// A read of `users` that breaks at the fetch sets ->error only then. Before
+// the fix it counted as no rows: no users meant no local administrator to
+// protect, and no special users meant they counted as administrators.
+$localGuard = static function () {
+    try {
+        Authorization::assertLocalAdminRemains(['excludeUsers' => [1]]);
+    } catch (\Exception $e) {
+        return $e->getMessage();
+    }
+    return '';
+};
+$fx->fetchUsers = 'uID';
+$got = $userGuard();
+$t->check(
+    "the users read breaks at the fetch: the delete is refused for that reason, got '$got'",
+    false !== strpos($got, 'could not read users')
+);
+$got = $localGuard();
+$t->check(
+    "the users read breaks at the fetch: the last-local-administrator guard refuses, got '$got'",
+    false !== strpos($got, 'could not read users')
+);
+$fx->fetchUsers = '';
+$got = $localGuard();
+$t->check("healthy read: user 2 is left, so the change is allowed, got '$got'", '' === $got);
+
+// The same with a special account type, whose users do not count. User 2 is
+// one, so without user 1 nobody is left.
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'USER_TYPES_FILTER',
+    static function ($arguments) {
+        $arguments['types'][] = 9;
+    }
+);
+$got = $localGuard();
+$t->check(
+    "special type, healthy read: excluding the only other administrator is refused, got '$got'",
+    false !== strpos($got, 'This would leave no account')
+);
+foreach (['uID', 'special'] as $read) {
+    $fx->fetchUsers = $read;
+    $got = $localGuard();
+    $t->check(
+        "special type, the $read read of users breaks at the fetch: refused, got '$got'",
+        false !== strpos($got, 'could not read users')
+    );
+}
+$fx->fetchUsers = '';
+FogTestHarness::setStatic('FOGBase', 'HookManager', new \FOG\Base\HookManager());
 
 // deletemass()'s own id read, before the guard. Before the fix a failed read
 // gave the guard no ids, the guard returned at once, and the DELETE ran on

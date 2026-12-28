@@ -62,6 +62,15 @@ class Snapin_Report extends ReportManagement
      */
     const TOP_SNAPINS = 8;
     /**
+     * What a tile opens. See ReportManagement::SHOW.
+     *
+     * @var array<string, array{string, bool}>
+     */
+    const SHOW = [
+        'runs' => ['snapin-report-runs', false],
+        'failed' => ['snapin-report-runs', true]
+    ];
+    /**
      * Display page.
      *
      * @return void
@@ -112,21 +121,34 @@ class Snapin_Report extends ReportManagement
             SnapinStats::MAX_ROWS
         );
 
-        echo self::renderStatTiles(
+        $tiles = [
             [
-                ['value' => $totals['runs'], 'label' => _('Snapin runs')],
-                [
-                    'value' => $totals['failures'],
-                    'label' => _('Failed'),
-                    // Painted red only when there are any. A zero on a red
-                    // card reads as a problem rather than as the absence of
-                    // one.
-                    'warn' => true
-                ],
-                ['value' => $totals['snapins'], 'label' => _('Snapins used')],
-                ['value' => $totals['hosts'], 'label' => _('Machines')]
+                'value' => $totals['runs'],
+                'label' => _('Snapin runs'),
+                'show' => 'runs'
+            ],
+            [
+                'value' => $totals['failures'],
+                'label' => _('Failed'),
+                // Painted red only when there are any. A zero on a red
+                // card reads as a problem rather than as the absence of
+                // one.
+                'warn' => true,
+                'show' => 'failed'
+            ],
+            [
+                'value' => $totals['snapins'],
+                'label' => _('Snapins used'),
+                'show' => 'runs'
+            ],
+            [
+                'value' => $totals['hosts'],
+                'label' => _('Machines'),
+                'show' => 'runs'
             ]
-        );
+        ];
+        echo self::renderStatTiles(self::linkTiles($tiles, $start, $end));
+        $line = self::filterLine($tiles, $start, $end);
 
         echo self::tabFields(
             [
@@ -184,12 +206,14 @@ class Snapin_Report extends ReportManagement
                 [
                     'name' => _('Runs'),
                     'id' => 'snapin-report-runs',
-                    'generator' => function () {
+                    'generator' => function () use ($line) {
+                        echo $line;
                         $this->render(12, 'snapinreport-table');
                     }
                 ]
             ],
-            0
+            0,
+            self::shownTab()
         );
 
         echo '</div>';
@@ -207,6 +231,11 @@ class Snapin_Report extends ReportManagement
     {
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
         $rows = SnapinStats::runs($start, $end);
+        // Before the filter: the cap cuts the runs, not the failures.
+        $truncated = count($rows) >= SnapinStats::MAX_ROWS;
+        if ('failed' === self::shownFilter()) {
+            $rows = array_filter($rows, [SnapinStats::class, 'isFailure']);
+        }
 
         // The task's own status column knows about reboot/retry and about
         // a payload that never ran at all (hash_mismatch/timeout/
@@ -263,7 +292,7 @@ class Snapin_Report extends ReportManagement
         // dropped; the name it produces is true either way.
         return [
             'data' => $data,
-            'truncated' => count($rows) >= SnapinStats::MAX_ROWS
+            'truncated' => $truncated
         ];
     }
 }

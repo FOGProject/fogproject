@@ -3,7 +3,7 @@
 
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)"
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf -- "$work"' EXIT
 
 if [[ ! -r $root/lib/common/storage-pool-aliases.sh ]]; then

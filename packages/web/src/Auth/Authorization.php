@@ -270,7 +270,7 @@ class Authorization extends FOGBase
         ],
         // The Firmware page (#2457, phase 3). Every sub is listed: without an
         // entry, _subToAction() maps a sub to firmware.view or firmware.edit,
-        // which no role can hold. Reading the page and its grid takes
+        // which no role can hold. Reading the page and its grids takes
         // host.view, as the Firmware tab does. approve, exclude and clear
         // take firmware.approve on both verbs, as requestpin maps to
         // task.task on both: one approval flashes the whole fleet.
@@ -279,6 +279,7 @@ class Authorization extends FOGBase
             'list' => 'host.view',
             'getfirmwarelist' => 'host.view',
             'gethostdevicelist' => 'host.view',
+            'gethostfirmwarelist' => 'host.view',
             'approve' => 'firmware.approve',
             'exclude' => 'firmware.approve',
             'clear' => 'firmware.approve',
@@ -4480,16 +4481,13 @@ class Authorization extends FOGBase
             }
             $sql .= ' WHERE `uType` IN (' . implode(',', $names) . ')';
         }
-        $db = self::$DB->query(self::guardSql($sql), [], $params);
         // A failed read of the special user types counted them as
-        // administrators: refuse (#3351).
-        if ($db->error) {
-            self::refuseGuardUnreadable('users');
-        }
-        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // administrators (#3351), and a read that broke at the fetch counted
+        // as no users at all, so nobody was left to protect. _guardRows()
+        // looks after the fetch and refuses both.
+        $rows = self::_guardRows('users', $sql, $params);
         $ids = [];
-        // A failed fetch reads as no rows; see rolesHolding() (#2658).
-        foreach ($rows ?: [] as $row) {
+        foreach ($rows as $row) {
             $ids[] = (int)$row['uID'];
         }
         return $ids;

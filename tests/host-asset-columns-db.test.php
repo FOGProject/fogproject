@@ -50,6 +50,9 @@ if (getenv('ASSET_GRID_DB')) {
     if ($kind === 'firmware') {
         (new \ReflectionClass(FirmwareManagement::class))->newInstanceWithoutConstructor()->getHostDeviceList();
     }
+    if ($kind === 'firmwarehosts') {
+        (new \ReflectionClass(FirmwareManagement::class))->newInstanceWithoutConstructor()->getHostFirmwareList();
+    }
     if ($kind === 'association') {
         $page = (new \ReflectionClass(GroupManagement::class))->newInstanceWithoutConstructor();
         $obj = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
@@ -220,6 +223,7 @@ $baseKeys = [
     'scheduled' => 'hostLink',
     'association' => 'mainLink',
     'firmware' => 'host',
+    'firmwarehosts' => 'host',
 ];
 foreach ($baseKeys as $kind => $baseKey) {
     $visibleColumns = $requestColumns;
@@ -264,7 +268,7 @@ foreach ($baseKeys as $kind => $baseKey) {
     $tags = $tagOf(['order' => [['column' => 2, 'dir' => 'desc']]]);
     $t->check("$kind sorts on a hidden asset column", isset($tags[1]) && $tags[0] === 'INV-0057');
 
-    if ($kind === 'pending' || $kind === 'firmware') {
+    if (in_array($kind, ['pending', 'firmware', 'firmwarehosts'], true)) {
         continue;
     }
     $payload = json_decode($call(['columns' => $visibleColumns], false, $kind, true)['body'], true);
@@ -301,6 +305,24 @@ $t->check('firmware keeps both releases when sorting and paging on a tied tag',
     && ($firmwareFirst['recordsTotal'] ?? null) === 4
     && ($firmwareFirst['data'][0]['decision'] ?? null) === 'excluded'
     && ($firmwareNext['data'][0]['decision'] ?? null) === 'approved');
+
+// The site limit of the two Host devices lists. RouteQuery skips the limit in
+// the CLI, so only this request path shows that the page passes it on.
+$pdo->exec("INSERT INTO `hostFirmware` (`hfHostID`, `hfDeviceID`, `hfName`) VALUES (4, 'tpm', 'TPM')");
+$read = static function (array $request, bool $scoped, string $kind) use ($call): array {
+    return (array)json_decode($call($request, $scoped, $kind)['body'], true);
+};
+$everyHost = $read([], false, 'firmwarehosts');
+$siteHosts = $read([], true, 'firmwarehosts');
+$t->check('By host lists every host, by name, with no site limit',
+    [2, 3, 4, 1] === $ids($everyHost) && 4 === ($everyHost['recordsTotal'] ?? null));
+$t->check('By host lists only the hosts of the site, in the rows and both counts',
+    [2, 3, 1] === $ids($siteHosts) && 3 === ($siteHosts['recordsTotal'] ?? null)
+    && 3 === ($siteHosts['recordsFiltered'] ?? null));
+$t->check('the devices of a host outside the site limit give no row',
+    [] === ($read(['hostID' => 4], true, 'firmware')['data'] ?? null)
+    && 1 === count($read(['hostID' => 4], false, 'firmware')['data'] ?? [])
+    && 1 === count($read(['hostID' => 2], true, 'firmware')['data'] ?? []));
 
 $response = $call(['search' => ['value' => '0042']], true, 'export');
 $csv = fopen('php://temp', 'w+b');

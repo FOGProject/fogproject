@@ -55,7 +55,7 @@ fi
 mount -t tmpfs none /opt >/dev/null 2>&1 \
     || { echo "SKIP: could not place a tmpfs over /opt"; exit 0; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 PASS=0; FAIL=0
 ok()    { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
@@ -134,7 +134,7 @@ if [[ $hmac != "$want" ]]; then echo '{"error":"bad signature"}'; exit 0; fi
 case "$STUB_MODE" in
     refuse) echo '{"error":"no storage node is registered at this address"}'; exit 0 ;;
 esac
-d="$(mktemp -d)"
+d="$(mktemp -d)" || exit 1
 printf '%s' "$csr" | openssl base64 -d -A > "$d/req.csr"
 if [[ $STUB_MODE == mismatch ]]; then
     openssl req -new -newkey rsa:2048 -nodes -subj "/CN=other" -keyout "$d/o.key" -out "$d/req.csr" >/dev/null 2>&1

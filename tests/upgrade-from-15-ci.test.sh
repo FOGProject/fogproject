@@ -80,7 +80,7 @@ esac
 
 fail() { echo "  FAIL  $*"; exit 1; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 cleanup() {
     # Files the container wrote belong to its www-data; they are a+rwX here.
     rm -rf "$WORK" 2>/dev/null || true

@@ -16,7 +16,7 @@
 # Exit status 0 = pass, 1 = fail.
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 unset FOG_TEST_PART FOG_TEST_LIST FOG_TEST_DSN
 

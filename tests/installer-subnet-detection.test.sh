@@ -38,7 +38,7 @@ INPUT="$REPO/lib/common/input.sh"
 
 [[ -f $FUNCS && -f $INPUT ]] || { echo "ERROR: installer sources not found under $REPO/lib/common" >&2; exit 1; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0
