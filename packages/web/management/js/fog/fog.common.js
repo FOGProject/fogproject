@@ -5739,9 +5739,21 @@ function fogMeasureScroller(dt) {
  * page length) runs as before. Installed once, on the prototype, the same way
  * as fogMemoizeResponsiveMeasure().
  *
+ * The row height is skipped too while a details row is open. Scroller clones
+ * the first rows and takes the height of the second one, which can be the
+ * details row. It then sizes the scroll range as rows x that height, and the
+ * list ends in blank space. Scroller measures on every window resize, a phone
+ * that rotates or hides its address bar included, so the guard is here and not
+ * in FOG's own callers.
+ *
+ * The info line is corrected for the same row. Scroller reads "Showing N" off
+ * the scroll position as if everything above it were rows, so the height of a
+ * details row put N past the last row ("Showing 13 to 3 of 3"). While a
+ * details row is open, _info() is told the row that is at the top of the box.
+ *
  * @return {void}
  */
-function fogGuardScrollerRowHeight() {
+function fogGuardScroller() {
   var Scroller = $.fn.dataTable ? $.fn.dataTable.Scroller : null;
   if (!Scroller || !Scroller.prototype ||
     typeof Scroller.prototype.measure !== 'function' ||
@@ -5753,8 +5765,11 @@ function fogGuardScrollerRowHeight() {
   var original = Scroller.prototype.measure;
   Scroller.prototype.measure = function() {
     var auto = this.s.autoHeight,
-      empty = !this.s.dt.aiDisplay.length;
-    if (empty && this.s._fogRowHeight) {
+      empty = !this.s.dt.aiDisplay.length,
+      // Children of this body only: a table nested in a details row has its
+      // own Scroller, or none.
+      open = $(this.s.dt.nTBody).children('tr.child').length > 0;
+    if ((empty || open) && this.s._fogRowHeight) {
       this.s.autoHeight = false;
     }
     try {
@@ -5764,6 +5779,47 @@ function fogGuardScrollerRowHeight() {
       if (!empty) {
         this.s._fogRowHeight = this.s.heights.row;
       }
+    }
+  };
+  var info = Scroller.prototype._info;
+  Scroller.prototype._info = function() {
+    // Most lists: nothing is open, and no row is measured.
+    if (!$(this.s.dt.nTBody).children('tr.child').length) {
+      return info.apply(this, arguments);
+    }
+    var rows = this.s.dt.nTBody.children,
+      view = this.dom.scroller.getBoundingClientRect(),
+      place = -1,
+      first = null,
+      last = this.s.lastScrollTop,
+      topRow = this.s.topRowFloat,
+      rect, i;
+    // Read the first row off the drawn rows, not off the scroll position:
+    // Scroller moves the table by its height, which holds the details too.
+    // A details row belongs to the parent row above it.
+    for (i = 0; i < rows.length && first === null; i++) {
+      place += rows[i].classList.contains('child') ? 0 : 1;
+      rect = rows[i].getBoundingClientRect();
+      if (rect.bottom > view.top + 1 && rect.top < view.bottom) {
+        first = this.s.dt._iDisplayStart + place;
+      }
+    }
+    // No drawn row in view: a jump that has not been redrawn yet.
+    if (first === null) {
+      return info.apply(this, arguments);
+    }
+    try {
+      // Both of Scroller's ways to the first row are pointed at it. The small
+      // fractions keep its floor() from losing a row to float error. The last
+      // number still counts the rows that fit in the box, the ones the details
+      // push out of view included.
+      this.s.lastScrollTop = this.s.baseScrollTop +
+        (first - this.s.baseRowTop) * this.s.heights.row + 0.001;
+      this.s.topRowFloat = first + 0.000001;
+      return info.apply(this, arguments);
+    } finally {
+      this.s.lastScrollTop = last;
+      this.s.topRowFloat = topRow;
     }
   };
 }
@@ -6622,7 +6678,7 @@ $.fn.registerTable = function(onSelect, opts) {
 
   // Idempotent; every grid calls this and only the first does any work.
   fogMemoizeResponsiveMeasure();
-  fogGuardScrollerRowHeight();
+  fogGuardScroller();
 
   // Resolved on the first rowCallback; see the note there.
   var unadjustedTable = null;
