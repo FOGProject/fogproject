@@ -72,6 +72,7 @@ $lay($web . '/commons', $tree . '/commons', ['init.php', 'base.inc.php', 'text.p
 $lay($web . '/management', $tree . '/management', ['index.php', 'login.php']);
 $lay($web . '/api', $tree . '/api', ['index.php']);
 $lay($web . '/service', $tree . '/service', ['getversion.php', 'checkcredentials.php']);
+$lay($web . '/status', $tree . '/status', ['freespace.php']);
 $lay($web, $tree, []);
 
 $name = wsafeSetup();
@@ -308,7 +309,16 @@ foreach (['XMLHttpRequest', 'AjaxPageLink', '0'] as $with) {
             && 'application/json' === ($r['headers']['content-type'] ?? '')
     );
 }
-foreach (['//evil.example/x', '/\\evil.example/x', 'https://evil.example/x', "/\t/evil.example", ''] as $uri) {
+$t->check('failed read: the local login page gives the page too', $isPage($ask('node=home', [], '', 'management/login.php')));
+// FOGURLRequests reads status/*.php with the user's cookie and no header.
+foreach (['status/freespace.php', 'service/getversion.php'] as $file) {
+    $r = $ask('', [], '', $file);
+    $t->check(
+        "failed read: $file gets the JSON without the header",
+        503 === $r['status'] && $json === $r['body'] && $r['signedin']
+    );
+}
+foreach (['//evil.example/x','/\\evil.example/x', 'https://evil.example/x', "/\t/evil.example", ''] as $uri) {
     $r = $ask('node=home', ['REQUEST_URI' => $uri]);
     $t->check(
         'an address that is not a path here is not in the page: ' . json_encode($uri),
@@ -322,6 +332,7 @@ $t->check(
 );
 $r = $ask('node=home', ['PROBE_NO_PAGE' => '1']);
 $t->check('a fault while the page is built still gives the 503', 503 === $r['status'] && $json === $r['body']);
+$t->check('and the log has the cause', false !== strpos($r['log'], 'FOG requirePlugins: no page'));
 
 // Only a sign-out goes on without the plugins.
 $refused = [

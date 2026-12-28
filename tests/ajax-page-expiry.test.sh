@@ -59,7 +59,6 @@ function openPage(headers) {
         redirectedPage() { return null; },
         clearAllIntervals() {},
         reinitialize() {},
-        pageAddress() { return target; },
         renderPage() {
             assert.ok(headers['X-FOG-Stylesheets'], 'Only a valid fragment can be rendered');
         }

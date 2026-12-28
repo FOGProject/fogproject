@@ -1,9 +1,10 @@
 #!/bin/sh
-# A page load that fails in the browser gives the page back and says why. The
-# page stayed gray behind a spinner, because doPageLoad() had no fail handler.
+# A page load that fails in the browser leaves the old page alive and says
+# why. The page stayed gray behind a spinner, because doPageLoad() had no fail
+# handler, and its timers were stopped before the new page was there.
 #
-# The whole page loader of fog.common.js runs here in node, on a stand-in for
-# jQuery whose requests the test answers.
+# The request list, the timer list and the whole page loader of fog.common.js
+# run here in node, on a stand-in for jQuery whose requests the test answers.
 #
 # Usage: sh tests/page-load-failure-js.test.sh
 # Exit status 0 = pass or skip, 1 = fail.
@@ -14,12 +15,18 @@ fi
 cd "$(dirname "$0")/.." || exit 1
 node - <<'JS'
 const text = require('fs').readFileSync('packages/web/management/js/fog/fog.common.js', 'utf8');
-const from = text.indexOf('  var ajaxPageLoading = false;');
-const end = text.indexOf('  function renderPage(req){', from);
-if (from < 0 || end < 0) {
-    console.error('FAIL: the page loader is not found');
-    process.exit(1);
-}
+const cut = (start, end) => {
+    const from = text.indexOf(start);
+    const to = text.indexOf(end, from);
+    if (from < 0 || to < 0) {
+        console.error('FAIL: fog.common.js has no "' + start + '"');
+        process.exit(1);
+    }
+    return text.slice(from, to);
+};
+const source = cut('$.xhrPool = {', '/**\n * Resolvable edit conflicts.')
+    + cut('var intervals = [];', '/**\n *  Handle \'ajax-ified\' links.')
+    + cut('  var ajaxPageLoading = false;', '  function renderPage(req){');
 const fails = [];
 const same = (what, want, got) => {
     if (JSON.stringify(want) !== JSON.stringify(got)) {
@@ -28,11 +35,16 @@ const same = (what, want, got) => {
 };
 const base = '/fog/management/index.php';
 
-// One browser tab on the host list.
-const open = () => {
-    const tab = { overlays: 0, locked: false, content: 'old', toasts: [], requests: [], pushed: [] };
+// One browser tab on the host list, with one open menu branch. renderPage
+// stands for the scripts of a new page.
+const open = (renderPage = () => {}) => {
+    const tab = { overlays: 0, locked: false, content: 'old', menuOpen: true, toasts: [], requests: [], reloads: 0, left: [] };
     const location = new URL('https://fog.example' + base + '?node=host');
     const go = url => { location.href = new URL(url, location.href).href; };
+    location.reload = () => { tab.reloads++; };
+    location.assign = url => { tab.left.push(url); };
+    const timers = new Map();
+    let settings = {};
     const wrapper = {
         setLoading: on => { tab.overlays = on ? tab.overlays + 1 : 0; },
         empty: () => wrapper,
@@ -44,37 +56,77 @@ const open = () => {
     };
     // Any other element answers itself to every call.
     const other = new Proxy(function() {}, { get: () => other, apply: () => other });
-    const $ = what => ({ '#ajaxPageWrapper': wrapper, body: body }[what] || other);
-    $.notify = (title, message, type) => tab.toasts.push([title, message, type]);
-    $.xhrPool = { abortAll: () => tab.requests.filter(r => !r.over).forEach(r => r.fail({}, 'abort')) };
-    $.ajax = () => {
-        const request = { over: false };
-        const promise = {};
-        ['done', 'fail'].forEach(way => {
-            let handler = () => {};
-            promise[way] = fn => { handler = fn; return promise; };
-            request[way] = (...args) => { request.over = true; handler(...args); };
-        });
-        tab.requests.push(request);
-        return promise;
+    // Holds no link, so a page load collapses it.
+    const branch = {
+        find: () => [],
+        removeClass: () => { tab.menuOpen = false; return branch; },
+        children: () => other,
     };
-    const window = { location };
-    const history = { pushState: (state, title, url) => { tab.pushed.push([state.target, url]); go(url); } };
+    const each = items => ({ each: fn => items.slice().forEach((item, i) => fn.call(item, i, item)) });
+    const $ = what => {
+        if (Array.isArray(what)) {
+            return each(what);
+        }
+        return { '#ajaxPageWrapper': wrapper, body: body, '.sidebar-menu .nav-item.menu-open': each([branch]) }[what]
+            || (what === branch ? branch : other);
+    };
+    $.notify = (title, message, type) => tab.toasts.push([title, message, type]);
+    $.ajaxSetup = options => { settings = options; };
+    $.ajax = (url, options = {}) => {
+        const handlers = { done: [], fail: [], always: [] };
+        const request = { url, over: false };
+        const end = (way, args) => {
+            if (request.over) {
+                return;
+            }
+            request.over = true;
+            handlers[way].concat(handlers.always).forEach(fn => fn(...args));
+            settings.complete(request);
+        };
+        ['done', 'fail', 'always'].forEach(way => {
+            request[way] = fn => { handlers[way].push(fn); return request; };
+        });
+        request.answer = (data, headers = { 'X-FOG-Stylesheets': '[]' }) => end(
+            'done',
+            [data, 'success', { getResponseHeader: name => headers[name] || null }]
+        );
+        request.breaks = (answer = { status: 0 }) => end('fail', [answer, 'error', '']);
+        request.abort = () => end('fail', [{ status: 0 }, 'abort', 'abort']);
+        settings.beforeSend(request);
+        tab.requests.push(request);
+        return request;
+    };
+    const window = { location, setInterval: fn => { timers.set(timers.size + 1, fn); return timers.size; } };
+    const history = {
+        pushState: (state, title, url) => go(url),
+        replaceState: (state, title, url) => go(url),
+    };
     const loader = new Function(
-        '$', 'window', 'history', 'document', 'reinitialize', 'clearAllIntervals', 'renderPage',
-        text.slice(from, end) + 'return { load: doPageLoad, busy: () => ajaxPageLoading };'
-    )($, window, history, { title: '' }, () => {}, () => {}, () => {});
+        '$', 'window', 'history', 'document', 'clearInterval', 'reinitialize', 'renderPage',
+        source + 'return { load: doPageLoad, busy: () => ajaxPageLoading };'
+    )($, window, history, { title: '' }, id => timers.set(id, null), () => {}, () => renderPage(tab));
     return Object.assign(tab, {
-        load: url => loader.load(url, other),
-        back: url => { go(url); window.onpopstate({ state: { target: url } }); },
-        last: () => tab.requests[tab.requests.length - 1],
+        $,
+        history,
+        every: window.setInterval,
+        every5s: fn => window.setInterval(fn),
+        tick: () => [...timers.values()].forEach(fn => fn && fn()),
+        click: query => { loader.load(base + query, other); return tab.requests[tab.requests.length - 1]; },
+        back: query => {
+            go(base + query);
+            window.onpopstate({ state: { target: base + query } });
+            return tab.requests[tab.requests.length - 1];
+        },
         state: () => ({
-            overlays: tab.overlays, locked: tab.locked, busy: loader.busy(),
-            content: tab.content, address: location.pathname + location.search,
+            overlays: tab.overlays, locked: tab.locked, busy: loader.busy(), content: tab.content,
+            address: location.search, menuOpen: tab.menuOpen, reloads: tab.reloads,
         }),
     });
 };
-const page = (address, content) => ({ overlays: 0, locked: false, busy: false, content, address });
+const page = (address, content, more = {}) => Object.assign(
+    { overlays: 0, locked: false, busy: false, content, address, menuOpen: true, reloads: 0 },
+    more
+);
 const generic = 'The page could not be loaded. Try again.';
 
 const answers = [
@@ -85,32 +137,99 @@ const answers = [
 ];
 for (const [what, answer, toast] of answers) {
     const tab = open();
-    tab.load(base + '?node=image');
-    same(what + ': loading', { overlays: 1, locked: true, busy: true }, (({ overlays, locked, busy }) => ({ overlays, locked, busy }))(tab.state()));
-    tab.last().fail(answer, 'error', '');
-    same(what + ': the old page is back', page(base + '?node=host', 'old'), tab.state());
+    const load = tab.click('?node=image');
+    same(what + ': loading', page('?node=host', 'old', { overlays: 1, locked: true, busy: true }), tab.state());
+    load.breaks(answer);
+    same(what + ': the old page is back', page('?node=host', 'old'), tab.state());
     same(what + ': one toast', [toast], tab.toasts);
-    same(what + ': no history entry', [], tab.pushed);
 }
 
 // The second click aborts the first load, whose handler runs inside the second.
-const twice = open();
-twice.load(base + '?node=image');
-twice.load(base + '?node=snapin');
-same('an aborted load shows nothing', [], twice.toasts);
-same('and leaves the loading state to the next one', [true, true, true],
-    [twice.state().overlays > 0, twice.state().locked, twice.state().busy]);
-twice.last().done('new', 'success', { getResponseHeader: () => '[]' });
-same('which then loads', page(base + '?node=snapin', 'new'), twice.state());
+{
+    const tab = open();
+    tab.click('?node=image');
+    const load = tab.click('?node=snapin');
+    same('an aborted load shows nothing', [], tab.toasts);
+    same('and leaves the loading state to the next one', [true, true, true],
+        [tab.state().overlays > 0, tab.state().locked, tab.state().busy]);
+    load.answer('new');
+    same('which then loads', page('?node=snapin', 'new', { menuOpen: false }), tab.state());
+}
 
-// Back changes the address before the load, so a failure changes it back.
-twice.back(base + '?node=host');
-twice.last().fail({ status: 0 }, 'error', '');
-same('a failed Back keeps the page and its address', page(base + '?node=snapin', 'new'), twice.state());
+// The timers of the old page: they run until the new page is here, not longer.
+{
+    const seen = [];
+    const tab = open(t => t.every5s(() => seen.push('new page')));
+    tab.every5s(() => { seen.push('poll on ' + tab.content); tab.$.ajax('poll').fail(() => seen.push('poll ended on ' + tab.content)); });
+    tab.click('?node=image').breaks();
+    tab.tick();
+    same('the old page polls after a failed load', ['poll on old'], seen);
+    tab.requests[tab.requests.length - 1].answer('');
+    seen.length = 0;
+    const load = tab.click('?node=image');
+    tab.tick();
+    load.answer('new');
+    same('a poll that started during the load ends before the new content', ['poll on old', 'poll ended on old'], seen);
+    seen.length = 0;
+    tab.tick();
+    same('then only the timer of the new page runs', ['new page'], seen);
+}
+
+// A signed-out answer: a full navigation, and the old page is not touched.
+{
+    const tab = open();
+    tab.click('?node=image').answer('form', {});
+    same('a signed-out answer opens the page in full', [base + '?node=image'], tab.left);
+    same('and leaves the content', 'old', tab.state().content);
+}
+
+// Back changes the address before the load.
+{
+    const tab = open();
+    tab.click('?node=image').answer('new');
+    tab.back('?node=host').breaks();
+    same('a failed Back reloads the page of the address', page('?node=host', 'new', { menuOpen: false, reloads: 1 }), tab.state());
+    same('without a toast', [], tab.toasts);
+}
+{
+    const tab = open();
+    tab.back('?node=user');
+    tab.click('?node=image').breaks();
+    same('Back that did not load, then a failed click: reload', page('?node=user', 'old', { reloads: 1 }), tab.state());
+    same('and no toast', [], tab.toasts);
+}
+{
+    const tab = open();
+    tab.back('?node=user').answer('user');
+    tab.click('?node=image').breaks();
+    same('Back that loaded, then a failed click: no reload', page('?node=user', 'user', { menuOpen: false }), tab.state());
+    same('but a toast', 1, tab.toasts.length);
+}
+// An overview page puts the selected item in the address by itself.
+{
+    const tab = open();
+    tab.history.replaceState(null, '', base + '?node=image&sub=overview&id=5');
+    tab.click('?node=host').breaks();
+    same('a failed click keeps the address that an overview page set', page('?node=image&sub=overview&id=5', 'old'), tab.state());
+}
+
+// The list of requests: an abort can start a new request, which stays in it.
+{
+    const tab = open();
+    ['one', 'two', 'three'].forEach(url => tab.$.ajax(url));
+    tab.$.xhrPool.abortAll();
+    same('every request of the list is aborted', [true, true, true], tab.requests.map(r => r.over));
+    let again = null;
+    tab.$.ajax('poll').always(() => { again = tab.$.ajax('again'); });
+    tab.$.xhrPool.abortAll();
+    same('one that an abort started goes on', false, again.over);
+    tab.$.xhrPool.abortAll();
+    same('and stays in the list for the next time', true, again.over);
+}
 
 if (fails.length) {
     console.error('FAIL\n  - ' + fails.join('\n  - '));
     process.exit(1);
 }
-console.log('ok  a failed page load gives the page back');
+console.log('ok  a failed page load leaves the old page alive');
 JS

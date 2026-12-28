@@ -8447,9 +8447,12 @@ var AJAX_PAGE_LOADING_ENABLED = true;
 $.xhrPool = { pool: [] };
 
 $.xhrPool.abortAll = function() {
-  $(this.pool).each(function(i, jqXHR) {   //  cycle through list of recorded connection
-    jqXHR.abort();  //  aborts connection
-    $.xhrPool.pool.splice(i, 1); //  removes from list by index
+  // The list is emptied first: an abort runs the handlers of that request,
+  // and one that starts a new request must not lose it from the list.
+  var pool = this.pool;
+  this.pool = [];
+  pool.forEach(function(jqXHR) {
+    jqXHR.abort();
   });
 };
 
@@ -9043,15 +9046,11 @@ function clearAllIntervals(){
   if(!AJAX_PAGE_LOADING_ENABLED) return;
 
   var ajaxPageLoading = false;
-  // The address of the page that is on the screen. Back and Forward change
-  // the address first, so a load that fails has to put this one back.
-  var shownPage = pageAddress();
+  // Back and Forward change the address before the page. True from then until
+  // a page is shown: the address and the page on the screen do not agree.
+  var addressMoved = false;
 
   reinitialize();
-
-  function pageAddress(){
-    return window.location.pathname + window.location.search + window.location.hash;
-  }
 
   window.onpopstate = function(event){
     var target = event.state && event.state.target;
@@ -9067,6 +9066,7 @@ function clearAllIntervals(){
         return this.href === window.location.href;
       });
     }
+    addressMoved = true;
     doPageLoad(target, targetElement, false);
   };
 
@@ -9090,21 +9090,9 @@ function clearAllIntervals(){
     $("body").addClass("scroll-lock");
     $("html, body").animate({ scrollTop: 0 }, 300);
 
-    // Prepare to display new page
-    clearAllIntervals();
+    // Cancels an earlier page load too. The timers of the old page run on until
+    // the new one is here, because the old page stays when the load fails.
     $.xhrPool.abortAll();
-
-    // AL4 treeview visibility is gated purely by the .menu-open class on the
-    // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
-    // branch that does not contain the target link. AL4's own expand animation
-    // leaves an inline "display:block" on the .nav-treeview; removing the class
-    // alone would leave that inline style winning over the CSS, so strip it too.
-    $(".sidebar-menu .nav-item.menu-open").each(function(){
-      if($(this).find(targetElement).length === 0){
-        $(this).removeClass('menu-open')
-          .children('.nav-treeview').removeAttr('style');
-      }
-    });
 
     // Load the page asynchronously.
     $.ajax(targetPage, {
@@ -9122,6 +9110,10 @@ function clearAllIntervals(){
         window.location.assign(targetPage);
         return;
       }
+      // End the old page: what it started while this one loaded, then its
+      // timers, so that neither meets the new content.
+      $.xhrPool.abortAll();
+      clearAllIntervals();
       var ajaxPageWrapper = $("#ajaxPageWrapper");
       ajaxPageWrapper.empty().html(data);
 
@@ -9129,7 +9121,7 @@ function clearAllIntervals(){
       var pageTitle = req.getResponseHeader('X-FOG-PageTitle');
       if(pageTitle !== null) document.title = decodeURIComponent(pageTitle);
       if(shouldPushState) history.pushState({ target: targetPage }, document.title, targetPage);
-      shownPage = pageAddress();
+      addressMoved = false;
 
       // Reinitialize, render and display the new page.
       reinitialize();
@@ -9140,6 +9132,18 @@ function clearAllIntervals(){
       $("body").removeClass("scroll-lock");
 
       ajaxPageLoading = false;
+
+      // AL4 treeview visibility is gated purely by the .menu-open class on the
+      // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
+      // branch that does not contain the target link. AL4's own expand animation
+      // leaves an inline "display:block" on the .nav-treeview; removing the class
+      // alone would leave that inline style winning over the CSS, so strip it too.
+      $(".sidebar-menu .nav-item.menu-open").each(function(){
+        if($(this).find(targetElement).length === 0){
+          $(this).removeClass('menu-open')
+            .children('.nav-treeview').removeAttr('style');
+        }
+      });
 
       // Update the sidebar. AL4: active highlights the .nav-link; parent
       // branches get .menu-open (which the CSS expands) and their own .nav-link
@@ -9159,10 +9163,12 @@ function clearAllIntervals(){
       $("body").removeClass("scroll-lock");
       ajaxPageLoading = false;
 
-      // The old page stays, so its address must too: the page's own scripts
-      // read the node and the id from there.
-      if (!shouldPushState) {
-        history.pushState({ target: shownPage }, document.title, shownPage);
+      // The page's own scripts read the node and the id from the address, so
+      // the old page must not stay under another one. The reload shows the
+      // page of the address, or the server's own answer to it.
+      if (addressMoved) {
+        window.location.reload();
+        return;
       }
 
       var res = req.responseJSON || {};

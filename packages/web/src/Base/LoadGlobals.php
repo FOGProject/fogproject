@@ -68,7 +68,10 @@ class LoadGlobals extends FOGBase
                 // has. Nobody is signed in for it, and the session stays.
                 $currentUser = new User(0);
             } elseif (!self::_isSignOut(get_included_files())) {
-                self::requirePlugins(true);
+                // JSON for any other script: FOGURLRequests reads status/*.php
+                // of this server with the user's cookie, and it does not send
+                // X-Requested-With.
+                self::requirePlugins(self::_isManagement(get_included_files()));
             }
         }
         /*
@@ -121,8 +124,8 @@ class LoadGlobals extends FOGBase
         // to this global.
         //
         // Without the plugins it would refuse and end a legal impersonation,
-        // for the reason above. Nobody is signed in then, so it waits. A
-        // sign-out ends the impersonation itself, in management/index.php.
+        // for the reason above. Only a sign-out has a user then, and it ends
+        // the impersonation itself, in management/index.php.
         if (!self::$pluginsUnread) {
             Identity::bind();
         }
@@ -162,15 +165,26 @@ class LoadGlobals extends FOGBase
         self::$_loadedglobals = true;
     }
     /**
+     * Does management/index.php run? management/login.php includes it, so it
+     * is in the list for both. See DatabaseManager::isPluginRoute() for why
+     * the list of files says which script runs, and not SCRIPT_NAME.
+     *
+     * @param string[] $files the files that PHP runs, get_included_files()
+     *
+     * @return bool
+     */
+    private static function _isManagement(array $files): bool
+    {
+        return count(preg_grep('#/management/index\.php$#D', $files)) > 0;
+    }
+    /**
      * Is this request a sign-out, and nothing else?
      *
      * It is the one request of a signed-in user that goes on without the
      * plugins, so it must not reach any other code. $node is the value that
      * management/index.php tests, read once by Initiator::startInit(): a
      * second read of the query could see another node. That file always ends
-     * the request for this node. management/login.php includes it, so it is in
-     * the list for both. See DatabaseManager::isPluginRoute() for why the
-     * list of files says which script runs, and not SCRIPT_NAME.
+     * the request for this node.
      *
      * No sub: FOGPage::__construct() answers configure, authorize and
      * requestClientInfo for any node, before the sign-out runs.
@@ -185,7 +199,7 @@ class LoadGlobals extends FOGBase
         global $sub;
         return 'logout' === $node
             && '' === (string)$sub
-            && count(preg_grep('#/management/index\.php$#D', $files)) > 0;
+            && self::_isManagement($files);
     }
     /**
      * Initializes directly.

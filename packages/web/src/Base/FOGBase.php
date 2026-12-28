@@ -1320,8 +1320,9 @@ abstract class FOGBase
      * needs a sign-in must not go on without the plugins (#3909). A request
      * that needs none goes on. Route answers for the API.
      *
-     * @param bool $page Whether a request without X-Requested-With gets an
-     *                   HTML page. The header has any value: the page loader
+     * @param bool $page Whether a person can be reading the answer, so that a
+     *                   request without X-Requested-With gets an HTML page.
+     *                   The header has any value: the page loader
      *                   of fog.common.js sends its own, and shows the JSON
      *                   error as a toast.
      *
@@ -1338,6 +1339,9 @@ abstract class FOGBase
             } catch (\Throwable $e) {
                 // The request must still end here, so it gets the JSON.
                 $html = '';
+                // error_log(), not logFault(): that one reads the storage zone
+                // from the database, which just failed.
+                error_log('FOG requirePlugins: ' . $e->getMessage());
             }
             if ('' !== $html) {
                 HTTPResponseCodes::breakHead(
