@@ -197,6 +197,23 @@
     });
 
     // ----------------------------------------------------
+    // SSH HOST KEY (ADR 0070)
+    // Shown only after FOG refused the key of the server. The button posts the
+    // key that the page shows, and the server accepts only that one.
+    var hostKeyAccept = $('.accept-ssh-host-key');
+
+    hostKeyAccept.on('click', function() {
+        hostKeyAccept.prop('disabled', true);
+        $.apiCall('POST', pinBase + 'accepthostkey&id=' + Common.id, {key: $(this).data('key')}, function(err) {
+            hostKeyAccept.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $.reloadKeepingToasts();
+        });
+    });
+
+    // ----------------------------------------------------
     // ADDRESSES TAB (#2152)
     // One form, two actions: the hidden addressaction field says which.
     // The page reloads on success so the list shows the stored rows.

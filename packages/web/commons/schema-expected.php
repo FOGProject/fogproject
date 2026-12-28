@@ -1560,6 +1560,22 @@ return [
                 'nshMachine' => 'text NOT NULL',
             ],
         ],
+        'nodeSshKnownKeys' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `nodeSshKnownKeys` ( `nskID` int(11) NOT NULL AUTO_INCREMENT, `nskNodeID` int(11) NOT NULL, `nskAddress` varchar(250) NOT NULL, `nskType` varchar(64) NOT NULL, `nskAlgo` varchar(8) NOT NULL, `nskFingerprint` varchar(64) NOT NULL, `nskTime` datetime NOT NULL, `nskNewType` varchar(64) DEFAULT NULL, `nskNewAlgo` varchar(8) DEFAULT NULL, `nskNewFingerprint` varchar(64) DEFAULT NULL, `nskNewTime` datetime DEFAULT NULL, PRIMARY KEY (`nskID`), UNIQUE KEY `nskNodeAddress` (`nskNodeID`,`nskAddress`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'nskID' => 'int(11) NOT NULL',
+                'nskNodeID' => 'int(11) NOT NULL',
+                'nskAddress' => 'varchar(250) NOT NULL',
+                'nskType' => 'varchar(64) NOT NULL',
+                'nskAlgo' => 'varchar(8) NOT NULL',
+                'nskFingerprint' => 'varchar(64) NOT NULL',
+                'nskTime' => 'datetime NOT NULL',
+                'nskNewType' => 'varchar(64) DEFAULT NULL',
+                'nskNewAlgo' => 'varchar(8) DEFAULT NULL',
+                'nskNewFingerprint' => 'varchar(64) DEFAULT NULL',
+                'nskNewTime' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'notifyEvents' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `notifyEvents` ( `neID` int(11) NOT NULL AUTO_INCREMENT, `neName` varchar(255) NOT NULL, PRIMARY KEY (`neID`), UNIQUE KEY `name` (`neName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

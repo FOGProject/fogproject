@@ -6,6 +6,30 @@ accepted, 2026-12-26 (#3995). The maintainer chose a key that is dedicated to
 reading. It builds on ADR 0059 (the key of a node) and ADR 0037 (keys are in
 `/etc`). Nothing uses the key before the next step of #3995.
 
+## Amended 2026-12-28 — `FOGSSH` checks the host key too
+
+`FOGSSH` reads the saved host keys for the address of a storage node, and compares
+the server that answers with them before it signs in. When none matches, the server
+gets no password and no key signature.
+
+- **A key that the node reported counts first** (D5). Another key is refused until
+  the installer of the node reports again.
+- **A server that reports no key is remembered.** A NAS cannot run the installer.
+  After the first sign-in that worked, its key goes into `nodeSshKnownKeys`, for the
+  node record and its address. The first contact itself is not checked. A key that
+  the node reports later deletes the remembered one.
+- **The pool reader still trusts only a reported key.** A remembered key came from
+  the network, so it never goes into `niSshHostKeys`.
+- **Two node records with one address:** the keys of both count.
+- **When the keys cannot be read, FOG does not sign in.** So between a code update
+  and its schema step, FOG signs in to no node.
+- **"Accept new key" on the storage node page** replaces a remembered key. It takes
+  `storagenode.edit`, and only the key that the page shows. It writes an audit row
+  with both fingerprints.
+- **The API has no such action.** The safety is a person who compares the
+  fingerprint with the one that the server shows. An API client would copy it from
+  the answer into the next request. `approvekey` and `confirmpin` have none either.
+
 ## Context
 
 A user who adds a storage pool must not type a UUID. So the main server has to
@@ -63,8 +87,10 @@ list of allowed folders, because it does not know a pool that is about to be add
 
 ## What this does not protect
 
-- **The other key and the stored password still give a shell**, without a check of
-  the host key. This decision does not change them.
+- **The other key and the stored password still give a shell.** Since 2026-12-28 SSH
+  checks the host key when one is saved. The first contact with a server that reports
+  no key is not checked, and neither is an address that no node record has.
+- **FTP replication sends the same password without a check** of the server.
 - **The first node key of a record is accepted** with the shared storage password
   and the right source address (ADR 0059). The host keys are as good as that.
 - **An sshd with `AcceptEnv *`** (not a default) lets the holder of the key set

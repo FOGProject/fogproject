@@ -548,6 +548,8 @@ const TABLE = [
     'NodeReportOps' => 'Net',
     // The SSH host keys of a node (#3995), stored by NodeReportOps.
     'NodeSshHostKeys' => 'Net',
+    // Compares the server that FOGSSH reaches with those keys (ADR 0070).
+    'SshKnownKeys' => 'Net',
     // Reads storage folders on their node with those keys (#3995).
     'PoolReader' => 'Net',
     // The marked shares of the nodes (#3818): the store that the operation

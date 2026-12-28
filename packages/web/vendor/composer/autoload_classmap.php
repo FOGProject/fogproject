@@ -450,6 +450,7 @@ return array(
     'FOG\\Net\\ReportToken' => $baseDir . '/src/Net/ReportToken.php',
     'FOG\\Net\\SiteBootFiles' => $baseDir . '/src/Net/SiteBootFiles.php',
     'FOG\\Net\\SnapinTransfer' => $baseDir . '/src/Net/SnapinTransfer.php',
+    'FOG\\Net\\SshKnownKeys' => $baseDir . '/src/Net/SshKnownKeys.php',
     'FOG\\Net\\TaskBootArm' => $baseDir . '/src/Net/TaskBootArm.php',
     'FOG\\Net\\UploadToken' => $baseDir . '/src/Net/UploadToken.php',
     'FOG\\Pages\\ActivityManagement' => $baseDir . '/src/Pages/ActivityManagement.php',

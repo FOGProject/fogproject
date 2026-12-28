@@ -119,7 +119,13 @@ final class NodeSshHostKeys extends FOGBase
         // The count of the UPDATE is 0 when the same keys are there already.
         $st = $link->prepare('SELECT COUNT(*) FROM `nodeIdentities`' . $where);
         $st->execute($bind);
-        return (int)$st->fetchColumn() > 0;
+        $isStored = (int)$st->fetchColumn() > 0;
+        $st->closeCursor();
+        if ($isStored) {
+            // The reported keys win over the ones of a first contact.
+            SshKnownKeys::forget($nodes);
+        }
+        return $isStored;
     }
 
     /**
