@@ -965,12 +965,14 @@ class FileDeleter extends FOGService
         $touched = false;
         try {
             if (!self::$FOGSSH->connect('', $port)) {
+                $why = self::$FOGSSH->failureText('');
                 return self::_outcome(
                     self::FAILED,
                     sprintf(
-                        "%s: %s.\n\t - %s.",
+                        "%s: %s.%s\n\t - %s.",
                         _('Failed to SSH to Storage Node Named'),
                         $StorageNode->name,
+                        '' === $why ? '' : "\n\t - " . $why,
                         _('Will retry on the next cycle')
                     ),
                     true

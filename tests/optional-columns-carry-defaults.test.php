@@ -290,6 +290,14 @@ $storageRequired = [
     'syncnow' => [
         'snpath' => true, 'snstate' => true, 'sntime' => true, 'snseen' => true
     ],
+    // Another raw-SQL store, not a model: SshKnownKeys::remember() writes it
+    // with one INSERT that always names these columns (ADR 0070). A row
+    // without the key of the server would refuse the right one. So they stay
+    // bare on purpose.
+    'nodesshknownkeys' => [
+        'nskaddress' => true, 'nsktype' => true, 'nskalgo' => true,
+        'nskfingerprint' => true, 'nsktime' => true
+    ],
     // The target insert always names the captured SFTP root. There is no
     // default path that a delayed image delete can safely use.
     'filedeletetargets' => ['fdtroot' => true],

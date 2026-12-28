@@ -2484,7 +2484,18 @@ class TaskQueue extends TaskingElement
         self::$FOGSSH->host = $this->StorageNode->get('ip');
         // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
         if (!self::$FOGSSH->connect('', $this->StorageNode->sshPort())) {
-            throw new \Exception(_('Unable to connect to ssh during move upload'));
+            // The answer goes to the computer that images, so the refusal, which
+            // has the address of the node, goes to the log only.
+            $text = _('Unable to connect to ssh during move upload');
+            self::logFault(
+                sprintf(
+                    'Task %d: storage node %s: %s',
+                    (int)$this->Task->get('id'),
+                    $this->StorageNode->get('name'),
+                    self::$FOGSSH->failureText($text)
+                )
+            );
+            throw new \Exception($text);
         }
     }
     /**

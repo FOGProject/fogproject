@@ -49,6 +49,10 @@ class FdeSsh
         $this->connects++;
         return $this->up;
     }
+    public function failureText(string $text): string
+    {
+        return $text;
+    }
     public function sftp_stat($path)
     {
         // The .mntcheck of the image folder is there (#3682).

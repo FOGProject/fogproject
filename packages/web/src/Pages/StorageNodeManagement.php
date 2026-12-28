@@ -29,6 +29,7 @@ use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NodeIdentity;
 use FOG\Net\NodeShares;
+use FOG\Net\SshKnownKeys;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\RemotePull;
@@ -634,6 +635,9 @@ class StorageNodeManagement extends FOGPage
             // A successful key login does not verify the password used by FTP.
             $ssh->usekey = false;
             if (!$ssh->connect('', $sshPort)) {
+                if ($ssh->lastFailure() === 'hostkey') {
+                    return $ssh->hostKeyRefusal();
+                }
                 if ($ssh->lastFailure() === 'login') {
                     return sprintf('%s: %s@%s', _('The node refused the SSH login for'), $user, $ip);
                 }
@@ -651,7 +655,11 @@ class StorageNodeManagement extends FOGPage
                 $ssh->disconnect();
                 $ssh->usekey = true;
                 // FOG falls back to the verified password when the key is refused.
-                if ($ssh->connect('', $sshPort) && $ssh->authMethod() !== 'key') {
+                $ok = $ssh->connect('', $sshPort);
+                if ($ssh->lastFailure() === 'hostkey') {
+                    return $ssh->hostKeyRefusal();
+                }
+                if ($ok && $ssh->authMethod() !== 'key') {
                     return sprintf(
                         '%s: %s. %s',
                         _('The node accepted the password but not the FOG SSH key'),
@@ -1353,6 +1361,12 @@ class StorageNodeManagement extends FOGPage
                 'reportKeyState',
                 _('Report Key')
             ) => $this->_reportKeyHtml(),
+            // Which key FOG expects from the SSH server of the node (ADR 0070).
+            self::makeLabel(
+                $labelClass,
+                'sshHostKeyState',
+                _('SSH Host Key')
+            ) => $this->_sshHostKeyHtml(),
             self::makeLabel(
                 $labelClass,
                 'graphcolor',
@@ -3400,7 +3414,8 @@ class StorageNodeManagement extends FOGPage
      *
      * The button shows only for a pending key, and it posts the fingerprint
      * shown, so a key that arrives after the page was drawn is not approved
-     * by mistake.
+     * by mistake. When the node has reported SSH host keys, only a user with
+     * full access gets it: see approvekeyPost().
      *
      * @return string
      */
@@ -3410,7 +3425,7 @@ class StorageNodeManagement extends FOGPage
             $key = NodeIdentity::stateOf((int)$this->obj->get('id'));
         } catch (\Throwable $e) {
             // A key table that cannot be read must not blank the whole tab.
-            $key = ['state' => 'none', 'fingerprint' => '', 'pending' => ''];
+            $key = ['state' => 'none', 'fingerprint' => '', 'pending' => '', 'hasHostKeys' => false];
         }
         $text = [
             'none' => _('Not enrolled'),
@@ -3422,13 +3437,15 @@ class StorageNodeManagement extends FOGPage
             . '<div class="d-flex align-items-center gap-2 mt-1">'
             . '<code class="text-break' . ('pending' === $key['state'] ? '' : ' d-none')
             . '" id="reportKeyPending">' . \Initiator::e($key['pending']) . '</code>'
-            . self::makeButton(
-                'approve-report-key',
-                _('Approve pending key'),
-                'btn btn-primary' . ('pending' === $key['state'] ? '' : ' d-none'),
-                'type="button" data-fingerprint="' . \Initiator::e($key['pending'])
-                . '" data-enrolled="' . \Initiator::e(_('Enrolled')) . '"'
-            )
+            . ('pending' === $key['state'] && $key['hasHostKeys'] && !Authorization::can('*')
+                ? '<span>' . _('A user with full access can approve this key.') . '</span>'
+                : self::makeButton(
+                    'approve-report-key',
+                    _('Approve pending key'),
+                    'btn btn-primary' . ('pending' === $key['state'] ? '' : ' d-none'),
+                    'type="button" data-fingerprint="' . \Initiator::e($key['pending'])
+                    . '" data-enrolled="' . \Initiator::e(_('Enrolled')) . '"'
+                ))
             . '</div>';
     }
 
@@ -3447,6 +3464,9 @@ class StorageNodeManagement extends FOGPage
      * fingerprint is the one that waits now.
      *
      * The sub takes storagenode.edit on a POST (Authorization::_subToAction).
+     * When the node has reported SSH host keys, the approval takes full access,
+     * like accepthostkeyPost(): it empties these keys and deletes the saved ones
+     * beside them. So it decides which server gets the storage password next.
      *
      * @return void
      */
@@ -3458,9 +3478,19 @@ class StorageNodeManagement extends FOGPage
         header('Content-type: application/json');
         try {
             $posted = (string)self::rawRequestParam('fingerprint', '');
-            if (!NodeIdentity::isFingerprint($posted)
-                || !NodeIdentity::approvePending((int)$this->obj->get('id'), $posted)
-            ) {
+            $isApproved = NodeIdentity::isFingerprint($posted)
+                && self::$DB->transaction(function () use ($posted): bool {
+                    $id = (int)$this->obj->get('id');
+                    // The lock keeps a report out until the approval is done.
+                    if (SshKnownKeys::lockReports([$id])) {
+                        Authorization::assertPermission(
+                            '*',
+                            _('Only a user with full access can approve this key, because the node reported its SSH host keys.')
+                        );
+                    }
+                    return NodeIdentity::approvePending($id, $posted);
+                });
+            if (!$isApproved) {
                 throw new \Exception(
                     _('No such key is waiting for approval. Nothing was changed.'),
                     HTTPResponseCodes::HTTP_CONFLICT
@@ -3484,6 +3514,232 @@ class StorageNodeManagement extends FOGPage
                 ]
             )
         );
+    }
+
+    /**
+     * The SSH Host Key row of the edit form: where the key that FOG expects
+     * comes from, the keys that it saved itself, with a Remove button for each
+     * one beside reported keys, and each key that FOG refused or that a report
+     * offered, with its Accept button (ADR 0070).
+     *
+     * @return string
+     */
+    private function _sshHostKeyHtml(): string
+    {
+        try {
+            $key = SshKnownKeys::ofNode((int)$this->obj->get('id'));
+        } catch (\Throwable $e) {
+            // Like _reportKeyHtml(): the tab must not go blank.
+            $key = ['state' => 'unknown', 'since' => 0, 'key' => '', 'accepted' => [], 'offers' => []];
+        }
+        $time = static function (int $at): string {
+            return (string)self::formatTime('@' . $at, self::displayFormat('datetime'));
+        };
+        $text = [
+            'reported' => _('Reported by the node'),
+            'known' => sprintf(_('Remembered since %s'), $time($key['since'])),
+            'none' => _('Not seen yet'),
+            'unknown' => _('The saved SSH host keys cannot be read.')
+        ][$key['state']];
+        $html = '<span id="sshHostKeyState" data-state="' . $key['state'] . '">' . \Initiator::e($text) . '</span>'
+            . ('' === $key['key'] ? '' : '<br><code class="text-break">' . \Initiator::e($key['key']) . '</code>');
+        foreach ($key['accepted'] as $n => $accepted) {
+            $html .= '<div class="clearfix mt-2">'
+                . \Initiator::e(
+                    '' === $accepted['node']
+                    ? sprintf(_('Saved key for %s'), $accepted['address'])
+                    : sprintf(_('Saved key on %1$s for %2$s'), $accepted['node'], $accepted['address'])
+                )
+                . '<br><code class="d-block text-break mb-1">' . \Initiator::e($accepted['key']) . '</code>'
+                . ($accepted['removable'] && Authorization::can('*') ? self::makeButton(
+                    'remove-ssh-host-key-' . $n . '-save',
+                    _('Remove saved key'),
+                    'btn btn-danger float-start remove-ssh-host-key',
+                    'type="button" data-row="' . $accepted['id'] . '" data-key="' . \Initiator::e($accepted['key']) . '"'
+                ) : '')
+                . '</div>';
+        }
+        // The name that sshd gives the file of each key type.
+        $files = [
+            'ssh-ed25519' => 'ed25519',
+            'ssh-rsa' => 'rsa',
+            'ecdsa-sha2-nistp256' => 'ecdsa',
+            'ecdsa-sha2-nistp384' => 'ecdsa',
+            'ecdsa-sha2-nistp521' => 'ecdsa',
+            'ssh-dss' => 'dsa',
+        ];
+        foreach ($key['offers'] as $n => $offer) {
+            $html .= '<div class="alert alert-warning mt-1 mb-0 clearfix" role="alert"><p>'
+                . \Initiator::e(sprintf(
+                    _('FOG got a new SSH host key for %s. FOG does not sign in to a server with the new key before a user accepts it.'),
+                    $offer['address']
+                ))
+                . '</p><dl>'
+                . ('' === $offer['key'] ? '' : '<dt>' . _('Saved key') . '</dt><dd><code class="text-break">'
+                . \Initiator::e($offer['key'] . ' (' . $offer['type'] . ')') . '</code><br>'
+                . \Initiator::e($time($offer['since'])) . '</dd>')
+                . '<dt>' . _('New key') . '</dt><dd><code class="text-break">'
+                . \Initiator::e($offer['newKey'] . ' (' . $offer['newType'] . ')') . '</code><br>'
+                . \Initiator::e($time($offer['newSince'])) . '</dd></dl><p>'
+                . sprintf(
+                    \Initiator::e(_('Run this command on the server itself: %s. Compare its output with the new key above. If they differ, or if nobody replaced or reset this server, do not accept the key: another machine may answer at this address.')),
+                    // ssh-keygen shows SHA-256 when nobody asks for another hash.
+                    '<code class="text-break">ssh-keygen ' . (0 === strpos($offer['newKey'], 'SHA1:') ? '-E sha1 ' : '')
+                    . '-lf /etc/ssh/ssh_host_'
+                    . \Initiator::e($files[$offer['newType']] ?? $offer['newType']) . '_key.pub</code>'
+                ) . '</p>'
+                // The key decides which server gets the storage password, as
+                // the address does (StorageNode::FULL_ACCESS_FIELDS).
+                . (Authorization::can('*') ? self::makeButton(
+                    'accept-ssh-host-key-' . $n . '-save',
+                    _('Accept new key'),
+                    'btn btn-primary float-end accept-ssh-host-key',
+                    'type="button" data-key="' . \Initiator::e($offer['newKey']) . '"'
+                ) : '<p class="mb-0">' . _('A user with full access can accept the new key.') . '</p>')
+                . '</div>';
+        }
+        return $html;
+    }
+
+    /**
+     * Dispatch anchor for sub=accepthostkey. A GET never does the work.
+     *
+     * @return void
+     */
+    public function accepthostkey()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Accepts the SSH host key that the page showed, in place of the
+     * remembered one or beside the reported ones (ADR 0070).
+     *
+     * The sub takes storagenode.edit on a POST (Authorization::_subToAction),
+     * and the accept itself takes full access, like a change of the address: it
+     * decides which server gets the storage password. It is no API action, like
+     * approvekey and confirmpin: the safety is a person who compares the key
+     * with the server.
+     *
+     * @return void
+     */
+    public function accepthostkeyPost()
+    {
+        // See readpinPost(): a GET must not reach the handler.
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            Authorization::assertPermission(
+                '*',
+                _('Only a user with full access can accept the SSH host key of a storage node.')
+            );
+            $posted = (string)self::rawRequestParam('key', '');
+            $this->_changeHostKey(
+                static function (int $id) use ($posted): ?string {
+                    return SshKnownKeys::accept($id, $posted);
+                },
+                _('The server does not show this key any more, or the key was accepted already. Nothing was changed. Load the page again.')
+            );
+        } catch (\Exception $e) {
+            self::sendFail($e, _('SSH Host Key Accept Fail'));
+        }
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(
+                [
+                    'msg' => _('FOG signs in to this server with the new key from now on.'),
+                    'title' => _('SSH Host Key Accept Success')
+                ]
+            )
+        );
+    }
+
+    /**
+     * Dispatch anchor for sub=removehostkey. A GET never does the work.
+     *
+     * @return void
+     */
+    public function removehostkey()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Removes a saved SSH host key that counts beside the reported keys
+     * (ADR 0070). It has the gates of accepthostkeyPost(), and no API action.
+     *
+     * @return void
+     */
+    public function removehostkeyPost()
+    {
+        // See readpinPost(): a GET must not reach the handler.
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            Authorization::assertPermission(
+                '*',
+                _('Only a user with full access can remove the SSH host key of a storage node.')
+            );
+            $row = (int)self::rawRequestParam('row', '0');
+            $posted = (string)self::rawRequestParam('key', '');
+            $this->_changeHostKey(
+                static function (int $id) use ($row, $posted): ?string {
+                    return SshKnownKeys::remove($id, $row, $posted);
+                },
+                _('This key is not saved any more, or the keys that this node reported do not count at this address. Nothing was changed. Load the page again.')
+            );
+        } catch (\Exception $e) {
+            self::sendFail($e, _('SSH Host Key Remove Fail'));
+        }
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(
+                [
+                    'msg' => _('The saved key does not count at this address any more.'),
+                    'title' => _('SSH Host Key Remove Success')
+                ]
+            )
+        );
+    }
+
+    /**
+     * Changes a saved SSH host key and writes the audit row, in one
+     * transaction: no change without its audit row.
+     *
+     * @param callable $change   fn(int $id): ?string, the text for the audit
+     *                           log, null when there was nothing to change
+     * @param string   $conflict What the user reads then.
+     *
+     * @throws \Exception when nothing was changed
+     *
+     * @return void
+     */
+    private function _changeHostKey(callable $change, string $conflict): void
+    {
+        self::$DB->transaction(function () use ($change, $conflict): void {
+            $id = (int)$this->obj->get('id');
+            $text = $change($id);
+            if (null === $text) {
+                throw new \Exception($conflict, HTTPResponseCodes::HTTP_CONFLICT);
+            }
+            $audit = Audit::recordAside(
+                [
+                    'type' => 'storagenode.sshhostkey',
+                    'subjectType' => 'storagenode',
+                    'subjectID' => $id,
+                    'subjectLabel' => (string)$this->obj->get('name'),
+                    'permission' => '*',
+                    'outcome' => Audit::ALLOWED,
+                    'renderable' => 1,
+                    'text' => $text
+                ]
+            );
+            if (!$audit) {
+                throw new \Exception(_('The audit log could not be written. Nothing was changed.'));
+            }
+        });
     }
 
     /**
@@ -3552,7 +3808,8 @@ class StorageNodeManagement extends FOGPage
 
     /**
      * The two modals of the node key controls: one confirm, with a title,
-     * a body and a button for each action (regenerate, remove, set), and
+     * a body and a button for each action (regenerate, remove, set, and
+     * hostkey, which removes a saved SSH host key), and
      * the one that shows a regenerated key once. The JS shows the parts
      * that carry the action's data-action. Built like the delete confirm
      * (danger type, Cancel on the left).
@@ -3596,7 +3853,11 @@ class StorageNodeManagement extends FOGPage
         $actions = [
             'regenerate' => [_('Regenerate the node key'), $newKeyBody],
             'remove' => [_('Remove the node key'), $removeBody],
-            'set' => [_('Change the node key'), $newKeyBody]
+            'set' => [_('Change the node key'), $newKeyBody],
+            'hostkey' => [
+                _('Remove saved key'),
+                \Initiator::e(_('FOG then refuses a server that has only this key at this address. The keys that the node reported still count. If the server answers there again, you can accept its key again on this page.'))
+            ]
         ];
         $header = '';
         $body = '';

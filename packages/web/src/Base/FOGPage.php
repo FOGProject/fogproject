@@ -4522,7 +4522,7 @@ abstract class FOGPage extends FOGBase
                     self::$FOGSSH->password = $tftpPass;
                     self::$FOGSSH->host = $tftpHost;
                     if (!self::$FOGSSH->connect()) {
-                        throw new \Exception(_('Unable to connect to SSH'));
+                        throw new \Exception(self::$FOGSSH->failureText(_('Unable to connect to SSH')));
                     }
                     if (!self::$FOGSSH->exists($backuppath)) {
                         self::$FOGSSH->sftp_mkdir($backuppath);
@@ -9466,7 +9466,7 @@ abstract class FOGPage extends FOGBase
         self::$FOGSSH->password = $pass;
         self::$FOGSSH->host = $host;
         if (!self::$FOGSSH->connect()) {
-            throw new \Exception(_('Unable to connect to ssh'));
+            throw new \Exception(self::$FOGSSH->failureText(_('Unable to connect to ssh')));
         }
         $gone = self::$FOGSSH->delete($target);
         self::$FOGSSH->disconnect();

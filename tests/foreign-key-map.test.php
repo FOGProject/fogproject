@@ -597,6 +597,9 @@ $expected = [
     'nodeAddresses.naStorageNodeID',
     // The marked shares of a node (gh3818-node-shares). `work` and CASCADE.
     'nodeShares.nshNodeID',
+    // The SSH host key that FOG remembers for a node (gh3995-ssh-known-keys).
+    // `work` and CASCADE.
+    'nodeSshKnownKeys.nskNodeID',
     // The last Sync now of an item on a node (gh3848-sync-now). `work`. The
     // row goes with the item and the node, and it loses a deleted source.
     'syncNow.snItemID',
