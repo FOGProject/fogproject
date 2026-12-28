@@ -568,7 +568,6 @@ class Snapin extends FOGController
             if (self::fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)) {
                 throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
             }
-            self::takeBackDeletes([$snapinfile], (int)$storagegroup, $StorageNode);
         }
         $src = sprintf(
             '%s/%s',
@@ -596,6 +595,13 @@ class Snapin extends FOGController
                         _('SSH Connection has failed')
                     )
                 );
+            }
+            // Only now: a node that does not answer keeps the queued delete.
+            try {
+                self::takeBackDeletes([$snapinfile], (int)$storagegroup, $StorageNode);
+            } catch (\Throwable $e) {
+                self::$FOGSSH->disconnect();
+                throw $e;
             }
             $rdir = $StorageNode->get('snapinpath');
             if (!self::$FOGSSH->exists($rdir)) {
@@ -736,8 +742,8 @@ class Snapin extends FOGController
     }
     /**
      * Cancels the queued deletes of files that an upload writes now, so that
-     * the delete of an older snapin never removes the new file. Call it after
-     * fileNamedAtLocation() and before the first write.
+     * the delete of an older snapin never removes the new file. Call it when
+     * the connection to the node is open and before the first write.
      *
      * @param string[] $files        the sanitized file names
      * @param int      $storagegroup the group the upload goes to

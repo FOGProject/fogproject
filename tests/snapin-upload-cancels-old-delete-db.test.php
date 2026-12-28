@@ -265,9 +265,14 @@ relSeed($pdo, [1 => ['a.msi', 'Snapin', 1, 1], 2 => ['b.msi', 'Snapin', 1, 1]]);
 $t->check('(c3) two queued files: both are canceled', true === $release(['a.msi', 'b.msi']) && [1 => 5, 2 => 5] === relStates($pdo));
 foreach (['Items/Snapin.php' => 'self', 'Pages/SnapinManagement.php' => 'Snapin'] as $file => $class) {
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/' . $file);
+    // After the connection is open, before the first look at the folder.
     $t->check(
-        "(c3) $file: an upload with a snapin row takes the deletes back after the name check",
-        1 === preg_match('/\[\'file\'\]\);\s*\}\s*' . $class . '::takeBackDeletes\(/', $src)
+        "(c3) $file: an upload with a snapin row takes the deletes back on an open connection",
+        1 === preg_match(
+            '/SSH Connection has failed(?:(?!exists\(|->put\().)*?' . $class . '::takeBackDeletes\(\s*\[\$snapinfile\]'
+            . '(?:(?!->put\().)*?disconnect\(\);\s*throw \$e;\s*\}\s*\$rdir/s',
+            $src
+        )
     );
 }
 
