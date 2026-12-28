@@ -111,6 +111,8 @@ return array(
     'FOG\\Db\\PDODB' => $baseDir . '/src/Db/PDODB.php',
     'FOG\\Db\\PluginRetirement' => $baseDir . '/src/Db/PluginRetirement.php',
     'FOG\\Db\\SchemaReconciler' => $baseDir . '/src/Db/SchemaReconciler.php',
+    'FOG\\Db\\WatchedConnection' => $baseDir . '/src/Db/WatchedConnection.php',
+    'FOG\\Db\\WatchedStatement' => $baseDir . '/src/Db/WatchedStatement.php',
     'FOG\\Events\\HostList' => $baseDir . '/src/Events/HostList.php',
     'FOG\\Exception\\ArchivePreparing' => $baseDir . '/src/Exception/ArchivePreparing.php',
     'FOG\\Exception\\DeployRefused' => $baseDir . '/src/Exception/DeployRefused.php',

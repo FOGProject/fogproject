@@ -97,8 +97,6 @@ final class RouteStoragePools extends FOGBase
         }
         return self::_call(static function () use ($nodeID, $body, $isShared): array {
             $poolID = StoragePools::add($nodeID, $body['path'], $body['minFree'] ?? 0, $isShared);
-            // The read below answers 404 when another request deleted it.
-            Idempotency::changed();
             foreach (StoragePools::listing($nodeID) as $pool) {
                 if ($poolID === $pool['id']) {
                     return $pool;

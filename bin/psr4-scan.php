@@ -307,6 +307,9 @@ const TABLE = [
     // What the schema steps that retire a plugin share (#3688).
     'PluginRetirement' => 'Db',
     'ConstraintViolation' => 'Db',
+    // They extend PDO and PDOStatement, and report to PDODB (#4158).
+    'WatchedConnection' => 'Db',
+    'WatchedStatement' => 'Db',
     'Route' => 'Router',
     // ADR 0066: Route split by concern. Each Route<Concern> class holds
     // code that left Route.php and extends FOGBase as Route does. Router.

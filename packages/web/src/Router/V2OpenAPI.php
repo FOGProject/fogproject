@@ -148,7 +148,8 @@ final class V2OpenAPI extends FOGBase
     const SECRET_TEXT = ' No other operation answers this secret. Send an Idempotency-Key: the same request with '
         . 'the same key gets the same secret again for 24 hours, and only for the same user or OAuth client with the '
         . 'same scopes, permissions and sites. After a change of one of them, or when the object was deleted, the key answers 422. The server keeps the '
-        . 'answer encrypted.';
+        . 'answer encrypted. A repeat can get a replayed 5xx, or a 409 that does not end. Then the secret has possibly '
+        . 'changed, and its value is lost. Read the object, then make a new secret with a new key.';
     /**
      * What the Remote FOG export says about the records of a class that it
      * leaves out (ADR 0055, D10).
@@ -773,10 +774,11 @@ final class V2OpenAPI extends FOGBase
             ) {
                 $headers['Retry-After'] = 'RetryAfter';
             }
-            // Idempotency stores the answers below 500 that come after the
-            // sign-in and the rate limit, and sends them again. A 404 is stored
-            // only when the request changed something first, and a 403 is not
-            // (#4143). Version 2 is frozen, so its 403 keeps the header here.
+            // Idempotency stores the answers that come after the sign-in and
+            // the rate limit, and sends them again. A 403, a 404 and a 5xx are
+            // stored only when the request changed something first (#4158).
+            // Version 2 is frozen, so its 5xx gets no new header here. The
+            // text of the IdempotencyKey parameter names it.
             if ($keyed && $status < 500 && 401 !== $status && 429 !== $status) {
                 $headers['Idempotent-Replayed'] = 'IdempotentReplayed';
             }
@@ -2068,7 +2070,10 @@ final class V2OpenAPI extends FOGBase
             ],
             'IdempotencyKey' => $header(
                 'Idempotency-Key',
-                'Makes a retry safe: the same key and request answers the first answer again for 24 hours. A caller with other permissions, sites or token scopes gets a 422.'
+                'Makes a retry safe: the same key and request answers the first answer again for 24 hours. A caller with other permissions, sites or token scopes gets a 422. '
+                . 'A repeat gets a 409 while the first request runs. It also gets one when that request changed something and ended without an answer. '
+                . 'A 5xx with `Idempotent-Replayed` comes from a request that had changed something. Read the object, then use a new key. '
+                . 'After any other 5xx, repeat the request with the same key.'
             ),
             'IfMatch' => $header('If-Match', 'The `etag` field of the version to change, as it is in the body. Another version answers 412, and so does a weak tag. A web server can change the ETag header when it compresses an answer, so do not send that one.'),
             'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),

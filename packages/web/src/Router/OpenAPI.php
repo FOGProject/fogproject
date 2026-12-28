@@ -6660,7 +6660,7 @@ class OpenAPI extends FOGBase
             . 'characters or not printable ASCII (`idempotency.key_invalid`).');
     }
     /**
-     * The sentence a 409 adds for a key whose first request still runs. It
+     * The sentence a 409 adds for a key whose first request has no answer. It
      * starts with a space, to follow the text before it.
      *
      * @return string
@@ -6668,8 +6668,8 @@ class OpenAPI extends FOGBase
     private static function _idempotencyInProgress()
     {
         return ' ' . _('Also answered when the Idempotency-Key names a request '
-            . 'that is still running (`idempotency.in_progress`, with '
-            . 'Retry-After).');
+            . 'that is still running, or that ended without an answer '
+            . '(`idempotency.in_progress`, with Retry-After).');
     }
     /**
      * What a generic create of a class that cannot be created over REST says.
@@ -11376,10 +11376,14 @@ class OpenAPI extends FOGBase
                     . 'body gets the stored answer with `Idempotent-Replayed: '
                     . 'true`. The same key with another request answers 422 '
                     . '`idempotency.key_reused`, and so does a repeat by a '
-                    . 'caller with other permissions, sites or token scopes; '
-                    . 'a repeat while the first '
-                    . 'still runs answers 409 `idempotency.in_progress`. A '
-                    . '5xx is not stored, so that request may be retried. A '
+                    . 'caller with other permissions, sites or token scopes. '
+                    . 'A repeat while the first '
+                    . 'still runs, or when it ended without an answer, '
+                    . 'answers 409 `idempotency.in_progress`. A 5xx is stored '
+                    . 'only when the request had changed something. A 5xx '
+                    . 'with `Idempotent-Replayed` is such an answer: read the '
+                    . 'object, then use a new key. After any other 5xx, '
+                    . 'repeat the request with the same key. A '
                     . 'stored answer is kept 24 hours. The store fails '
                     . 'closed: if it cannot be used, a request that sends '
                     . 'this header answers 503 `server.unavailable` and does '

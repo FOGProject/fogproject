@@ -118,7 +118,7 @@ $routes = [
     'imageverify' => ['image', '/image/1/verify', '', 'image.view', 'image:1', null],
     'webhooktest' => ['webhookendpoint', "/webhook/$endpoint/test", '', 'webhook.view', "webhookendpoint:$endpoint", $owned],
     'webhookredeliver' => ['webhookdelivery', "/webhook/delivery/$delivery/redeliver", '', 'webhook.view', "webhookdelivery:$delivery", $owned],
-    'agentenrollmentdecide' => ['agentenrollment', '/agent/enrollment/701/deny', '', 'host.view', null, $moved],
+    'agentenrollmentdecide' => ['agentenrollment', '/agent/enrollment/701/deny', '', 'host.view', 'agentenrollment:701', $moved],
     'agentseatremove' => ['host', '/host/1/seat/remove', '{"os":"linux"}', 'host.view', 'host:1', $moved],
     'uploadSnapinFiles' => ['storagegroup', '/storagegroup/1/uploadsnapinfiles', '', 'snapin.edit', 'storagegroup:1', null],
     'join' => ['group', '/group/join', '{"x":1}', 'host.edit', null, null],
@@ -126,8 +126,7 @@ $routes = [
     'savedfilters' => ['', '/system/savedfilters', '{"x":1}', 'filter.global', null, null],
     'create' => ['host', '/host', '{"x":1}', 'image.view', null, null],
     'task' => ['host', '/host/1/task', '{"taskTypeID":4}', 'image.view', 'host:1', $moved],
-    // The handler asks no plugin for its object, so there is none to hide.
-    'pluginInstall' => ['plugin', '/plugin/1/install', '', 'image.view', null, null],
+    'pluginInstall' => ['plugin', '/plugin/1/install', '', 'image.view', 'plugin:1', null],
 ];
 // The path of each on v2, from the route list.
 $v2 = [];
@@ -283,6 +282,13 @@ $refused('a lost site', $each($plain), [403, 404, 422]);
 $pdo->exec('UPDATE `siteUserMembers` SET `sumSiteID` = 901 WHERE `sumUserID` = 1');
 $back('the site');
 
+/** The whole body, without the ID that is new for each request. */
+$words = static function ($r) {
+    $body = (array)json_decode($r['body'], true);
+    unset($body['requestId'], $body['instance']);
+
+    return $r['status'] . ' ' . json_encode($body);
+};
 // A plugin that hides the object changes nothing in the rights of the caller.
 $hide = static function ($case) {
     return null === $case[5] ? null : ['SNAP_HIDE' => $case[5]];
@@ -301,8 +307,8 @@ foreach ($fresh as $label => $r) {
         continue;
     }
     $t->check(
-        "$label: the refusal is the one of a new request: " . $r['status'] . ' ' . $r['code'] . ' and ' . $old[$label]['status'] . ' ' . $old[$label]['code'],
-        [$r['status'], $r['code']] === [$old[$label]['status'], $old[$label]['code']]
+        "$label: the refusal is the one of a new request: " . $words($r) . ' and ' . $words($old[$label]),
+        $words($r) === $words($old[$label])
     );
     $t->check(
         "$label: and a new request leaves no row",
@@ -320,8 +326,8 @@ foreach ([$moved, $owned] as $sql) {
     $refused('an object that went to somebody else', $old, [403, 404]);
     foreach ($each($gone('-moved')) as $label => $r) {
         $t->check(
-            "$label: after the move the refusal is the one of a new request: " . $r['status'] . ' ' . $r['code'] . ' and ' . $old[$label]['status'] . ' ' . $old[$label]['code'],
-            [$r['status'], $r['code']] === [$old[$label]['status'], $old[$label]['code']]
+            "$label: after the move the refusal is the one of a new request: " . $words($r) . ' and ' . $words($old[$label]),
+            $words($r) === $words($old[$label])
         );
     }
     $pdo->exec($sql[1]);
