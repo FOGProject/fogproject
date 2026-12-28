@@ -1157,7 +1157,8 @@ class StoragePaths extends FOGBase
 
     /**
      * Admit a capture before its task is made. Each writer of a new capture
-     * task asks this, and pins the pool on the task.
+     * task asks this, and pins the pool on the task. The free space comes last:
+     * see StoragePools::spaceRefusal().
      *
      * @return int|null the pool to pin, null for the store of the node itself
      *
@@ -1171,12 +1172,16 @@ class StoragePaths extends FOGBase
             if (null !== $poolID) {
                 self::assertCaptureAdmission($image, $node, $poolID);
             }
-            return $poolID;
         } catch (\PDOException $e) {
             throw $e;
         } catch (\RuntimeException $e) {
             throw new DeployRefused($e->getMessage(), 0, $e);
         }
+        $refusal = StoragePools::spaceRefusal($node, $poolID);
+        if (null !== $refusal) {
+            throw new DeployRefused($refusal);
+        }
+        return $poolID;
     }
 
     /**

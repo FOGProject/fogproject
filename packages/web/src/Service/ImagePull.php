@@ -24,6 +24,7 @@ use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Util\WimFile;
 use FOG\Util\WimImport;
 
@@ -850,6 +851,21 @@ class ImagePull extends FOGBase
                 }
                 throw new \RuntimeException('an unexpected reply', self::CRASH);
             }
+            // Once, before the first file (#4097). The staged files stay for
+            // the pass that finds the space.
+            if ([] !== $needs) {
+                try {
+                    $noSpace = $this->spaceRefusal($target, $imageID);
+                } catch (\RuntimeException $error) {
+                    $noSpace = ['text' => $this->_reason($error, $name), 'isNews' => true];
+                }
+                if (null !== $noSpace) {
+                    $this->_endChild();
+                    return $src->eligible()
+                        ? $this->_waiting($src, $name, $noSpace['text'], $noSpace['isNews'])
+                        : $this->_stopped($name);
+                }
+            }
             foreach ($needs as $path) {
                 if ($this->_timeUp()) {
                     $this->_endChild();
@@ -1109,14 +1125,17 @@ class ImagePull extends FOGBase
      * @param ImagePullSource $src    The source.
      * @param string          $name   The image name, escaped.
      * @param string          $reason Why, one line.
+     * @param bool            $isNews False when the log has the reason already.
      *
      * @return string waiting
      */
-    private function _waiting(ImagePullSource $src, string $name, string $reason): string
+    private function _waiting(ImagePullSource $src, string $name, string $reason, bool $isNews = true): string
     {
         $message = sprintf(_('Waiting: %s'), addcslashes($reason, "\0..\37\177"));
         $src->waiting($message);
-        $this->_line(sprintf(_('Image %1$s: %2$s'), $name, $message));
+        if ($isNews) {
+            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, $message));
+        }
         return 'waiting';
     }
     /**
@@ -1334,6 +1353,22 @@ class ImagePull extends FOGBase
         $receiver = clone $node;
         $receiver->ftppath = $this->receiverRoot($node, $imageID);
         return $receiver;
+    }
+
+    /**
+     * Why the pool of an image takes no new files now
+     * (StoragePools::copyRefusal()). A test replaces it.
+     *
+     * @param object $node    The record that pulls.
+     * @param int    $imageID The image.
+     *
+     * @throws \RuntimeException when the image has no usable place there
+     *
+     * @return array{text: string, isNews: bool}|null
+     */
+    protected function spaceRefusal($node, int $imageID): ?array
+    {
+        return StoragePools::copyRefusal(new Image($imageID), (int)$node->id);
     }
 
     /**

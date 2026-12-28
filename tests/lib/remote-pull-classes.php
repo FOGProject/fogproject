@@ -89,6 +89,11 @@ class RpfRemote extends RemotePull
  */
 class RpfPull extends ImagePull
 {
+    protected function spaceRefusal($node, int $imageID): ?array
+    {
+        return null;
+    }
+
     public function receiverRoot($node, int $imageID): string
     {
         return (string)$node->ftppath;

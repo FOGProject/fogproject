@@ -36,6 +36,7 @@ use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ServiceLog;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -1040,6 +1041,19 @@ abstract class FOGService extends FOGBase
             $placement['path'] = $placement['ftppath'];
         }
         return $placement;
+    }
+
+    /**
+     * Why the pool of an image on a target takes no new files now
+     * (StoragePools::copyRefusal()).
+     *
+     * @throws \RuntimeException when the image has no usable place there
+     *
+     * @return array{text: string, isNews: bool}|null
+     */
+    protected function replicaSpaceRefusal(Image $image, int $nodeID): ?array
+    {
+        return StoragePools::copyRefusal($image, $nodeID);
     }
 
     /** Read the source generation's authoritative whole-file hashes. */
@@ -2871,6 +2885,47 @@ abstract class FOGService extends FOGBase
                 );
                 return true;
             };
+            // Whether the pool of an image on this target has no room for new
+            // files (#4097). It is asked once for the target, when the first
+            // file needs a copy: before a file is deleted, and before the
+            // copy is marked as repairing. The next pass asks again.
+            $askedSpace = false;
+            $poolIsFull = function () use (
+                &$askedSpace,
+                $objType,
+                $Obj,
+                $StorageNode,
+                $nodename,
+                $shownName,
+                $refuseValue,
+                $recordState
+            ) {
+                if ($askedSpace || 'Image' !== $objType) {
+                    return false;
+                }
+                $askedSpace = true;
+                try {
+                    $noSpace = $this->replicaSpaceRefusal($Obj, (int)$StorageNode->id);
+                } catch (\RuntimeException $error) {
+                    $refuseValue((int)$StorageNode->id, $nodename, addcslashes($error->getMessage(), "\0..\37\177"));
+                    return true;
+                }
+                if (null === $noSpace) {
+                    return false;
+                }
+                if ($noSpace['isNews']) {
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%1$s: not copying to %2$s: %3$s'),
+                            $shownName,
+                            addcslashes((string)$nodename, "\0..\37\177"),
+                            addcslashes($noSpace['text'], "\0..\37\177")
+                        )
+                    );
+                }
+                $recordState($StorageNode->id, 'pending', $noSpace['text']);
+                return true;
+            };
             // Confirm all managed target files before doing any deletions
             // (ADR 0063, D15). $managedComparisons has the files that are
             // decided. A size that differs decides at once. A hash decides
@@ -2995,6 +3050,9 @@ abstract class FOGService extends FOGBase
                         || $keepUnsent($filename)
                     ) {
                         continue;
+                    }
+                    if ($poolIsFull()) {
+                        continue 2;
                     }
                     $transfer = true;
                     self::outall(
@@ -3325,6 +3383,11 @@ abstract class FOGService extends FOGBase
                         . ' ' . $nodename
                     );
                     continue;
+                }
+                // Before the line below: a pool with no room gets one line in
+                // an hour. A file that is never sent needs no room.
+                if (!$lftpSkips($filename) && $poolIsFull()) {
+                    continue 2;
                 }
                 self::outall($errorMsg);
                 $allsynced = false;

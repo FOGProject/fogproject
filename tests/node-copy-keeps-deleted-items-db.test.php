@@ -123,6 +123,11 @@ class NckPull extends ImagePull
     /** @var string the root of the storage pool of the image, '' for the path of the node */
     public static $pool = '';
 
+    protected function spaceRefusal($node, int $imageID): ?array
+    {
+        return null;
+    }
+
     public function receiverRoot($node, int $imageID): string
     {
         return self::$pool ?: (string)$node->ftppath;
