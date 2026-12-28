@@ -9273,6 +9273,10 @@ function setupPasswordReveal() {
     } else {
       $('.filedisp').val(numFiles + ' files selected');
     }
+  }).on('click.fogReveal', 'label [data-bs-trigger="click"]', function(e) {
+    // The help icon sits inside the label of its field. Without this, opening
+    // the help also clicks the field, which ticks or clears a checkbox.
+    e.preventDefault();
   }).on('mouseover.fogReveal', function() {
     if ($.fn.tooltip) {
       $('[data-bs-toggle="tooltip"]').tooltip({
