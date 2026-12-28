@@ -80,6 +80,10 @@ body.
   | finishPlace(id, files, checked) | the restore is `placing`; the master takes the new image and its generation from its own rows; `manifest` needs the files to equal the source manifest; `ingest` is accepted only when the source has no manifest |
   | baseline(image, gen, files) | a node in the set is the enabled master of the group replication copies the image from (`ImageSource::sourceGroupID()`: the newest copy, else the primary group, else the lowest one); the newest copy is in place; the generation is the current one; no capture runs; it creates a manifest and never replaces one |
 
+  A report about an archive on an additional pool must name that pool (`poolID`).
+  A report without a pool is accepted only for an archive in the node's own
+  folder. This stops a worker from settling a row of another pool.
+
 - **D7. The node client uses the pinned master transport.** `ApiArchiveWrites`
   posts over https only, with the main server's key pinned (the pin that
   `BootFileMirror` uses) and no redirect. `ImageVerify` uses it when the
