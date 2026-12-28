@@ -1828,7 +1828,9 @@ class Group extends FOGController
         $taskName .= ' - '
             . $this->get('name')
             . ' '
-            . self::niceDate()->format('Y-m-d H:i:s');
+            . self::niceDate()
+                ->setTimezone(self::defaultDisplayTimeZone())
+                ->format('Y-m-d H:i:s');
         // Only the members the user can reach are tasked (#2384). The list is
         // read once and passed on: the helpers below take it, they do not
         // read get('hosts') again.

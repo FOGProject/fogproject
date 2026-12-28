@@ -581,6 +581,31 @@ trait FOGPageRender
     }
 
     /**
+     * Lists one history tab's rows into Route's data, with the tab's own total.
+     *
+     * Route::listem() sets recordsTotal to every row the user can see, so a
+     * new host's tab said "filtered from 465 total entries" (#4078). The cap
+     * is the count for the same filter without the search. It can only lower
+     * the total.
+     *
+     * @param string $route  the Route resource to list (e.g. 'tasklog')
+     * @param array  $filter the tab's own filter, with no search in it
+     *
+     * @return void
+     */
+    private function _listHistory($route, array $filter)
+    {
+        // true: the count ignores the request, so it has no search.
+        Route::count($route, $filter, true);
+        $total = (int)Route::$data['total'];
+        Route::listem($route, $filter);
+        Route::$data['recordsTotal'] = min(
+            (int)Route::$data['recordsTotal'],
+            $total
+        );
+    }
+
+    /**
      * Streams a Login/Image history datatable payload as JSON.
      *
      * Shared by the host and group Login/Image history AJAX endpoints, which
@@ -595,10 +620,7 @@ trait FOGPageRender
     protected function renderHistoryData($scope, $route)
     {
         header('Content-type: application/json');
-        Route::listem(
-            $route,
-            ['hostID' => $scope]
-        );
+        $this->_listHistory($route, ['hostID' => $scope]);
         echo Route::getData();
         exit;
     }
@@ -640,7 +662,7 @@ trait FOGPageRender
             ));
         }
 
-        Route::listem(
+        $this->_listHistory(
             'snapintask',
             [
                 'jobID' => $snapinJobs,
