@@ -780,6 +780,7 @@ $manager = FogTestHarness::getStatic('FOGBase', 'HookManager');
 $listeners = $manager->data;
 $hiding = '';
 $manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) use (&$hiding) {
+    /** @var string $hiding */
     if ($hiding === $arguments['node'] . ':' . $arguments['id']) {
         $arguments['allowed'] = false;
     }

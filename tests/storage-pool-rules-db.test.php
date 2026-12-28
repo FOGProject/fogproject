@@ -983,14 +983,17 @@ $pdo->exec("UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = $one");
 $t->check('imagePools: the default first, also with no record', [
     ['id' => null, 'path' => '/images/', 'default' => true], ['id' => $one, 'path' => '/data/images', 'default' => false]
 ] === StoragePools::imagePools(2, 3));
+// The callers send the master node of the primary group.
+$ofNode = $pdo->query('SELECT ngmGroupID, ngmIsMasterNode, ngmIsEnabled FROM nfsGroupMembers WHERE ngmID = 3')->fetch(\PDO::FETCH_NUM);
+$pdo->exec("UPDATE nfsGroupMembers SET ngmGroupID = 2, ngmIsMasterNode = '1', ngmIsEnabled = '1' WHERE ngmID = 3");
 foreach (['storage node' => ['storagenode', 3], 'storage group' => ['storagegroup', 2]] as $name => $what) {
-    // The node of the image is the master of one of its groups.
-    $hidden = [$what, ['storagenode', 'storagenode' === $what[0] ? (int)StorageNode::groupMasterID(1) : 0]];
+    $hidden = [$what];
     $is("assignNewImage: a hidden $name", 404, "$name was not found", static function () use ($one) {
         StoragePools::assignNewImage(1, [1, 2], 3, $one);
     });
     $t->check("imagePools: a hidden $name gives an empty list", [] === StoragePools::imagePools(2, 3));
 }
+$pdo->prepare('UPDATE nfsGroupMembers SET ngmGroupID = ?, ngmIsMasterNode = ?, ngmIsEnabled = ? WHERE ngmID = 3')->execute($ofNode);
 $hidden = [['storagegroup', 2]];
 $is('assignNewImage: a hidden group and no node', 404, 'storage group was not found', static function () use ($one) {
     StoragePools::assignNewImage(1, [1, 2], null, $one);
