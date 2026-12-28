@@ -380,6 +380,18 @@ class SnapinStats extends WindowedStats
     }
 
     /**
+     * Whether a row of runs() is a failure, for the count and for its rows.
+     *
+     * @param array $row a row of runs()
+     *
+     * @return bool
+     */
+    public static function isFailure(array $row)
+    {
+        return 0 !== (int)($row['code'] ?? 0);
+    }
+
+    /**
      * One snapin's runs per day, split by outcome, zero filled.
      *
      * The snapin's own series for Snapins -> Overview. A success is a return
@@ -499,7 +511,7 @@ class SnapinStats extends WindowedStats
         $snapins = [];
         $hosts = [];
         foreach ($capped as $row) {
-            if (0 !== (int)($row['code'] ?? 0)) {
+            if (self::isFailure((array)$row)) {
                 $failures++;
             }
             $snapins[(string)($row['snapin'] ?? '')] = true;

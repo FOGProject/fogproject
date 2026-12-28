@@ -48,6 +48,7 @@ $code = FogReportWiring::check(
     'imaging-table'
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\ImagingStats');
+FogReportWiring::checkTiles($t, 'Imaging_Report');
 
 /*
  * 4. The counting rules did not come back here.

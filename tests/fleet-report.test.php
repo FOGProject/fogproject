@@ -47,6 +47,12 @@ $code = FogReportWiring::check(
     'fleetreport-table'
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\FleetStats');
+FogReportWiring::checkTiles(
+    $t,
+    'Fleet_Report',
+    ['current', 'never', 'noInventory'],
+    ['FOG\Audit\FleetStats', '_hostsSql']
+);
 
 /*
  * 1. The counting rules stay in FleetStats.

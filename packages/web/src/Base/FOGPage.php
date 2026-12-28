@@ -8234,10 +8234,12 @@ abstract class FOGPage extends FOGBase
      *                            in the type: three pages passed it against a
      *                            declared int|object and two of them carried a
      *                            baselined error for saying so.
+     * @param string     $open    The id of the tab to open. The first tab opens
+     *                            when this is '' or names no tab.
      *
      * @return string
      */
-    public static function tabFields($tabData, $obj = -1)
+    public static function tabFields($tabData, $obj = -1, $open = '')
     {
         // Allow commonized tab data hooks.
         global $node;
@@ -8289,6 +8291,12 @@ abstract class FOGPage extends FOGBase
 
         ob_start();
         $activeId = '';
+        foreach ('' === $open ? [] : $tabData as $entry) {
+            $tabs = $entry['tabs']['tabData'] ?? [$entry];
+            if (in_array($open, array_column($tabs, 'id'), true)) {
+                $activeId = $open;
+            }
+        }
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header p-0 border-bottom-0">';
         echo '<ul class="nav nav-tabs" role="tablist">';

@@ -74,6 +74,15 @@ class Imaging_Report extends ReportManagement
      */
     const TOP_IMAGES = 8;
     /**
+     * What a tile opens. See ReportManagement::SHOW.
+     *
+     * @var array<string, array{string, bool}>
+     */
+    const SHOW = [
+        'runs' => ['imaging-runs', false],
+        'activity' => ['imaging-activity', false]
+    ];
+    /**
      * Display page.
      *
      * @return void
@@ -119,19 +128,31 @@ class Imaging_Report extends ReportManagement
             ImagingStats::MAX_ROWS
         );
 
-        echo self::renderStatTiles(
+        $tiles = [
             [
-                ['value' => $totals['runs'], 'label' => _('Imaging runs')],
-                ['value' => $totals['hosts'], 'label' => _('Machines imaged')],
-                ['value' => $totals['images'], 'label' => _('Images used')],
-                [
-                    'value' => count($perDay) > 0
-                        ? round($totals['runs'] / count($perDay), 1)
-                        : 0,
-                    'label' => _('Runs per day')
-                ]
+                'value' => $totals['runs'],
+                'label' => _('Imaging runs'),
+                'show' => 'runs'
+            ],
+            [
+                'value' => $totals['hosts'],
+                'label' => _('Machines imaged'),
+                'show' => 'runs'
+            ],
+            [
+                'value' => $totals['images'],
+                'label' => _('Images used'),
+                'show' => 'runs'
+            ],
+            [
+                'value' => count($perDay) > 0
+                    ? round($totals['runs'] / count($perDay), 1)
+                    : 0,
+                'label' => _('Runs per day'),
+                'show' => 'activity'
             ]
-        );
+        ];
+        echo self::renderStatTiles(self::linkTiles($tiles, $start, $end));
 
         // 0, not the -1 default: that default resolves the current node
         // and id into an object, and a falsy one skips tabFields'
@@ -193,7 +214,8 @@ class Imaging_Report extends ReportManagement
                     }
                 ]
             ],
-            0
+            0,
+            self::shownTab()
         );
 
         echo '</div>';

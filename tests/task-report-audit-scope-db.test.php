@@ -244,9 +244,9 @@ $south = static function (array $got) {
 $tail = static function (array $got) {
     return ' ' . $got['status'] . ' ' . substr($got['body'], 0, 160);
 };
-// The value of a tile, by its label.
+// The value of a tile, by its label, which can be a link.
 $tile = static function (array $got, $label) {
-    return preg_match('~<h3 class="mb-0"[^>]*>([^<]*)</h3><p[^>]*>' . preg_quote($label, '~') . '</p>~', $got['body'], $m)
+    return preg_match('~<h3 class="mb-0"[^>]*>([^<]*)</h3><p[^>]*>(?:<a [^>]*>)?' . preg_quote($label, '~') . '</~', $got['body'], $m)
         ? $m[1]
         : null;
 };
