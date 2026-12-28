@@ -52,7 +52,9 @@ gets no password and no key signature.
   stays `storagenode.edit`, and a remembered key stays.
 - **The pool reader still trusts only a reported key.** A remembered key came from
   the network, so it never goes into `niSshHostKeys`.
-- **Two node records with one address:** the keys of both count.
+- **Two node records with one address:** the keys of both count. So the first report of
+  one record is not compared with the keys that the other one reported. It needs a node
+  key that this record accepts, and that takes the storage password.
 - **The port counts, as in `known_hosts`.** An address with a port that is not 22 is
   saved as `[address]:port`. Reported keys are the keys of the machine, so they count
   for every port. But when a record of the address has this SSH port, only the

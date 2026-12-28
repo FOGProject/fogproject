@@ -736,7 +736,7 @@ namespace {
     hkConnect('fd00::1');
     hkConnect('fd00::1', true, 2200);
     $html = hkRow();
-    $t->check('each offer of an address of the node is on the page', false !== strpos($html, 'of fd00::1 is') && false !== strpos($html, 'of [fd00::1]:2200 is'));
+    $t->check('each offer of an address of the node is on the page', false !== strpos($html, 'for fd00::1.') && false !== strpos($html, 'for [fd00::1]:2200.'));
     $pdo->exec('DELETE FROM `nodeAddresses`');
     $t->check('but not when the node left the address', $has('reported') && false === strpos(hkRow(), $button));
 

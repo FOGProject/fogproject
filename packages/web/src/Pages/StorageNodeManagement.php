@@ -3571,7 +3571,7 @@ class StorageNodeManagement extends FOGPage
         foreach ($key['offers'] as $n => $offer) {
             $html .= '<div class="alert alert-warning mt-1 mb-0 clearfix" role="alert"><p>'
                 . \Initiator::e(sprintf(
-                    _('The SSH host key of %s is not the one that FOG saved. FOG does not sign in to a server with the new key before a user accepts it.'),
+                    _('FOG got a new SSH host key for %s. FOG does not sign in to a server with the new key before a user accepts it.'),
                     $offer['address']
                 ))
                 . '</p><dl>'
