@@ -195,6 +195,7 @@ class Route extends FOGBase
         'imageenginechange' => true,
         'imageengineretry' => true,
         'imageenginecancel' => true,
+        'storagepoolcreate' => true,
         'networkleaseimport' => true,
         'webhooktest' => true,
         'webhookredeliver' => true,
@@ -2102,6 +2103,14 @@ class Route extends FOGBase
         self::_registerRoute($r, 'DELETE', '/image/[i:id]/generations/[i:gen]', [__CLASS__, 'imageGenerationDelete'], 'imagegenerationdelete');
         // Protect a generation from the trim, or name it (S5).
         self::_registerRoute($r, 'PATCH', '/image/[i:id]/generations/[i:gen]', [__CLASS__, 'imageGenerationUpdate'], 'imagegenerationupdate');
+        // The storage pools of a node (#4095). Not a class in $validClasses:
+        // the generic create, import and mass delete know none of the rules
+        // for a pool.
+        self::_registerRoute($r, 'GET', '/storagenode/[i:id]/pools', [__CLASS__, 'storagePools'], 'storagepools');
+        self::_registerRoute($r, 'GET', '/storagenode/[i:id]/pools/state', [__CLASS__, 'storagePoolState'], 'storagepoolstate');
+        self::_registerRoute($r, 'POST', '/storagenode/[i:id]/pools', [__CLASS__, 'storagePoolCreate'], 'storagepoolcreate');
+        self::_registerRoute($r, 'PATCH', '/storagenode/[i:id]/pools/[i:poolID]', [__CLASS__, 'storagePoolUpdate'], 'storagepoolupdate');
+        self::_registerRoute($r, 'DELETE', '/storagenode/[i:id]/pools/[i:poolID]', [__CLASS__, 'storagePoolDelete'], 'storagepooldelete');
         // Leases pushed by an external DHCP server (forum 18347). FOG never
         // connects to that server; a script there sends its leases. Its own
         // permission, network.leaseimport, so a script account needs nothing
@@ -3353,6 +3362,74 @@ class Route extends FOGBase
     {
         $body = self::_handle(static function () use ($id, $gen) {
             return RouteImages::imageGenerationUpdate($id, $gen);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteStoragePools::pools(). The five pool handlers use
+     * _answer(), because a 403 comes as the exception of Authorization.
+     *
+     * @param int $id the storage node
+     * @return void
+     */
+    public static function storagePools($id)
+    {
+        $body = self::_answer(static function () use ($id) {
+            return RouteStoragePools::pools((int)$id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteStoragePools::states().
+     *
+     * @param int $id the storage node
+     * @return void
+     */
+    public static function storagePoolState($id)
+    {
+        $body = self::_answer(static function () use ($id) {
+            return RouteStoragePools::states((int)$id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteStoragePools::create().
+     *
+     * @param int $id the storage node
+     * @return void
+     */
+    public static function storagePoolCreate($id)
+    {
+        $body = self::_answer(static function () use ($id) {
+            return RouteStoragePools::create((int)$id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_CREATED);
+    }
+    /**
+     * The handler of RouteStoragePools::update().
+     *
+     * @param int $id     the storage node
+     * @param int $poolID the pool
+     * @return void
+     */
+    public static function storagePoolUpdate($id, $poolID)
+    {
+        $body = self::_answer(static function () use ($id, $poolID) {
+            return RouteStoragePools::update((int)$id, (int)$poolID);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteStoragePools::delete().
+     *
+     * @param int $id     the storage node
+     * @param int $poolID the pool
+     * @return void
+     */
+    public static function storagePoolDelete($id, $poolID)
+    {
+        $body = self::_answer(static function () use ($id, $poolID) {
+            return RouteStoragePools::delete((int)$id, (int)$poolID);
         });
         self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }

@@ -558,6 +558,7 @@ return array(
     'FOG\\Router\\RouteRequest' => $baseDir . '/src/Router/RouteRequest.php',
     'FOG\\Router\\RouteResponse' => $baseDir . '/src/Router/RouteResponse.php',
     'FOG\\Router\\RouteSnapinTransfer' => $baseDir . '/src/Router/RouteSnapinTransfer.php',
+    'FOG\\Router\\RouteStoragePools' => $baseDir . '/src/Router/RouteStoragePools.php',
     'FOG\\Router\\RouteSystem' => $baseDir . '/src/Router/RouteSystem.php',
     'FOG\\Router\\RouteTasking' => $baseDir . '/src/Router/RouteTasking.php',
     'FOG\\Router\\RouteWebhooks' => $baseDir . '/src/Router/RouteWebhooks.php',

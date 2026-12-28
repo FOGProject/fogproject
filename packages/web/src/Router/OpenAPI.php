@@ -4956,6 +4956,11 @@ class OpenAPI extends FOGBase
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
             'imagegenerationupdate' => 'UpdateGeneration',
+            'storagepools' => 'ListPools',
+            'storagepoolstate' => 'GetPoolStates',
+            'storagepoolcreate' => 'CreatePool',
+            'storagepoolupdate' => 'UpdatePool',
+            'storagepooldelete' => 'DeletePool',
             'networkleaseimport' => 'Import',
             'bootpinrevoke' => 'Revoke',
             // The image transfer routes (ADR 0055).
@@ -5039,6 +5044,11 @@ class OpenAPI extends FOGBase
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
             'imagegenerationupdate' => 'Image',
+            'storagepools' => 'Storagenode',
+            'storagepoolstate' => 'Storagenode',
+            'storagepoolcreate' => 'Storagenode',
+            'storagepoolupdate' => 'Storagenode',
+            'storagepooldelete' => 'Storagenode',
             'networkleaseimport' => 'Network',
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
@@ -9923,7 +9933,256 @@ class OpenAPI extends FOGBase
                 'parameters' => [self::_idParameter()],
                 'post' => self::_pluginInstallOp()
             ]
-        ] + self::_webhookPaths() + self::_imageTransferPaths() + self::_snapinTransferPaths();
+        ] + self::_webhookPaths() + self::_imageTransferPaths() + self::_snapinTransferPaths()
+            + self::_storagePoolPaths();
+    }
+
+    /**
+     * The storage pools of a node (#4095).
+     *
+     * @return array
+     */
+    private static function _storagePoolPaths()
+    {
+        $json = static function (array $schema) {
+            return ['application/json' => ['schema' => $schema]];
+        };
+        $pool = self::_storagePoolSchema();
+        $notice = [
+            'type' => 'string',
+            'nullable' => true,
+            'description' => _('What you must still do on the node, or null. The folder of a pool '
+                . 'that you turn off or remove stays exported over NFS until the FOG installer runs again on the node.')
+        ];
+        $list = [
+            '200' => [
+                'description' => _('The pools. The first one is the folder of the node when it has no record.'),
+                'content' => $json([
+                    'type' => 'object',
+                    'properties' => ['pools' => ['type' => 'array', 'items' => $pool]]
+                ])
+            ]
+        ];
+        $noNode = self::_errorResponse('404', _('`storage_pool.not_found`: no such storage node.'));
+        $noPool = self::_errorResponse('404', _('`storage_pool.not_found`: no such storage node, or it has no such pool.'));
+        $minFree = [
+            'type' => 'integer',
+            'format' => 'int64',
+            'minimum' => 0,
+            'description' => _('The minimum of free bytes, 0 for none.')
+        ];
+        $id = self::_idParameter();
+        $poolID = [
+            'name' => 'poolID',
+            'in' => 'path',
+            'required' => true,
+            'description' => _('The `id` of the pool.'),
+            'schema' => ['type' => 'integer']
+        ];
+        return [
+            '/storagenode/{id}/pools' => [
+                'get' => self::_op(
+                    '',
+                    'storagepools',
+                    _('List the storage pools of a storage node'),
+                    _('Gives each pool with the state that FOG read last. It does not sign in to the node, '
+                        . 'so a script can poll it. `state.at` has the time of the read, and is null before the first one. '
+                        . 'Needs storagenode.view.'),
+                    $list + $noNode,
+                    [$id]
+                ),
+                'post' => self::_op(
+                    '',
+                    'storagepoolcreate',
+                    _('Add a storage pool to a storage node'),
+                    _('FOG signs in to the node and checks the folder. The folder must be there, and the storage account '
+                        . 'must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, '
+                        . 'except the folder of the node when the node has no default. Run the FOG installer on the node '
+                        . 'to export the folder. Needs full access: a user, and the scopes of a token, that hold `*`.'),
+                    [
+                        '201' => ['description' => _('The new pool.'), 'content' => $json($pool)]
+                    ] + self::_errorResponse(
+                        '400',
+                        _('`storage_pool.invalid`: the body has an unknown key or a bad value, or this folder can never be a pool.')
+                    ) + $noNode + self::_errorResponse(
+                        '409',
+                        _('`storage_pool.conflict`: the node does not answer, the folder is not ready, it overlaps another folder of FOG, '
+                            . 'or it is on a shared disk and `sharedFilesystem` is not true. Nothing changed.')
+                    ),
+                    [$id],
+                    [
+                        'required' => true,
+                        'content' => $json([
+                            'type' => 'object',
+                            'required' => ['path'],
+                            'properties' => [
+                                'path' => [
+                                    'type' => 'string',
+                                    'minLength' => 1,
+                                    'description' => _('The full path of the folder on the node.'),
+                                    'example' => '/data/images'
+                                ],
+                                'minFree' => $minFree + ['default' => 0],
+                                'sharedFilesystem' => [
+                                    'type' => 'boolean',
+                                    'default' => false,
+                                    'description' => _('True confirms a folder on the disk of / or of another folder of FOG.')
+                                ]
+                            ]
+                        ])
+                    ]
+                )
+            ],
+            '/storagenode/{id}/pools/state' => [
+                'get' => self::_op(
+                    '',
+                    'storagepoolstate',
+                    _('Read the state of the storage pools of a storage node now'),
+                    _('Signs in to the node and reads its folders, at most once a minute. A node that does not answer is '
+                        . 'a 200 too: `state.key` is `unknown` and `state.why` says why. Needs storagenode.edit.'),
+                    $list + $noNode,
+                    [$id]
+                )
+            ],
+            '/storagenode/{id}/pools/{poolID}' => [
+                'patch' => self::_op(
+                    '',
+                    'storagepoolupdate',
+                    _('Change a storage pool'),
+                    _('Changes the minimum, the switch or the default. All the changes are saved, or none. '
+                        . 'Send at least one key. Needs storagenode.edit.'),
+                    [
+                        '200' => [
+                            'description' => _('The changed pool.'),
+                            'content' => $json(array_replace_recursive($pool, ['properties' => ['notice' => $notice]]))
+                        ]
+                    ] + self::_errorResponse(
+                        '400',
+                        _('`storage_pool.invalid`: the body is empty, or has an unknown key or a bad value.')
+                    ) + $noPool + self::_errorResponse(
+                        '409',
+                        _('`storage_pool.conflict`: the pool is the default or is in use, so it cannot be turned off, '
+                            . 'or it cannot be the default. Nothing changed.')
+                    ),
+                    [$id, $poolID],
+                    [
+                        'required' => true,
+                        'content' => $json([
+                            'type' => 'object',
+                            'minProperties' => 1,
+                            'properties' => [
+                                'minFree' => $minFree,
+                                'enabled' => ['type' => 'boolean'],
+                                'default' => [
+                                    'type' => 'boolean',
+                                    'enum' => [true],
+                                    'description' => _('Only true is accepted. To take the default away, make another pool the default.')
+                                ]
+                            ]
+                        ])
+                    ]
+                ),
+                'delete' => self::_op(
+                    '',
+                    'storagepooldelete',
+                    _('Remove a storage pool'),
+                    _('Removes the pool from FOG. The files on the disk stay. '
+                        . 'Needs full access: a user, and the scopes of a token, that hold `*`.'),
+                    [
+                        '200' => [
+                            'description' => _('The pool is removed.'),
+                            'content' => $json(['type' => 'object', 'properties' => ['notice' => $notice]])
+                        ]
+                    ] + $noPool + self::_errorResponse(
+                        '409',
+                        _('`storage_pool.conflict`: the pool is the default, or an image, an archived generation or a task uses it. '
+                            . 'Nothing changed.')
+                    ),
+                    [$id, $poolID]
+                )
+            ]
+        ];
+    }
+
+    /**
+     * One storage pool, as StoragePools::listing() gives it.
+     *
+     * @return array
+     */
+    private static function _storagePoolSchema()
+    {
+        $bytes = ['type' => 'integer', 'format' => 'int64', 'nullable' => true];
+        return [
+            'type' => 'object',
+            'properties' => [
+                'id' => [
+                    'type' => 'integer',
+                    'nullable' => true,
+                    'description' => _('null for the folder of the node when it has no record.')
+                ],
+                'nodeID' => ['type' => 'integer'],
+                'path' => ['type' => 'string'],
+                'ftppath' => ['type' => 'string'],
+                'own' => [
+                    'type' => 'boolean',
+                    'description' => _('True for the folder of the node itself.')
+                ],
+                'filesystemUUID' => ['type' => 'string', 'nullable' => true],
+                'default' => [
+                    'type' => 'boolean',
+                    'description' => _('True for the pool of an image that has no pool of its own.')
+                ],
+                'enabled' => ['type' => 'boolean'],
+                'minFree' => [
+                    'type' => 'integer',
+                    'format' => 'int64',
+                    'description' => _('The minimum of free bytes, 0 for none.')
+                ],
+                'images' => [
+                    'type' => 'integer',
+                    'description' => _('How many images have their files in it.')
+                ],
+                'generations' => [
+                    'type' => 'integer',
+                    'description' => _('How many archived generations are in it.')
+                ],
+                'state' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'key' => [
+                            'type' => 'string',
+                            'enum' => ['disabled', 'unknown', 'notmounted', 'notready', 'notexported', 'belowminimum', 'ready']
+                        ],
+                        'why' => [
+                            'type' => 'string',
+                            'nullable' => true,
+                            'description' => _('Why the state is `unknown`: nokey, address, hung, nouuid, nohostkey, hostkey, refused, '
+                                . 'unreachable or badanswer. A client must accept a value it does not know.')
+                        ],
+                        'problem' => [
+                            'type' => 'string',
+                            'nullable' => true,
+                            'description' => _('Why the state is `notready`: link, uuid, owner, writable or dev. '
+                                . 'A client must accept a value it does not know.')
+                        ],
+                        'at' => [
+                            'type' => 'integer',
+                            'format' => 'int64',
+                            'nullable' => true,
+                            'description' => _('When FOG read the node, in seconds since 1970-01-01 UTC. null before the first read.')
+                        ],
+                        'total' => $bytes,
+                        'used' => $bytes,
+                        'free' => $bytes,
+                        'exported' => [
+                            'type' => 'boolean',
+                            'nullable' => true,
+                            'description' => _('True when the node exports the folder over NFS. null when FOG does not know, and for the folder of the node itself.')
+                        ]
+                    ]
+                ]
+            ]
+        ];
     }
 
     /** @return array Paths of the source-side Remote FOG snapin transfer API. */

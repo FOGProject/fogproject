@@ -1,0 +1,192 @@
+<?php
+/**
+ * The storage pool routes: list, read, add, change and remove (#4095).
+ *
+ * PHP version 7.4+
+ *
+ * @category Route
+ * @package  FOGProject
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+declare(strict_types=1);
+
+namespace FOG\Router;
+
+use FOG\Base\FOGBase;
+use FOG\Util\StoragePools;
+
+/**
+ * The storage pool routes: list, read, add, change and remove.
+ *
+ * The rules, the permissions and the scope of the node are in StoragePools.
+ * This class only reads the body, and gives a refusal its problem code.
+ *
+ * @category Route
+ * @package  FOGProject
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class RouteStoragePools extends FOGBase
+{
+    /**
+     * The pools of a node, with the states that were read last.
+     *
+     * @param int $nodeID The node.
+     *
+     * @return array{pools: array<int, array<string, mixed>>}
+     */
+    public static function pools(int $nodeID): array
+    {
+        return self::_call(static function () use ($nodeID): array {
+            return ['pools' => StoragePools::listing($nodeID)];
+        });
+    }
+
+    /**
+     * The pools of a node, with the states of now.
+     *
+     * @param int $nodeID The node.
+     *
+     * @return array{pools: array<int, array<string, mixed>>}
+     */
+    public static function states(int $nodeID): array
+    {
+        return self::_call(static function () use ($nodeID): array {
+            return ['pools' => StoragePools::readStates($nodeID)];
+        });
+    }
+
+    /**
+     * Add a pool.
+     *
+     * @param int $nodeID The node.
+     *
+     * @return array<string, mixed> the pool, as pools() gives it
+     */
+    public static function create(int $nodeID): array
+    {
+        $body = self::_body(['path', 'minFree', 'sharedFilesystem']);
+        if (!is_string($body['path'] ?? null)) {
+            throw self::_invalid(_('Send the path of the folder as a text.'));
+        }
+        $isShared = array_key_exists('sharedFilesystem', $body) ? $body['sharedFilesystem'] : false;
+        if (!is_bool($isShared)) {
+            throw self::_invalid(_('The value of sharedFilesystem must be true or false.'));
+        }
+        return self::_call(static function () use ($nodeID, $body, $isShared): array {
+            $poolID = StoragePools::add($nodeID, $body['path'], $body['minFree'] ?? 0, $isShared);
+            foreach (StoragePools::listing($nodeID) as $pool) {
+                if ($poolID === $pool['id']) {
+                    return $pool;
+                }
+            }
+            // Another request removed it in the meantime.
+            throw new \RuntimeException(
+                _('This storage pool was not found on the storage node.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        });
+    }
+
+    /**
+     * Change the minimum, the switch or the default of a pool.
+     *
+     * @param int $nodeID The node.
+     * @param int $poolID The pool.
+     *
+     * @return array<string, mixed> the pool, and `notice`
+     */
+    public static function update(int $nodeID, int $poolID): array
+    {
+        $body = self::_body(['minFree', 'enabled', 'default']);
+        if (!$body) {
+            throw self::_invalid(_('Send at least one of minFree, enabled and default.'));
+        }
+        return self::_call(static function () use ($nodeID, $poolID, $body): array {
+            return StoragePools::edit($nodeID, $poolID, $body);
+        });
+    }
+
+    /**
+     * Remove a pool.
+     *
+     * @param int $nodeID The node.
+     * @param int $poolID The pool.
+     *
+     * @return array{notice: ?string}
+     */
+    public static function delete(int $nodeID, int $poolID): array
+    {
+        return self::_call(static function () use ($nodeID, $poolID): array {
+            return ['notice' => StoragePools::remove($nodeID, $poolID)];
+        });
+    }
+
+    /**
+     * The body, when it is an object that has only these keys.
+     *
+     * A minimum is a number in JSON. StoragePools also takes the text of a
+     * number, because a form sends that.
+     *
+     * @param string[] $known The keys of the route.
+     *
+     * @throws RouteProblem code 400
+     *
+     * @return array<string, mixed>
+     */
+    private static function _body(array $known): array
+    {
+        $body = (array)RouteRequest::_requestObject();
+        foreach (array_keys($body) as $key) {
+            if (!in_array((string)$key, $known, true)) {
+                throw self::_invalid(sprintf(_('The body has an unknown key: %s.'), $key));
+            }
+        }
+        if (array_key_exists('minFree', $body) && !is_int($body['minFree'])) {
+            throw self::_invalid(_('The minimum free space is a whole number of bytes, 0 or more.'));
+        }
+        return $body;
+    }
+
+    /** A 400 for a body that the route cannot use. */
+    private static function _invalid(string $text): RouteProblem
+    {
+        return RouteProblem::coded(HTTPResponseCodes::HTTP_BAD_REQUEST, 'storage_pool.invalid', $text);
+    }
+
+    /**
+     * Run a call of StoragePools. Its refusal gets a problem code.
+     *
+     * A 403 goes on unchanged: it can carry the scope that the token lacks, and
+     * the handler reads it from the exception.
+     *
+     * @throws \Exception
+     */
+    private static function _call(callable $call): array
+    {
+        $codes = [
+            HTTPResponseCodes::HTTP_BAD_REQUEST => 'storage_pool.invalid',
+            HTTPResponseCodes::HTTP_NOT_FOUND => 'storage_pool.not_found',
+            HTTPResponseCodes::HTTP_CONFLICT => 'storage_pool.conflict'
+        ];
+        try {
+            return $call();
+        } catch (\Exception $e) {
+            $status = (int)$e->getCode();
+            if (HTTPResponseCodes::HTTP_FORBIDDEN === $status) {
+                throw $e;
+            }
+            if (!isset($codes[$status]) || $e instanceof \PDOException) {
+                // The emitter logs this text and does not send it.
+                throw RouteProblem::coded(
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                    'server.internal',
+                    $e->getMessage()
+                );
+            }
+            throw RouteProblem::coded($status, $codes[$status], $e->getMessage());
+        }
+    }
+}

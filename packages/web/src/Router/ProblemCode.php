@@ -139,6 +139,11 @@ class ProblemCode extends FOGBase
                 'imagetransfer.engine_unsupported' => [409, _('The pulling server did not name the imaging engine of this image')],
                 // The snapin transfer grant (#3089).
                 'snapintransfer.no_serving_node' => [409, _('No server can serve this snapin over HTTPS')],
+                // The storage pools of a node (#4095). not_found is a node or
+                // a pool that is not there, or that the caller cannot see.
+                'storage_pool.invalid' => [400, _('The request for the storage pool is not valid')],
+                'storage_pool.not_found' => [404, _('Storage pool or storage node not found')],
+                'storage_pool.conflict' => [409, _('The storage pool cannot be added, changed or removed now')],
             ];
         }
 
