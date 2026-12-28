@@ -750,17 +750,17 @@ class Snapin extends FOGController
      */
     public static function takeBackDeletes(array $files, int $storagegroup, $StorageNode): void
     {
-        $runs = (new FileDeleteQueueManager())->releaseSnapinFiles(
+        $busyFile = (new FileDeleteQueueManager())->releaseSnapinFiles(
             $files,
             $storagegroup,
             (string)$StorageNode->get('ip'),
             (string)$StorageNode->get('snapinpath')
         );
-        if (null !== $runs) {
+        if (null !== $busyFile) {
             throw new \RuntimeException(
                 sprintf(
                     _('The storage server is deleting an old file with the name %s now. Try again later.'),
-                    $runs
+                    $busyFile
                 ),
                 HTTPResponseCodes::HTTP_CONFLICT
             );

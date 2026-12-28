@@ -139,6 +139,8 @@ class FileDeleteQueueManager extends FOGManagerController
      * @param string   $ip         the address of the upload's node
      * @param string   $snapinpath the snapin path of the upload's node
      *
+     * @throws \PDOException when the queue cannot be read or written
+     *
      * @return string|null the first file whose delete is in progress, or null
      */
     public function releaseSnapinFiles(
@@ -192,12 +194,11 @@ class FileDeleteQueueManager extends FOGManagerController
         return null;
     }
     /**
-     * Whether a row that matches is in progress.
+     * Whether a row that matches is in progress. Impure: the worker changes
+     * the answer between two calls.
      *
      * @param string $where the condition of releaseSnapinFiles()
      * @param array  $place its parameters
-     *
-     * Impure: the worker changes the answer between two calls.
      *
      * @phpstan-impure
      *
