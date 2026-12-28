@@ -157,7 +157,7 @@ const POOL_NO_UUID = 15;
 $reset = static function () use ($pdo, $own): void {
     $own->before = null;
     PoolChoiceHide::set('');
-    foreach (['imageOnNode', 'storageNodePaths', 'imageGroupAssoc', 'images'] as $table) {
+    foreach (['imageOnNode', 'storageNodePaths', 'imageGroupAssoc', 'images', 'history', 'auditChange', 'auditLog'] as $table) {
         $pdo->exec("DELETE FROM $table");
     }
     $pdo->exec('INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpDefault, snpEnabled, snpFilesystemUUID) VALUES '
@@ -172,6 +172,14 @@ $images = static function () use ($pdo): array {
 };
 $pools = static function () use ($pdo): array {
     return $pdo->query('SELECT CONCAT_WS(":", ionNodeID, ionPathID) FROM imageOnNode')->fetchAll(\PDO::FETCH_COLUMN);
+};
+/** The group links, and the audit rows that name an image that was saved. */
+$traces = static function () use ($pdo): array {
+    return $pdo->query("SELECT CONCAT('group ', igaStorageGroupID) FROM imageGroupAssoc"
+        . " UNION ALL SELECT CONCAT('history ', hText) FROM history WHERE hSubjectType LIKE 'image%' OR hText LIKE 'Image%'"
+        . " UNION ALL SELECT CONCAT('change ', acField) FROM auditChange WHERE acSubjectType LIKE 'image%'"
+        . " UNION ALL SELECT CONCAT('audit ', alType) FROM auditLog WHERE alSubjectType LIKE 'image%' AND alSubjectID > 0")
+        ->fetchAll(\PDO::FETCH_COLUMN);
 };
 $folder = static function (int $id): string {
     return StoragePaths::resolve(new Image($id), new StorageNode(1))['path'];
@@ -298,6 +306,7 @@ $got = $add(['storagePoolID' => (string)POOL_DATA]);
 $id = $images()[0] ?? 0;
 $t->check('page: an image with a pool is saved' . $say($got), 201 === $got[0] && ['1:' . POOL_DATA] === $pools());
 $t->check('page: its files go there, before the first capture', '/data/images' === $folder($id));
+$t->check('page: a saved image has its group link and an audit row' . $say($traces()), in_array('group 1', $traces(), true) && count($traces()) > 1);
 $html = $print('imageGeneral', $id);
 $t->check('General: the folder of the pool' . $say($prefix($html)), '/data/images/' === $prefix($html));
 $line = efdParse($html)->getElementById('storage-pool');
@@ -322,6 +331,32 @@ $pdo->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '0' WHERE ngmID = 1");
 $html = $print('imageGeneral', $id);
 $t->check('General: a group with no master says so', null === $prefix($html) && false !== strpos($html, 'has no enabled master node'));
 $pdo->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '1' WHERE ngmID = 1");
+
+// A plugin hides the master node: the folder of the node, and no other pool.
+$reset();
+$add(['storagePoolID' => (string)POOL_DATA]);
+$id = $images()[0] ?? 0;
+foreach ([
+    'an image with a pool' => 'SELECT 1',
+    'a pool that is off' => 'UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = ' . POOL_DATA,
+    'an image in a default that is not the own folder' => 'DELETE FROM imageOnNode; UPDATE storageNodePaths SET snpDefault = NULL; '
+        . 'UPDATE storageNodePaths SET snpDefault = 1, snpEnabled = 1 WHERE snpID = ' . POOL_DATA
+] as $name => $sql) {
+    foreach (explode(';', $sql) as $statement) {
+        $pdo->query($statement)->closeCursor();
+    }
+    PoolChoiceHide::set('storagenode:1');
+    $html = $print('imageGeneral', $id);
+    $line = efdParse($html)->getElementById('storage-pool');
+    $t->check(
+        "General: a hidden node, $name: a neutral line, and the folder of the node" . $say([$prefix($html), null === $line ? null : $line->textContent]),
+        '/images/' === $prefix($html) && false === strpos($html, '/data/images')
+        && null !== $line && 'You cannot see the storage node of this image.' === $line->textContent
+    );
+    PoolChoiceHide::set('storagenode:3');
+    $html = $print('imageGeneral', $id);
+    $t->check("General: $name, and another node is hidden: no change", false !== strpos($html, '/data/images') && false === strpos($html, 'You cannot see'));
+}
 
 // An image in the default pool.
 foreach (['an empty value' => ['storagePoolID' => ''], 'no field' => []] as $name => $more) {
@@ -367,6 +402,7 @@ foreach ($paths as $version => $path) {
     $id = $images()[0] ?? 0;
     $t->check("$version: an image with a pool is saved" . $say($r['body']), $r['status'] < 300 && ['1:' . POOL_DATA] === $pools());
     $t->check("$version: its files go there", '/data/images' === $folder($id));
+    $t->check("$version: a saved image has its group link and an audit row" . $say($traces()), in_array('group 1', $traces(), true) && count($traces()) > 1);
     $r = $send('GET', "$path/$id");
     $t->check("$version: GET answers the pool", POOL_DATA === ($r['json']['storagePoolID'] ?? null));
     $image = $r['json'];
@@ -405,9 +441,10 @@ $t->check('v2: no key', 200 === $r['status'] && false === stripos($r['body'], 's
 // ---- The refusals, on the page and in the API.
 // name => [statuses of the API, part of the text, pool, group, hidden]
 $cases = [
-    'a pool of another node' => [[409], 'on another storage node', POOL_ELSEWHERE],
+    // These two have one answer, so nobody can find the ID of a pool.
+    'a pool of another node' => [[404], 'This storage pool was not found on the storage node.', POOL_ELSEWHERE],
+    'a pool that is gone' => [[404], 'This storage pool was not found on the storage node.', 9999],
     'a pool that is off' => [[409], 'turned off', POOL_OFF],
-    'a pool that is gone' => [[404], '', 9999],
     '0' => [[400], '', 0],
     'abc' => [[400], '', 'abc'],
     '-1' => [[400], '', -1],
@@ -418,6 +455,10 @@ $cases = [
     'no pool, and a hidden group' => [[403, 404], '', null, 1, 'storagegroup:1'],
     'a pool, and a group with no master' => [[409], 'has no master node', POOL_DATA, 3],
 ];
+/** Is the text in there? PHP before 8 does not find an empty text. */
+$has = static function (string $text, string $part): bool {
+    return '' === $part || false !== strpos($text, $part);
+};
 foreach ($cases as $name => $case) {
     [$codes, $part, $poolID] = $case;
     $group = $case[3] ?? 1;
@@ -427,17 +468,19 @@ foreach ($cases as $name => $case) {
     // A form sends text.
     $sent = is_int($poolID) ? (string)$poolID : $poolID;
     $got = $add(['storagegroup' => (string)$group] + (null === $poolID ? [] : ['storagePoolID' => $sent]));
-    $t->check("page: $name is refused, and no image is left" . $say($got), 400 === $got[0] && false !== strpos($got[1]['error'] ?? '', $part)
+    $t->check("page: $name is refused, and no image is left" . $say($got), 400 === $got[0] && $has($got[1]['error'] ?? '', $part)
         && [] === $images() && [] === $pools());
+    $t->check("page: $name leaves no group link and no audit row of the image" . $say($traces()), [] === $traces());
     foreach ($paths as $version => $path) {
         $r = $create($path, ['storagegroups' => [$group]] + (null === $poolID ? [] : ['storagePoolID' => $poolID]), $hide($what));
         $t->check(
             "$version: $name is refused, and no image is left" . $say([$r['status'], $r['body']]),
-            in_array($r['status'], $codes, true) && false !== strpos($r['body'], $part) && [] === $images() && [] === $pools()
+            in_array($r['status'], $codes, true) && $has($r['body'], $part) && [] === $images() && [] === $pools()
             && (in_array(403, $codes, true)
                 || [400 => 'storage_pool.invalid', 404 => 'storage_pool.not_found', 409 => 'storage_pool.conflict'][$r['status']]
                 === ($r['json']['code'] ?? ''))
         );
+        $t->check("$version: $name leaves no group link and no audit row of the image" . $say($traces()), [] === $traces());
     }
 }
 // v2 is frozen: no field for the pool, and no new refusal.
@@ -492,5 +535,26 @@ $own->before = ['INSERT INTO imageOnNode', static function (): void {
 }];
 $got = $add(['storagePoolID' => (string)POOL_DATA]);
 $t->check('page: a deadlock saves one image on the second try' . $say($got), 201 === $got[0] && 1 === count($images()) && ['1:' . POOL_DATA] === $pools());
+
+// ---- A server with no storage group. This is last: it removes the groups.
+$reset();
+$pdo->exec('DELETE FROM storageNodePaths');
+$pdo->exec('DELETE FROM nfsGroupMembers');
+$pdo->exec('DELETE FROM nfsGroups');
+$noGroup = array_diff_key($new, ['storagegroups' => 0]);
+$got = $add(['storagegroup' => '']);
+$t->check('page: no storage group: an image with no pool is saved' . $say($got), 201 === $got[0] && 1 === count($images()));
+$pdo->exec('DELETE FROM images');
+$got = $add(['storagegroup' => '', 'storagePoolID' => (string)POOL_DATA]);
+$t->check('page: no storage group: a pool is refused' . $say($got), 400 === $got[0]
+    && 'This storage group was not found.' === ($got[1]['error'] ?? '') && [] === $images());
+foreach ($paths as $version => $path) {
+    $r = $send('POST', $path, $noGroup);
+    $t->check("$version: no storage group: an image with no pool is saved" . $say([$r['status'], $r['body']]), $r['status'] < 300 && 1 === count($images()));
+    $pdo->exec('DELETE FROM images');
+    $r = $send('POST', $path, ['storagePoolID' => POOL_DATA] + $noGroup);
+    $t->check("$version: no storage group: a pool is refused" . $say([$r['status'], $r['body']]), 404 === $r['status']
+        && 'storage_pool.not_found' === ($r['json']['code'] ?? '') && [] === $images());
+}
 
 $t->finish();

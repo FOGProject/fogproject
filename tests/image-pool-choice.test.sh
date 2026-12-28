@@ -149,9 +149,17 @@ function page(body) {
     p.asked[6].answer.reject({status: 500, responseJSON: {error: 'no'}});
     check('a failed load says so, and shows no folder', p.said.length === 1 && p.said[0].error === 'no' && p.prefix() === 0
         && !p.el('send').disabled);
+    const line = 'The storage pools could not be read. The image goes to the default pool.';
+    const lines = () => Array.from(p.w.document.querySelectorAll('.form-text')).map(e => e.textContent);
+    check('...and the field says where the image goes: ' + lines(), lines().join() === line
+        && p.el('storagegroup').closest('.row').querySelector('.form-text') !== null);
+    p.set('storagegroup', '3');
+    p.asked[7].answer.reject({status: 500, responseJSON: {error: 'no'}});
+    check('a second failure gives one line: ' + lines(), lines().join() === line);
     p.set('storagegroup', '1');
-    p.asked[7].answer.resolve({row: row('/data/images'), path: '/images'});
+    p.asked[8].answer.resolve({row: row('/data/images'), path: '/images'});
     check('the next load shows the folder again', p.prefix() === '/images/' && p.el('pool-row') !== null);
+    check('...and the line is gone', lines().length === 0);
 
     // ----- the reset of the modal
     p = page(form(row('/data/images'), '/images'));

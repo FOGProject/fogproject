@@ -6091,7 +6091,10 @@ $.fn.initImagePoolUI = function() {
     group = root.find('[name="storagegroup"]'),
     send = $('#send'),
     loaded = group.val(),
-    asked = 0;
+    asked = 0,
+    // Shown at the storage group while its pools could not be read.
+    unread = $('<p class="form-text" role="status"></p>')
+      .text('The storage pools could not be read. The image goes to the default pool.');
 
   function pool() {
     return root.find('[name="storagePoolID"]');
@@ -6123,6 +6126,7 @@ $.fn.initImagePoolUI = function() {
       dataType: 'json'
     }).done(function(data) {
       if (mine === asked) {
+        unread.remove();
         group.closest('.row').after(data.row);
         showPrefix(data.path);
       }
@@ -6130,6 +6134,7 @@ $.fn.initImagePoolUI = function() {
       if (mine === asked) {
         loaded = null;
         showPrefix('');
+        group.parent().append(unread);
         $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
       }
     }).always(function() {

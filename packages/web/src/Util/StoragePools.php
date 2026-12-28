@@ -265,7 +265,8 @@ class StoragePools extends FOGBase
      * default pool.
      *
      * @param int      $imageID  The new image.
-     * @param int[]    $groupIDs Every storage group of the image.
+     * @param int[]    $groupIDs Every storage group of the image. An ID below 1
+     *                           means no group.
      * @param int|null $nodeID   The master node of the primary group, if any.
      * @param int|null $poolID   The pool, null when none was sent.
      *
@@ -274,6 +275,11 @@ class StoragePools extends FOGBase
     public static function assignNewImage(int $imageID, array $groupIDs, ?int $nodeID, ?int $poolID): void
     {
         foreach ($groupIDs as $groupID) {
+            // A server with no storage group gives the image the group 0. That
+            // refuses only a pool.
+            if (null === $poolID && (int)$groupID < 1) {
+                continue;
+            }
             if (!self::_isSeen('storagegroup', (int)$groupID)) {
                 throw new \RuntimeException(_('This storage group was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
             }

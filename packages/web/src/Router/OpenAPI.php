@@ -4155,14 +4155,14 @@ class OpenAPI extends FOGBase
                     . (self::$_v1 ? '' : self::_createRefusedNote($class))
                 )
                 + ('image' === $class ? self::_errorResponse('404', _('`storage_pool.not_found`: no such storage '
-                    . 'group or storage pool, or the caller cannot see the master node of the group.')) : [])
+                    . 'group, no such storage pool on the master node of the group, or the caller cannot see that node.')) : [])
                 + self::_errorResponse(
                     '409',
                     self::_nameTaken() . self::_duplicateResource()
                     . self::_macOwned($class)
                     . self::_nodeAddressTaken($class)
-                    . ('image' === $class ? ' ' . _('`storage_pool.conflict`: the storage pool is turned off, it is '
-                        . 'on another storage node, or the storage group has no master node.') : '')
+                    . ('image' === $class ? ' ' . _('`storage_pool.conflict`: the storage pool is turned off, '
+                        . 'or the storage group has no master node.') : '')
                     . self::_idempotencyInProgress()
                 )
                 // The refused classes (task, hostdirectory) never reach here

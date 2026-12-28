@@ -887,7 +887,8 @@ class ImageManagement extends FOGPage
         );
     }
     /**
-     * Where the image is on the master node of its primary storage group.
+     * Where the image is on the master node of its primary storage group. A user
+     * who cannot see that node gets its own folder, and nothing about a pool.
      *
      * @return string[] the folder, empty when it cannot be used, and the text
      *                  of the line "Storage pool"
@@ -899,7 +900,11 @@ class ImageManagement extends FOGPage
             if (null === $nodeID) {
                 return ['', _('The primary storage group of this image has no enabled master node.')];
             }
-            $folder = StoragePaths::placement($this->obj, new StorageNode($nodeID))['path'];
+            $StorageNode = new StorageNode($nodeID);
+            if (!Authorization::objectInScope('storagenode', $nodeID)) {
+                return [(string)$StorageNode->get('path'), _('You cannot see the storage node of this image.')];
+            }
+            $folder = StoragePaths::placement($this->obj, $StorageNode)['path'];
             return [$folder, $folder];
         } catch (\PDOException $e) {
             // The text of a database error holds the statement.
