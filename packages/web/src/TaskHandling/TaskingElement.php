@@ -69,9 +69,10 @@ abstract class TaskingElement extends FOGBase
     protected $imagingTask;
     /**
      * Whether a caller whose task is gone also gets X-FOG-Task: none
-     * (#3388). service/Pre_Stage1.php, Post_Stage2.php and Post_Stage3.php
-     * set it: the body is translated, and the FOG WinPE script must tell a
-     * canceled task from a reason to wait.
+     * (#3388). service/Pre_Stage1.php, mc_checkin.php, Post_Stage2.php and
+     * Post_Stage3.php set it: the body is translated, and the caller (the FOG
+     * WinPE script, or FOS at check-in) must tell a canceled task from a
+     * reason to wait.
      * Gone means that the host is unknown or has no active task, that the
      * posted boot token finds no active task (#3576), or that the task is not
      * the taskid the caller posts. A locally staged WinPE and a WinPE with a
