@@ -6120,6 +6120,26 @@ function fogColumnsAligned(dt) {
   }
   return true;
 }
+/**
+ * The top of a node in the window when nothing around it is scrolled.
+ *
+ * getBoundingClientRect() alone answers for the present scroll position, so a
+ * height taken from it grows by the scrolled distance (#4133). The page is not
+ * the only scroller: a modal scrolls by itself, and does not move with the
+ * page behind it.
+ *
+ * @param {Element} node the node to measure
+ *
+ * @return {number} the top in px
+ */
+function fogTopUnscrolled(node) {
+  var top = node.getBoundingClientRect().top;
+  while (window.getComputedStyle(node).position !== 'fixed' && node.parentElement) {
+    node = node.parentElement;
+    top += node.scrollTop;
+  }
+  return top;
+}
 function fogSizeScroller(dt, release) {
   // dt.init() can be null for nodes the table.dataTable selector also matches
   // but that aren't fully-initialized Scroller tables (e.g. the scrollY split
@@ -6165,7 +6185,7 @@ function fogSizeScroller(dt, release) {
   var bodyRect = body[0].getBoundingClientRect(),
     belowBody = outer.getBoundingClientRect().bottom - bodyRect.bottom,
     gap = 20, // breathing room above the window bottom
-    avail = window.innerHeight - bodyRect.top - belowBody - gap;
+    avail = window.innerHeight - fogTopUnscrolled(body[0]) - belowBody - gap;
   if (avail < 150) {
     avail = 150; // sane floor
   }
