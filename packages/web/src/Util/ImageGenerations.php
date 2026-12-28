@@ -426,6 +426,7 @@ class ImageGenerations extends FOGBase
             ->set('imageTypeID', $Image->get('imageTypeID'))
             ->set('engine', $Image->get('engine') ?: ImagingEngine::PARTCLONE)
             ->set('wimCompress', $Image->get('wimCompress') ?: ImagingEngine::WIM_COMPRESS_DEFAULT)
+            ->set('cleanBootEntries', (int)$Image->get('cleanBootEntries'))
             ->set('wimRecovery', (int)$Image->get('wimRecovery'))
             ->set('wimFastStartupOff', (int)$Image->get('wimFastStartupOff'))
             ->set('wimIndex', $wimIndex)

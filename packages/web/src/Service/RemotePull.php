@@ -464,8 +464,8 @@ class RemotePull extends FOGBase
      *
      * The engine is not here. ImagePullRemoteSource::done() writes these
      * columns on every pull, and a pull never changes the engine (#3577).
-     * wimRecovery (#3578) and wimFastStartupOff (#3790) are not here either:
-     * only the pick copies them.
+     * wimRecovery (#3578), wimFastStartupOff (#3790) and cleanBootEntries
+     * (#3989) are not here either: only the pick copies them.
      *
      * @var array
      */
