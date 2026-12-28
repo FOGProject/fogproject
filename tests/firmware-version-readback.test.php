@@ -14,7 +14,8 @@ spl_autoload_register(static function (string $class): void {
 use FOG\Items\HostFirmware;
 use FOG\TaskHandling\MaintenanceInventory;
 
-$matches = new ReflectionMethod(MaintenanceInventory::class, 'matchesGrantedVersion');
+$matches = new \ReflectionMethod(MaintenanceInventory::class, 'matchesGrantedVersion');
+$matches->setAccessible(true);
 $report = static function (string $version, string $format, string $plugin): array {
     return ['version' => $version, 'versionFormat' => $format, 'plugin' => $plugin];
 };
@@ -42,7 +43,7 @@ if (isset($argv[1])) {
     if (!is_array($fixture) || ($fixture['storedState'] ?? '') !== 'Failed'
         || ($fixture['task'] ?? 0) !== 15
     ) {
-        throw new RuntimeException('Unexpected physical readback fixture');
+        throw new \RuntimeException('Unexpected physical readback fixture');
     }
     $rows = HostFirmware::parse((string)json_encode($fixture['reported']));
     if (!is_array($rows) || count($rows) !== 1
@@ -50,7 +51,7 @@ if (isset($argv[1])) {
         || $rows[0]['versionFormat'] !== 'number'
         || $matches->invoke(null, $fixture['approvedTarget'], $rows[0]) !== true
     ) {
-        throw new RuntimeException('The recorded physical readback did not match the approved target');
+        throw new \RuntimeException('The recorded physical readback did not match the approved target');
     }
     echo "PASS: retained physical readback parses and matches the approved target\n";
 }
