@@ -280,19 +280,20 @@ $t->check('the move 500 reason carries no markup', '' !== $reason && false === s
 $pdo->exec('DROP TRIGGER `refuse_node_update`');
 
 // G. The same two calls succeed once nothing refuses them.
+// Read through the model: a server with a secret key seals the column.
+$passOf = static function (string $ip) use ($pdo): string {
+    $st = $pdo->prepare('SELECT `ngmID` FROM `nfsGroupMembers` WHERE `ngmHostname` = ?');
+    $st->execute([$ip]);
+    return (string) (new FOG\Items\StorageNode((int) $st->fetchColumn()))->get('pass');
+};
 [$status] = $updateNodeCredentials('192.0.2.10', 'fogproject', 'changed-not-a-secret');
 $t->check('a credential update answers 200', 200 === $status);
 $t->check(
     'the credential update was stored',
-    'changed-not-a-secret' === $pdo->query("SELECT `ngmPass` FROM `nfsGroupMembers` WHERE `ngmHostname`='192.0.2.10'")->fetchColumn()
+    'changed-not-a-secret' === $passOf('192.0.2.10')
 );
 // #4065: the record can hold another address of this machine than the one the
 // installer uses. A record of another machine is never written.
-$passOf = static function (string $ip) use ($pdo): string {
-    $st = $pdo->prepare('SELECT `ngmPass` FROM `nfsGroupMembers` WHERE `ngmHostname` = ?');
-    $st->execute([$ip]);
-    return (string) $st->fetchColumn();
-};
 [$status] = $updateNodeCredentials('192.0.2.99', 'fogproject', 'for-this-machine');
 $t->check(
     'with no record of this machine, no record is written',
