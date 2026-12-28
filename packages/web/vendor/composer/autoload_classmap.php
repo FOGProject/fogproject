@@ -86,6 +86,7 @@ return array(
     'FOG\\Boot\\IpxeBootMenu' => $baseDir . '/src/Boot/IpxeBootMenu.php',
     'FOG\\Boot\\IpxeForm' => $baseDir . '/src/Boot/IpxeForm.php',
     'FOG\\Boot\\IpxeScriptCheck' => $baseDir . '/src/Boot/IpxeScriptCheck.php',
+    'FOG\\Boot\\MenuBackground' => $baseDir . '/src/Boot/MenuBackground.php',
     'FOG\\Boot\\Registration' => $baseDir . '/src/Boot/Registration.php',
     'FOG\\Boot\\SecureBootState' => $baseDir . '/src/Boot/SecureBootState.php',
     'FOG\\Boot\\UbootBootMenu' => $baseDir . '/src/Boot/UbootBootMenu.php',

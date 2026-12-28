@@ -2681,6 +2681,9 @@ class FOGConfigurationPage extends FOGPage
             'FOG_DISKSELECT_CONSOLE' => true,
             // Archived generations in the boot menu (#3129): a 1/0 flag.
             'FOG_PXE_ARCHIVE_DEPLOY' => true,
+            // The server color and name in the boot menu (#4175).
+            'FOG_IPXE_USE_SERVER_COLOR' => true,
+            'FOG_IPXE_SHOW_SERVER' => true,
             // The fog-agent reports the machine name (schema 549): a 1/0 flag.
             'FOG_AGENT_NAME_FROM_CLIENT' => true,
             // The REST API rate limit switch (schema 553): a 1/0 flag.

@@ -7659,7 +7659,6 @@ class IpxeBootMenu extends BootMenuBase
     private function _menuFrame($title = '', array $clear = [])
     {
         $ipxeGrabs = [
-            'FOG_IPXE_BG_FILE',
             'FOG_IPXE_HOST_CPAIRS',
             'FOG_IPXE_INVALID_HOST_COLOURS',
             'FOG_IPXE_MAIN_COLOURS',
@@ -7668,7 +7667,6 @@ class IpxeBootMenu extends BootMenuBase
             'FOG_IPXE_VALID_HOST_COLOURS',
         ];
         list(
-            $bgfile,
             $hostCpairs,
             $hostInvalid,
             $mainColors,
@@ -7676,29 +7674,52 @@ class IpxeBootMenu extends BootMenuBase
             $mainFallback,
             $hostValid
         ) = self::getSetting($ipxeGrabs);
+        // The server color replaces the picture and the colors of the
+        // graphical menu (#4175). The text console keeps the settings.
+        $background = MenuBackground::current();
+        $colors = $background->colors();
+        // The server line is in the picture, or an item of the menu. Only iPXE
+        // knows that it could not show the picture, so fog-server holds the
+        // text then. The label is free text: _setSafe() keeps the syntax of
+        // iPXE out, and # and ; start a comment and a command.
+        $server = self::_setSafe(str_replace(['#', ';'], '', $background->serverText()));
+        $drawn = '' !== $server && $background->isDrawn();
+        $serverItem = '' === $server ? [] : ["item --gap -- $server"];
+        if ($drawn) {
+            $serverItem = ['isset -- ${fog-server} && item --gap -- ${fog-server} ||'];
+        }
+        $registered = self::$Host->isValid();
+        $hostColors = array_merge(
+            [$registered ? $hostValid : $hostInvalid],
+            explode("\n", $hostCpairs)
+        );
         $Send['head'] = self::fastmerge(
             self::_archDetect(),
             [
                 'goto get_console',
                 ':console_set',
             ],
-            explode("\n", $mainColors),
-            explode("\n", $mainCpairs),
+            null === $colors
+            ? array_merge(explode("\n", $mainColors), explode("\n", $mainCpairs))
+            : $background->colorLines($registered),
+            $drawn ? ['clear fog-server ||'] : [],
             [
                 'goto MENU',
                 ':alt_console'
             ],
             explode("\n", $mainFallback),
+            // :MENU has no color lines then, so they are set here.
+            null === $colors ? [] : $hostColors,
+            $drawn ? ["set fog-server $server"] : [],
             [
                 'goto MENU',
                 ':get_console',
-                "console --picture $this->_booturl/ipxe/$bgfile --left 100 "
+                "console --picture $this->_booturl/ipxe/{$background->file()} --left 100 "
                 . "--right 80 && goto console_set || goto alt_console"
             ]
         );
-        $hostRegColor = self::$Host->isValid() ? $hostValid : $hostInvalid;
         $reg_string = 'NOT registered!';
-        if (self::$Host->isValid()) {
+        if ($registered) {
             $reg_string = (
                 self::$Host->get('pending') ?
                 'pending approval!' :
@@ -7708,6 +7729,13 @@ class IpxeBootMenu extends BootMenuBase
         // Right after :MENU, so every way back to the top menu forgets the
         // passwords, `goto MENU` from an item script included.
         $forget = self::_clearLines($clear);
+        // A bold title that cannot be read on the server color is the first
+        // line of the menu, which is not bold.
+        $titleLine = [];
+        if (null !== $colors && '' !== $title && !$colors['boldTitle']) {
+            $titleLine = ["item --gap -- $title"];
+            $title = '';
+        }
         $Send['menustart'] = self::fastmerge(
             [':MENU'],
             $forget,
@@ -7715,11 +7743,13 @@ class IpxeBootMenu extends BootMenuBase
                 // The title is the submenu's description; the top menu has
                 // none and keeps the bare command.
                 '' === $title ? 'menu' : "menu $title",
-                $hostRegColor,
             ],
-            explode("\n", $hostCpairs),
+            null === $colors ? $hostColors : $titleLine,
             [
                 "item --gap Host is $reg_string",
+            ],
+            $serverItem,
+            [
                 'item --gap -- -------------------------------------'
             ]
         );

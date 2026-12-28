@@ -1164,17 +1164,8 @@ abstract class FOGPage extends FOGBase
         if (preg_match('/^#?([0-9A-Fa-f]{6})$/', $color, $m)) {
             $hex = strtolower($m[1]);
             $color = '#' . $hex;
-            // Relative luminance (WCAG): black text on a light color, white
-            // text on a dark one.
-            $lin = [];
-            foreach ([0, 2, 4] as $i) {
-                $c = hexdec(substr($hex, $i, 2)) / 255;
-                $lin[] = $c <= 0.03928
-                    ? $c / 12.92
-                    : pow(($c + 0.055) / 1.055, 2.4);
-            }
-            $lum = 0.2126 * $lin[0] + 0.7152 * $lin[1] + 0.0722 * $lin[2];
-            $textColor = $lum > 0.179 ? '#000' : '#fff';
+            // Black text on a light color, white text on a dark one.
+            $textColor = self::luminance($hex) > 0.179 ? '#000' : '#fff';
         } else {
             $color = '';
         }
@@ -1185,6 +1176,37 @@ abstract class FOGPage extends FOGBase
             'host' => (string)gethostname(),
             'ip' => (string)($_SERVER['SERVER_ADDR'] ?? ''),
         ];
+    }
+    /**
+     * The host name and the address of this server, as the page header and
+     * the network boot menu show them.
+     *
+     * @param string $host serverIdentity()'s host
+     * @param string $ip   serverIdentity()'s ip
+     *
+     * @return string
+     */
+    public static function serverAddress(string $host, string $ip): string
+    {
+        return '' === $ip ? $host : "$host ($ip)";
+    }
+    /**
+     * The relative luminance (WCAG) of a color: 0 for black, 1 for white.
+     *
+     * @param string $hex 6 hex digits
+     *
+     * @return float
+     */
+    public static function luminance(string $hex): float
+    {
+        $lin = [];
+        foreach ([0, 2, 4] as $i) {
+            $c = hexdec(substr($hex, $i, 2)) / 255;
+            $lin[] = $c <= 0.03928
+                ? $c / 12.92
+                : pow(($c + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * $lin[0] + 0.7152 * $lin[1] + 0.0722 * $lin[2];
     }
     /**
      * Splits an already permission-filtered menu into its sections.
@@ -9423,7 +9445,7 @@ abstract class FOGPage extends FOGBase
     protected static function isFogBootAsset($name)
     {
         return 1 === preg_match(
-            '/^(refind\.conf|refind(_x64|_ia32|_aa64)?\.efi|grub(_aa64)?\.exe|bg(dark)?\.png|wimboot|memdisk|mt86plus_i586)$/i',
+            '/^(refind\.conf|refind(_x64|_ia32|_aa64)?\.efi|grub(_aa64)?\.exe|bg(dark|logo)?\.png|wimboot|memdisk|mt86plus_i586)$/i',
             trim((string)$name)
         );
     }

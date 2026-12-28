@@ -48,6 +48,11 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Util/FirmwareApproval.php'
 // firmware CAB may come from.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/FirmwareCache.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/TaskHandling/MaintenanceInventory.php';
+// The menu background (#4175). It asks the real FOGPage for the identity.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPageRender.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPagePost.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPage.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Boot/MenuBackground.php';
 require_once __DIR__ . '/firmware-node-fixture.php';
 
 use FOG\Base\FOGBase;
@@ -174,6 +179,11 @@ FOGBase::$settings = array_merge(
         'FOG_IPXE_MAIN_FALLBACK_CPAIRS' => "cpair --background 0 1 ||\n"
             . "cpair --background 1 2 ||",
         'FOG_IPXE_VALID_HOST_COLOURS' => 'colour --rgb 0x00567a 0 ||',
+        // #4175: ships off, so the stock menu has the colors above.
+        'FOG_IPXE_USE_SERVER_COLOR' => '0',
+        'FOG_SERVER_COLOR' => '',
+        'FOG_IPXE_SHOW_SERVER' => '0',
+        'FOG_SERVER_LABEL' => '',
         'FOG_KERNEL_ARGS' => '',
         'FOG_KERNEL_DEBUG' => '',
         'FOG_KERNEL_LOGLEVEL' => '4',

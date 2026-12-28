@@ -607,6 +607,9 @@ const TABLE = [
     // No parent, so no RULES ancestry rule can place it. Boot: it reads the
     // form body iPXE posts, and only the boot menu and advanced.php call it.
     'IpxeForm' => 'Boot',
+    // No parent, so no RULES ancestry rule can place it. Boot: it picks the
+    // colors and draws the picture of the network boot menu (#4175).
+    'MenuBackground' => 'Boot',
     // No parent, so no RULES ancestry rule can place it. Boot: it is the
     // fog.ini that iPXE injects into WinPE for a WIM task (#3029), built from
     // FosTlsPin::kernelWeb(), the kernel line's web= and fogpin=.
