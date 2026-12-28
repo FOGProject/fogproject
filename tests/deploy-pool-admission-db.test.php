@@ -286,9 +286,15 @@ $shortText = 'The image img1 cannot be deployed. Its storage pool is turned off 
 $t->check('no name for a user who cannot see the node: ' . json_encode($got), $refused($shortText) === $got);
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User());
 $service = $ask();
+// logFault() never creates its directory; the installer does.
+@mkdir(FOG_LOG_DIR . '/faults', 0700, true);
+$faultLog = FOG_LOG_DIR . '/faults/faults-service.log';
 $_SERVER['REQUEST_METHOD'] = 'GET';
 $boot = $ask();
+$ask();
 unset($_SERVER['REQUEST_METHOD']);
+$t->check('two boots leave one line in the log, with the pool and the node',
+    1 === substr_count((string)@file_get_contents($faultLog), '] A computer was refused. ' . $offText . PHP_EOL));
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
 $t->check('no name on the screen of a computer that boots, and the full text for a service: ' . json_encode([$boot, $service]), [$refused($shortText), $refused($offText)] === [$boot, $service]);
 $pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');

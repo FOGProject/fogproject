@@ -783,7 +783,7 @@ class ImageArchiveManager extends FOGManagerController
         } catch (\PDOException $error) {
             throw $error;
         } catch (\RuntimeException $error) {
-            throw new DeployRefused(StoragePaths::screenText($error), 0, $error);
+            throw new DeployRefused(StoragePaths::screenText($error, new StorageNode($nodeID)), 0, $error);
         }
     }
 

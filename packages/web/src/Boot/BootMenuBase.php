@@ -1452,7 +1452,7 @@ abstract class BootMenuBase extends FOGBase
                     } catch (\PDOException $e) {
                         throw $e;
                     } catch (\RuntimeException $e) {
-                        throw new DeployRefused(StoragePaths::screenText($e));
+                        throw new DeployRefused(StoragePaths::screenText($e, $StorageNode));
                     }
                     $root = $placement['path'];
                     $managedSource = $placement['managed'];

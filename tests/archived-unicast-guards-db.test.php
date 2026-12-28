@@ -243,6 +243,25 @@ foreach (['Current' => $currentTask, 'archived' => []] as $copy => $readIo) {
 }
 $checks->check('content: each refused read logs why the pool was refused',
     4 === substr_count((string)@file_get_contents($faultLog), 'FOG content: task 20: The disk of the storage pool '));
+// A computer at its boot has a web request and no user.
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$before = (string)file_get_contents($faultLog);
+$screens = [];
+foreach ([1, 2] as $try) {
+    try {
+        \FOG\Util\ArchiveUnicast::ready(20, 10, 1, 0, true);
+    } catch (DeployRefused $e) {
+        $screens[] = $e->getMessage();
+    }
+}
+$status = $ask(['op' => 'manifest'])['status'];
+unset($_SERVER['REQUEST_METHOD']);
+$added = substr((string)file_get_contents($faultLog), strlen($before));
+$checks->check('an archived deploy names no pool on the screen: ' . json_encode($screens),
+    array_fill(0, 2, 'The disk of the storage pool of the image is not mounted, or another disk is mounted there.') === $screens);
+$checks->check("the log has it once, also after a content request: $added",
+    503 === $status && 1 === substr_count($added, PHP_EOL)
+    && 1 === preg_match('/\] A computer was refused\. Storage node \S+: The disk of the storage pool ' . preg_quote($store, '/') . ' is not mounted/', $added));
 $db->exec('UPDATE imageArchive SET iaPathID = NULL WHERE iaImageID = 10 AND iaGeneration = 0');
 $db->exec('DELETE FROM imageOnNode WHERE ionImageID = 10');
 $db->exec('DELETE FROM storageNodePaths WHERE snpID = 31');

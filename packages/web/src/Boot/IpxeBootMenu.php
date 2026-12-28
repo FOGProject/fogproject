@@ -3608,7 +3608,7 @@ class IpxeBootMenu extends BootMenuBase
             $this->_printDeployRefused(_('The server could not resolve the image storage.'));
             return false;
         } catch (\RuntimeException $error) {
-            $this->_printDeployRefused(StoragePaths::screenText($error));
+            $this->_printDeployRefused(StoragePaths::screenText($error, $StorageNode));
             return false;
         }
         // #2640: ask for the target disk when several qualify. Not on a

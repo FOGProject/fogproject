@@ -2697,7 +2697,7 @@ class StoragePaths
             + ['managed' => array_key_exists((int)$node->get('id'), self::$roots)];
     }
 
-    public static function screenText(\RuntimeException $e): string
+    public static function screenText(\RuntimeException $e, StorageNode $node): string
     {
         return $e->getMessage();
     }

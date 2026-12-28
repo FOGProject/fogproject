@@ -235,12 +235,14 @@ class ContentEndpoint extends FOGBase
                     true
                 );
             } catch (DeployRefused $error) {
-                // A copy that is still being made is not a fault.
-                if (!$error instanceof ArchivePreparing) {
+                // A copy that is still being made is not a fault, and the
+                // storage paths log a pool that they refuse to a computer.
+                $why = $error->getPrevious() ?? $error;
+                if (!$error instanceof ArchivePreparing && !StoragePaths::isLogged($why)) {
                     self::logFault(sprintf(
                         'FOG content: task %d: %s',
                         (int)$task['taskID'],
-                        ($error->getPrevious() ?? $error)->getMessage()
+                        $why->getMessage()
                     ));
                 }
                 return self::_text(503, 'unavailable');

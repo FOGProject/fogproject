@@ -1820,6 +1820,35 @@ abstract class FOGBase
         }
     }
     /**
+     * logFault() for a text that a computer can cause again and again: the same
+     * line is written once in $seconds (#4172).
+     *
+     * The fault log itself says when, so nothing else is stored. With no fault
+     * log to read, each call writes to PHP's own log.
+     *
+     * @param string $message see logFault()
+     * @param int    $seconds how long the same line is left out
+     *
+     * @return void
+     */
+    public static function logFaultOnce(string $message, int $seconds = 600): void
+    {
+        $file = self::_faultLogPath();
+        $size = '' === $file || !is_file($file) ? 0 : (int)@filesize($file);
+        if ($size > 0) {
+            // The end of the log is enough: older lines are older than that.
+            $tail = "\n" . @file_get_contents($file, false, null, max(0, $size - 65536));
+            $end = strrpos($tail, '] ' . trim((string)preg_replace('#\s+#', ' ', $message)) . PHP_EOL);
+            if (false !== $end && $end >= 20) {
+                $at = \DateTime::createFromFormat('Y-m-d H:i:s', substr($tail, $end - 19, 19), self::niceDate()->getTimezone());
+                if (false !== $at && abs(self::niceDate()->getTimestamp() - $at->getTimestamp()) < $seconds) {
+                    return;
+                }
+            }
+        }
+        self::logFault($message);
+    }
+    /**
      * Logs a database error and gives the text for the client.
      *
      * The error text holds the statement and the database's own words, so a

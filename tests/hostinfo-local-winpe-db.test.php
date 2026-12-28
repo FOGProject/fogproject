@@ -344,6 +344,21 @@ $t->check(
     2 === $node() && $minted($reply, 'fogcontent', 'taskReadTokenHash', '192.0.2.11')
 );
 
+// --- a storage pool that is off (#4172) ---------------------------------------
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled) VALUES (5, 1, '/secretpool', '/secretpool', 0), (6, 2, '/secretpool', '/secretpool', 0)");
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (1, 1, 5), (1, 2, 6)');
+foreach ([TaskType::DEPLOY, TaskType::CAPTURE] as $type) {
+    $reset($type);
+    $reply = $request($winpe + ['mac' => MAC, 'hosttoken' => HOSTTOKEN, 'content' => '1', 'contentup' => '1', 'report' => '1']);
+    $t->check(
+        "task type $type: the reply names no pool, and the log names it and the node: " . json_encode($reply),
+        false !== strpos($reply['body'], 'The storage pool of the image is turned off.') && false === strpos($reply['body'], 'secretpool')
+        && 1 === substr_count($reply['log'], '/secretpool') && 1 === preg_match('/A computer was refused\. Storage node node[12]: /', $reply['log'])
+    );
+}
+$pdo->exec('DELETE FROM imageOnNode');
+$pdo->exec('DELETE FROM storageNodePaths');
+
 // --- a capture in a site scope -----------------------------------------------
 $reset(TaskType::CAPTURE);
 $pdo->exec("UPDATE nfsGroupMembers SET ngmIsMasterNode = '1' WHERE ngmID = 2");

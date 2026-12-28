@@ -28,6 +28,9 @@ use FOG\Service\NodeWrites;
 
 class StoragePaths extends FOGBase
 {
+    /** @var array<string, true> The refusals that screenText() logged in this request. */
+    private static $logged = [];
+
     /**
      * The path of a storage pool. It is the pattern of
      * _storagePoolPlanLineValid() in lib/common/functions.sh: the installer
@@ -106,15 +109,25 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * The text of a refusal of resolve(), placement() or capturePlacement() for
-     * the screen of a computer: with no signed-in user it names no path (#4172).
+     * The text of a refusal of resolve(), placement(), capturePlacement() or
+     * archiveStore() for the screen of a computer: with no signed-in user it
+     * names no path, and the fault log has the full text (#4172).
      */
-    public static function screenText(\RuntimeException $e): string
+    public static function screenText(\RuntimeException $e, StorageNode $node): string
     {
         $short = $e->getPrevious();
-        return self::isComputer() && $short instanceof \RuntimeException && !$short instanceof \PDOException
-            ? $short->getMessage()
-            : $e->getMessage();
+        if (!self::isComputer() || !$short instanceof \RuntimeException || $short instanceof \PDOException) {
+            return $e->getMessage();
+        }
+        self::$logged[$e->getMessage()] = true;
+        self::logFaultOnce(sprintf('A computer was refused. Storage node %s: %s', $node->get('name'), $e->getMessage()));
+        return $short->getMessage();
+    }
+
+    /** Did screenText() log this refusal in this request? */
+    public static function isLogged(\Throwable $e): bool
+    {
+        return isset(self::$logged[$e->getMessage()]);
     }
 
     /** Is this a web request with no signed-in user, such as a boot? */
@@ -1254,7 +1267,7 @@ class StoragePaths extends FOGBase
         } catch (\PDOException $e) {
             throw $e;
         } catch (\RuntimeException $e) {
-            throw new DeployRefused(self::screenText($e), 0, $e);
+            throw new DeployRefused(self::screenText($e, $node), 0, $e);
         }
         $refusal = StoragePools::spaceRefusal($node, $poolID);
         if (null !== $refusal) {
@@ -1442,19 +1455,27 @@ class StoragePaths extends FOGBase
     private static function refuseUnserved($image, array $rows, string $kind, int $nodeID = 0): void
     {
         $serving = [];
-        $refusal = '';
+        $refusal = [];
         foreach (self::usableRows($rows, $nodeID) as $row) {
             $why = self::whyNotServed($row);
             if ('' === $why) {
                 $serving[] = (int)$row['nodeID'];
             } else {
-                $refusal = $refusal ?: self::deployRefusal($image, $row, $why, $kind);
+                $refusal = $refusal ?: [$row, $why];
             }
         }
         // Under Require Verified a copy that is not verified cannot serve
         // either. Asked only when a pool is out.
-        if ('' !== $refusal && (!$serving || !DeployPolicy::filterCandidates((int)$image->get('id'), $serving))) {
-            throw new DeployRefused($refusal, HTTPResponseCodes::HTTP_BAD_REQUEST);
+        if ($refusal && (!$serving || !DeployPolicy::filterCandidates((int)$image->get('id'), $serving))) {
+            list($row, $why) = $refusal;
+            $isComputer = self::isComputer();
+            if ($isComputer) {
+                self::logFaultOnce('A computer was refused. ' . self::deployRefusal($image, $row, $why, $kind, true));
+            }
+            throw new DeployRefused(
+                self::deployRefusal($image, $row, $why, $kind, !$isComputer && self::canName((int)$row['nodeID'])),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
         }
     }
 
@@ -1511,11 +1532,12 @@ class StoragePaths extends FOGBase
      * @param string               $why   From whyNotServed().
      * @param string               $kind  'any' node, only the nodes of the 'host',
      *                                    or 'multicast', which has one sender.
+     * @param bool                 $named Name the pool and the storage node?
      */
-    private static function deployRefusal($image, array $row, string $why, string $kind): string
+    private static function deployRefusal($image, array $row, string $why, string $kind, bool $named): string
     {
         $name = WimEdition::shownName((int)$image->get('id'), (string)$image->get('name'));
-        if (self::isComputer() || !self::canName((int)$row['nodeID'])) {
+        if (!$named) {
             $texts = [
                 'any' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.'),
                 'host' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node for this host can serve it.'),
@@ -1562,7 +1584,7 @@ class StoragePaths extends FOGBase
             self::logFault($e->getMessage());
             throw new DeployRefused(_('The server could not resolve the image storage.'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $e);
         } catch (\RuntimeException $e) {
-            throw new DeployRefused(self::screenText($e), HTTPResponseCodes::HTTP_BAD_REQUEST, $e);
+            throw new DeployRefused(self::screenText($e, $node), HTTPResponseCodes::HTTP_BAD_REQUEST, $e);
         }
         if ($poolID !== $pin) {
             throw new DeployRefused(
