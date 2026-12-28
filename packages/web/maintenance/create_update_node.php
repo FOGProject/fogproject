@@ -465,7 +465,7 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
                 // installer. A path that fails it is never printed: a line
                 // break in it would make a second line, and root would
                 // export the folder that line names.
-                if (!preg_match('~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D', $path)
+                if (!preg_match(StoragePaths::POOL_PATH, $path)
                     || array_intersect(['.', '..'], explode('/', $path))
                 ) {
                     if (!$isUnknown && !$aliases) {

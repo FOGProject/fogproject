@@ -156,6 +156,12 @@ class Audit extends FOGBase
      * off.
      */
     const NODESHARE_SWITCH = 'nodeshare.switch';
+    // An administrator added, changed or removed a storage pool of a node
+    // (#3995). The subject is the node. The text names the folder and, for a
+    // change, the old and the new value.
+    const STORAGENODE_POOL_ADDED = 'storagenode.pool.added';
+    const STORAGENODE_POOL_CHANGED = 'storagenode.pool.changed';
+    const STORAGENODE_POOL_REMOVED = 'storagenode.pool.removed';
     /*
      * Deploy by hardware model (#3584). A machine with no login started the
      * image of its model, or was refused one. The strings the machine

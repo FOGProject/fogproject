@@ -15,7 +15,10 @@ namespace FOG\Items;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Router\Route;
+use FOG\Util\StoragePaths;
 
 /**
  * One more address of a storage node (#2152).
@@ -220,6 +223,9 @@ class NodeAddress extends FOGController
      * explicit: the unique key alone could let a save overwrite the other
      * row instead of refusing.
      *
+     * @throws \Exception code 409 when the address joins two storage nodes, and
+     *                    a folder of one overlaps a storage pool of the other
+     *
      * @return bool
      */
     public function save()
@@ -255,6 +261,36 @@ class NodeAddress extends FOGController
         $this->set('address', $address)
             ->set('family', $family)
             ->set('interface', '' === $interface ? null : $interface);
-        return parent::save();
+        if (!DatabaseManager::tableColumns('storageNodePaths')) {
+            return parent::save();
+        }
+        // The address can say that two records are one machine. So this is the
+        // check of StorageNode::save(), on the stored rows (#3995).
+        $state = [$this->data, $this->original, $this->dirty, $this->editWritten];
+        $saved = null;
+        try {
+            return self::$DB->transaction(function () use (&$saved) {
+                $extra = StoragePaths::lockExtraPools();
+                $saved = parent::save();
+                if (!$saved) {
+                    throw new \RuntimeException(_('The storage node address could not be saved'));
+                }
+                StoragePaths::assertStoresApart((int)$this->get('storagenodeID'), $extra);
+                return $saved;
+            });
+        } catch (\Throwable $e) {
+            [$this->data, $this->original, $this->dirty, $this->editWritten] = $state;
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            if ($e instanceof \PDOException) {
+                self::logFault($e->getMessage());
+                return false;
+            }
+            if (false === $saved) {
+                return false;
+            }
+            throw $e;
+        }
     }
 }

@@ -84,6 +84,19 @@ class StorageNode extends FOGController
         'key'
     ];
     /**
+     * The fields that say which folders the node has, and on which machine.
+     *
+     * @var string[]
+     */
+    const PLACE_FIELDS = [
+        'ip',
+        'isExternal',
+        'path',
+        'ftppath',
+        'snapinpath',
+        'sslpath'
+    ];
+    /**
      * Builds the request object imagingBudgetMbps() fetches with. Null builds
      * a new FOGURLRequests. A test sets a callable that returns a stub.
      *
@@ -272,10 +285,14 @@ class StorageNode extends FOGController
      * bulk edit and the import all pass it.
      *
      * It also keeps an existing legacy-backed default in sync with the stored
-     * node paths. It locks the node before reading either path, as a default
+     * node paths. It locks the nodes before reading either path, as a default
      * switch does.
      *
-     * @throws \Exception as assertAssignable()
+     * A new node, and a change of a folder or of the machine, may not put a
+     * folder in or above an additional storage pool of the machine (#3995). It
+     * is written first and then checked, so the check reads the stored rows.
+     *
+     * @throws \Exception as assertAssignable(); code 409 for such a folder
      *
      * @return bool|object
      */
@@ -283,9 +300,8 @@ class StorageNode extends FOGController
     {
         $this->assertAssignable();
         $nodeID = (int)$this->get('id');
-        if ($nodeID < 1 || (!$this->isDirty('path') && !$this->isDirty('ftppath'))
-            || !DatabaseManager::tableColumns('storageNodePaths')
-        ) {
+        $isPlaced = $nodeID < 1 || [] !== array_filter(self::PLACE_FIELDS, [$this, 'isDirty']);
+        if (!$isPlaced || !DatabaseManager::tableColumns('storageNodePaths')) {
             return parent::save();
         }
 
@@ -295,6 +311,7 @@ class StorageNode extends FOGController
         $saved = null;
         try {
             return self::$DB->transaction(function () use ($nodeID, &$saved) {
+                $extra = StoragePaths::lockExtraPools();
                 $paths = self::$DB->link()->prepare(
                     'SELECT ngmRootPath, ngmFTPPath FROM nfsGroupMembers WHERE ngmID = ? FOR UPDATE'
                 );
@@ -313,6 +330,7 @@ class StorageNode extends FOGController
                         StoragePaths::syncLegacyDefault($nodeID, $before, $after);
                     }
                 }
+                StoragePaths::assertStoresApart((int)$this->get('id'), $extra);
                 return $saved;
             });
         } catch (\Throwable $e) {
@@ -356,7 +374,7 @@ class StorageNode extends FOGController
         );
         if (in_array('snapinpath', $changed, true)
             // The value as sent: get() reads '//' as no path.
-            && self::_isProgramPath($this->data['snapinpath'] ?? '')
+            && self::isProgramPath($this->data['snapinpath'] ?? '')
         ) {
             throw new \Exception(
                 _('The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one.'),
@@ -415,7 +433,7 @@ class StorageNode extends FOGController
      *
      * @return bool
      */
-    private static function _isProgramPath($path)
+    public static function isProgramPath($path)
     {
         if ('' === trim((string)$path)) {
             return false;
@@ -1692,15 +1710,18 @@ class StorageNode extends FOGController
      * Two addresses of another machine look like two machines, unless a record
      * with one of them has the other as an extra address.
      *
-     * @param string $one a node's address or name, as stored
-     * @param string $two the other one
+     * @param string $one      a node's address or name, as stored
+     * @param string $two      the other one
+     * @param bool   $isLocked true in a transaction that holds the lock of the
+     *                         nodes: read the extra addresses that are stored
+     *                         now, not the snapshot of the transaction
      *
      * @throws \PDOException when the read fails, so the caller refuses
      *
      * @return bool|null null when nobody can tell: one does not resolve, or
      *                   one is known by IPv4 only and the other by IPv6 only
      */
-    public static function sameMachine(string $one, string $two): ?bool
+    public static function sameMachine(string $one, string $two, bool $isLocked = false): ?bool
     {
         if (0 === strcasecmp(self::canonicalIP($one), self::canonicalIP($two))) {
             return true;
@@ -1708,6 +1729,7 @@ class StorageNode extends FOGController
         $extra = self::$DB->link()->prepare(
             'SELECT `naAddress` FROM `nodeAddresses`'
             . ' JOIN `nfsGroupMembers` ON `ngmID` = `naStorageNodeID` WHERE `ngmHostname` = ?'
+            . ($isLocked ? ' LOCK IN SHARE MODE' : '')
         );
         // One spelling, and an IPv4-mapped address is the IPv4 address in it.
         $binary = [NetworkScopes::class, 'addressBinary'];

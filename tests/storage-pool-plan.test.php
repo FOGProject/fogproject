@@ -84,6 +84,7 @@ function holdsAddress($ip)
  */
 class StoragePaths
 {
+    const POOL_PATH = '~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D';
     public static $pools = [];
     public static $mounted = [];
     public static $asked = [];
@@ -338,6 +339,10 @@ foreach ([$bad, "$good\n5\t/etc", 'relative/pool'] as $path) {
 check('manual: an address this machine does not hold is still refused', null !== $err && '' === $out);
 [$out, $err] = runPlan([poolRow(11, $legacy, null, $legacy)], 'manual');
 check('manual: the legacy default root is left out', null === $err && '' === $out);
+check('the pattern of the stand-in is the one of FOG', false !== strpos(
+    (string) file_get_contents(dirname(__DIR__) . '/packages/web/src/Util/StoragePaths.php'),
+    'const POOL_PATH = ' . var_export(StoragePaths::POOL_PATH, true) . ';'
+));
 
 // The whole script in a child: the exit status, and what reaches stdout. The
 // stand-in opens the buffer that base.inc.php opens.
@@ -357,6 +362,7 @@ file_put_contents(
     '<?php namespace { class Initiator { ' . $sanitize . '} ob_start(["Initiator", "sanitizeOutput"]);'
     . ' if (!function_exists("_")) { function _($s) { return $s; } } }'
     . ' namespace FOG\Util { class StoragePaths {'
+    . ' const POOL_PATH = ' . var_export(StoragePaths::POOL_PATH, true) . ';'
     . ' public static function installerPools(string $ip): array {'
     . ' if ("fault" === getenv("PLAN_ROWS")) { throw new \PDOException("database fault"); }'
     . ' return json_decode((string) getenv("PLAN_ROWS"), true); }'
