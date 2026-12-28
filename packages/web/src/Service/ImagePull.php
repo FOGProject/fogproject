@@ -851,25 +851,7 @@ class ImagePull extends FOGBase
                 }
                 throw new \RuntimeException('an unexpected reply', self::CRASH);
             }
-            // Once, before the first file (#4097). The staged files stay for
-            // the pass that finds the space. A pull that stops does not ask:
-            // the question can use up the line of the hour.
-            if ([] !== $needs) {
-                if (!$src->eligible()) {
-                    $this->_endChild();
-                    return $this->_stopped($name);
-                }
-                try {
-                    $noSpace = $this->copySpaceRefusal($target, $imageID);
-                } catch (\RuntimeException $error) {
-                    $noSpace = ['text' => $this->_reason($error, $name), 'isNews' => true];
-                }
-                if (null !== $noSpace) {
-                    $this->_endChild();
-                    return $this->_waiting($src, $name, $noSpace['text'], $noSpace['isNews']);
-                }
-            }
-            foreach ($needs as $path) {
+            foreach ($needs as $at => $path) {
                 if ($this->_timeUp()) {
                     $this->_endChild();
                     return $this->_paused($name);
@@ -877,6 +859,20 @@ class ImagePull extends FOGBase
                 if (!$src->eligible()) {
                     $this->_endChild();
                     return $this->_stopped($name);
+                }
+                // Once, before the first file (#4097). The staged files stay
+                // for the pass that finds the space. A pull that stops above
+                // does not ask: that can use up the line of the hour.
+                if (0 === $at) {
+                    try {
+                        $noSpace = $this->copySpaceRefusal($target, $imageID);
+                    } catch (\RuntimeException $error) {
+                        $noSpace = ['text' => $this->_reason($error, $name), 'isNews' => true];
+                    }
+                    if (null !== $noSpace) {
+                        $this->_endChild();
+                        return $this->_waiting($src, $name, $noSpace['text'], $noSpace['isNews']);
+                    }
                 }
                 // A file with a local index is built from chunks. The try
                 // returns null when it fell back, and the file then comes
