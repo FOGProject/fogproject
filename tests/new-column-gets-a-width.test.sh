@@ -8,6 +8,10 @@
 # each <col>. A new column has no share of that layout, so it was measured at
 # 0px and stayed there until a reload.
 #
+# A column that Responsive folds away and brings back is measured again too, so
+# that the table stays inside its box (#4081). That case runs the handler that
+# registerTable() binds, lifted as well.
+#
 # $.fn.makeColumnsResizable and its helpers are lifted out of fog.common.js
 # verbatim and run against a small model of a table. The model answers a
 # measurement as a browser does: the <col> widths under a fixed layout, the
@@ -56,13 +60,17 @@ function lift(re, what) {
 const source = [
   'fogTableKey', 'fogColKey', 'fogCurrentColWidths', 'fogRestoredColWidths',
   'fogSetCols', 'fogSeedColWidths', 'fogReleaseColWidths',
-  'fogForgetHiddenColWidth',
+  'fogForgetHiddenColWidth', 'fogForgetReturnedColWidths',
 ].map((name) => lift(
   new RegExp('^function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}', 'm'), name
 )).concat(lift(
   /^\$\.fn\.makeColumnsResizable = function\(api\) \{[\s\S]*?\n\};/m,
   'makeColumnsResizable'
 )).join('\n');
+const responsiveBinding = lift(
+  /^    var lastFolded;\n    table\.on\('responsive-resize\.dt', function\(e, api, shown\) \{[\s\S]*?\n    \}\);/m,
+  'the responsive-resize.dt binding'
+);
 
 // Just enough of jQuery for the lifted code. A node is a plain object that
 // answers find(), outerWidth() and is(':visible') itself.
@@ -99,7 +107,8 @@ $.fn = {};
  */
 function model({ split, total, store }) {
   const log = [];
-  const t = { visible: true, log, columns: [] };
+  // `defs` is every column, `columns` the ones that show.
+  const t = { visible: true, log, total, columns: [], defs: [], adjusts: 0 };
   const newTable = () => ({
     classes: new Set(),
     attrs: { id: 'grid' },
@@ -125,18 +134,21 @@ function model({ split, total, store }) {
       const empty = px.filter((w) => !w).length;
       // Columns that do not fill the table stretch; too wide ones stay so.
       if (!empty) {
-        return px[i] * Math.max(1, total / sum);
+        return px[i] * Math.max(1, t.total / sum);
       }
       // Chrome reports a sliver, not 0, for a column that gets nothing.
-      return px[i] || Math.max(0.015625, total - sum) / empty;
+      return px[i] || Math.max(0.015625, t.total - sum) / empty;
     }
     const px = table.cols.map((c, k) =>
       parseFloat(c.style.width) || need(t.columns[k]));
-    return px[i] * total / px.reduce((a, b) => a + b, 0);
+    return px[i] * t.total / px.reduce((a, b) => a + b, 0);
   }
 
-  const env = new Function('$', 'fogTableParts', 'fogColWidthStore',
-    source + '\nreturn { run: $.fn.makeColumnsResizable, release: fogReleaseColWidths, forget: fogForgetHiddenColWidth };');
+  const env = new Function('$', 'fogTableParts', 'fogColWidthStore', 'table',
+    source + '\n' + responsiveBinding +
+    '\nreturn { run: $.fn.makeColumnsResizable, release: fogReleaseColWidths, forget: fogForgetHiddenColWidth };');
+  let onResponsive;
+  const table = { on(name, fn) { onResponsive = fn; } };
   const parts = () => ({
     columns: t.columns.map((c) => ({ data: c.name })),
     visibleHead: new Q([head]),
@@ -152,11 +164,14 @@ function model({ split, total, store }) {
     }))),
     domIndex: t.columns.map((c, i) => i),
   });
-  const { run, release, forget } = env($, parts, { grid: store });
+  const { run, release, forget } = env($, parts, { grid: store }, table);
   const api = {
     state: { save() {} },
+    table: () => ({ node: () => body }),
+    settings: () => [{ aoColumns: t.defs }],
     columns: {
       adjust() {
+        t.adjusts++;
         if (split) {
           const seen = t.columns.map((c, i) => layout(body, i, (col) => col.content));
           tables.forEach((x) => x.cols.forEach((c, i) => {
@@ -168,9 +183,28 @@ function model({ split, total, store }) {
     },
   };
   t.show = (name, title, content) => {
-    t.columns.push({ name, title, content });
-    tables.forEach((x) => x.cols.push({ style: { width: '' } }));
+    const def = { name, title, content, cols: tables.map(() => ({ style: { width: '' } })) };
+    t.defs.push(def);
+    t.columns.push(def);
+    tables.forEach((x, k) => x.cols.push(def.cols[k]));
   };
+  // Responsive shows the columns of `order` that are not in `folded`: it moves
+  // each <col> in or out as it is, adjusts, and then fires its event.
+  t.responsive = (order, folded) => {
+    t.defs = order.map((name) => t.defs.find((def) => def.name === name));
+    t.columns = t.defs.filter((def) => !folded.includes(def.name));
+    tables.forEach((x, k) => { x.cols = t.columns.map((def) => def.cols[k]); });
+    t.adjust();
+    t.adjusts = 0;
+    onResponsive({}, api, t.defs.map((def) => t.columns.includes(def)));
+  };
+  // DataTables writes a width into the <col> of a folded column too.
+  t.writeCol = (name, px) => t.defs.find((def) => def.name === name)
+    .cols.forEach((col) => { col.style.width = px + 'px'; });
+  // What fogAdjustAllTables() does when the box changes its width.
+  t.resizeBox = (px) => { t.total = px; release(body); t.adjust(); };
+  t.sum = () => Math.max(...tables.map((x) =>
+    x.cols.reduce((sum, c) => sum + parseFloat(c.style.width), 0)));
   // DataTables detaches the <col> of a hidden column and puts it back as it was.
   t.hideLast = () => {
     const column = t.columns.length - 1;
@@ -269,6 +303,75 @@ for (const split of [false, true]) {
   check(same(t.widths(), [300, 100, 200, 600]), kind + 'shown again, it measures, got ' + t.widths());
 }
 
+// Responsive folds a column away and brings it back (#4081).
+const all = ['name', 'version', 'state', 'model'];
+for (const split of [false, true]) {
+  const kind = split ? 'scrolling table: ' : 'paged table: ';
+  const fits = (t, what) => check(
+    t.sum() <= t.total + 0.01,
+    kind + what + ': the columns fit the box, ' + Math.round(t.sum()) + ' in ' + t.total
+  );
+  // A table that folds its last column when the box goes from 1200 to 800.
+  const folded = (store) => {
+    const t = model({ split, total: 1200, store });
+    t.show('model', 90, 600);
+    t.adjust();
+    t.responsive(all, []);
+    t.resizeBox(800);
+    t.responsive(all, ['model']);
+    t.writeCol('model', 600);
+    return t;
+  };
+
+  let t = folded();
+  check(t.adjusts === 0, kind + 'a fold does not measure again');
+  t.responsive(all, []);
+  fits(t, 'a returned column');
+  check(
+    same(t.widths(), [200, 67, 133, 400]),
+    kind + 'a returned column gets its measured width, got ' + t.widths()
+  );
+  check(same(t.widths(), t.headWidths()), kind + 'the header and the rows agree after a return');
+  check(t.fixed(), kind + 'the fixed layout is on again after a return');
+  check(t.adjusts === 1, kind + 'a return adjusts once, got ' + t.adjusts);
+  t.responsive(all, []);
+  check(t.adjusts === 0, kind + 'an event with no return does not measure again');
+
+  t = folded();
+  t.total = 1200;
+  t.responsive(all, []);
+  fits(t, 'a return in a wider box');
+  check(
+    same(t.widths(), [300, 100, 200, 600]),
+    kind + 'a return in a wider box measures the content, got ' + t.widths()
+  );
+
+  t = folded({ name: 0.25, version: 0.25, state: 0.5 });
+  t.responsive(all, []);
+  fits(t, 'a return beside hand-set widths');
+  check(
+    same(t.widths(), [100, 100, 200, 400]),
+    kind + 'hand-set widths keep their proportions after a return, got ' + t.widths()
+  );
+
+  // Drawn while the column was folded: the return is the first event.
+  t = model({ split, total: 800 });
+  t.adjust();
+  t.show('model', 90, 600);
+  t.writeCol('model', 600);
+  t.responsive(all, []);
+  fits(t, 'a first event that is a return');
+  check(
+    same(t.widths(), [200, 67, 133, 400]),
+    kind + 'a table drawn with the column folded measures it, got ' + t.widths()
+  );
+
+  // A drag can bring one column back and fold another in the same position.
+  t = folded();
+  t.responsive(['name', 'version', 'model', 'state'], ['state']);
+  fits(t, 'a return with a fold in the same position');
+}
+
 // The API argument is optional.
 const plain = model({ split: false, total: 1200 });
 plain.withoutApi();
@@ -279,6 +382,10 @@ check(same(plain.widths(), [300, 100, 200, 600]), 'without an API it measures to
 check(
   /table\.on\('column-visibility\.dt', function\(e, settings, column, visible\) \{\s*fogForgetHiddenColWidth\(settings, column, visible\);/.test(common),
   'registerTable() clears the width of a column that is switched off'
+);
+check(
+  /table\.on\('responsive-resize\.dt', function\(e, api, shown\) \{[\s\S]*?\n      fogForgetReturnedColWidths\(api, shown, last\);\n    \}\);/.test(common),
+  'registerTable() measures again when Responsive brings a column back'
 );
 check(!/console\.log/.test(hostEdit), 'fog.host.edit.js does not log to the console');
 

@@ -120,23 +120,7 @@ try {
         if ('' !== ReportToken::refusalForPost(FOGCore::$Host)) {
             return;
         }
-        // Read again, so the save below writes only this column: the image that
-        // came with the task would write its whole old row (#3806).
-        $Image = new Image((int)$Image->get('id'));
-        if (!$Image->wasFound()) {
-            return;
-        }
-        if (strpos($Image->get('size'), $str[6]) !== false) {
-            return;
-        }
-        $Image->set(
-            'size',
-            sprintf(
-                '%s%s:',
-                trim($Image->get('size')),
-                $str[6]
-            )
-        )->save();
+        Image::addCapturedSize((int)$Image->get('id'), $str[6]);
     }
 } catch (\Exception $e) {
     echo Initiator::e($e->getMessage());

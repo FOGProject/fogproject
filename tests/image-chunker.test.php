@@ -1421,7 +1421,8 @@ $t->check(
 );
 $t->check(
     'deployment work comes first, then per-node verification (replica hashes after each image) and indexing, archive work, and the index sweep',
-    1 === preg_match('/foreach \(\$imageIDs as \$imageID\) \{\s*\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\$this->serveReplicaHashes\(\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
+    1 === preg_match('/\$this->verifyImages\(\$StorageNode, \$imageIDs\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
+        && 1 === preg_match('/\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\$this->serveReplicaHashes\(\);/', $body('verifyImages'))
         && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
@@ -1439,7 +1440,7 @@ $t->check(
         && 3 === substr_count($body('_restoreStart'), '->startChunkIndex(')
 );
 $look = $body('waitUntilDue') . $body('serveNodeRequests') . $body('_serveRequests')
-    . $body('serveImage') . $body('_verifyImage');
+    . $body('serveImage') . $body('_verifyImage') . $body('verifyImages');
 $t->check(
     'the tick can dispatch a deployment but ordinary verification still cannot start a child',
     0 === preg_match('/startChunkIndex|_chunkIndexNode|_chunkIndexSweep/', $look)

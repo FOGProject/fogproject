@@ -680,6 +680,36 @@ trait FOGPageRender
     }
 
     /**
+     * Lists one history tab's rows into Route's data, with the tab's own total.
+     *
+     * Route::listem() sets recordsTotal to every row the user can see, so a
+     * new host's tab said "filtered from 465 total entries" (#4078). The cap
+     * is the count for the same filter without the search. It can only lower
+     * the total.
+     *
+     * @param string $route  the Route resource to list (e.g. 'tasklog')
+     * @param array  $filter the tab's own filter, with no search in it
+     * @param bool   $assets true for the grid that also shows asset columns
+     *
+     * @return void
+     */
+    private function _listHistory($route, array $filter, bool $assets = false)
+    {
+        // true: the count ignores the request, so it has no search.
+        Route::count($route, $filter, true);
+        $total = (int)Route::$data['total'];
+        if ($assets) {
+            Route::listemGrid($route, $filter);
+        } else {
+            Route::listem($route, $filter);
+        }
+        Route::$data['recordsTotal'] = min(
+            (int)Route::$data['recordsTotal'],
+            $total
+        );
+    }
+
+    /**
      * Streams a Login/Image history datatable payload as JSON.
      *
      * Shared by the host and group Login/Image history AJAX endpoints, which
@@ -694,11 +724,11 @@ trait FOGPageRender
     protected function renderHistoryData($scope, $route, bool $assets = false)
     {
         header('Content-type: application/json');
-        if ($assets) {
-            Route::listemGrid($route, ['hostID' => $scope ?: [-1]]);
-        } else {
-            Route::listem($route, ['hostID' => $scope]);
-        }
+        $this->_listHistory(
+            $route,
+            ['hostID' => $assets ? ($scope ?: [-1]) : $scope],
+            $assets
+        );
         echo Route::getData();
         exit;
     }
@@ -740,12 +770,11 @@ trait FOGPageRender
             ));
         }
 
-        $where = ['jobID' => $snapinJobs, 'stateID' => $checkStates];
-        if ($assets) {
-            Route::listemGrid('snapintask', $where);
-        } else {
-            Route::listem('snapintask', $where);
-        }
+        $this->_listHistory(
+            'snapintask',
+            ['jobID' => $snapinJobs, 'stateID' => $checkStates],
+            $assets
+        );
 
         echo Route::getData();
         exit;
