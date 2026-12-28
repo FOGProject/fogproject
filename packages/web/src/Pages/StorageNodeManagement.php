@@ -2792,6 +2792,9 @@ class StorageNodeManagement extends FOGPage
                     _('This folder is a symbolic link, or is under one. Remove this pool, and add the real path.'),
                     null === $command ? null : "readlink -f $path"
                 ];
+            case 'overlap':
+                // StoragePaths::overlapsOf() names the two folders.
+                return [(string)$pool['state']['detail'], null];
             case 'uuid':
                 return [_('FOG has no filesystem UUID for this pool. Remove this pool, and add it again.'), null];
             case 'owner':

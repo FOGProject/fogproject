@@ -206,7 +206,8 @@ $is = static function (string $label, $want, $got) use ($t): void {
 };
 $has = static function (string $text, string ...$parts): bool {
     foreach ($parts as $part) {
-        if (false === strpos($text, $part)) {
+        // PHP 7.4 finds no empty text, and warns.
+        if ('' !== $part && false === strpos($text, $part)) {
             return false;
         }
     }
@@ -278,6 +279,15 @@ foreach ([
     $commands = html_entity_decode((string)($answer['commands'] ?? ''), ENT_QUOTES);
     $is("$label: has the part the command of this folder", 0 !== strpos($label, 'disabled'), $has($commands, $make));
 }
+
+$inside = ['/images/pool', null, 1, '1111-2222', 0];
+$pools([1 => $own, 2 => $inside]);
+$world(['/images/pool' => ['mount' => 'UUID="1111-2222" TARGET="/images" FSTYPE="xfs"']]);
+$state = (string)($post('poolstate')[1]['rows'][1]['state'] ?? '');
+$t->check(
+    "a pool inside another folder: Not ready, the two folders, and no command: $state",
+    $has($state, 'text-bg-danger', 'Not ready', '/images/pool') && !$has($state, 'no dev folder') && !$has($state, '<code')
+);
 
 $pools([1 => $own, 2 => $data]);
 $world(null);
