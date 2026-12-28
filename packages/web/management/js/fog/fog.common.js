@@ -5783,30 +5783,29 @@ function fogGuardScroller() {
   };
   var info = Scroller.prototype._info;
   Scroller.prototype._info = function() {
+    // Most lists: nothing is open, and no row is measured.
+    if (!$(this.s.dt.nTBody).children('tr.child').length) {
+      return info.apply(this, arguments);
+    }
     var rows = this.s.dt.nTBody.children,
       view = this.dom.scroller.getBoundingClientRect(),
       place = -1,
-      open = false,
       first = null,
       last = this.s.lastScrollTop,
       topRow = this.s.topRowFloat,
-      rect, child, i;
+      rect, i;
     // Read the first row off the drawn rows, not off the scroll position:
     // Scroller moves the table by its height, which holds the details too.
     // A details row belongs to the parent row above it.
-    for (i = 0; i < rows.length; i++) {
-      child = rows[i].classList.contains('child');
-      open = open || child;
-      place += child ? 0 : 1;
-      if (first === null) {
-        rect = rows[i].getBoundingClientRect();
-        if (rect.bottom > view.top + 1 && rect.top < view.bottom) {
-          first = this.s.dt._iDisplayStart + place;
-        }
+    for (i = 0; i < rows.length && first === null; i++) {
+      place += rows[i].classList.contains('child') ? 0 : 1;
+      rect = rows[i].getBoundingClientRect();
+      if (rect.bottom > view.top + 1 && rect.top < view.bottom) {
+        first = this.s.dt._iDisplayStart + place;
       }
     }
     // No drawn row in view: a jump that has not been redrawn yet.
-    if (!open || first === null) {
+    if (first === null) {
       return info.apply(this, arguments);
     }
     try {
