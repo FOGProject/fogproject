@@ -129,8 +129,11 @@ const PINNED = [
     // wimFastStartupOff box lost the data-show-when attribute, because both
     // engines have it, and its help text says more (#4014). Then for the
     // shorter label of the third cleanup choice, the only change (#4079).
-    'image add' => '1700322bf5ef82dea2ae59b288cff45f1115d8c0:9467:0',
-    'image addModal' => 'b8b71f353f9d8e7273e3e74e66fb8d71b88fdd76:9138:0',
+    // Then for the folder before the image path (#4098): it is the one of the
+    // master node in the database, and this database has none. With that span
+    // put back, both pages gave the pins from before.
+    'image add' => '0d249d75042d9cafc1c682d3e3d4acc1deec48ef:9427:0',
+    'image addModal' => 'e3876996ebbdc207c50a6f3f15066f616f5aa66e:9098:0',
     'snapin add' => 'af6a3bd2e1b89620cede8fb5f74dfe27308f0c2e:11296:0',
     'snapin addModal' => '330e5abfcfa8d583504139f47390222267c519c7:10964:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),

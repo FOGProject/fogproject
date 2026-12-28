@@ -2303,7 +2303,8 @@ class StoragePaths extends FOGBase
                 'SELECT snpNodeID, snpEnabled FROM storageNodePaths WHERE snpID = ? FOR UPDATE',
                 [$poolID]
             )->fetch(\PDO::FETCH_NUM);
-            if (!$pool) {
+            // The same answer for both, so nobody can find the pools of another node.
+            if (!$pool || (int)$pool[0] !== $nodeID) {
                 throw new \RuntimeException(_('This storage pool was not found on the storage node.'), HTTPResponseCodes::HTTP_NOT_FOUND);
             }
             $generation = self::statement('SELECT imageGeneration FROM images WHERE imageID = ? FOR UPDATE', [$imageID])->fetchColumn();
@@ -2321,9 +2322,7 @@ class StoragePaths extends FOGBase
                 [$imageID, $nodeID]
             )->fetchColumn();
             $refusal = '';
-            if ((int)$pool[0] !== $nodeID) {
-                $refusal = _('This storage pool is on another storage node.');
-            } elseif (!(int)$pool[1]) {
+            if (!(int)$pool[1]) {
                 $refusal = _('This storage pool is turned off.');
             } elseif (false !== $place) {
                 $refusal = _('This image has a storage pool on this storage node already.');

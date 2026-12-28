@@ -214,7 +214,23 @@ class Endpoints extends FOGBase
             return '1 = 0';
         }
         $bind[':owner'] = self::callerID();
-        return $alias . '`wepOwnerID` = :owner';
+        return $alias . '`wepOwnerID` = :owner'
+            . self::_scoped('webhookendpoint', $alias . '`wepID`');
+    }
+
+    /**
+     * The boundary a plugin sets on a list, as one more condition.
+     *
+     * @param string $class  The class of the rows.
+     * @param string $column The id column, quoted.
+     *
+     * @return string '' when no boundary applies.
+     */
+    private static function _scoped($class, $column)
+    {
+        $where = Authorization::scopedObjectWhere($class, $column);
+
+        return null === $where ? '' : ' AND (' . $where . ')';
     }
 
     /**
@@ -279,8 +295,8 @@ class Endpoints extends FOGBase
      *
      * @param int $id The endpoint id.
      *
-     * @return WebhookEndpoint|null Null for a missing id and for another
-     *                              owner's endpoint alike.
+     * @return WebhookEndpoint|null Null for a missing id, for another owner's
+     *                              endpoint, and for one a plugin hides.
      */
     public static function find($id)
     {
@@ -295,6 +311,10 @@ class Endpoints extends FOGBase
         if (!self::seesAll()
             && (int)$endpoint->get('ownerID') !== self::callerID()
         ) {
+            return null;
+        }
+        // The routes name no class, so the router does not ask this.
+        if (!Authorization::objectInScope('webhookendpoint', $id)) {
             return null;
         }
         return $endpoint;
@@ -892,9 +912,10 @@ class Endpoints extends FOGBase
     {
         $endpoint = self::findOrFail($id);
         $bind = [':endpoint' => (int)$endpoint->get('id')];
+        $scoped = self::_scoped('webhookdelivery', '`wdlID`');
         $total = self::$DB->query(
             'SELECT COUNT(*) AS `n` FROM `webhookDeliveries` '
-            . 'WHERE `wdlEndpointID` = :endpoint',
+            . 'WHERE `wdlEndpointID` = :endpoint' . $scoped,
             [],
             $bind
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
@@ -910,8 +931,8 @@ class Endpoints extends FOGBase
             . 'LEFT JOIN `webhookAttempts` ON `watID` = ('
             . 'SELECT MAX(`watID`) FROM `webhookAttempts` '
             . 'WHERE `watDeliveryID` = `wdlID`) '
-            . 'WHERE `wdlEndpointID` = :endpoint '
-            . 'ORDER BY `wdlID` DESC LIMIT ' . (int)$start . ', ' . (int)$length,
+            . 'WHERE `wdlEndpointID` = :endpoint' . $scoped
+            . ' ORDER BY `wdlID` DESC LIMIT ' . (int)$start . ', ' . (int)$length,
             [],
             $bind
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
@@ -1011,8 +1032,12 @@ class Endpoints extends FOGBase
         if (!is_array($found) || !isset($found['endpoint'])) {
             throw self::notFound();
         }
-        // The delivery is as visible as its endpoint is.
+        // The delivery needs a visible endpoint. A plugin can also hide the
+        // delivery alone.
         self::findOrFail((int)$found['endpoint']);
+        if (!Authorization::objectInScope('webhookdelivery', (int)$deliveryID)) {
+            throw self::notFound();
+        }
         if (!in_array((string)$found['state'], ['dead', 'delivered'], true)) {
             throw new WebhookProblem(
                 _('The delivery is still pending.'),
@@ -1051,8 +1076,9 @@ class Endpoints extends FOGBase
      * @param int   $endpointID  The endpoint they must all belong to.
      *
      * @throws WebhookProblem 404 for an endpoint the caller cannot see, an
-     *                        empty list, or any id that is not one of that
-     *                        endpoint's; 409 for one that is still pending.
+     *                        empty list, any id that is not one of that
+     *                        endpoint's, or one that a plugin hides; 409 for
+     *                        one that is still pending.
      *
      * @return int How many deliveries were put back.
      */
@@ -1087,7 +1113,12 @@ class Endpoints extends FOGBase
             $bind
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $found = is_array($found) ? $found : [];
-        if (count($found) !== count($ids)) {
+        // A plugin can hide one delivery of a visible endpoint, as in
+        // redeliver(). It gets the answer of a missing one.
+        $hidden = array_filter($ids, static function ($id) {
+            return !Authorization::objectInScope('webhookdelivery', $id);
+        });
+        if ($hidden || count($found) !== count($ids)) {
             throw new WebhookProblem(
                 _('No such delivery.'),
                 404,
