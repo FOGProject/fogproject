@@ -9043,8 +9043,15 @@ function clearAllIntervals(){
   if(!AJAX_PAGE_LOADING_ENABLED) return;
 
   var ajaxPageLoading = false;
+  // The address of the page that is on the screen. Back and Forward change
+  // the address first, so a load that fails has to put this one back.
+  var shownPage = pageAddress();
 
   reinitialize();
+
+  function pageAddress(){
+    return window.location.pathname + window.location.search + window.location.hash;
+  }
 
   window.onpopstate = function(event){
     var target = event.state && event.state.target;
@@ -9122,6 +9129,7 @@ function clearAllIntervals(){
       var pageTitle = req.getResponseHeader('X-FOG-PageTitle');
       if(pageTitle !== null) document.title = decodeURIComponent(pageTitle);
       if(shouldPushState) history.pushState({ target: targetPage }, document.title, targetPage);
+      shownPage = pageAddress();
 
       // Reinitialize, render and display the new page.
       reinitialize();
@@ -9143,6 +9151,26 @@ function clearAllIntervals(){
       // Clear any inline style AL4 left from a prior collapse (display:none)
       // so the CSS .menu-open rule can expand this branch.
       $branch.children('.nav-treeview').removeAttr('style');
+    }).fail(function(req, status){
+      // The next page load aborted this one, and the loading state is its.
+      if (status === 'abort') return;
+
+      $("#ajaxPageWrapper").setLoading(false);
+      $("body").removeClass("scroll-lock");
+      ajaxPageLoading = false;
+
+      // The old page stays, so its address must too: the page's own scripts
+      // read the node and the id from there.
+      if (!shouldPushState) {
+        history.pushState({ target: shownPage }, document.title, shownPage);
+      }
+
+      var res = req.responseJSON || {};
+      $.notify(
+        res.title || 'Error',
+        res.error || 'The page could not be loaded. Try again.',
+        'error'
+      );
     });
   }
 

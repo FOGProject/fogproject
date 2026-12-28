@@ -43,9 +43,12 @@ function openPage(headers) {
         assert.equal(options.headers['X-Requested-With'], 'AjaxPageLink');
         assert.equal(options.data.contentOnly, true);
         return {
-            done: callback => callback('response body', 'success', {
-                getResponseHeader: name => headers[name] ?? null
-            })
+            done: callback => {
+                callback('response body', 'success', {
+                    getResponseHeader: name => headers[name] ?? null
+                });
+                return { fail() {} };
+            }
         };
     };
     const sandbox = {
@@ -56,6 +59,7 @@ function openPage(headers) {
         redirectedPage() { return null; },
         clearAllIntervals() {},
         reinitialize() {},
+        pageAddress() { return target; },
         renderPage() {
             assert.ok(headers['X-FOG-Stylesheets'], 'Only a valid fragment can be rendered');
         }
