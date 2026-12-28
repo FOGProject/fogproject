@@ -316,6 +316,13 @@ $check('an open verification request renders a manual retry on the live boot end
         && false === strpos($out, ':MENU')
         && false === strpos($out, 'wimboot')
         && false === strpos($out, 'type=down'));
+// The bold title is not readable on a middle color (#4175).
+$middle = $waiting;
+$middle['settings'] = ['FOG_IPXE_USE_SERVER_COLOR' => '1', 'FOG_SERVER_COLOR' => '#808080'] + $waiting['settings'];
+$check('the wait screen has its title as a line on a middle server color', false !== strpos(
+    $render($middle, $ipxe),
+    "\nmenu\nitem --gap -- Waiting for WIM image verification\nitem --key r "
+));
 $check('waiting preserves the task assignment and does not save or arm',
     false !== strpos($out, "#harness-task-node 2\n")
         && false !== strpos($out, "#harness-task-group 2\n")
@@ -381,6 +388,17 @@ $requiredGroupOutside = $requiredGroup;
 $requiredGroupOutside['openVerifyNodes'] = [4];
 $check('Require Verified: an open request on a node outside the group keeps the group refusal',
     $refused($render($requiredGroupOutside, $ipxe), $groupMessage));
+// A location with a group and no node: its pick has a pool that is off, and
+// the second pick finds no verified node (#4172).
+$requiredRepick = $requiredGroup;
+$requiredRepick['hookMutations'] = ['BOOT_TASK_NEW_SETTINGS' => ['StorageNode' => ['storagenode' => 1]]];
+$requiredRepick['groupPicks'] = [1];
+$requiredRepick['storagePoolRoots'] = [1 => null];
+$check('Require Verified: a second pick for a location, with an open request in its group, shows the wait screen',
+    $waitScreen($render($requiredRepick, $ipxe)));
+$requiredRepick['openVerifyNodes'] = [];
+$check('Require Verified: a second pick with no open request keeps the group refusal',
+    $refused($render($requiredRepick, $ipxe), $groupMessage));
 $requiredPartclone = $required;
 $requiredPartclone['host']['task']['image']['engine'] = 'partclone';
 $out = $render($requiredPartclone, $ipxe);

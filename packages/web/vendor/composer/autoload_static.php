@@ -123,6 +123,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Boot\\IpxeBootMenu' => __DIR__ . '/../..' . '/src/Boot/IpxeBootMenu.php',
         'FOG\\Boot\\IpxeForm' => __DIR__ . '/../..' . '/src/Boot/IpxeForm.php',
         'FOG\\Boot\\IpxeScriptCheck' => __DIR__ . '/../..' . '/src/Boot/IpxeScriptCheck.php',
+        'FOG\\Boot\\MenuBackground' => __DIR__ . '/../..' . '/src/Boot/MenuBackground.php',
         'FOG\\Boot\\Registration' => __DIR__ . '/../..' . '/src/Boot/Registration.php',
         'FOG\\Boot\\SecureBootState' => __DIR__ . '/../..' . '/src/Boot/SecureBootState.php',
         'FOG\\Boot\\UbootBootMenu' => __DIR__ . '/../..' . '/src/Boot/UbootBootMenu.php',

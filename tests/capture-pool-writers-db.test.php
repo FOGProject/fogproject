@@ -314,6 +314,45 @@ $seed();
 $addTask(1, 2, 1, 1, 1, 10);
 $t->check('a boot of a capture with its pin goes on: ' . json_encode($boot(1)), '1:2:1:1:10' === $tasks() && ['', ''] === $boot(1));
 
+// The screen of a computer names no path. A user and a service read it.
+// logFault() never creates its directory; the installer does.
+@mkdir(FOG_LOG_DIR . '/faults', 0700, true);
+$faultLog = FOG_LOG_DIR . '/faults/faults-service.log';
+$seed();
+$pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 10');
+$user = FogTestHarness::getStatic('FOGBase', 'FOGUser');
+foreach ([2, 16] as $typeID) {
+    $pdo->exec('DELETE FROM `tasks`');
+    $addTask(1, $typeID, 1, 1);
+    $texts = [$boot(1)[1]];
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $texts[] = $boot(1)[1];
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User());
+    $texts[] = $boot(1)[1];
+    unset($_SERVER['REQUEST_METHOD']);
+    $texts[] = $boot(1)[1];
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
+    $full = 'The storage pool /pool is turned off.';
+    $t->check("a boot of a capture of type $typeID into a pool that is off: " . json_encode($texts),
+        [$full, $full, 'The storage pool of the image is turned off.', $full] === $texts);
+}
+$line = '] A computer was refused. Storage node n1: The storage pool /pool is turned off.' . PHP_EOL;
+$lines = static function () use ($faultLog, $line): int {
+    return substr_count((string)@file_get_contents($faultLog), $line);
+};
+$t->check('two boots leave one line in the log, with the pool and the node: ' . $lines(), 1 === $lines());
+$ask = static function () use ($boot, $user): string {
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User());
+    $text = $boot(1)[1];
+    unset($_SERVER['REQUEST_METHOD']);
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
+    return $text;
+};
+file_put_contents($faultLog, preg_replace('/^\[[^]]+\]/m', '[2020-01-01 00:00:00]', (string)file_get_contents($faultLog)));
+$ask();
+$t->check('a line that is older than 10 minutes is written again: ' . $lines(), 2 === $lines());
+
 // ------------------------------------------------ the shared question
 
 $ask = static function ($image, $node, $pin) use ($thrown) {
@@ -416,7 +455,7 @@ foreach (['`snpEnabled` = 0' => 'storageNodePaths', '`ionMoving` = 1' => 'imageO
     list($class, $text) = $thrown(static function () use ($capture) {
         (new Host(2))->createImagePackage($capture, 'Task');
     });
-    $why = 'storageNodePaths' === $table ? 'Assigned storage path /pool2 is unavailable on this node.' : 'The image is being moved on this storage node.';
+    $why = 'storageNodePaths' === $table ? 'The storage pool /pool2 is turned off.' : 'The image is being moved on this storage node.';
     $t->check("$set on the target: refused ($class $text)", $why === $text && '' === $tasks());
 }
 $pdo->exec('RENAME TABLE `imageOnNode` TO `gone_imageOnNode`');

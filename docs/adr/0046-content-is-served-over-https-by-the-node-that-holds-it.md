@@ -422,13 +422,19 @@ This slice decides:
   time the main server creates both folders over the SFTP login that
   `TaskQueue::_moveUpload()` uses. The storage user owns them, so the move
   needs no permission change.
-- **Empty at mint.** The same SFTP step deletes every entry in
-  `dev-https/<host MAC>/`. The folder is empty after each successful mint.
+- **No committed file at mint.** The same SFTP step deletes every committed
+  file in `dev-https/<host MAC>/`. A `.part` file stays for the `reset` of the
+  node, which each client sends before its first `put` (#4172). The PHP worker
+  of a cut-off client can still have that file open. Its disk space is free only
+  after the file is emptied. The web user owns the file, so the storage user
+  cannot empty it.
   The step treats a link or a directory inside the folder as a failure. A
   listing or a delete that fails is also a failure. When the SFTP step fails,
   no token is minted, a stored hash is cleared, and FOS uses NFS.
 - **Three operations on `service/content.php`.** `reset` removes the regular
-  files in the folder. `put` appends one piece of at most 32 MiB to
+  files in the folder, and empties a `.part` file before it deletes it. An old
+  worker then writes no more, and never deletes or renames the file that a newer
+  boot made under the same name (#4172). `put` appends one piece of at most 32 MiB to
   `<name>.part`, only at the current size of that file. `commit` reads the
   file once, compares its size and SHA-256, and renames it to `<name>`. A
   mismatch deletes the `.part` file and answers 409. No operation creates the

@@ -1113,7 +1113,13 @@ class Task extends TaskType
                     // Only a new task: a stored one is still saved, so it can
                     // be canceled after its media is gone (#3973).
                     if ((int)$this->get('id') < 1) {
-                        ImagingEngine::assertWimMedia(new Image($imageID));
+                        $Image = new Image($imageID);
+                        ImagingEngine::assertWimMedia($Image);
+                        if ($type->isMulticast()) {
+                            StoragePaths::assertMulticast($Image, (int)$this->get('storagegroupID'));
+                        } elseif (!$type->isCapture()) {
+                            StoragePaths::assertDeployable($Image, (int)$this->get('storagegroupID'), (int)$this->get('storagenodeID'));
+                        }
                     }
                 }
             }

@@ -181,6 +181,11 @@ class FogFakePdo
             return null;
         }
         return new FogFakeStatement([[
+            'nodeID' => 1,
+            'groupID' => 1,
+            'nodeEnabled' => 1,
+            'isMaster' => 1,
+            'maxClients' => 10,
             'legacyPath' => '/images',
             'legacyFtpPath' => '/images',
             'isExternal' => 0,
