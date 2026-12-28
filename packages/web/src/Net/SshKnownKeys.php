@@ -15,8 +15,10 @@ declare(strict_types=1);
 namespace FOG\Net;
 
 use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Db\PDODB;
 use FOG\Items\StorageNode;
+use FOG\Service\NodeWrites;
 
 /**
  * The SSH host keys that FOG saved for the address of a storage node.
@@ -71,6 +73,10 @@ final class SshKnownKeys extends FOGBase
      * records with this port count alone. When none has it, every record of the
      * address counts: the reported keys are the keys of the whole machine.
      *
+     * A storage node cannot read the saved keys, and signs in only to itself. So
+     * its own address needs no check: the connection stays on the machine. At
+     * another address (NAT) only the keys of this machine are right.
+     *
      * @param string $host The address or the name that FOG connects to.
      * @param int    $port The SSH port that FOG connects to.
      *
@@ -78,14 +84,24 @@ final class SshKnownKeys extends FOGBase
      *                           if the key is right, and FOG must not sign in
      *
      * @return array{host: string, port: int, address: string, nodes: int[], reported: ?array, known: array}|null
-     *         null when no storage node has the address. `address` is written as
-     *         in known_hosts. `reported` is null when no node reported a key,
-     *         and empty when no line of it is a key.
+     *         null when no storage node has the address, or when it is the own
+     *         address of a storage node that runs this. `address` is written as
+     *         in known_hosts. `nodes` is empty only on a storage node.
+     *         `reported` is null when no node reported a key, and empty when no
+     *         line of it is a key.
      */
     public static function at(string $host, int $port): ?array
     {
         $plain = self::_plain($host);
-        $address = 22 === $port ? $plain : "[$plain]:$port";
+        $address = self::_spelled($plain, $port);
+        if (NodeWrites::active()) {
+            // Not isLocalHost(): it says yes to every address when the kernel
+            // may bind an address that it does not own.
+            return FosTlsPin::ownsHost($plain) ? null : [
+                'host' => $host, 'port' => $port, 'address' => $address, 'nodes' => [],
+                'reported' => self::_parsed(NodeSshHostKeys::ofThisMachine()), 'known' => []
+            ];
+        }
         try {
             $found = [];
             foreach (self::_records() as $record) {
@@ -101,13 +117,7 @@ final class SshKnownKeys extends FOGBase
                 if ('' === $text) {
                     continue;
                 }
-                $reported = $reported ?? [];
-                foreach (array_map('trim', explode("\n", $text)) as $line) {
-                    if (NodeSshHostKeys::isKey($line)) {
-                        list($type, $key) = explode(' ', $line);
-                        $reported[] = ['type' => $type, 'key' => (string)base64_decode($key, true)];
-                    }
-                }
+                $reported = array_merge($reported ?? [], self::_parsed(array_map('trim', explode("\n", $text))));
             }
             if (!$nodes) {
                 return null;
@@ -167,6 +177,9 @@ final class SshKnownKeys extends FOGBase
         $shown = $fingerprint($hash);
         if ('' === $shown) {
             return self::_unchecked($saved['address'], "ssh2 gives no $hash fingerprint");
+        }
+        if (!$saved['nodes']) {
+            return self::_onNode($saved, $hash, $shown);
         }
         if ([] === $saved['reported']) {
             return self::_unchecked($saved['address'], 'no line of niSshHostKeys is a key');
@@ -242,6 +255,32 @@ final class SshKnownKeys extends FOGBase
         ));
         return sprintf(
             _('The SSH host key of %s has changed. FOG did not sign in. If you replaced or reset this server, accept the new key on its storage node page.'),
+            $saved['address']
+        );
+    }
+
+    /**
+     * check() on a storage node, for an address that this machine does not own.
+     * It writes nothing: no page of this node could show an offer.
+     *
+     * @param array  $saved The answer of at().
+     * @param string $hash  The name of the hash.
+     * @param string $shown The fingerprint of the server.
+     *
+     * @return string Why FOG must not sign in, or ''
+     */
+    private static function _onNode(array $saved, string $hash, string $shown): string
+    {
+        foreach ($saved['reported'] as $key) {
+            if (hash_equals(hash($hash, $key['key']), $shown)) {
+                return '';
+            }
+        }
+        if (!$saved['reported']) {
+            self::logFault("SSH host key of {$saved['address']}: this node has no readable SSH host key to compare with");
+        }
+        return sprintf(
+            _('FOG did not sign in to %s: it is another machine, and a storage node signs in only to itself.'),
             $saved['address']
         );
     }
@@ -348,14 +387,25 @@ final class SshKnownKeys extends FOGBase
             $keys[] = (string)base64_decode(explode(' ', $line)[1], true);
         }
         $rows = self::_rows(
-            'SELECT `nskID`, `nskAlgo`, `nskFingerprint` FROM `nodeSshKnownKeys`'
+            'SELECT `nskID`, `nskNodeID`, `nskAddress`, `nskAlgo`, `nskFingerprint` FROM `nodeSshKnownKeys`'
             . ' JOIN `nodeIdentities` ON `niNodeID` = `nskNodeID` WHERE `nskNodeID` IN ('
             . implode(',', array_fill(0, count($nodes), '?')) . ')'
             . " AND `niFingerprint` = ? AND COALESCE(`niSshHostKeys`, '') = ''",
             array_merge(array_values($nodes), [$fingerprint])
         );
+        // A row of an address or a port that the node has no more stops nothing.
+        $places = [];
+        foreach ($rows ? self::_records() : [] as $record) {
+            $places[(int)$record['id']][self::_spelled(
+                self::_plain((string)$record['address']),
+                StorageNode::resolveSshPort($record['sshPort'])
+            )] = true;
+        }
         $isHeld = false;
         foreach ($rows as $row) {
+            if (!isset($places[(int)$row['nskNodeID']][$row['nskAddress']])) {
+                continue;
+            }
             $reported = array_map(static function (string $key) use ($row): string {
                 return hash((string)$row['nskAlgo'], $key);
             }, $keys);
@@ -513,6 +563,23 @@ final class SshKnownKeys extends FOGBase
     private static function _plain(string $host): string
     {
         return strtolower((string)self::canonicalIP($host));
+    }
+
+    /** An address of _plain() and its port, as known_hosts writes them. */
+    private static function _spelled(string $plain, int $port): string
+    {
+        return 22 === $port ? $plain : "[$plain]:$port";
+    }
+
+    /** The type and the binary key of each line that is a key. */
+    private static function _parsed(array $lines): array
+    {
+        $keys = [];
+        foreach (array_filter($lines, [NodeSshHostKeys::class, 'isKey']) as $line) {
+            list($type, $key) = explode(' ', $line);
+            $keys[] = ['type' => $type, 'key' => (string)base64_decode($key, true)];
+        }
+        return $keys;
     }
 
     /** The text for a check that could not be made. The cause goes to the log. */

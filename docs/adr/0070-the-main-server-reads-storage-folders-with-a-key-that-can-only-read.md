@@ -22,6 +22,12 @@ gets no password and no key signature.
   is enough to enroll the first node key of a record. When the report has the
   remembered key, it is stored, and the remembered key goes. When not, FOG stores
   nothing, and the first reported key waits on the page. The node sees no error.
+  Only a key of an address and a port that the node still has can hold a report back.
+- **A storage node signs in only to itself.** It cannot read the saved keys, so it
+  asks the database for none and writes none. At an address of its own interfaces it
+  checks nothing, because the connection stays on the machine. At another address,
+  such as an outside address behind NAT, only its own host keys from `/etc/ssh` are
+  right. With another key, or when it cannot read its own, it does not sign in.
 - **The approval of another node key** empties the reported keys, and deletes what
   the page offers for that node. A remembered key of a node without reported keys
   stays.

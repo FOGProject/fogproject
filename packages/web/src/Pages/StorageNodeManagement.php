@@ -2807,11 +2807,11 @@ class StorageNodeManagement extends FOGPage
         foreach ($key['offers'] as $n => $offer) {
             $html .= '<div class="alert alert-warning mt-1 mb-0" role="alert"><p>'
                 . \Initiator::e(sprintf(
-                    _('The server at %s showed another SSH host key, so FOG did not sign in.'),
+                    _('The SSH host key of %s is not the one that FOG saved. FOG does not sign in to a server with the new key before a user accepts it.'),
                     $offer['address']
                 ))
                 . '</p><dl>'
-                . '<dt>' . _('Remembered key') . '</dt><dd><code class="text-break">'
+                . '<dt>' . _('Saved key') . '</dt><dd><code class="text-break">'
                 . \Initiator::e($offer['key'] . ' (' . $offer['type'] . ')') . '</code><br>'
                 . \Initiator::e($time($offer['since'])) . '</dd>'
                 . '<dt>' . _('New key') . '</dt><dd><code class="text-break">'
@@ -2819,8 +2819,10 @@ class StorageNodeManagement extends FOGPage
                 . \Initiator::e($time($offer['newSince'])) . '</dd></dl><p>'
                 . sprintf(
                     \Initiator::e(_('Run this command on the server itself and compare: %s. If the keys differ, or if nobody replaced or reset this server, do not accept the key: another machine may answer at this address.')),
-                    '<code class="text-break">ssh-keygen -lf /etc/ssh/ssh_host_'
-                    . \Initiator::e($files[$offer['newType']] ?? $offer['newType']) . '_key.pub</code>'
+                    // ssh-keygen shows SHA-256 when nobody asks for another hash.
+                    '<code class="text-break">ssh-keygen ' . (0 === strpos($offer['newKey'], 'SHA1:') ? '-E sha1 ' : '')
+                    . '-lf /etc/ssh/ssh_host_'
+                    .\Initiator::e($files[$offer['newType']] ?? $offer['newType']) . '_key.pub</code>'
                 ) . '</p>'
                 // The key decides which server gets the storage password, as
                 // the address does (StorageNode::FULL_ACCESS_FIELDS).

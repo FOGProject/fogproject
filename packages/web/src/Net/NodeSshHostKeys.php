@@ -136,7 +136,13 @@ final class NodeSshHostKeys extends FOGBase
     }
 
     /**
-     * The public host keys of this machine. Runs as root.
+     * The public host keys of this machine.
+     *
+     * The installer asks as root. On a storage node the web server and the
+     * services ask too (SshKnownKeys::at()). "sshd -T" gives them no answer, so
+     * they get the .pub files in /etc/ssh, which everybody can read. When those
+     * cannot be read, or sshd uses a key from another folder, the node does not
+     * sign in at an address that it does not own.
      *
      * @return string[] Empty when none can be read
      */

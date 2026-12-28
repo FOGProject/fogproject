@@ -16,6 +16,7 @@
  *  - the page says which case it is, and accepts only the key that it showed;
  *  - a first report does not replace a remembered key, and an offer or an
  *    approval of another node key never opens the address by itself;
+ *  - a storage node signs in only to itself, and reads and writes no key;
  *  - each caller that shows a failed connect() shows the refusal.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
@@ -35,6 +36,16 @@ namespace FOG\Net {
     function defined($name)
     {
         return !('SSH2_FINGERPRINT_SHA256' === $name && $GLOBALS['hk']['old']) && \defined($name);
+    }
+    /** Stub: "sshd -T" gives no answer, as without root. */
+    function is_executable($file)
+    {
+        return false === strpos($file, 'sshd') && \is_executable($file);
+    }
+    /** Stub: $GLOBALS['hk']['etcSsh'] plays /etc/ssh. */
+    function glob($pattern, $flags = 0)
+    {
+        return \glob(str_replace('/etc/ssh', $GLOBALS['hk']['etcSsh'], $pattern), $flags);
     }
     /**
      * Stub: the server shows the first of its keys that the client asks for,
@@ -145,6 +156,7 @@ namespace {
     $GLOBALS['hk'] = [
         'server' => [], 'links' => [], 'logins' => 0, 'passwords' => [], 'asked' => '',
         'old' => false, 'noFingerprint' => false, 'accepts' => true, 'during' => null,
+        'etcSsh' => '/nonexistent',
     ];
     // ssherror() reads error_get_last() after a failed connect.
     set_error_handler(static function (): bool {
@@ -602,6 +614,19 @@ namespace {
     $GLOBALS['hk']['old'] = false;
     $t->check('a remembered SHA-1 is compared as SHA-1', NodeSshHostKeys::store([1], $fp, [hkLine($ed, 'c')]) && hkLine($ed, 'c') === $reported());
 
+    // Rows of places that the node has no more: 10.9.0.8, and port 22.
+    foreach (["`ngmHostname` = '10.9.0.8'", '`ngmSshPort` = 2222'] as $moved) {
+        $clear();
+        $addNode(1, '10.9.0.1');
+        hkServer([$ed => 'a']);
+        hkConnect();
+        $pdo->exec("UPDATE `nfsGroupMembers` SET $moved WHERE `ngmID` = 1");
+        $t->check(
+            "a key from before $moved does not hold the report back",
+            NodeSshHostKeys::store([1], $fp, [hkLine($ed, 'b')]) && hkLine($ed, 'b') === $reported() && [] === $rows()
+        );
+    }
+
     // ---- another server at the address of a node that reported ------------------------
     $clear();
     $addNode(1, '10.9.0.1', hkLine($ed, 'a') . "\n" . hkLine($rsa, 'a'));
@@ -616,6 +641,13 @@ namespace {
     );
     $t->check('the page has the command to compare', false !== strpos($html, 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>'));
     $t->check('the offer does not open the address', $out(hkConnect(), $notReported));
+    $GLOBALS['hk']['old'] = true;
+    hkConnect();
+    $GLOBALS['hk']['old'] = false;
+    $t->check(
+        'a SHA-1 fingerprint comes with a command that shows SHA-1',
+        false !== strpos($html = hkRow(), hkShown($ed, 'b', 'sha1')) && false !== strpos($html, 'ssh-keygen -E sha1 -lf /etc/ssh/ssh_host_ed25519_key.pub')
+    );
     hkServer([$ed => 'a']);
     $t->check('a reported key takes the offers away', $in(hkConnect()) && [] === $rows() && 409 === hkAccept(hkShown($ed, 'b')));
     hkServer([$ed => 'b']);
@@ -675,6 +707,42 @@ namespace {
     $t->check('a record with this port counts alone', $in(hkConnect('10.9.0.1', true, 2222)));
     $t->check('reported keys count for a port that no record has', $out(hkConnect('10.9.0.1', true, 2200), $notReported));
     $t->check('and the page of the node shows that offer too', false !== strpos(hkRow(), '[10.9.0.1]:2200'));
+
+    // ---- on a storage node ---------------------------------------------------------------
+    $clear();
+    $addNode(1, '10.9.0.1');
+    $etc = (string)tempnam(sys_get_temp_dir(), 'fog-hk-');
+    unlink($etc);
+    mkdir($etc, 0700) || exit(1);
+    register_shutdown_function(static function () use ($etc): void {
+        exec('rm -rf ' . escapeshellarg($etc));
+    });
+    touch($etc . '/ssh_host_ed25519_key');
+    file_put_contents($etc . '/ssh_host_ed25519_key.pub', hkLine($ed, 'own') . " root@node\n");
+    $GLOBALS['hk']['etcSsh'] = $etc;
+    // A node has none of these tables: a read or a write of one refuses.
+    foreach (['nodeSshKnownKeys', 'nodeIdentities', 'nodeAddresses'] as $table) {
+        $pdo->exec("ALTER TABLE `$table` RENAME TO `{$table}Away`");
+    }
+    \FOG\Service\NodeWrites::useForTest(null, true);
+    $isOther = 'it is another machine, and a storage node signs in only to itself.';
+    hkServer([$ed => 'z']);
+    foreach (['127.0.0.1', '::1', '[::1]', 'localhost'] as $host) {
+        $t->check("a node signs in at its own address $host", $in(hkConnect($host)));
+    }
+    $r = hkConnect();
+    $t->check('at another address it does not sign in to another machine: ' . $r[4], $out($r, $isOther) && false === strpos($r[4], 'accept'));
+    $t->check('also without autologin', $out(hkConnect('10.9.0.1', false), $isOther));
+    hkServer([$ed => 'own', $ec => 'z']);
+    $t->check('but it does to itself, by its own key', $in(hkConnect('10.9.0.1', true, 2222)));
+    $GLOBALS['hk']['etcSsh'] = '/nonexistent';
+    $t->check('without a readable own key it does not', $out(hkConnect(), $isOther));
+    \FOG\Service\NodeWrites::useForTest();
+    foreach (['nodeSshKnownKeys', 'nodeIdentities', 'nodeAddresses'] as $table) {
+        $pdo->exec("ALTER TABLE `{$table}Away` RENAME TO `$table`");
+    }
+    $t->check('and it wrote nothing', [] === $rows());
+    $set->execute([hkLine($ed, 'r'), 1]);
 
     // ---- what a person sees ---------------------------------------------------------------
     $r = hkConnect();
