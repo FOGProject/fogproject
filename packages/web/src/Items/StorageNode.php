@@ -803,7 +803,9 @@ class StorageNode extends FOGController
             false,
             false,
             false,
-            false
+            // Seconds. The default is a day, and a node that hangs would
+            // hold the page or the API request that long.
+            10
         );
         // array_values, because preg_grep PRESERVES KEYS. Every entry it
         // filters out leaves a gap, and json_encode renders an array with
