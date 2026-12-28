@@ -65,6 +65,13 @@ const src = function(rel) {
 const pause = function(ms) {
   return new Promise(function(done) { setTimeout(done, ms); });
 };
+// Waits for a result, not for a time: a busy computer needs longer. The caller
+// checks the result, so a wait that ends without it still fails there.
+const until = async function(isDone, ms) {
+  for (const end = Date.now() + ms; !isDone() && Date.now() < end;) {
+    await pause(5);
+  }
+};
 
 // One page load in the tab. opts.entry is what sessionStorage already holds,
 // opts.age is how old the entry is on this page, opts.before runs before the
@@ -109,7 +116,8 @@ async function load(opts) {
   await page.run(src('jquery.min.js'));
   await page.run(src('bootstrap5.bundle.min.js'));
   await page.run(src('fog/fog.common.js'));
-  await pause(50);
+  // The page shows a carried message in a ready handler. This one runs after it.
+  await new Promise(function(done) { win.jQuery(function() { done(); }); });
   // What a reader of the screen sees, in order.
   page.toasts = async function() {
     return JSON.parse(await page.run(
@@ -142,7 +150,7 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
   await page.run('jQuery.notify("First", "one\\ntwo", "warning");'
     + 'jQuery.notify("Second", "kept", "success", true, {url: "?node=image", text: "Open"});');
   await page.run('jQuery.reloadKeepingToasts()');
-  await pause(20);
+  await until(function() { return page.reloads; }, 5000);
   check('the helper reloads the page', 1 === page.reloads, page.reloads);
   const written = await page.entry();
   let next = await load({entry: written});
@@ -203,7 +211,7 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
   for (const [name, before] of [['blocked', blocked], ['full', full]]) {
     page = await load({before: before});
     await page.run('jQuery.notify("Saved", "x"); jQuery.reloadKeepingToasts();');
-    await pause(20);
+    await until(function() { return page.reloads; }, 5000);
     check('with sessionStorage ' + name + ' the page still reloads, with no error',
       1 === page.reloads && 0 === page.errors.length, page.reloads + ' ' + page.errors.join(';'));
   }
@@ -235,7 +243,7 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
     + ' "Content-Type: application/json"); }, 1); }, abort: function() {}}; });');
   await page.run(src('fog/network/fog.network.netdnsrecords.js'));
   await page.run('jQuery(".dnsrecord-toggle").trigger("click");');
-  await pause(100);
+  await until(function() { return page.reloads; }, 5000);
   check('the save reloads the page', 1 === page.reloads, page.reloads);
   next = await load({entry: await page.entry()});
   seen = await next.toasts();
@@ -252,8 +260,10 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
       + ' abort: function() {}}; });');
     await p.run(opts.wire);
     await p.run(opts.click);
-    // Far less than the two seconds that the delete once waited.
-    await pause(300);
+    // Less than the two seconds that the delete once waited.
+    await until(function() { return opts.status ? p.run('jQuery(".fog-toast").length') : p.reloads; }, 1500);
+    // A second reload, or one after a refusal, shows here.
+    await pause(20);
     return p;
   };
   const deleteForm = '<form id="general-form"><button type="button" id="general-send"></button>'
