@@ -772,10 +772,10 @@ final class V2OpenAPI extends FOGBase
             ) {
                 $headers['Retry-After'] = 'RetryAfter';
             }
-            // Idempotency stores every answer below 500 that comes after the
-            // sign-in and the rate limit, and sends it again. The 404 of a
-            // missing object is stored only when the object went away while the
-            // request ran (#3769).
+            // Idempotency stores the answers below 500 that come after the
+            // sign-in and the rate limit, and sends them again. A 404 is stored
+            // only when the request changed something first, and a 403 is not
+            // (#4143). Version 2 is frozen, so its 403 keeps the header here.
             if ($keyed && $status < 500 && 401 !== $status && 429 !== $status) {
                 $headers['Idempotent-Replayed'] = 'IdempotentReplayed';
             }

@@ -77,12 +77,15 @@ final class V2Router extends FOGBase
             // must not tell a missing object from a hidden one (#3769).
             $missing = $id ? V2Handler::missing($route, $id) : null;
             if ('POST' === $route['method']) {
-                // For a missing object it only repeats what the same request got.
+                // For a missing object it only repeats what the same request
+                // got. Only a create answers its path and the new ID as the
+                // Location: the image of create-wim-edition is not under the
+                // path of the action (#4143).
                 Idempotency::begin(
                     'POST',
                     Route::$_logicalRequestPath,
                     RouteEntityWrite::_idempotencyBody(),
-                    self::base() . $path,
+                    'create' === $route['op'] ? self::base() . $path : '',
                     $route['secret'],
                     null !== $missing
                 );

@@ -13,6 +13,8 @@
 
 namespace FOG\Router;
 
+use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
 use FOG\Webhook\SecretBox;
@@ -29,17 +31,21 @@ use FOG\Webhook\SecretBox;
  *  1. No header: nothing happens. A header that is empty, longer than 255
  *     characters or not printable ASCII answers 400 `idempotency.key_invalid`.
  *  2. The request hash is sha256(METHOD "\n" logical path "\n" raw body), with
- *     "v1\n" or "v2\n" in front on a versioned request. On v2 it also covers
- *     the token's scope list: see TOKEN SCOPES.
+ *     "v1\n" or "v2\n" in front on a versioned request. That hash is hashed
+ *     again with the access of the caller: see ACCESS.
  *  3. INSERT IGNORE one row for (user, key) with a NULL status. If it was
  *     inserted this request owns the key and runs. finish() is called from
  *     Route::sendResponse(), the one place every answer leaves through, and
  *     stores the status, the Content-Type and the body. A 5xx deletes the row
- *     instead, so the client may retry.
+ *     instead, so the client may retry. So does a 401, a 403 or a 404: the
+ *     request changed nothing, and the caller can get the access later. A
+ *     route that changed something first says so with changed().
  *  4. The row existed. A different hash answers 422 `idempotency.key_reused`.
- *     A NULL status answers 409 `idempotency.in_progress` with Retry-After: 1.
- *     Otherwise the stored status and body are sent again, with the original
- *     Content-Type and `Idempotent-Replayed: true`.
+ *     An object of the path that the caller may not see now answers the
+ *     refusal of a new request. A NULL status answers 409
+ *     `idempotency.in_progress` with Retry-After: 1. Otherwise the stored
+ *     status and body are sent again, with the original Content-Type and
+ *     `Idempotent-Replayed: true`.
  *
  * The principal is the acting user id, whether the request came by token,
  * basic auth or session. A key never crosses users: it is half of the unique
@@ -48,17 +54,27 @@ use FOG\Webhook\SecretBox;
  * SECRETS. A v2 POST whose answer holds a secret (a webhook, a boot PIN, an
  * agent token) stores its answer sealed by SecretBox, with a key that is not
  * in the database. The same caller gets it back for the same 24 hours, and
- * nobody else: the request hash also covers the OAuth client or user and the token's
- * scope list, so another OAuth client of the same user, or a token with other
- * scopes, gets 422. With no key file the request answers 503 before it runs.
- * An answer that cannot be sealed is never stored in clear. v1 is frozen: its
- * routes that answer a secret ignore the header.
+ * nobody else: the request hash also covers the OAuth client or user, so
+ * another OAuth client of the same user gets 422. With no key file the request
+ * answers 503 before it runs. An answer that cannot be sealed is never stored
+ * in clear. v1 is frozen: its routes that answer a secret ignore the header.
  *
- * TOKEN SCOPES. On v2 the request hash of every POST covers the token's scope
- * list. The preview of an engine change names folders and nodes only to a token
- * with image.delete (#3858), so a narrower token of the same user must not get
- * the stored answer of a wider one. It gets 422. v1 is frozen, and there the
- * preview is a GET, which stores nothing.
+ * ACCESS. A stored answer goes only to a caller with the access of the one
+ * that made it (#4143). begin() runs before the handler, so the checks inside
+ * a handler do not guard a replay. Two rules do, for every route:
+ *  - The request hash covers the access of the caller: the scope list of the
+ *    token, the permissions, and the sites. See _access(). After a change of
+ *    any of them the same key answers 422, and nothing runs. The hash cannot
+ *    say which part differs, and it cannot say if the change matters to this
+ *    route. So a caller whose other rights changed gets the 422 too: that is
+ *    safe, and a second run is not. When the access is back, so is the answer.
+ *  - The object that the path names is checked again before the answer is sent:
+ *    see _hidden(). It finds what is not about the caller: a host that moved
+ *    to another site, a webhook with another owner, and a plugin that refuses
+ *    one object (OBJECT_SCOPE_CHECK).
+ * An object that only the body names is not checked again. A row from before
+ * this rule has a hash without the access, so it answers 422 until it is 24
+ * hours old. Its request does not run a second time.
  *
  * RETENTION. 24 hours. Every insert first deletes up to 500 older rows, so
  * there is no daemon. begin() also treats a row older than 24 hours that the
@@ -72,8 +88,9 @@ use FOG\Webhook\SecretBox;
  * A MISSING OBJECT. On v2 a POST whose path names no object the caller may see
  * is a 404, and it never owns a key (#3769). A repeat of a request that ran
  * while the object was there still gets its stored answer, or the 409 when the
- * first one still runs. Any other key is ignored: one that was claimed, compared
- * or refused would tell a missing object from a hidden one.
+ * first one still runs, but only when the object is deleted. For one that is
+ * hidden now the repeat is the 404. Any other key is ignored: one that was
+ * claimed, compared or refused would tell a missing object from a hidden one.
  *
  * WHEN THE STORE CANNOT BE USED. A client that sends the header relies on it.
  * If the table cannot be read, the request answers 503 `server.unavailable`
@@ -119,6 +136,12 @@ class Idempotency extends FOGBase
      */
     private static $_sealed = false;
     /**
+     * Whether this request changed something, whatever it answers.
+     *
+     * @var bool
+     */
+    private static $_changed = false;
+    /**
      * Whether the shutdown function is registered.
      *
      * @var bool
@@ -151,6 +174,110 @@ class Idempotency extends FOGBase
         self::$DB->link()
             ->prepare('DELETE FROM `apiIdempotencyKeys` WHERE `ikID` = :id')
             ->execute([':id' => (int)$id]);
+    }
+    /**
+     * The access of the caller now, as text: see ACCESS above.
+     *
+     * Full access is one value: a user with '*' has every permission and no
+     * site limit, so a change of the rest changes nothing for that user. The
+     * sites count only when they limit the caller.
+     *
+     * @throws \RuntimeException when it cannot be read. An empty list from a
+     *                           failed read is not the access of the caller.
+     * @throws \JsonException    when it cannot be written as text.
+     *
+     * @return string
+     */
+    private static function _access()
+    {
+        $user = (int)self::$FOGUser->get('id');
+        $held = Authorization::getPermissions();
+        $sites = null;
+        if (Authorization::isUnrestricted()) {
+            $held = ['*'];
+        } elseif (SiteScope::sitesInUse() && !SiteScope::isUnscoped($user)) {
+            $sites = SiteScope::userSiteIDs($user);
+            sort($sites);
+        }
+        if (Authorization::permissionsUnreadable($user) || SiteScope::sitesUnreadable($user)) {
+            throw new \RuntimeException('the access of the caller could not be read');
+        }
+        sort($held);
+
+        return json_encode(
+            [TokenScope::boundScopes(), TokenScope::isClientToken(), $held, $sites],
+            JSON_THROW_ON_ERROR
+        );
+    }
+    /**
+     * The class and the id of the object that the path of this request names.
+     *
+     * A v1 route with a class in its path is judged before the key, by the
+     * gates of Route::runMatches(), so only the fixed routes have one here.
+     *
+     * @return array [class, id], or ['', 0] for none.
+     */
+    private static function _object()
+    {
+        $params = (array)(Route::$matches['params'] ?? []);
+        $class = ApiVersion::isV2()
+            ? (string)($params['class'] ?? '')
+            : (string)(Route::IDEMPOTENT_POST_ROUTES[Route::$matches['name'] ?? ''] ?? '');
+        $id = (int)($params['id'] ?? 0);
+
+        return '' === $class || $id < 1 ? ['', 0] : [$class, $id];
+    }
+    /**
+     * Whether an object is there, and the caller may not see it now.
+     *
+     * The two checks are the ones V2Router makes for each request, so a
+     * webhook is judged by its owner, an enrollment by its host, and every
+     * object by its site and by a plugin. An object that was deleted is not
+     * hidden: the caller had it when the answer was stored.
+     *
+     * @param string $class The lowercased class, '' for none.
+     * @param int    $id    The id.
+     * @param bool   $gone  Whether V2Router found already that it is missing
+     *                      or hidden.
+     *
+     * @throws \PDOException when it cannot be read.
+     *
+     * @return bool
+     */
+    private static function _hidden($class, $id, $gone)
+    {
+        if ('' === $class) {
+            return false;
+        }
+        // V2Router made both checks before begin().
+        if (!$gone
+            && (ApiVersion::isV2()
+            || (Authorization::objectInScope($class, $id)
+            && null === V2Handler::missing(['class' => $class, 'method' => 'POST'], $id)))
+        ) {
+            return false;
+        }
+        $vars = RouteRead::_classVars($class);
+        $select = self::$DB->link()->prepare(
+            sprintf('SELECT 1 FROM `%s` WHERE `%s` = :id', $vars['databaseTable'], $vars['databaseFields']['id'])
+        );
+        $select->execute([':id' => $id]);
+        $there = false !== $select->fetchColumn();
+        $select->closeCursor();
+
+        return $there;
+    }
+    /**
+     * Records that this request changed something. Its answer is stored then,
+     * also a 404: a route that reads back what it made answers one when
+     * another request removed it in between. Without the row a repeat would
+     * make it again.
+     *
+     * @return void
+     */
+    public static function changed()
+    {
+        self::$_changed = true;
     }
     /**
      * Starts the request: refuses it, replays it, or lets it run as the owner
@@ -195,8 +322,7 @@ class Idempotency extends FOGBase
             );
         }
         $user = (int)self::$FOGUser->get('id');
-        // Only a versioned request carries its version in the fingerprint, so
-        // the unversioned fingerprints are the ones stored before v1 existed.
+        // Only a versioned request carries its version in the fingerprint.
         $hash = hash(
             'sha256',
             (ApiVersion::isV2() ? "v2\n" : (null === $v1Base ? '' : "v1\n")) . $method . "\n" . $path . "\n" . $body
@@ -214,18 +340,19 @@ class Idempotency extends FOGBase
             }
             // The row is one for each user and key. A secret goes only to the
             // caller that made it: see SECRETS above.
-            $hash = hash(
-                'sha256',
-                $hash . "\n" . RouteAuth::bearerPrincipal() . "\n" . json_encode(TokenScope::boundScopes())
-            );
-        } elseif (ApiVersion::isV2()) {
-            // Some answers show more to a wider token: see TOKEN SCOPES above.
-            $hash = hash('sha256', $hash . "\n" . json_encode(TokenScope::boundScopes()));
+            $hash = hash('sha256', $hash . "\n" . RouteAuth::bearerPrincipal());
         }
         self::$_sealed = (bool)$sealed;
         $existing = null;
+        $hidden = false;
+        list($class, $id) = self::_object();
         try {
+            // Only for the caller's access of that time: see ACCESS above.
+            $hash = hash('sha256', $hash . "\n" . self::_access());
             $existing = $gone ? self::_stored($user, $key, $hash) : self::_claim($user, $key, $hash);
+            $hidden = null !== $existing
+                && hash_equals((string)$existing['ikRequestHash'], $hash)
+                && self::_hidden($class, $id, $gone);
         } catch (\Throwable $e) {
             Problem::logInternal($e, 'idempotency store');
             Route::refuse(
@@ -242,7 +369,23 @@ class Idempotency extends FOGBase
             Route::refuse(
                 HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
                 'idempotency.key_reused',
-                _('This Idempotency-Key was used for a different request.')
+                _('This Idempotency-Key was used for a different request, or with other access rights. This request did not run.')
+            );
+        }
+        if ($hidden) {
+            if ($gone) {
+                // V2Router answers its 404.
+                return;
+            }
+            // What the handler of a v1 route answers a new request. The
+            // webhook routes answer 404 `webhook.not_found` for both classes.
+            $isWebhook = 0 === strpos($class, 'webhook');
+            if (!$isWebhook) {
+                Authorization::requireApiObjectScope($class, $id);
+            }
+            Route::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound($isWebhook ? 'webhook' : $class)
             );
         }
         if (null === $existing['ikStatus']) {
@@ -433,9 +576,10 @@ class Idempotency extends FOGBase
      * Stores the answer of the request that owns a key.
      *
      * Called by Route::sendResponse() just before the answer is sent, after
-     * a problem body is built. A 5xx deletes the row so the client may retry.
-     * Any other status, 4xx included, is stored: a retry of a request that
-     * the server refused gets the same refusal.
+     * a problem body is built. A 5xx deletes the row so the client may retry,
+     * and so does a refusal of the caller or of the object (401, 403, 404)
+     * that changed nothing. Any other status is stored: a retry of a request
+     * that the server refused with a 400 or a 409 gets the same refusal.
      *
      * @param int    $status      The status being sent.
      * @param string $body        The body being sent.
@@ -452,7 +596,12 @@ class Idempotency extends FOGBase
         self::$_row = null;
         try {
             $pdo = self::$DB->link();
-            if ((int)$status >= 500) {
+            $refusals = [
+                HTTPResponseCodes::HTTP_UNAUTHORIZED,
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            ];
+            if ((int)$status >= 500 || (!self::$_changed && in_array((int)$status, $refusals, true))) {
                 self::_forget($id);
 
                 return;
