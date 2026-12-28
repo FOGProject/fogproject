@@ -523,7 +523,9 @@ class RemoteServerManagement extends FOGPage
         echo '</div>';
     }
     /**
-     * Serves the servers as one JSON list. No token cipher is in it.
+     * Serves the servers as one JSON list. No token cipher is in it. A storage
+     * group that the user cannot see reads as none (#4174). An edit that sends
+     * no group keeps it.
      *
      * @return void
      */
@@ -536,12 +538,13 @@ class RemoteServerManagement extends FOGPage
         }
         $data = [];
         foreach (RemotePull::rows('SELECT * FROM `remoteServers` ORDER BY `rsName`') as $row) {
+            $groupID = self::_seenGroup((int)$row['rsStorageGroupID']);
             $data[] = [
                 'id' => (int)$row['rsID'],
                 'name' => (string)$row['rsName'],
                 'url' => (string)$row['rsURL'],
-                'groupID' => (int)$row['rsStorageGroupID'],
-                'group' => $groups[(int)$row['rsStorageGroupID']] ?? '',
+                'groupID' => $groupID,
+                'group' => $groups[$groupID] ?? '',
                 'receiveBandwidth' => (int)($row['rsReceiveBandwidth'] ?? 0),
                 'enabled' => (int)$row['rsEnabled'],
                 'peerApprovalPull' => Authorization::can('*') ? (int)($row['rsPeerApprovalPull'] ?? 0) : 0,
@@ -934,13 +937,19 @@ class RemoteServerManagement extends FOGPage
             $token = self::_readyToken($row);
             $listed = self::_list($row, $token);
             $links = [];
+            // A stored message can name the folder of the master node (#4174).
+            $isHidden = null !== StoragePools::hiddenGroup([(int)$row['rsStorageGroupID']]);
             foreach (RemotePull::rows(
                 'SELECT * FROM `remoteImages` WHERE `riRemoteServerID` = :s',
                 [':s' => (int)$row['rsID']]
             ) as $link) {
+                // Not empty: the page reads a paused pull from the message.
+                if ($isHidden && '' !== (string)$link['riMessage']) {
+                    $link['riMessage'] = _('Ask an administrator for the reason.');
+                }
                 $links[(int)$link['riRemoteImageID']] = $link;
             }
-            $master = RemotePull::localMaster((int)$row['rsStorageGroupID']);
+            $master = self::_seenMaster((int)$row['rsStorageGroupID']);
             $root = null === $master ? '' : ImagePull::rootOf($master);
             $data = [];
             foreach ($listed as $item) {
@@ -1915,8 +1924,8 @@ class RemoteServerManagement extends FOGPage
                     }
                 }
             }
-            $groupID = (int)$row['rsStorageGroupID'];
-            $master = RemotePull::localMaster($groupID);
+            $groupID = self::_seenGroup((int)$row['rsStorageGroupID']);
+            $master = self::_seenMaster($groupID);
             if (null === $master) {
                 $add(
                     'fail',
@@ -2148,7 +2157,7 @@ class RemoteServerManagement extends FOGPage
         try {
             $row = self::_serverRow((int)self::requestParam('id', 0));
             self::_refuseWithout('storagenode.edit');
-            $master = RemotePull::localMaster((int)$row['rsStorageGroupID']);
+            $master = self::_seenMaster((int)$row['rsStorageGroupID']);
             if (null === $master) {
                 throw new \Exception(
                     _('The master node of the storage group is not on this machine.'),
@@ -3587,9 +3596,8 @@ class RemoteServerManagement extends FOGPage
         }
     }
     /**
-     * RemotePull::localMaster() of a group that new images can go to. A group
-     * that the user cannot see, or whose master node the user cannot see, reads
-     * as a missing one (#4165).
+     * RemotePull::localMaster() for the user. A group that the user cannot see,
+     * or whose master node the user cannot see, reads as a missing one (#4165).
      *
      * @param int $groupID The storage group.
      *
@@ -3598,6 +3606,18 @@ class RemoteServerManagement extends FOGPage
     private static function _seenMaster(int $groupID)
     {
         return null === StoragePools::hiddenGroup([$groupID]) ? RemotePull::localMaster($groupID) : null;
+    }
+    /**
+     * The storage group, or 0 when the user cannot see it: a server whose group
+     * was deleted has none (#4174).
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int
+     */
+    private static function _seenGroup(int $groupID): int
+    {
+        return 'storagegroup' === (StoragePools::hiddenGroup([$groupID])[0] ?? '') ? 0 : $groupID;
     }
     /**
      * A request to a source: pinned to the confirmed pin, with the Bearer

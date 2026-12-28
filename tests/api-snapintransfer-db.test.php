@@ -147,11 +147,14 @@ $t->check('transferable is false only for the snapin that no node serves',
 $t->check('hasArguments counts the Run With arguments, and sends none',
     true === ($rows[11]['hasArguments'] ?? null) && false === ($rows[12]['hasArguments'] ?? null)
     && false === strpos($request('GET', '', $api)[2], 'ONLY_PACK_ARGUMENT'));
-$t->check('a storage node out of the site makes the snapin not transferable',
-    [false] === array_values(array_unique(array_column(
-        $request('GET', '', $api, ['SNAPIN_SCOPE_DENY' => 'storagenode'])[1]['data'] ?? [],
-        'transferable'
-    ))));
+foreach (['storagenode', 'storagegroup'] as $class) {
+    $t->check("a $class out of the scope makes the snapin not transferable",
+        [false] === array_values(array_unique(array_column(
+            $request('GET', '', $api, ['SNAPIN_SCOPE_DENY' => $class])[1]['data'] ?? [],
+            'transferable'
+        ))));
+    $t->check("a $class out of the scope gives no grant", 409 === $request('POST', '/1', $api, ['SNAPIN_SCOPE_DENY' => $class])[0]);
+}
 [$status, $answer] = $request('POST', '/10', $api);
 $t->check('a grant that no node can serve is 409 snapintransfer.no_serving_node',
     409 === $status && 'snapintransfer.no_serving_node' === ($answer['code'] ?? ''));
