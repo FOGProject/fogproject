@@ -910,6 +910,25 @@ foreach ($deployOptions as $field => $column) {
         $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
     }
 }
+// The boot entry cleanup (#3989) is copied for a Partclone image.
+foreach ([
+    'only dead entries' => [['cleanBootEntries' => 1] + $partcloneDef, 1],
+    'also other systems, sent as text' => [['cleanBootEntries' => '2'] + $partcloneDef, 2],
+    'off' => [['cleanBootEntries' => 0] + $partcloneDef, 0],
+    'a source without the option' => [$partcloneDef, 0],
+    'a value that this server does not know' => [['cleanBootEntries' => 3] + $partcloneDef, 0],
+    'a WIM image' => [['cleanBootEntries' => 2] + $wimDef, 0],
+] as $label => list($def, $stored)) {
+    $imageDef = $def;
+    list($status, $body) = $call('pickPost', $wimPick);
+    $img = rpfRow($pdo, 'SELECT * FROM images WHERE imageID = ' . (int)($body['imageid'] ?? 0));
+    $t->check(
+        "pick, boot entry cleanup, $label: $stored ($status " . json_encode($img['imageCleanBootEntries'] ?? null) . ')',
+        202 === $status && (string)$stored === (string)($img['imageCleanBootEntries'] ?? '')
+    );
+    $pdo->exec('DELETE FROM remoteImages');
+    $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
+}
 $imageDef = $partcloneDef;
 // #3050: the grant's image row carries the architecture (by name), sector
 // size, size and capture time.
