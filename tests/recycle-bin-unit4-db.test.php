@@ -645,24 +645,24 @@ $states = static function () use ($pdo) {
 };
 foreach (
     [
-        // label, type, path, the other path, its group, with files, kept
-        ['images, both with files', 'image', 'u4pair', 'u4pair', 801, 1, true],
-        ['images, the other with no file delete', 'image', 'u4pair', 'u4pair', 801, 0, true],
-        ['images, another spelling', 'image', 'u4pair', '/U4Pair//', 801, 0, true],
-        ['images, a folder inside it', 'image', 'u4pair', 'u4pair/sub', 801, 0, true],
-        ['images, a group at the same place', 'image', 'u4pair', 'u4pair', 802, 0, true],
-        ['images, a longer name', 'image', 'u4pair', 'u4pair2', 801, 0, false],
+        // label, type, path, the other path, its group, with files, why it is kept or ''
+        ['images, both with files', 'image', 'u4pair', 'u4pair', 801, 1, 'still needs it.'],
+        ['images, the other with no file delete', 'image', 'u4pair', 'u4pair', 801, 0, 'still needs it.'],
+        ['images, another spelling', 'image', 'u4pair', '/U4Pair//', 801, 0, 'still needs it.'],
+        ['images, a folder inside it', 'image', 'u4pair', 'u4pair/sub', 801, 0, 'still needs it.'],
+        ['images, a group at the same place', 'image', 'u4pair', 'u4pair', 802, 0, 'still needs it.'],
+        ['images, a longer name', 'image', 'u4pair', 'u4pair2', 801, 0, ''],
         // Nodes with two addresses can use one share (#4176).
         ['images, another place', 'image', 'u4pair', 'u4pair', 803, 0, 'has the image path u4pair.'],
         ['images, another place, both with files', 'image', 'u4pair', 'u4pair', 803, 1, 'has the image path u4pair.'],
         ['images, a folder around it, another place', 'image', 'u4pair/sub', 'u4pair', 803, 0, 'has the image path u4pair.'],
         ['images, no group row is the lowest group', 'image', 'u4pair', 'u4pair', 0, 0, 'has the image path u4pair.'],
-        ['snapins, both with files', 'snapin', 'u4pair.exe', 'u4pair.exe', 801, 1, true],
-        ['snapins, the other with no file delete', 'snapin', 'u4pair.exe', 'U4pair.exe', 801, 0, true],
-        ['snapins, a group at the same place', 'snapin', 'u4pair.exe', 'u4pair.exe', 802, 0, true],
+        ['snapins, both with files', 'snapin', 'u4pair.exe', 'u4pair.exe', 801, 1, 'still needs it.'],
+        ['snapins, the other with no file delete', 'snapin', 'u4pair.exe', 'U4pair.exe', 801, 0, 'still needs it.'],
+        ['snapins, a group at the same place', 'snapin', 'u4pair.exe', 'u4pair.exe', 802, 0, 'still needs it.'],
         ['snapins, another place', 'snapin', 'u4pair.exe', 'U4pair.exe', 803, 0, 'names the file U4pair.exe.'],
         ['snapins, another place, both with files', 'snapin', 'u4pair.exe', 'u4pair.exe', 803, 1, 'names the file u4pair.exe.'],
-        ['snapins, another name', 'snapin', 'u4pair.exe', 'sub/u4pair.exe', 803, 0, false]
+        ['snapins, another name', 'snapin', 'u4pair.exe', 'sub/u4pair.exe', 803, 0, '']
     ] as list($label, $type, $path, $path2, $group2, $files2, $kept)
 ) {
     list($b, $run) = $pair($label, $type, $path, $path2, $group2, $files2);
@@ -675,7 +675,7 @@ foreach (
     $t->check(
         "$label: the files stay, the row waits, and the log names the entry (" . json_encode($run) . ')',
         [] === $run['deleted'] && '1' === (string)$states()[0]
-        && false !== strpos($run['log'], "u4-$type-$b (id $b) in Recently Deleted " . (true === $kept ? 'still needs it.' : $kept))
+        && false !== strpos($run['log'], "u4-$type-$b (id $b) in Recently Deleted $kept")
     );
     $status("$label: purge the second", 200, $page('purge', 'remitems[]=' . $entry($type, $b)));
     $run = $deleter();
