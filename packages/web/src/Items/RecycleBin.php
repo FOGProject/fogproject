@@ -21,6 +21,7 @@ use FOG\Base\FOGBase;
 use FOG\Db\NodeReadSchema;
 use FOG\Net\NetworkScopes;
 use FOG\Service\NodeWrites;
+use FOG\Util\StoragePools;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -841,6 +842,7 @@ class RecycleBin extends FOGBase
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = RowSnapshot::restoreGeneric($entry, $objectID, (string)$row['doName'], $snapshot);
+                StoragePools::assertRestoredPlace($type, $objectID, $snapshot);
                 // The type, for the notes that only one type has (D6, D8).
                 $report['type'] = $type;
                 // A user that a directory signs in has no local password to

@@ -15,6 +15,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\User;
 use FOG\Managers\SnapinManager;
 use FOG\Util\RemoteSecret;
+use FOG\Util\StoragePools;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -65,6 +66,8 @@ final class RemoteSnapinPick extends FOGBase
         ) {
             throw new \RuntimeException(_('You do not have permission to pick this snapin into this storage group.'), 403);
         }
+        // Before the download, for the master node (#4165).
+        StoragePools::assertGroupsSeen([$group]);
     }
 
     public static function catalog(int $peer, int $after): array

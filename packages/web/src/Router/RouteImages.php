@@ -587,7 +587,11 @@ final class RouteImages extends FOGBase
             $id,
             $gen,
             function ($Image) use ($gen) {
-                return ImageGenerations::requestRestore($Image, (int)$gen);
+                try {
+                    return ImageGenerations::requestRestore($Image, (int)$gen);
+                } catch (\RuntimeException $e) {
+                    throw RouteStoragePools::groupRefusal($e, 'sourceImageId');
+                }
             },
             [ImageGenerations::class, 'restoreAuditRow']
         );
@@ -666,6 +670,8 @@ final class RouteImages extends FOGBase
         }
         try {
             $body = $work($Image);
+        } catch (RouteProblem $e) {
+            throw $e;
         } catch (\Exception $e) {
             throw self::_refusal($e);
         }

@@ -17,6 +17,7 @@ use FOG\Audit\SnapinStats;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
 use FOG\Exception\SnapinFileProtected;
 use FOG\Exception\SnapinSaveException;
 use FOG\Items\Snapin;
@@ -27,6 +28,7 @@ use FOG\Managers\SnapinManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\StoragePools;
 use FOG\Util\UploadLimit;
 
 /**
@@ -1940,8 +1942,16 @@ class SnapinManagement extends FOGPage
                         $this->snapinGeneralPost();
                         break;
                     case 'snapin-storagegroup':
-                        $this->snapinStoragegroupPost();
-                        break;
+                        $loaded = $this->obj;
+                        StoragePools::writePlaces([(int)$loaded->get('id')], function () use ($loaded): void {
+                            // A run after a deadlock starts from what was read.
+                            $this->obj = clone $loaded;
+                            $this->snapinStoragegroupPost();
+                            if (!$this->obj->save()) {
+                                throw new ServerFault(_('Snapin update failed!'));
+                            }
+                        }, 'snapin');
+                        return;
                     case 'snapin-host':
                         $this->snapinHostPost();
                 }

@@ -24,6 +24,7 @@ use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Util\SyncPathRules;
 use FOG\Util\UploadLimit;
 
@@ -442,7 +443,7 @@ class Snapin extends FOGController
      *  - \InvalidArgumentException — bad/missing/duplicate name,
      *    missing file, reserved filename ('ssl'), or upload error
      *  - \RuntimeException — SSH connect, SFTP mkdir, delete, or put
-     *    failure
+     *    failure; with code 404, a storage group that the user cannot see
      *  - SnapinSaveException — $Snapin->save() returned false after
      *    the file was already on the node (leaves an orphaned file
      *    behind; matches existing UI behavior)
@@ -529,13 +530,17 @@ class Snapin extends FOGController
         // normalization regex, which let '.' through (035 / 2.3.1).
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
         $StorageGroup = new StorageGroup($storagegroup);
-        // The body names the group, so the router does not check it.
-        if (!$StorageGroup->isValid()
-            || !Authorization::objectInScope('storagegroup', $storagegroup)
-        ) {
+        // The body names the group, so the router does not check it. A hidden
+        // group gets the answer of a missing one (#4165).
+        $hidden = StoragePools::hiddenGroup([$storagegroup]);
+        if (!$StorageGroup->isValid() || 'storagegroup' === ($hidden[0] ?? '')) {
             throw new \InvalidArgumentException(
                 _('A referenced object does not exist.')
             );
+        }
+        // Before a node is asked: the master node too.
+        if (null !== $hidden) {
+            StoragePools::assertGroupsSeen([$storagegroup]);
         }
         $StorageNode = $verifiedFile === null ? $StorageGroup->getMasterStorageNode() : null;
         if ($uploadfile) {

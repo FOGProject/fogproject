@@ -460,8 +460,9 @@ $cases = [
     'a list' => [[400], '', [POOL_DATA]],
     'a pool of a hidden node' => [[404], '', POOL_DATA, 1, 'storagenode:1'],
     'no pool, and a hidden node' => [[404], '', null, 1, 'storagenode:1'],
-    'a pool of a hidden group' => [[403, 404], '', POOL_DATA, 1, 'storagegroup:1'],
-    'no pool, and a hidden group' => [[403, 404], '', null, 1, 'storagegroup:1'],
+    // The answer of a group that does not exist (#4165).
+    'a pool of a hidden group' => [[400, 422], '', POOL_DATA, 1, 'storagegroup:1'],
+    'no pool, and a hidden group' => [[400, 422], '', null, 1, 'storagegroup:1'],
     'a pool, and a group with no master' => [[409], 'has no master node', POOL_DATA, 3],
 ];
 /** Is the text in there? PHP before 8 does not find an empty text. */
@@ -485,7 +486,7 @@ foreach ($cases as $name => $case) {
         $t->check(
             "$version: $name is refused, and no image is left" . $say([$r['status'], $r['body']]),
             in_array($r['status'], $codes, true) && $has($r['body'], $part) && [] === $images() && [] === $pools()
-            && (in_array(403, $codes, true)
+            && ((in_array(422, $codes, true) && 'validation.invalid' === ($r['json']['code'] ?? ''))
                 || [400 => 'storage_pool.invalid', 404 => 'storage_pool.not_found', 409 => 'storage_pool.conflict'][$r['status']]
                 === ($r['json']['code'] ?? ''))
         );
@@ -551,7 +552,7 @@ $t->check('v2: the field is not known' . $say($r['body']), 422 === $r['status'] 
 // Every group is checked, not only the primary one.
 $reset();
 $r = $create('image', ['storagegroups' => [1, 2]], $hide('storagegroup:2'));
-$t->check('a hidden second group is refused' . $say($r['body']), in_array($r['status'], [403, 404], true) && [] === $images());
+$t->check('a hidden second group is refused' . $say($r['body']), 400 === $r['status'] && [] === $images());
 
 // The pool goes after the form was sent and before the lock.
 $race = 'SELECT snpNodeID, snpEnabled FROM storageNodePaths WHERE snpID = ? FOR UPDATE';

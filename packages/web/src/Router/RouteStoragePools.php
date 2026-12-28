@@ -198,6 +198,24 @@ final class RouteStoragePools extends FOGBase
     }
 
     /**
+     * What to throw when StoragePools refuses the storage group of an image.
+     * v2 documents a 422 there and no 404 (#4164), so it names a field.
+     *
+     * @param \RuntimeException $e     What the call of StoragePools threw.
+     * @param string            $field The v2 field.
+     *
+     * @return \RuntimeException the same one when it is another failure
+     */
+    public static function groupRefusal(\RuntimeException $e, string $field): \RuntimeException
+    {
+        $refusal = self::refusal($e);
+        if (null !== $refusal && ApiVersion::isV2()) {
+            return V2Entity::refuse([V2Entity::fieldError($field, 'validation.invalid', $e->getMessage())]);
+        }
+        return $refusal ?? $e;
+    }
+
+    /**
      * Run a call of StoragePools. Its refusal gets a problem code.
      *
      * A 403 goes on unchanged: it can carry the scope that the token lacks, and

@@ -18,12 +18,15 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Db\PDODB;
+use FOG\Exception\ServerFault;
 use FOG\Items\Image;
 use FOG\Items\RowSnapshot;
 use FOG\Items\StorageNode;
 use FOG\Net\PoolReader;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\MetricsCache;
+use FOG\Router\Problem;
 use FOG\Service\NodeWrites;
 
 /**
@@ -31,13 +34,19 @@ use FOG\Service\NodeWrites;
  * the answer means for a pool. It also has the rules to add, change and remove
  * a pool, for the page and for the API.
  *
+ * It also refuses to put an image or a snapin in a storage group that the user
+ * cannot see (#4165).
+ *
  * These check who asks: listing(), readStates(), check(), assertCanAdd(), add(),
- * edit() and remove(). assignNewImage() and imagePools() ask only which records the user
- * can see. The others check nothing, so their caller does that first. A read
- * that signs in to a node, as facts() does, needs `storagenode.edit`.
+ * edit() and remove(). These ask only which records the user can see:
+ * assignNewImage(), imagePools(), hiddenGroup(), writePlaces(), and every method
+ * whose name starts with assert except assertCanAdd(). The others check nothing, so
+ * their caller does that first.
+ *
+ * A read that signs in to a node, as facts() does, needs `storagenode.edit`.
  * spaceRefusal() is the one exception, also when copySpaceRefusal() asks it: it
- * takes its paths from the database and returns only free space. lastFacts()
- * and state() sign in nowhere.
+ * takes its paths from the database and returns only free space. lastFacts() and
+ * state() sign in nowhere.
  *
  * A refusal is a \RuntimeException with code 400, 404 or 409. A missing
  * permission is the exception of Authorization::assertPermission(), code 403.
@@ -62,6 +71,16 @@ class StoragePools extends FOGBase
      * @var int
      */
     const WAIT = 20;
+    /**
+     * The table of the storage groups of a class, and its columns: the item,
+     * the group and the primary flag.
+     *
+     * @var array<string, string[]>
+     */
+    private const LINKS = [
+        'image' => ['imageGroupAssoc', 'igaImageID', 'igaStorageGroupID', 'igaPrimary'],
+        'snapin' => ['snapinGroupAssoc', 'sgaSnapinID', 'sgaStorageGroupID', 'sgaPrimary']
+    ];
     /**
      * Every `key` that state() gives, in the order in which it looks for them.
      *
@@ -261,55 +280,59 @@ class StoragePools extends FOGBase
     }
 
     /**
-     * The storage groups of an image, and the master node of its primary one.
-     * It reads the rows themselves: a list leaves out what a plugin hides, so
-     * it would give a hidden default group as another one (#4164). No row
-     * means the lowest group.
+     * The storage groups of an image or a snapin, and the master node of its
+     * primary one. It reads the rows themselves: a list leaves out what a plugin
+     * hides, so it would give a hidden default group as another one (#4164). No
+     * row means the lowest group.
      *
-     * @param int $imageID The image.
+     * @param int    $id    The image or the snapin.
+     * @param string $class `image` or `snapin`.
      *
      * @return array [int[], int|null]
      */
-    public static function groupsAndMaster(int $imageID): array
+    public static function groupsAndMaster(int $id, string $class = 'image'): array
     {
+        list($table, $item, $group, $primary) = self::LINKS[$class];
         $rows = RowSnapshot::rows(
-            'SELECT `igaStorageGroupID` AS `g` FROM `imageGroupAssoc` WHERE `igaImageID` = :id'
-            . " ORDER BY `igaPrimary` = '1' DESC, `igaStorageGroupID`",
-            [':id' => $imageID]
-        ) ?: RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups`');
-        $groupIDs = array_map('intval', array_column($rows, 'g'));
-        return [$groupIDs, StorageNode::groupMasterID($groupIDs[0] ?? 0)];
+            "SELECT `$group` AS `g` FROM `$table` WHERE `$item` = :id ORDER BY `$primary` = '1' DESC, `$group`",
+            [':id' => $id]
+        );
+        $groupIDs = array_map('intval', array_column($rows, 'g')) ?: [self::defaultGroupID()];
+        return [$groupIDs, StorageNode::groupMasterID($groupIDs[0])];
     }
+
+    /**
+     * The default storage group: the lowest one. An image or a snapin in no
+     * group uses it.
+     *
+     * @param int[] $without Groups to leave out, IDs above 0.
+     *
+     * @return int 0 when there is none
+     */
+    public static function defaultGroupID(array $without = []): int
+    {
+        $where = $without ? ' WHERE `ngID` NOT IN (' . implode(',', $without) . ')' : '';
+        return (int)(RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups`' . $where)[0]['g'] ?? 0);
+    }
+
     /**
      * Put a new image in the pool that was chosen for it. The caller checked
-     * `image.create`. With no pool nothing is written, and the image goes to the
-     * default pool.
+     * `image.create`.
      *
      * @param int      $imageID  The new image.
      * @param int[]    $groupIDs Every storage group of the image. An ID below 1
      *                           means no group.
      * @param int|null $nodeID   The master node of the primary group, if any.
-     * @param int|null $poolID   The pool, null when none was sent.
+     * @param int      $poolID   The pool.
      *
      * @return void
      */
-    public static function assignNewImage(int $imageID, array $groupIDs, ?int $nodeID, ?int $poolID): void
+    public static function assignNewImage(int $imageID, array $groupIDs, ?int $nodeID, int $poolID): void
     {
-        foreach ($groupIDs as $groupID) {
-            // A server with no storage group gives the image the group 0. That
-            // refuses only a pool.
-            if (null === $poolID && (int)$groupID < 1) {
-                continue;
-            }
-            if (!self::_isSeen('storagegroup', (int)$groupID)) {
-                throw new \RuntimeException(_('This storage group was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
-            }
-        }
-        if (null !== $nodeID && !self::_isSeen('storagenode', $nodeID)) {
-            throw self::_notFound();
-        }
-        if (null === $poolID) {
-            return;
+        self::assertGroupsSeen($groupIDs);
+        // A server with no storage group gives the image the group 0.
+        if (($groupIDs[0] ?? 0) < 1) {
+            throw self::groupNotFound();
         }
         if (null === $nodeID) {
             throw new \RuntimeException(
@@ -320,6 +343,294 @@ class StoragePools extends FOGBase
         self::$DB->retryTransaction(static function () use ($imageID, $nodeID, $poolID): void {
             StoragePaths::assignImage($imageID, $nodeID, $poolID);
         });
+    }
+
+    /**
+     * The storage groups of some images or snapins, for assertPlacesSeen(). Read
+     * it before the write. Null when nothing can be hidden from the user.
+     *
+     * It reads the rows themselves, as groupsAndMaster() does. No row means the
+     * lowest group.
+     *
+     * @param int[]  $ids   The items that the write can move.
+     * @param string $class `image` or `snapin`.
+     *
+     * @throws \PDOException when a read fails
+     *
+     * @return array<string, array<int, array{groups: int[], flagged: int[], primary: int}>>|null
+     *   by class and ID
+     */
+    public static function places(array $ids, string $class = 'image'): ?array
+    {
+        $ids = array_unique(self::positiveIntIds($ids));
+        if (!$ids || !self::canHidePlace()) {
+            return null;
+        }
+        list($table, $item, $group, $primary) = self::LINKS[$class];
+        $groups = $flagged = [];
+        $rows = RowSnapshot::rows(
+            "SELECT `$item` AS `i`, `$group` AS `g`, `$primary` = '1' AS `p` FROM `$table`"
+            . " WHERE `$item` IN (" . implode(',', $ids) . ") ORDER BY `$group`"
+        );
+        foreach ($rows as $row) {
+            $groups[(int)$row['i']][] = (int)$row['g'];
+            if (1 === (int)$row['p']) {
+                $flagged[(int)$row['i']][] = (int)$row['g'];
+            }
+        }
+        $default = self::defaultGroupID();
+        $places = [];
+        foreach ($ids as $id) {
+            $in = $groups[$id] ?? [$default];
+            $places[$id] = [
+                'groups' => $in,
+                'flagged' => $flagged[$id] ?? [],
+                'primary' => $flagged[$id][0] ?? $in[0]
+            ];
+        }
+        return [$class => $places];
+    }
+
+    /**
+     * Refuse a write that added an image or a snapin to a storage group, or made
+     * a group the primary one, when the user cannot see it (#4165). Call it
+     * after the write, in its transaction.
+     *
+     * When the primary group is removed, another group of the item takes its
+     * place. The item was in that one already, so it is not checked.
+     *
+     * @param array|null $before What places() gave before the write.
+     *
+     * @throws \RuntimeException code 404
+     *
+     * @return void
+     */
+    public static function assertPlacesSeen(?array $before): void
+    {
+        self::assertGroupsSeen(self::newGroups($before));
+    }
+
+    /**
+     * The groups that assertPlacesSeen() checks.
+     *
+     * @param array|null $before What places() gave before the write.
+     *
+     * @return int[]
+     */
+    public static function newGroups(?array $before): array
+    {
+        if (null === $before) {
+            return [];
+        }
+        $class = (string)key($before);
+        $check = [];
+        foreach ((self::places(array_keys($before[$class]), $class) ?? [])[$class] ?? [] as $id => $now) {
+            $was = $before[$class][$id];
+            $known = [$was['primary']];
+            if (!in_array($was['primary'], $now['groups'], true)) {
+                $known[] = $now['primary'];
+            }
+            $made = array_diff($now['flagged'], $was['flagged']);
+            $made[] = $now['primary'];
+            $check = array_merge($check, array_diff($now['groups'], $was['groups']), array_diff($made, $known));
+        }
+        return $check;
+    }
+
+    /**
+     * Refuse a storage group that the user cannot see, or with a master node
+     * that the user cannot see.
+     *
+     * @param int[] $groupIDs The groups. An ID below 1 means no group.
+     *
+     * @throws \RuntimeException code 404
+     *
+     * @return void
+     */
+    public static function assertGroupsSeen(array $groupIDs): void
+    {
+        $hidden = self::hiddenGroup($groupIDs);
+        if (null !== $hidden) {
+            throw 'storagegroup' === $hidden[0] ? self::groupNotFound() : self::_notFound();
+        }
+    }
+
+    /**
+     * The first group that assertGroupsSeen() refuses, and which record of it is
+     * hidden. A group comes before a master node, as a missing group does: the
+     * database refuses that one before any check.
+     *
+     * @param int[] $groupIDs The groups. An ID below 1 means no group.
+     *
+     * @return array{0: string, 1: int}|null `storagegroup` or `storagenode`, and
+     *   the group
+     */
+    public static function hiddenGroup(array $groupIDs): ?array
+    {
+        $groupIDs = array_unique(self::positiveIntIds($groupIDs));
+        if (!$groupIDs || !self::canHidePlace()) {
+            return null;
+        }
+        foreach ($groupIDs as $groupID) {
+            if (!self::_isSeen('storagegroup', $groupID)) {
+                return ['storagegroup', $groupID];
+            }
+        }
+        foreach ($groupIDs as $groupID) {
+            $nodeID = StorageNode::groupMasterID($groupID);
+            if (null !== $nodeID && !self::_isSeen('storagenode', $nodeID)) {
+                return ['storagenode', $groupID];
+            }
+        }
+        return null;
+    }
+
+    /** The refusal of a storage group that is missing or hidden. */
+    public static function groupNotFound(?\Throwable $e = null): \RuntimeException
+    {
+        return new \RuntimeException(_('This storage group was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND, $e);
+    }
+
+    /** Did the last refused write name a storage group that does not exist? */
+    public static function isGroupMissing(): bool
+    {
+        return 0 === strcasecmp('nfsGroups', (string)(PDODB::$foreignKeyViolation['parent'] ?? ''));
+    }
+
+    /**
+     * Refuse the delete of storage groups when it would move an image or a
+     * snapin to a default group that the user cannot see, or whose master node
+     * the user cannot see (#4165). An item in no group uses the lowest one.
+     *
+     * @param int[] $groupIDs The groups that go.
+     *
+     * @throws \RuntimeException code 409
+     *
+     * @return void
+     */
+    public static function assertGroupsDeletable(array $groupIDs): void
+    {
+        $groupIDs = array_unique(self::positiveIntIds($groupIDs));
+        if (!$groupIDs || !self::canHidePlace() || null === self::hiddenGroup([self::defaultGroupID($groupIDs)])) {
+            return;
+        }
+        $in = implode(',', $groupIDs);
+        // An item in no group moves too when the default group goes. An edition
+        // uses the files of its owner, so it is in no group.
+        $inAGroup = in_array(self::defaultGroupID(), $groupIDs, true) ? '' : " AND EXISTS (SELECT 1 FROM `%2\$s` WHERE `%3\$s` = `%1\$s`)";
+        // The item can be hidden from the user, so the text does not say which.
+        foreach ([
+            'image' => ['images', 'imageID', ' AND `imageWimSourceID` IS NULL', _('Images would lose their last storage group. Put them in another storage group first. If you do not find them, ask an administrator.')],
+            'snapin' => ['snapins', 'sID', '', _('Snapins would lose their last storage group. Put them in another storage group first. If you do not find them, ask an administrator.')]
+        ] as $class => list($items, $key, $where, $text)) {
+            list($table, $item, $group) = self::LINKS[$class];
+            if (RowSnapshot::rows(
+                "SELECT 1 FROM `$items` WHERE NOT EXISTS (SELECT 1 FROM `$table` WHERE `$item` = `$key` AND `$group` NOT IN ($in))"
+                . $where . sprintf($inAGroup, $key, $table, $item) . ' LIMIT 1'
+            )) {
+                throw new \RuntimeException($text, HTTPResponseCodes::HTTP_CONFLICT);
+            }
+        }
+    }
+
+    /**
+     * Refuse a restore from Recently Deleted when no storage group of the item
+     * came back and the user cannot see the default one, or its master node
+     * (#4165). A group that the item had is no new place, so it is not checked.
+     *
+     * @param string $class    The restored type.
+     * @param int    $id       The restored item.
+     * @param array  $snapshot The saved copy.
+     *
+     * @throws \RuntimeException code 409
+     *
+     * @return void
+     */
+    public static function assertRestoredPlace(string $class, int $id, array $snapshot): void
+    {
+        if (!isset(self::LINKS[$class]) || !self::canHidePlace()) {
+            return;
+        }
+        list($table, $item) = self::LINKS[$class];
+        if (empty($snapshot['tables'][$table])
+            || RowSnapshot::rows("SELECT 1 FROM `$table` WHERE `$item` = :id LIMIT 1", [':id' => $id])
+        ) {
+            return;
+        }
+        if (null !== self::hiddenGroup([self::defaultGroupID()])) {
+            throw new \RuntimeException(
+                _('Not restored: none of its storage groups can be used now.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+    }
+
+    /**
+     * assertGroupsSeen() for every storage group of an image or a snapin.
+     *
+     * @param int    $id    The image or the snapin.
+     * @param string $class `image` or `snapin`.
+     *
+     * @throws \RuntimeException code 404
+     *
+     * @return void
+     */
+    public static function assertItemSeen(int $id, string $class = 'image'): void
+    {
+        if (self::canHidePlace()) {
+            self::assertGroupsSeen(self::groupsAndMaster($id, $class)[0]);
+        }
+    }
+
+    /**
+     * Run a write of a page that can move images or snapins, and refuse it as
+     * assertPlacesSeen() does. A group that does not exist gets the answer of a
+     * hidden one.
+     *
+     * @param int[]    $ids   The items that the write can move.
+     * @param callable $write The write. It can run again after a deadlock.
+     * @param string   $class `image` or `snapin`.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    public static function writePlaces(array $ids, callable $write, string $class = 'image'): void
+    {
+        PDODB::$foreignKeyViolation = null;
+        try {
+            if (!self::canHidePlace()) {
+                $write();
+            } else {
+                self::$DB->retryTransaction(static function () use ($ids, $write, $class): void {
+                    $before = self::places($ids, $class);
+                    $write();
+                    self::assertPlacesSeen($before);
+                });
+            }
+        } catch (\Exception $e) {
+            if (self::isGroupMissing()) {
+                throw self::groupNotFound($e);
+            }
+            if (!$e instanceof \PDOException || !self::canHidePlace()) {
+                throw $e;
+            }
+            // The driver's text names the SQL, so it goes to the log.
+            Problem::logInternal($e, "$class storage groups");
+            throw new ServerFault(
+                'snapin' === $class
+                    ? _('The storage groups of the snapin were not changed.')
+                    : _('The storage groups of the image were not changed.'),
+                0,
+                $e
+            );
+        }
+    }
+
+    /** Can a storage group or a node be hidden from the user? */
+    public static function canHidePlace(): bool
+    {
+        return Authorization::mayRefuseObject('storagegroup') || Authorization::mayRefuseObject('storagenode');
     }
 
     /**
