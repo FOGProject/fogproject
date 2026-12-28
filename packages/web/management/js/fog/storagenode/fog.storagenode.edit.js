@@ -582,6 +582,7 @@
             list = $('#storagenode-pool-remove-list'),
             confirm = $('#storagenode-pool-remove'),
             pools = [],
+            refused = [],
             removing = false,
             isClosed = true;
 
@@ -591,6 +592,7 @@
                 return;
             }
             pools = table.rows({selected: true}).data().toArray();
+            refused = [];
             list.empty().append($.map(pools, function(pool) {
                 return $('<li></li>').attr('data-pool', pool.id).text(pool.edit.path);
             }));
@@ -607,12 +609,16 @@
         });
 
         // One at a time. A refusal does not stop the others.
-        function removeNext(isRefused) {
+        function removeNext() {
             var pool = pools.shift();
             if (!pool) {
                 removing = false;
                 // After Cancel the user can be in another modal.
-                if (isRefused || isClosed) {
+                if (refused.length || isClosed) {
+                    // Remove asks again for what was refused.
+                    pools = isClosed ? [] : refused;
+                    refused = [];
+                    confirm.prop('disabled', !pools.length);
                     reloadRows();
                 } else {
                     reloadOnTab(poolsHash);
@@ -622,6 +628,7 @@
             $.apiCall('POST', pinBase + 'poolremove&id=' + Common.id, {pool: pool.id}, function(err, answer) {
                 var item = list.children('[data-pool="' + pool.id + '"]');
                 if (err) {
+                    refused.push(pool);
                     item.addClass('text-danger').text(
                         pool.edit.path + ': ' + (answer && answer.error || poolsCard.data('noAnswer'))
                     );
@@ -633,14 +640,14 @@
                     removing = false;
                     return;
                 }
-                removeNext(isRefused || !!err);
+                removeNext();
             });
         }
 
         confirm.on('click', function() {
             confirm.prop('disabled', true);
             removing = true;
-            removeNext(false);
+            removeNext();
         });
     }
 

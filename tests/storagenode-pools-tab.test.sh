@@ -393,7 +393,20 @@ function open(html, hash) {
   same('each refusal shows its path and its reason', ['/data/<b>two</b>: <i>3</i> images use this pool.', '/data/four: The server gave no answer.'], listed());
   same('the modal stays, and the table loads again', [true, 0, 'poolstate'],
     [p.$('#storagenode-pool-remove-modal').hasClass('show'), p.reloads.length, p.last().sub]);
-  check('Remove is off until the user picks again', p.isOff('#storagenode-pool-remove'));
+  check('Remove is on again after a refusal', !p.isOff('#storagenode-pool-remove'));
+  before = p.sent.length;
+  p.click('#storagenode-pool-remove');
+  same('it asks again for the refused pools only', [before + 1, 'poolremove', {pool: '2'}], [p.sent.length, p.last().sub, p.last().data]);
+  check('and it is off while it asks', p.isOff('#storagenode-pool-remove'));
+  p.last().reply(200, {msg: 'ok'});
+  same('then for the next one', {pool: '4'}, p.last().data);
+  p.last().reply(200, {msg: 'ok'});
+  same('and with no refusal the page loads again', ['#storagenode-pools'], p.reloads);
+  // Each command wraps in its box. The text has no line break, so a copy is one line.
+  const commands = p.$('#storagenode-pools pre').toArray();
+  check('each command wraps, and is one line', commands.length > 0 && commands.every(function(pre) {
+    return 'pre-wrap' === pre.style.whiteSpace && 'anywhere' === pre.style.overflowWrap && !/\n/.test(p.$(pre).text());
+  }), commands.map(function(pre) { return pre.outerHTML; }));
   p = open(pages.all);
   p.$(tabLink).tab('show');
   await settle();

@@ -2768,7 +2768,7 @@ class StorageNodeManagement extends FOGPage
                 return self::_poolBadge(
                     'warning',
                     _('Not exported'),
-                    _('Clients cannot use this pool yet. Run the FOG installer again on this node, as root.')
+                    _('FOG did not find the NFS export of this pool, or a .mntcheck file in it. A capture to it, or a deploy from it over NFS, can fail. Run the FOG installer again on this node, as root.')
                 );
             case 'belowminimum':
                 return self::_poolBadge(
@@ -2877,7 +2877,8 @@ class StorageNodeManagement extends FOGPage
      */
     private static function _poolCommandHtml(string $command): string
     {
-        return '<pre class="user-select-all">' . \Initiator::e($command) . '</pre>';
+        // It wraps on the screen, and a copy stays one line.
+        return '<pre class="user-select-all" style="white-space:pre-wrap;overflow-wrap:anywhere;">' . \Initiator::e($command) . '</pre>';
     }
     /**
      * When the states were read. The day is there too when it is not today.
@@ -3008,7 +3009,7 @@ class StorageNodeManagement extends FOGPage
             . '<ul class="text-danger text-break" id="storagenode-pool-problems"></ul>'
             . '<div class="d-none" id="storagenode-pool-command"><p>'
             . _('Use a new or empty folder: the command changes its owner. Mount the disk first. Then run this command on the node, as root, and check the folder again. FOG never runs it from this page.')
-            . '</p><pre class="user-select-all"></pre></div>'
+            . '</p>' . self::_poolCommandHtml('') . '</div>'
             . '</div>'
             . '<div class="form-check d-none" id="storagenode-pool-shared">'
             . self::_poolCheckbox('poolshared', _('Use a folder on this disk'))

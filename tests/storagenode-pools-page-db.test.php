@@ -260,7 +260,7 @@ foreach ([
     'notready, the owner' => [['owned' => 'no'], $data, 'danger', 'Not ready', 'The storage account fogproject does not own this folder', $make, true],
     'notready, not writable' => [['writable' => 'no'], $data, 'danger', 'Not ready', 'The storage account fogproject cannot write to this folder', "chmod u+rwx '/data/images'", true],
     'notready, no dev' => [['dev' => 'no'], $data, 'danger', 'Not ready', 'has no dev folder that the storage account fogproject owns', $make, true],
-    'notexported' => [['etab' => ''], $data, 'warning', 'Not exported', 'Clients cannot use this pool yet. Run the FOG installer again on this node, as root.', '', true],
+    'notexported' => [['etab' => ''], $data, 'warning', 'Not exported', 'FOG did not find the NFS export of this pool, or a .mntcheck file in it. A capture to it, or a deploy from it over NFS, can fail. Run the FOG installer again on this node, as root.', '', true],
     'belowminimum' => [[], [4 => 1024 ** 5] + $data, 'warning', 'Below the minimum', 'Deploys work. FOG refuses new captures and copies until there is more space.', '', false],
     'disabled' => [[], [2 => 0] + $data, 'secondary', 'Disabled', 'No capture and no deploy uses this pool. The files stay.', '', false],
     'unknown, no UUID on the node' => [['mount' => 'UUID="" TARGET="/data" FSTYPE="ext4"'], $data, 'secondary', 'Unknown', 'FOG cannot read a filesystem UUID for this folder.', '', false]
