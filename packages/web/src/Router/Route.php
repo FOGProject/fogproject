@@ -180,8 +180,8 @@ class Route extends FOGBase
      * IDEMPOTENT_POST_EXCLUDED, and tests/api-idempotency-coverage.test.php
      * fails a new one that is in neither.
      *
-     * The value is the class of the object that the ID in the path names, or
-     * '' for a route with none. Idempotency checks that the caller may see
+     * The value is the class of the object that the ID in the path names. It
+     * is '' for a route with none. Idempotency checks that the caller may see
      * that object before it sends a stored answer (#4143).
      *
      * @var array<string, string>

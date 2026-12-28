@@ -134,8 +134,9 @@ class SiteScope extends FOGBase
      */
     private static $_unreadableSites = [];
     /**
-     * The reads of the boundary that failed (#4143): 0 for sitesInUse(), the
-     * user id for isUnscoped(), and 'count' for a check of one object.
+     * The reads of the boundary that failed (#4143). The key is 0 for
+     * sitesInUse() and the user id for isUnscoped(). It is 'count' for a check
+     * of one object.
      *
      * @var array
      */

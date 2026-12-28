@@ -160,8 +160,8 @@ $r = $post('/fog/os', '{"name":"nobody"}', 'k-unauth', [], false);
 $t->check('a request with no credential never reaches the store', 401 === $r['status'] && 0 === $count("SELECT COUNT(*) FROM `apiIdempotencyKeys` WHERE `ikKey` = 'k-unauth'"));
 
 // A request in flight: its row has no status yet.
-// The hash covers the access of the caller too: no token scopes, no client
-// token, full access and no site limit (#4143).
+// The hash covers the access of the caller too (#4143). Here that is no token
+// scopes, no client token, full access and no site limit.
 $hash = hash('sha256', hash('sha256', "POST\n/fog/os\n" . '{"name":"inflight"}') . "\n" . '[null,false,["*"],null]');
 $pdo->prepare('INSERT INTO `apiIdempotencyKeys` (`ikUserID`, `ikKey`, `ikRequestHash`) VALUES (1, ?, ?)')->execute(['k-flight', $hash]);
 $r = $post('/fog/os', '{"name":"inflight"}', 'k-flight');

@@ -79,7 +79,7 @@ final class V2Router extends FOGBase
             if ('POST' === $route['method']) {
                 // For a missing object it only repeats what the same request
                 // got. Only a create answers its path and the new ID as the
-                // Location: the image of create-wim-edition is not under the
+                // Location. The image of create-wim-edition is not under the
                 // path of the action (#4143).
                 Idempotency::begin(
                     'POST',

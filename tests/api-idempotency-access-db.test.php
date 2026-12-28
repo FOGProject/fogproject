@@ -1,7 +1,7 @@
 <?php
 /**
  * A stored Idempotency-Key answer goes only to a caller with the access of the
- * one that made it (#4143), through the REAL router on a REAL database.
+ * one that made it (#4143). The router and the database are the REAL ones.
  *
  * begin() runs before the handler, so a check inside the handler does not
  * guard a replay. The table $routes has each route with such a check. One is
@@ -11,10 +11,10 @@
  *
  *  1. The request with a key, by a user with full access to it. A marker then
  *     replaces its stored answer. So an answer with the marker is the stored
- *     one, also for a route whose work needs more than this rig.
+ *     one. This also works for a route whose work needs more than this rig.
  *  2. The same request again: the marker.
- *  3. The same request after a loss: a permission, a scope of the token, the
- *     site of the user, the object (a plugin), the owner or the host. The
+ *  3. The same request after a loss. That is a permission, a scope of the
+ *     token, the site of the user, the object, the owner or the host. The
  *     answer never has the marker. The stored row stays as it was.
  *  4. The access is back: the marker again.
  *
@@ -97,10 +97,11 @@ $without = static function ($lost) use ($held) {
 };
 
 /*
- * name => [class of v2, unversioned path, body, a permission that the handler
- * asks and the route does not, the object of the path for a plugin, and the
- * statements that take the object away and give it back]. A null object: the
- * path names none.
+ * name => a list with these values:
+ *  - the class of v2, the unversioned path and the body;
+ *  - a permission that the handler asks and the route does not;
+ *  - the object of the path for a plugin, null when the path names none;
+ *  - the statements that take the object away and give it back.
  */
 $moved = [
     'UPDATE `siteHostMembers` SET `shmSiteID` = 902 WHERE `shmHostID` = 1',
@@ -407,7 +408,10 @@ foreach (
         $broken[$skip] = $ask($uri, $body, $key, ['SNAP_RACE_MATCH' => '/^\s*SELECT/i', 'SNAP_RACE_SQL' => 'iac broken statement', 'SNAP_RACE_SKIP' => (string)$skip]);
     }
     $unread = 0;
-    foreach ($run($broken) as $skip => $r) {
+    $answers = $run($broken);
+    // The last try breaks nothing, so the loop covered every read.
+    $t->check("$what: a replay makes fewer than 60 reads", 201 === $answers[59]['status']);
+    foreach ($answers as $skip => $r) {
         $unread += 503 === $r['status'] && 'server.unavailable' === $r['code'] ? 1 : 0;
         $t->check(
             "$what: failed read $skip is not a hidden object: " . $r['status'] . ' ' . $r['body'],
@@ -422,7 +426,12 @@ foreach (
     $column = ['bootPins' => 'bpID', 'imageRestore' => 'irID', 'webhookEndpoints' => 'wepID'][$table];
     $pdo->exec("DELETE FROM `$table` WHERE `$column` = " . (int)(json_decode($made['body'], true)['id'] ?? 0));
     $r = $send($uri, $body, $key);
-    $t->check("$what: a deleted object gives no stored answer: " . $r['status'] . ' ' . $r['body'], 422 === $r['status'] && !isset($r['headers']['idempotent-replayed']));
+    // The body names an image or a session that is still there, so the answer
+    // does not say that it is missing.
+    $t->check(
+        "$what: a deleted object gives no stored answer, and names no other one: " . $r['status'] . ' ' . $r['body'],
+        422 === $r['status'] && 'idempotency.key_reused' === $r['code'] && !isset($r['headers']['idempotent-replayed'])
+    );
 }
 // The new host is in no site, so its creator does not see it. The retry of the
 // create is honest, and it gets its answer.
@@ -441,8 +450,8 @@ foreach (['/fog/image/1/verify' => 403, '/fog/api/v1/image/1/verify' => 404] as 
     $r = $send($uri, '', "iac-later-$status");
     $t->check("$uri: later the same key runs: " . $r['status'] . ' ' . $r['body'], $status !== $r['status'] && !isset($r['headers']['idempotent-replayed']));
 }
-// A create that made its object and then answers 404, because another request
-// deleted it before the read, did change something. The key keeps the 404.
+// Another request deletes the new object before the create reads it. The create
+// answers 404, but it did change something. The key keeps the 404.
 $race = [
     'SNAP_RACE_OWN_CONN' => '1',
     'SNAP_RACE_SQL' => "DELETE FROM `os` WHERE `osName` = 'iac-raced'",

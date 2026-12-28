@@ -147,7 +147,7 @@ final class V2OpenAPI extends FOGBase
      */
     const SECRET_TEXT = ' No other operation answers this secret. Send an Idempotency-Key: the same request with '
         . 'the same key gets the same secret again for 24 hours, and only for the same user or OAuth client with the '
-        . 'same scopes, permissions and sites. After a change of one of them the key answers 422. The server keeps the '
+        . 'same scopes, permissions and sites. After a change of one of them, or when the object was deleted, the key answers 422. The server keeps the '
         . 'answer encrypted.';
     /**
      * What the Remote FOG export says about the records of a class that it

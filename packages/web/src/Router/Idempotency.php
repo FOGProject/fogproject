@@ -35,8 +35,8 @@ use FOG\Webhook\SecretBox;
  *     "v1\n" or "v2\n" in front on a versioned request. That hash is hashed
  *     again with the access of the caller: see ACCESS.
  *  3. INSERT IGNORE one row for (user, key) with a NULL status. If it was
- *     inserted this request owns the key and runs. finish() is called from
- *     Route::sendResponse(), the one place every answer leaves through, and
+ *     inserted this request owns the key and runs. Every
+ *     answer leaves through Route::sendResponse(), which calls finish(). It
  *     stores the status, the Content-Type and the body. A 5xx deletes the row
  *     instead, so the client may retry. So does a 401, a 403 or a 404: the
  *     request changed nothing, and the caller can get the access later. A
@@ -53,10 +53,10 @@ use FOG\Webhook\SecretBox;
  * index.
  *
  * SECRETS. A v2 POST whose answer holds a secret (a webhook, a boot PIN, an
- * agent token) stores its answer sealed by SecretBox, with a key that is not
- * in the database. The same caller gets it back for the same 24 hours, and
- * nobody else: the request hash also covers the OAuth client or user, so
- * another OAuth client of the same user gets 422. With no key file the request
+ * agent token) stores its answer sealed by SecretBox. The key of SecretBox is
+ * not in the database. Only the same caller gets the answer back, for the same
+ * 24 hours. The request hash also covers the OAuth client or user, so another
+ * OAuth client of the same user gets 422. With no key file the request
  * answers 503 before it runs. An answer that cannot be sealed is never stored
  * in clear. v1 is frozen: its routes that answer a secret ignore the header.
  *
@@ -65,14 +65,14 @@ use FOG\Webhook\SecretBox;
  * a handler do not guard a replay. Two rules do, for every route:
  *  - The request hash covers the access of the caller: the scope list of the
  *    token, the permissions, and the sites. See _access(). After a change of
- *    any of them the same key answers 422, and nothing runs. The hash cannot
- *    say which part differs, and it cannot say if the change matters to this
- *    route. So a caller whose other rights changed gets the 422 too: that is
- *    safe, and a second run is not. When the access is back, so is the answer.
+ *    any of them the same key answers 422, and nothing runs. The hash does not
+ *    say which part differs, or if the change matters to this route. So a
+ *    caller whose other rights changed gets the 422 too. That is safe, and a
+ *    second run is not. When the access is back, so is the answer.
  *  - The object that the path names is checked again before the answer is sent:
- *    see _hidden(). It finds what is not about the caller: a host that moved
- *    to another site, a webhook with another owner, and a plugin that refuses
- *    one object (OBJECT_SCOPE_CHECK).
+ *    see _hidden(). It finds what is not about the caller. Examples are a host
+ *    that moved to another site and a webhook with another owner. A plugin can
+ *    also refuse one object (OBJECT_SCOPE_CHECK).
  * Three creates of v2 are asked again too: see _lost(). A boot PIN and a
  * restore name their object only in the body. A webhook can get another owner.
  * Other creates are not asked. A new host is in no site yet, and its creator
@@ -89,10 +89,10 @@ use FOG\Webhook\SecretBox;
  * 409 for 24 hours. A shutdown function deletes the row of such a request.
  *
  * A MISSING OBJECT. On v2 a POST whose path names no object the caller may see
- * is a 404, and it never owns a key (#3769). A repeat of a request that ran
- * while the object was there still gets its stored answer, or the 409 when the
- * first one still runs, but only when the object is deleted. For one that is
- * hidden now the repeat is the 404. Any other key is ignored: one that was
+ * is a 404, and it never owns a key (#3769). When the object was deleted after
+ * the first request, a repeat still gets the stored answer. It gets the 409
+ * when the first one still runs. When the object is hidden now, the repeat is
+ * the 404. Any other key is ignored: one that was
  * claimed, compared or refused would tell a missing object from a hidden one.
  *
  * WHEN THE STORE CANNOT BE USED. A client that sends the header relies on it.
@@ -185,8 +185,8 @@ class Idempotency extends FOGBase
     /**
      * The access of the caller now, as text: see ACCESS above.
      *
-     * Full access is one value: a user with '*' has every permission and no
-     * site limit, so a change of the rest changes nothing for that user. The
+     * Full access is one value. A user with '*' has every permission and no
+     * site limit, so no other change matters for that user. The
      * sites count only when they limit the caller.
      *
      * @throws \RuntimeException when it cannot be read. An empty list from a
@@ -222,9 +222,8 @@ class Idempotency extends FOGBase
     /**
      * The class and the id of the object that the path of this request names.
      *
-     * A v1 route with a class in its path is judged before the key, by the
-     * gates of Route::runMatches(), so only the fixed routes of v1 have one
-     * here. A create has none on any version, because its path names no
+     * The gates of Route::runMatches() judge a v1 route with a class in its
+     * path before the key. So only the fixed routes of v1 have one here. A create has none on any version, because its path names no
      * object. See _lost() for the creates that need a check.
      *
      * @return array [class, id], or ['', 0] for none.
@@ -242,9 +241,9 @@ class Idempotency extends FOGBase
     /**
      * Whether an object is there, and the caller may not see it now.
      *
-     * The two checks are the ones V2Router makes for each request, so a
-     * webhook is judged by its owner, an enrollment by its host, and every
-     * object by its site and by a plugin. An object that was deleted is not
+     * V2Router makes the same two checks for each request. A webhook is judged
+     * by its owner, and an enrollment by its host. Every object is judged by
+     * its site and by a plugin. An object that was deleted is not
      * hidden: the caller had it when the answer was stored.
      *
      * @param string $class The lowercased class, '' for none.
@@ -284,9 +283,9 @@ class Idempotency extends FOGBase
      * object that it made. An object that was deleted is refused too.
      *
      * A boot PIN is judged by its image or its session. A restore is judged by
-     * its image. Both get the refusal of a new request, which names the field
-     * of the body. A webhook is judged by its owner. Its body names no object,
-     * so its refusal is the one of a changed access.
+     * its image. When the caller may not use that one now, the answer is the
+     * refusal of a new request, which names the field. In every other case it
+     * is the refusal of a changed access: a webhook, and a deleted object.
      *
      * A read that fails is a 503. It does not say that the object is hidden.
      *
@@ -317,8 +316,8 @@ class Idempotency extends FOGBase
                     return false;
                 }
 
-                // visible() lets a creator see their own session PIN, to end
-                // it, when a host of another site is in the session (#3535).
+                // A session can hold a host of another site. visible() still
+                // shows the creator their own PIN, so they can end it (#3535).
                 // A new PIN is refused then, so the stored one is too.
                 return !isset($given['multicastSessionId'])
                     || BootPin::mayUseSession($given['multicastSessionId']);
@@ -339,8 +338,15 @@ class Idempotency extends FOGBase
             return null;
         }
         foreach (['imageId', 'multicastSessionId', 'sourceImageId'] as $name) {
-            if (is_int($given[$name] ?? null)) {
-                return V2Entity::refuse([V2Entity::noReference($name, $given[$name])]);
+            $named = $given[$name] ?? null;
+            if (!is_int($named)) {
+                continue;
+            }
+            $usable = 'multicastSessionId' === $name
+                ? BootPin::mayUseSession($named)
+                : Authorization::objectInScope('image', $named) && null === V2Entity::missing(['images', 'imageID'], [$named]);
+            if (!$usable) {
+                return V2Entity::refuse([V2Entity::noReference($name, $named)]);
             }
         }
 

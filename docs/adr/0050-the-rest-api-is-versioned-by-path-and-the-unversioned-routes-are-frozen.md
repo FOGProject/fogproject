@@ -76,8 +76,8 @@ The key is read before the handler runs, so a check inside a handler did not
 guard a replay. A caller who lost a permission still got the stored answer.
 These rules hold for the unversioned routes, v1 and v2:
 
-- **The request hash covers the access of the caller:** the scope list of the
-  token, the permissions and the sites. After a change of one of them the key
+- **The request hash covers the access of the caller.** That is the scope list
+  of the token, the permissions and the sites. After a change of one of them the key
   answers 422 `idempotency.key_reused`, and nothing runs. When the access is
   back, so is the answer. If the access cannot be read, the answer is a 503.
 - **The object of the path is checked again.** If the caller may not see it now,
