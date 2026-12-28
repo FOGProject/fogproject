@@ -525,6 +525,68 @@ class StorageNode extends FOGController
         $this->set('logfiles', (array)$paths);
     }
     /**
+     * The log files of this node for /api/v2, or null when the node does not
+     * answer. get('logfiles') answers [] for that too, and v1 keeps it.
+     *
+     * The node reports names only, so the folders FOG knows are taken out and
+     * another one in a log directory stays.
+     *
+     * @return array|null the full paths, each one once
+     */
+    public function logListing(): ?array
+    {
+        // A NAS keeps no FOG logs, so nothing is asked of it.
+        if ($this->get('isExternal')) {
+            return [];
+        }
+        if (!$this->get('online')) {
+            return null;
+        }
+        $directories = FOGLogPaths::directories();
+        $status = 0;
+        $response = self::$FOGURLRequests->process(
+            $this->_listingUrl(urlencode(implode(':', $directories))),
+            'GET',
+            null,
+            false,
+            false,
+            function ($output, $info) use (&$status) {
+                $status = (int)$info;
+            },
+            false,
+            // The default is a day, and a node can take the connection and
+            // then say nothing.
+            10
+        );
+        $files = json_decode((string)($response[0] ?? ''));
+        if (200 !== $status || !is_array($files) || array_filter($files, 'is_string') !== $files) {
+            return null;
+        }
+        $folders = array_merge(
+            preg_grep('/\*/', $directories, PREG_GREP_INVERT),
+            [FOGLogPaths::FOG_LINK . '/web', FOGLogPaths::FOG_LINK . '/root-web']
+        );
+
+        return array_values(array_unique(array_diff(self::filterListing($files), $folders)));
+    }
+    /**
+     * The address of the file listing of this node.
+     *
+     * @param string $path The directories, as one encoded value.
+     *
+     * @return string
+     */
+    private function _listingUrl($path)
+    {
+        return sprintf(
+            '%s://%s/fog/status/getfiles.php?path=%s',
+            self::$httpproto,
+            // Bracket an IPv6 literal: URL host part.
+            self::urlHost($this->get('ip')),
+            rtrim($path, DS)
+        );
+    }
+    /**
      * Get the storage group of this node.
      *
      * @return object
@@ -920,15 +982,8 @@ class StorageNode extends FOGController
         if (count($pathTest ?: []) < 1) {
             return [];
         }
-        $url = sprintf(
-            '%s://%s/fog/status/getfiles.php?path=%s',
-            self::$httpproto,
-            // Bracket an IPv6 literal: URL host part.
-            self::urlHost($this->get('ip')),
-            rtrim($items[$item], DS)
-        );
         $response = self::$FOGURLRequests->process(
-            $url,
+            $this->_listingUrl($items[$item]),
             'GET',
             null,
             false,

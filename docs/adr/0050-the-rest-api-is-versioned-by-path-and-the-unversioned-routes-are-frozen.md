@@ -64,6 +64,9 @@ integer in the v1 document and answer. It has three values. This breaks the
 rule of section 5 for v1, and the maintainer approved it on 2026-12-27: the
 column is new in 1.9, so no release has sent the field.
 
+Amended 2026-12-27: v2 lists the kernels and initrds of the FOS releases and the
+log files of a storage node. See "Three live lists".
+
 ## Amended 2026-12-27 — v2 is frozen
 
 The maintainer approved the freeze on 2026-12-27. Both conditions of the freeze
@@ -190,6 +193,32 @@ be corrected later:
 - The Remote FOG puller refused an export with a field it did not know. It leaves
   such a field out now.
 
+## Amended 2026-12-27 — Three live lists
+
+The maintainer asked for them. They are new routes and new problem codes, which
+the change policy of a frozen v2 allows. v1 does not change.
+
+- `GET /available-kernels` and `GET /available-initrds` list the files of the
+  newest 100 FOS releases, read from GitHub and kept for 15 minutes. v1 reads
+  its own list, as before.
+- `GET /storage-nodes/{id}/log-files` lists the log files of a node. It answers
+  their names and never their content. The node reports names only, so another
+  folder in a log directory can be in the list. An external node keeps no FOG
+  logs, so its list is empty.
+- **A live list has no table.** It takes `limit`, `cursor`, `filter`, `sort`
+  and `fields` as every list does, and the server applies them in memory. It has
+  no `GET` of one object and no `etag`.
+- **The key of a log file is `path`, not `id`.** A node gives no id, and the
+  path is what names the file.
+- **A source that does not answer gives a 503, never an empty list.** The codes
+  are `upstream.unavailable` and `storagenode.unavailable`.
+- Text sorts and compares without case. Two paths that differ only in case are
+  two rows, and case decides which one is first.
+- A filter with a value that `architecture` or `type` does not have is a 422, as
+  for the other fields whose values FOG names.
+- They need `settings.view`, as their v1 routes do. A node that the caller
+  cannot see answers 404.
+
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 
 This closes the open points of the v2 preview, amended below on the same day.
@@ -239,6 +268,8 @@ route that is not in it.
 | `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
 | `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
 | `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract. `apiVersions` stays on the public v1 route, because a client asks before it picks a version |
+| `/logfiles/{id}` | `GET /storage-nodes/{id}/log-files`. Added 2026-12-27 |
+| `/availablekernels`, `/availableinitrds` | `GET /available-kernels`, `GET /available-initrds`. They answer data and a GitHub URL, not HTML and links into the web interface. Added 2026-12-27 |
 
 **Covered by a v2 rule**
 
@@ -267,8 +298,6 @@ route that is not in it.
 | `/unisearch` | One search box over many classes. The answer holds translated labels, and plugins shape it for the page. A client filters the resource it wants |
 | `/settings/cache`, `/flush`, `/refresh` | A cache inside this PHP server. The contract is for any server, so it cannot name one |
 | `/bandwidth/{dev}` | A 0.2 second sample of one node's network card, for the dashboard. It is public on v1; v2 has no open route |
-| `/logfiles/{id}` | The files the log viewer page can open |
-| `/availablekernels`, `/availableinitrds` | A relay of GitHub releases that answers HTML and links into the web interface |
 | `/network/leases/import` | A push from a script on a DHCP server, with a size limit before the parse. No API route reads the rows back |
 | `/{class}/export`, `/{class}/import` | The CSV format of the web interface. v2 reads and writes the same objects as JSON |
 | `/system/openapi/ui` | The v1 document in the form its page draws |

@@ -528,6 +528,9 @@ final class V2Routes extends FOGBase
             }
             $routes = array_merge($routes, self::_actions($class, $service['group']));
         }
+        foreach (V2LiveList::LISTS as $route => $list) {
+            $routes[] = self::_entry('GET', $list['path'], $route, $list['class'], 'liveList', $list['group']);
+        }
 
         return $routes;
     }
@@ -792,6 +795,10 @@ final class V2Routes extends FOGBase
         }
         foreach (self::EVENT_SCHEMAS as $name) {
             self::$_schemaNames[$name] = true;
+        }
+        // The live lists have no class, so their names are taken here.
+        foreach (V2LiveList::LISTS as $list) {
+            self::$_schemaNames += self::_namesOf($list['schema']);
         }
         foreach (array_merge(Endpoints::WIRE_NAMES, [Endpoints::TEST_WIRE]) as $wire) {
             $name = self::eventName($wire);

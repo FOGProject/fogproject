@@ -316,6 +316,29 @@ foreach ($schemas as $name => $schema) {
     }
 }
 $t->check('a field names its own component: ' . implode(', ', $wrong), [] === $wrong);
+// The live lists have no class. Their three schemas are pinned here: the
+// fields, what is required and the values of the enums.
+$boot = ['architecture', 'createdTime', 'downloadUrl', 'id', 'name', 'releaseName', 'size', 'tagName', 'type', 'version'];
+$enums = ['Architecture' => ['i386', 'x86_64', 'arm64'], 'Type' => ['release', 'development', 'experimental', 'other']];
+foreach (['AvailableKernel' => [$boot, ['id']], 'AvailableInitrd' => [$boot, ['id']], 'LogFile' => [['name', 'path'], ['path']]] as $noun => list($fields, $required)) {
+    $have = array_keys($schemas[$noun]['properties'] ?? []);
+    sort($have);
+    $t->check("$noun has its fields: " . implode(',', $have), $fields === $have);
+    $t->check("$noun requires " . implode(',', $required), $required === ($schemas[$noun]['required'] ?? null));
+    foreach ($schemas[$noun]['properties'] as $field => $property) {
+        $t->check("$noun.$field says what it is", '' !== (string)($property['description'] ?? '') && isset($property['example']));
+    }
+    foreach (['', 'List', 'Field', 'SortField'] as $suffix) {
+        $names[] = $noun . $suffix;
+        $t->check("no class may take $noun$suffix", V2Routes::isSchemaName($noun . $suffix));
+    }
+    if ('LogFile' !== $noun) {
+        foreach ($enums as $suffix => $values) {
+            $names[] = $noun . $suffix;
+            $t->check("$noun$suffix has its values", $values === ($schemas[$noun . $suffix]['enum'] ?? null));
+        }
+    }
+}
 $twice = array_keys(array_filter(array_count_values($names), static function ($count) {
     return $count > 1;
 }));
@@ -467,7 +490,8 @@ $wanted = array_map(static function ($path) {
 }, array_diff(array_keys(array_filter($doc['paths'], static function ($path) {
     return false === strpos($path, '{');
 }, ARRAY_FILTER_USE_KEY)), array_merge(
-    ['/openapi', '/server-information', '/ext/gadget', '/ext/widget-lists'],
+    // A live list has no class, so no object of one is ever missing.
+    ['/openapi', '/server-information', '/ext/gadget', '/ext/widget-lists', '/available-kernels', '/available-initrds'],
     array_map([\FOG\Router\V2PeerExport::class, 'pathOf'], array_keys(\FOG\Router\V2PeerExport::KEYS))
 )));
 $wanted = array_merge($wanted, [

@@ -44,6 +44,11 @@ final class RouteSystem extends FOGBase
      */
     private static $_sysClassNet = '/sys/class/net';
     /**
+     * The releases /api/v2 reads: the newest 100. v1 and the web catalog keep
+     * their own request.
+     */
+    const FOS_NEWEST = 'https://api.github.com/repos/FOGProject/fos/releases?per_page=100';
+    /**
      * Presents status to show up or down state.
      *
      * @return array
@@ -346,8 +351,105 @@ final class RouteSystem extends FOGBase
         if ($type != 'kernel' && $type != 'initrd') {
             return [];
         }
-        $architectures = FOGPage::FOS_FILES[$type === 'kernel' ? FOGPage::BOOT_ROLE_KERNEL : FOGPage::BOOT_ROLE_INIT];
         $jsonData = [];
+        foreach (self::_fosAssets($data, $type, $pinned) as list($release, $asset, $k_i_ver, $arch_short)) {
+            $rel_ver = $release->tag_name;
+            $arch = [
+                'arm64' => _('ARM 64 Bit'),
+                '64' => _('Intel 64 Bit'),
+                '32' => _('Intel 32 Bit'),
+            ][$arch_short];
+            $download_url = base64_encode($asset->browser_download_url);
+            // Lowercased before matching. The feed carries a release
+            // named "EXPERIMENTAL test kernels for issue #108 (do not
+            // use in production)", and a case-sensitive 'Exp' test
+            // drops it into default -- so the one build that says in
+            // its own title not to use it is the one whose Type column
+            // comes out blank.
+            switch (strtolower(substr($release->name, 0, 3))) {
+                case 'fog':
+                    $_fogParts = explode(' ', $release->name);
+                    $k_hint = ' (FOG ' . ($_fogParts[1] ?? '?') . ')';
+                    break;
+                case 'lat':
+                    $k_hint = ' (devel)';
+                    break;
+                case 'exp':
+                    $k_hint = ' (experimental)';
+                    break;
+                default:
+                    $k_hint = '';
+                    break;
+
+            }
+            $id = ucfirst($type)
+                . '_'
+                . str_replace(
+                    '.',
+                    '_',
+                    $k_i_ver
+                )
+                . '_'
+                . $arch_short;
+            // `date` is display text ("December 3, 2026") and sorts
+            // alphabetically. `created` is the same instant as a Unix
+            // timestamp, so the grid can sort by it chronologically.
+            $created = (int)strtotime((string)($asset->created_at ?? ''));
+            $date = date('F j, Y', $created);
+            $version = $k_i_ver;
+            // $k_hint carries a leading space and parentheses from its
+            // old use as an inline label appended to a title; in a
+            // column of its own that is just noise.
+            $k_i_type = trim($k_hint, ' ()');
+            if ($k_i_type === '') {
+                // The default arm of the switch above means "prefix not
+                // recognized", which is an unknown, not a promise of
+                // stability -- so show the release's own name rather
+                // than an empty cell. It filters and sorts usefully too.
+                $k_i_type = $release->name;
+            }
+            // Escaped because this is text straight out of the GitHub
+            // feed and DataTables renders cell data as HTML.
+            $k_i_type = \Initiator::e($k_i_type);
+            if ($k_hint === ' (experimental)') {
+                // The badge replaces the plain text rather than sitting
+                // next to it -- appending one leaves the cell reading
+                // "experimental experimental". Plain type text is easy
+                // to skim past on a page whose whole purpose is picking
+                // the build every client will boot from.
+                $k_i_type = '<span class="badge text-bg-warning">'
+                    . $k_i_type
+                    . '</span>';
+            }
+            $download = "../management/index.php?node=kernels&sub=$type"
+                . '&file=' . ($pinned ? rawurlencode($download_url) : $download_url)
+                . "&arch=$arch_short";
+            $jsonData[] = [
+                'id' => $id,
+                'date' => $date,
+                'created' => $created,
+                'version' => $version,
+                'type' => $k_i_type,
+                'arch' => $arch,
+                'download' => $download,
+                'tag_name' => $rel_ver
+            ];
+        }
+
+        return $jsonData;
+    }
+    /**
+     * The kernel or initrd files of the releases, for v1 and v2.
+     *
+     * @param mixed  $data   The releases from GitHub.
+     * @param string $type   `kernel` or `initrd`.
+     * @param bool   $pinned Require a download URL bound to its FOS release tag.
+     *
+     * @return \Generator Each is [release, asset, version, FOS_FILES arch].
+     */
+    private static function _fosAssets($data, $type, $pinned)
+    {
+        $architectures = FOGPage::FOS_FILES[$type === 'kernel' ? FOGPage::BOOT_ROLE_KERNEL : FOGPage::BOOT_ROLE_INIT];
         foreach ((array)$data as $release) {
             if (!is_object($release)
                 || !is_string($release->body ?? null)
@@ -357,11 +459,7 @@ final class RouteSystem extends FOGBase
             ) {
                 continue;
             }
-            if ($type == 'kernel') {
-                $patt = '/Linux kernel (.*)?/';
-            } elseif ($type == 'initrd') {
-                $patt = '/Buildroot (.*)?/';
-            }
+            $patt = $type === 'kernel' ? '/Linux kernel (.*)?/' : '/Buildroot (.*)?/';
             $found_match = preg_match(
                 $patt,
                 $release->body,
@@ -388,91 +486,94 @@ final class RouteSystem extends FOGBase
                 ) {
                     continue;
                 }
-                $k_i_ver = $release_version[1][0];
-                $arch = [
-                    'arm64' => _('ARM 64 Bit'),
-                    '64' => _('Intel 64 Bit'),
-                    '32' => _('Intel 32 Bit'),
-                ][$arch_short];
-                $download_url = base64_encode($asset->browser_download_url);
-                // Lowercased before matching. The feed carries a release
-                // named "EXPERIMENTAL test kernels for issue #108 (do not
-                // use in production)", and a case-sensitive 'Exp' test
-                // drops it into default -- so the one build that says in
-                // its own title not to use it is the one whose Type column
-                // comes out blank.
-                switch (strtolower(substr($release->name, 0, 3))) {
-                    case 'fog':
-                        $_fogParts = explode(' ', $release->name);
-                        $k_hint = ' (FOG ' . ($_fogParts[1] ?? '?') . ')';
-                        break;
-                    case 'lat':
-                        $k_hint = ' (devel)';
-                        break;
-                    case 'exp':
-                        $k_hint = ' (experimental)';
-                        break;
-                    default:
-                        $k_hint = '';
-                        break;
-
-                }
-                $id = ucfirst($type)
-                    . '_'
-                    . str_replace(
-                        '.',
-                        '_',
-                        $k_i_ver
-                    )
-                    . '_'
-                    . $arch_short;
-                // `date` is display text ("December 3, 2026") and sorts
-                // alphabetically. `created` is the same instant as a Unix
-                // timestamp, so the grid can sort by it chronologically.
-                $created = (int)strtotime((string)($asset->created_at ?? ''));
-                $date = date('F j, Y', $created);
-                $version = $k_i_ver;
-                // $k_hint carries a leading space and parentheses from its
-                // old use as an inline label appended to a title; in a
-                // column of its own that is just noise.
-                $k_i_type = trim($k_hint, ' ()');
-                if ($k_i_type === '') {
-                    // The default arm of the switch above means "prefix not
-                    // recognized", which is an unknown, not a promise of
-                    // stability -- so show the release's own name rather
-                    // than an empty cell. It filters and sorts usefully too.
-                    $k_i_type = $release->name;
-                }
-                // Escaped because this is text straight out of the GitHub
-                // feed and DataTables renders cell data as HTML.
-                $k_i_type = \Initiator::e($k_i_type);
-                if ($k_hint === ' (experimental)') {
-                    // The badge replaces the plain text rather than sitting
-                    // next to it -- appending one leaves the cell reading
-                    // "experimental experimental". Plain type text is easy
-                    // to skim past on a page whose whole purpose is picking
-                    // the build every client will boot from.
-                    $k_i_type = '<span class="badge text-bg-warning">'
-                        . $k_i_type
-                        . '</span>';
-                }
-                $download = "../management/index.php?node=kernels&sub=$type"
-                    . '&file=' . ($pinned ? rawurlencode($download_url) : $download_url)
-                    . "&arch=$arch_short";
-                $jsonData[] = [
-                    'id' => $id,
-                    'date' => $date,
-                    'created' => $created,
-                    'version' => $version,
-                    'type' => $k_i_type,
-                    'arch' => $arch,
-                    'download' => $download,
-                    'tag_name' => $rel_ver
-                ];
+                yield [$release, $asset, $release_version[1][0], $arch_short];
             }
         }
+    }
+    /**
+     * The kernels or initrds of the newest 100 FOS releases, as /api/v2
+     * answers them: every one with a pinned download URL, an id, a size and a
+     * date. `createdTime` is a Unix time (V2LiveList).
+     *
+     * The answer of GitHub is kept for 15 minutes, so paging does not use up
+     * the requests it allows an hour. A failed one is never kept.
+     *
+     * @param string $type `kernel` or `initrd`.
+     *
+     * @throws RouteProblem 503 when GitHub does not give the releases.
+     *
+     * @return array
+     */
+    public static function fosFiles($type)
+    {
+        $listed = static function ($result) {
+            return is_array($result)
+                && ($result['status'] ?? null) === 200
+                && is_string($result['body'] ?? null)
+                && is_array(json_decode($result['body']));
+        };
+        $fetched = self::_fetchReleases(self::FOS_NEWEST, $listed);
+        if (!$listed($fetched)) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                'upstream.unavailable',
+                _('GitHub did not give the list of the FOS releases.')
+            );
+        }
+        $rows = [];
+        foreach (self::_fosAssets(json_decode($fetched['body']), $type, true) as list($release, $asset, $version, $arch)) {
+            $created = is_string($asset->created_at ?? null) ? strtotime($asset->created_at) : false;
+            if (!is_int($asset->id ?? null) || !is_int($asset->size ?? null) || false === $created) {
+                continue;
+            }
+            $rows[] = [
+                'id' => $asset->id,
+                'name' => $asset->name,
+                'version' => trim($version),
+                'architecture' => V2LiveList::ARCHITECTURES[$arch],
+                'type' => V2LiveList::TYPES[strtolower(substr($release->name, 0, 3))] ?? 'other',
+                'releaseName' => $release->name,
+                'tagName' => $release->tag_name,
+                'createdTime' => $created,
+                'size' => $asset->size,
+                'downloadUrl' => $asset->browser_download_url,
+            ];
+        }
 
-        return $jsonData;
+        return $rows;
+    }
+    /**
+     * The answer of GitHub for one URL of the FOS releases, kept while usable.
+     *
+     * @param string   $url  The URL.
+     * @param callable $good Whether an answer is worth keeping.
+     *
+     * @return mixed ['status' => int, 'body' => string]
+     */
+    private static function _fetchReleases($url, callable $good)
+    {
+        // The unauthenticated GitHub API allows 60 requests an hour per
+        // address. Keep a good body for a short time, never a failed one.
+        return UpdateInformation::cached(
+            'fos-releases|' . $url,
+            static function () use ($url) {
+                $status = 0;
+                $response = self::$FOGURLRequests->process(
+                    $url,
+                    'GET',
+                    null,
+                    false,
+                    false,
+                    function ($output, $info) use (&$status) {
+                        $status = (int)$info;
+                    },
+                    false,
+                    10
+                );
+                return ['status' => $status, 'body' => (string)($response[0] ?? '')];
+            },
+            $good
+        );
     }
     /**
      * Presents the kernel listing from the FOS releases.
@@ -542,33 +643,12 @@ final class RouteSystem extends FOGBase
         } elseif ($channel === 'latest') {
             $url .= '/latest';
         }
-        // The unauthenticated GitHub API allows 60 requests an hour per
-        // address. Keep a good body for a short time, never a failed one.
-        $fetched = UpdateInformation::cached(
-            'fos-releases|' . $url,
-            static function () use ($url) {
-                $status = 0;
-                $response = self::$FOGURLRequests->process(
-                    $url,
-                    'GET',
-                    null,
-                    false,
-                    false,
-                    function ($output, $info) use (&$status) {
-                        $status = (int)$info;
-                    },
-                    false,
-                    10
-                );
-                return ['status' => $status, 'body' => (string)($response[0] ?? '')];
-            },
-            static function ($result) {
-                return is_array($result)
-                    && ($result['status'] ?? null) === 200
-                    && is_string($result['body'] ?? null)
-                    && json_decode($result['body']) !== null;
-            }
-        );
+        $fetched = self::_fetchReleases($url, static function ($result) {
+            return is_array($result)
+                && ($result['status'] ?? null) === 200
+                && is_string($result['body'] ?? null)
+                && json_decode($result['body']) !== null;
+        });
         $status = (int)($fetched['status'] ?? 0);
         if ($status === 404 && $channel !== 'all') {
             $catalog['status'] = 'missing';

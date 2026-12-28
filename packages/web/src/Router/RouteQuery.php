@@ -1271,6 +1271,36 @@ final class RouteQuery extends FOGBase
         return ['k' => $decoded['k'], 'd' => $decoded['d']];
     }
     /**
+     * A signed v2 cursor of a list that has no table (V2LiveList).
+     *
+     * @param string $spec   The canonical sort spec.
+     * @param array  $values The value of each sort key.
+     * @param string $dir    'n' or 'p'.
+     * @param string $bind   What the cursor belongs to.
+     *
+     * @return string
+     */
+    public static function cursorMake($spec, array $values, $dir, $bind)
+    {
+        return self::_cursorSeal(self::_cursorEncode($spec, $values, $dir), $bind);
+    }
+    /**
+     * Reads a cursor of cursorMake().
+     *
+     * @param string $raw   The cursor parameter.
+     * @param string $spec  The canonical sort spec of the request.
+     * @param int    $count The number of sort keys.
+     * @param string $bind  What the cursor must belong to.
+     *
+     * @throws RouteProblem When it is not a cursor of this query.
+     *
+     * @return array ['k' => values, 'd' => 'n'|'p']
+     */
+    public static function cursorRead($raw, $spec, $count, $bind)
+    {
+        return self::_cursorDecode(self::_cursorOpen($raw, $bind), $spec, $count);
+    }
+    /**
      * Plans a cursor page: the ORDER BY, the keyset clause, the page size.
      *
      * The sort is the request's ?sort= or, with none, the id. It stops at the
