@@ -395,8 +395,8 @@ final class V2LiveList extends FOGBase
         return 0 === $got && $exact ? strcmp($a, $b) <=> 0 : $got;
     }
     /**
-     * Takes the case off a text. mb_strtolower() reads a letter by its place
-     * in the word (a final sigma), so a part of a `like` would not match.
+     * Takes the case off a text. From PHP 8.3 on, mb_strtolower() reads a
+     * sigma by its place in the word, so a part of a `like` would not match.
      *
      * @param string $text The text.
      *

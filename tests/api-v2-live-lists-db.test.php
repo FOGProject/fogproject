@@ -319,6 +319,8 @@ foreach (['*' => $cased, '**' => $cased, 'z.LOG' => [$cased[1]], 'z.log*log' => 
 $greek = '/var/log/nginx/ΑΣΑ.log';
 $serve(['node' => [200, json_encode([$greek])]]);
 $list('a like that ends a part in a sigma', $logs . '?filter[name][like]=' . rawurlencode('ΑΣ*'), [$greek], 'path');
+// This one fails with mb_strtolower() on every PHP, the other from 8.3 on.
+$list('both small sigmas are one letter', $logs . '?filter[name]=' . rawurlencode('αςα.log'), [$greek], 'path');
 $serve(['node' => [200, json_encode(array_reverse($cased))]]);
 $r = $call($logs . '?limit=1');
 $cursor = rawurlencode((string)$r['json']['page']['nextCursor']);
