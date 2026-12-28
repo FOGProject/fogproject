@@ -198,7 +198,9 @@ class NetworkReservationManager extends NetworkRowManager
      *
      * The host is not shown to a user who may not see it: a site-scoped
      * administrator gets hostID 0, no name, and hostHidden set, as
-     * NetworkLeaseManager::listing() does.
+     * NetworkLeaseManager::listing() does. A row can hold no host id while a
+     * host has its MAC, so the MAC is asked for such a row, as
+     * NetworkManagement::netreservationsPost() does before a change.
      *
      * @return array each the _shape() of a row, with hostName and hostHidden
      */
@@ -218,10 +220,19 @@ class NetworkReservationManager extends NetworkRowManager
             ->fetch('', 'fetch_all')
             ->get();
         $visible = null;
+        $byMAC = [];
         if (!Authorization::isUnrestricted()) {
             $visible = array_flip(
                 array_map('intval', (array)Route::getIds('host', false))
             );
+            $unlinked = array_filter($rows, function ($r) {
+                return (int)$r['nrHostID'] < 1;
+            });
+            if ($unlinked) {
+                $byMAC = (new NetworkLeaseManager())->hostsByMAC(
+                    array_column($unlinked, 'nrClient')
+                );
+            }
         }
         $out = [];
         foreach ($rows as $r) {
@@ -229,7 +240,9 @@ class NetworkReservationManager extends NetworkRowManager
             $id = $row['hostID'];
             $seen = $id > 0 && (null === $visible || isset($visible[$id]));
             $row['hostName'] = $seen ? (string)$r['hostName'] : '';
-            $row['hostHidden'] = $id > 0 && !$seen;
+            $row['hostHidden'] = $id > 0
+                ? !$seen
+                : !($byMAC[$row['client']]['visible'] ?? true);
             $row['hostID'] = $seen ? $id : 0;
             $out[] = $row;
         }
