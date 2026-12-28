@@ -368,6 +368,15 @@ msgstr ""
 msgid "%1$s on this node does not match the manifest of the image, so nothing is deleted or copied on %2$s in this pass"
 msgstr ""
 
+#. translators: %1$s and %2$s are folders
+#, fuzzy, php-format
+msgid "%1$s or %2$s"
+msgstr "%1$s na %2$s"
+
+#, fuzzy, php-format
+msgid "%1$s used, %2$s free, %3$s total"
+msgstr "%1$s na %2$s: %3$s"
+
 #, fuzzy, php-format
 msgid "%1$s via %2$s"
 msgstr "%1$s na %2$s"
@@ -560,6 +569,13 @@ msgstr "%d rozstrzygniętych, %d nierozstrzygniętych: %s"
 msgid "%d firmware updates are running; the limit is %d"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d generation"
+msgid_plural "%d generations"
+msgstr[0] "Rejestracja komputera"
+msgstr[1] "Rejestracja komputera"
+msgstr[2] "Rejestracja komputera"
+
 #. translators: %d is a number of hosts
 #, php-format
 msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
@@ -632,6 +648,13 @@ msgid_plural "%d images outside your scope use this file too."
 msgstr[0] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 msgstr[1] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 msgstr[2] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy, php-format
+msgid "%d image uses this pool"
+msgid_plural "%d images use this pool"
+msgstr[0] "Do tej grupy magazynowania nie przypisano żadnego węzła"
+msgstr[1] "Do tej grupy magazynowania nie przypisano żadnego węzła"
+msgstr[2] "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #, fuzzy, php-format
 msgid "%d item waits while its image or snapin is in Recently Deleted."
@@ -859,6 +882,13 @@ msgid "%d token(s) revoked."
 msgstr "Unieważniono %d tokenów."
 
 #, fuzzy, php-format
+msgid "%d update offered"
+msgid_plural "%d updates offered"
+msgstr[0] "Aktualizacja nie jest wymagana"
+msgstr[1] "Aktualizacja nie jest wymagana"
+msgstr[2] "Aktualizacja nie jest wymagana"
+
+#, fuzzy, php-format
 msgid "%d webhook deleted."
 msgid_plural "%d webhooks deleted."
 msgstr[0] "Usunięto %s."
@@ -907,6 +937,10 @@ msgstr "Węzeł główny"
 msgid "%s (master node, disabled)"
 msgstr "Brak dostępnych węzłów głównych"
 
+#, fuzzy, php-format
+msgid "%s (newest installed version: %s)"
+msgstr "Zainstalowane wtyczki"
+
 #, php-format
 msgid "%s (no network)"
 msgstr ""
@@ -948,9 +982,9 @@ msgid "%s Sync Path Transfer Log"
 msgstr "Dziennik przesyłania pakietu"
 
 #. translators: %s is the sentence that gives the reason
-#, php-format
-msgid "%s This upload is kept in the capture folder."
-msgstr ""
+#, fuzzy, php-format
+msgid "%s This upload is kept in the capture folder for at least 7 days after the upload."
+msgstr "Usunięto zaimportowany główny certyfikat CA."
 
 #, php-format
 msgid "%s added. Install it to set up its database."
@@ -999,6 +1033,10 @@ msgstr "Nie można usunąć %s."
 #, php-format
 msgid "%s deleted."
 msgstr "Usunięto %s."
+
+#, php-format
+msgid "%s does not answer. FOG keeps trying."
+msgstr ""
 
 #. translators: %s is the plugin name.
 #, php-format
@@ -1420,6 +1458,13 @@ msgstr ""
 msgid "A MAC address that another host owns answers `resource.duplicate`, with the field that carried it (`primac` or `macs`) in `errors`. The MAC is not moved and nothing is written. A MAC this host already owns is not refused."
 msgstr ""
 
+msgid "A NAS node keeps one image folder."
+msgstr ""
+
+#, fuzzy
+msgid "A NAS storage node has one storage folder only."
+msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr "Certyfikat PEM z kluczem albo plik PKCS#12 (.p12/.pfx) zawierający oba elementy. Można podać pełny łańcuch — najpierw certyfikat końcowy; certyfikaty pośrednie zostaną rozdzielone automatycznie."
 
@@ -1525,10 +1570,13 @@ msgstr "Wymagany jest identyfikator klienta"
 msgid "A client cannot hold a permission that manages users, user groups, roles, API tokens or OAuth clients."
 msgstr ""
 
+msgid "A client module cannot be created, changed, deleted, imported or exported here."
+msgstr ""
+
 msgid "A client must accept a code it does not know."
 msgstr ""
 
-msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
+msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`, and so does a repeat by a caller with other permissions, sites or token scopes. A repeat while the first still runs, or when it ended without an answer, answers 409 `idempotency.in_progress`. A 5xx is stored only when the request had changed something. A 5xx with `Idempotent-Replayed` is such an answer: read the object, then use a new key. After any other 5xx, repeat the request with the same key. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
 msgid "A completed download is already staged."
@@ -1575,6 +1623,10 @@ msgstr "Odrzucony agent ponawia prośby i otrzymuje odmowy, dopóki nie zostanie
 
 #, fuzzy
 msgid "A deploy of an archived generation uses this image. Wait for it or cancel it."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy
+msgid "A deploy of an archived generation uses this storage pool. Wait until it ends or cancel it."
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 
 #, fuzzy
@@ -1642,6 +1694,9 @@ msgstr ""
 
 #, php-format
 msgid "A folder in the path %s, or something below it, is a symlink."
+msgstr ""
+
+msgid "A folder of this storage node overlaps a folder of another storage node on the same machine. One must not be inside the other."
 msgstr ""
 
 #, fuzzy
@@ -1818,9 +1873,6 @@ msgstr "Brak nazwy, niepoprawna liczba użyć lub data ważności, która nie pr
 
 msgid "A model names a kind of machine. Rules over the inventory strings of a host give it a model when its inventory is read. Editing a rule changes no host until the inventory is read again or you press Apply rules now."
 msgstr ""
-
-msgid "A module already exists with this name!"
-msgstr "Moduł o tej nazwie już istnieje!"
 
 msgid "A module granted here is on for every host in this group, including hosts added later -- unless the host itself says otherwise. A host set to Off on its own Modules tab stays off, and no grant can override that."
 msgstr "Moduł przyznany tutaj jest włączony na wszystkich komputerach tej grupy, także dodanych później, chyba że komputer ma własne ustawienie. Opcja „Wyłączone” na karcie modułów komputera ma pierwszeństwo przed każdym nadaniem."
@@ -2009,12 +2061,6 @@ msgstr "Żądanie przeniesienia obiektu komputera do %s mogło się wykonać alb
 msgid "A request with an Idempotency-Key was sent and the idempotency store cannot be used (`server.unavailable`). The store fails closed: the request is not run, because a retry of an unprotected request could create a second object. Retry later, or send the request without the header."
 msgstr ""
 
-msgid "A request with this Idempotency-Key is still running"
-msgstr ""
-
-msgid "A request with this Idempotency-Key is still running."
-msgstr ""
-
 #, fuzzy
 msgid "A required field is empty"
 msgstr "Wymagane pole bazy danych jest puste"
@@ -2024,6 +2070,10 @@ msgstr ""
 
 msgid "A restore of this generation is queued or running."
 msgstr ""
+
+#, fuzzy
+msgid "A restore uses this storage pool. Wait until it is done."
+msgstr "Bieżący użytkownik jest nieprawidłowy."
 
 msgid "A revoked token can never approve an enrollment again."
 msgstr "Unieważnionego tokenu nie można ponownie użyć do zatwierdzenia rejestracji."
@@ -2132,6 +2182,9 @@ msgstr "Wymagane są URL serwera i punkt końcowy tematu"
 msgid "A server named %s exists already."
 msgstr "Rola o tej nazwie już istnieje!"
 
+msgid "A service that FOG reads from does not answer"
+msgstr ""
+
 #, fuzzy
 msgid "A session id is required."
 msgstr "Wymagana jest nazwa uprawnienia."
@@ -2183,7 +2236,7 @@ msgstr "Przypięty wpis wymaga wersji."
 msgid "A snapin granted here reaches every host in this group, including hosts added later. Granting a snapin does not run it; deploy it from the Tasks tab when you want it to run."
 msgstr "Pakiet przyznany tutaj jest dostępny dla wszystkich komputerów grupy, również dodanych później. Samo przyznanie nie uruchamia go — wdrożenie wykonaj z karty Zadania."
 
-msgid "A snapin in Recently Deleted needs this file name, or FOG could not check that. Delete it there for good, or use another file name. If the check failed, the FOG error log has the cause."
+msgid "A snapin in Recently Deleted needs this file name, or FOG deletes an old file of this name now. Delete the snapin there for good, use another file name, or try again later. If the check failed, the FOG error log has the cause."
 msgstr ""
 
 #, php-format
@@ -2252,11 +2305,30 @@ msgstr "Wymagany jest węzeł magazynowania"
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "Węzeł magazynu musi należeć do grupy magazynu. Dodaj go do właściwej grupy; zostanie przeniesiony, a pozostawienie grupy bez węzłów jest dozwolone."
 
+msgid "A storage node needs a default storage pool. Make another pool the default instead."
+msgstr ""
+
 #, fuzzy
 msgid "A storage node that you cannot see"
 msgstr "Nie udało się zapisać zatwierdzenia."
 
+msgid "A storage pool cannot be a folder that FOG uses for its own files, or a folder in one or above one."
+msgstr ""
+
+msgid "A storage pool cannot be a system folder, or a folder in one or above one."
+msgstr ""
+
+msgid "A storage pool cannot be the home folder of the storage account, or a folder in it or above it."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "A storage pool has no setting %s that can be changed."
+msgstr "Plik lub ścieżka są niedostępne"
+
 msgid "A storage pool needs an absolute path, filesystem UUID and valid minimum free space"
+msgstr ""
+
+msgid "A storage pool that is turned off cannot be the default. Turn it on first."
 msgstr ""
 
 msgid "A submenu cannot be a WinPE entry."
@@ -2364,6 +2436,14 @@ msgstr ""
 
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr "Użytkownik logujący się przez ten serwer otrzyma wszystkie role i grupy użytkowników przyznane grupie katalogowej, do której należy. Wybierz grupę, aby zmienić jej uprawnienia."
+
+#, fuzzy
+msgid "A user with full access can accept the new key."
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
+#, fuzzy
+msgid "A user with full access can approve this key."
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
 msgid "A user with the Reveal PIN permission can show it again from Boot PINs, while it is still active."
 msgstr ""
@@ -2505,6 +2585,10 @@ msgstr "Eksport zakończony powodzeniem"
 #, fuzzy
 msgid "Accept captures over HTTPS"
 msgstr "Wymuś rozruch sieciowy przez HTTPS"
+
+#, fuzzy
+msgid "Accept new key"
+msgstr "Usuń powiązanie"
 
 msgid "Accept source copy"
 msgstr ""
@@ -2672,6 +2756,10 @@ msgid "Add a rule"
 msgstr "Dodawanie nie powiodło się"
 
 #, fuzzy
+msgid "Add a storage pool to a storage node"
+msgstr " | To nie jest główny węzeł"
+
+#, fuzzy
 msgid "Add alias"
 msgstr "Dodawanie nie powiodło się"
 
@@ -2733,9 +2821,6 @@ msgstr "Nie udało się dodać: użytkownik!"
 
 msgid "Add menu failed!"
 msgstr "Nie udało się dodać menu!"
-
-msgid "Add module failed!"
-msgstr "Nie udało się dodać: moduł!"
 
 msgid "Add ntfy topic failed!"
 msgstr "Nie udało się dodać tematu ntfy!"
@@ -2807,6 +2892,10 @@ msgstr "Nie udało się dodać: oprogramowanie!"
 
 msgid "Add storage node failed!"
 msgstr "Nie udało się dodać: węzeł magazynowania!"
+
+#, fuzzy
+msgid "Add storage pool"
+msgstr "Dodaj węzeł magazynowania"
 
 msgid "Add subnet group failed!"
 msgstr "Nie udało się dodać: grupa podsieci!"
@@ -2995,6 +3084,10 @@ msgid "Agent updates are off, and no host or minimum version needs a release"
 msgstr "Aktualizacje agenta są wyłączone; żaden komputer ani minimalna wersja nie wymagają nowego wydania"
 
 #, fuzzy
+msgid "Agent/Client Settings"
+msgstr "Ustawienia klienta"
+
+#, fuzzy
 msgid "Agents Enrolled"
 msgstr "Co jest rejestrowane"
 
@@ -3070,6 +3163,10 @@ msgid "All are structural (column type or nullability), not orphan rows -- bin/f
 msgstr "Wszystkie problemy dotyczą struktury (typ kolumny lub dopuszczalność NULL), a nie osieroconych wierszy — bin/fk-orphan-scan.php niczego nie zgłosi."
 
 #, fuzzy
+msgid "All devices"
+msgstr "Wszystkie oczekujące agenty"
+
+#, fuzzy
 msgid "All events"
 msgstr "Wszystkie oczekujące agenty"
 
@@ -3086,11 +3183,18 @@ msgid "All methods of binding have failed"
 msgstr "Wszystkie metody powiązania zakończyły się niepowodzeniem"
 
 #, fuzzy
+msgid "All models"
+msgstr "Przypisano"
+
+#, fuzzy
 msgid "All operations"
 msgstr "Opcje globalne"
 
 msgid "All ports must be numeric, greater than 0, and less than 65536"
 msgstr "Wszystkie porty muszą być liczbami od 1 do 65535"
+
+msgid "All rates are in MB/s."
+msgstr ""
 
 msgid "All rights reserved."
 msgstr "Wszelkie prawa zastrzeżone."
@@ -3171,7 +3275,7 @@ msgstr "Plik jest zbyt duży, aby był certyfikatem"
 msgid "Also answered when one of these names no object: hosts."
 msgstr ""
 
-msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
+msgid "Also answered when the Idempotency-Key names a request that is still running, or that ended without an answer (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
 
 msgid "Also answered when the write makes it a capture of a host whose image is protected. Nothing is written."
@@ -3208,8 +3312,13 @@ msgstr "Dostępne również jako /list i /all. Filtrowanie przez ?filter= lub r�
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
 
-msgid "Also remove known OS entries on disconnected disks"
-msgstr ""
+#, fuzzy
+msgid "Also remove disconnected disk entries"
+msgstr "Nie można usunąć chronionych elementów"
+
+#, fuzzy
+msgid "Also the answer when an image or a snapin would go to the default storage group, and the caller cannot see that group or its master node. Nothing is deleted."
+msgstr "Nie masz uprawnienia dostępu do tego elementu."
 
 #, fuzzy
 msgid "Also the answer when protected is set on the object. Nothing is deleted."
@@ -3305,6 +3414,10 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 msgid "An active capture writes to a storage pool of this storage node. Wait until it ends or cancel the task, then delete the storage node. If you do not see the task, ask an administrator."
 msgstr ""
+
+#, fuzzy
+msgid "An active task uses an image in this storage pool. Wait until it ends or cancel it."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 
 msgid "An address is required"
 msgstr "Wymagany jest adres"
@@ -3408,16 +3521,16 @@ msgid "An image cannot be deployed to a disk with a different logical sector siz
 msgstr "Nie można wdrożyć obrazu na dysku o innym rozmiarze sektora logicznego — geometria partycji i systemu plików nie może zostać w ten sposób przeliczona."
 
 #, fuzzy
+msgid "An image cannot be moved to another pool."
+msgstr "nie można odczytać pliku"
+
+#, fuzzy
 msgid "An image in Recently Deleted is using this storage pool"
 msgstr "Plik lub ścieżka są niedostępne"
 
 #, php-format
 msgid "An image in Recently Deleted still has its files in the folder %s. Delete it there for good, or change the path of this image. If you do not see it there, ask an administrator. Nothing was moved or deleted."
 msgstr ""
-
-#, fuzzy
-msgid "An image is using this storage pool"
-msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #, fuzzy
 msgid "An image name is required"
@@ -3547,7 +3660,7 @@ msgid "Another `path` for a wim image that has an active task answers this too, 
 msgstr ""
 
 #, php-format
-msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted."
 msgstr ""
 
 msgid "Another change is not finished. Wait for it, then try again."
@@ -4405,6 +4518,9 @@ msgstr "Uruchom ponownie po wdrożeniu"
 msgid "Before the first recorded save"
 msgstr ""
 
+msgid "Below the minimum"
+msgstr ""
+
 msgid "Beta"
 msgstr ""
 
@@ -4682,6 +4798,14 @@ msgstr "Ikona przycisku"
 msgid "By"
 msgstr "Przez"
 
+#, fuzzy
+msgid "By host"
+msgstr "komputer"
+
+#, fuzzy
+msgid "By model"
+msgstr "Ustaw na wszystkich"
+
 msgid "Bypass Bitlocker Detection"
 msgstr "Pomiń wykrywanie BitLocker"
 
@@ -4825,6 +4949,10 @@ msgstr "Anuluj ich zadania w kolejce i uwzględnij te komputery"
 
 msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
+
+#, fuzzy
+msgid "Cancel this task and create a new one."
+msgstr "Anuluj ich zadania w kolejce i uwzględnij te komputery"
 
 msgid "Canceled"
 msgstr "Anulowano"
@@ -5062,6 +5190,10 @@ msgid "Change Imaging Engine Failed"
 msgstr "Dziennik obrazowania"
 
 #, fuzzy
+msgid "Change a storage pool"
+msgstr "obrazy do grupy magazynu"
+
+#, fuzzy
 msgid "Change engine"
 msgstr "Kanał"
 
@@ -5145,6 +5277,9 @@ msgstr "Utworzyć zadanie %1$s dla %2$s?"
 #, fuzzy, php-format
 msgid "Changed: %s."
 msgstr "Kanał"
+
+msgid "Changes the minimum, the switch or the default. All the changes are saved, or none. Send at least one key. Needs storagenode.edit."
+msgstr ""
 
 msgid "Changing a retention window requires the audit manage permission"
 msgstr "Zmiana okresu przechowywania wymaga uprawnienia do zarządzania audytem"
@@ -5287,6 +5422,9 @@ msgstr "obrazy do grupy magazynu"
 msgid "Choose a destination site that you can manage."
 msgstr "Ten obraz nie jest włączony."
 
+msgid "Choose a device that a computer of this model reported"
+msgstr ""
+
 #, fuzzy
 msgid "Choose a domain"
 msgstr "obrazy do grupy magazynu"
@@ -5359,6 +5497,10 @@ msgid "Choose a storage group."
 msgstr "obrazy do grupy magazynu"
 
 #, fuzzy
+msgid "Choose a storage pool from the list."
+msgstr "To nie jest węzeł główny tej grupy"
+
+#, fuzzy
 msgid "Choose a type, an item and a storage group."
 msgstr "obrazy do grupy magazynu"
 
@@ -5418,6 +5560,10 @@ msgstr ""
 
 msgid "Choosing the target disk at the client works only for a single-host unicast Deploy"
 msgstr ""
+
+#, fuzzy
+msgid "Chosen model (no results in this range)"
+msgstr "Obraz nie istnieje."
 
 #, fuzzy
 msgid "Chunk Index Fix Fail"
@@ -5602,9 +5748,6 @@ msgstr ""
 msgid "Click Confirm pin on this card."
 msgstr ""
 
-msgid "Click Here"
-msgstr "Kliknij tutaj"
-
 #, fuzzy
 msgid "Click Read file, then select an edition."
 msgstr "Wybierz opcję"
@@ -5623,6 +5766,10 @@ msgstr "Zarządzanie klientami"
 
 #, fuzzy
 msgid "Client Module"
+msgstr "Liczba klientów"
+
+#, fuzzy
+msgid "Client Modules"
 msgstr "Liczba klientów"
 
 msgid "Client Secret"
@@ -5663,6 +5810,9 @@ msgid "Clients can be created only for an API-only user, and clients of a user w
 msgstr ""
 
 msgid "Clients can be created only for an API-only user."
+msgstr ""
+
+msgid "Clients cannot use this pool yet. Run the FOG installer again on this node, as root."
 msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
@@ -5736,6 +5886,10 @@ msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certifica
 msgstr ""
 
 #, fuzzy
+msgid "Compare with this model"
+msgstr "Ten serwer FOG"
+
+#, fuzzy
 msgid "Compare with this server"
 msgstr "Ten serwer FOG"
 
@@ -5777,7 +5931,15 @@ msgid "Computer account FOG binds this host to"
 msgstr ""
 
 #, fuzzy
+msgid "Computers"
+msgstr "SID komputera"
+
+#, fuzzy
 msgid "Computers Imaged"
+msgstr "SID komputera"
+
+#, fuzzy
+msgid "Computers tested"
 msgstr "SID komputera"
 
 #, fuzzy
@@ -5900,9 +6062,6 @@ msgstr "Potwierdź usunięcie elementu %s"
 
 msgid "Confirm you would like to delete this image"
 msgstr "Potwierdź usunięcie tego obrazu"
-
-msgid "Confirm you would like to delete this module"
-msgstr "Potwierdź usunięcie tego modułu"
 
 msgid "Confirm you would like to delete this printer"
 msgstr "Potwierdź usunięcie tej drukarki"
@@ -6470,9 +6629,6 @@ msgstr "Utwórz nową grupę LDAP"
 msgid "Create New LDAP Server"
 msgstr "Dodaj nowy serwer LDAP"
 
-msgid "Create New Module"
-msgstr "Utwórz nowy moduł"
-
 msgid "Create New OU"
 msgstr "Dodaj nową jednostkę organizacyjną"
 
@@ -6951,6 +7107,10 @@ msgstr "Rozstrzygnięto."
 msgid "Decompress MB/s"
 msgstr "Dekompresja MB/s"
 
+#, fuzzy
+msgid "Decompression"
+msgstr "Dekompresja MB/s"
+
 msgid "Default"
 msgstr "Domyślne"
 
@@ -6989,6 +7149,10 @@ msgstr ""
 
 msgid "Default nested group depth"
 msgstr "Domyślna głębokość zagnieżdżenia grup"
+
+#, fuzzy, php-format
+msgid "Default pool (%s)"
+msgstr "Domyślne"
 
 #, fuzzy, php-format
 msgid "Default storage path %s is unavailable."
@@ -7150,6 +7314,10 @@ msgstr "Usunięto"
 msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
 
+#, php-format
+msgid "Deleted the files of a failed capture: MAC %1$s, host %2$s, %3$d files, %4$s, %5$d days old"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Deleted: %s."
 msgstr "Usuń: %s"
@@ -7222,7 +7390,17 @@ msgstr "Wdróż po rejestracji"
 msgid "Deploy by Hardware Model is for a computer that is not registered."
 msgstr ""
 
+#, fuzzy
+msgid "Deploy limited by"
+msgstr "Ograniczone przez"
+
+msgid "Deploy limited by: Compares uncompressed rates."
+msgstr ""
+
 msgid "Deploy only. 1 installs the approved firmware before the image. Needs the Firmware Update permission, tasktype.30, or the answer is 403. Any value other than 0 or 1 answers 400, as does a task type other than Deploy. With the setting FOG_FIRMWARE_WITH_DEPLOY on before, a Deploy of an image that is not WIM does this without asking, but it does not wait for the firmware window or limit. A 1 waits. The setting does the same for a Deploy - No Snapins task and for a Multicast task, where the host updates before it joins its session."
+msgstr ""
+
+msgid "Deploys work. FOG refuses new captures and copies until there is more space."
 msgstr ""
 
 msgid "Deprecated: a request that uses it gets a `Deprecation` header and a `Link` to the migration page. FOG_API_REFUSE_LEGACY_AUTH (off by default) refuses it with 401 `auth.legacy_refused`. Use bearerAuth or an OAuth client instead."
@@ -7284,6 +7462,14 @@ msgstr "URI urządzenia"
 
 msgid "Device must be a string"
 msgstr "Urządzenie musi być łańcuchem znaków"
+
+#, fuzzy
+msgid "Devices"
+msgstr "Usługa"
+
+#, fuzzy, php-format
+msgid "Devices of %s"
+msgstr "Usługa"
 
 msgid "Diagnostics"
 msgstr ""
@@ -7562,6 +7748,9 @@ msgstr "Pobieranie nie powiodło się"
 msgid "Download the FOG Agent"
 msgstr "Pobierz agenta FOG"
 
+msgid "Download the FOG client and its utilities on the client page."
+msgstr ""
+
 msgid "Download the request"
 msgstr "Pobierz żądanie"
 
@@ -7686,6 +7875,10 @@ msgstr "Edytuj wybrane komputery"
 
 msgid "Edit selected hosts"
 msgstr "Edytuj wybrane komputery"
+
+#, fuzzy
+msgid "Edit storage pool"
+msgstr "Węzły magazynu"
 
 msgid "Edit the server and give its https address."
 msgstr ""
@@ -7832,6 +8025,9 @@ msgstr "Pakiet rejestracyjny"
 msgid "Enter a firmware version that matches the selected format."
 msgstr ""
 
+msgid "Enter a full path of letters, digits, spaces and the characters . _ - with no . or .. folder."
+msgstr ""
+
 msgid "Enter a name manually"
 msgstr "Wprowadź nazwę ręcznie"
 
@@ -7859,6 +8055,13 @@ msgid "Enter an interval and destination site."
 msgstr ""
 
 msgid "Enter local arguments or confirm that none are needed."
+msgstr ""
+
+#, fuzzy
+msgid "Enter the IP address of this node on the General tab, then run its installer."
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
+msgid "Enter the minimum free space as a number, for example 50 or 1.5. The largest one is 8388607 TB."
 msgstr ""
 
 #, fuzzy
@@ -8129,10 +8332,6 @@ msgstr "Eksportuj grupy podsieci"
 msgid "Export LDAP Servers"
 msgstr "Eksportuj serwery LDAP"
 
-#, fuzzy
-msgid "Export Module"
-msgstr "Eksport zakończony"
-
 msgid "Export OUs"
 msgstr "Eksportuj jednostki OU"
 
@@ -8300,6 +8499,10 @@ msgstr "Wersja FOG"
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
 
+#, fuzzy
+msgid "FOG can use this folder."
+msgstr "FOG domyślnie używa folderu"
+
 msgid "FOG cannot change the engine of this image now:"
 msgstr ""
 
@@ -8333,6 +8536,9 @@ msgstr ""
 msgid "FOG cannot read %1$s on the storage node %2$s. Check its permissions."
 msgstr ""
 
+msgid "FOG cannot read a filesystem UUID for this folder. Check the filesystem of its disk on the node."
+msgstr ""
+
 msgid "FOG cannot read the list of editions in image.wim."
 msgstr ""
 
@@ -8364,11 +8570,22 @@ msgstr ""
 msgid "FOG cannot tell whether another storage node is the same machine as the one that gets this capture, and still needs the folder of this image. The FOG error log names that storage node. Correct its address first, or ask an administrator. Nothing was moved or deleted."
 msgstr ""
 
+#, php-format
+msgid "FOG cannot tell whether the storage node %1$s is on the same machine. Correct the address of storage node %1$s first."
+msgstr ""
+
+msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
+msgstr ""
+
 #, fuzzy
 msgid "FOG channel"
 msgstr "Kanał"
 
 msgid "FOG could not check if WIM imaging is ready for this task."
+msgstr ""
+
+#, php-format
+msgid "FOG could not check the SSH host key of %s, so it did not sign in. This does not say that the key is wrong. The FOG error log has the cause."
 msgstr ""
 
 #, php-format
@@ -8386,6 +8603,17 @@ msgstr ""
 #, php-format
 msgid "FOG could not delete %1$s on %2$s. The log of the file delete queue says why. FOG tries again each minute."
 msgstr ""
+
+msgid "FOG could not read a folder of another storage node on the same machine, so it cannot tell whether the new folder overlaps it."
+msgstr ""
+
+#, php-format
+msgid "FOG could not read the folder %1$s of the storage node %2$s, so it cannot tell whether the new folder overlaps it."
+msgstr ""
+
+#, fuzzy
+msgid "FOG could not read the state of this pool."
+msgstr "Nie udało się odczytać mapowań grup"
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
@@ -8423,6 +8651,10 @@ msgid "FOG did not capture this WIM image, and has no record of an import. This 
 msgstr ""
 
 msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
+msgstr ""
+
+#, php-format
+msgid "FOG did not sign in to %s: it is another machine, and a storage node signs in only to itself."
 msgstr ""
 
 #, fuzzy
@@ -8487,9 +8719,16 @@ msgstr " | To nie jest główny węzeł"
 msgid "FOG found no link to remove. Load the page again."
 msgstr "Nie udało się usunąć instancji agenta."
 
+#, php-format
+msgid "FOG got a new SSH host key for %s. FOG does not sign in to a server with the new key before a user accepts it."
+msgstr ""
+
 #. translators: %1$d and %2$d count scopes
 #, php-format
 msgid "FOG has %1$d scopes. The DHCP Scopes page shows only the first %2$d, and it saves no scope until you delete some. Every host still uses its site."
+msgstr ""
+
+msgid "FOG has no filesystem UUID for this pool. Remove this pool, and add it again."
 msgstr ""
 
 #, fuzzy
@@ -8591,7 +8830,16 @@ msgstr ""
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
 msgstr ""
 
+msgid "FOG signs in to the node and checks the folder. The folder must be there, and the storage account must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, except the folder of the node when the node has no default. Run the FOG installer on the node to export the folder. Needs full access: a user, and the scopes of a token, that hold `*`."
+msgstr ""
+
+msgid "FOG signs in to this server with the new key from now on."
+msgstr ""
+
 msgid "FOG starts to delete the files of this image within a few minutes."
+msgstr ""
+
+msgid "FOG stops using this folder. The files on the disk stay. The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk."
 msgstr ""
 
 msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
@@ -8599,6 +8847,9 @@ msgstr ""
 
 msgid "FOG test email"
 msgstr "Testowa wiadomość e-mail FOG"
+
+msgid "FOG then refuses a server that has only this key at this address. The keys that the node reported still count. If the server answers there again, you can accept its key again on this page."
+msgstr ""
 
 msgid "FOG uses certificates for three unrelated jobs: the web server, the encrypted fog-client check-in, and the signature on the FOS kernels. They are issued by separate CAs beneath one anchor, so replacing any one of them leaves the other two alone."
 msgstr "FOG używa certyfikatów do trzech niezależnych zadań: serwera WWW, szyfrowanej komunikacji klienta fog-client i podpisywania jąder FOS. Są wystawiane przez osobne CA pod wspólnym głównym urzędem, więc zastąpienie jednego nie wpływa na pozostałe."
@@ -9065,6 +9316,10 @@ msgstr "Rozmiar pliku"
 
 msgid "Filesize"
 msgstr "Rozmiar pliku"
+
+#, fuzzy
+msgid "Filesystem"
+msgstr "System"
 
 #, fuzzy, php-format
 msgid "Filesystem UUID does not match storage path %s."
@@ -9533,6 +9788,9 @@ msgstr "Pobieranie rozmiaru obrazu dla"
 msgid "Getting snapin hash and size for"
 msgstr "Pobieranie skrótu i rozmiaru pakietu dla"
 
+msgid "GitHub did not give the list of the FOS releases."
+msgstr ""
+
 msgid "Give an IPv4 address, an IPv6 address, or both."
 msgstr ""
 
@@ -9555,8 +9813,8 @@ msgstr ""
 msgid "Give the token a name saying what it is for."
 msgstr "Nazwij token zgodnie z jego przeznaczeniem."
 
-msgid "Global Module Settings"
-msgstr "Globalne ustawienia modułów"
+msgid "Gives each pool with the state that FOG read last. It does not sign in to the node, so a script can poll it. `state.at` has the time of the read, and is null before the first one. Needs storagenode.view."
+msgstr ""
 
 msgid "Global Options"
 msgstr "Opcje globalne"
@@ -10300,6 +10558,9 @@ msgstr ""
 msgid "Host name"
 msgstr "Nazwa komputera"
 
+msgid "Host names that people also open this FOG server with, one per line, as the browser shows them. Add a port only if the browser shows one. Enter an international name in its xn-- form. A Kerberos sign-in that starts on one of these names stays on it. Each name needs its own HTTP/<name> entry in the keytab, or Windows gives no ticket. Leave empty to use the FOG web host only."
+msgstr ""
+
 msgid "Host names that people also open this server with, one per line, as the browser shows them. Add a port only if the browser shows one. Enter an international name in its xn-- form. A sign-in that starts on one of these names comes back to it. After you save a change, reload this page and register the new URIs that it shows at your provider. Leave empty to use the FOG web host only."
 msgstr ""
 
@@ -10441,7 +10702,14 @@ msgstr "Wygląd FOG dopasowany do Twoich preferencji. „System” używa ustawi
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr "Dostępne filtry kolumn, według nazw: „date”, „num”, „string” lub false, jeśli kolumny nie można przeszukiwać. Wartości wynikają z typów kolumn serwera, bez potrzeby odczytu wierszy."
 
+#, fuzzy
+msgid "How many archived generations are in it."
+msgstr "Nie istnieje taki token."
+
 msgid "How many hosts this group should hold, such as the seats in a classroom. Groups Overview compares the member count against it. 0 means not set."
+msgstr ""
+
+msgid "How many images have their files in it."
 msgstr ""
 
 #, php-format
@@ -10576,6 +10844,10 @@ msgstr "Identyfikatory dla %s"
 msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
 msgstr ""
 
+#, fuzzy
+msgid "If a new task fails too, delete this folder on the storage node"
+msgstr "Nie udało się utworzyć inwentaryzacji tego komputera"
+
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr "Po wyłączeniu klient nie wprowadzi zmian, dopóki wszyscy użytkownicy się nie wylogują"
 
@@ -10606,9 +10878,6 @@ msgstr ""
 
 msgid "If this table shows other links, remove them too."
 msgstr ""
-
-msgid "If you are looking to configure settings for a specific host"
-msgstr "Jeśli szukasz ustawień konkretnego komputera"
 
 msgid "If-Match does not name the stored object: it changed since the ETag was read (`request.precondition_failed`). The ETag header carries the current tag. Nothing was changed."
 msgstr ""
@@ -10711,7 +10980,7 @@ msgid "Image %d (not visible to you)"
 msgstr ""
 
 #, php-format
-msgid "Image %s could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgid "Image %s could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted."
 msgstr ""
 
 #, php-format
@@ -11050,6 +11319,9 @@ msgstr "Tylko obrazy"
 msgid "Images used"
 msgstr "Używane obrazy"
 
+msgid "Images would lose their last storage group. Put them in another storage group first. If you do not find them, ask an administrator."
+msgstr ""
+
 msgid "Imaging"
 msgstr "Obrazowanie"
 
@@ -11173,10 +11445,6 @@ msgstr "Obraz komputera"
 #, fuzzy
 msgid "Import LDAP"
 msgstr "Importuj"
-
-#, fuzzy
-msgid "Import Module"
-msgstr "Import nie powiódł się"
 
 msgid "Import OUs"
 msgstr "Importuj jednostki OU"
@@ -12530,9 +12798,6 @@ msgstr "Lista wszystkich: grupy"
 msgid "List All LDAP Servers"
 msgstr "Lista wszystkich: drukarki"
 
-msgid "List All Modules"
-msgstr "Lista wszystkich: moduły"
-
 #, fuzzy
 msgid "List All OUs"
 msgstr "Wyświetl wszystkie: %s"
@@ -12649,6 +12914,10 @@ msgstr "węzeł rozsyła obrazy"
 #, fuzzy
 msgid "List the images the caller may pull"
 msgstr "Cele udostępniania widoczne dla wywołującego."
+
+#, fuzzy
+msgid "List the storage pools of a storage node"
+msgstr " | To nie jest główny węzeł"
 
 msgid "List webhook endpoints"
 msgstr ""
@@ -12912,6 +13181,10 @@ msgstr "Ustaw jako domyślne"
 msgid "Make primary"
 msgstr "Ustaw jako główne"
 
+#, fuzzy
+msgid "Make this the default pool"
+msgstr "Ustaw jako domyślne"
+
 msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, so only a unicast deploy can use it. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
 msgstr ""
 
@@ -13107,6 +13380,17 @@ msgstr "Ostatni błąd"
 msgid "Media makes this a WinPE entry. Its Parameters are not used. An entry whose media is not Ready is not shown in the boot menu. WinPE boots on x86 clients only."
 msgstr ""
 
+#, fuzzy
+msgid "Median decompression"
+msgstr "Poziom kompresji obrazu"
+
+#, fuzzy
+msgid "Median disk"
+msgstr "Ostatni błąd"
+
+msgid "Median network (on the wire)"
+msgstr ""
+
 msgid "Member"
 msgstr "Członek"
 
@@ -13188,6 +13472,10 @@ msgstr "Microsoft AD"
 msgid "Midnight"
 msgstr "Północ"
 
+#, fuzzy
+msgid "Minimum free space"
+msgstr "Dowolna wersja"
+
 msgid "Minimum time limit for Auto Logout to become active is 5 minutes."
 msgstr "Minimalny limit czasu dla automatycznego wylogowania to 5 minut."
 
@@ -13237,20 +13525,11 @@ msgstr "Modele"
 msgid "Models"
 msgstr "Modele"
 
+msgid "Models compared"
+msgstr ""
+
 msgid "Modified"
 msgstr "Zmodyfikowano"
-
-msgid "Module Create Fail"
-msgstr "Nie udało się utworzyć: moduł"
-
-msgid "Module Create Success"
-msgstr "Pomyślnie utworzono: moduł"
-
-msgid "Module Default?"
-msgstr "Moduł domyślny?"
-
-msgid "Module Description"
-msgstr "Opis modułu"
 
 msgid "Module Enabled"
 msgstr "Moduł włączony"
@@ -13258,26 +13537,14 @@ msgstr "Moduł włączony"
 msgid "Module Host Associations"
 msgstr "Powiązania modułów z komputerami"
 
-msgid "Module Management"
-msgstr "Zarządzanie: moduły"
-
 msgid "Module Name"
 msgstr "Nazwa modułu"
-
-msgid "Module Short Name"
-msgstr "Skrócona nazwa modułu"
 
 msgid "Module Update Fail"
 msgstr "Nie udało się zaktualizować: moduł"
 
 msgid "Module Update Success"
 msgstr "Pomyślnie zaktualizowano: moduł"
-
-msgid "Module added!"
-msgstr "Dodano: moduł!"
-
-msgid "Module update failed!"
-msgstr "Aktualizacja modułu nie powiodła się!"
 
 msgid "Module update success!"
 msgstr "Zaktualizowano moduł!"
@@ -13340,6 +13607,13 @@ msgstr "Numer seryjny płyty głównej"
 
 msgid "Motherboard Version"
 msgstr "Wersja płyty głównej"
+
+#, fuzzy
+msgid "Mount folder"
+msgstr "Nieprawidłowy folder"
+
+msgid "Mount the disk and put it in /etc/fstab first. Then make the folders of the pool, and give them to the storage account:"
+msgstr ""
 
 msgid "Move"
 msgstr "Przenieś"
@@ -13519,6 +13793,10 @@ msgid "Network (VLAN interfaces, DNS and lease import on this server)"
 msgstr "Na tym serwerze nie zaimportowano zewnętrznego certyfikatu głównego."
 
 #, fuzzy
+msgid "Network (on the wire)"
+msgstr "Interfejs sieciowy"
+
+#, fuzzy
 msgid "Network Discovery"
 msgstr "Drukarka sieciowa"
 
@@ -13608,6 +13886,13 @@ msgstr "obraz"
 #, fuzzy
 msgid "New image from this edition"
 msgstr "Sam plik."
+
+msgid "New images go here. Images that exist stay where they are."
+msgstr ""
+
+#, fuzzy
+msgid "New key"
+msgstr "Usuń powiązanie"
 
 msgid "New key must be a string"
 msgstr "Nowy klucz musi być łańcuchem znaków"
@@ -13713,6 +13998,9 @@ msgstr ""
 msgid "No OU selected."
 msgstr "Nie wybrano OU."
 
+msgid "No Performance Test results yet. Start the task from the Advanced tasks of a host or a group."
+msgstr ""
+
 msgid "No Printer Management"
 msgstr "Brak zarządzania drukarkami"
 
@@ -13791,6 +14079,9 @@ msgstr "Nie znaleziono plików rozruchowych. Sprawdź FOG_TFTP_PXE_KERNEL_DIR."
 msgid "No boot media matches."
 msgstr "Wyniki pogrupowane."
 
+msgid "No capture and no deploy uses this pool. The files stay."
+msgstr ""
+
 msgid "No certificate file was uploaded"
 msgstr "Nie przesłano certyfikatu"
 
@@ -13812,7 +14103,7 @@ msgid "No client has received an address from this scope yet. Check the helper a
 msgstr ""
 
 #, php-format
-msgid "No comparable final firmware observation for %s in this deployment."
+msgid "No command for %s: the installer does not accept the characters of this path or of the storage account."
 msgstr ""
 
 msgid "No complete WinPE media is set to \"Use for WIM imaging\"."
@@ -13917,6 +14208,10 @@ msgstr ""
 
 msgid "No firmware minimum is configured."
 msgstr ""
+
+#, fuzzy
+msgid "No firmware report"
+msgstr "Raport sprzętowy"
 
 msgid "No firmware updates (inventory only)"
 msgstr ""
@@ -14095,6 +14390,10 @@ msgstr "Pozycja menu o tej nazwie już istnieje!"
 msgid "No menu items were sent."
 msgstr "Nie przesłano żadnych pozycji menu."
 
+#, fuzzy
+msgid "No module matches."
+msgstr "Wyniki pogrupowane."
+
 msgid "No more addresses"
 msgstr "Brak dodatkowych adresów"
 
@@ -14216,6 +14515,10 @@ msgstr "Brak oczekującego żądania."
 #, fuzzy
 msgid "No restore requests."
 msgstr "to żądanie"
+
+#, fuzzy
+msgid "No results in this range."
+msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
 msgid "No role assigned"
 msgstr "Nie przypisano roli"
@@ -14458,6 +14761,9 @@ msgstr "Nie istnieje taka sesja multicast."
 msgid "No such object."
 msgstr "Nie istnieje taki obiekt."
 
+msgid "No such object. `storage_pool.not_found`: the image or the snapin would go to a storage group that the caller cannot see, or whose master node the caller cannot see. A group that the body names and that the caller cannot see is answered as a bad reference."
+msgstr ""
+
 msgid "No such route."
 msgstr "Nie istnieje taka trasa API."
 
@@ -14508,6 +14814,10 @@ msgstr "Nie udało się wygenerować unikatowego adresu MAC dla tego komputera"
 
 msgid "No unrunnable tasks found."
 msgstr "Nie znaleziono zadań niemożliwych do uruchomienia."
+
+#, fuzzy
+msgid "No update offered"
+msgstr "Aktualizacja nie jest wymagana"
 
 msgid "No user in session"
 msgstr "Brak użytkownika w sesji"
@@ -14774,6 +15084,10 @@ msgstr ""
 msgid "Not enrolled"
 msgstr "Secure Boot zarejestrowany"
 
+#, fuzzy
+msgid "Not exported"
+msgstr "Nie zgłoszono"
+
 msgid "Not fetched. Select \"Check the iPXE menu\"."
 msgstr ""
 
@@ -14813,6 +15127,10 @@ msgstr "Dezaktywowano niezgodną wtyczkę"
 msgid "Not managed by FOG"
 msgstr ""
 
+#, fuzzy
+msgid "Not mounted"
+msgstr "Nie znaleziono"
+
 msgid "Not offered here, on purpose"
 msgstr "Celowo niedostępne tutaj"
 
@@ -14830,6 +15148,14 @@ msgstr "obecny"
 #, fuzzy
 msgid "Not published"
 msgstr "Nie wykonano pingu"
+
+#, fuzzy
+msgid "Not read yet."
+msgstr "Jeszcze nie zgłoszono: %s."
+
+#, fuzzy
+msgid "Not ready"
+msgstr "nieczytelny"
 
 msgid "Not recorded"
 msgstr "Nie zapisano"
@@ -14883,6 +15209,10 @@ msgstr ""
 msgid "Not restored: network(s) %1$s no longer exist (%2$s)."
 msgstr ""
 
+#, fuzzy
+msgid "Not restored: none of its storage groups can be used now."
+msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
 #, php-format
 msgid "Not restored: restore its parent menu %1$s first (%2$s)."
 msgstr ""
@@ -14911,6 +15241,10 @@ msgstr ""
 #, fuzzy
 msgid "Not run"
 msgstr "Nie znaleziono"
+
+#, fuzzy
+msgid "Not seen yet"
+msgstr "Nie zapisano"
 
 #, fuzzy
 msgid "Not set"
@@ -15235,6 +15569,13 @@ msgstr "Dostępny"
 msgid "Offline mode is on."
 msgstr "Dostępny"
 
+msgid "Old files of failed captures are not deleted now"
+msgstr ""
+
+#, php-format
+msgid "Old files of failed captures are not looked for in %s"
+msgstr ""
+
 msgid "Old key must be a string"
 msgstr "Stary klucz musi być łańcuchem znaków"
 
@@ -15269,6 +15610,10 @@ msgstr ""
 
 msgid "On reboot we will try to find a new node"
 msgstr "Po restarcie spróbujemy znaleźć nowy węzeł"
+
+#, fuzzy
+msgid "On the node"
+msgstr "Usuń powiązanie"
 
 #, fuzzy
 msgid "On the source server"
@@ -15389,6 +15734,10 @@ msgstr ""
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr "Anulować można tylko zadanie oczekujące lub w toku. Próba anulowania zadania zakończonego, anulowanego albo nieudanego zwraca 409, zamiast fałszywie zgłaszać sukces. Powodzenie zwraca 200 bez obiektu ani komunikatu."
 
+#, fuzzy
+msgid "Only a user with full access can accept the SSH host key of a storage node."
+msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+
 msgid "Only a user with full access can add an LDAP server or change more than its name and description."
 msgstr ""
 
@@ -15398,6 +15747,10 @@ msgstr ""
 #, fuzzy
 msgid "Only a user with full access can add, change or remove a storage node address."
 msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+
+#, fuzzy
+msgid "Only a user with full access can approve this key, because the node reported its SSH host keys."
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
 #, fuzzy
 msgid "Only a user with full access can change how an account is linked to a directory."
@@ -15425,6 +15778,10 @@ msgstr ""
 msgid "Only a user with full access can queue the delete of a path that no image or snapin uses."
 msgstr ""
 
+#, fuzzy
+msgid "Only a user with full access can remove the SSH host key of a storage node."
+msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+
 msgid "Only a user with full access can set the User API Token of another user. Issue a fog_ token instead."
 msgstr ""
 
@@ -15441,9 +15798,6 @@ msgid "Only administrators may use it until the plugin registers a matching perm
 msgstr "Dopóki wtyczka nie zarejestruje odpowiadającego węzła uprawnień, mogą jej używać tylko administratorzy."
 
 msgid "Only an account that signs in with an identity provider can be linked to an identity."
-msgstr ""
-
-msgid "Only an additional pool on this storage node can be removed"
 msgstr ""
 
 msgid "Only an administrator may grant full access."
@@ -15491,6 +15845,9 @@ msgstr ""
 msgid "Only these directory entries can sign in to this FOG account, also when another entry gets the username."
 msgstr ""
 
+msgid "Only true is accepted. To take the default away, make another pool the default."
+msgstr ""
+
 msgid "Only when no Authorization header is sent."
 msgstr ""
 
@@ -15500,6 +15857,10 @@ msgstr "Wtyczki"
 
 msgid "Open VNC Connection To"
 msgstr "Otwórz połączenie VNC do"
+
+#, fuzzy
+msgid "Open the client page"
+msgstr "Utwórz nowe zadanie sesji"
 
 #, fuzzy
 msgid "Open the new session"
@@ -16001,6 +16362,10 @@ msgstr "Osoby"
 msgid "Performance"
 msgstr "Wydajność"
 
+#, fuzzy
+msgid "Performance Report"
+msgstr "Wydajność"
+
 msgid "Permission"
 msgstr "Uprawnienie"
 
@@ -16214,9 +16579,6 @@ msgstr "Użyj innej nazwy grupy"
 
 msgid "Please use another hostname"
 msgstr "Użyj innej nazwy komputera"
-
-msgid "Please use another module name"
-msgstr "Użyj innej nazwy modułu"
 
 msgid "Plugin"
 msgstr "Wtyczka"
@@ -16902,6 +17264,10 @@ msgstr "Błąd pliku rozruchowego"
 msgid "Read a server log"
 msgstr "Odczytaj dziennik serwera"
 
+#, fuzzy, php-format
+msgid "Read at %s"
+msgstr "Wyświetl listę %s"
+
 #, fuzzy
 msgid "Read file"
 msgstr "Ładowanie nie powiodło się"
@@ -16924,6 +17290,10 @@ msgstr "pozostaw puste, aby zachować bieżący"
 
 msgid "Read the paired server firmware cache"
 msgstr ""
+
+#, fuzzy
+msgid "Read the state of the storage pools of a storage node now"
+msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #, fuzzy
 msgid "Read-only"
@@ -17246,6 +17616,10 @@ msgstr "Wczytano ponownie %d ustawień do pamięci podręcznej"
 msgid "Remember Me"
 msgstr "Zapamiętaj mnie"
 
+#, fuzzy, php-format
+msgid "Remembered since %s"
+msgstr "Zapamiętaj mnie"
+
 #, fuzzy
 msgid "Remote FOG Servers"
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
@@ -17312,6 +17686,10 @@ msgstr "Usuń"
 msgid "Remove a link only when the username still belongs to the person who owns this account. If somebody else has the username now, delete the account."
 msgstr ""
 
+#, fuzzy
+msgid "Remove a storage pool"
+msgstr "obrazy do grupy magazynu"
+
 msgid "Remove agent seat"
 msgstr "Usuń instancję agenta"
 
@@ -17353,11 +17731,19 @@ msgstr "Usuń powiązanie"
 msgid "Remove password"
 msgstr "Pokaż hasło"
 
+#, fuzzy
+msgid "Remove saved key"
+msgstr "Usuń powiązanie"
+
 msgid "Remove selected"
 msgstr "Usuń wybrane"
 
 msgid "Remove software"
 msgstr "Usuń oprogramowanie"
+
+#, fuzzy
+msgid "Remove storage pools"
+msgstr "Węzły magazynu"
 
 #, php-format
 msgid "Remove the %s seat? Its agent stops authenticating at its next poll. It returns to Pending Agents, and only an admin can approve it again."
@@ -17418,6 +17804,9 @@ msgstr "Usunięto."
 #, fuzzy, php-format
 msgid "Removed: %s"
 msgstr "Usunięto"
+
+msgid "Removes the pool from FOG. The files on the disk stay. Needs full access: a user, and the scopes of a token, that hold `*`."
+msgstr ""
 
 #, fuzzy
 msgid "Removing"
@@ -17541,6 +17930,10 @@ msgstr "Zarządzanie raportami"
 
 msgid "Reported"
 msgstr "Zgłoszono"
+
+#, fuzzy
+msgid "Reported by the node"
+msgstr "Usuń powiązanie"
 
 msgid "Reports"
 msgstr "Raporty"
@@ -18156,16 +18549,32 @@ msgstr "Uruchom bin/fk-orphan-scan.php, aby znaleźć wiersze."
 msgid "Run on"
 msgstr "Uruchom w systemie"
 
+msgid "Run the FOG installer again on this node, in the bin folder of the FOG source. It writes the NFS exports, the .mntcheck files and the web server entry:"
+msgstr ""
+
 msgid "Run the FOG installer once to show these names."
 msgstr ""
 
 msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
 msgstr ""
 
+msgid "Run the installer on this node. If its node key waits for approval, approve it first."
+msgstr ""
+
+msgid "Run the installer on this node. If that does not help, allow key sign-in for its storage account in sshd, and check `AuthorizedKeysFile` and `ForceCommand`."
+msgstr ""
+
 msgid "Run the rules now over every host that is set to Automatic?"
 msgstr ""
 
 msgid "Run the update command as root, in the bin folder of the FOG source on this server."
+msgstr ""
+
+msgid "Run these commands on the node, as root. FOG never runs them from this page."
+msgstr ""
+
+#, php-format
+msgid "Run this command on the server itself: %s. Compare its output with the new key above. If they differ, or if nobody replaced or reset this server, do not accept the key: another machine may answer at this address."
 msgstr ""
 
 msgid "Run this task again"
@@ -18243,6 +18652,26 @@ msgstr "Połączenie SSH nie powiodło się"
 msgid "SSH Connection has failed"
 msgstr "Połączenie SSH nie powiodło się"
 
+#, fuzzy
+msgid "SSH Host Key"
+msgstr "Klawisz skrótu"
+
+#, fuzzy
+msgid "SSH Host Key Accept Fail"
+msgstr "Błąd usuwania"
+
+#, fuzzy
+msgid "SSH Host Key Accept Success"
+msgstr "Eksport zakończony powodzeniem"
+
+#, fuzzy
+msgid "SSH Host Key Remove Fail"
+msgstr "Nie udało się usunąć instancji agenta"
+
+#, fuzzy
+msgid "SSH Host Key Remove Success"
+msgstr "Pomyślnie usunięto instancję agenta"
+
 msgid "SSH Port"
 msgstr "Port SSH"
 
@@ -18308,6 +18737,18 @@ msgstr "Zapisane filtry dla jednej tabeli"
 #, fuzzy
 msgid "Saved for you"
 msgstr "Zapisz kolejność"
+
+#, fuzzy
+msgid "Saved key"
+msgstr "Zapisz"
+
+#, fuzzy, php-format
+msgid "Saved key for %s"
+msgstr "Zapisz kolejność"
+
+#, fuzzy, php-format
+msgid "Saved key on %1$s for %2$s"
+msgstr "Utworzyć zadanie %1$s dla %2$s?"
 
 #, fuzzy
 msgid "Saved."
@@ -18539,6 +18980,10 @@ msgstr "Szukaj %s"
 msgid "Search images"
 msgstr "Szukaj %s"
 
+#, fuzzy
+msgid "Search modules"
+msgstr "Szukaj %s"
+
 msgid "Search results returned false"
 msgstr "Wyszukiwanie zwróciło false"
 
@@ -18715,6 +19160,10 @@ msgid "Select a local token with the explicit agent peer approval scope."
 msgstr ""
 
 #, fuzzy
+msgid "Select a module to see its settings and its hosts."
+msgstr "Wybierz obraz do wdrożenia"
+
+#, fuzzy
 msgid "Select a snapin to see its summary."
 msgstr "Wybierz obraz do wdrożenia"
 
@@ -18880,6 +19329,10 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+#, fuzzy
+msgid "Send at least one of minFree, enabled and default."
+msgstr "Anulowano zaznaczone zadania!"
+
 msgid "Send one of these fields: imageId, multicastSessionId."
 msgstr ""
 
@@ -18897,6 +19350,9 @@ msgid "Send the client credentials one way: an Authorization header or the reque
 msgstr ""
 
 msgid "Send the grant as a Bearer token to the returned HTTPS content URL. Verify the node pin, byte count and SHA-512 before accepting the file."
+msgstr ""
+
+msgid "Send the path of the folder as a text."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
@@ -19085,9 +19541,6 @@ msgstr "Filtr kolumn po stronie serwera, zapisany jako zakodowane URL zapytanie 
 
 msgid "Service"
 msgstr "Usługa"
-
-msgid "Service Configuration"
-msgstr "Konfiguracja usług"
 
 msgid "Service Master"
 msgstr "Usługa główna"
@@ -19295,6 +19748,9 @@ msgstr "Aktualizacja ustawień nie powiodła się"
 msgid "Settings Update Success"
 msgstr "Zaktualizowano ustawienia"
 
+msgid "Settings and hosts of each client module"
+msgstr ""
+
 msgid "Settings cache flushed"
 msgstr "Wyczyszczono pamięć podręczną ustawień"
 
@@ -19334,15 +19790,16 @@ msgstr ""
 msgid "Shares of Storage Nodes (turn on or off a share that was marked for the web page on the node)"
 msgstr ""
 
-msgid "Short Name"
-msgstr "Skrócona nazwa"
-
 msgid "Show"
 msgstr "Pokaż"
 
 #, fuzzy
 msgid "Show again"
 msgstr "Pokaż z"
+
+#, fuzzy
+msgid "Show all"
+msgstr "Wyłącz komputer"
 
 msgid "Show password"
 msgstr "Pokaż hasło"
@@ -19484,6 +19941,10 @@ msgstr "Zaloguj się przez %s"
 msgid "Sign in with your directory account"
 msgstr "Zaloguj się przez %s"
 
+#, fuzzy
+msgid "Sign out"
+msgstr "Zaloguj się"
+
 msgid "Sign-in failed"
 msgstr "Logowanie nie powiodło się"
 
@@ -19502,6 +19963,9 @@ msgstr "Wygenerowano żądanie podpisania"
 
 msgid "Signs In With"
 msgstr "Loguje się przez"
+
+msgid "Signs in to the node and reads its folders, at most once a minute. A node that does not answer is a 200 too: `state.key` is `unknown` and `state.why` says why. Needs storagenode.edit."
+msgstr ""
 
 msgid "Signs the FOS kernel signing certificate. Not a web certificate."
 msgstr "Podpisuje certyfikat podpisywania jądra FOS. Nie jest to certyfikat WWW."
@@ -19692,12 +20156,27 @@ msgid "Slow"
 msgstr ""
 
 #, fuzzy
+msgid "Slow computers"
+msgstr "jest teraz ukończone"
+
+#, fuzzy
 msgid "Slow hosts split into their own session"
 msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
 #, php-format
 msgid "Slow hosts were split into their own session automatically: %1$d of %2$d hosts."
 msgstr ""
+
+msgid "Slow means slower than the others, not faulty. Check the network path, the storage node and the type of the disk first."
+msgstr ""
+
+#, fuzzy
+msgid "Slow stages"
+msgstr "Nie istnieje taki obraz."
+
+#, fuzzy, php-format
+msgid "Slow: %s"
+msgstr "Pakiety"
 
 msgid "Slug"
 msgstr "Identyfikator (slug)"
@@ -19909,6 +20388,9 @@ msgstr "Pakiety są uruchamiane w tej kolejności. Kolejność ma wpływ na wyko
 msgid "Snapins used"
 msgstr "Używane pakiety"
 
+msgid "Snapins would lose their last storage group. Put them in another storage group first. If you do not find them, ask an administrator."
+msgstr ""
+
 msgid "Software"
 msgstr "Oprogramowanie"
 
@@ -20043,6 +20525,9 @@ msgid "Source value"
 msgstr "Serwer WWW"
 
 msgid "Source value changed since comparison."
+msgstr ""
+
+msgid "Space"
 msgstr ""
 
 msgid "Space variable must be boolean"
@@ -20383,6 +20868,42 @@ msgstr "Węzły magazynowania"
 msgid "Storage Nodes Overview"
 msgstr "Kolejność grup"
 
+#, fuzzy
+msgid "Storage Pool Add Fail"
+msgstr "Nie udało się zaktualizować: węzeł magazynowania"
+
+#, fuzzy
+msgid "Storage Pool Add Success"
+msgstr "Pomyślnie zaktualizowano: węzeł magazynowania"
+
+#, fuzzy
+msgid "Storage Pool Check Fail"
+msgstr "Nie udało się utworzyć: węzeł magazynowania"
+
+#, fuzzy
+msgid "Storage Pool Read Fail"
+msgstr "Nie udało się utworzyć: węzeł magazynowania"
+
+#, fuzzy
+msgid "Storage Pool Remove Fail"
+msgstr "Nie udało się utworzyć: węzeł magazynowania"
+
+#, fuzzy
+msgid "Storage Pool Remove Success"
+msgstr "Pomyślnie utworzono: węzeł magazynowania"
+
+#, fuzzy
+msgid "Storage Pool Update Fail"
+msgstr "Nie udało się zaktualizować: węzeł magazynowania"
+
+#, fuzzy
+msgid "Storage Pool Update Success"
+msgstr "Pomyślnie zaktualizowano: węzeł magazynowania"
+
+#, fuzzy
+msgid "Storage Pools"
+msgstr "Węzły magazynowania"
+
 msgid "Storage Report"
 msgstr "Raport magazynu"
 
@@ -20470,12 +20991,32 @@ msgstr ""
 msgid "Storage path %s is unavailable"
 msgstr "Ścieżka jest niedostępna"
 
-#, php-format
-msgid "Storage path %s overlaps an existing pool"
-msgstr ""
+#, fuzzy
+msgid "Storage pool"
+msgstr "Raport magazynu"
 
 #, fuzzy
-msgid "Storage pools must be removed on the main server"
+msgid "Storage pool added."
+msgstr "Dodano: węzeł magazynowania!"
+
+#, fuzzy
+msgid "Storage pool or storage node not found"
+msgstr "Nie znaleziono prawidłowych węzłów magazynowania"
+
+#, fuzzy
+msgid "Storage pool removed."
+msgstr "Utworzono: grupa magazynowania"
+
+#, fuzzy
+msgid "Storage pool updated."
+msgstr "Zaktualizowano: węzeł magazynowania!"
+
+#, fuzzy
+msgid "Storage pools must be added on the main server."
+msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
+
+#, fuzzy
+msgid "Storage pools must be changed on the main server"
 msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
 
 msgid "Store one of your preferences"
@@ -21414,7 +21955,7 @@ msgstr "Bieżący użytkownik jest nieprawidłowy."
 msgid "The Idempotency-Key must be 1 to %d printable ASCII characters."
 msgstr ""
 
-msgid "The Idempotency-Key was already used by this user for a request with another method, path or body (`idempotency.key_reused`)."
+msgid "The Idempotency-Key was already used by this user for a request with another method, path or body, or with other permissions, sites or token scopes (`idempotency.key_reused`). The first request may have run."
 msgstr ""
 
 msgid "The Idempotency-Key was used for a different request"
@@ -21480,6 +22021,17 @@ msgid "The PIN."
 msgstr "Kod PIN."
 
 msgid "The SHA-256 of the manifest body the node serves for this generation."
+msgstr ""
+
+#, php-format
+msgid "The SSH host key of %s has changed. FOG did not sign in. If you replaced or reset this server, accept the new key on its storage node page."
+msgstr ""
+
+#, php-format
+msgid "The SSH host key of %s is not one that this node reported. FOG did not sign in. If the node was installed again, run the FOG installer on it, then approve its new key. If it is another server, accept its key. Both are on the storage node page."
+msgstr ""
+
+msgid "The SSH host key of this node changed. Run the installer on this node, if you expected that."
 msgstr ""
 
 #, fuzzy
@@ -21583,6 +22135,10 @@ msgstr ""
 
 msgid "The `fileId` of the `GET /image/{id}/wim` answer. Recommended: the import is then refused with 409 when the folder or the file changed after the read."
 msgstr ""
+
+#, fuzzy
+msgid "The `id` of the pool."
+msgstr "Usunięto zaimportowany główny certyfikat CA."
 
 msgid "The `token` of the `GET /image/{id}/engine` answer."
 msgstr ""
@@ -21711,6 +22267,10 @@ msgstr "Archiwum nie zawiera %s."
 msgid "The archive is larger than the %s limit."
 msgstr "Archiwum przekracza limit %s."
 
+#, fuzzy
+msgid "The archive is not on the master node of one of this image's storage groups."
+msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
 msgid "The archive is not on the master node of the primary storage group, an image with the new name or path exists, or the image or the generation changed while the request ran."
 msgstr ""
 
@@ -21786,6 +22346,10 @@ msgstr ""
 msgid "The audit log could not be written. Nothing was asked for."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
+#, fuzzy
+msgid "The audit log could not be written. Nothing was changed."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
+
 #, php-format
 msgid "The audit row for the change of the imaging engine of image %1$d was not stored: %2$s"
 msgstr ""
@@ -21797,6 +22361,10 @@ msgstr "Bieżący użytkownik jest nieprawidłowy."
 #, fuzzy
 msgid "The bearer token is not valid."
 msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+#, php-format
+msgid "The body has an unknown key: %s."
+msgstr ""
 
 msgid "The body has neither key, `protected` is not a boolean (null and an empty string are refused), or the label is not valid."
 msgstr ""
@@ -21948,15 +22516,27 @@ msgstr ""
 msgid "The capture destination overlaps a mount point: %s"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The capture folder %s cannot be read"
+msgstr "nie można odczytać pliku"
+
+#, fuzzy, php-format
+msgid "The capture folder %s stays: it holds something that is not a regular file"
+msgstr "Komputer jest nieprawidłowy"
+
+#, fuzzy, php-format
+msgid "The capture folder %s was not deleted"
+msgstr "nie można odczytać pliku"
+
 #, php-format
-msgid "The capture placement changed. The upload remains in %s and Current was not moved."
+msgid "The capture placement changed. The upload remains in %s for at least 7 days after the upload, and Current was not moved."
 msgstr ""
 
 msgid "The capture pool and its SFTP alias do not name the same folder"
 msgstr ""
 
 #, php-format
-msgid "The capture pool mount or its SFTP alias is unavailable. The upload remains in %s."
+msgid "The capture pool mount or its SFTP alias is unavailable. The upload remains in %s for at least 7 days after the upload."
 msgstr ""
 
 #, fuzzy
@@ -22033,6 +22613,10 @@ msgstr ""
 
 msgid "The change that deletes the data of the image now. null when there is none."
 msgstr ""
+
+#, fuzzy
+msgid "The changed pool."
+msgstr "obrazy"
 
 #, php-format
 msgid "The checksums of archived generation %1$d of image ID %2$d on %3$s are not recorded: %4$s"
@@ -22195,6 +22779,12 @@ msgstr "Domyślna drukarka komputerów w tej grupie. Komputer z własną drukark
 msgid "The default route of this server cannot be read, so the removal is refused."
 msgstr ""
 
+msgid "The default storage pool cannot be removed. Make another pool the default first."
+msgstr ""
+
+msgid "The default storage pool cannot be turned off. Make another pool the default first."
+msgstr ""
+
 #, fuzzy
 msgid "The delete was not confirmed"
 msgstr "Zapisano preferencję."
@@ -22230,6 +22820,10 @@ msgstr "Pożądany stan: rewizja, możliwości i osobny blok dla każdej wymieni
 msgid "The detection rule is too long."
 msgstr "Ta nazwa jest zbyt długa"
 
+#, fuzzy
+msgid "The devices of this host could not be read."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
 #, fuzzy, php-format
 msgid "The directory \"%s\" does not exist."
 msgstr "Katalog wtyczki nie istnieje."
@@ -22243,6 +22837,9 @@ msgid "The disabled setting must be 0 or 1."
 msgstr "Nie udało się usunąć instancji agenta."
 
 msgid "The disabled storage nodes that FOG did not check. Old files can still be there. Delete them before you enable the node again."
+msgstr ""
+
+msgid "The disk of this pool is not mounted. FOG does not write here. Mount it. An export that was there works again without the installer."
 msgstr ""
 
 msgid "The document \"JSON (All)\" writes on the Export page, with no search applied: the same columns, foreign keys by name, the associations column, and the same export hook. The body is the document itself, not the usual envelope. It never includes a password hash. Only the rows the caller's site scope allows, as the list. Up to 10,000 rows: \"truncated\" is true, and the X-FOG-Truncated header is 1, when more exist. POST it back to /import on this or another server."
@@ -22516,6 +23113,10 @@ msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
 msgid "The firmware tasks could not be read. Try again."
 msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 
+#, php-format
+msgid "The firmware version %s of %s cannot be compared with the required minimum %s."
+msgstr ""
+
 msgid "The firmware write still needs readback or recovery timeout."
 msgstr ""
 
@@ -22523,6 +23124,12 @@ msgid "The first 1 KiB of the answer. Only for a caller that holds webhook.edit.
 msgstr ""
 
 msgid "The first 1 KiB of the last answer. Only for a caller that holds webhook.edit."
+msgstr ""
+
+msgid "The first request with this Idempotency-Key has no answer"
+msgstr ""
+
+msgid "The first request with this Idempotency-Key is still running, or it ended without an answer."
 msgstr ""
 
 msgid "The fog-export document."
@@ -22534,6 +23141,10 @@ msgstr ""
 #, php-format
 msgid "The folder %1$s on the storage node %2$s has no .mntcheck file. Mount the disk. If it is mounted, create that empty file."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The folder %1$s overlaps the folder %2$s of the storage node %3$s. One must not be inside the other."
+msgstr "Nie udało się zapisać zatwierdzenia."
 
 #, fuzzy, php-format
 msgid "The folder %s cannot be listed."
@@ -22575,6 +23186,10 @@ msgid "The folder of image %1$s contains %2$s, a kept copy of image %3$s, which 
 msgstr ""
 
 #, php-format
+msgid "The folder of image %1$s contains the folder of another image, so a capture of %1$s would remove the files of that image. Change the image path of %1$s to a folder of its own."
+msgstr ""
+
+#, php-format
 msgid "The folder of image %1$s contains the folder of image %2$s, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own."
 msgstr ""
 
@@ -22602,6 +23217,12 @@ msgstr ""
 msgid "The folder or the file changed after Read file. Click Read file again, then select the index."
 msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
 
+msgid "The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk."
+msgstr ""
+
+msgid "The folders of this node that hold images. A new image goes to the default pool."
+msgstr ""
+
 msgid "The folders that a change with `deleteData` deletes. Empty without image.delete, and while `job` is there."
 msgstr ""
 
@@ -22619,6 +23240,14 @@ msgstr ""
 #, php-format
 msgid "The full path %s has a folder named .ssh."
 msgstr ""
+
+#, fuzzy
+msgid "The full path of a folder on this node. Check it first, then add it."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
+#, fuzzy
+msgid "The full path of the folder on the node."
+msgstr "Plik lub ścieżka są niedostępne"
 
 #, fuzzy
 msgid "The generation is not archived"
@@ -22967,6 +23596,10 @@ msgid "The image path %1$s is inside %2$s, the folder of image %3$s. A capture o
 msgstr ""
 
 #, php-format
+msgid "The image path %s contains the folder of another image. A capture or a delete of this image would remove the files of that one. Use another path."
+msgstr ""
+
+#, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
 msgstr ""
 
@@ -22977,6 +23610,10 @@ msgstr "Plik lub ścieżka są niedostępne"
 #, fuzzy, php-format
 msgid "The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp."
 msgstr "Plik lub ścieżka są niedostępne"
+
+#, php-format
+msgid "The image path %s is inside the folder of another image. A capture or a delete of that image would remove the files of this one. Use a path outside that folder."
+msgstr ""
 
 msgid "The image path .chunks is reserved for the chunk index"
 msgstr ""
@@ -23083,7 +23720,7 @@ msgid "The imaging engine of an image is being changed. Wait until it is done, o
 msgstr ""
 
 #, php-format
-msgid "The imaging engine of image %s is being changed. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgid "The imaging engine of image %s is being changed. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted."
 msgstr ""
 
 #, fuzzy
@@ -23459,6 +24096,13 @@ msgstr "Nie można odczytać katalogu rozruchowego."
 msgid "The metrics."
 msgstr "obrazy"
 
+#, fuzzy
+msgid "The minimum free space is a whole number of bytes, 0 or more."
+msgstr "Następny numer musi być nieujemną liczbą całkowitą."
+
+msgid "The minimum of free bytes, 0 for none."
+msgstr ""
+
 msgid "The mode must be exact, prefix, suffix or contains."
 msgstr ""
 
@@ -23628,6 +24272,10 @@ msgstr ""
 msgid "The new image."
 msgstr "obrazy"
 
+#, fuzzy
+msgid "The new pool."
+msgstr "obrazy"
+
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
 msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
@@ -23655,8 +24303,15 @@ msgid "The node did not answer on the network"
 msgstr "Węzeł nie odpowiadał przez sieć"
 
 #, fuzzy
+msgid "The node does not answer over SSH."
+msgstr "Obraz nie istnieje."
+
+#, fuzzy
 msgid "The node does not serve"
 msgstr "Obraz nie istnieje."
+
+msgid "The node gave no usable answer. Run the installer on this node."
+msgstr ""
 
 #, fuzzy
 msgid "The node gets the files from another storage node now."
@@ -23706,6 +24361,9 @@ msgstr "Węzeł, którego próbuje się użyć, jest obecnie"
 #, fuzzy
 msgid "The node, group and image of a pinned capture cannot be changed"
 msgstr "Plik lub ścieżka są niedostępne"
+
+msgid "The number on the left also counts hosts that get this module from a group or from the default."
+msgstr ""
 
 #, fuzzy
 msgid "The object changed since you read it"
@@ -23925,7 +24583,7 @@ msgid "The path of a built-in sync item cannot be changed."
 msgstr "Plik lub ścieżka są niedostępne"
 
 #, php-format
-msgid "The path of image %s changed while its capture waited. This upload is kept in the capture folder, and nothing was moved or deleted. The next try uses the new path."
+msgid "The path of image %s changed while its capture waited. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted. The next try uses the new path."
 msgstr ""
 
 #, fuzzy
@@ -24022,6 +24680,13 @@ msgstr ""
 msgid "The plugin will run but its JS and CSS will 404."
 msgstr "Wtyczka się uruchomi, ale jej zasoby JS i CSS zwrócą 404."
 
+#, fuzzy
+msgid "The pool is removed."
+msgstr "który jest pusty"
+
+msgid "The pools. The first one is the folder of the node when it has no record."
+msgstr ""
+
 msgid "The preference key. Namespaced by its consumer -- a grid's saved state is stored under \"dt.<table id>\" -- so that two features cannot collide on one name."
 msgstr "Klucz preferencji. Nazwa jest ograniczona do obszaru konsumenta — stan zapisany dla tabeli trafia pod „dt.<table id>” — aby funkcje nie kolidowały przez identyczne nazwy."
 
@@ -24063,6 +24728,10 @@ msgstr "Powiązany główny adres MAC to"
 #, fuzzy
 msgid "The primary storage group must be one of the listed groups."
 msgstr "Należy wybrać grupę magazynowania."
+
+#, fuzzy
+msgid "The primary storage group of this image has no enabled master node."
+msgstr "grupa nie ma włączonego węzła głównego"
 
 #, fuzzy
 msgid "The printer is outside your object scope."
@@ -24260,6 +24929,10 @@ msgid "The request for %1$s failed: %2$s"
 msgstr "Import nie powiódł się!"
 
 #, fuzzy
+msgid "The request for the storage pool is not valid"
+msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
+
+#, fuzzy
 msgid "The request has an item or a storage node that is not a number."
 msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 
@@ -24274,10 +24947,6 @@ msgstr "Nieprawidłowa treść żądania."
 #, fuzzy
 msgid "The request was refused"
 msgstr "Certyfikat został odrzucony"
-
-#, fuzzy
-msgid "The requested default storage pool is unavailable on this node"
-msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #, fuzzy
 msgid "The requesting user was disabled or deleted."
@@ -24402,6 +25071,10 @@ msgid "The same search with q and limit sent as form fields instead of in the qu
 msgstr "To samo wyszukiwanie z polami q i limit przesłanymi w formularzu zamiast w ciągu zapytania. Dostępne również jako /search."
 
 #, fuzzy
+msgid "The saved SSH host keys cannot be read."
+msgstr "Plik lub ścieżka są niedostępne"
+
+#, fuzzy
 msgid "The saved copy cannot be read."
 msgstr "Plik lub ścieżka są niedostępne"
 
@@ -24431,6 +25104,10 @@ msgstr "Wyszukiwanie obiektu docelowego jest niedostępne."
 #, fuzzy
 msgid "The saved item is outside your scope."
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy
+msgid "The saved key does not count at this address any more."
+msgstr "Obraz nie istnieje."
 
 #, fuzzy
 msgid "The saved preferences cannot be read."
@@ -24636,6 +25313,14 @@ msgstr ""
 msgid "The server did not answer. Close this dialog and try again."
 msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
 
+#, fuzzy
+msgid "The server does not show this key any more, or the key was accepted already. Nothing was changed. Load the page again."
+msgstr "Usunięto zaimportowany główny certyfikat CA."
+
+#, fuzzy
+msgid "The server gave no answer."
+msgstr "Archiwum nie zostało rozpakowane zgodnie z oczekiwaniami."
+
 msgid "The server has no key to protect a secret, so nothing was saved."
 msgstr ""
 
@@ -24703,9 +25388,6 @@ msgstr "Nie udało się usunąć instancji agenta."
 #, php-format
 msgid "The settings here have no effect now. They depend on %s."
 msgstr ""
-
-msgid "The settings tend to be global which affects all hosts."
-msgstr "Ustawienia mają zwykle charakter globalny i wpływają na wszystkie komputery."
 
 #, fuzzy, php-format
 msgid "The share %s could not be turned off again."
@@ -25173,6 +25855,21 @@ msgstr "Przygotowana wtyczka nie zgadza się już ze swoim manifestem."
 msgid "The staged pulls could not be checked. The cleanup was skipped."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
+msgid "The storage account cannot write to this folder. Check that its disk is not mounted read-only, and correct it as root on the node."
+msgstr ""
+
+#, fuzzy
+msgid "The storage account does not own this folder. Correct it as root on the node."
+msgstr "grupa nie ma włączonego węzła głównego"
+
+#, fuzzy
+msgid "The storage account of the node cannot write to this folder."
+msgstr "nie można odczytać pliku"
+
+#, fuzzy
+msgid "The storage account of the node does not own this folder. Change the owner on the node."
+msgstr "grupa nie ma włączonego węzła głównego"
+
 #, fuzzy
 msgid "The storage address is not local to this machine"
 msgstr "Archiwum przekracza limit %s."
@@ -25188,11 +25885,23 @@ msgid "The storage group of the source has more than one enabled master node, so
 msgstr "grupa nie ma włączonego węzła głównego"
 
 #, fuzzy
+msgid "The storage group of this image has no master node, so no storage pool can be chosen."
+msgstr "grupa nie ma włączonego węzła głównego"
+
+#, fuzzy
 msgid "The storage group of this node has no enabled master node."
 msgstr "grupa nie ma włączonego węzła głównego"
 
 #, fuzzy
 msgid "The storage group with the newest copy of this image has no enabled master node."
+msgstr "grupa nie ma włączonego węzła głównego"
+
+#, fuzzy
+msgid "The storage groups of the image were not changed."
+msgstr "Węzeł magazynu przypisany do grupy magazynu jest nieprawidłowy"
+
+#, fuzzy
+msgid "The storage groups of the snapin were not changed."
 msgstr "grupa nie ma włączonego węzła głównego"
 
 #, fuzzy
@@ -25212,8 +25921,24 @@ msgid "The storage node %s has no FTP path, so FOG cannot check it for data. Set
 msgstr ""
 
 #, fuzzy
+msgid "The storage node address could not be saved"
+msgstr "Nie udało się zapisać zatwierdzenia."
+
+#, fuzzy
+msgid "The storage node changed while FOG read the folder. Try again."
+msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
+
+#, fuzzy
 msgid "The storage node could not be saved"
 msgstr "Nie udało się zapisać zatwierdzenia."
+
+#, fuzzy
+msgid "The storage node did not give a list of its log files."
+msgstr "Obraz nie istnieje."
+
+#, fuzzy
+msgid "The storage node does not answer"
+msgstr "Obraz nie istnieje."
 
 msgid "The storage node does not confirm support for captures on additional pools. Update the node and try again."
 msgstr ""
@@ -25241,6 +25966,14 @@ msgstr "Plik lub ścieżka są niedostępne"
 msgid "The storage path %s has a .. folder."
 msgstr "Plik lub ścieżka są niedostępne"
 
+#, php-format
+msgid "The storage pool %1$s has %2$s free, and its minimum is %3$s."
+msgstr ""
+
+#, fuzzy
+msgid "The storage pool cannot be added, changed or removed now"
+msgstr "Plik lub ścieżka są niedostępne"
+
 #, fuzzy
 msgid "The storage pool is disabled"
 msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
@@ -25248,6 +25981,17 @@ msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
 #, fuzzy
 msgid "The storage pool is not mounted"
 msgstr "Plik lub ścieżka są niedostępne"
+
+msgid "The storage pool of the image on the master node of its primary storage group. null is the default pool. A create can name a pool of that node. An edit can only send the value that the image has, because an image cannot be moved to another pool."
+msgstr ""
+
+#, fuzzy
+msgid "The storage pool of this image could not be read."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
+#, php-format
+msgid "The storage server is deleting an old file with the name %s now. Try again later."
+msgstr ""
 
 msgid "The stored answer cannot be opened: the key of the server changed. The first request did run."
 msgstr ""
@@ -25424,11 +26168,11 @@ msgstr "Przesyłanie nie powiodło się (błąd %s). Plik może przekraczać pos
 
 #. translators: %s is a folder
 #, fuzzy, php-format
-msgid "The upload is kept in %s. Nothing was moved or deleted."
-msgstr "Zapisany filtr."
+msgid "The upload is kept in %s for at least 7 days after the upload. Nothing was moved or deleted."
+msgstr "Usunięto zaimportowany główny certyfikat CA."
 
 #, fuzzy
-msgid "The upload is kept in the capture folder. Nothing was moved or deleted."
+msgid "The upload is kept in the capture folder for at least 7 days after the upload. Nothing was moved or deleted."
 msgstr "Usunięto zaimportowany główny certyfikat CA."
 
 msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
@@ -25481,6 +26225,14 @@ msgstr "Plik jest zbyt duży, aby był certyfikatem"
 #, fuzzy, php-format
 msgid "The value of %s is already in use"
 msgstr "Brak pozycji menu rozruchowego."
+
+#, fuzzy
+msgid "The value of enabled must be true or false."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+#, fuzzy
+msgid "The value of sharedFilesystem must be true or false."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
 
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
@@ -25681,9 +26433,6 @@ msgstr ""
 msgid "There is nothing to replicate"
 msgstr "Nie ma niczego do replikowania"
 
-msgid "There you can download utilities such as FOG Prep"
-msgstr "Tam możesz pobrać narzędzia, takie jak FOG Prep"
-
 #, fuzzy
 msgid "These belong to this server"
 msgstr "Na tym serwerze nie ma żadnych %s"
@@ -25750,7 +26499,7 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 msgid "This DNS record does not exist."
 msgstr "Obraz nie istnieje."
 
-msgid "This Idempotency-Key was used for a different request."
+msgid "This Idempotency-Key was used for a different request, or with other access rights. This request did not run. The first request with this key may have run."
 msgstr ""
 
 msgid "This MAC is set to be ignored for imaging."
@@ -25850,11 +26599,19 @@ msgstr "Ten węzeł magazynowania ma już taki adres"
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
 msgstr ""
 
+#, php-format
+msgid "This computer did not report the firmware device %s. This deployment requires it with at least version %s."
+msgstr ""
+
 #, fuzzy
 msgid "This computer has already joined the multicast session."
 msgstr "Nie udało się utworzyć zadania multicast"
 
 msgid "This computer is reserved for firmware maintenance. Register it when the reservation ends."
+msgstr ""
+
+#, php-format
+msgid "This computer reported no firmware version for %s. This deployment requires at least version %s."
 msgstr ""
 
 #, fuzzy
@@ -25994,6 +26751,37 @@ msgid "This file is not valid JSON."
 msgstr "Wartość miesiąca jest nieprawidłowa"
 
 #, fuzzy
+msgid "This folder does not answer. Check its disk on the node."
+msgstr "Obraz nie istnieje."
+
+msgid "This folder has no dev folder that the storage account owns and can write to. Correct it as root on the node."
+msgstr ""
+
+msgid "This folder has no usable dev folder. Make a folder dev in it that the storage account owns and can write to."
+msgstr ""
+
+msgid "This folder is a symbolic link, or is under one. Enter the real path."
+msgstr ""
+
+msgid "This folder is a symbolic link, or is under one. Remove this pool, and add the real path."
+msgstr ""
+
+#, fuzzy
+msgid "This folder is not on the storage node. Make it first."
+msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
+msgid "This folder is on the disk of /. Mount the disk first, or confirm that you want a folder on this disk."
+msgstr ""
+
+#, php-format
+msgid "This folder is on the disk of the folder %s. Mount the disk first, or confirm that you want a folder on this disk."
+msgstr ""
+
+#, fuzzy
+msgid "This folder name is reserved for the NFSv4 exports of FOG."
+msgstr "ten element jest zarezerwowany dla FOG"
+
+#, fuzzy
 msgid "This generation is being archived or deleted."
 msgstr "Zapisany filtr."
 
@@ -26118,6 +26906,10 @@ msgstr "Ten węzeł magazynowania ma już taki adres"
 msgid "This image cannot be used now. Its imaging engine is being changed."
 msgstr ""
 
+#, fuzzy
+msgid "This image has a storage pool on this storage node already."
+msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
 msgid "This image has an active task. Wait for it or cancel it, then change the path again."
 msgstr ""
 
@@ -26133,6 +26925,10 @@ msgstr ""
 
 msgid "This image has data on a storage node that you cannot see. Ask an administrator."
 msgstr ""
+
+#, fuzzy
+msgid "This image has data or an active task, so its storage pool cannot be chosen."
+msgstr "Komputer nie ma aktywnego zadania do anulowania"
 
 #, fuzzy, php-format
 msgid "This image has data: %1$s on the storage node %2$s."
@@ -26192,6 +26988,10 @@ msgstr ""
 
 msgid "This image uses the WIM file of another image. Create the edition from that image."
 msgstr ""
+
+#, fuzzy
+msgid "This image was not found."
+msgstr "Element nie jest aktywnym wpisem tego komputera."
 
 msgid "This installation process may take a few minutes"
 msgstr "Instalacja może potrwać kilka minut"
@@ -26358,6 +27158,10 @@ msgstr "Taką wartość pokazuje własny ekran „View key” MokManager po reje
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr "To oprogramowanie zgłoszone jako zainstalowane przez komputery (dane agenta), a nie programy, które FOG ma skonfigurowane do instalacji."
 
+#, fuzzy
+msgid "This key is not saved any more, or the keys that this node reported do not count at this address. Nothing was changed. Load the page again."
+msgstr "Usunięto zaimportowany główny certyfikat CA."
+
 #, php-format
 msgid "This machine already registered as %s"
 msgstr "Ta maszyna jest już zarejestrowana jako %s"
@@ -26375,6 +27179,10 @@ msgstr ""
 #, fuzzy
 msgid "This model already has this image."
 msgstr "Ten węzeł magazynowania ma już taki adres"
+
+#, fuzzy
+msgid "This module does not exist."
+msgstr "Obraz nie istnieje."
 
 msgid "This module has no settings to configure."
 msgstr "Ten moduł nie ma ustawień do skonfigurowania."
@@ -26584,6 +27392,10 @@ msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 msgid "This server has no interface with this name."
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 
+#, fuzzy
+msgid "This server has no key to read storage folders. Run the installer on this server."
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
 #, fuzzy, php-format
 msgid "This server has no operating system named %s."
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
@@ -26637,6 +27449,10 @@ msgstr "Adresy IP tego serwera"
 msgid "This service runs on the main server only. This storage node install holds it idle."
 msgstr ""
 
+#, php-format
+msgid "This sets the folder on %s. Other storage nodes use their own default pool."
+msgstr ""
+
 msgid "This setting cannot be changed for this DHCP engine."
 msgstr ""
 
@@ -26684,6 +27500,10 @@ msgstr ""
 msgid "This software package is unavailable or disabled."
 msgstr "Usługa podpisująca jest niedostępna; niczego nie zmieniono."
 
+#, fuzzy
+msgid "This storage group was not found."
+msgstr "Nie znaleziono grupy magazynu"
+
 msgid "This storage node already has that address"
 msgstr "Ten węzeł magazynowania ma już taki adres"
 
@@ -26695,11 +27515,29 @@ msgstr ""
 msgid "This storage node cannot check whether an image in Recently Deleted has its files in the folder %s: its view of the database is from an older version of FOG. Update the main FOG server first. If it is up to date, run its installer again. Nothing was moved or deleted."
 msgstr ""
 
+msgid "This storage node has more than one storage pool, so it cannot become external. Remove the additional pools first."
+msgstr ""
+
 msgid "This storage node is on the same machine as another one. The shares of the machine are on the page of that one."
 msgstr ""
 
 msgid "This storage node is this server. Set up HTTPS for this server first. \"Turn on for WIM imaging\" does not change a node with no pin."
 msgstr ""
+
+#, fuzzy
+msgid "This storage node was not found."
+msgstr "Plik lub ścieżka są niedostępne"
+
+msgid "This storage pool has no recorded filesystem UUID, so it cannot be the default. Run the installer on the storage node first."
+msgstr ""
+
+#, fuzzy
+msgid "This storage pool is turned off."
+msgstr "Plik lub ścieżka są niedostępne"
+
+#, fuzzy
+msgid "This storage pool was not found on the storage node."
+msgstr "grupa nie ma włączonego węzła głównego"
 
 msgid "This subnet overlaps a DHCP scope."
 msgstr ""
@@ -26790,9 +27628,6 @@ msgstr "Nazwa tego serwera taka, jak w jego certyfikacie."
 msgid "This version of FOG does not know the imaging engine of the image."
 msgstr "Nie można już dołączyć do tej sesji multicast."
 
-msgid "This will allow you to configure how services"
-msgstr "Pozwala skonfigurować sposób działania usług"
-
 msgid "This would leave no account able to administer FOG without its identity provider."
 msgstr "Ta zmiana pozostawiłaby FOG bez konta umożliwiającego administrację bez dostawcy tożsamości."
 
@@ -26845,9 +27680,6 @@ msgstr ""
 
 msgid "To change the name, password, type, API fields or `disabled` of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written. No caller can disable their own account."
 msgstr ""
-
-msgid "To get started please select an item from the menu."
-msgstr "Aby rozpocząć, wybierz element z menu."
 
 msgid "To give the account a FOG password again, use Return To Local Login on the General tab and then set a new password."
 msgstr ""
@@ -26996,7 +27828,17 @@ msgstr "Transport do głównego węzła magazynu nie powiódł się albo nie uda
 msgid "Treated as a failed attempt and retried: %s (ADR 0051). Each delay varies by up to %d%% either way. Any status that is not 2xx, a redirect, a timeout and a refused connection all count. After the last retry the delivery is dead. After %d dead deliveries in a row the endpoint is paused: FOG sends it nothing until a client resumes it with `paused: false` on `PUT /webhook/{id}`."
 msgstr ""
 
+msgid "True confirms a folder on the disk of / or of another folder of FOG."
+msgstr ""
+
 msgid "True deletes the data of the image: its files on every storage node, and its archived generations. Send it only when `hasData` is true. Any value other than true or false is refused with 400."
+msgstr ""
+
+#, fuzzy
+msgid "True for the folder of the node itself."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
+msgid "True for the pool of an image that has no pool of its own."
 msgstr ""
 
 msgid "True only when the server capped an unbounded request at MAX_ROWS. Never set when the caller sent start/length."
@@ -27028,6 +27870,9 @@ msgstr ""
 #, fuzzy
 msgid "True when the image has files or archived generations."
 msgstr "Wdróż po rejestracji"
+
+msgid "True when the node exports the folder over NFS. null when FOG does not know, and for the folder of the node itself."
+msgstr ""
 
 msgid "True when the object was restored from Recently Deleted with its original id. Absent for a new object."
 msgstr ""
@@ -27211,10 +28056,6 @@ msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 msgid "Unable to determine the suspected true host"
 msgstr "Nie można jednoznacznie ustalić właściwego komputera"
 
-#, fuzzy
-msgid "Unable to end the upload token of the task"
-msgstr "Nie można zaktualizować zadania"
-
 msgid "Unable to find master Storage Node"
 msgstr "Nie można znaleźć głównego węzła magazynu"
 
@@ -27264,6 +28105,10 @@ msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #, fuzzy
 msgid "Unable to load this item."
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#, fuzzy
+msgid "Unable to load this module."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #, fuzzy
@@ -27528,6 +28373,10 @@ msgstr "Nieznany dostawca tożsamości"
 msgid "Unknown language"
 msgstr "Nieznany język"
 
+#, fuzzy
+msgid "Unknown model"
+msgstr "Nieznane pola filtra dla %s: %s"
+
 msgid "Unknown module state"
 msgstr "Nieznany stan modułu"
 
@@ -27778,6 +28627,10 @@ msgid "Updated %1$d field(s) on %2$d host(s)."
 msgstr "Zaktualizowano %1$d pól na %2$d komputerach."
 
 #, fuzzy
+msgid "Updates"
+msgstr "Aktualizuj"
+
+#, fuzzy
 msgid "Updating firmware"
 msgstr "Zaktualizuj %s"
 
@@ -27836,6 +28689,10 @@ msgstr ""
 msgid "Use [FOG_SNAPIN_PATH] in the arguments to point at the folder where the pack is unzipped on the client."
 msgstr "Użyj [FOG_SNAPIN_PATH] w argumentach, aby wskazać katalog, do którego pakiet jest rozpakowywany na kliencie."
 
+#, fuzzy
+msgid "Use a folder on this disk"
+msgstr "nie ma kodu na dysku"
+
 msgid "Use a valid cursor and a limit from 1 to 100."
 msgstr ""
 
@@ -27862,9 +28719,6 @@ msgstr "Użyj domyślnego obrazu init"
 
 msgid "Use the default kernel"
 msgstr "Użyj domyślnego jądra"
-
-msgid "Use the following link to go to the client page."
-msgstr "Użyj poniższego odnośnika, aby przejść do strony klienta."
 
 #, fuzzy
 msgid "Use the global setting"
@@ -28537,6 +29391,9 @@ msgstr ""
 msgid "What Setup Mode means (firmware usually calls it \"Custom\")"
 msgstr "Co oznacza Setup Mode (w UEFI zwykle „Custom”)"
 
+msgid "What a person reads when the folder overlaps another folder of the same machine. It names the folders only when the user can see both storage nodes. Otherwise null."
+msgstr ""
+
 msgid "What gets enrolled"
 msgstr "Co jest rejestrowane"
 
@@ -28577,8 +29434,14 @@ msgstr "Co dalej"
 msgid "What went wrong, translated. A 5xx carries a generic sentence, never the cause."
 msgstr ""
 
+msgid "What you must still do on the node, or null. The folder of a pool that you turn off or remove stays exported over NFS until the FOG installer runs again on the node."
+msgstr ""
+
 msgid "When"
 msgstr "Kiedy"
+
+msgid "When FOG read the node, in seconds since 1970-01-01 UTC. null before the first read."
+msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
 msgstr "Jeśli do komputera przypisano oprogramowanie, ten pakiet zostanie uruchomiony przed nim, a nie po nim. Użyj tej opcji dla pakietu, którego działanie zostałoby zablokowane przez zainstalowane oprogramowanie, np. skryptu PowerShell blokowanego po instalacji oprogramowania zabezpieczającego. Wymaga FOG Agent w wersji 0.1.27 lub nowszej."
@@ -28587,6 +29450,9 @@ msgid "When an image is captured again, FOG keeps the replaced files as an archi
 msgstr ""
 
 msgid "When the filter was last modified, or null."
+msgstr ""
+
+msgid "When the installer does not manage the NFS exports of this node, add the two export lines by hand: one for the folder, and one for its dev folder."
 msgstr ""
 
 msgid "When the oldest file of the copy was last read in full. Null when unknown."
@@ -28649,6 +29515,12 @@ msgstr ""
 
 msgid "Why the caller can see it, most specific grant first. A filter reachable several ways is still returned once and reports only the most specific reason."
 msgstr "Powód dostępu wywołującego, najpierw najbardziej szczegółowe uprawnienie. Filtr dostępny kilkoma drogami zwracany jest tylko raz z najbardziej szczegółowym powodem."
+
+msgid "Why the state is `notready`: link, uuid, owner, writable, dev or overlap. `overlap` can also be there with another state. A client must accept a value it does not know."
+msgstr ""
+
+msgid "Why the state is `unknown`: nokey, address, hung, nouuid, nohostkey, hostkey, refused, unreachable or badanswer. A client must accept a value it does not know."
+msgstr ""
 
 msgid "Width must be 650 pixels."
 msgstr "Szerokość musi wynosić 650 pikseli."
@@ -28808,6 +29680,9 @@ msgstr ""
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
 msgstr ""
 
+msgid "With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table."
+msgstr ""
+
 msgid "Within 30 days"
 msgstr "W ciągu 30 dni"
 
@@ -28922,6 +29797,10 @@ msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot see the storage node of this image."
+msgstr "Do tego obrazu nie przypisano grup magazynów"
 
 #, fuzzy
 msgid "You cannot take a user out of a user group that grants a site you do not belong to."
@@ -29241,16 +30120,49 @@ msgstr ""
 msgid "`names` is sent and is not a list of strings: a string, a number, true, an object, or a list with an element that is not a string answers `validation.invalid`, with `names` in `errors`. Nothing is written, and no group is created."
 msgstr ""
 
-msgid "`request.conflict`: a snapin in Recently Deleted needs the file, or FOG could not check that. `detail` says what to do. Nothing is written."
+msgid "`request.conflict`: a snapin in Recently Deleted needs the file, FOG could not check that, or the storage server is deleting an old file with this name now. `detail` says what to do. Nothing is written."
 msgstr ""
 
-msgid "`resource.duplicate`: a snapin names one of the files in the same place (the same storage group, or a group with a node at the same address and snapin path). The field in `errors` is `snapinfiles`. Upload under another name, or change that snapin first. `request.conflict`: a snapin in Recently Deleted needs one of the files, or FOG could not check that. `detail` names the file and says what to do. No file was written."
+msgid "`resource.duplicate`: a snapin names one of the files in the same place (the same storage group, or a group with a node at the same address and snapin path). The field in `errors` is `snapinfiles`. Upload under another name, or change that snapin first. `request.conflict`: a snapin in Recently Deleted needs one of the files, FOG could not check that, or the storage server is deleting an old file with one of the names now. `detail` names the file and says what to do. No file was written."
 msgstr ""
 
 msgid "`snapintransfer.no_serving_node`: no server can serve this snapin over HTTPS."
 msgstr ""
 
 msgid "`stable`: the version changes only by additions. `preview`: it can still change. Other values can be added."
+msgstr ""
+
+msgid "`storage_pool.conflict`: the node does not answer, the folder is not ready, it overlaps another folder of FOG, or it is on a shared disk and `sharedFilesystem` is not true. Nothing changed."
+msgstr ""
+
+msgid "`storage_pool.conflict`: the pool is the default or is in use, so it cannot be turned off, or it cannot be the default. Nothing changed."
+msgstr ""
+
+msgid "`storage_pool.conflict`: the pool is the default, or an image, an archived generation or a task uses it. Nothing changed."
+msgstr ""
+
+msgid "`storage_pool.conflict`: the storage pool is turned off, or the storage group has no master node."
+msgstr ""
+
+msgid "`storage_pool.invalid`: storagePoolID is another value than the image has."
+msgstr ""
+
+msgid "`storage_pool.invalid`: storagePoolID is not the ID of a pool."
+msgstr ""
+
+msgid "`storage_pool.invalid`: the body has an unknown key or a bad value, or this folder can never be a pool."
+msgstr ""
+
+msgid "`storage_pool.invalid`: the body is empty, or has an unknown key or a bad value."
+msgstr ""
+
+msgid "`storage_pool.not_found`: no such storage group, no such storage pool on the master node of the group, or the caller cannot see that node."
+msgstr ""
+
+msgid "`storage_pool.not_found`: no such storage node, or it has no such pool."
+msgstr ""
+
+msgid "`storage_pool.not_found`: no such storage node."
 msgstr ""
 
 msgid "`true` when the answer is the stored answer of an earlier request with the same `Idempotency-Key`, and this request ran nothing."
@@ -29315,9 +30227,6 @@ msgstr "wszystkie %1$d komputery w grupie „%2$s”"
 
 msgid "an unnamed image"
 msgstr "obraz bez nazwy"
-
-msgid "and the FOG client."
-msgstr "i klient FOG."
 
 msgid "another machine holds this address; clearing it"
 msgstr "inny komputer używa tego adresu; jego wyczyszczenie"
@@ -29490,6 +30399,10 @@ msgid "days"
 msgstr "dni"
 
 #, fuzzy
+msgid "decompression"
+msgstr "Poziom kompresji obrazu"
+
+#, fuzzy
 msgid "deleteData must be true or false."
 msgstr "Plik jest zbyt duży, aby był certyfikatem"
 
@@ -29520,6 +30433,9 @@ msgstr "dyrektywa podana w formularzu HTML"
 
 msgid "disabled"
 msgstr "wyłączone"
+
+msgid "disk"
+msgstr ""
 
 msgid "dnsmasq ProxyDHCP example"
 msgstr ""
@@ -29639,9 +30555,6 @@ msgstr "znaleziono"
 
 msgid "from now"
 msgstr "od teraz"
-
-msgid "function on client computers."
-msgstr "funkcja na komputerach klienckich."
 
 msgid "further cycles"
 msgstr "kolejne cykle"
@@ -30025,11 +30938,18 @@ msgstr "wymaga FOG %s lub nowszego; ten serwer ma wersję %s"
 msgid "needs these plugins active first: %s"
 msgstr "wymaga wcześniejszej aktywacji wtyczek: %s"
 
+#, fuzzy
+msgid "network"
+msgstr "Sieć (MB/s)"
+
 msgid "never"
 msgstr "nigdy"
 
 msgid "never reported"
 msgstr "nigdy nie zgłoszono"
+
+msgid "no .mntcheck file (is the storage mounted?)"
+msgstr ""
 
 msgid "no answer"
 msgstr ""
@@ -30068,11 +30988,19 @@ msgstr "brak ID wiersza po zapisie"
 msgid "no rule matches"
 msgstr "Wyniki pogrupowane."
 
+#, fuzzy
+msgid "no storage account"
+msgstr "Węzły magazynu"
+
 msgid "nodes containing this image"
 msgstr "węzły zawierające ten obraz"
 
 msgid "not built yet"
 msgstr "jeszcze nie zbudowano"
+
+#, fuzzy
+msgid "not compared"
+msgstr "nie zmierzono"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -30105,6 +31033,9 @@ msgstr "Konta ntfy"
 
 msgid "ntfy Management"
 msgstr "Zarządzanie ntfy"
+
+msgid "null for the folder of the node when it has no record."
+msgstr ""
 
 msgid "object"
 msgstr "obiekt"
@@ -30177,9 +31108,6 @@ msgstr "na komputer"
 #, fuzzy
 msgid "permanently"
 msgstr "Błąd usuwania"
-
-msgid "please see the hosts service settings section."
-msgstr "zobacz sekcję ustawień usługi komputerów."
 
 msgid "present"
 msgstr "obecny"
@@ -30281,9 +31209,6 @@ msgstr "Nie udało się usunąć instancji agenta."
 msgid "shares is null unless you own the filter: being shared WITH one does not entitle you to see who else it went to. A filter that does not exist and one belonging to somebody else both answer 404, deliberately, so an id cannot be used to probe for other people's filters."
 msgstr "shares ma wartość null, jeśli nie jesteś właścicielem filtra: sam dostęp do filtra nie daje prawa do poznania wszystkich odbiorców. Zarówno nieistniejący filtr, jak i filtr innej osoby zwracają celowo 404, aby nie można było sprawdzać cudzych filtrów przez zgadywanie ID."
 
-msgid "short"
-msgstr "krótki"
-
 #. translators: %s is who sees a menu item, such as "Registered Hosts"
 #, fuzzy, php-format
 msgid "shown only with \"%s\""
@@ -30336,6 +31261,9 @@ msgstr ""
 #, php-format
 msgid "stale sender reference cleared"
 msgstr "wyczyszczono nieaktualne odwołanie do nadawcy"
+
+msgid "storagePoolID must be the ID of a storage pool, or null for the default pool."
+msgstr ""
 
 msgid "structural repair(s) applied"
 msgstr "zastosowano naprawy strukturalne"
@@ -30399,6 +31327,14 @@ msgstr "miejsce zajmowane przez ten obraz na serwerze."
 #, fuzzy
 msgid "the database could not be read"
 msgstr "Nie udało się odczytać archiwum."
+
+#, fuzzy
+msgid "the delete could not start"
+msgstr "Nie udało się odczytać archiwum."
+
+#, fuzzy
+msgid "the delete did not end"
+msgstr "Archiwum nie zostało rozpakowane zgodnie z oczekiwaniami."
 
 msgid "the file cannot be read"
 msgstr "nie można odczytać pliku"
@@ -30699,6 +31635,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "A location already exists with this name!"
 #~ msgstr "Lokalizacja o tej nazwie już istnieje!"
 
+#~ msgid "A module already exists with this name!"
+#~ msgstr "Moduł o tej nazwie już istnieje!"
+
 #, fuzzy
 #~ msgid "A snapin was created."
 #~ msgstr "Brak powiązanych pakietów"
@@ -30719,9 +31658,6 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "Add Storage Group"
 #~ msgstr "Dodaj grupę magazynowania"
 
-#~ msgid "Add Storage Node"
-#~ msgstr "Dodaj węzeł magazynowania"
-
 #, fuzzy
 #~ msgid "Add a manufacturer"
 #~ msgstr "Producent obudowy"
@@ -30731,6 +31667,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "Add location failed!"
 #~ msgstr "Nie udało się dodać: lokalizacja!"
+
+#~ msgid "Add module failed!"
+#~ msgstr "Nie udało się dodać: moduł!"
 
 #~ msgid "Advanced"
 #~ msgstr "Zaawansowane"
@@ -30837,6 +31776,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "Click "
 #~ msgstr "Kliknij "
 
+#~ msgid "Click Here"
+#~ msgstr "Kliknij tutaj"
+
 #~ msgid "Client"
 #~ msgstr "Klient"
 
@@ -30848,6 +31790,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "Configuration Save"
 #~ msgstr "Zapis konfiguracji"
+
+#~ msgid "Confirm you would like to delete this module"
+#~ msgstr "Potwierdź usunięcie tego modułu"
 
 #, fuzzy
 #~ msgid "Confirm your FOG account"
@@ -30862,6 +31807,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "Create New Location"
 #~ msgstr "Dodaj nową lokalizację"
+
+#~ msgid "Create New Module"
+#~ msgstr "Utwórz nowy moduł"
 
 #, fuzzy
 #~ msgid "Create host"
@@ -30949,6 +31897,10 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "Export Locations"
 #~ msgstr "Eksportuj lokalizacje"
 
+#, fuzzy
+#~ msgid "Export Module"
+#~ msgstr "Eksport zakończony"
+
 #~ msgid "FOG Client Wiki"
 #~ msgstr "Wiki klienta FOG"
 
@@ -31007,6 +31959,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "Generated from this server's own routing and model metadata, so it describes the classes and routes this install exposes. The raw document is at %s."
 #~ msgstr "Wygenerowano na podstawie tras i metadanych modeli tego serwera, więc dokument opisuje klasy i endpointy udostępniane przez tę instalację. Surowy dokument znajduje się pod %s."
 
+#~ msgid "Global Module Settings"
+#~ msgstr "Globalne ustawienia modułów"
+
 #~ msgid "Graphical"
 #~ msgstr "Graficzny"
 
@@ -31047,6 +32002,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "If you add a blank node"
 #~ msgstr "Jeśli dodasz pusty węzeł"
 
+#~ msgid "If you are looking to configure settings for a specific host"
+#~ msgstr "Jeśli szukasz ustawień konkretnego komputera"
+
 #~ msgid "If you would like to backup your"
 #~ msgstr "Jeśli chcesz wykonać kopię zapasową swojego"
 
@@ -31074,6 +32032,10 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "Import Locations"
 #~ msgstr "Importuj lokalizacje"
+
+#, fuzzy
+#~ msgid "Import Module"
+#~ msgstr "Import nie powiódł się"
 
 #~ msgid "Import a new Plugin"
 #~ msgstr "Importuj nową wtyczkę"
@@ -31131,6 +32093,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #, fuzzy
 #~ msgid "List All Locations"
 #~ msgstr "Lista wszystkich: pakiety"
+
+#~ msgid "List All Modules"
+#~ msgstr "Lista wszystkich: moduły"
 
 #~ msgid "Location"
 #~ msgstr "Lokalizacja"
@@ -31214,6 +32179,30 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "Module"
 #~ msgstr "Moduł"
 
+#~ msgid "Module Create Fail"
+#~ msgstr "Nie udało się utworzyć: moduł"
+
+#~ msgid "Module Create Success"
+#~ msgstr "Pomyślnie utworzono: moduł"
+
+#~ msgid "Module Default?"
+#~ msgstr "Moduł domyślny?"
+
+#~ msgid "Module Description"
+#~ msgstr "Opis modułu"
+
+#~ msgid "Module Management"
+#~ msgstr "Zarządzanie: moduły"
+
+#~ msgid "Module Short Name"
+#~ msgstr "Skrócona nazwa modułu"
+
+#~ msgid "Module added!"
+#~ msgstr "Dodano: moduł!"
+
+#~ msgid "Module update failed!"
+#~ msgstr "Aktualizacja modułu nie powiodła się!"
+
 #, fuzzy
 #~ msgid "More than one hardware model matches this computer."
 #~ msgstr "Obraz nie istnieje."
@@ -31291,6 +32280,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "Please confirm you want to delete"
 #~ msgstr "Potwierdź zamiar usunięcia"
+
+#~ msgid "Please use another module name"
+#~ msgstr "Użyj innej nazwy modułu"
 
 #~ msgid "Port is not valid ldap/ldaps port"
 #~ msgstr "Port nie jest prawidłowym portem LDAP/LDAPS"
@@ -31385,8 +32377,14 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "Server Shell"
 #~ msgstr "Powłoka serwera"
 
+#~ msgid "Service Configuration"
+#~ msgstr "Konfiguracja usług"
+
 #~ msgid "Session timeout"
 #~ msgstr "Upłynął czas sesji"
+
+#~ msgid "Short Name"
+#~ msgstr "Skrócona nazwa"
 
 #~ msgid "Should anything go wrong"
 #~ msgstr "Jeśli coś pójdzie nie tak"
@@ -31440,9 +32438,6 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "Storage Group deleted"
 #~ msgstr "Usunięto grupę magazynowania"
-
-#~ msgid "Storage Group not found"
-#~ msgstr "Nie znaleziono grupy magazynu"
 
 #~ msgid "Storage Management"
 #~ msgstr "Zarządzanie magazynowaniem"
@@ -31532,8 +32527,16 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "The request is dismissed."
 #~ msgstr "Nieprawidłowa treść żądania."
 
-#~ msgid "The storage groups associated storage node is not valid"
-#~ msgstr "Węzeł magazynu przypisany do grupy magazynu jest nieprawidłowy"
+#, fuzzy
+#~ msgid "The requested default storage pool is unavailable on this node"
+#~ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
+#~ msgid "The settings tend to be global which affects all hosts."
+#~ msgstr "Ustawienia mają zwykle charakter globalny i wpływają na wszystkie komputery."
+
+#, fuzzy, php-format
+#~ msgid "The upload is kept in %s. Nothing was moved or deleted."
+#~ msgstr "Zapisany filtr."
 
 #, fuzzy
 #~ msgid "The user search did not match exactly one entry"
@@ -31544,6 +32547,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "Do tego komputera nie przypisano żadnych pakietów"
+
+#~ msgid "There you can download utilities such as FOG Prep"
+#~ msgstr "Tam możesz pobrać narzędzia, takie jak FOG Prep"
 
 #, fuzzy
 #~ msgid "This FOG server"
@@ -31576,6 +32582,12 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "This version of FOG has no network scopes."
 #~ msgstr "Obraz nie istnieje."
 
+#~ msgid "This will allow you to configure how services"
+#~ msgstr "Pozwala skonfigurować sposób działania usług"
+
+#~ msgid "To get started please select an item from the menu."
+#~ msgstr "Aby rozpocząć, wybierz element z menu."
+
 #~ msgid "Too many MACs"
 #~ msgstr "Za dużo adresów MAC"
 
@@ -31584,6 +32596,10 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "Unable to delete file data"
 #~ msgstr "Nie można usunąć danych pliku"
+
+#, fuzzy
+#~ msgid "Unable to end the upload token of the task"
+#~ msgstr "Nie można zaktualizować zadania"
 
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
@@ -31613,6 +32629,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "Use extreme caution with this setting"
 #~ msgstr "Zachowaj szczególną ostrożność przy tym ustawieniu"
+
+#~ msgid "Use the following link to go to the client page."
+#~ msgstr "Użyj poniższego odnośnika, aby przejść do strony klienta."
 
 #~ msgid "User Administration"
 #~ msgstr "Administracja użytkownikami"
@@ -31655,6 +32674,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "and set it to master"
 #~ msgstr "i ustaw go jako główny"
 
+#~ msgid "and the FOG client."
+#~ msgstr "i klient FOG."
+
 #~ msgid "between different sites"
 #~ msgstr "między różnymi lokalizacjami"
 
@@ -31666,6 +32688,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "failed to execute, image file"
 #~ msgstr "nie udało się uruchomić — plik obrazu"
+
+#~ msgid "function on client computers."
+#~ msgstr "funkcja na komputerach klienckich."
 
 #~ msgid "host is"
 #~ msgstr "komputer jest"
@@ -31727,6 +32752,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "or this is a new FOG installation"
 #~ msgstr "albo jest to nowa instalacja FOG"
 
+#~ msgid "please see the hosts service settings section."
+#~ msgstr "zobacz sekcję ustawień usługi komputerów."
+
 #~ msgid "previous install if needed"
 #~ msgstr "poprzednią instalację, jeśli to konieczne"
 
@@ -31739,6 +32767,9 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "seconds ago"
 #~ msgstr "sekund temu"
+
+#~ msgid "short"
+#~ msgstr "krótki"
 
 #~ msgid "sites with clients moving back and forth"
 #~ msgstr "lokalizacje, między którymi przemieszczają się klienci"
