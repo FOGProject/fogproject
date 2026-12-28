@@ -264,6 +264,21 @@ $rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpNodeID = 1 AND sn
 $index->invoke($worker, $master, [2]);
 $t->check('an image without its own pool and with no placement stops the sweep', [] === $sweeps($worker) && [] === $worker->launches);
 
+// A record for the node's own folder is no additional pool (#3995).
+$toOwn = 'UPDATE imageOnNode SET ionPathID = (SELECT snpID FROM storageNodePaths WHERE snpNodeID = 1 AND snpDefault = 1)';
+$worker = $pooled();
+$rig->sql($toOwn);
+$rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpNodeID = 1 AND snpDefault = 1');
+$index->invoke($worker, $master, [2]);
+$t->check('an image with a record for the own folder, which is off, stops the sweep too', [] === $sweeps($worker) && [] === $worker->launches);
+$worker = $pooled();
+$rig->sql($toOwn);
+$rig->put('n1/office/d1p1.img');
+touch($rig->root . '/n1/office/d1p1.img', time() - 180);
+$index->invoke($worker, $master, [2]);
+$t->check('an old Verified row starts the index of an image with a record for the own folder',
+    [[$master->ftppath, 2, ['index-checked', 'office', 'd1p1.img']]] === $worker->launches && [null] === $worker->uuids);
+
 // An unusable pool: one line for the reason, one try for each look.
 $serve = new \ReflectionMethod(ImageVerify::class, 'serveNodeRequests');
 $serve->setAccessible(true);

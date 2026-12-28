@@ -17,6 +17,7 @@ use FOG\Items\Image;
 use FOG\Items\RecycleBin;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
+use FOG\Items\User;
 use FOG\Managers\ImageRestoreManager;
 use FOG\Net\UploadToken;
 use FOG\Router\HTTPResponseCodes;
@@ -108,20 +109,21 @@ class StoragePaths extends FOGBase
         $path = (string)$row[$pool . 'Path'];
         $ftpPath = (string)$row[$pool . 'FtpPath'];
         $uuid = $row[$pool . 'Uuid'] ?? null;
-        $managed = self::isManaged($row, $pool);
-        $legacy = self::samePath($path, (string)$row['legacyPath']) && self::samePath($ftpPath, (string)$row['legacyFtpPath']);
+        $legacy = self::isOwnRow($row, $pool);
+        // The node's own folder works as a link, with no UUID and with no
+        // .mntcheck, also when a change of the default gave its images a
+        // record (#3995).
+        $managed = !$legacy && self::isManaged($row, $pool);
         if ($checkLocalMount && $managed) {
-            // The node's own folder works as a link and with no UUID, also when
-            // a change of the default gave its images a record (#3995).
-            if (!$legacy) {
-                $root = rtrim($path, '/');
-                if (realpath($root) !== $root) {
-                    throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $path));
-                }
-                if (null === $uuid) {
-                    throw new \RuntimeException(sprintf(_('No filesystem UUID recorded for storage path %s'), $path));
-                }
+            $root = rtrim($path, '/');
+            if (realpath($root) !== $root) {
+                throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $path));
             }
+            if (null === $uuid) {
+                throw new \RuntimeException(sprintf(_('No filesystem UUID recorded for storage path %s'), $path));
+            }
+        }
+        if ($checkLocalMount && ($managed || 'pool' === $pool)) {
             self::assertFilesystem($path, $uuid);
         }
         return [
@@ -249,11 +251,11 @@ class StoragePaths extends FOGBase
         return $unsure;
     }
 
-    /** Does this node have a pool chosen for this image, usable or not? */
+    /** Does this node have an additional pool chosen for this image, usable or not? */
     public static function isAssigned(int $imageID, int $nodeID): bool
     {
         $row = self::selection($imageID, $nodeID);
-        return $row && 'pool' === self::selectedPool($row);
+        return $row && 'pool' === self::selectedPool($row) && !self::isOwnRow($row, 'pool');
     }
 
     /**
@@ -424,16 +426,28 @@ class StoragePaths extends FOGBase
         }, array_values(array_unique($groups)));
     }
 
-    /** The legacy root is selected only when there is no explicit or configured default pool. */
+    /**
+     * The legacy root is selected when there is no explicit or configured
+     * default pool. An external node has no pools, so there a record for its own
+     * folder is the legacy root too.
+     */
     private static function selectedPool(array $row): string
     {
-        if (null !== $row['imageID']) {
+        $isExternal = (bool)(int)$row['isExternal'];
+        if (null !== $row['imageID'] && !($isExternal && !(int)$row['moving'] && self::isOwnRow($row, 'pool'))) {
             return 'pool';
         }
-        return (int)$row['isExternal'] || null === $row['defaultPath'] ? 'legacy' : 'default';
+        return $isExternal || null === $row['defaultPath'] ? 'legacy' : 'default';
     }
 
-    /** A pool explicitly assigned to an image is managed even if it uses the legacy path. */
+    /** Does a selection have both paths of its node, so that it is the node's own folder? */
+    private static function isOwnRow(array $row, string $pool): bool
+    {
+        return self::samePath((string)$row[$pool . 'Path'], (string)$row['legacyPath'])
+            && self::samePath((string)$row[$pool . 'FtpPath'], (string)$row['legacyFtpPath']);
+    }
+
+    /** A pool explicitly assigned to an image is managed also when it has only one of the two paths of the node. */
     private static function isManaged(array $row, string $pool): bool
     {
         return 'pool' === $pool || rtrim((string)$row[$pool . 'Path'], '/') !== rtrim((string)$row['legacyPath'], '/');
@@ -1549,8 +1563,10 @@ class StoragePaths extends FOGBase
      */
     public static function overlapText(string $path, array $store, int $nodeID): string
     {
+        // The installer and a service have no user to hide a name from.
+        $isHidden = self::$FOGUser instanceof User && self::$FOGUser->isValid() && !Authorization::can('storagenode.view');
         foreach ([$nodeID, (int)$store['node']] as $id) {
-            if (!Authorization::objectInScope('storagenode', $id)) {
+            if ($isHidden || !Authorization::objectInScope('storagenode', $id)) {
                 return _('A folder of this storage node overlaps a folder of another storage node on the same machine. One must not be inside the other.');
             }
         }
@@ -1771,7 +1787,7 @@ class StoragePaths extends FOGBase
     }
 
     /** Are two paths the same text, with no look at a slash at the end? */
-    private static function samePath(string $one, string $two): bool
+    public static function samePath(string $one, string $two): bool
     {
         return rtrim($one, '/') === rtrim($two, '/');
     }

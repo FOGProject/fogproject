@@ -44,6 +44,9 @@ use FOG\Items\TaskState;
 use FOG\Items\User;
 use FOG\Managers\ImageRestoreManager;
 use FOG\Router\MetricsCache;
+use FOG\Service\FOGService;
+use FOG\Service\ImagePull;
+use FOG\Service\ImageVerify;
 use FOG\Service\NodeWrites;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
@@ -778,10 +781,12 @@ $external = static function () use ($save) {
     $save(4, ['isExternal' => 1]);
 };
 $is('a record that overlaps a pool of a node that the user sees: the refusal names it', 409, $overlap, $external);
-$hidden = [['storagenode', 3]];
-$got = $refusal($external);
-$t->check('...and names nothing of a hidden one, got ' . json_encode($got), null !== $got && 409 === $got[0]
-    && false !== strpos($got[1], 'overlaps a folder of another storage node') && !preg_match('~store2|/data~', $got[1]));
+foreach (['of a hidden one' => [$plain, [['storagenode', 3]]], 'without storagenode.view' => [['storagenode.edit'], []]] as $name => [$held, $hidden]) {
+    $perms($held);
+    $got = $refusal($external);
+    $t->check("...and names nothing $name, got " . json_encode($got), null !== $got && 409 === $got[0]
+        && false !== strpos($got[1], 'overlaps a folder of another storage node') && !preg_match('~store2|/data~', $got[1]));
+}
 $hidden = [];
 $perms(['*']);
 $pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '192.0.2.4' WHERE ngmID = 4");
@@ -877,13 +882,33 @@ $t->check('...changes nothing', $before === $rows() && $places === $column('SELE
 findmntStub($dir . '/bin');
 mkdir($dir . '/own');
 symlink($dir . '/own', $dir . '/link');
+symlink($dir . '/own', $dir . '/ftp');
+/** Each folder that a reader of the placement of image 1 gets, on the node and from another machine. */
+$readers = static function (): array {
+    $node = new StorageNode(3);
+    $service = (new \ReflectionClass(ImageVerify::class))->newInstanceWithoutConstructor();
+    $pull = (new \ReflectionClass(ImagePull::class))->newInstanceWithoutConstructor();
+    $replica =new \ReflectionMethod(FOGService::class, 'imageReplicaPlacement');
+    if (PHP_VERSION_ID < 80100) {
+        $replica->setAccessible(true);
+    }
+    $record = (object)['id' => 3];
+    return [
+        'boot menu, multicast, verify' => [StoragePaths::placement(new Image(1), $node, true), StoragePaths::placement(new Image(1), $node)],
+        'replication source and target' => [$replica->invoke($service, new Image(1), $record, true), $replica->invoke($service, new Image(1), $record, false)],
+        'pull' => $pull->receiverRoot($record, 1),
+        'capture' => StoragePaths::capturePlacement(new Image(1), $node),
+        'sweep' => StoragePaths::isAssigned(1, 3)
+    ];
+};
 foreach (['folder' => realpath($dir . '/own'), 'symbolic link' => $dir . '/link'] as $name => $root) {
     foreach (['a new default' => true, 'assignNewImage() of the default' => false] as $how => $isSwitch) {
         $reset();
-        $pdo->exec("UPDATE nfsGroupMembers SET ngmRootPath = '$root/', ngmFTPPath = '$root' WHERE ngmID = 3");
+        $pdo->exec("UPDATE nfsGroupMembers SET ngmRootPath = '$root/', ngmFTPPath = '$dir/ftp' WHERE ngmID = 3");
         $image(1);
-        $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault) VALUES (3, '$root', '$root', 1)");
+        $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault) VALUES (3, '$root', '$dir/ftp', 1)");
         $own = (int)$pdo->lastInsertId();
+        $implicit = $readers();
         $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpFilesystemUUID) VALUES (3, '/data/images', '/data/images', 'abcd-1234')");
         if ($isSwitch) {
             StoragePools::edit(3, (int)$pdo->lastInsertId(), ['default' => true]);
@@ -896,6 +921,13 @@ foreach (['folder' => realpath($dir . '/own'), 'symbolic link' => $dir . '/link'
         };
         $got = $refusal($local);
         $t->check("$how, own $name: works with no UUID, got " . json_encode($got), null === $got && $root === $local()['path']);
+        foreach (null === $got ? $readers() : [] as $reader => $answer) {
+            $t->check("$how, own $name: the same as with no record, for $reader: " . json_encode($answer), $implicit[$reader] === $answer);
+        }
+        $pdo->exec('UPDATE nfsGroupMembers SET ngmIsExternal = 1 WHERE ngmID = 3');
+        $got = $refusal($local);
+        $t->check("$how, own $name: works when the node is external, got " . json_encode($got), null === $got);
+        $pdo->exec('UPDATE nfsGroupMembers SET ngmIsExternal = 0 WHERE ngmID = 3');
         $pdo->exec("UPDATE storageNodePaths SET snpFilesystemUUID = 'abcd-1234' WHERE snpID = $own");
         $t->check("$how, own $name: works with its UUID", null === $refusal($local));
         $pdo->exec("UPDATE storageNodePaths SET snpFilesystemUUID = 'ffff-0000' WHERE snpID = $own");
@@ -906,6 +938,8 @@ foreach (['folder' => realpath($dir . '/own'), 'symbolic link' => $dir . '/link'
 $pdo->exec("UPDATE storageNodePaths SET snpPath = '$dir/link', snpFtpPath = '$dir/link' WHERE snpID = $own");
 $pdo->exec('UPDATE nfsGroupMembers SET ngmRootPath = "/images", ngmFTPPath = "/images" WHERE ngmID = 3');
 $is('an additional pool that is a link is refused', 0, 'is unavailable', $local);
+$t->check('an additional pool is managed, and is one for the sweep', StoragePaths::placement(new Image(1), new StorageNode(3))['managed']
+    && StoragePaths::isAssigned(1, 3));
 $pdo->exec("UPDATE storageNodePaths SET snpPath = '" . realpath($dir . '/own') . "', snpFilesystemUUID = NULL WHERE snpID = $own");
 $is('an additional pool with no UUID is refused', 0, 'No filesystem UUID recorded', $local);
 

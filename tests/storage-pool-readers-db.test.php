@@ -411,6 +411,7 @@ foreach ([
     ],
     'an external node' => ["$noImage; $toThird; $external", $main, ''],
     'on a pool of a node that is external now' => [$external, null, 'disabled'],
+    'on the main folder by choice, and external now' => ["UPDATE `imageOnNode` SET `ionPathID` = 1; $external", $main, ''],
 ] as $what => list($change, $root, $refusal)) {
     $seed();
     // The FTP path of the main folder has another name than its root path.
@@ -425,7 +426,7 @@ foreach ([
         $placed = null;
     }
     $row = array_column($copies->invoke(null, 5), null, 'iid')[1];
-    $want = $main === $root && 'on the main folder by choice' !== $what ? "$main/." : $root;
+    $want = $main === $root ? "$main/." : $root;
     $t->check(
         "chunk index list, $what: " . json_encode([$row['root'], $row['refusal'], $placed]),
         $want === $row['root'] && $placed === $row['root']

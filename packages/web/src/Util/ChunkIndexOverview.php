@@ -148,7 +148,7 @@ class ChunkIndexOverview extends FOGBase implements BackgroundOperationProvider
             . '`ngmMemberName` AS `node`, `ngmHostname` AS `host`, '
             . '`ngmRootPath` AS `nodePath`, `ngmFTPPath` AS `nodeFtpPath`, `ngmIsExternal` AS `external`, '
             . '`ionImageID` AS `placed`, `ionMoving` AS `moving`, '
-            . '`p`.`snpPath` AS `poolPath`, `p`.`snpEnabled` AS `poolEnabled`, '
+            . '`p`.`snpPath` AS `poolPath`, `p`.`snpFtpPath` AS `poolFtpPath`, `p`.`snpEnabled` AS `poolEnabled`, '
             . '`d`.`snpPath` AS `defaultPath`, `d`.`snpFtpPath` AS `defaultFtpPath`, `d`.`snpEnabled` AS `defaultEnabled`, '
             . '`ngmIsEnabled` AS `enabled`, '
             . '`ivGeneration` AS `verifiedGeneration`, `ivState` AS `verification` '
@@ -190,8 +190,14 @@ class ChunkIndexOverview extends FOGBase implements BackgroundOperationProvider
             if ((int)$copy['moving']) {
                 return ['root' => null, 'refusal' => 'unknown'];
             }
+            // A record for the node's own folder is no additional pool.
+            $isOwn = StoragePaths::samePath((string)$copy['poolPath'], (string)$copy['nodePath'])
+                && StoragePaths::samePath((string)$copy['poolFtpPath'], (string)$copy['nodeFtpPath']);
+            if ($external && $isOwn) {
+                return ['root' => (string)$copy['nodeFtpPath'], 'refusal' => ''];
+            }
             $isUsable = !$external && (int)$copy['poolEnabled'] && '' !== (string)$copy['poolPath'];
-            return ['root' => $isUsable ? $copy['poolPath'] : null, 'refusal' => 'disabled'];
+            return ['root' => $isUsable ? $copy[$isOwn ? 'poolFtpPath' : 'poolPath'] : null, 'refusal' => 'disabled'];
         }
         if ($external || null === $copy['defaultPath']) {
             return ['root' => (string)$copy['nodeFtpPath'], 'refusal' => ''];
