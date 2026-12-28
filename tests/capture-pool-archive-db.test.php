@@ -397,7 +397,7 @@ $t->check('and it is not asked about generations; got ' . json_encode($asked), [
 
 // ---- 3. The keep number goes from 0 to 2 while the capture runs. -----------
 $kept = static function () use (&$pool): string {
-    return ' The upload is kept in ' . $pool . '/dev. Nothing was moved or deleted.';
+    return ' The upload is kept in ' . $pool . '/dev for at least 7 days after the upload. Nothing was moved or deleted.';
 };
 $capture('three');
 [$id] = $task();
@@ -448,7 +448,7 @@ foreach (['assigned to the pool' => true, 'on the pool only because it is the de
     $t->check("an image $label: got $answer / $refused", $isPlaced
         ? '##' === $answer && '' === $refused && $holds($pool . '/path10', 'one')
         : 0 === strpos($refused, 'This capture does not go to the storage pool that its image uses')
-            && "The capture placement changed. The upload remains in $pool/dev and Current was not moved." === $answer
+            && "The capture placement changed. The upload remains in $pool/dev for at least 7 days after the upload, and Current was not moved." === $answer
             && $was === PoolWorld::tree($w->dir) && [3, false] === $state($id));
 }
 
