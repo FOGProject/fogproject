@@ -92,7 +92,8 @@ const open = (renderPage = () => {}) => {
         );
         request.breaks = (answer = { status: 0 }) => end('fail', [answer, 'error', '']);
         request.abort = () => end('fail', [{ status: 0 }, 'abort', 'abort']);
-        settings.beforeSend(request);
+        // jQuery upper-cases the method and gives it as `type`.
+        settings.beforeSend(request, { type: (options.type || options.method || 'GET').toUpperCase() });
         tab.requests.push(request);
         return request;
     };
@@ -173,6 +174,18 @@ for (const [what, answer, toast] of answers) {
     seen.length = 0;
     tab.tick();
     same('then only the timer of the new page runs', ['new page'], seen);
+}
+
+// A save that starts while the next page loads is not cut off.
+{
+    const tab = open();
+    const load = tab.click('?node=image');
+    const save = tab.$.ajax('save', { type: 'post' });
+    const read = tab.$.ajax('read');
+    load.answer('new');
+    same('a new page ends the reads of the old one, not its saves', [false, true], [save.over, read.over]);
+    tab.click('?node=host');
+    same('the save is still in the list for the next page load', true, save.over);
 }
 
 // A signed-out answer: a full navigation, and the old page is not touched.

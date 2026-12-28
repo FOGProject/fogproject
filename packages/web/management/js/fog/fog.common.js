@@ -8446,18 +8446,25 @@ var AJAX_PAGE_LOADING_ENABLED = true;
  */
 $.xhrPool = { pool: [] };
 
-$.xhrPool.abortAll = function() {
+$.xhrPool.abortAll = function(readsOnly) {
   // The list is emptied first: an abort runs the handlers of that request,
   // and one that starts a new request must not lose it from the list.
-  var pool = this.pool;
-  this.pool = [];
+  var pool = this.pool, kept = [];
+  this.pool = kept;
   pool.forEach(function(jqXHR) {
+    if (readsOnly && jqXHR.fogMethod !== 'GET') {
+      kept.push(jqXHR);
+      return;
+    }
     jqXHR.abort();
   });
 };
 
 $.ajaxSetup({
-  beforeSend: function(jqXHR) { $.xhrPool.pool.push(jqXHR); }, //  annd connection to list
+  beforeSend: function(jqXHR, options) { //  add connection to list
+    jqXHR.fogMethod = options.type;
+    $.xhrPool.pool.push(jqXHR);
+  },
   complete: function(jqXHR) {
     if($.xhrPool == null) return;
     var i = $.xhrPool.pool.indexOf(jqXHR);   //  get index for current connection completed
@@ -9111,8 +9118,9 @@ function clearAllIntervals(){
         return;
       }
       // End the old page: what it started while this one loaded, then its
-      // timers, so that neither meets the new content.
-      $.xhrPool.abortAll();
+      // timers, so that neither meets the new content. Reads only: a save that
+      // the user started meanwhile ends, and says how it ended.
+      $.xhrPool.abortAll(true);
       clearAllIntervals();
       var ajaxPageWrapper = $("#ajaxPageWrapper");
       ajaxPageWrapper.empty().html(data);
