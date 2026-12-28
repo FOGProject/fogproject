@@ -2809,13 +2809,14 @@ class StorageNodeManagement extends FOGPage
                 . \Initiator::e($offer['newKey'] . ' (' . $offer['newType'] . ')') . '</code><br>'
                 . \Initiator::e($time($offer['newSince'])) . '</dd></dl><p>'
                 . _('Compare the new key with the one that the server shows.') . '</p>'
-                // The end of the id hides it from a user who may not edit.
-                . self::makeButton(
+                // The key decides which server gets the storage password, as
+                // the address does (StorageNode::FULL_ACCESS_FIELDS).
+                . (Authorization::can('*') ? self::makeButton(
                     'accept-ssh-host-key-' . $n . '-save',
                     _('Accept new key'),
                     'btn btn-primary accept-ssh-host-key',
                     'type="button" data-key="' . \Initiator::e($offer['newKey']) . '"'
-                )
+                ) : '<p class="mb-0">' . _('A user with full access can accept the new key.') . '</p>')
                 . '</div>';
         }
         return $html;
@@ -2835,8 +2836,9 @@ class StorageNodeManagement extends FOGPage
      * Accepts the SSH host key that the page showed, in place of the
      * remembered one (ADR 0070).
      *
-     * The sub takes storagenode.edit on a POST (Authorization::_subToAction).
-     * It is no API action, like approvekey and confirmpin: the safety is a
+     * The sub takes storagenode.edit on a POST (Authorization::_subToAction),
+     * and the accept itself takes full access, like a change of the address: it
+     * decides which server gets the storage password. It is no API action, like approvekey and confirmpin: the safety is a
      * person who compares the key with the server.
      *
      * @return void
@@ -2848,6 +2850,10 @@ class StorageNodeManagement extends FOGPage
         static::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
+            Authorization::assertPermission(
+                '*',
+                _('Only a user with full access can accept the SSH host key of a storage node.')
+            );
             $posted = (string)self::rawRequestParam('key', '');
             // One transaction: no accepted key without its audit row.
             self::$DB->transaction(function () use ($posted): void {
@@ -2865,7 +2871,7 @@ class StorageNodeManagement extends FOGPage
                         'subjectType' => 'storagenode',
                         'subjectID' => $id,
                         'subjectLabel' => (string)$this->obj->get('name'),
-                        'permission' => 'storagenode.edit',
+                        'permission' => '*',
                         'outcome' => Audit::ALLOWED,
                         'renderable' => 1,
                         'text' => $change

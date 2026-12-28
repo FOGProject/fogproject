@@ -24,7 +24,7 @@ gets no password and no key signature.
 - **When the keys cannot be read, FOG does not sign in.** So between a code update
   and its schema step, FOG signs in to no node.
 - **"Accept new key" on the storage node page** replaces a remembered key. It takes
-  `storagenode.edit`, and only the key that the page shows. It writes an audit row
+  full access (`*`), and only the key that the page shows. It writes an audit row
   with both fingerprints.
 - **The API has no such action.** The safety is a person who compares the
   fingerprint with the one that the server shows. An API client would copy it from
@@ -90,6 +90,8 @@ list of allowed folders, because it does not know a pool that is about to be add
 - **The other key and the stored password still give a shell.** Since 2026-12-28 SSH
   checks the host key when one is saved. The first contact with a server that reports
   no key is not checked, and neither is an address that no node record has.
+  Only a user with full access can accept a changed key: it decides which server
+  gets the password, as the address of the node does.
 - **FTP replication sends the same password without a check** of the server.
 - **The first node key of a record is accepted** with the shared storage password
   and the right source address (ADR 0059). The host keys are as good as that.

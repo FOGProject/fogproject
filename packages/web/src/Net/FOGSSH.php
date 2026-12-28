@@ -372,6 +372,9 @@ class FOGSSH
             $this->_lastFailure = 'hostkey';
             $this->_savedKeys = SshKnownKeys::at((string)$host);
             $this->_lastFailure = 'connect';
+            // A client that is used again must not keep the SFTP handle of the
+            // server before: file calls would go to that server.
+            $this->disconnect();
             $methods = null === $this->_savedKeys ? '' : SshKnownKeys::methods($this->_savedKeys);
             // ssh2_connect() takes no limit of its own: it uses
             // default_socket_timeout for the TCP connection. Set it for this

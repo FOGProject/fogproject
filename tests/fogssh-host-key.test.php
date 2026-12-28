@@ -423,6 +423,17 @@ namespace {
     $t->check('and it is the only one that counts', $out(hkConnect('10.9.0.7'), $notReported));
     $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.9.0.1' WHERE `ngmID` = 1");
 
+    // A client that is used again for another server.
+    hkServer([$ed => 'a']);
+    $again = hkConnect('10.9.0.99')[5];
+    $sftp = new \ReflectionProperty(FOGSSH::class, '_sftp');
+    if (PHP_VERSION_ID < 80100) {
+        $sftp->setAccessible(true);
+    }
+    $sftp->setValue($again, fopen('php://memory', 'r'));
+    $again->connect('10.9.0.98', 22);
+    $t->check('a second connect drops the SFTP handle of the first server', null === $sftp->getValue($again) && $again->isOpen());
+
     // ---- the page --------------------------------------------------------------
     /** Signs in user 2 with these permissions, or user 1 with full access. */
     function hkSignIn(?array $perms): void
@@ -482,10 +493,16 @@ namespace {
     $locked = hkRow();
     $t->check('a user who may not edit gets no active button', false === strpos($locked, $button) || 1 === preg_match('/<button[^>]*' . $button . '[^>]*(hidden|d-none)/', $locked));
     hkSignIn(['storagenode.view', 'storagenode.edit']);
-    $t->check('a user who may edit gets it', false !== strpos(hkRow(), $button));
-    hkSignIn(null);
-
+    $limited = hkRow();
+    $t->check(
+        'a user who may edit but has no full access gets the keys and who can accept them',
+        false === strpos($limited, $button) && false !== strpos($limited, hkShown($ed, 'b')) && false !== strpos($limited, 'full access')
+    );
     $accepted = $rows();
+    $t->check('and the accept of that user is refused', 403 === hkAccept(hkShown($ed, 'b')) && $accepted === $rows());
+    hkSignIn(null);
+    $t->check('a user with full access gets the button', false !== strpos(hkRow(), $button));
+
     $t->check('a request that fails the CSRF check accepts nothing', -1 === hkAccept(hkShown($ed, 'b'), HkNoCsrfPage::class) && $accepted === $rows());
     foreach (['nothing' => '', 'the old key' => hkShown($ed, 'a'), 'a key that nobody saw' => hkShown($ed, 'q')] as $label => $key) {
         $t->check("$label is not accepted", 409 === hkAccept($key) && $accepted === $rows());
