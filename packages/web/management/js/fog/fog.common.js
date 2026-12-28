@@ -9273,9 +9273,10 @@ function clearAllIntervals(){
   }
 
   window.onpopstate = function(event){
-    // Only the # changed: a jump on the page that is on the screen. While a
-    // page loads, that load decides what the screen shows, so load again.
-    if(!ajaxPageLoading && pageAddress() === shownPage) return;
+    // Only the # changed: a jump on the page that is on the screen. A menu
+    // click that still loads goes on. While Back or Forward loads, the screen
+    // is about to change, so the same address loads again.
+    if(!addressMoved && pageAddress() === shownPage) return;
     var target = event.state && event.state.target;
     var targetElement;
     if(target){

@@ -54,9 +54,10 @@ function back(what, address, state, want, shown = '?node=image') {
     [target, element.map((l) => l.href), push]
   );
   const pageAddress = () => window.location.pathname + window.location.search;
+  const on = new URL(page + shown);
   new Function('window', '$', 'doPageLoad', 'pageAddress', 'shownPage',
-    'var ajaxPageLoading = false, addressMoved = false;' + source[0]
-  )(window, $, doPageLoad, pageAddress, new URL(page + shown).pathname + new URL(page + shown).search);
+    'var addressMoved = false;' + source[0]
+  )(window, $, doPageLoad, pageAddress, on.pathname + on.search);
   window.onpopstate({state: state});
   const ok = JSON.stringify(loads) === JSON.stringify(want);
   failed += ok ? 0 : 1;
