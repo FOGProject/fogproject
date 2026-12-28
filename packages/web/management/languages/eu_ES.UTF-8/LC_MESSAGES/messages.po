@@ -12806,6 +12806,10 @@ msgid "Not deleting image folder %1$s on %2$s: could not check whether another i
 msgstr ""
 
 #, php-format
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) has the image path %5$s. It can use these files, because storage nodes can share one disk. Before you delete the folder by hand, check that the storage nodes of that image do not use the same disk."
+msgstr ""
+
+#, php-format
 msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it."
 msgstr ""
 
@@ -12815,6 +12819,10 @@ msgstr ""
 
 #, php-format
 msgid "Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s"
+msgstr ""
+
+#, php-format
+msgid "Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) names the file %5$s. It can use this file, because storage nodes can share one disk. Before you delete the file by hand, check that the storage nodes of that snapin do not use the same disk."
 msgstr ""
 
 #, php-format
