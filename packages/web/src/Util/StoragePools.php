@@ -297,21 +297,16 @@ class StoragePools extends FOGBase
      */
     public static function assignNewImage(int $imageID, array $groupIDs, ?int $nodeID, ?int $poolID): void
     {
-        foreach ($groupIDs as $groupID) {
-            // A server with no storage group gives the image the group 0. That
-            // refuses only a pool.
-            if (null === $poolID && (int)$groupID < 1) {
-                continue;
-            }
-            if (!self::_isSeen('storagegroup', (int)$groupID)) {
-                throw new \RuntimeException(_('This storage group was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
-            }
-        }
+        self::assertGroupsSeen($groupIDs);
         if (null !== $nodeID && !self::_isSeen('storagenode', $nodeID)) {
             throw self::_notFound();
         }
         if (null === $poolID) {
             return;
+        }
+        // A server with no storage group gives the image the group 0.
+        if (($groupIDs[0] ?? 0) < 1) {
+            throw new \RuntimeException(_('This storage group was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
         }
         if (null === $nodeID) {
             throw new \RuntimeException(
@@ -342,7 +337,7 @@ class StoragePools extends FOGBase
         $imageIDs = array_filter(array_unique(array_map('intval', $imageIDs)), static function (int $id): bool {
             return $id > 0;
         });
-        if (!$imageIDs || !self::_canHidePlace()) {
+        if (!$imageIDs || !self::canHidePlace()) {
             return null;
         }
         $groups = $flagged = [];
@@ -414,7 +409,7 @@ class StoragePools extends FOGBase
      */
     public static function assertGroupsSeen(array $groupIDs): void
     {
-        if (!self::_canHidePlace()) {
+        if (!self::canHidePlace()) {
             return;
         }
         foreach (array_unique($groupIDs) as $groupID) {
@@ -444,7 +439,7 @@ class StoragePools extends FOGBase
      */
     public static function writePlaces(array $imageIDs, callable $write): void
     {
-        if (!self::_canHidePlace()) {
+        if (!self::canHidePlace()) {
             $write();
             return;
         }
@@ -462,7 +457,7 @@ class StoragePools extends FOGBase
     }
 
     /** Can a storage group or a node be hidden from the user? */
-    private static function _canHidePlace(): bool
+    public static function canHidePlace(): bool
     {
         return Authorization::mayRefuseObject('storagegroup') || Authorization::mayRefuseObject('storagenode');
     }

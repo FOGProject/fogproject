@@ -8,6 +8,8 @@
  *    is refused, changes nothing and does not name the node;
  *  - a write that does not change the groups works, also with a hidden group;
  *  - the user can remove an image from a group;
+ *  - a create and an import check every group;
+ *  - a restore names the node of the archive only to a user who can see it;
  *  - with no such plugin every write works.
  *
  * The plugin here answers OBJECT_SCOPE_CHECK only. The page methods run in this
@@ -38,6 +40,7 @@ require_once __DIR__ . '/lib/pages-filter-input-array-fixture.php';
 use FOG\Items\Image;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\StorageGroupManagement;
+use FOG\Router\Route;
 
 /** The plugin that hides one record: `class:id`, or `class:id:lists` when it filters lists too. */
 class HiddenGroupPlugin
@@ -262,6 +265,21 @@ $adds['page: storage group, Images, make primary'] = [[2 => 0, 3 => 1], static f
 $adds['page: restore as a new image'] = [[2 => 0, 3 => 1], static function ($what) use ($post) {
     return $post('image', 1, '', ['imageid' => '1', 'generation' => '1'], $what, 'restoregenerationPost');
 }, [404, '']];
+// The flag is only cleared: group 2 is the lowest one, so it takes over.
+foreach ($legacy as $version => $path) {
+    $adds["$version PATCH of an association, no longer primary"] = [[2 => 0, 3 => 1], static function ($what) use ($api, $path) {
+        return $api('PATCH', "{$path}association/503", ['primary' => 0], $what);
+    }, [404, 'storage_pool.not_found']];
+}
+$adds['v2 PATCH of an association, no longer primary'] = [[2 => 0, 3 => 1], static function ($what) use ($api) {
+    return $api('PATCH', 'api/v2/image-associations/503', ['primary' => false], $what);
+}, [422, 'primary']];
+$adds['page: image, Storage Groups, no primary'] = [[2 => 0, 3 => 1], static function ($what) use ($post) {
+    return $post('image', 1, 'image-storagegroup', ['confirmprimary' => '1', 'primary' => ''], $what);
+}, [400, '']];
+$adds['page: storage group, Images, no longer primary'] = [[2 => 0, 3 => 1], static function ($what) use ($post) {
+    return $post('storagegroup', 3, 'storagegroup-image', ['confirmdelprimary' => '1', 'remitems' => ['1']], $what);
+}, [400, '']];
 
 $say = static function (array $got): string {
     return ', got ' . substr((string)json_encode($got), 0, 420);
@@ -393,6 +411,102 @@ foreach ($empties as $name => list($write, $status)) {
     $got = $write('storagenode:72');
     // The answer reads the primary group, which can write the row of group 1.
     $t->check("$name: no group left, and the default one is visible" . $say([$got, $links()]), $got[0] < 300 && [] === array_diff($links(), ['1:1:1']));
+}
+foreach ($legacy as $version => $path) {
+    $delete = static function ($what) use ($api, $path) {
+        return $api('DELETE', "{$path}association/503", null, $what);
+    };
+    foreach (HiddenGroupPlugin::FIRST as $what) {
+        $reset([3 => 1]);
+        $got = $delete($what);
+        $t->check("$version: DELETE of the last association, hidden $what: refused" . $say($got), 404 === $got[0]
+            && false !== strpos($got[1], '"storage_pool.not_found"') && 0 === preg_match('/store7|\b71\b/', $got[1]) && ['1:3:1'] === $links());
+    }
+    foreach (['', 'storagenode:72'] as $what) {
+        $reset([3 => 1]);
+        $got = $delete($what);
+        $t->check("$version: DELETE of the last association works, hidden: $what" . $say($got), $got[0] < 300 && [] === $links());
+    }
+    // The image was in the hidden group already.
+    foreach (HiddenGroupPlugin::SECOND as $what) {
+        $reset([2 => 0, 3 => 1]);
+        $got = $delete($what);
+        $t->check("$version: DELETE of an association beside a hidden $what works" . $say([$got, $links()]), $got[0] < 300 && ['1:2'] === $groupsOf($links()));
+    }
+}
+
+// ---- A create checks every group that it names, not only the primary one.
+$new = ['name' => 'New', 'path' => 'New', 'osID' => 1, 'imageTypeID' => 1, 'imagePartitionTypeID' => 1, 'storagegroups' => [1, 2]];
+foreach ($legacy + ['v2' => 'api/v2/images'] as $version => $path) {
+    $body = 'v2' === $version
+        ? ['name' => 'New', 'path' => 'New', 'osId' => 1, 'imageTypeId' => 1, 'imagePartitionTypeId' => 1, 'storageGroupIds' => [1, 2]]
+        : $new;
+    foreach (array_merge(HiddenGroupPlugin::FIRST, HiddenGroupPlugin::SECOND) as $what) {
+        $reset([3 => 1]);
+        $got = $api('POST', $path, $body, $what);
+        $t->check("$version: a create in groups 1 and 2, hidden $what: refused" . $say($got), ('v2' === $version ? 422 : 404) === $got[0]
+            && 0 === preg_match('/store7|\b7[12]\b/', $got[1]) && ['1:3:1'] === $links() && 1 === $images());
+    }
+    foreach (['', 'storagenode:73', 'storagegroup:3'] as $what) {
+        $reset([3 => 1]);
+        $got = $api('POST', $path, $body, $what);
+        $t->check("$version: a create in groups 1 and 2 works, hidden: $what" . $say($got), $got[0] >= 200 && $got[0] < 300 && 2 === $images() && 3 === count($links()));
+    }
+}
+
+// ---- An import. A hidden group is an unknown name there, so the image goes
+// to the default group.
+$import = static function (string $cell, string $what): string {
+    HiddenGroupPlugin::set($what);
+    list(, $body) = Route::importExportPage('image', 'import')->importText(
+        "name,path,osID,imageTypeID,imagePartitionTypeID,associations\nNew,New,1,1,1,$cell\n",
+        false
+    );
+    return (string)json_encode($body);
+};
+foreach ([
+    'a named group' => ['storagegroups:second', ['storagenode:72', 'storagenode:72:lists'], 'not found', ['2:1']],
+    'a second named group' => ['storagegroups:third|second', ['storagenode:72', 'storagenode:72:lists'], 'not found', ['2:0', '3:1']],
+    'the default group' => ['', ['storagenode:71', 'storagenode:71:lists', 'storagegroup:1'], 'not found', ['1:1']],
+    'the default group, for a hidden name' => ['storagegroups:first', ['storagenode:71', 'storagegroup:1'], 'not found', ['1:1']]
+] as $name => list($cell, $hidden, $text, $groups)) {
+    $made = static function () use ($pdo): array {
+        return $pdo->query('SELECT CONCAT_WS(":", igaStorageGroupID, IF(igaPrimary = 1, 1, 0)) FROM imageGroupAssoc WHERE igaImageID <> 1 ORDER BY 1')
+            ->fetchAll(\PDO::FETCH_COLUMN);
+    };
+    foreach ($hidden as $what) {
+        $reset([3 => 1]);
+        $got = $import($cell, $what);
+        $t->check("import, $name, hidden $what: the row fails" . $say([$got]), false !== strpos($got, $text)
+            && false !== strpos($got, 'Failed: 1.') && false === strpos($got, 'store7') && [] === $made() && 1 === $images());
+    }
+    $reset([3 => 1]);
+    $got = $import($cell, '');
+    $t->check("import, $name, works" . $say([$got, $made()]), 2 === $images() && $groups === $made());
+}
+
+// ---- The refusal of a restore names the node of the archive only to a user
+// who can see it.
+foreach ([
+    'unversioned' => static function ($what) use ($api) {
+        return $api('POST', 'image/1/generations/1/restore', null, $what);
+    },
+    'v1' => static function ($what) use ($api) {
+        return $api('POST', 'api/v1/image/1/generations/1/restore', null, $what);
+    },
+    'v2' => static function ($what) use ($api) {
+        return $api('POST', 'api/v2/image-restores', ['sourceImageId' => 1, 'generation' => 1], $what);
+    },
+    'page' => static function ($what) use ($post) {
+        return $post('image', 1, '', ['imageid' => '1', 'generation' => '1'], $what, 'restoregenerationPost');
+    }
+] as $name => $write) {
+    foreach (['' => true, 'storagenode:71' => true, 'storagenode:73' => false, 'storagenode:73:lists' => false] as $what => $isNamed) {
+        $reset([2 => 1]);
+        $got = $write((string)$what);
+        $t->check("$name: a restore from a node outside the groups, hidden: $what" . $say($got), 409 === $got[0]
+            && false !== strpos($got[1], 'The archive is ') && $isNamed === (false !== strpos($got[1], 'store73')) && 1 === $images());
+    }
 }
 
 $t->finish();

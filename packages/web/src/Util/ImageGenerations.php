@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\Util;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\Image;
@@ -381,11 +382,13 @@ class ImageGenerations extends FOGBase
             || !in_array((int)$Node->get('storagegroupID'), $imageGroups, true)
         ) {
             throw new \Exception(
-                sprintf(
-                    _('The archive is on %s, which is not the master node of '
-                    . 'one of this image\'s storage groups.'),
-                    (string)$Node->get('name')
-                ),
+                Authorization::objectInScope('storagenode', (int)$row['nodeID'])
+                    ? sprintf(
+                        _('The archive is on %s, which is not the master node of '
+                        . 'one of this image\'s storage groups.'),
+                        (string)$Node->get('name')
+                    )
+                    : _('The archive is not on the master node of one of this image\'s storage groups.'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
