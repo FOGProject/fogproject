@@ -96,8 +96,10 @@ final class SshKnownKeys extends FOGBase
         $address = self::_spelled($plain, $port);
         if (NodeWrites::active()) {
             // Not isLocalHost(): it says yes to every address when the kernel
-            // may bind an address that it does not own.
-            return FosTlsPin::ownsHost($plain) ? null : [
+            // may bind an address that it does not own. Never for a name: ssh2
+            // looks it up again, and can get the address of another machine.
+            $isOwn = false !== filter_var($plain, FILTER_VALIDATE_IP) && FosTlsPin::ownsHost($plain);
+            return $isOwn ? null : [
                 'host' => $host, 'port' => $port, 'address' => $address, 'nodes' => [],
                 'reported' => self::_parsed(NodeSshHostKeys::ofThisMachine()), 'known' => []
             ];

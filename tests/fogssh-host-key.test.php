@@ -727,14 +727,17 @@ namespace {
     \FOG\Service\NodeWrites::useForTest(null, true);
     $isOther = 'it is another machine, and a storage node signs in only to itself.';
     hkServer([$ed => 'z']);
-    foreach (['127.0.0.1', '::1', '[::1]', 'localhost'] as $host) {
+    foreach (['127.0.0.1', '::1', '[::1]'] as $host) {
         $t->check("a node signs in at its own address $host", $in(hkConnect($host)));
     }
+    // ssh2 can get another address for the name than the test of the name got.
+    $t->check('a name is checked, also one of this machine', $out(hkConnect('localhost'), $isOther));
     $r = hkConnect();
     $t->check('at another address it does not sign in to another machine: ' . $r[4], $out($r, $isOther) && false === strpos($r[4], 'accept'));
     $t->check('also without autologin', $out(hkConnect('10.9.0.1', false), $isOther));
     hkServer([$ed => 'own', $ec => 'z']);
     $t->check('but it does to itself, by its own key', $in(hkConnect('10.9.0.1', true, 2222)));
+    $t->check('also when its address is a name', $in(hkConnect('localhost')));
     $GLOBALS['hk']['etcSsh'] = '/nonexistent';
     $t->check('without a readable own key it does not', $out(hkConnect(), $isOther));
     \FOG\Service\NodeWrites::useForTest();
