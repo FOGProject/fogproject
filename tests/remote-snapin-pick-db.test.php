@@ -253,6 +253,13 @@ foreach (['storagegroup:9', 'storagenode:9'] as $hide) {
         $test->check("hidden $hide $when the download: the worker writes no snapin: " . json_encode($ended), ['failed', $missing[1]] === $ended
             && $downloads === $control->downloads && !file_exists($root . '/snapins/hidden.bin')
             && 0 === (int)$pdo->query("SELECT COUNT(*) FROM snapins WHERE sName='Hidden'")->fetchColumn());
+        // A stored message can name the folder of the master node.
+        $pdo->exec("UPDATE remoteSnapins SET rspMessage='No space on /hidden' WHERE rspServerID=2");
+        $read = array_column(RemoteSnapinPick::status(2), 'rspMessage', 'rspState');
+        $test->check("hidden $hide: the status has no message: " . json_encode($read), ('storagegroup:9' === $hide ? [] : ['failed' => '']) === $read);
+        $scope->hide = '';
+        $test->check('the status has the message while nothing hides it',
+            ['failed' => 'No space on /hidden'] === array_column(RemoteSnapinPick::status(2), 'rspMessage', 'rspState'));
         $pdo->exec('DELETE FROM remoteSnapins WHERE rspServerID=2');
     }
 }

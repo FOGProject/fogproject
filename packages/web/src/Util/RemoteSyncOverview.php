@@ -128,7 +128,12 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
         if (self::$DB->error) {
             return null;
         }
-        return array_map([self::class, '_displayRow'], (array)$rows);
+        $hidden = [];
+        return array_map(static function (array $row) use (&$hidden): array {
+            $id = (int)$row['rsStorageGroupID'];
+            $hidden[$id] = $hidden[$id] ?? null !== StoragePools::hiddenGroup([$id]);
+            return self::_displayRow($row, $hidden[$id]);
+        }, (array)$rows);
     }
 
     /**
@@ -136,11 +141,14 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
      * as recorded: the Remote FOG Servers page shows them to the same
      * remoteserver.view holders, and the client renders them as text.
      *
-     * @param array $row The joined local database row.
+     * @param array $row      The joined local database row.
+     * @param bool  $isHidden The user cannot see the storage group or its master
+     *                        node. The message can name its folder, so it is left
+     *                        out (#4174).
      *
      * @return array
      */
-    private static function _displayRow(array $row): array
+    private static function _displayRow(array $row, bool $isHidden): array
     {
         $hasImage = null !== $row['riID'];
         $requested = $hasImage && 1 === (int)$row['riPullRequested'];
@@ -177,7 +185,7 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
             'enabled' => 1 === (int)$row['rsEnabled'],
             'unreachableSince' => ImageIntegrity::timeDisplay($row['rsUnreachableSince']),
             'sourceError' => (string)$row['rsLastError'],
-            'message' => $message
+            'message' => $isHidden ? '' : $message
         ];
     }
 

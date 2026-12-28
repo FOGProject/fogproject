@@ -229,6 +229,17 @@ $kept = array_values(array_filter($all, static fn (array $row): bool => 'Default
 $t->check('A hidden storage group takes its rows with it, and a source with no group stays',
     $kept === RemoteSyncOverview::rows() && count($kept) < count($all) && in_array('Source C', array_column($kept, 'source'), true));
 $t->check('The limit counts the rows that the user can see', array_slice($kept, 0, 2) === RemoteSyncOverview::rows(2));
+// A stored message can name the folder of the master node.
+$db->exec('UPDATE nfsGroupMembers SET ngmIsMasterNode = 1, ngmIsEnabled = 1 WHERE ngmID = 1');
+$manager = new \FOG\Base\HookManager();
+FogTestHarness::setStatic('FOGBase', 'HookManager', $manager);
+$manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
+    if ('storagenode' === $arguments['node'] && 1 === (int)$arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+$t->check('A hidden master node leaves out the messages of its group, and changes no status', $all !== RemoteSyncOverview::rows()
+    && array_map(static fn (array $row): array => 'Default' === $row['group'] ? ['message' => ''] + $row : $row, $all) == RemoteSyncOverview::rows());
 
 FogTestHarness::setStatic('FOGBase', 'HookManager', new \FOG\Base\HookManager());
 $capped = ImageIntegrity::overviewRows(1);

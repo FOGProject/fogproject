@@ -937,11 +937,13 @@ class RemoteServerManagement extends FOGPage
             $token = self::_readyToken($row);
             $listed = self::_list($row, $token);
             $links = [];
+            // A stored message can name the folder of the master node (#4174).
+            $isHidden = null !== StoragePools::hiddenGroup([(int)$row['rsStorageGroupID']]);
             foreach (RemotePull::rows(
                 'SELECT * FROM `remoteImages` WHERE `riRemoteServerID` = :s',
                 [':s' => (int)$row['rsID']]
             ) as $link) {
-                $links[(int)$link['riRemoteImageID']] = $link;
+                $links[(int)$link['riRemoteImageID']] = $isHidden ? ['riMessage' => ''] + $link : $link;
             }
             $master = self::_seenMaster((int)$row['rsStorageGroupID']);
             $root = null === $master ? '' : ImagePull::rootOf($master);

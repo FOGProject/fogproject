@@ -98,6 +98,13 @@ final class RemoteSnapinPick extends FOGBase
             return Authorization::objectInScope('storagegroup', (int)$row['rspGroupID'])
                 && (!$row['rspLocalID'] || Authorization::objectInScope('snapin', (int)$row['rspLocalID']));
         }));
+        // A stored message can name the folder of the master node (#4174).
+        foreach ($rows as &$row) {
+            if (null !== StoragePools::hiddenGroup([(int)$row['rspGroupID']])) {
+                $row['rspMessage'] = '';
+            }
+        }
+        unset($row);
         // The current name of a local snapin is for a user who can view it.
         // Nothing is refused here, so nothing goes in the audit log.
         if (!Authorization::can('snapin.view')) {
