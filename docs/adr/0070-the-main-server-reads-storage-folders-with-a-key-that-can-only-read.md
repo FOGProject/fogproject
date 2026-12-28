@@ -24,12 +24,18 @@ gets no password and no key signature.
   port goes, on each of its records.
 - **A server that reports no key is remembered.** A NAS cannot run the installer.
   After the first sign-in that worked, its key goes into `nodeSshKnownKeys`, for the
-  node record and its address. The first contact itself is not checked.
+  node record and its address. The first contact itself is not checked. A report can
+  arrive during that sign-in. So the save and the store of a report lock the same rows
+  of `nodeIdentities`, and the second one sees the first. When the node has reported keys
+  by then, FOG saves nothing and compares the server with them. When FOG cannot lock or
+  read the rows, it ends the session.
 - **A first report does not replace a remembered key.** The shared storage password
   is enough to enroll the first node key of a record. When the report has every
   remembered key, it is stored. When it lacks one, FOG stores nothing, and the first
-  reported key waits on the page. The node sees no error. Only a key of an address and
-  a port that the node still has can hold a report back.
+  reported key waits on the page. The node sees no error. The remembered keys of every
+  record at the same address and port count, because the reported keys would open the
+  address for all of them. Only a key of an address and a port that its node still has
+  can hold a report back.
 - **A stored report deletes** the offers without a key, the saved keys that it has, and
   every row of an address that the node has no more. Another saved key stays: a server
   that shares the address can have it.
@@ -39,8 +45,11 @@ gets no password and no key signature.
   such as an outside address behind NAT, and at a name, only its own host keys from
   `/etc/ssh` are right. With another key, or when it cannot read its own, it does not sign in.
 - **The approval of another node key** empties the reported keys, and deletes the
-  saved keys and the offers of that node. A remembered key of a node without reported
-  keys stays.
+  saved keys and the offers of that node. The next server at the address is a first
+  contact then, or the new node key reports the keys that count. That is the same
+  decision as "Accept new key", so it takes full access (`*`) too. FOG decides this with
+  the row locked, so that no report comes between. Without reported keys the approval
+  stays `storagenode.edit`, and a remembered key stays.
 - **The pool reader still trusts only a reported key.** A remembered key came from
   the network, so it never goes into `niSshHostKeys`.
 - **Two node records with one address:** the keys of both count.
@@ -57,7 +66,7 @@ gets no password and no key signature.
   access (`*`), and only the key that the page shows. It writes an audit row. An offer
   for an address that the node has no more is not on the page, and an accept does not
   change it.
-- **"Remove accepted key"** deletes a saved key that counts beside the reported keys, for
+- **"Remove saved key"** deletes a saved key that counts beside the reported keys, for
   its address and port, on every record that has it there. The page lists these keys, also
   the ones of another record that shares the address. It has the same gates and the same
   audit type. It is there only when the reported keys of this node count at the address,

@@ -199,7 +199,7 @@
     // ----------------------------------------------------
     // SSH HOST KEY (ADR 0070)
     // Accept is there when FOG refused the key of a server, or held back the
-    // first report of the node. Remove is there for each accepted key beside
+    // first report of the node. Remove is there for each saved key beside
     // the reported ones. Each button posts the key that the page shows, and
     // the server takes only that one.
     var hostKeyButtons = $('.accept-ssh-host-key, .remove-ssh-host-key');

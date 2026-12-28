@@ -115,23 +115,28 @@ final class NodeSshHostKeys extends FOGBase
         if (null === $text || count($nodes) < 1) {
             return false;
         }
-        if (SshKnownKeys::holdReport($nodes, $fingerprint, explode("\n", $text))) {
-            return true;
-        }
-        $where = ' WHERE `niNodeID` IN (' . implode(',', array_fill(0, count($nodes), '?')) . ')'
-            . ' AND `niFingerprint` = ?';
-        $bind = array_merge(array_values($nodes), [$fingerprint]);
-        $link = self::$DB->link();
-        $link->prepare('UPDATE `nodeIdentities` SET `niSshHostKeys` = ?' . $where)->execute(array_merge([$text], $bind));
-        // The count of the UPDATE is 0 when the same keys are there already.
-        $st = $link->prepare('SELECT COUNT(*) FROM `nodeIdentities`' . $where);
-        $st->execute($bind);
-        $isStored = (int)$st->fetchColumn() > 0;
-        $st->closeCursor();
-        if ($isStored) {
-            SshKnownKeys::forget($nodes, explode("\n", $text));
-        }
-        return $isStored;
+        return SshKnownKeys::atomic(static function () use ($nodes, $fingerprint, $text): bool {
+            // A first contact that runs now must see this report, or be seen by
+            // holdReport(): SshKnownKeys::remember() takes the same locks.
+            SshKnownKeys::lockReports($nodes);
+            if (SshKnownKeys::holdReport($nodes, $fingerprint, explode("\n", $text))) {
+                return true;
+            }
+            $where = ' WHERE `niNodeID` IN (' . implode(',', array_fill(0, count($nodes), '?')) . ')'
+                . ' AND `niFingerprint` = ?';
+            $bind = array_merge(array_values($nodes), [$fingerprint]);
+            $link = self::$DB->link();
+            $link->prepare('UPDATE `nodeIdentities` SET `niSshHostKeys` = ?' . $where)->execute(array_merge([$text], $bind));
+            // The count of the UPDATE is 0 when the same keys are there already.
+            $st = $link->prepare('SELECT COUNT(*) FROM `nodeIdentities`' . $where);
+            $st->execute($bind);
+            $isStored = (int)$st->fetchColumn() > 0;
+            $st->closeCursor();
+            if ($isStored) {
+                SshKnownKeys::forget($nodes, explode("\n", $text));
+            }
+            return $isStored;
+        });
     }
 
     /**
