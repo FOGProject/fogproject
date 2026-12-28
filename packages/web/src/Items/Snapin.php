@@ -413,6 +413,22 @@ class Snapin extends FOGController
         return $this;
     }
     /**
+     * The storage group of a snapin when nobody chose one.
+     *
+     * @return int The lowest id that the caller may see, or 0 for none.
+     */
+    public static function defaultStorageGroupID()
+    {
+        return self::minId(
+            array_filter(
+                Route::getIds('storagegroup', false),
+                static function ($id) {
+                    return Authorization::objectInScope('storagegroup', (int)$id);
+                }
+            )
+        );
+    }
+    /**
      * Validates incoming form data, uploads the file to the Master
      * Storage Node of the chosen Storage Group (when a new file was
      * uploaded), and persists the Snapin row.
@@ -463,7 +479,7 @@ class Snapin extends FOGController
         $runWithArgs = trim((string)($post['rwa'] ?? ''));
         $storagegroup = (int)trim((string)($post['storagegroup'] ?? ''));
         if (!$storagegroup) {
-            $storagegroup = self::minId(Route::getIds('storagegroup', false));
+            $storagegroup = self::defaultStorageGroupID();
         }
         $snapinfile = basename(trim((string)($post['snapinfileexist'] ?? '')));
         $uploadfile = '';
@@ -512,7 +528,16 @@ class Snapin extends FOGController
         // both. Was an open-coded copy of the 'ssl' check plus the
         // normalization regex, which let '.' through (035 / 2.3.1).
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
-        $StorageNode = $verifiedFile === null ? (new StorageGroup($storagegroup))->getMasterStorageNode() : null;
+        $StorageGroup = new StorageGroup($storagegroup);
+        // The body names the group, so the router does not check it.
+        if (!$StorageGroup->isValid()
+            || !Authorization::objectInScope('storagegroup', $storagegroup)
+        ) {
+            throw new \InvalidArgumentException(
+                _('A referenced object does not exist.')
+            );
+        }
+        $StorageNode = $verifiedFile === null ? $StorageGroup->getMasterStorageNode() : null;
         if ($uploadfile) {
             // Scorecard row 22: another snapin row that names this file on
             // this group owns the bytes at $dest. Refuse before any node

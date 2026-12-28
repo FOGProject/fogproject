@@ -160,7 +160,9 @@ $r = $post('/fog/os', '{"name":"nobody"}', 'k-unauth', [], false);
 $t->check('a request with no credential never reaches the store', 401 === $r['status'] && 0 === $count("SELECT COUNT(*) FROM `apiIdempotencyKeys` WHERE `ikKey` = 'k-unauth'"));
 
 // A request in flight: its row has no status yet.
-$hash = hash('sha256', "POST\n/fog/os\n" . '{"name":"inflight"}');
+// The hash covers the access of the caller too (#4143). Here that is no token
+// scopes, no client token, full access and no site limit.
+$hash = hash('sha256', hash('sha256', "POST\n/fog/os\n" . '{"name":"inflight"}') . "\n" . '[null,false,["*"],null]');
 $pdo->prepare('INSERT INTO `apiIdempotencyKeys` (`ikUserID`, `ikKey`, `ikRequestHash`) VALUES (1, ?, ?)')->execute(['k-flight', $hash]);
 $r = $post('/fog/os', '{"name":"inflight"}', 'k-flight');
 $t->check('a repeat while the first runs answers 409 idempotency.in_progress', 409 === $r['status'] && 'idempotency.in_progress' === $code($r));
@@ -186,7 +188,8 @@ $t->check('only one object was created', 1 === $count("SELECT COUNT(*) FROM `os`
 $r = $post('/fog/os', '{"name":"race"}', 'k-race');
 $t->check('after that the repeat is the stored answer', 200 === $r['status'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''));
 
-// A 5xx is not stored: the row is removed so the client may retry. The table
+// A 5xx of a request that changed nothing is not stored: the row is removed so
+// the client may retry. The table
 // of the class is renamed away to make the create fail on the server.
 $pdo->exec('RENAME TABLE `os` TO `os_hidden`');
 $r = $post('/fog/os', '{"name":"after5xx"}', 'k-5xx');

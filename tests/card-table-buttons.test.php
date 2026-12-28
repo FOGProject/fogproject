@@ -28,8 +28,8 @@ foreach (['FOGBase', 'Authorization'] as $class) {
     FogTestHarness::setStatic($class, 'FOGUser', $viewer);
 }
 
-/** Draws one page method for a user who holds $perms. */
-$draw = static function ($node, $sub, $class, $method, array $perms) {
+/** Draws one page method for a user who holds $perms. It echoes the HTML or returns it. */
+$draw = static function ($node, $sub, $class, $method, array $perms, array $arguments = []) {
     FogTestHarness::setStatic('Authorization', '_registry', null);
     FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
     $GLOBALS['node'] = $node;
@@ -42,7 +42,7 @@ $draw = static function ($node, $sub, $class, $method, array $perms) {
     $call = $ref->getMethod($method);
     $call->setAccessible(true);
     ob_start();
-    $call->invoke($page);
+    echo $call->invoke($page, ...$arguments);
     return (string)ob_get_clean();
 };
 
@@ -136,7 +136,7 @@ $firmwareGroup = 'secondary firmware-approve=Approve selected [firmware-exclude=
 $approveMacs = 'secondary approve=Approve selected [approveAll=Approve all matching]';
 $apply = 'warning hardwaremodel-apply=Apply rules now';
 
-// [node, sub, class, method, [[permissions, the row], ...]].
+// [node, sub, class, method, [[permissions, the row], ...], arguments of the method].
 $rows = [
     ['user', 'edit', 'UserManagement', '_userBearerTokens', [
         [['*'], "danger apitoken-delete-selected=Delete selected, $tokenGroup | primary issuetoken=Issue Token"],
@@ -210,14 +210,20 @@ $rows = [
         [['*'], "$apply, secondary hardwaremodel-assign=Assign model to selected | primary hardwaremodel-create-rule=Create rule from selected"],
         [['host.view', 'host.edit', 'hardwaremodel.view'], 'secondary hardwaremodel-assign=Assign model to selected | '],
         [['host.view', 'hardwaremodel.view', 'hardwaremodel.create'], ' | primary hardwaremodel-create-rule=Create rule from selected']
-    ]]
+    ]],
+    ['storagenode', 'edit', 'StorageNodeManagement', '_poolsCard', [
+        [['*'], 'danger storagenode-pools-remove=Remove selected | primary storagenode-pools-add=Add storage pool'],
+        [['storagenode.view', 'storagenode.edit'], 'no row'],
+        [['storagenode.view'], 'no row']
+    ], [[], 'fogproject']]
 ];
 
 $t = new FogChecks();
 $html = [];
-foreach ($rows as list($node, $sub, $class, $method, $cases)) {
+foreach ($rows as $row) {
+    list($node, $sub, $class, $method, $cases) = $row;
     foreach ($cases as list($perms, $want)) {
-        $page = $draw($node, $sub, $class, $method, $perms);
+        $page = $draw($node, $sub, $class, $method, $perms, $row[5] ?? []);
         $got = $read($first($page, 'btn-actionbox'));
         $t->check(
             "$class::$method(), " . implode(' ', $perms) . ":\n      want $want\n      got  $got",

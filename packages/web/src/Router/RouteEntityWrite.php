@@ -473,6 +473,31 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * Refuses the object of a fixed route when the caller may not see it.
+     *
+     * The unversioned API gets the 403 of the generic routes. On /api/v1 the
+     * route must answer as for a missing object, in its own words. Another
+     * text would tell the caller that the object exists.
+     *
+     * @param string $class The class of the object.
+     * @param int    $id    The id from the path.
+     *
+     * @throws RouteProblem 403 when the prefix is not /api/v1.
+     *
+     * @return bool True when the route must answer that nothing is there.
+     */
+    public static function _refuseHidden($class, $id)
+    {
+        if (Authorization::objectInScope($class, (int)$id)) {
+            return false;
+        }
+        if (!Problem::$strict) {
+            Authorization::assertApiObjectScope($class, (int)$id);
+        }
+
+        return true;
+    }
+    /**
      * Refuses a body whose hosts or groups list names an object outside the
      * caller's scope (#2295).
      *
@@ -4389,8 +4414,13 @@ final class RouteEntityWrite extends FOGBase
     {
         try {
             self::_refuseDroppedUpload();
+            // As GET /storagegroup/{id} (#4143). The v1 path has no class
+            // segment, so the dispatcher did not ask.
+            Authorization::assertApiObjectScope('storagegroup', (int)$id);
             $StorageGroup = new StorageGroup((int)$id);
-            if (!$StorageGroup->isValid()) {
+            if (self::_refuseHidden('storagegroup', $id)
+                || !$StorageGroup->isValid()
+            ) {
                 throw new RouteProblem(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound('storagegroup')

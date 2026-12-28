@@ -63,8 +63,8 @@ final class RouteStoragePools extends FOGBase
     /**
      * Refuse a caller who cannot add a pool to this node.
      *
-     * The dispatcher calls it before it reads the Idempotency-Key. A stored
-     * answer is for the user, and not for each of the tokens of that user.
+     * The dispatcher calls it before it reads the Idempotency-Key. So a caller
+     * who lost the access gets this refusal, not the 422 of Idempotency.
      *
      * @param int $nodeID The node.
      *

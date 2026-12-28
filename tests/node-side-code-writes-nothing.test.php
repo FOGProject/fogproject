@@ -91,6 +91,7 @@ const WIDENED = [
     'web/src/Util/FirmwareCompliance.php' => [3, false, 'the hardware model minimum writer refuses storage nodes before opening the audit transaction'],
     'web/src/Util/FirmwareObservation.php' => [1, false, 'the task observation and its refusal, under a main-server task lock'],
     'web/src/Net/ContentToken.php' => [1, false, 'stores read, report and upload token hashes in hostinfo.php, main server'],
+    'web/src/Net/UploadToken.php' => [2, false, 'binds an upload token to an address and marks a later call in hostinfo.php, main server'],
     'web/src/Net/SnapinTransfer.php' => [1, false, 'mint(): the API route that grants a snapin transfer, main server'],
     'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
     'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],

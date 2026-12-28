@@ -1093,7 +1093,8 @@ final class RouteImages extends FOGBase
                 ':expires' => $expires->format('Y-m-d H:i:s'),
             ]
         );
-        if (false === $stored) {
+        // query() returns its object also when the statement failed.
+        if (!empty($stored->error)) {
             throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                 'server.internal',

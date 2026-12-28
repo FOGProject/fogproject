@@ -283,10 +283,7 @@ class TaskBootArm extends FOGBase
     {
         return [
             // The rows the statement changed, or -1 when it failed.
-            'exec' => function (string $sql, array $binds): int {
-                $done = self::$DB->query($sql, [], $binds);
-                return false === $done ? -1 : (int)self::$DB->affectedRows();
-            },
+            'exec' => [ContentToken::class, 'changed'],
             'row' => function (int $taskId): array {
                 $rows = self::$DB->query(
                     'SELECT `taskBootIP`, `taskSecretsServed` FROM `tasks` '

@@ -13,6 +13,7 @@
 
 namespace FOG\Pages;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Router\Route;
 use FOG\Service\SyncReplicator;
@@ -131,6 +132,10 @@ class LogViewerManagement extends FOGPage
                 continue;
             }
             $StorageNode = $StorageGroup->masternode;
+            // logfiles() ends the request for a hidden node, and the page with it.
+            if (!Authorization::objectInScope('storagenode', (int)$StorageNode->id)) {
+                continue;
+            }
             Route::logfiles($StorageNode->id);
             $fogfiles = json_decode(
                 Route::getData(),
