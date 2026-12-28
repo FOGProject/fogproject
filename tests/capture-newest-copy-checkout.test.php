@@ -199,6 +199,10 @@ class NewestFs extends \FOG\Net\FOGSSH
     public $realRoot = '';
     /** @var array path => the time the node says it changed */
     public $mtimes = [];
+    /** @var bool the disk of the pool is mounted */
+    public $isPoolMounted = true;
+    /** @var int how many times checkout asked for the mount of the pool */
+    public $mountChecks = 0;
 
     /** The tree path of a path the node reports under its real root. */
     private function _local($path)
@@ -219,6 +223,7 @@ class NewestFs extends \FOG\Net\FOGSSH
         $this->lookupDenied = false;
         $this->realRoot = '';
         $this->mtimes = [];
+        $this->mountChecks = 0;
     }
 
     public function has($path)
@@ -260,7 +265,7 @@ class NewestFs extends \FOG\Net\FOGSSH
         if (array_key_exists($path, $this->symlinks)) {
             return ['mode' => 0120777];
         }
-        return '/images/.' === $path || isset($this->tree[$path])
+        return in_array($path, ['/images/.', '/pools/fast/.'], true) || isset($this->tree[$path])
             ? ['mode' => 0040775, 'mtime' => $this->mtimes[rtrim($path, '/')] ?? 0]
             : false;
     }
@@ -317,7 +322,8 @@ class NewestFs extends \FOG\Net\FOGSSH
 
     public function matchesCapturePool(string $root, string $alias, string $uuid): bool
     {
-        return ['/pools/fast', '/pools/fast', 'pool-uuid'] === [$root, $alias, $uuid];
+        ++$this->mountChecks;
+        return $this->isPoolMounted && ['/pools/fast', '/pools/fast', 'pool-uuid'] === [$root, $alias, $uuid];
     }
 
     public function sftp_chmod($path, $mode)
@@ -1054,6 +1060,64 @@ foreach ([
         '##' === $out && $result === ($fs->tree["$poolRoot/win11-base"] ?? null)
     );
 }
+
+// The disk of the pool is not mounted at checkout. The folders below the mount
+// point say nothing about the upload, so checkout looks at none of them. The
+// same checkout lands after the disk is mounted again.
+$poolHttps = "$poolRoot/dev-https/aabbccddeeff";
+$onDisk = $inPool($partial);
+foreach ([
+    'an empty mount point' => [],
+    'an empty HTTPS folder below the mount point' => [$poolHttps => 5000],
+    'old folders below the mount point' => $inPool($newer + $partial),
+] as $case => $below) {
+    newestWorld(TaskType::CAPTURE);
+    NewestPdo::$pool = $poolRoot;
+    $hash = str_repeat('a', 64);
+    $tasks[7]['taskCapturePathID'] = 7;
+    $tasks[7]['taskUploadTokenHash'] = $hash;
+    $tasks[7]['taskUploadIP'] = $mark;
+    $fs->reset(array_keys($below));
+    $fs->isPoolMounted = false;
+    $fs->mountInfo = $mountedRoot;
+    $fs->mtimes = $below;
+    $before = $fs->tree;
+    $out = newestCheckout();
+    $t->check(
+        "no mount, $case: checkout names the mount and the folders of the pool (got: $out)",
+        "The capture pool mount or its SFTP alias is unavailable. The upload remains in $poolRoot/dev-https or $poolRoot/dev"
+            . ' for at least 7 days after the upload.' === $out
+    );
+    $t->check(
+        "no mount, $case: the token hash, the task and the folders stay",
+        $hash === $tasks[7]['taskUploadTokenHash'] && $progress === (int)$tasks[7]['taskStateID']
+            && $before === $fs->tree && 0 === $fs->tries && [1 => 0, 2 => 0] === newestFlags()
+    );
+    $fs->reset(array_merge(["$poolRoot/win11-base"], array_keys($onDisk)));
+    $fs->isPoolMounted = true;
+    $fs->tree["$poolRoot/win11-base"] = 'old image';
+    $fs->tree[$poolHttps] = 'HTTPS files';
+    $fs->mountInfo = $mountedRoot . "28 25 8:4 / /pools/fast rw - ext4 /dev/pool rw\n";
+    $fs->mtimes = $onDisk;
+    $out = newestCheckout();
+    NewestPdo::$pool = '';
+    $t->check(
+        "no mount, $case: the capture lands after the mount is back (got: $out)",
+        '##' === $out && 'HTTPS files' === ($fs->tree["$poolRoot/win11-base"] ?? null)
+    );
+}
+// A capture into the node's own folder has no pool, so nothing asks for a mount.
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dest, $dev, "$dev/image.img"]);
+$fs->tree[$dev] = 'NFS files';
+$fs->mountInfo = $mountedRoot;
+$fs->isPoolMounted = false;
+$out = newestCheckout();
+$fs->isPoolMounted = true;
+$t->check(
+    "no pool: the capture lands, and no mount of a pool is asked for (got: $out)",
+    '##' === $out && 'NFS files' === ($fs->tree[$dest] ?? null) && 0 === $fs->mountChecks
+);
 
 // The skipped mount check is visible: the capture's audit row is PARTIAL
 // with the reason as its text.

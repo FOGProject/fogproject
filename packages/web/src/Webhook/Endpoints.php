@@ -1076,8 +1076,9 @@ class Endpoints extends FOGBase
      * @param int   $endpointID  The endpoint they must all belong to.
      *
      * @throws WebhookProblem 404 for an endpoint the caller cannot see, an
-     *                        empty list, or any id that is not one of that
-     *                        endpoint's; 409 for one that is still pending.
+     *                        empty list, any id that is not one of that
+     *                        endpoint's, or one that a plugin hides; 409 for
+     *                        one that is still pending.
      *
      * @return int How many deliveries were put back.
      */
@@ -1112,7 +1113,12 @@ class Endpoints extends FOGBase
             $bind
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $found = is_array($found) ? $found : [];
-        if (count($found) !== count($ids)) {
+        // A plugin can hide one delivery of a visible endpoint, as in
+        // redeliver(). It gets the answer of a missing one.
+        $hidden = array_filter($ids, static function ($id) {
+            return !Authorization::objectInScope('webhookdelivery', $id);
+        });
+        if ($hidden || count($found) !== count($ids)) {
             throw new WebhookProblem(
                 _('No such delivery.'),
                 404,

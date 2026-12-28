@@ -2551,6 +2551,23 @@ class TaskQueue extends TaskingElement
             trim((string)$this->Image->get('path'), '/')
         );
         $this->_connectNode();
+        // The mount of the pool comes before any look at the upload folders.
+        // With no mount, the folders below the mount point are not the upload.
+        // They would read as a capture with no files, or clear the hash.
+        if ((int)$this->Task->get('capturePathID') > 0) {
+            try {
+                $pool = $this->_checkCapturePool(true);
+                if (!$pool || !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
+                    throw new \RuntimeException(sprintf(
+                        _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s for at least 7 days after the upload.'),
+                        $this->_uploadFolder($pool['ftppath'])
+                    ));
+                }
+            } catch (\Throwable $e) {
+                self::$FOGSSH->disconnect();
+                throw $e;
+            }
+        }
         // The hash can be from an earlier boot of the task (#4130). The PC then
         // booted again and captured over NFS, so dev/<MAC> is newer. Both
         // times are from the node. Each NFS client can write dev/<MAC>, so the
@@ -2624,15 +2641,6 @@ class TaskQueue extends TaskingElement
         }
         // Check before touching either the destination or its recovery copy.
         try {
-            if ((int)$this->Task->get('capturePathID') > 0) {
-                $pool = $this->_checkCapturePool(true);
-                if (!$pool || !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
-                    throw new \RuntimeException(sprintf(
-                        _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s for at least 7 days after the upload.'),
-                        $src
-                    ));
-                }
-            }
             $hasDestination = self::$FOGSSH->captureDestinationExists(
                 (string)$this->StorageNode->get('ftppath'),
                 (string)$this->Image->get('path')
