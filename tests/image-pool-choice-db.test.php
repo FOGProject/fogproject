@@ -349,8 +349,8 @@ foreach ([
     $html = $print('imageGeneral', $id);
     $line = efdParse($html)->getElementById('storage-pool');
     $t->check(
-        "General: a hidden node, $name: a neutral line, and the folder of the node" . $say([$prefix($html), null === $line ? null : $line->textContent]),
-        '/images/' === $prefix($html) && false === strpos($html, '/data/images')
+        "General: a hidden node, $name: a neutral line, and no folder" . $say([$prefix($html), null === $line ? null : $line->textContent]),
+        '' === (string)$prefix($html) && false === strpos($html, '/images/') && false === strpos($html, '/data/images')
         && null !== $line && 'You cannot see the storage node of this image.' === $line->textContent
     );
     PoolChoiceHide::set('storagenode:3');
