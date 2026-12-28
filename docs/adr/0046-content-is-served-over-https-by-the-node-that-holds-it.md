@@ -402,10 +402,20 @@ This slice decides:
   it ends the token of an earlier boot (#4130). It does so only from the
   address that got the token (`tasks.taskUploadIP`), because any client that
   knows the MAC can make the call. From another address it writes nothing.
-  In a capture, FOS makes no such call after it asked. So a stored hash means
-  "this boot captures over HTTPS". A PC that got a new address between the
-  two boots keeps the old token. A failed store or clear throws, and
-  `hostinfo.php` fails. All tokens of a task end with the task.
+  In a capture, FOS makes no such call after it asked. All tokens of a task
+  end with the task.
+- **When the hash is from an earlier boot.** The checkout reads a stored hash
+  as "this boot captures over HTTPS". That is wrong for a boot over NFS when:
+  - its address is not the one that got the token (a new lease, or IPv4 in one
+    boot and IPv6 in the other); a line in the fault log says so;
+  - the token is from before the column `taskUploadIP`;
+  - the boot made no `hostinfo.php` call that the server accepted;
+  - the write that ends the token failed.
+- **A failed write.** A failed mint gives no token, and the hash is cleared.
+  A failed clear, or a failed end of an earlier token, makes `hostinfo.php`
+  fail, but only for a capture that can hold a hash. After a call that asked,
+  FOS stops the capture. A USB boot gets no settings and stops. A PXE boot
+  that did not ask goes on over NFS with its kernel arguments.
 - **A folder that NFS cannot write.** The files go to
   `<root>/dev-https/<host MAC>/`. The `dev/` export is read-write for every
   NFS client, so a client could swap `dev/<mac>` for a symlink between a check
@@ -417,7 +427,7 @@ This slice decides:
   `dev-https/<host MAC>/`. The folder is empty after each successful mint.
   The step treats a link or a directory inside the folder as a failure. A
   listing or a delete that fails is also a failure. When the SFTP step fails,
-  no token is minted, the stored hash stays, and FOS uses NFS.
+  no token is minted, a stored hash is cleared, and FOS uses NFS.
 - **Three operations on `service/content.php`.** `reset` removes the regular
   files in the folder. `put` appends one piece of at most 32 MiB to
   `<name>.part`, only at the current size of that file. `commit` reads the
@@ -453,6 +463,12 @@ This slice decides:
   move, because the capture has landed. A checkout retry after a failed
   rename finds the same hash and the same folder. ImageVerify records the
   manifest as before.
+- **Old NFS files.** A custom script can call `hostinfo.php` during an HTTPS
+  capture and so end its token. The move then looks at `dev/<mac>`, which can
+  hold files of an older capture. So it refuses `dev/<mac>` when a file in
+  `dev-https/<mac>` is newer than that folder and all its files. Both times
+  are from the node. There is no check the other way round: any NFS client can
+  write `dev/<mac>`, and could then stop an HTTPS capture.
 - **Web server limits.** Each request carries at most 32 MiB with a known
   length. The installer caps the `content.php` location at 40 MiB: nginx
   `client_max_body_size 40m`, Apache `LimitRequestBody 41943040`. The rest of

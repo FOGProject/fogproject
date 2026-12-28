@@ -164,6 +164,8 @@ class NewestFs extends \FOG\Net\FOGSSH
     public $lookupDenied = false;
     /** @var string where realpath() puts /images; '' leaves it as is */
     public $realRoot = '';
+    /** @var array path => the time the node says it changed */
+    public $mtimes = [];
 
     /** The tree path of a path the node reports under its real root. */
     private function _local($path)
@@ -183,6 +185,7 @@ class NewestFs extends \FOG\Net\FOGSSH
         $this->symlinks = [];
         $this->lookupDenied = false;
         $this->realRoot = '';
+        $this->mtimes = [];
     }
 
     public function has($path)
@@ -224,7 +227,9 @@ class NewestFs extends \FOG\Net\FOGSSH
         if (array_key_exists($path, $this->symlinks)) {
             return ['mode' => 0120777];
         }
-        return '/images/.' === $path || isset($this->tree[$path]) ? ['mode' => 0040775] : false;
+        return '/images/.' === $path || isset($this->tree[$path])
+            ? ['mode' => 0040775, 'mtime' => $this->mtimes[rtrim($path, '/')] ?? 0]
+            : false;
     }
 
     public function listDir($remote_dir)
@@ -866,6 +871,44 @@ foreach ([$dev, $httpsDev] as $staging) {
             && 'new capture' === ($fs->tree[$dest] ?? null)
             && !$fs->has($staging) && !$fs->has($recovery)
             && [1 => 0, 2 => 1] === newestFlags() && $complete === (int)$tasks[7]['taskStateID']
+    );
+}
+
+// The task holds no upload token, and the HTTPS folder has files (#4130). NFS
+// files that are older than the uploads are from an older capture: a script
+// ended the token of this one. Newer NFS files are a second boot over NFS. The
+// times are the node's: 5000 is any clock.
+foreach ([
+    'an old NFS folder, uploads complete' => [[$dev => 1000, "$dev/image.img" => 1001], ["$httpsDev/image.img" => 5000], false],
+    'an old NFS folder, an upload in parts' => [[$dev => 1000, "$dev/image.img" => 1001], ["$httpsDev/image.img.part" => 5000], false],
+    'no NFS folder' => [[], ["$httpsDev/image.img" => 5000], false],
+    'a second boot over NFS' => [[$dev => 5100, "$dev/image.img" => 5200], ["$httpsDev/image.img.part" => 5000], true],
+    'a second boot over NFS from a PC with an old clock' => [[$dev => 5100, "$dev/image.img" => 12], ["$httpsDev/image.img.part" => 5000], true],
+    'NFS from the start, old HTTPS files' => [[$dev => 9000, "$dev/image.img" => 9001], ["$httpsDev/image.img" => 5000], true],
+    'NFS from the start, an empty HTTPS folder' => [[$dev => 1000, "$dev/image.img" => 1001], [$httpsDev => 5000], true],
+    'NFS from the start, no HTTPS folder' => [[$dev => 1000, "$dev/image.img" => 1001], [], true],
+] as $case => [$nfs, $https, $lands]) {
+    newestWorld(TaskType::CAPTURE);
+    $assoc[3] = ['primary' => 0, 'newest' => 1];
+    $fs->reset(array_merge([$dest], array_keys($nfs), $https ? [$httpsDev] : [], array_keys($https)));
+    $fs->tree[$dest] = 'old image';
+    if ($nfs) {
+        $fs->tree[$dev] = 'NFS files';
+    }
+    $fs->mountInfo = $mountedRoot;
+    $fs->mtimes = $nfs + $https;
+    $before = $fs->tree;
+    $out = newestCheckout();
+    if ($lands) {
+        $t->check("$case: the capture lands (got: $out)", '##' === $out && 'NFS files' === ($fs->tree[$dest] ?? null));
+        continue;
+    }
+    $why = $nfs ? 'The upload over HTTPS was ended before the capture was complete' : 'Unable to move the captured image into place';
+    $t->check("$case: checkout says why (got: $out)", false !== strpos($out, $why));
+    $t->check(
+        "$case: the image, both folders, the task and the replication source stay",
+        $before === $fs->tree && 0 === $fs->tries && $progress === (int)$tasks[7]['taskStateID']
+            && [1 => 0, 2 => 0, 3 => 1] === newestFlags()
     );
 }
 

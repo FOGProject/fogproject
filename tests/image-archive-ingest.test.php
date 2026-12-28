@@ -1753,6 +1753,7 @@ $queueSrc = $repo . '/packages/web/src/TaskHandling/TaskQueue.php';
 eval(
     "namespace FOGTestHandoff;\n"
     . "use FOG\\Managers\\ImageArchiveManager;\n"
+    . "use FOG\\Net\\UploadToken;\n"
     . "class Audit extends \\FOG\\Audit\\Audit {\n"
     . "    public static \$outcomes = [];\n"
     . "    public static function markOutcome(\$o, \$d = '') { self::\$outcomes[] = [\$o, \$d]; }\n"

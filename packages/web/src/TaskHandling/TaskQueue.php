@@ -1613,9 +1613,10 @@ class TaskQueue extends TaskingElement
         );
         // A capture that holds an upload token (#3028) wrote over HTTPS into
         // dev-https/<host MAC>, a folder no NFS client can write. Any other
-        // capture wrote over NFS into dev/<MAC>. The hash is the whole test:
+        // capture wrote over NFS into dev/<MAC>. The hash picks the folder:
         // the one hostinfo.php call that asks for a token clears it when it
         // mints none, and FOS never falls back to NFS once it holds a token.
+        // UploadToken names the cases where the hash is from an earlier boot.
         // So there is no NFS fallback here, and a missing staging folder
         // fails the rename below, as a missing dev/<MAC> does.
         $src = sprintf(
@@ -1666,6 +1667,48 @@ class TaskQueue extends TaskingElement
                     sprintf(
                         '%s: %s',
                         _('No file was uploaded over HTTPS; the previous image is kept'),
+                        $src
+                    )
+                );
+            }
+        } else {
+            // A script on the PC can call hostinfo.php during an HTTPS capture
+            // and so end its token (#4130). dev/<MAC> then holds no file of
+            // this capture, but it can hold files of an older one. A capture
+            // over NFS writes after every upload of an earlier boot, so NFS
+            // files that are older than an uploaded file are not this capture.
+            // Both times are from the node, so no other clock counts.
+            $newest = function (string $dir, array $entries): int {
+                $times = [0];
+                foreach ($entries as $entry) {
+                    $stat = @self::$FOGSSH->sftp_lstat($dir . $entry);
+                    $times[] = is_array($stat) ? (int)($stat['mtime'] ?? 0) : 0;
+                }
+                return max($times);
+            };
+            $hostDir = UploadToken::macDir((string)self::$Host->get('mac'));
+            $https = sprintf(
+                '%s/%s/%s',
+                $this->StorageNode->get('ftppath'),
+                UploadToken::STAGING,
+                $hostDir
+            );
+            $uploaded = '' === $hostDir
+                ? 0
+                : $newest($https . '/', (array)self::$FOGSSH->listDir($https));
+            // The folder itself counts: the node sets its time when FOS makes
+            // a file in it, whatever clock the PC has. No folder is no
+            // capture to land, which is refused below.
+            $written = max(
+                $newest($src, ['']),
+                $newest($src . '/', (array)self::$FOGSSH->listDir($src))
+            );
+            if ($written > 0 && $uploaded > $written) {
+                self::$FOGSSH->disconnect();
+                throw new \Exception(
+                    sprintf(
+                        '%s: %s',
+                        _('The upload over HTTPS was ended before the capture was complete, and the NFS folder has no newer files. The previous image is kept. Start the capture again'),
                         $src
                     )
                 );

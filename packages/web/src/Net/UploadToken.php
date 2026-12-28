@@ -52,13 +52,23 @@ use FOG\Boot\FosTlsPin;
  * That call ends the token of an earlier boot (#4130), but only from the
  * address that got the token (taskUploadIP): any computer that knows the MAC
  * can make the call. In a capture, FOS makes no such call after it asked.
- * So a stored hash means "this boot uploads over HTTPS".
- * TaskQueue::_moveUpload() relies on that: it moves the staging folder when
- * the hash is set, with no NFS fallback, and never clears the hash. The
- * live-state check in ContentEndpoint ends the token when the task ends.
  *
- * The UPDATE, the address of the requester, the host MAC and the SFTP step go
- * through $io, so a test needs no database and no node.
+ * TaskQueue::_moveUpload() reads a stored hash as "this boot uploads over
+ * HTTPS": it moves the staging folder when the hash is set, with no NFS
+ * fallback, and never clears the hash. The hash can still be from an earlier
+ * boot when this boot captures over NFS and
+ *
+ *  - its address is not the one that got the token: a new lease, or IPv4 in
+ *    one boot and IPv6 in the other. A line in the fault log says so;
+ *  - the token is from before the column taskUploadIP, so it has no address;
+ *  - this boot made no hostinfo.php call that the server accepted;
+ *  - the UPDATE failed. hostinfo.php then answers an error. A USB boot stops.
+ *    A PXE boot goes on with its kernel arguments, over NFS.
+ *
+ * The live-state check in ContentEndpoint ends the token when the task ends.
+ *
+ * The statements, the address of the requester, the host MAC, the log and the
+ * SFTP step go through $io, so a test needs no database and no node.
  *
  * @category UploadToken
  * @package  FOGProject
@@ -100,8 +110,11 @@ class UploadToken extends FOGBase
      * @param object      $TaskType    the task type: isCapture(), isMulticast()
      * @param object|null $StorageNode the node hostinfo.php chose: get()
      * @param bool        $asked       whether FOS asked for them (contentup=1)
-     * @param array       $io          seams: exec, ip, mac, isLocal, livePin,
-     *                                 prepare
+     * @param array       $io          seams: exec, changed, rows, ip, mac,
+     *                                 who, log, isLocal, livePin, prepare
+     *
+     * @throws \Exception when a capture would go on over NFS while the task
+     *                    can still hold a token
      *
      * @return array fogcontentupurl, fogcontentuppin and fogcontentuptoken;
      *               all three are '' when a condition fails
@@ -117,39 +130,44 @@ class UploadToken extends FOGBase
         $none = array_fill_keys(self::NAMES, '');
         // A call that does not ask is a boot that captures over NFS.
         if (!$asked) {
-            self::_endEarlierBoot($Task, $io);
+            if ($TaskType->isCapture()) {
+                self::_endEarlierBoot($Task, $io);
+            }
             return $none;
         }
         // The one call that asks decides the transport of this boot. With no
         // token, FOS captures over NFS, so the hash of an earlier boot must
         // go: TaskQueue::_moveUpload() reads a stored hash as "the capture is
-        // in the staging folder". A failed clear throws, so hostinfo.php fails
-        // and FOS stops, rather than capturing over NFS with a stale hash.
-        $clear = function () use ($Task, $none, $io): array {
-            if (!ContentToken::storeTaskHash($Task, 'uploadTokenHash', '', $io)) {
+        // in the staging folder". A failed clear throws when the task can hold
+        // a hash, so hostinfo.php fails and FOS stops, rather than capturing
+        // over NFS. With no hash to clear, or for a deploy, it is harmless.
+        $clear = function (bool $held) use ($Task, $none, $io): array {
+            if (!ContentToken::storeTaskHash($Task, 'uploadTokenHash', '', $io) && $held) {
                 throw new \Exception(_('Unable to end the upload token of the task'));
             }
             return $none;
         };
+        $held = $TaskType->isCapture() && '' !== (string)$Task->get('uploadTokenHash');
         $offer = self::_offer($Task, $TaskType, $StorageNode, $io);
         if (null === $offer) {
-            return $clear();
+            return $clear($held);
         }
         $mac = self::macDir((string)$io['mac']($Task));
         if ('' === $mac || !$io['prepare']($StorageNode, $mac)) {
-            return $clear();
+            return $clear($held);
         }
         $token = bin2hex(random_bytes(32));
         $hash = hash('sha256', $token);
-        // The address goes first: a new token must never keep the address of
-        // an earlier one, which could then end it (_endEarlierBoot()).
-        $bound = $io['exec'](
-            'UPDATE `tasks` SET `taskUploadIP` = :ip WHERE `taskID` = :id',
-            [':ip' => (string)$io['ip'](), ':id' => (int)$Task->get('id')]
-        );
-        if (!$bound || !ContentToken::storeTaskHash($Task, 'uploadTokenHash', $hash, $io)) {
-            return $clear();
+        // One statement: a token never has the address of an earlier one,
+        // which could then end it (_endEarlierBoot()).
+        if (!$io['exec'](
+            'UPDATE `tasks` SET `taskUploadTokenHash` = :hash, `taskUploadIP` = :ip WHERE `taskID` = :id',
+            [':hash' => $hash, ':ip' => (string)$io['ip'](), ':id' => (int)$Task->get('id')]
+        )) {
+            // A lost connection can hide a write that was made.
+            return $clear(true);
         }
+        $Task->set('uploadTokenHash', $hash);
         return [
             'fogcontentupurl' => $offer['url'],
             'fogcontentuppin' => $offer['pin'],
@@ -162,11 +180,13 @@ class UploadToken extends FOGBase
      * Only the address that got the token can end it. The host key that opens
      * hostinfo.php proves only that the caller knows the MAC, so without this
      * test any computer could stop a running HTTPS capture. A request from
-     * another address changes nothing. The statement also names the hash that
-     * this request read, so it never ends a token that is newer.
+     * another address changes nothing and is logged: when it was the PC with a
+     * new address, checkout still takes the HTTPS folder. The statement also
+     * names the hash that this request read, so it never ends a token that is
+     * newer.
      *
      * @param object $Task the task: get()
-     * @param array  $io   the exec and ip seams
+     * @param array  $io   the changed, rows, ip, who and log seams
      *
      * @throws \Exception when the UPDATE fails, as a failed clear does
      *
@@ -179,15 +199,37 @@ class UploadToken extends FOGBase
         if ('' === $hash || '' === $ip) {
             return;
         }
-        $ok = $io['exec'](
+        $id = (int)$Task->get('id');
+        $changed = $io['changed'](
             "UPDATE `tasks` SET `taskUploadTokenHash` = '' "
             . 'WHERE `taskID` = :id AND `taskUploadTokenHash` = :hash '
             . 'AND `taskUploadIP` = :ip',
-            [':id' => (int)$Task->get('id'), ':hash' => $hash, ':ip' => $ip]
+            [':id' => $id, ':hash' => $hash, ':ip' => $ip]
         );
-        if (!$ok) {
+        if ($changed < 0) {
             throw new \Exception(_('Unable to end the upload token of the task'));
         }
+        if ($changed > 0) {
+            return;
+        }
+        // No row: another address, or a newer request changed the token.
+        $row = $io['rows'](
+            'SELECT `taskUploadIP` FROM `tasks` '
+            . 'WHERE `taskID` = :id AND `taskUploadTokenHash` = :hash',
+            [':id' => $id, ':hash' => $hash]
+        )[0] ?? null;
+        if (null === $row) {
+            return;
+        }
+        $owner = (string)$row['taskUploadIP'];
+        $io['log'](TaskBootArm::line(
+            'uploadtoken',
+            $id,
+            (string)$io['who']($Task),
+            $ip,
+            'the upload token of an earlier boot stays: '
+            . ('' === $owner ? 'it has no address' : 'it belongs to ' . $owner)
+        ));
     }
     /**
      * The default seams: the FOG database, this machine's addresses and the
@@ -198,11 +240,17 @@ class UploadToken extends FOGBase
     public static function defaultIo(): array
     {
         return [
-            'exec' => function (string $sql, array $binds): bool {
-                return false !== self::$DB->query($sql, [], $binds);
-            },
+            'exec' => [ContentToken::class, 'exec'],
+            'changed' => [ContentToken::class, 'changed'],
+            'rows' => [ContentToken::class, 'rows'],
             'ip' => function (): string {
                 return (string)self::$remoteaddr;
+            },
+            'who' => function ($Task): string {
+                return (string)$Task->getHost()->get('name');
+            },
+            'log' => function (string $line): void {
+                self::logFault($line);
             },
             'mac' => function ($Task): string {
                 return self::primaryMac(

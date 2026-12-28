@@ -121,6 +121,10 @@ $run = function (array $o = []) use ($pin, $livePin) {
             $writes[] = ['sql' => $sql] + $b;
             return $o['exec'] ?? true;
         },
+        'changed' => function ($sql, $b) use (&$writes, $o) {
+            $writes[] = ['sql' => $sql] + $b;
+            return ($o['exec'] ?? true) ? 1 : -1;
+        },
         'ip' => function () use ($o) {
             return $o['ip'] ?? '10.0.0.50';
         },
@@ -160,17 +164,13 @@ $t->check(
     })
 );
 $t->check(
-    'the task stores the sha256 of the token in taskUploadTokenHash, not the token',
-    2 === count($w)
-    && false !== strpos($w[1]['sql'], 'SET `taskUploadTokenHash` = :hash')
-    && hash('sha256', $v['fogcontentuptoken']) === $w[1][':hash']
-    && 99 === $w[1][':id']
-    && $v['fogcontentuptoken'] !== $w[1][':hash']
+    'one write stores the sha256 of the token, not the token, with the address of the requester',
+    1 === count($w)
+    && hash('sha256', $v['fogcontentuptoken']) === $w[0][':hash']
+    && '10.0.0.50' === $w[0][':ip']
+    && 99 === $w[0][':id']
+    && !in_array($v['fogcontentuptoken'], $w[0], true)
     && hash('sha256', $v['fogcontentuptoken']) === $task->get('uploadTokenHash')
-);
-$t->check(
-    'the address of the requester is stored before the hash',
-    ['sql' => 'UPDATE `tasks` SET `taskUploadIP` = :ip WHERE `taskID` = :id', ':ip' => '10.0.0.50', ':id' => 99] === $w[0]
 );
 $t->check(
     'the SFTP step gets the node and the lowercase MAC without colons',
@@ -187,7 +187,7 @@ $t->check(
     $first['fogcontentuptoken'] !== $second['fogcontentuptoken']
     && hash('sha256', $second['fogcontentuptoken']) === $task2->get('uploadTokenHash')
     && $firstHash !== $task2->get('uploadTokenHash')
-    && 2 === count($w2)
+    && 1 === count($w2)
 );
 
 // Every condition fails closed. The call that asks and mints nothing clears
@@ -226,8 +226,6 @@ list($v, $w) = $run(['asked' => false, 'task' => ['uploadTokenHash' => $earlier]
 $t->check(
     'FOS did not ask: the values are empty, and the one write names the hash and the address',
     $empty === $v && 1 === count($w)
-    && false !== strpos($w[0]['sql'], "SET `taskUploadTokenHash` = '' WHERE `taskID` = :id")
-    && false !== strpos($w[0]['sql'], 'AND `taskUploadTokenHash` = :hash AND `taskUploadIP` = :ip')
     && [99, $earlier, '10.0.0.50'] === [$w[0][':id'], $w[0][':hash'], $w[0][':ip']]
 );
 $t->check('FOS did not ask and the task holds no token: no write', [] === $run(['asked' => false])[1]);
@@ -241,7 +239,7 @@ try {
 } catch (\Exception $e) {
     $threw = true;
 }
-$t->check('a failed end of an earlier token throws, so FOS does not capture over NFS', $threw);
+$t->check('a failed end of an earlier token throws, so hostinfo.php answers an error', $threw);
 // A failed save, of the token or of the clear, throws, so hostinfo.php fails
 // rather than FOS capturing over NFS with a stale hash on the task.
 $threw = false;
