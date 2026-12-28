@@ -470,18 +470,23 @@ namespace {
         return substr($html, 0, (int)strpos($html, 'graphcolor'));
     }
     /** Posts a key to the button; returns the status. */
-    function hkAccept(string $key, string $class = HkPage::class): int
+    function hkAccept(string $key, string $class = HkPage::class, string $sub = 'accepthostkey', int $row = 0): int
     {
-        efdRequest('storagenode', '', ['key' => $key]);
+        efdRequest('storagenode', '', ['key' => $key, 'row' => (string)$row]);
         $_SERVER['REQUEST_METHOD'] = 'POST';
         try {
-            (new $class())->accepthostkeyPost();
+            (new $class())->{$sub . 'Post'}();
         } catch (EfdSent $sent) {
             return (int)$sent->status;
         } catch (\RuntimeException $e) {
             return 'CSRF' === $e->getMessage() ? -1 : -2;
         }
         return 0;
+    }
+    /** Posts a key of a row to the Remove button; returns the status. */
+    function hkRemove(int $row, string $key, string $class = HkPage::class): int
+    {
+        return hkAccept($key, $class, 'removehostkey', $row);
     }
     $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (2, 'limited', 'x')");
     $has = static function (string $state): bool {
@@ -507,6 +512,7 @@ namespace {
         $t->check(
             'the sub ' . ($isPost ? 'takes storagenode.edit on a POST' : 'does nothing on a GET'),
             ($isPost ? 'storagenode.edit' : 'storagenode.view') === Authorization::resolvePagePermission('storagenode', 'accepthostkey', $isPost)
+                && ($isPost ? 'storagenode.edit' : 'storagenode.view') === Authorization::resolvePagePermission('storagenode', 'removehostkey', $isPost)
         );
     }
     hkSignIn(['storagenode.view']);
@@ -626,6 +632,10 @@ namespace {
             "a key from before $moved does not hold the report back",
             NodeSshHostKeys::store([1], $fp, [hkLine($ed, 'b')]) && hkLine($ed, 'b') === $reported()
         );
+        $t->check(
+            'the report deletes it when the node left its address, and keeps it when only the port changed',
+            (22 === $place[1] ? [] : [1 => hkShown($ed, 'a')]) === $rows()
+        );
         $t->check('and it does not count at the new place', $out(hkConnect($place[0], true, $place[1]), $notReported));
     }
 
@@ -716,6 +726,160 @@ namespace {
     $t->check('each offer of an address of the node is on the page', false !== strpos($html, 'of fd00::1 is') && false !== strpos($html, 'of [fd00::1]:2200 is'));
     $pdo->exec('DELETE FROM `nodeAddresses`');
     $t->check('but not when the node left the address', $has('reported') && false === strpos(hkRow(), $button));
+
+    // address => fingerprint as the page shows it, or 'offer', for one node.
+    $places = static function (int $id = 1) use ($pdo): array {
+        $places = [];
+        foreach ($pdo->query("SELECT * FROM `nodeSshKnownKeys` WHERE `nskNodeID` = $id ORDER BY `nskAddress`") as $row) {
+            $places[$row['nskAddress']] = '' === $row['nskFingerprint']
+                ? 'offer' : SshKnownKeys::shown($row['nskAlgo'], $row['nskFingerprint']);
+        }
+        return $places;
+    };
+    $clear();
+    $addNode(1, '10.9.0.1', hkLine($ed, 'a'));
+    $addNode(2, 'fd00::1', hkLine($ed, 'a'));
+    $pdo->exec("INSERT INTO `nodeAddresses` (`naStorageNodeID`, `naAddress`, `naFamily`) VALUES (1, 'fd00::1', 6)");
+    $pdo->exec("INSERT INTO `nodeAddresses` (`naStorageNodeID`, `naAddress`, `naFamily`) VALUES (2, '10.9.0.1', 4)");
+    hkServer([$ed => 'b']);
+    hkConnect();
+    hkConnect('fd00::1');
+    $pdo->exec('DELETE FROM `nodeAddresses`');
+    $t->check(
+        'an accept changes no row of an address that its node left',
+        202 === hkAccept(hkShown($ed, 'b')) && ['10.9.0.1' => hkShown($ed, 'b'), 'fd00::1' => 'offer'] === $places()
+            && ['10.9.0.1' => 'offer', 'fd00::1' => 'offer'] === $places(2)
+            && 1 === count($audit = $audits()) && false === strpos($audit[0], 'fd00')
+    );
+    $pdo->exec("UPDATE `nodeSshKnownKeys` SET `nskAlgo` = 'sha256', `nskFingerprint` = REPEAT('0', 64) WHERE `nskAddress` = 'fd00::1'");
+    $t->check(
+        'a report deletes the keys of an address that the node left, and no other',
+        NodeSshHostKeys::store([1], $fp, [hkLine($ed, 'a')]) && ['10.9.0.1' => hkShown($ed, 'b')] === $places() && 2 === count($places(2))
+    );
+
+    // A right server takes every offer of the place away.
+    $offers = 'SELECT COUNT(*) FROM `nodeSshKnownKeys` WHERE `nskNewFingerprint` IS NOT NULL';
+    $waiting = static function () use ($pdo, $offers): int {
+        return (int)$pdo->query($offers)->fetchColumn();
+    };
+    foreach (['a' => 'the reported', 'b' => 'the accepted'] as $key => $label) {
+        $clear();
+        $addNode(1, '10.9.0.1', hkLine($ed, 'a'));
+        hkServer([$ed => 'b']);
+        hkConnect();
+        hkAccept(hkShown($ed, 'b'));
+        $addNode(2, '10.9.0.1', hkLine($ed, 'a'));
+        hkServer([$ed => 'c']);
+        hkConnect();
+        $before = $waiting();
+        hkServer([$ed => $key]);
+        $t->check(
+            "a server with $label key takes the offers of every record away",
+            2 === $before && $in(hkConnect()) && 0 === $waiting() && [1 => hkShown($ed, 'b')] === $rows()
+        );
+    }
+    $writes = static function () use ($link): int {
+        $total = 0;
+        foreach ($link->query(
+            "SHOW SESSION STATUS WHERE Variable_name IN ('Com_insert', 'Com_update', 'Com_delete', 'Com_replace')"
+        )->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $total += (int)$row[1];
+        }
+        return $total;
+    };
+    $before = $writes();
+    $t->check('a sign-in without an offer writes nothing', $in(hkConnect()) && $before === $writes());
+
+    // ---- the Remove button ------------------------------------------------------------
+    $remove = 'remove-ssh-host-key';
+    $rowOf = static function (int $node, string $address = '10.9.0.1') use ($pdo): int {
+        return (int)$pdo->query("SELECT `nskID` FROM `nodeSshKnownKeys` WHERE `nskNodeID` = $node AND `nskAddress` = '$address'")->fetchColumn();
+    };
+    $b = hkShown($ed, 'b');
+    $clear();
+    $addNode(1, '10.9.0.1', hkLine($ed, 'a'));
+    $addNode(2, '10.9.0.1', hkLine($ed, 'a'));
+    $pdo->exec("INSERT INTO `nodeAddresses` (`naStorageNodeID`, `naAddress`, `naFamily`) VALUES (1, 'fd00::1', 6)");
+    hkServer([$ed => 'b']);
+    hkConnect();
+    hkConnect('fd00::1');
+    hkAccept($b);
+    $html = hkRow();
+    $t->check(
+        'the page has each accepted key of the node once, with its address and a button',
+        2 === substr_count($html, ' ' . $remove . '"') && false !== strpos($html, 'Accepted for 10.9.0.1<')
+            && false !== strpos($html, 'Accepted for fd00::1<') && false === strpos($html, 'Accepted on')
+            && false !== strpos($html, 'data-row="' . $rowOf(1) . '" data-key="' . $b . '"')
+    );
+    hkSignIn(['storagenode.view', 'storagenode.edit']);
+    $before = $rows();
+    $t->check(
+        'a user without full access sees the keys, gets no button, and cannot remove one',
+        false !== strpos($html = hkRow(), $b) && false === strpos($html, $remove)
+            && 403 === hkRemove($rowOf(1), $b) && $before === $rows()
+    );
+    hkSignIn(null);
+    $t->check('a remove that fails the CSRF check does nothing', -1 === hkRemove($rowOf(1), $b, HkNoCsrfPage::class) && $before === $rows());
+    $t->check('the key of another row is not removed', 409 === hkRemove($rowOf(1) + 1000, $b) && $before === $rows());
+    $count = count($audits());
+    $t->check(
+        'the remove deletes the key at this address, on both records',
+        202 === hkRemove($rowOf(1), $b) && ['fd00::1' => $b] === $places() && [] === $places(2)
+    );
+    $audit = $audits();
+    $t->check(
+        'and writes an audit row: ' . json_encode(end($audit)),
+        $count + 1 === count($audit) && "SSH host key of 10.9.0.1: accepted key $b removed" === end($audit)
+    );
+    $t->check('the server with that key is refused again', $out(hkConnect(), $notReported));
+    $t->check('but not at the other address', $in(hkConnect('fd00::1')));
+    hkAccept($b);
+    // Not $id: the page has a global of that name.
+    $rowID = $rowOf(1);
+    hkServer([$ed => 'c']);
+    hkConnect();
+    hkAccept(hkShown($ed, 'c'));
+    $answer = [$rowID === $rowOf(1), hkRemove($rowID, $b), $places()];
+    $t->check(
+        'a key that changed meanwhile is not removed: ' . json_encode($answer),
+        [true, 409, ['10.9.0.1' => hkShown($ed, 'c'), 'fd00::1' => $b]] === $answer
+    );
+
+    // The key of another record that shares the address.
+    $clear();
+    $addNode(2, '10.9.0.1');
+    hkServer([$ed => 'b']);
+    hkConnect();
+    $addNode(1, '10.9.0.1', hkLine($ed, 'a'));
+    $html = hkRow();
+    $t->check(
+        'the page has the key of another record of the address too',
+        false !== strpos($html, 'Accepted on node2 for 10.9.0.1<') && false !== strpos($html, 'data-row="' . $rowOf(2) . '"')
+    );
+    $t->check('it can be removed', 202 === hkRemove($rowOf(2), $b) && [] === $rows() && $out(hkConnect(), $notReported));
+
+    // Without reported keys of this node a removal would open a first contact.
+    $clear();
+    $addNode(1, '10.9.0.1');
+    hkConnect();
+    $t->check(
+        'a node without reported keys has no such button, and the remove is refused',
+        $has('known') && false === strpos(hkRow(), $remove) && 409 === hkRemove($rowOf(1), $b) && [1 => $b] === $rows()
+    );
+    $set->execute(['x', 1]);
+    $t->check('also when no reported line is a key', false === strpos(hkRow(), $remove) && 409 === hkRemove($rowOf(1), $b) && [1 => $b] === $rows());
+    // A record with its own port takes the place over, and it reported nothing.
+    $clear();
+    $addNode(1, '10.9.0.1', hkLine($ed, 'a'));
+    hkConnect('10.9.0.1', true, 2200);
+    hkAccept($b);
+    $addNode(2, '10.9.0.1');
+    $pdo->exec('UPDATE `nfsGroupMembers` SET `ngmSshPort` = 2200 WHERE `ngmID` = 2');
+    hkConnect('10.9.0.1', true, 2200);
+    $t->check(
+        'also when the reported keys do not count at the place of the key',
+        false === strpos(hkRow(), $remove) && 409 === hkRemove($rowOf(1, '[10.9.0.1]:2200'), $b) && [1 => $b, 2 => $b] === $rows()
+    );
 
     // A row that is only an offer, after the reported keys went.
     $clear();
@@ -833,15 +997,6 @@ namespace {
     }
     // A write that fails only goes to the log. So the tables are there now, and
     // the server counts the write statements.
-    $writes = static function () use ($link): int {
-        $total = 0;
-        foreach ($link->query(
-            "SHOW SESSION STATUS WHERE Variable_name IN ('Com_insert', 'Com_update', 'Com_delete', 'Com_replace')"
-        )->fetchAll(\PDO::FETCH_NUM) as $row) {
-            $total += (int)$row[1];
-        }
-        return $total;
-    };
     $before = $writes();
     $refused = $out(hkConnect(), $isOther);
     $GLOBALS['hk']['etcSsh'] = $etc;

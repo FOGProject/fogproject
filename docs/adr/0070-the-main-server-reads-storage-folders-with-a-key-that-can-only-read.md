@@ -20,7 +20,8 @@ gets no password and no key signature.
 - **A refused key is an offer, and an offer never counts.** It waits in the row of the
   address and port. For a node that reported its keys and has no saved key there, FOG
   makes a row with an empty key. That row lets no server in, and it stops no first
-  contact and no report. It goes when a server with a reported key answers.
+  contact and no report. When a right server answers, every offer for that address and
+  port goes, on each of its records.
 - **A server that reports no key is remembered.** A NAS cannot run the installer.
   After the first sign-in that worked, its key goes into `nodeSshKnownKeys`, for the
   node record and its address. The first contact itself is not checked.
@@ -29,8 +30,9 @@ gets no password and no key signature.
   remembered key, it is stored. When it lacks one, FOG stores nothing, and the first
   reported key waits on the page. The node sees no error. Only a key of an address and
   a port that the node still has can hold a report back.
-- **A stored report deletes** the offers without a key and the saved keys that it has.
-  Another saved key stays: a server that shares the address can have it.
+- **A stored report deletes** the offers without a key, the saved keys that it has, and
+  every row of an address that the node has no more. Another saved key stays: a server
+  that shares the address can have it.
 - **A storage node signs in only to itself.** It cannot read the saved keys, so it
   asks the database for none and writes none. At an IP address of its own interfaces it
   checks nothing, because the connection stays on the machine. At another address,
@@ -52,9 +54,16 @@ gets no password and no key signature.
   and port, for every record that has the same offer there. It replaces the saved key
   of these rows. It does not change the reported keys: they still count beside it, so
   two servers that share an address both sign in after one accept. It takes full
-  access (`*`), and only the key that the page shows. It writes an audit row. The page
-  shows no offer for an address that the node has no more.
-- **The API has no such action.** The safety is a person who compares the
+  access (`*`), and only the key that the page shows. It writes an audit row. An offer
+  for an address that the node has no more is not on the page, and an accept does not
+  change it.
+- **"Remove accepted key"** deletes a saved key that counts beside the reported keys, for
+  its address and port, on every record that has it there. The page lists these keys, also
+  the ones of another record that shares the address. It has the same gates and the same
+  audit type. It is there only when the reported keys of this node count at the address,
+  because the address stays checked then. Without them the next server would be a first
+  contact, which nobody checks. There a user replaces the key with "Accept new key".
+- **The API has no such actions.** The safety is a person who compares the
   fingerprint with the one that the server shows. An API client would copy it from
   the answer into the next request. `approvekey` and `confirmpin` have none either.
 
