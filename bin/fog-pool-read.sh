@@ -101,8 +101,22 @@ showmountOf() {
     done < <(timeout 3 showmount --no-headers --exports 127.0.0.1) | exportsOf "$1" "$2"
 }
 
+# findmnt gives no UUID when this account cannot read the disk. Then the one link
+# to the disk in by-uuid has it, as in StoragePaths::filesystemUuid().
 mountOf() {
-    findmnt -P -o UUID,TARGET,FSTYPE --target "$1"
+    local line device link uuids=""
+    line=$(findmnt -P -o UUID,TARGET,FSTYPE --target "$1")
+    if [[ $line == 'UUID="" '* ]]; then
+        device=$(findmnt -rn -v -o SOURCE --target "$1")
+        if [[ $device == /dev/* ]] && device=$(realpath -- "$device") && [[ -b $device ]]; then
+            for link in /dev/disk/by-uuid/*; do
+                [[ -L $link && $(realpath -- "$link") == "$device" ]] && uuids+="${link##*/} "
+            done
+        fi
+        # Two links have a space between them.
+        [[ $uuids =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,127}\ $ ]] && line="UUID=\"${uuids% }\" ${line#* }"
+    fi
+    printf '%s\n' "$line"
 }
 isPlainDev() {
     [[ -d $1/dev && ! -L $1/dev && -O $1/dev && -w $1/dev \

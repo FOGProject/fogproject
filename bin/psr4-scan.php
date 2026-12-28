@@ -202,6 +202,8 @@ const TABLE = [
     // database handle. Util: a page, two services and the node report share it.
     'SyncNow' => 'Util',
     'StoragePaths' => 'Util',
+    // The state of the storage folders of a node (#3995), beside StoragePaths.
+    'StoragePools' => 'Util',
     'ImagingEngine' => 'Util',           // image and task compatibility policy
     // The image deploy policy (#2429): off, warn or require verified. Static,
     // and it extends FOGBase only for the database handle and the settings,
@@ -542,6 +544,8 @@ const TABLE = [
     'NodeReportOps' => 'Net',
     // The SSH host keys of a node (#3995), stored by NodeReportOps.
     'NodeSshHostKeys' => 'Net',
+    // Reads storage folders on their node with those keys (#3995).
+    'PoolReader' => 'Net',
     // The marked shares of the nodes (#3818): the store that the operation
     // and the page use, beside NodeReportOps, and the worker of FOGScheduler,
     // beside NodeReportClient. No RULES ancestry rule places either.

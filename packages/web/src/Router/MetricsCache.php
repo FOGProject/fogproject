@@ -1,6 +1,6 @@
 <?php
 /**
- * Keeps the counted metrics for a few seconds.
+ * Keeps a counted value for some seconds: the metrics, and the pool facts.
  *
  * PHP version 7.4+
  *
@@ -16,9 +16,9 @@ namespace FOG\Router;
 use FOG\Util\OwnedFile;
 
 /**
- * Keeps the counted metrics for a few seconds.
+ * Keeps a counted value for some seconds: the metrics, and the pool facts.
  *
- * ADR 0067 D9. Two scrapers must not double the load, so the first one counts
+ * ADR 0067 D9. Two readers must not double the load, so the first one counts
  * and the others read its result. FOG_CACHE_DIR is world-writable: a file
  * there is trusted only when this process's user owns it and it is not a
  * link. Every failure of a file here ends in a count, never in an error.
@@ -67,7 +67,7 @@ final class MetricsCache
             $value = $count();
             $json = json_encode(['at' => microtime(true), 'value' => $value]);
             if (false === $json || !OwnedFile::write($file, $json)) {
-                error_log('FOG metrics: cannot write ' . $file . '. Every scrape counts again.');
+                error_log('FOG cache: cannot write ' . $file . '. Every read counts again.');
             }
 
             return $value;
@@ -76,6 +76,17 @@ final class MetricsCache
                 fclose($lock);
             }
         }
+    }
+    /**
+     * The value that was kept last, of any age. It counts nothing.
+     *
+     * @param string $name The name of the value.
+     *
+     * @return array|null Null when there is none.
+     */
+    public static function last($name)
+    {
+        return self::_read(self::file($name), INF);
     }
     /**
      * The file of a value.
@@ -98,8 +109,8 @@ final class MetricsCache
     /**
      * Reads a kept value.
      *
-     * @param string $file The file.
-     * @param int    $keep How many seconds it is kept.
+     * @param string    $file The file.
+     * @param int|float $keep How many seconds it is kept.
      *
      * @return array|null Null when there is none that is fresh and trusted.
      */
