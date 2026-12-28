@@ -984,6 +984,26 @@ function fogExcelFilename() {
 }
 
 /**
+ * Shows a new name in the page heading and in the browser tab.
+ *
+ * The tab title holds the heading's text with more around it, for example
+ * " | FOG Project". Only the heading's part changes. The browser squeezes the
+ * spaces of document.title, so the heading is compared in the same form. The
+ * replacements are functions: "$&" in a name is text.
+ */
+function fogRenameTitle(oldName, newName) {
+  var heading = $('#pageTitle'),
+    before = heading.text(),
+    after = before.replace(': ' + oldName, function() {
+      return ': ' + newName;
+    });
+  document.title = document.title.replace(before.trim().replace(/\s+/g, ' '), function() {
+    return after;
+  });
+  heading.text(after);
+}
+
+/**
  * The toolbar's Refresh: one request for each click.
  *
  * On a server-side grid every draw is a request, so emptying it first sent
@@ -2662,10 +2682,7 @@ $.registerGeneralTab = function(opts) {
     if (!updateTitle) {
       return;
     }
-    var e = $('#pageTitle'),
-      text = e.text().replace(': ' + originalName, ': ' + newName);
-    document.title = text;
-    e.text(text);
+    fogRenameTitle(originalName, newName);
   }
 
   form.on('submit', function(e) {
@@ -10306,7 +10323,9 @@ function clearAllIntervals(){
 
       // Set new page information
       var pageTitle = req.getResponseHeader('X-FOG-PageTitle');
-      if(pageTitle !== null) document.title = decodeURIComponent(pageTitle);
+      // The full page puts the server name before the title. The header does not.
+      var serverName = $('.fog-server-identity').attr('data-label');
+      if(pageTitle !== null) document.title = (serverName ? serverName + ' \u00b7 ' : '') + decodeURIComponent(pageTitle);
       // The page's scripts read node and sub from the address, so after a
       // redirect the address is the page that answered.
       var landed = redirectedPage(targetPage, native && native.responseURL);

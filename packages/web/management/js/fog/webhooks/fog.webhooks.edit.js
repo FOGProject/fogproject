@@ -79,7 +79,6 @@
     }
     updateBtn.prop('disabled', true);
     $.apiCall('post', base + 'webhookedit', data, function(err) {
-      var title;
       updateBtn.prop('disabled', false);
       if (err) {
         return;
@@ -91,9 +90,7 @@
       }
       // Follow a rename in the page title, as the other edit pages do.
       if (data.name !== originalName) {
-        title = $('#pageTitle').text().replace(': ' + originalName, ': ' + data.name);
-        document.title = title;
-        $('#pageTitle').text(title);
+        fogRenameTitle(originalName, data.name);
         originalName = data.name;
       }
     });
