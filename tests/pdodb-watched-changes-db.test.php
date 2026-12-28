@@ -57,7 +57,7 @@ register_shutdown_function(static function () use ($admin, $db) {
 });
 $pdo = $connect($db, WatchedConnection::class);
 $pdo->exec('CREATE TABLE `things` (`id` INT PRIMARY KEY, `n` INT NOT NULL DEFAULT 0) ENGINE=InnoDB');
-foreach (PDODB::UNWATCHED_TABLES as $table) {
+foreach (array_merge(['names'], PDODB::UNWATCHED_TABLES) as $table) {
     $pdo->exec("CREATE TABLE `$table` (`id` INT PRIMARY KEY, `n` INT NOT NULL DEFAULT 0) ENGINE=InnoDB");
 }
 directoryTestBindPdodb($pdo);
@@ -163,6 +163,20 @@ $cases = [
         true, $query('START TRANSACTION', $insert(), 'SAVEPOINT `one`', $insert(), 'ROLLBACK TO SAVEPOINT `one`', 'COMMIT')
     ],
 ];
+$cases['a name that FOG writes by itself'] = [false, static function () use ($query) {
+    PDODB::unwatched('names', $query('INSERT INTO `names` (`id`) VALUES (1)', 'DELETE FROM `names`'));
+}];
+$cases['a write to another table during that'] = [true, static function () use ($query, $insert) {
+    PDODB::unwatched('names', $query($insert()));
+}];
+$cases['the same row that a request asked for'] = [true, static function () use ($query, $fail) {
+    try {
+        PDODB::unwatched('names', $fail);
+    } catch (\RuntimeException $ignored) {
+        // It ends the exception for the table too.
+    }
+    $query('INSERT INTO `names` (`id`) VALUES (1)', 'DELETE FROM `names`')();
+}];
 foreach (PDODB::UNWATCHED_TABLES as $table) {
     $cases["a row in $table"] = [
         false,

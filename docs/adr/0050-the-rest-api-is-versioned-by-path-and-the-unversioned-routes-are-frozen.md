@@ -91,8 +91,10 @@ and v2:
   statement of a request that owns a key. A call in each handler was tried
   first. It needed about 35 calls, and some were wrong.
 - **Rows that a refusal also writes do not count.**
-  `PDODB::UNWATCHED_TABLES` lists their tables. A statement whose table is not
-  clear counts as a change. A stored 5xx is safer than a second run.
+  `PDODB::UNWATCHED_TABLES` lists their tables. The names of events that FOG
+  records by itself do not count either. A request that creates such a name does.
+  A statement whose table is not clear counts as a change. A stored 5xx is safer
+  than a second run.
 - **Work that a failure undid still counts.** Examples are the session of a
   failed multicast and a failed plugin install. The undo is more than one
   statement and can be incomplete. A rollback of the database is complete, and

@@ -754,15 +754,43 @@ class PDODB extends DatabaseManager
      *    outcome is written later.
      *  - history: the log of the web interface. A failed save has a row.
      *  - apiRateLimits: the counters of the rate limit.
-     *  - hookEvents, notifyEvents: the names of events. The first use of a
-     *    name writes it, also in a request that only reads.
-     * Any other table counts.
+     * No request can ask for a row in one of them. Any other table counts. A
+     * table that both a request and FOG itself write needs unwatched().
      *
      * @var string[]
      */
-    const UNWATCHED_TABLES = [
-        'apiIdempotencyKeys', 'auditLog', 'auditChange', 'history', 'apiRateLimits', 'hookEvents', 'notifyEvents',
-    ];
+    const UNWATCHED_TABLES = ['apiIdempotencyKeys', 'auditLog', 'auditChange', 'history', 'apiRateLimits'];
+
+    /**
+     * The table of the running unwatched() call.
+     *
+     * @var string
+     */
+    private static $_unwatchedTable = '';
+
+    /**
+     * Does work whose rows in one table are not a change of the request.
+     *
+     * The first use of an event writes its name, also in a request that only
+     * reads. But a request can also create such a row, and that one counts. So
+     * the writer of the name says it here. Only that table is left out: the
+     * save can run a hook, and what the hook writes counts.
+     *
+     * @param string   $table The table.
+     * @param callable $work  The work.
+     *
+     * @return void
+     */
+    public static function unwatched($table, callable $work)
+    {
+        $before = self::$_unwatchedTable;
+        self::$_unwatchedTable = $table;
+        try {
+            $work();
+        } finally {
+            self::$_unwatchedTable = $before;
+        }
+    }
 
     /**
      * Whether this request wants to know if it changed something.
@@ -802,9 +830,9 @@ class PDODB extends DatabaseManager
     /**
      * Starts to record whether this request commits a change (#4158).
      *
-     * Every statement passes sawStatement() from now on: those of query(), and
-     * those of code that uses link(). Without this call nothing is recorded,
-     * and it costs one test for each exec(), commit() or rollBack().
+     * Records exec(), execute() and the transaction calls, also on link().
+     * PDO::query() is not recorded. Without this call nothing is recorded, and
+     * it costs one test for each exec(), commit() or rollBack().
      *
      * @return void
      */
@@ -949,7 +977,11 @@ class PDODB extends DatabaseManager
             case 'REPLACE':
             case 'UPDATE':
             case 'DELETE':
-                if (($rows < 1 && !$unknown) || in_array(self::_writtenTable($sql), self::UNWATCHED_TABLES, true)) {
+                $table = self::_writtenTable($sql);
+                if (($rows < 1 && !$unknown)
+                    || in_array($table, self::UNWATCHED_TABLES, true)
+                    || ('' !== $table && $table === self::$_unwatchedTable)
+                ) {
                     return;
                 }
                 break;

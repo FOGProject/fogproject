@@ -670,6 +670,15 @@ class Idempotency extends FOGBase
         );
     }
     /**
+     * Whether this request owns a key that has no answer yet.
+     *
+     * @return bool
+     */
+    public static function owns()
+    {
+        return null !== self::$_row;
+    }
+    /**
      * Stores the answer of the request that owns a key.
      *
      * Called by Route::sendResponse() just before the answer is sent, after
@@ -690,13 +699,8 @@ class Idempotency extends FOGBase
             return;
         }
         if (null === $contentType) {
-            // What PHP sends when no code sets one.
-            $contentType = ini_get('default_mimetype') . '; charset=' . ini_get('default_charset');
-            foreach (headers_list() as $line) {
-                if (0 === stripos($line, 'Content-Type:')) {
-                    $contentType = trim(substr($line, 13));
-                }
-            }
+            $line = RouteResponse::_contentType() ?? RouteResponse::_defaultContentType();
+            $contentType = trim(substr($line, strlen('Content-Type:')));
         }
         $id = self::$_row;
         self::$_row = null;

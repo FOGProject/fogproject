@@ -148,8 +148,8 @@ final class V2OpenAPI extends FOGBase
     const SECRET_TEXT = ' No other operation answers this secret. Send an Idempotency-Key: the same request with '
         . 'the same key gets the same secret again for 24 hours, and only for the same user or OAuth client with the '
         . 'same scopes, permissions and sites. After a change of one of them, or when the object was deleted, the key answers 422. The server keeps the '
-        . 'answer encrypted. When the key answers a 5xx with Idempotent-Replayed, or a 409 that does not end, the secret '
-        . 'can be changed and its value is lost. Read the object, then make a new secret with a new key.';
+        . 'answer encrypted. A repeat can get a replayed 5xx, or a 409 that does not end. Then the secret has possibly '
+        . 'changed, and its value is lost. Read the object, then make a new secret with a new key.';
     /**
      * What the Remote FOG export says about the records of a class that it
      * leaves out (ADR 0055, D10).
@@ -2071,7 +2071,7 @@ final class V2OpenAPI extends FOGBase
             'IdempotencyKey' => $header(
                 'Idempotency-Key',
                 'Makes a retry safe: the same key and request answers the first answer again for 24 hours. A caller with other permissions, sites or token scopes gets a 422. '
-                . 'A repeat gets a 409 while the first request runs, and also when it changed something and ended without an answer. '
+                . 'A repeat gets a 409 while the first request runs. It also gets one when that request changed something and ended without an answer. '
                 . 'A 5xx with `Idempotent-Replayed` comes from a request that had changed something. Read the object, then use a new key. '
                 . 'After any other 5xx, repeat the request with the same key.'
             ),

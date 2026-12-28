@@ -3,12 +3,14 @@
  * After a committed change, a repeat with the same Idempotency-Key never runs
  * the change again (#4158). The router and the database are the REAL ones.
  *
- * Each route of $routes runs with a failure at each of its writes in turn: at
- * the first write, at the second, until the request has no more. The failure is
- * a statement that the server refuses, or an end of the request with no answer.
- * Then the same request goes again, with no failure. The test compares the
- * checksums of all tables before and after each request, so it needs no
- * knowledge of what a route does:
+ * Each route of $routes runs with a failure at one of its writes. The first run
+ * fails at the first write, the next run at the second. This goes on until the
+ * request has no more writes. Some routes fail at each statement, reads too. The
+ * failure is a statement that the server refuses, or an end of the request with
+ * no answer. Then the same request goes again, with no failure.
+ *
+ * The test compares the checksums of all tables before and after each request.
+ * So it does not have to know what a route does:
  *
  *  - The first request changed a table: the repeat changes none. It gets the
  *    stored answer, or a 409 when there was no answer.
@@ -16,6 +18,8 @@
  *
  * The tables of PDODB::UNWATCHED_TABLES are not compared. They are what a
  * refusal writes too. The part "a refusal" checks that this list is complete.
+ * FOG adds rows to the two event tables by itself, so only the routes that
+ * create such a row compare them.
  *
  * Usage: FOG_TEST_DSN=mysql:host=127.0.0.1;port=3306 php tests/api-idempotency-change-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -95,12 +99,13 @@ $send = static function ($uri, $body, $key, array $env = []) use ($db, $iso, &$t
 $tables = array_diff(
     $pdo->query("SHOW FULL TABLES WHERE `Table_type` = 'BASE TABLE'")->fetchAll(\PDO::FETCH_COLUMN),
     PDODB::UNWATCHED_TABLES,
-    ['apiTokens']
+    ['apiTokens', 'hookEvents', 'notifyEvents']
 );
-$checksums = 'CHECKSUM TABLE `' . implode('`, `', $tables) . '`';
-/** The checksum of each table. */
-$state = static function () use ($pdo, $checksums) {
-    return $pdo->query($checksums)->fetchAll(\PDO::FETCH_KEY_PAIR);
+/** The checksum of each table, and of the event table of the route. */
+$state = static function ($events = null) use ($pdo, $tables) {
+    $all = null === $events ? $tables : array_merge($tables, [$events]);
+
+    return $pdo->query('CHECKSUM TABLE `' . implode('`, `', $all) . '`')->fetchAll(\PDO::FETCH_KEY_PAIR);
 };
 /** The tables that differ. */
 $differ = static function (array $was, array $now) {
@@ -124,10 +129,22 @@ $noTasks = [
 ];
 $task = "INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskCreateBy`) VALUES (77, 'icc', 1, 1, 4, 'icc')";
 $seat = "INSERT INTO `hostAgents` (`haHostID`, `haOS`, `haFingerprint`) VALUES (1, 'linux', 'icc-seat')";
+$write = '/^\s*(?:INSERT|REPLACE|UPDATE|DELETE|START|COMMIT)\b/i';
+$noSchedule = ["DELETE FROM `scheduledTasks` WHERE `stName` = 'icc'"];
 /*
- * name => the path, the body and the statements that make the state again.
+ * name => a list with these values:
+ *  - the path, the body and the statements that make the state again;
+ *  - the statements to fail at, null for the writes;
+ *  - the event table that the route writes, null for the others.
+ *
+ * Most routes answer from what they have after the last write. A create reads
+ * the new object back, so some creates fail at the reads too.
  */
 $routes = [
+    'a schedule' => ['/fog/scheduledtask', '{"hostID":1,"name":"icc","type":"S","taskTypeID":1}', $noSchedule, '/./', null],
+    'a schedule on v2' => ['/fog/api/v2/scheduled-tasks', '{"hostId":1,"name":"icc","type":"S","taskTypeId":1}', $noSchedule, '/./', null],
+    'a notify event' => ['/fog/notifyevent', '{"name":"icc"}', ["DELETE FROM `notifyEvents` WHERE `neName` = 'icc'"], '/./', 'notifyEvents'],
+    'a hook event' => ['/fog/hookevent', '{"name":"icc"}', ["DELETE FROM `hookEvents` WHERE `heName` = 'icc'"], '/./', 'hookEvents'],
     'a create' => ['/fog/os', '{"name":"icc"}', ["DELETE FROM `os` WHERE `osName` = 'icc'"]],
     'a create on v2' => ['/fog/api/v2/hosts', '{"name":"icc"}', ["DELETE FROM `hosts` WHERE `hostName` = 'icc'"]],
     'a task' => ['/fog/host/1/task', '{"taskTypeID":4}', $noTasks],
@@ -145,32 +162,36 @@ $prepare = static function (array $sql) use ($pdo) {
 };
 
 // The first use of a hook event writes its name, so each route runs once.
-foreach ($routes as $name => list($uri, $body, $sql)) {
+foreach ($routes as $name => $route) {
+    list($uri, $body, $sql) = $route;
+    $events = $route[4] ?? null;
     $prepare($sql);
-    $was = $state();
+    $was = $state($events);
     $r = $send($uri, $body, "icc-first-$name");
-    $t->check("$name works and changes something: " . $r['status'] . ' ' . $r['body'], $r['status'] < 300 && '' !== $differ($was, $state()));
+    $t->check("$name works and changes something: " . $r['status'] . ' ' . $r['body'], $r['status'] < 300 && '' !== $differ($was, $state($events)));
 }
 
-$seen = ['kept' => 0, 'gone' => 0];
-foreach ($routes as $name => list($uri, $body, $sql)) {
+$seen = ['kept' => 0, 'gone' => 0, 'a stored 5xx' => 0];
+foreach ($routes as $name => $route) {
+    list($uri, $body, $sql) = $route;
+    $events = $route[4] ?? null;
     foreach (['a refused statement' => 'icc broken statement', 'an end' => 'EXIT'] as $what => $race) {
         $late = 0;
-        for ($skip = 0; $skip < 40; $skip++) {
+        for ($skip = 0; $skip < 90; $skip++) {
             $prepare($sql);
             $key = "icc-$name-$what-$skip";
-            $label = "$name, $what at write $skip";
-            $was = $state();
+            $label = "$name, $what at $skip";
+            $was = $state($events);
             $first = $send($uri, $body, $key, [
-                'SNAP_RACE_MATCH' => '/^\s*(?:INSERT|REPLACE|UPDATE|DELETE|START|COMMIT)\b/i',
+                'SNAP_RACE_MATCH' => $route[3] ?? $write,
                 'SNAP_RACE_SQL' => $race,
                 'SNAP_RACE_SKIP' => (string)$skip,
             ]);
-            $made = $state();
+            $made = $state($events);
             $changed = $differ($was, $made);
             $kept = $isKept($key);
             $r = $send($uri, $body, $key);
-            $again = $differ($made, $state());
+            $again = $differ($made, $state($events));
             $got = $first['status'] . ' ' . $first['body'] . ', then ' . $r['status'] . ' ' . $r['body'];
             $failed = 'EXIT' === $race ? '' === $first['body'] : $first['status'] >= 500;
             if ('' !== $changed) {
@@ -182,18 +203,41 @@ foreach ($routes as $name => list($uri, $body, $sql)) {
                 );
                 $late += $failed ? 1 : 0;
                 $seen['kept'] += $failed ? 1 : 0;
+                $seen['a stored 5xx'] += $first['status'] >= 500 && $isReplay($r) ? 1 : 0;
             } elseif ($failed) {
                 $t->check("$label: it changed nothing, and the repeat runs: $got", !$kept && !$isReplay($r) && 409 !== $r['status']);
                 $seen['gone']++;
             }
-            // The request has no more writes to fail at.
+            // The request has no more statements to fail at.
             if (!isset($first['headers']['x-snap-raced'])) {
                 break;
             }
         }
-        $t->check("$name, $what: the loop reached the last write: $skip", $skip > 0 && $skip < 40);
-        echo "  $name, $what: $late failures after a change, $skip writes\n";
+        $t->check("$name, $what: the loop reached the last one: $skip", $skip > 0 && $skip < 90);
+        echo "  $name, $what: $late failures after a change, $skip places to fail\n";
     }
+}
+$t->check('some of them answered a 5xx, and the repeat got it: ' . $seen['a stored 5xx'], $seen['a stored 5xx'] > 0);
+
+// Another request deletes the new event name before the create reads it. The
+// create answers 404, but it did change something. The key keeps the 404.
+foreach (['a notify event', 'a hook event'] as $name) {
+    list($uri, $body, $sql) = $routes[$name];
+    $raced = null;
+    for ($skip = 0; $skip < 12 && (null === $raced || 404 !== $raced['status']); $skip++) {
+        $prepare($sql);
+        $raced = $send($uri, $body, "icc-raced-$name-$skip", [
+            'SNAP_RACE_OWN_CONN' => '1',
+            'SNAP_RACE_SQL' => $sql[0],
+            'SNAP_RACE_MATCH' => '/^SELECT.*`' . $routes[$name][4] . '`/is',
+            'SNAP_RACE_SKIP' => (string)$skip,
+        ]);
+    }
+    $t->check("$name that went away is a 404: " . $raced['status'] . ' ' . $raced['body'], 404 === $raced['status']);
+    $was = $state($routes[$name][4]);
+    $r = $send($uri, $body, "icc-raced-$name-" . ($skip - 1));
+    $t->check("$name: the repeat is that 404: " . $r['status'] . ' ' . $r['body'], $isReplay($r) && $raced['body'] === $r['body']);
+    $t->check("$name: and it makes no second one", '' === $differ($was, $state($routes[$name][4])));
 }
 $t->check('some failures came after a change: ' . $seen['kept'], $seen['kept'] > 0);
 $t->check('and some before: ' . $seen['gone'], $seen['gone'] > 0);

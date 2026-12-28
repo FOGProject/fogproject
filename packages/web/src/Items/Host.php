@@ -3693,11 +3693,11 @@ class Host extends FOGController
                 ]
             );
             // This answer does not pass Route::sendResponse(), which would do
-            // both. A request with no Idempotency-Key owns no row.
-            if (self::$DB instanceof PDODB) {
+            // both. An open transaction would take the stored answer with it.
+            if (Idempotency::owns()) {
                 self::$DB->rollBackOpen();
+                Idempotency::finish($errcode, $answer);
             }
-            Idempotency::finish($errcode, $answer);
             echo $answer;
             exit;
         }

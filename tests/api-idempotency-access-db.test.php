@@ -469,56 +469,6 @@ $r = $send('/fog/os', '{"name":"iac-raced"}', 'iac-raced', $all);
 $t->check('its repeat is that 404: ' . $r['body'], 404 === $r['status'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''));
 $t->check('and it made no second object', '0' === $one("SELECT COUNT(*) FROM `os` WHERE `osName` = 'iac-raced'"));
 
-// ---- a create that fails at each of its statements in turn, or that ends
-// there without an answer (#4158). Whatever the first request did, the repeat
-// makes no second object. A failure after the commit is what the repeat gets.
-// tests/api-idempotency-change-db.test.php asks other routes, at each write.
-foreach (['/fog/scheduledtask' => 'hostID', '/fog/api/v2/scheduled-tasks' => 'hostId'] as $uri => $host) {
-    foreach (['a failed statement' => 'iac broken statement', 'an end' => 'EXIT'] as $what => $sql) {
-        $tries = [];
-        for ($skip = 0; $skip < 60; $skip++) {
-            $name = "iac-$what-$skip-" . strlen($uri);
-            $body = 'hostID' === $host
-                ? ['hostID' => 1, 'name' => $name, 'type' => 'S', 'taskTypeID' => 1]
-                : ['hostId' => 1, 'name' => $name, 'type' => 'S', 'taskTypeId' => 1];
-            $tries[$name] = [$uri, json_encode($body), $name];
-        }
-        $rows = static function () use ($pdo) {
-            return $pdo->query('SELECT `stName`, COUNT(*) FROM `scheduledTasks` GROUP BY `stName`')->fetchAll(\PDO::FETCH_KEY_PAIR);
-        };
-        $firsts = [];
-        foreach ($tries as $name => $try) {
-            $env = ['SNAP_RACE_MATCH' => '/./', 'SNAP_RACE_SQL' => $sql, 'SNAP_RACE_SKIP' => (string)count($firsts)];
-            $firsts[$name] = $ask($try[0], $try[1], $try[2], $all + $env);
-        }
-        $firsts = $run($firsts);
-        $made = $rows();
-        $repeats = [];
-        foreach ($tries as $name => $try) {
-            $repeats[$name] = $ask($try[0], $try[1], $try[2], $all);
-        }
-        $repeats = $run($repeats);
-        $after = $rows();
-        $late = 0;
-        foreach ($tries as $name => $try) {
-            $first = $firsts[$name];
-            $r = $repeats[$name];
-            $t->check("$uri: $name makes at most one object: " . $first['status'] . ', then ' . $r['status'] . ' ' . $r['body'], ($after[$name] ?? 0) <= 1);
-            $failed = 'EXIT' === $sql ? '' === $first['body'] : $first['status'] >= 500;
-            if ($failed && 1 === (int)($made[$name] ?? 0)) {
-                $late++;
-                $t->check(
-                    "$uri: $name gets the failure again, or a 409: " . $r['status'] . ' ' . $r['body'],
-                    409 === $r['status'] || ($first['body'] === $r['body'] && 'true' === ($r['headers']['idempotent-replayed'] ?? ''))
-                );
-            }
-        }
-        // v2 reads the new object back before its commit, so a failed
-        // statement rolls the create back.
-        $t->check("$uri: $what came after the commit in $late cases", $late > 0 || ('hostId' === $host && 'EXIT' !== $sql));
-    }
-}
-
 // ---- a row whose hash has no access answers 422.
 $legacy = $pdo->prepare('INSERT INTO `apiIdempotencyKeys` (`ikUserID`, `ikKey`, `ikRequestHash`, `ikStatus`, `ikContentType`, `ikBody`) VALUES (1, ?, ?, 202, ?, ?)');
 foreach (
