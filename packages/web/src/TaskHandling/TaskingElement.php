@@ -14,6 +14,7 @@
 namespace FOG\TaskHandling;
 
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskLog;
@@ -77,7 +78,8 @@ abstract class TaskingElement extends FOGBase
      * posted boot token finds no active task (#3576), or that the task is not
      * the taskid the caller posts. A locally staged WinPE and a WinPE with a
      * boot token post one: they must not check in a task they have no tokens
-     * for. A token lookup that fails sends the header too.
+     * for. A lookup with a failed database read sends no header: the task can
+     * still be there, and FOS stops on the header.
      *
      * @var bool
      */
@@ -90,6 +92,7 @@ abstract class TaskingElement extends FOGBase
     public function __construct()
     {
         parent::__construct();
+        $failedQueries = PDODB::$failedQueries;
         try {
             // Taken back below, once the task is known to wait.
             if (self::$signalNoTask) {
@@ -212,6 +215,9 @@ abstract class TaskingElement extends FOGBase
                 }
             }
         } catch (\Exception $e) {
+            if (self::$signalNoTask && $failedQueries !== PDODB::$failedQueries) {
+                header_remove('X-FOG-Task');
+            }
             echo \Initiator::e($e->getMessage());
             exit;
         }

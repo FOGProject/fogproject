@@ -17,6 +17,7 @@
  *   - no task, and a canceled task, answer the header, status 200 and the
  *     same text as before;
  *   - a waiting task answers no header, and an unknown MAC does;
+ *   - a lookup with a failed database read answers no header;
  *   - a boot token (#3576) with no active task answers the header, also when
  *     a host with that MAC has a task. One with a waiting task does not;
  *   - at the checkout, a canceled task answers the header, and a task that is
@@ -245,6 +246,20 @@ $t->check(
     'mc_checkin.php, a waiting task: no header, and it goes on to the node: ' . $reply['body'],
     !isset($reply['headers']['x-fog-task']) && 'No master nodes available' === $reply['body']
 );
+
+// A failed read looks like "no rows" to the lookup. The task can still be
+// there, so the reply must not say that it is gone. (A failed read of hostMAC
+// answers status 500, and FOS does not count that one.)
+$table = 'tasks';
+foreach ([[], ['fogtoken' => str_repeat('f', 64)]] as $more) {
+    $pdo->exec("RENAME TABLE `$table` TO `{$table}_away`");
+    $reply = $send(MAC, $more, 'mc_checkin.php');
+    $pdo->exec("RENAME TABLE `{$table}_away` TO `$table`");
+    $t->check(
+        "$table cannot be read" . ($more ? ', with a boot token' : '') . ': no header: ' . $reply['body'],
+        !isset($reply['headers']['x-fog-task']) && 200 === $reply['status'] && '' !== $reply['body']
+    );
+}
 
 // The checkout. The script repeats it until ##, which a canceled task never
 // answers (#4083).
