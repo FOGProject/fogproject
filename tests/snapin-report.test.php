@@ -37,7 +37,7 @@ $code = FogReportWiring::check(
     'snapinreport-table'
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\SnapinStats');
-FogReportWiring::checkTiles($t, 'Snapin_Report');
+FogReportWiring::checkTiles($t, 'Snapin_Report', ['failed']);
 
 /*
  * 1. The counting rules stay in SnapinStats.

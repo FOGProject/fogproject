@@ -29,6 +29,7 @@
  */
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/pages-filter-input-fixture.php';
 
 FogTestHarness::boot('report-export');
 // A connection, because reportTitles() now fires REPORT_TITLE_DATA and
@@ -37,6 +38,7 @@ FogTestHarness::fakeDb();
 
 use FOG\Base\FOGPage;
 use FOG\Pages\ReportManagement;
+use FOG\Reports\Fleet_Report;
 
 $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
@@ -352,10 +354,31 @@ foreach (['Fleet_Report', 'Storage_Report', 'Audit_Report', 'Imaging_Report',
     $src = (string) file_get_contents(
         $web . '/src/Reports/' . $report . '.php'
     );
+    // These three filter in SQL, so the count of the filter decides.
+    $helper = in_array($report, ['Fleet_Report', 'Storage_Report', 'Audit_Report'], true)
+        ? 'renderTotalsCap'
+        : 'renderReportCap';
+    preg_match_all('/self::(render(?:Report|Totals)Cap)\(/', $src, $m);
+    $t->check("$report: shows the cap banner from $helper()", [$helper] === $m[1]);
+}
+foreach ([
+    'no filter, rows cut' => ['', true, 1, true],
+    'no filter, no row cut' => ['', false, 9, false],
+    'a filter over the limit' => ['never', false, 6, true],
+    'a filter at the limit' => ['never', true, 5, false],
+    'a filter under the limit' => ['never', true, 1, false],
+] as $label => [$show, $truncated, $count, $capped]) {
+    $GLOBALS['filter_input_fixture'] = [INPUT_GET => ['show' => $show]];
+    $banner = FogTestHarness::callStatic(
+        Fleet_Report::class,
+        'renderTotalsCap',
+        [['truncated' => $truncated, 'never' => $count], 5]
+    );
     $t->check(
-        "$report: shows the cap banner from a shared helper",
-        1 === preg_match('/self::render(Report|Totals)Cap\(/', $src)
+        "renderTotalsCap(), $label: " . ($capped ? 'warns' : 'no warning'),
+        Fleet_Report::renderReportCap($capped, 5) === $banner
     );
 }
+unset($GLOBALS['filter_input_fixture']);
 
 $t->finish();

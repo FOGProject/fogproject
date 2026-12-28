@@ -328,12 +328,13 @@ class FogReportWiring
      *
      * @param FogChecks $t       the check collector
      * @param string    $class   unqualified class name, e.g. 'Snapin_Report'
+     * @param array     $wanted  the keys of SHOW that filter the rows
      * @param array     $builder [rollup class, row builder] when the filter
      *                           is in the SQL of the rows
      *
      * @return void
      */
-    public static function checkTiles($t, $class, array $builder = [])
+    public static function checkTiles($t, $class, array $wanted = [], array $builder = [])
     {
         $fq = 'FOG\\Reports\\' . $class;
         $map = constant($fq . '::SHOW');
@@ -351,7 +352,9 @@ class FogReportWiring
         $start = new \DateTime('2026-03-01 04:05:06', new \DateTimeZone('UTC'));
         $end = new \DateTime('2026-07-05 23:59:59', new \DateTimeZone('UTC'));
 
-        foreach ($map as $show => [$tab, $filters]) {
+        $t->check("$class: SHOW holds the filters", [] === array_diff($wanted, array_keys($map)));
+        foreach ($map as $show => [$tab]) {
+            $filters = in_array($show, $wanted, true);
             $get(['show' => $show]);
             $tile = ['value' => 1, 'label' => 'A&B', 'show' => $show];
             $href = (string)($call('linkTiles', [[$tile], $start, $end, ['model' => 'id:7']])[0]['href'] ?? '');

@@ -5,8 +5,11 @@
  *
  * It reads the tiles from the page of each report, follows each link, and
  * counts the rows of the table with the parameters of that link. Each person
- * of tests/lib/site-walk.php does so: hosts 1, 3 and 4 are of the north, 2 and
- * 5 of the south, and host 6 is of no site.
+ * of tests/lib/site-walk.php does so: hosts 1, 3, 4, 7 and 8 are of the north,
+ * 2 and 5 of the south, and host 6 is of no site.
+ *
+ * No two tiles of a report that count rows have the same number, so a tile
+ * that opens the rows of another one fails.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP. It makes its own database,
  * fog_editfield_reporttiles_<pid>.
@@ -77,19 +80,21 @@ namespace {
         $pdo->exec("DELETE FROM `$table`");
     }
     foreach ([
-        "INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (6, 'plain')",
-        // Imaged in range: 1, at the last second of it, and 2. Never: 3 and
-        // 5, with both spellings of no date. 4 is before, 6 is after.
+        "INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (6, 'plain'), (7, 'north-3'), (8, 'north-4')",
+        'INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (10, 7), (10, 8)',
+        // Imaged in range: 1, at the last second of it, and 2. Never: 3, 5
+        // and 7, with both spellings of no date. 4 and 8 are before, 6 is
+        // after.
         "UPDATE `hosts` SET `hostLastDeploy` = ELT(`hostID`, '2026-06-30 23:59:59', $in, NULL, $old, "
-            . "'0000-00-00 00:00:00', '2026-08-01 10:00:00')",
+            . "'0000-00-00 00:00:00', '2026-08-01 10:00:00', NULL, $old)",
         "INSERT INTO `inventory` (`iID`, `iHostID`) VALUES (3, 3)",
         "UPDATE `inventory` SET `iCreateDate` = IF(`iHostID` = 3, $old, $in)",
-        // Two refusals of the south, one of the north, one of no host and one
+        // Two refusals of the south, two of the north, one of no host and one
         // before the range.
         'INSERT INTO `auditLog` (`alCreatedTime`, `alSubjectType`, `alSubjectID`, `alOutcome`, `alCreatedBy`) VALUES '
             . "($in, 'host', 1, 'denied', 'ann'), ($in, 'host', 2, 'denied', 'bob'), ($in, 'host', 2, 'denied', 'bob'), "
             . "($in, '', 0, 'denied', ''), ($old, 'host', 1, 'denied', 'ann'), ($in, 'host', 3, 'failed', 'ann'), "
-            . "($in, 'host', 5, 'failed', 'bob'), ($in, 'host', 1, 'partial', 'ann'), ($in, 'host', 1, 'allowed', 'ann')",
+            . "($in, 'host', 3, 'denied', 'ann'), ($in, 'host', 5, 'failed', 'bob'),($in, 'host', 1, 'partial', 'ann'), ($in, 'host', 1, 'allowed', 'ann')",
         // Stale: 1 and 2. 3 is deployed in the range. 4 is a part of image 1,
         // so it is no image of its own.
         'INSERT INTO `images` (`imageID`, `imageName`, `imageLastDeploy`, `imageWimSourceID`) VALUES '
@@ -153,32 +158,33 @@ namespace {
     // --- 1. Each tile that counts rows, for each person ----------------------
 
     // [report, the tab with its rows, tile => [what the administrator sees,
-    // what the north sees], the other tiles => their tab].
+    // what the north sees, whether it filters], the other tiles => their tab].
     $walk = [
         [Audit_Report::class, 'audit-report-events', [
-            'Events' => ['8', null], 'Refused' => ['4', null], 'Failed' => ['2', '1'],
+            'Events' => ['9', '5', false], 'Refused' => ['5', '2', true], 'Failed' => ['2', '1', true],
         ], ['People' => 'audit-report-people']],
         [Fleet_Report::class, 'fleet-report-hosts', [
-            'Hosts' => ['6', '3'], 'Imaged in range' => ['2', '1'], 'Never imaged' => ['2', '1'],
-            'No inventory' => ['3', '1'],
+            'Hosts' => ['8', '5', false], 'Imaged in range' => ['2', '1', true],
+            'Never imaged' => ['3', '2', true], 'No inventory' => ['5', '3', true],
         ], []],
         [
             Storage_Report::class, 'storage-report-images',
-            ['Images' => ['3', '3'], 'Stale' => ['2', '2']], ['Allocated' => 'storage-report-where'],
+            ['Images' => ['3', '3', false], 'Stale' => ['2', '2', true]], ['Allocated' => 'storage-report-where'],
         ],
         [Hardware_Report::class, 'hardware-report-inventory', [
-            'Inventoried' => ['3', '2'], 'Recorded in range' => ['2', '1'],
-        ], ['Manufacturers' => 'hardware-report-make', 'Models' => 'hardware-report-make']],
+            'Inventoried' => ['3', '2', false], 'Recorded in range' => ['2', '1', true],
+        ],['Manufacturers' => 'hardware-report-make', 'Models' => 'hardware-report-make']],
         [
-            Imaging_Report::class, 'imaging-runs', ['Imaging runs' => ['3', '2']],
+            Imaging_Report::class, 'imaging-runs', ['Imaging runs' => ['3', '2', false]],
             ['Machines imaged' => 'imaging-runs', 'Images used' => 'imaging-runs', 'Runs per day' => 'imaging-activity'],
         ],
         [
-            Snapin_Report::class, 'snapin-report-runs', ['Snapin runs' => ['4', '2'], 'Failed' => ['3', '1']],
+            Snapin_Report::class, 'snapin-report-runs',
+            ['Snapin runs' => ['4', '2', false], 'Failed' => ['3', '1', true]],
             ['Snapins used' => 'snapin-report-runs', 'Machines' => 'snapin-report-runs'],
         ],
         [Performance_Report::class, 'performance-report-computers', [
-            'Computers tested' => ['6', '3'], 'Slow computers' => ['2', '1'],
+            'Computers tested' => ['6', '3', false], 'Slow computers' => ['2', '1', true],
         ], ['Models compared' => 'performance-report-models']],
     ];
     foreach ($walk as [$class, $pane, $expected, $others]) {
@@ -186,18 +192,17 @@ namespace {
         foreach (['admin', 'member', 'role', 'usergroup'] as $who) {
             $page = $run($who, $class, 'file', $window);
             $got = $tiles($page);
-            foreach ($expected as $label => $values) {
+            foreach ($expected as $label => [$all, $north, $filters]) {
                 [$value, $query] = $got[$label] ?? ['no tile', null];
-                $want = $values['admin' === $who ? 0 : 1];
+                $want = 'admin' === $who ? $all : $north;
                 $count = $rows($run($who, $class, 'reportRows', (array)$query));
                 $t->check(
                     "$name, $who: $label says $value and opens $count rows",
-                    null !== $query && $value === (string)$count && (null === $want || $want === $value)
+                    null !== $query && $value === (string)$count && $want === $value
                 );
                 if ('admin' !== $who) {
                     continue;
                 }
-                $filters = $class::SHOW[$query['show'] ?? ''][1] ?? null;
                 $t->check(
                     "$name: the link of $label opens $pane" . ($filters ? ' and names its filter' : ''),
                     [$pane, $filters ? $label : ''] === $open($run($who, $class, 'file', (array)$query))
@@ -302,7 +307,7 @@ namespace {
             'over the limit, ' . ($capped ? 'all events are cut' : 'the refusals are complete'),
             $capped === $got['truncated']
             && $capped === (false !== strpos($page, 'More than 5,000 rows'))
-            && ($capped || 4 === count($got['data']))
+            && ($capped || 5 === count($got['data']))
         );
     }
 
