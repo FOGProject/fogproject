@@ -22093,7 +22093,8 @@ class Route extends FOGBase
     {
         $assetsInfo = self::$FOGURLRequests->process(
             //'https://fogproject.org/kernels/kernelupdate_datatables_fog2.php'
-            'https://api.github.com/repos/FOGProject/fos/releases'
+            // GitHub answers 30 without per_page, and 100 at most.
+            'https://api.github.com/repos/FOGProject/fos/releases?per_page=100'
         );
 
         // Wrapped in `data`, like every list route already is. See
@@ -22114,7 +22115,8 @@ class Route extends FOGBase
     {
         $assetsInfo = self::$FOGURLRequests->process(
             //'https://fogproject.org/kernels/kernelupdate_datatables_fog2.php'
-            'https://api.github.com/repos/FOGProject/fos/releases'
+            // GitHub answers 30 without per_page, and 100 at most.
+            'https://api.github.com/repos/FOGProject/fos/releases?per_page=100'
         );
 
         // Wrapped in `data`, like every list route already is. See
