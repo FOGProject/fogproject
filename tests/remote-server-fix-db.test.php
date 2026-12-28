@@ -313,6 +313,33 @@ $t->check(
 $pdo->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '1' WHERE ngmID = $master1");
 list($status) = $call('fixservehttpsPost', ['id' => 999]);
 $t->check('fixservehttps: a server that does not exist is 404', 404 === $status);
+// A plugin hides the storage group of the server, or its master node (#4174).
+$manager = FogTestHarness::getStatic('FOGBase', 'HookManager');
+$listeners = $manager->data;
+$hiding = '';
+$manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) use (&$hiding) {
+    /** @var string $hiding */
+    if ($hiding === $arguments['node'] . ':' . $arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+$setPerms(['remoteserver.view', 'remoteserver.edit', 'storagenode.edit']);
+$pdo->exec('UPDATE remoteServers SET rsStorageGroupID = NULL WHERE rsID = 1');
+$missing = [$call('testServer', [], ['id' => 1]), $call('fixservehttpsPost', ['id' => 1])];
+$pdo->exec('UPDATE remoteServers SET rsStorageGroupID = 1 WHERE rsID = 1');
+foreach (['storagegroup:1', "storagenode:$master1"] as $hiding) {
+    $got = $call('testServer', [], ['id' => 1]);
+    if ('storagegroup:1' !== $hiding) {
+        // The user can see this group, so its link stays.
+        $got = json_decode(str_replace('node=storagegroup&sub=edit&id=1"', 'node=storagegroup&sub=edit&id=0"', json_encode($got, JSON_UNESCAPED_SLASHES)), true);
+    }
+    $t->check("test: hidden $hiding: the lines of a server with no group: " . json_encode($got), $got === $missing[0]
+        && null !== $checkOf($got[1], 'is not on this machine') && false === strpos(json_encode($got), basename($root)));
+    $got = $call('fixservehttpsPost', ['id' => 1]);
+    $t->check("fixservehttps: hidden $hiding: the answer of a server with no group, and the node stays 0", 409 === $got[0]
+        && $got === $missing[1] && 0 === $serve($master1));
+}
+$manager->data = $listeners;
 
 // 5. Chunk index.
 $resetSettings();

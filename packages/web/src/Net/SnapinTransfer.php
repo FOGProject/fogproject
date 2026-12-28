@@ -84,7 +84,7 @@ final class SnapinTransfer extends FOGBase
             return $out;
         }
         foreach (ContentToken::rows(
-            'SELECT sID, ngmID, ngmHostname FROM snapins JOIN nfsGroupMembers'
+            'SELECT sID, ngmID, ngmGroupID, ngmHostname FROM snapins JOIN nfsGroupMembers'
             . ' ON ngmGroupID=(SELECT sgaStorageGroupID FROM snapinGroupAssoc WHERE sgaSnapinID=sID'
             . ' ORDER BY (sgaPrimary=1) DESC, sgaStorageGroupID LIMIT 1)'
             . ' WHERE sID IN (' . implode(',', $marks) . ')'
@@ -114,7 +114,9 @@ final class SnapinTransfer extends FOGBase
                 // A node is loaded, and its TLS key read, once.
                 if (!array_key_exists($nodeID, $checked)) {
                     $address = trim((string)$node['ngmHostname']);
-                    $checked[$nodeID] = '' === $address || !Authorization::objectInScope('storagenode', $nodeID)
+                    $checked[$nodeID] = '' === $address
+                        || !Authorization::objectInScope('storagegroup', (int)$node['ngmGroupID'])
+                        || !Authorization::objectInScope('storagenode', $nodeID)
                         ? null
                         : ContentToken::nodeConnection(new StorageNode($nodeID), $address, $io);
                 }

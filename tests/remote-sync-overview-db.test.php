@@ -216,6 +216,31 @@ $t->check('The endpoint excludes verification outside node, group and image scop
 $t->check('Both operations use the same normalized keys',
     array_keys($byOperation['remote-image-sync'][0]) === array_keys($byOperation['image-verification'][0]));
 
+// A plugin that answers OBJECT_SCOPE_CHECK alone gives no list (#4174).
+$manager = new \FOG\Base\HookManager();
+FogTestHarness::setStatic('FOGBase', 'HookManager', $manager);
+$all = RemoteSyncOverview::rows();
+$manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
+    if ('storagegroup' === $arguments['node'] && 1 === (int)$arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+$kept = array_values(array_filter($all, static fn (array $row): bool => 'Default' !== $row['group']));
+$t->check('A hidden storage group takes its rows with it, and a source with no group stays',
+    $kept === RemoteSyncOverview::rows() && count($kept) < count($all) && in_array('Source C', array_column($kept, 'source'), true));
+$t->check('The limit counts the rows that the user can see', array_slice($kept, 0, 2) === RemoteSyncOverview::rows(2));
+// A stored message can name the folder of the master node.
+$db->exec('UPDATE nfsGroupMembers SET ngmIsMasterNode = 1, ngmIsEnabled = 1 WHERE ngmID = 1');
+$manager = new \FOG\Base\HookManager();
+FogTestHarness::setStatic('FOGBase', 'HookManager', $manager);
+$manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
+    if ('storagenode' === $arguments['node'] && 1 === (int)$arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+$t->check('A hidden master node leaves out the messages of its group, and changes no status', $all !== RemoteSyncOverview::rows()
+    && array_map(static fn (array $row): array => 'Default' === $row['group'] ? ['message' => ''] + $row : $row, $all) == RemoteSyncOverview::rows());
+
 FogTestHarness::setStatic('FOGBase', 'HookManager', new \FOG\Base\HookManager());
 $capped = ImageIntegrity::overviewRows(1);
 $t->check('An over-limit verification snapshot reports truncation', true === $capped['truncated']
