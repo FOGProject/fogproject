@@ -475,7 +475,7 @@ class Idempotency extends FOGBase
                     RouteProblem::runtime(new \RuntimeException('no such enrollment', HTTPResponseCodes::HTTP_NOT_FOUND))
                 );
             }
-            if ('plugin' === $class && Problem::$strict) {
+            if ('plugin' === $class && null !== $v1Base) {
                 RouteResponse::sendProblem(
                     new ReadScope(),
                     RouteProblem::message(_('Plugin not found'), HTTPResponseCodes::HTTP_NOT_FOUND)
