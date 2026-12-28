@@ -165,7 +165,7 @@ _enrollNodeIdentity() {
     # cannot sign then; the web path is no worse off. A failure here only
     # warns: the services, which run as root, still sign.
     _nodeKeyWebReadable "$keyfile" "${apacheuser:-}" \
-        || echo " * The web server cannot read the node key, so its writes through the master fail until the next installer run."
+        || { installRetry=1; echo " * The web server cannot read the node key, so its writes through the master fail until the next installer run."; }
     pub=$(openssl pkey -in "$keyfile" -pubout 2>>"$errlog") || return 1
     [[ -n $pub ]] || return 1
     # The fingerprint the master will answer with: SHA-256 of the DER key, hex.
