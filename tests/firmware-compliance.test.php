@@ -162,6 +162,13 @@ $t->check(
         FirmwareCompliance::evaluate([$required], $scan([array_replace($reported, ['VersionFormat' => 'plain'])]))
     )
 );
+$t->check(
+    'a device reported with no version has a text without a gap',
+    'This computer reported no firmware version for System firmware. This deployment requires at least version 1.2.10.'
+    === FirmwareCompliance::refusal(
+        FirmwareCompliance::evaluate([$required], $scan([array_replace($reported, ['Version' => ''])]))
+    )
+);
 $t->check('deviceNames() names every GUID of a device, the first device wins', [
     'a' => 'One', 'b' => 'One', 'c' => 'Two'
 ] === FirmwareCompliance::deviceNames([

@@ -233,6 +233,9 @@ class FirmwareCompliance extends FOGBase
      */
     public static function knownDevices(int $modelID, ?string $where = null): array
     {
+        if ($modelID < 1) {
+            return [];
+        }
         try {
             $query = self::$DB->link()->prepare(
                 'SELECT DISTINCT `hfName` AS name, `hfGuids` AS guids, '
@@ -253,14 +256,15 @@ class FirmwareCompliance extends FOGBase
         }
         $devices = [];
         foreach ($rows as $row) {
-            $format = $row['versionFormat'];
-            if (null === self::compareVersions($row['version'], $row['version'], $format)) {
+            $format = (string)($row['versionFormat'] ?? '');
+            $version = (string)($row['version'] ?? '');
+            if (null === self::compareVersions($version, $version, $format)) {
                 continue;
             }
             $row['guids'] = strtolower($row['guids']);
             $key = $row['guids'] . "\n" . $format;
             if (!isset($devices[$key])
-                || self::compareVersions($devices[$key]['version'], $row['version'], $format) < 0
+                || self::compareVersions($devices[$key]['version'], $version, $format) < 0
             ) {
                 $devices[$key] = $row;
             }
@@ -332,6 +336,13 @@ class FirmwareCompliance extends FOGBase
                     return sprintf(
                         _('This computer did not report the firmware device %s. This deployment requires it with at least version %s.'),
                         '' === $name ? $device['guid'] : $name . ' (' . $device['guid'] . ')',
+                        $device['minimum']
+                    );
+                }
+                if ('' === $device['installed']) {
+                    return sprintf(
+                        _('This computer reported no firmware version for %s. This deployment requires at least version %s.'),
+                        $device['name'] ?: $device['guid'],
                         $device['minimum']
                     );
                 }

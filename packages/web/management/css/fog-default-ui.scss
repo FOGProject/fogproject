@@ -2064,13 +2064,19 @@ table.dataTable {
   }
 }
 
-// Host, Status and the two times of the Active Tasks list are not cut off.
+// Host, Status and the two times of the Active Tasks list are not cut off. A
+// longer text, such as "In-Progress (Forced)" or "aa:bb:cc:dd:ee:ff
+// (unregistered)", goes on in a second line.
 // When the list has no room for all columns, it folds the times and the other
 // less important ones into the row's details. !important and the phone limit:
 // as for the Progress column above.
 @media (min-width: 768px) {
   .fog-task-host-col {
     min-width: 11rem !important;
+  }
+  .fog-table-clip td.fog-task-host-col,
+  .fog-table-clip td.fog-task-status-col {
+    white-space: normal;
   }
   // Only a wish: a long image name can still be cut off on a small screen.
   .fog-task-image-col {
