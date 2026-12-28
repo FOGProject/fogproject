@@ -41,6 +41,7 @@ use FOG\Net\NetworkScopes;
 use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Idempotency;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
@@ -3685,12 +3686,19 @@ class Host extends FOGController
                 header('Retry-After: 1');
             }
             http_response_code($errcode);
-            echo json_encode(
+            $answer = (string)json_encode(
                 [
                     'error' => $message,
                     'title' => $title
                 ]
             );
+            // This answer does not pass Route::sendResponse(), which would do
+            // both. An open transaction would take the stored answer with it.
+            if (Idempotency::owns()) {
+                self::$DB->rollBackOpen();
+                Idempotency::finish($errcode, $answer);
+            }
+            echo $answer;
             exit;
         }
         return true;

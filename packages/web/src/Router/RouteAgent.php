@@ -547,14 +547,20 @@ final class RouteAgent extends FOGBase
         }
         $by = (string)self::$FOGUser->get('name');
         // An enrollment is bound to a host: one out of the caller's sites is
-        // not theirs to decide (site scope). 404, as delete().
+        // not theirs to decide (site scope). 404, as delete(). A plugin can
+        // also hide the enrollment itself (#4153).
         try {
+            RouteEntityWrite::_assertReferencesInScope('agentenrollment', [$id]);
             RouteEntityWrite::_assertReferencesInScope(
                 'host',
                 RouteTasking::rowHostIDs('agentenrollment', [$id])
             );
         } catch (\Exception $e) {
-            throw RouteProblem::caughtFor($e, 'agentenrollment');
+            // One answer for a hidden and a missing enrollment.
+            if (HTTPResponseCodes::HTTP_NOT_FOUND === (int)$e->getCode()) {
+                throw RouteProblem::runtime(new \RuntimeException('no such enrollment', 404));
+            }
+            throw RouteProblem::caught($e);
         }
         try {
             $Row = 'approve' === (string)$action

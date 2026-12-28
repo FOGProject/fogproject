@@ -70,14 +70,14 @@ class V2Scope extends FOGBase
             case 'webhookdelivery':
                 return self::_ownWebhooks('`webhookDeliveries`.`wdlEndpointID`');
             case 'webhookattempt':
-                $own = self::_ownWebhooks('`d`.`wdlEndpointID`');
+                $own = self::_ownDeliveries();
 
                 return null === $own
                     ? null
                     : '`webhookAttempts`.`watDeliveryID` IN ('
                         . "SELECT `d`.`wdlID` FROM `webhookDeliveries` `d` WHERE $own)";
             case 'webhookevent':
-                $own = self::_ownWebhooks('`d`.`wdlEndpointID`');
+                $own = self::_ownDeliveries();
 
                 return null === $own
                     ? null
@@ -208,7 +208,22 @@ class V2Scope extends FOGBase
         return null === $host ? null : "(COALESCE(`agentEnrollment`.`aeHostID`, 0) = 0 OR $host)";
     }
     /**
-     * The webhooks the caller owns, or null for a caller who sees all.
+     * The deliveries `d` of the webhooks of the caller, without the ones that
+     * a plugin hides, or null for a caller who sees all.
+     *
+     * @return string|null
+     */
+    private static function _ownDeliveries()
+    {
+        $own = self::_ownWebhooks('`d`.`wdlEndpointID`');
+
+        return null === $own
+            ? null
+            : RouteQuery::_andWhere($own, Authorization::scopedObjectWhere('webhookdelivery', '`d`.`wdlID`'));
+    }
+    /**
+     * The webhooks the caller owns, without the ones that a plugin hides, or
+     * null for a caller who sees all.
      *
      * @param string $id The column that holds the webhook's id.
      *
@@ -220,10 +235,15 @@ class V2Scope extends FOGBase
             return null;
         }
         $caller = Endpoints::callerID();
+        if ($caller < 1) {
+            return '1=0';
+        }
+        $where = RouteQuery::_andWhere(
+            "`o`.`wepOwnerID` = $caller",
+            Authorization::scopedObjectWhere('webhookendpoint', '`o`.`wepID`')
+        );
 
-        return $caller < 1
-            ? '1=0'
-            : "$id IN (SELECT `o`.`wepID` FROM `webhookEndpoints` `o` WHERE `o`.`wepOwnerID` = $caller)";
+        return "$id IN (SELECT `o`.`wepID` FROM `webhookEndpoints` `o` WHERE $where)";
     }
     /**
      * The history rows whose subject the caller may see.

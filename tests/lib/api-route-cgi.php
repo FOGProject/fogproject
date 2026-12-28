@@ -18,6 +18,8 @@ use FOG\Router\Route;
 
 require_once __DIR__ . '/fog-test-harness.php';
 require_once __DIR__ . '/problem-cgi.php';
+// The class below needs it before the harness sets up the autoloader.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Db/WatchedConnection.php';
 
 /**
  * A PDO that sleeps before it prepares a statement the case names.
@@ -32,13 +34,14 @@ require_once __DIR__ . '/problem-cgi.php';
  * SNAP_RACE_SKIP=<n> skips the first n matches. SNAP_RACE_OWN_CONN=1 runs the
  * statement on a second, autocommitting connection, so a request that holds a
  * transaction open does not roll the rival write back with its own.
+ * SNAP_RACE_SQL=EXIT ends the request there, with no answer.
  *
  * SNAP_LOCK_WAIT=<n> makes a GET_LOCK() wait n seconds at most. For a case
  * that holds the lock itself and asks what a request does when it does not get
  * it: the answer is the same after one second as after ten. A test that uses
  * it also runs one such case with the real wait.
  */
-class ApiRouteSlowPdo extends \PDO
+class ApiRouteSlowPdo extends \FOG\Db\WatchedConnection
 {
     /**
      * The connection arguments, kept for SNAP_RACE_OWN_CONN.
@@ -83,6 +86,11 @@ class ApiRouteSlowPdo extends \PDO
                 ++$skipped;
             } else {
                 $raced = true;
+                // So a test that steps through the statements knows its end.
+                header('X-Snap-Raced: 1');
+                if ('EXIT' === (string)getenv('SNAP_RACE_SQL')) {
+                    exit(0);
+                }
                 if ('1' === (string)getenv('SNAP_RACE_OWN_CONN')) {
                     $rival = new \PDO(...$this->_connArgs);
                     $rival->exec('SET SESSION innodb_lock_wait_timeout = 2');
@@ -96,7 +104,8 @@ class ApiRouteSlowPdo extends \PDO
                         }
                     }
                 } else {
-                    $this->exec((string)getenv('SNAP_RACE_SQL'));
+                    // Past the recorder: the request did not write this.
+                    \PDO::exec((string)getenv('SNAP_RACE_SQL'));
                 }
             }
         }

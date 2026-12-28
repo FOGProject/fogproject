@@ -104,7 +104,11 @@ eval(
     // fail for a name that ends in it.
     . '  public static $destListing = []; public static $order = []; public static $failUnlink = "";'
     . '  public function delete($p) { return true; }'
-    . '  public function listDir($p) { return "/images/img7" === $p ? self::$destListing : self::$listing; }'
+    // No file came over NFS.
+    . '  public function listDir($p) {'
+    . '    if (0 === strpos($p, "/images/dev/")) { return []; }'
+    . '    return "/images/img7" === $p ? self::$destListing : self::$listing;'
+    . '  }'
     . '  public function unlinkFile($p) {'
     . '    self::$order[] = "unlink " . $p;'
     . '    if ("" !== self::$failUnlink && substr($p, -strlen(self::$failUnlink)) === self::$failUnlink) { return false; }'

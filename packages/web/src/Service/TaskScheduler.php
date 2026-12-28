@@ -612,8 +612,11 @@ class TaskScheduler extends FOGService
             // see UbootTftpSync's class doc. It never throws (a failure here
             // is logged through logFault(), not this service's own output),
             // so it needs no try/catch of its own beyond the one already
-            // wrapping this whole method.
-            UbootTftpSync::reconcile();
+            // wrapping this whole method. A storage node has no account for
+            // the TFTP host: the main server writes these files.
+            if (!$onNode) {
+                UbootTftpSync::reconcile();
+            }
         } catch (\Exception $e) {
             self::outall($e->getMessage());
         }

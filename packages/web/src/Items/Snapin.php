@@ -414,6 +414,22 @@ class Snapin extends FOGController
         return $this;
     }
     /**
+     * The storage group of a snapin when nobody chose one.
+     *
+     * @return int The lowest id that the caller may see, or 0 for none.
+     */
+    public static function defaultStorageGroupID()
+    {
+        return self::minId(
+            array_filter(
+                Route::getIds('storagegroup', false),
+                static function ($id) {
+                    return Authorization::objectInScope('storagegroup', (int)$id);
+                }
+            )
+        );
+    }
+    /**
      * Validates incoming form data, uploads the file to the Master
      * Storage Node of the chosen Storage Group (when a new file was
      * uploaded), and persists the Snapin row.
@@ -464,7 +480,7 @@ class Snapin extends FOGController
         $runWithArgs = trim((string)($post['rwa'] ?? ''));
         $storagegroup = (int)trim((string)($post['storagegroup'] ?? ''));
         if (!$storagegroup) {
-            $storagegroup = self::minId(Route::getIds('storagegroup', false));
+            $storagegroup = self::defaultStorageGroupID();
         }
         $snapinfile = basename(trim((string)($post['snapinfileexist'] ?? '')));
         $uploadfile = '';
@@ -513,13 +529,19 @@ class Snapin extends FOGController
         // both. Was an open-coded copy of the 'ssl' check plus the
         // normalization regex, which let '.' through (035 / 2.3.1).
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
-        // Before the name is checked on the group, or a node is asked (#4165).
-        // A group that does not exist gets the answer of a hidden one.
         $StorageGroup = new StorageGroup($storagegroup);
-        if ($storagegroup > 0 && !$StorageGroup->isValid()) {
-            throw StoragePools::groupNotFound();
+        // The body names the group, so the router does not check it. A hidden
+        // group gets the answer of a missing one (#4165).
+        $hidden = StoragePools::hiddenGroup([$storagegroup]);
+        if (!$StorageGroup->isValid() || 'storagegroup' === ($hidden[0] ?? '')) {
+            throw new \InvalidArgumentException(
+                _('A referenced object does not exist.')
+            );
         }
-        StoragePools::assertGroupsSeen([$storagegroup]);
+        // Before a node is asked: the master node too.
+        if (null !== $hidden) {
+            StoragePools::assertGroupsSeen([$storagegroup]);
+        }
         $StorageNode = $verifiedFile === null ? $StorageGroup->getMasterStorageNode() : null;
         if ($uploadfile) {
             // Scorecard row 22: another snapin row that names this file on
@@ -553,10 +575,10 @@ class Snapin extends FOGController
             if (!self::_connectSftp($StorageNode)) {
                 throw new \RuntimeException(
                     sprintf(
-                        '%s: %s: %s.',
+                        '%s: %s: %s',
                         _('Storage Node'),
                         $StorageNode->get('ip'),
-                        _('SSH Connection has failed')
+                        self::$FOGSSH->failureText(_('SSH Connection has failed') . '.')
                     )
                 );
             }
@@ -1051,7 +1073,7 @@ class Snapin extends FOGController
     private static function _moveIntoPlace($StorageNode, $tmp, $dest)
     {
         if (!self::_connectSftp($StorageNode)) {
-            throw self::_notInPlace($dest);
+            throw self::_notInPlace($dest, self::$FOGSSH->failureText(''));
         }
         try {
             self::_replaceFile($tmp, $dest);
@@ -1089,13 +1111,13 @@ class Snapin extends FOGController
         }
     }
     /** The error for an upload that cannot take its final name. */
-    private static function _notInPlace(string $dest): \RuntimeException
+    private static function _notInPlace(string $dest, string $why = ''): \RuntimeException
     {
         return new \RuntimeException(
             sprintf(
                 _('Failed to move the uploaded snapin file into place: %s'),
                 basename($dest)
-            )
+            ) . ('' === $why ? '' : '. ' . $why)
         );
     }
     /**
@@ -1319,10 +1341,10 @@ class Snapin extends FOGController
         if (!self::$FOGSSH->connect('', $StorageNode->sshPort())) {
             throw new \RuntimeException(
                 sprintf(
-                    '%s: %s: %s.',
+                    '%s: %s: %s',
                     _('Storage Node'),
                     $StorageNode->get('ip'),
-                    _('SSH Connection has failed')
+                    self::$FOGSSH->failureText(_('SSH Connection has failed') . '.')
                 )
             );
         }

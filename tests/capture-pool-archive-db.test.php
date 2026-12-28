@@ -411,6 +411,15 @@ $t->check("an older node refuses the landing, with its name and the folder, what
     CPA_REFUSED . $kept() === $answer);
 $t->check('no file has moved, and the task was never saved as done; got ' . json_encode($state($id)),
     $was === PoolWorld::tree($w->dir) && [3, false] === $state($id));
+// With an upload token the files are in dev-https. After a second boot they
+// can be in dev, and only the move finds out (#4130).
+foreach (['192.0.2.60' => "$pool/dev-https", \FOG\Net\UploadToken::ASKED_AGAIN => "$pool/dev-https or $pool/dev"] as $from => $folders) {
+    $pdo->prepare('UPDATE tasks SET taskUploadTokenHash = ?, taskUploadIP = ? WHERE taskID = ?')->execute([str_repeat('a', 64), $from, $id]);
+    $answer = $checkout($id);
+    $t->check("a token with the owner $from: the text names $folders; got $answer",
+        CPA_REFUSED . " The upload is kept in $folders for at least 7 days after the upload. Nothing was moved or deleted." === $answer);
+}
+$pdo->exec("UPDATE tasks SET taskUploadTokenHash = '', taskUploadIP = '' WHERE taskID = $id");
 PoolCaptureSsh::$archive = [true];
 PoolCaptureSsh::$login = false;
 $answer = $checkout($id);

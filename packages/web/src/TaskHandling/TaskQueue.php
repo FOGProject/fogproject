@@ -37,6 +37,7 @@ use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
+use FOG\Net\ContentToken;
 use FOG\Net\UploadToken;
 use FOG\Net\ReportToken;
 use FOG\Router\Route;
@@ -2342,10 +2343,25 @@ class TaskQueue extends TaskingElement
         $this->Image = $image;
     }
 
-    /** The staging folder of this capture's upload, under the root of a store. */
+    /**
+     * The staging folder of this capture's upload, under the root of a store.
+     *
+     * A hash can be from an earlier boot, and the later boot captured over NFS
+     * (#4130). With the mark of UploadToken::askedAgain(), only _moveUpload()
+     * can tell which folder has the capture. So the text names both.
+     */
     private function _uploadFolder(string $root): string
     {
-        return $root . '/' . ('' === (string)$this->Task->get('uploadTokenHash') ? 'dev' : UploadToken::STAGING);
+        $nfs = $root . '/dev';
+        if ('' === (string)$this->Task->get('uploadTokenHash')) {
+            return $nfs;
+        }
+        $https = $root . '/' . UploadToken::STAGING;
+        if (!UploadToken::askedAgain((int)$this->Task->get('id'))) {
+            return $https;
+        }
+        /* translators: %1$s and %2$s are folders */
+        return sprintf(_('%1$s or %2$s'), $https, $nfs);
     }
 
     /**
@@ -2468,7 +2484,18 @@ class TaskQueue extends TaskingElement
         self::$FOGSSH->host = $this->StorageNode->get('ip');
         // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
         if (!self::$FOGSSH->connect('', $this->StorageNode->sshPort())) {
-            throw new \Exception(_('Unable to connect to ssh during move upload'));
+            // The answer goes to the computer that images, so the refusal, which
+            // has the address of the node, goes to the log only.
+            $text = _('Unable to connect to ssh during move upload');
+            self::logFault(
+                sprintf(
+                    'Task %d: storage node %s: %s',
+                    (int)$this->Task->get('id'),
+                    $this->StorageNode->get('name'),
+                    self::$FOGSSH->failureText($text)
+                )
+            );
+            throw new \Exception($text);
         }
     }
     /**
@@ -2503,16 +2530,15 @@ class TaskQueue extends TaskingElement
         );
         // A capture that holds an upload token (#3028) wrote over HTTPS into
         // dev-https/<host MAC>, a folder no NFS client can write. Any other
-        // capture wrote over NFS into dev/<MAC>. The hash is the whole test:
-        // the one hostinfo.php call that asks for a token clears it when it
-        // mints none, and FOS never falls back to NFS once it holds a token.
-        // So there is no NFS fallback here, and a missing staging folder
-        // fails the rename below, as a missing dev/<MAC> does.
-        $src = sprintf(
+        // capture wrote over NFS into dev/<MAC>. A task with no hash takes
+        // dev/<MAC>. A task with a hash takes dev-https/<MAC>, except after a
+        // later boot over NFS (below). A missing folder ends the checkout.
+        $nfs = sprintf(
             '%s/dev/%s',
             $this->StorageNode->get('ftppath'),
             $macftp
         );
+        $src = $nfs;
         $staged = '' !== (string)$this->Task->get('uploadTokenHash');
         $isPart = function ($entry): bool {
             $suffix = UploadToken::PART_SUFFIX;
@@ -2536,13 +2562,75 @@ class TaskQueue extends TaskingElement
             trim((string)$this->Image->get('path'), '/')
         );
         $this->_connectNode();
+        // The mount of the pool comes before any look at the upload folders.
+        // With no mount, the folders below the mount point are not the upload.
+        // They would read as a capture with no files, or clear the hash.
+        if ((int)$this->Task->get('capturePathID') > 0) {
+            try {
+                $pool = $this->_checkCapturePool(true);
+                if (!$pool || !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
+                    throw new \RuntimeException(sprintf(
+                        _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s for at least 7 days after the upload.'),
+                        $this->_uploadFolder($pool['ftppath'])
+                    ));
+                }
+            } catch (\Throwable $e) {
+                self::$FOGSSH->disconnect();
+                throw $e;
+            }
+        }
+        // The hash can be from an earlier boot of the task (#4130). The PC then
+        // booted again and captured over NFS, so dev/<MAC> is newer. Both
+        // times are from the node. Each NFS client can write dev/<MAC>, so the
+        // folder counts only with the mark of UploadToken::askedAgain(). With
+        // no HTTPS folder there is no choice, and the checkout ends below: the
+        // capture landed before, or the PC captured to another node.
+        $entries = $staged ? self::$FOGSSH->listDir($src) : null;
+        $written = is_array($entries) && false !== @self::$FOGSSH->sftp_lstat($nfs)
+            ? self::$FOGSSH->listDir($nfs)
+            : [];
+        if ([] !== $written) {
+            // The newest time of a folder and its files, 0 when one is unknown.
+            $newest = function (string $dir, $names): int {
+                if (!is_array($names)) {
+                    return 0;
+                }
+                $times = [];
+                foreach (array_merge([''], $names) as $name) {
+                    $stat = @self::$FOGSSH->sftp_lstat('' === $name ? $dir : $dir . '/' . $name);
+                    $times[] = is_array($stat) ? (int)($stat['mtime'] ?? 0) : 0;
+                }
+                return min($times) > 0 ? max($times) : 0;
+            };
+            $https = $newest($src, $entries);
+            $later = $newest($nfs, $written);
+            if ($https < 1 || $later < 1 || $later >= $https) {
+                // The hash goes before the move. A retry then never takes the
+                // partial HTTPS folder over the capture that landed.
+                if ($https < 1 || $later <= $https
+                    || !UploadToken::askedAgain((int)$this->Task->get('id'))
+                    || !ContentToken::storeTaskHash($this->Task, 'uploadTokenHash', '', ContentToken::defaultIo())
+                ) {
+                    self::$FOGSSH->disconnect();
+                    throw new \Exception(
+                        sprintf(
+                            '%s %s: %s',
+                            _('FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one.'),
+                            _('If a new task fails too, delete this folder on the storage node'),
+                            $nfs
+                        )
+                    );
+                }
+                $src = $nfs;
+                $staged = false;
+            }
+        }
         // A token was minted, but FOS may not have used it: a lost or unusable
         // reply leaves FOS on NFS, and dev-https/<MAC> stays as prepareFolder()
         // made it, empty. Moving that over the image would delete the previous
         // image for nothing. So the staging folder must hold a committed file
         // (not a .part, not a dotfile), or the checkout fails and both stay.
         if ($staged) {
-            $entries = self::$FOGSSH->listDir($src);
             $committed = is_array($entries) ? array_filter(
                 $entries,
                 function ($entry) use ($isPart): bool {
@@ -2554,24 +2642,16 @@ class TaskQueue extends TaskingElement
                 self::$FOGSSH->disconnect();
                 throw new \Exception(
                     sprintf(
-                        '%s: %s',
+                        '%s: %s. %s',
                         _('No file was uploaded over HTTPS; the previous image is kept'),
-                        $src
+                        $src,
+                        _('Cancel this task and create a new one.')
                     )
                 );
             }
         }
         // Check before touching either the destination or its recovery copy.
         try {
-            if ((int)$this->Task->get('capturePathID') > 0) {
-                $pool = $this->_checkCapturePool(true);
-                if (!$pool || !self::$FOGSSH->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
-                    throw new \RuntimeException(sprintf(
-                        _('The capture pool mount or its SFTP alias is unavailable. The upload remains in %s for at least 7 days after the upload.'),
-                        $src
-                    ));
-                }
-            }
             $hasDestination = self::$FOGSSH->captureDestinationExists(
                 (string)$this->StorageNode->get('ftppath'),
                 (string)$this->Image->get('path')

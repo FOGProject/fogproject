@@ -109,6 +109,67 @@ A write that does not change the groups still works. The user can still remove a
 visible group. When it was the primary one, another group of the item takes its
 place, also a hidden one. The documents do not change.
 
+Amended 2026-12-28 (#4143): a stored `Idempotency-Key` answer goes only to a
+caller with the same access. See the amendment below.
+
+Amended 2026-12-28 (#4158): after a committed change, a repeat with the same
+`Idempotency-Key` never runs the change again. See the next section.
+
+## Amended 2026-12-28 — a key stays after a change (#4158)
+
+A request can fail after its change was committed. The 5xx deleted the key, and
+a repeat ran the change again. These rules hold for the unversioned routes, v1
+and v2:
+
+- **After a committed change the answer is stored, whatever its status.** That
+  includes a 5xx, a 401, a 403 and a 404. The repeat gets it with
+  `Idempotent-Replayed: true`. The client reads the object, then uses a new key.
+- **A request that changed something and ended without an answer keeps its
+  key.** The repeat gets the 409 `idempotency.in_progress` for 24 hours. Its
+  text says that the first request still runs, or ended without an answer.
+- **When nothing was committed, the key is deleted, as before.** The client can
+  repeat the request with the same key.
+- **The database layer records the change.** `PDODB::sawStatement()` sees each
+  statement of a request that owns a key. A call in each handler was tried
+  first. It needed about 35 calls, and some were wrong.
+- **Rows that a refusal also writes do not count.**
+  `PDODB::UNWATCHED_TABLES` lists their tables. The names of events that FOG
+  records by itself do not count either. A request that creates such a name does.
+  A statement whose table is not clear counts as a change. A stored 5xx is safer
+  than a second run.
+- **Work that a failure undid still counts.** Examples are the session of a
+  failed multicast and a failed plugin install. The undo is more than one
+  statement and can be incomplete. A rollback of the database is complete, and
+  does not count.
+- **A lost connection during a write counts as a change.** So does a COMMIT that
+  fails. The server may have done the work.
+
+Changes outside the database (a file, a TFTP copy, a message to a host) are not
+recorded. No documented key or status code is removed.
+
+## Amended 2026-12-28 — a stored answer needs the same access (#4143)
+
+The key is read before the handler runs, so a check inside a handler did not
+guard a replay. A caller who lost a permission still got the stored answer.
+These rules hold for the unversioned routes, v1 and v2:
+
+- **The request hash covers the access of the caller.** That is the scope list
+  of the token, the permissions and the sites. After a change of one of them the key
+  answers 422 `idempotency.key_reused`, and nothing runs. When the access is
+  back, so is the answer. If the access cannot be read, the answer is a 503.
+- **The object of the path is checked again.** If the caller may not see it now,
+  the replay is the refusal of a new request.
+- **Three v2 creates also check the new object.** They are a boot PIN, an image
+  restore and a webhook. The replay is a 422 when the caller may not see the
+  object, and also when it was deleted. If it cannot be read, the answer is a
+  503.
+- **A row whose hash has no access answers 422.** The release that adds this rule
+  finds such rows for up to 24 hours. Their requests do not run again.
+- **A 401, a 403 or a 404 of a request that changed nothing is not stored.** The
+  caller can get the access later.
+
+This is a security fix. No documented key or status code is removed.
+
 ## Amended 2026-12-27 — v2 is frozen
 
 The maintainer approved the freeze on 2026-12-27. Both conditions of the freeze
@@ -401,11 +462,12 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
   their answer encrypted by `SecretBox`, whose key file is not in the
   database, for the same 24 hours.
   - The same secret goes only to the same caller: the request hash also covers
-    the OAuth client id or the user id, and the scope list of the token.
-    Another client of the same user gets the 422 `idempotency.key_reused`.
-  - Amended 2026-12-25: the request hash of every other v2 `POST` covers the
-    scope list too. The preview of an engine change shows more to a token with
-    `image.delete`, so a narrower token must not get the stored answer.
+    the OAuth client id or the user id. Another client of the same user gets the
+    422 `idempotency.key_reused`.
+  - Amended 2026-12-28 (#4143): the request hash of every `POST` covers the
+    access of the caller, on every version. For example, the preview of an
+    engine change shows more to a caller with `image.delete`. A caller without
+    it does not get the stored answer. See the amendment of #4143 above.
   - A server with no key file answers 503 before the operation runs. An answer
     that cannot be sealed is not stored.
   - v1 still ignores the header on its routes that answer a secret.
@@ -1293,7 +1355,8 @@ shapes. The build fixed these points.
   422. An empty datetime operand is 422. A `date` column takes `YYYY-MM-DD`.
 - **Idempotency.** On v1 and v2 the request fingerprint carries the version. A key
   reused across the unversioned prefix and v1 is 422
-  `idempotency.key_reused`. An unversioned key keeps its old fingerprint. A
+  `idempotency.key_reused`. An unversioned fingerprint carries no version. Every
+  fingerprint covers the access of the caller (amended 2026-12-28, #4143). A
   replay of a create rebuilds `Location`.
 - **OpenAPI (P3-9).** The server serves two documents. The one under
   `/api/v1` has the v1 server only and the v1 schemas. It types a boolean

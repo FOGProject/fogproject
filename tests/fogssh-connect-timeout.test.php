@@ -42,7 +42,7 @@ function function_exists($name)
  *
  * @return mixed
  */
-function ssh2_connect($host, $port)
+function ssh2_connect($host, $port, array $methods = [])
 {
     $GLOBALS['fctDuring'] = \ini_get('default_socket_timeout');
     $GLOBALS['fctHost'] = $host;

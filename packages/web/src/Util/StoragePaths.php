@@ -1249,7 +1249,11 @@ class StoragePaths extends FOGBase
             $ssh->password = $node->get('pass');
             $ssh->host = $node->get('ip');
             if (!$ssh->connect('', $node->sshPort())) {
-                throw new \RuntimeException(_('FOG cannot sign in to the storage node over SSH, so the capture could not be moved to its storage pool. Check the storage account of the node.'));
+                // A boot menu can show the answer, so the refusal, which has the
+                // address of the node, goes to the log only.
+                $text = _('FOG cannot sign in to the storage node over SSH, so the capture could not be moved to its storage pool. Check the storage account of the node.');
+                self::logFault(sprintf('Storage node %s: %s', $node->get('name'), $ssh->failureText($text)));
+                throw new \RuntimeException($text);
             }
             if (!$local && !$ssh->supportsPinnedCapture((string)$node->get('webroot'))) {
                 throw new \RuntimeException(_('The storage node does not confirm support for captures on additional pools. Update the node and try again.'));

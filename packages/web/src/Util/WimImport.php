@@ -742,7 +742,7 @@ class WimImport extends FOGBase
         if (!$open) {
             // connect() keeps its error, and says only the stage: a wrong
             // address or a wrong password.
-            throw self::_unreadable($Node, 'SSH failed at: ' . self::$FOGSSH->lastFailure());
+            throw self::_unreadable($Node, self::$FOGSSH->failureText('SSH failed at: ' . self::$FOGSSH->lastFailure()));
         }
         // Without the mount, its folder is an empty one on another disk.
         $isMounted = null === $pool || self::_ssh($Node, static function () use ($pool) {

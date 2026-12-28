@@ -86,15 +86,29 @@ class FOGSSH
     /**
      * Which stage of connect() failed, if one did.
      *
-     * Either 'connect' (the handshake never completed) or 'login' (the server
+     * Either 'connect' (the handshake never completed), 'hostkey' (FOG did not
+     * accept the server, so it sent no credentials) or 'login' (the server
      * answered and refused the credentials). connect() returns a bare false
-     * for both, so without this the caller cannot tell a transport problem
-     * from a wrong password. FOGFTP already carries the same pair for the
-     * same reason; this mirrors it.
+     * for all, so without this the caller cannot tell a transport problem
+     * from a wrong password. FOGFTP already carries the first and the last for
+     * the same reason; this mirrors it.
      *
      * @var string
      */
     private $_lastFailure = '';
+    /**
+     * Why connect() did not accept the host key, as a text for the user.
+     *
+     * @var string
+     */
+    private $_hostKeyRefusal = '';
+    /**
+     * The saved host keys for the server of this session (SshKnownKeys::at()),
+     * null when no storage node has its address.
+     *
+     * @var array|null
+     */
+    private $_savedKeys;
     /**
      * Which credential the last successful login() used.
      *
@@ -115,6 +129,8 @@ class FOGSSH
         $this->_link = null;
         $this->_sftp = null;
         $this->_lastFailure = '';
+        $this->_hostKeyRefusal = '';
+        $this->_savedKeys = null;
         $this->_authMethod = '';
     }
     /**
@@ -174,11 +190,33 @@ class FOGSSH
     /**
      * Which stage of the last connect() failed.
      *
-     * @return string 'connect', 'login', or '' when it succeeded.
+     * @return string 'connect', 'hostkey', 'login', or '' when it succeeded.
      */
     public function lastFailure()
     {
         return $this->_lastFailure;
+    }
+    /**
+     * Why the last connect() did not accept the host key of the server.
+     *
+     * @return string The translated text, '' when lastFailure() is not hostkey.
+     */
+    public function hostKeyRefusal()
+    {
+        return $this->_hostKeyRefusal;
+    }
+    /**
+     * What to show or to log when connect() returned false.
+     *
+     * Not for a computer that images: the text has the address of the node.
+     *
+     * @param string $text The text of the caller.
+     *
+     * @return string The host key refusal when there is one, else $text
+     */
+    public function failureText(string $text): string
+    {
+        return '' === $this->_hostKeyRefusal ? $text : $this->_hostKeyRefusal;
     }
     /**
      * Sets the variable for us to use later.
@@ -273,7 +311,39 @@ class FOGSSH
         return $func(...$args);
     }
     /**
+     * The key type that the server of this session showed.
+     *
+     * @return string
+     */
+    private function _hostKeyType(): string
+    {
+        $methods = @ssh2_methods_negotiated($this->_link);
+        $type = (string)($methods['hostkey'] ?? '');
+        // Three signatures of one RSA key.
+        return in_array($type, SshKnownKeys::RSA_METHODS, true) ? 'ssh-rsa' : $type;
+    }
+    /**
+     * The fingerprint of the host key of this session.
+     *
+     * @param string $hash sha256 or sha1
+     *
+     * @return string Lowercase hex, '' when ssh2 cannot make it
+     */
+    private function _fingerprint(string $hash): string
+    {
+        // An older ext-ssh2 has no SHA-256.
+        $name = 'SSH2_FINGERPRINT_' . strtoupper($hash);
+        if (!defined($name)) {
+            return '';
+        }
+        $hex = @ssh2_fingerprint($this->_link, constant($name) | SSH2_FINGERPRINT_HEX);
+        return is_string($hex) ? strtolower($hex) : '';
+    }
+    /**
      * Connect to the ssh server
+     *
+     * The host key of a storage node is checked before the sign-in, so another
+     * server at its address gets no password and no key signature (ADR 0070).
      *
      * @param string $host          the host to connect to
      * @param int    $port          the port to use
@@ -289,6 +359,8 @@ class FOGSSH
         $connectmethod = 'ssh2_connect'
     ) {
         $this->_lastFailure = '';
+        $this->_hostKeyRefusal = '';
+        $this->_savedKeys = null;
         try {
             if (!$host) {
                 $host = $this->host;
@@ -310,6 +382,13 @@ class FOGSSH
                     _('The PHP ssh2 extension is not loaded')
                 );
             }
+            $this->_lastFailure = 'hostkey';
+            $this->_savedKeys = SshKnownKeys::at((string)$host, (int)$port);
+            $this->_lastFailure = 'connect';
+            // A client that is used again must not keep the SFTP handle of the
+            // server before: file calls would go to that server.
+            $this->disconnect();
+            $methods = null === $this->_savedKeys ? '' : SshKnownKeys::methods($this->_savedKeys);
             // ssh2_connect() takes no limit of its own: it uses
             // default_socket_timeout for the TCP connection. Set it for this
             // call only, so other streams in the request keep their value.
@@ -319,7 +398,11 @@ class FOGSSH
             );
             try {
                 // ext-ssh2 takes an IPv6 address without brackets only.
-                $this->_link = ssh2_connect(trim((string)$host, '[]'), $port);
+                $this->_link = ssh2_connect(
+                    trim((string)$host, '[]'),
+                    $port,
+                    '' === $methods ? [] : ['hostkey' => $methods]
+                );
             } finally {
                 if ($oldTimeout !== false) {
                     ini_set('default_socket_timeout', $oldTimeout);
@@ -329,12 +412,27 @@ class FOGSSH
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
             }
+            // Also without $autologin: the caller signs in on this link.
+            if (null !== $this->_savedKeys) {
+                $this->_lastFailure = 'hostkey';
+                $refusal = SshKnownKeys::check($this->_savedKeys, $this->_hostKeyType(), function (string $hash): string {
+                    return $this->_fingerprint($hash);
+                });
+                if ('' !== $refusal) {
+                    throw new \Exception($refusal);
+                }
+            }
             if ($autologin) {
                 $this->_lastFailure = 'login';
                 $this->login();
             }
             $this->_lastFailure = '';
         } catch (\Exception $e) {
+            if ('hostkey' === $this->_lastFailure) {
+                // No later call may use this link, or one from before.
+                $this->disconnect();
+                $this->_hostKeyRefusal = $e->getMessage();
+            }
             FOGCore::error($e->getMessage());
             return false;
         }
@@ -369,7 +467,7 @@ class FOGSSH
         $this->data['password'] = $tftpPass;
         $this->data['host'] = $tftpHost;
         if (!$this->connect()) {
-            throw new \Exception(_('Unable to connect to ssh'));
+            throw new \Exception($this->failureText(_('Unable to connect to ssh')));
         }
         return $this;
     }
@@ -448,10 +546,41 @@ class FOGSSH
                 }
                 $this->_authMethod = 'password';
             }
+            $this->_rememberHostKey();
         } catch (\Exception $e) {
             throw new \Exception($e->getMessage());
         }
         return $this;
+    }
+    /**
+     * Saves the host key of a storage node after its first sign-in. Another
+     * request can have saved the key of another server since the check: then
+     * this session ends.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private function _rememberHostKey(): void
+    {
+        if (null === $this->_savedKeys) {
+            return;
+        }
+        $stage = $this->_lastFailure;
+        $this->_lastFailure = 'hostkey';
+        try {
+            $refusal = SshKnownKeys::remember($this->_savedKeys, $this->_hostKeyType(), function (string $hash): string {
+                return $this->_fingerprint($hash);
+            });
+        } catch (\Exception $e) {
+            $refusal = $e->getMessage();
+        }
+        if ('' !== $refusal) {
+            $this->_authMethod = '';
+            $this->disconnect();
+            throw new \Exception($refusal);
+        }
+        $this->_lastFailure = $stage;
     }
     /**
      * Checks if a file exists

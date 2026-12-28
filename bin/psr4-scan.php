@@ -307,6 +307,9 @@ const TABLE = [
     // What the schema steps that retire a plugin share (#3688).
     'PluginRetirement' => 'Db',
     'ConstraintViolation' => 'Db',
+    // They extend PDO and PDOStatement, and report to PDODB (#4158).
+    'WatchedConnection' => 'Db',
+    'WatchedStatement' => 'Db',
     'Route' => 'Router',
     // ADR 0066: Route split by concern. Each Route<Concern> class holds
     // code that left Route.php and extends FOGBase as Route does. Router.
@@ -549,6 +552,8 @@ const TABLE = [
     'NodeReportOps' => 'Net',
     // The SSH host keys of a node (#3995), stored by NodeReportOps.
     'NodeSshHostKeys' => 'Net',
+    // Compares the server that FOGSSH reaches with those keys (ADR 0070).
+    'SshKnownKeys' => 'Net',
     // Reads storage folders on their node with those keys (#3995).
     'PoolReader' => 'Net',
     // The marked shares of the nodes (#3818): the store that the operation

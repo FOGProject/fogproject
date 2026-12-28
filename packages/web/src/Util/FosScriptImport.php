@@ -195,7 +195,7 @@ final class FosScriptImport
                 $ssh->host = $node->get('ip');
                 if (!$ssh->connect('', $node->sshPort())) {
                     throw new \RuntimeException(
-                        'the SSH connection to ' . $node->get('ip') . ' failed'
+                        $ssh->failureText('the SSH connection to ' . $node->get('ip') . ' failed')
                     );
                 }
                 $ssh->sftp();
