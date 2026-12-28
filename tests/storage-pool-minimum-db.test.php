@@ -341,7 +341,7 @@ foreach (['src', 'dst'] as $dir) {
 }
 $svc = new \FOGTest\Svc();
 $real = (new \ReflectionClass(SyncReplicator::class))->newInstanceWithoutConstructor();
-$refusal = new \ReflectionMethod(FOGService::class, 'replicaSpaceRefusal');
+$refusal = new \ReflectionMethod(FOGService::class, 'copySpaceRefusal');
 if (PHP_VERSION_ID < 80100) {
     $refusal->setAccessible(true);
 }
@@ -397,7 +397,7 @@ $got = $push(3, $hundred, []);
 $t->check('...the next pass asks again, with no second line in the hour ' . json_encode($got), [0, [], [], 1] === $got);
 $got = $push(4, $hundred, []);
 $t->check('...the own folder of the node is another pool, with its own line ' . json_encode($got), [0, [], $line(4, '/images'), 1] === $got);
-FogTestHarness::setStatic('FOG\Util\RealStoragePools', '_refusedAt', ['8|81' => time() - StoragePools::REFUSAL_LOG]);
+FogTestHarness::setStatic('FOG\Util\RealStoragePools', '_refusedAt', ['8|81' => time() - StoragePools::LOG_EVERY]);
 $got = $push(3, $hundred, []);
 $t->check('...an hour later there is a line again ' . json_encode($got), [0, [], $line(3, '/pool'), 1] === $got);
 $old = ['a' => 'old one', 'b' => 'b', 'gone' => 'x'];
@@ -441,9 +441,9 @@ class SpmPull extends RpfPull
     {
         return ImagePull::receiverRoot($node, $imageID);
     }
-    protected function spaceRefusal($node, int $imageID): ?array
+    protected function copySpaceRefusal($node, int $imageID): ?array
     {
-        return ImagePull::spaceRefusal($node, $imageID);
+        return ImagePull::copySpaceRefusal($node, $imageID);
     }
 }
 $world = $ctx['world'];
@@ -487,6 +487,15 @@ foreach (['the own folder' => null, 'an extra pool' => 71] as $what => $poolID) 
     $world->generation = $n;
     $world->files = $gen($n);
     $free(12 * GIB);
+    // Switched off while the child works: it asks nothing, and the line of the
+    // hour stays for the next pull.
+    $world->onRequest = static function (string $kind) use ($pdo): void {
+        'manifest' === $kind && $pdo->exec('UPDATE remoteServers SET rsEnabled = 0');
+    };
+    $got = $pull();
+    $world->onRequest = null;
+    $pdo->exec('UPDATE remoteServers SET rsEnabled = 1');
+    $t->check("pull into $what: one that stops does not ask " . json_encode($got), [0, 0] === $reads() && 0 === $got[1] + $got[2]);
     $got = $pull();
     $t->check("pull into $what: waits before the first file " . json_encode($got), ['pulling', 0, 1, (string)($n - 1)] === $got);
     $t->check('...it asked once, and the link says why: ' . $link()['riMessage'], 1 === $reads()[0] && 'Waiting: ' . $text($root) === $link()['riMessage']);

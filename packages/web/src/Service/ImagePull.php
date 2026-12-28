@@ -852,18 +852,21 @@ class ImagePull extends FOGBase
                 throw new \RuntimeException('an unexpected reply', self::CRASH);
             }
             // Once, before the first file (#4097). The staged files stay for
-            // the pass that finds the space.
+            // the pass that finds the space. A pull that stops does not ask:
+            // the question can use up the line of the hour.
             if ([] !== $needs) {
+                if (!$src->eligible()) {
+                    $this->_endChild();
+                    return $this->_stopped($name);
+                }
                 try {
-                    $noSpace = $this->spaceRefusal($target, $imageID);
+                    $noSpace = $this->copySpaceRefusal($target, $imageID);
                 } catch (\RuntimeException $error) {
                     $noSpace = ['text' => $this->_reason($error, $name), 'isNews' => true];
                 }
                 if (null !== $noSpace) {
                     $this->_endChild();
-                    return $src->eligible()
-                        ? $this->_waiting($src, $name, $noSpace['text'], $noSpace['isNews'])
-                        : $this->_stopped($name);
+                    return $this->_waiting($src, $name, $noSpace['text'], $noSpace['isNews']);
                 }
             }
             foreach ($needs as $path) {
@@ -1357,7 +1360,7 @@ class ImagePull extends FOGBase
 
     /**
      * Why the pool of an image takes no new files now
-     * (StoragePools::copyRefusal()). A test replaces it.
+     * (StoragePools::copySpaceRefusal()). A test replaces it.
      *
      * @param object $node    The record that pulls.
      * @param int    $imageID The image.
@@ -1366,9 +1369,9 @@ class ImagePull extends FOGBase
      *
      * @return array{text: string, isNews: bool}|null
      */
-    protected function spaceRefusal($node, int $imageID): ?array
+    protected function copySpaceRefusal($node, int $imageID): ?array
     {
-        return StoragePools::copyRefusal(new Image($imageID), (int)$node->id);
+        return StoragePools::copySpaceRefusal(new Image($imageID), (int)$node->id);
     }
 
     /**

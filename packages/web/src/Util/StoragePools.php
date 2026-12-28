@@ -34,9 +34,9 @@ use FOG\Service\NodeWrites;
  * remove(). assignNewImage() and imagePools() ask only which records the user
  * can see. The others check nothing, so their caller does that first. A read
  * that signs in to a node, as facts() does, needs `storagenode.edit`.
- * spaceRefusal() is the one exception, also when copyRefusal() asks it: it takes
- * its paths from the database and returns only free space. lastFacts() and
- * state() sign in nowhere.
+ * spaceRefusal() is the one exception, also when copySpaceRefusal() asks it: it
+ * takes its paths from the database and returns only free space. lastFacts()
+ * and state() sign in nowhere.
  *
  * A refusal is a \RuntimeException with code 400, 404 or 409. A missing
  * permission is the exception of Authorization::assertPermission(), code 403.
@@ -67,7 +67,7 @@ class StoragePools extends FOGBase
      *
      * @var int
      */
-    const REFUSAL_LOG = 3600;
+    const LOG_EVERY = 3600;
     /**
      * When a copy to a pool was last refused with a line: node ID and pool ID
      * => unix time. In memory only.
@@ -524,7 +524,7 @@ class StoragePools extends FOGBase
      * @return array{text: string, isNews: bool}|null null when the copy can
      *   start. `isNews` is true once an hour for each pool: write a line then.
      */
-    public static function copyRefusal(Image $image, int $nodeID): ?array
+    public static function copySpaceRefusal(Image $image, int $nodeID): ?array
     {
         $node = new StorageNode($nodeID);
         $poolID = StoragePaths::capturePlacement($image, $node);
@@ -533,7 +533,7 @@ class StoragePools extends FOGBase
             return null;
         }
         $key = $nodeID . '|' . (int)$poolID;
-        $isNews = time() - (self::$_refusedAt[$key] ?? 0) >= self::REFUSAL_LOG;
+        $isNews = time() - (self::$_refusedAt[$key] ?? 0) >= self::LOG_EVERY;
         if ($isNews) {
             self::$_refusedAt[$key] = time();
         }

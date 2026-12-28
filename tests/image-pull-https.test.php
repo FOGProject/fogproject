@@ -60,7 +60,7 @@ require_once $script;
  */
 class TestPull extends ImagePull
 {
-    protected function spaceRefusal($node, int $imageID): ?array
+    protected function copySpaceRefusal($node, int $imageID): ?array
     {
         return null;
     }

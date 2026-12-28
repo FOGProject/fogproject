@@ -435,7 +435,7 @@ final class ReplicateItemsHarness
             // (#4097): a test sets $space to a function of the node ID. The
             // rule runs in tests/storage-pool-minimum-db.test.php.
             . "    public static \$space = null;\n"
-            . "    public function replicaSpaceRefusal(\$image, int \$nodeID): ?array { return self::\$space ? (self::\$space)(\$nodeID) : null; }\n"
+            . "    public function copySpaceRefusal(\$image, int \$nodeID): ?array { return self::\$space ? (self::\$space)(\$nodeID) : null; }\n"
             . "    public function imageReplicaPlacement(\$image, \$node, \$local) {\n"
             . "        \$id = (int)\$node->id;\n"
             . "        \$pool = \$this->selectedPools[\$id] ?? self::\$replicaPools[\$id] ?? ['path' => \$node->ftppath, 'ftppath' => \$node->ftppath, 'managed' => false];\n"

@@ -1045,15 +1045,15 @@ abstract class FOGService extends FOGBase
 
     /**
      * Why the pool of an image on a target takes no new files now
-     * (StoragePools::copyRefusal()).
+     * (StoragePools::copySpaceRefusal()).
      *
      * @throws \RuntimeException when the image has no usable place there
      *
      * @return array{text: string, isNews: bool}|null
      */
-    protected function replicaSpaceRefusal(Image $image, int $nodeID): ?array
+    protected function copySpaceRefusal(Image $image, int $nodeID): ?array
     {
-        return StoragePools::copyRefusal($image, $nodeID);
+        return StoragePools::copySpaceRefusal($image, $nodeID);
     }
 
     /** Read the source generation's authoritative whole-file hashes. */
@@ -2890,7 +2890,7 @@ abstract class FOGService extends FOGBase
             // file needs a copy: before a file is deleted, and before the
             // copy is marked as repairing. The next pass asks again.
             $askedSpace = false;
-            $poolIsFull = function () use (
+            $refusesSpace = function () use (
                 &$askedSpace,
                 $objType,
                 $Obj,
@@ -2905,7 +2905,7 @@ abstract class FOGService extends FOGBase
                 }
                 $askedSpace = true;
                 try {
-                    $noSpace = $this->replicaSpaceRefusal($Obj, (int)$StorageNode->id);
+                    $noSpace = $this->copySpaceRefusal($Obj, (int)$StorageNode->id);
                 } catch (\RuntimeException $error) {
                     $refuseValue((int)$StorageNode->id, $nodename, addcslashes($error->getMessage(), "\0..\37\177"));
                     return true;
@@ -3051,7 +3051,7 @@ abstract class FOGService extends FOGBase
                     ) {
                         continue;
                     }
-                    if ($poolIsFull()) {
+                    if ($refusesSpace()) {
                         continue 2;
                     }
                     $transfer = true;
@@ -3386,7 +3386,7 @@ abstract class FOGService extends FOGBase
                 }
                 // Before the line below: a pool with no room gets one line in
                 // an hour. A file that is never sent needs no room.
-                if (!$lftpSkips($filename) && $poolIsFull()) {
+                if (!$lftpSkips($filename) && $refusesSpace()) {
                     continue 2;
                 }
                 self::outall($errorMsg);
