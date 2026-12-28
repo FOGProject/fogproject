@@ -20,7 +20,10 @@ require_once __DIR__ . '/edit-field-db.php';
 require_once __DIR__ . '/pages-filter-input-array-fixture.php';
 require_once __DIR__ . '/base-filter-input-array-fixture.php';
 
-/** The plugin that hides one record: `class:id`, or `class:id:lists` when it filters lists too. */
+/**
+ * The plugin that hides records: `class:id`, or `class:id:lists` when it filters
+ * lists too. A comma stands between two records.
+ */
 class HiddenGroupPlugin
 {
     const PERMS = ['image.*', 'snapin.*', 'storagegroup.*', 'storagenode.*'];
@@ -42,14 +45,18 @@ class HiddenGroupPlugin
     public static function register(): void
     {
         FogTestHarness::getStatic('FOGBase', 'HookManager')->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
-            if (0 === strpos(self::$what . ':', $arguments['node'] . ':' . $arguments['id'] . ':')) {
-                $arguments['allowed'] = false;
+            foreach (explode(',', self::$what) as $one) {
+                if (0 === strpos($one . ':', $arguments['node'] . ':' . $arguments['id'] . ':')) {
+                    $arguments['allowed'] = false;
+                }
             }
         });
         FogTestHarness::getStatic('FOGBase', 'HookManager')->register('API_SCOPE_WHERE', static function ($arguments) {
-            list($class, $id, $lists) = explode(':', self::$what . '::');
-            if ('lists' === $lists && $class === $arguments['classname']) {
-                $arguments['where'] = $arguments['idExpr'] . ' <> ' . (int)$id;
+            foreach (explode(',', self::$what) as $one) {
+                list($class, $id, $lists) = explode(':', $one . '::');
+                if ('lists' === $lists && $class === $arguments['classname']) {
+                    $arguments['where'] = $arguments['idExpr'] . ' <> ' . (int)$id;
+                }
             }
         });
     }

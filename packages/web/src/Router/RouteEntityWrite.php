@@ -3735,7 +3735,7 @@ final class RouteEntityWrite extends FOGBase
      *                               already links is not looked up.
      * @param bool        $create    A group create reads imageID only with
      *                               hosts.
-     * @param int[]       $items     The stored objects of a bulk update.
+     * @param int[]       $items     The objects that a bulk update writes.
      *
      * @return void
      */
@@ -3796,7 +3796,8 @@ final class RouteEntityWrite extends FOGBase
      *
      * @param string $classname The lowercased class name, one of PLACED.
      * @param int[]  $groupIDs  The groups that the body names.
-     * @param int[]  $items     The stored objects, none for a create.
+     * @param int[]  $items     The objects that the write changes. With none,
+     *                          the group is new.
      *
      * @return bool
      */

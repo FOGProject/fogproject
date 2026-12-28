@@ -244,6 +244,27 @@ foreach (HGM as $class => $c) {
         }
     }
 
+    // ---- A bulk update that names a hidden object and a hidden group: the
+    // answer does not tell whether the object is in the group, or exists.
+    foreach (['unversioned' => ['', 400], 'v1' => ['api/v1/', 422]] as $version => list($base, $refused)) {
+        foreach ([$class => [1, 1, 2, 2], $link => [512, 513, 522, 523]] as $target => list($seenIn, $seenOut, $hiddenIn, $hiddenOut)) {
+            foreach (['no visible one' => null, 'a visible one in the group' => true, 'a visible one in another group' => false] as $beside => $seen) {
+                $answers = [];
+                foreach (['in the group' => $hiddenIn, 'in another group' => $hiddenOut, 'missing' => 9999] as $which => $id) {
+                    $items = [1 => $seen ? [2 => 1] : [3 => 1], 2 => 'in the group' === $which ? [2 => 1] : [3 => 1]];
+                    $reset($items);
+                    $before = $links($class);
+                    $got = $api('PUT', "$base$target/join", ['ids' => array_merge(null === $seen ? [] : [$seen ? $seenIn : $seenOut], [$id])]
+                        + ($target === $link ? ['storagegroupID' => 2] : ['storagegroups' => [2]]), "storagegroup:2:lists,$target:" . ('missing' === $which ? 0 : $id) . ':lists');
+                    $answers[$which] = $got;
+                    $t->check("$target, $version, a bulk update of $beside and a hidden one $which: nothing moves" . $say($got),
+                        ($seen ? 202 : $refused) === $got[0] && $before === $links($class));
+                }
+                $t->check("$target, $version, a bulk update of $beside: one answer for hidden and missing" . $say($answers), 1 === count(array_unique($answers, SORT_REGULAR)));
+            }
+        }
+    }
+
     // The user can see the group, so its hidden node has its own answer.
     $got = $writes['v1 PATCH'](2, 'storagenode:72');
     $t->check("$class: a visible group with a hidden node keeps its answer" . $say($got), 404 === $got[0] && false !== strpos($got[1], '"storage_pool.not_found"'));

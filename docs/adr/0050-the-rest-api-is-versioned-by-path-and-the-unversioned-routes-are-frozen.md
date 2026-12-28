@@ -109,17 +109,23 @@ The rules:
   400. When only the master node is hidden, or the body does not name the group,
   both answer a 404 with the code `storage_pool.not_found`. A named group is
   checked with the other lists of the body, before the write. So a second error
-  in the request does not tell a hidden group from a missing one.
-- v2 answers a 422 on `storageGroupIds`, on `primary` of an association, or on
-  `sourceImageId` of an image restore.
-- A plugin can hide an object through `OBJECT_SCOPE_CHECK` alone. v2 refused such a
-  host, group, user, user group, task or image in a field already, with a 404. Only
-  the answer changes: it is the 422 of an ID that does not exist. v2 still accepts
-  such an object of another class, for example a snapin of a host.
+  in the request does not tell a hidden group from a missing one. A bulk update
+  answers a hidden item as a missing one too.
+- v2 answers a 422 on `storageGroupIds`, or on `sourceImageId` of an image restore.
 - A v2 `PUT` can write twice, when another user changes the object at the same
   time. The second write does not refuse a storage group: a hidden group that the
   other user took away stays away. Another reference, such as the image of a host,
   is still checked there, and can answer a 404 as before.
+
+Two more changes on v2 are not in the approval above. Needs the approval of the
+maintainer.
+
+- An association cannot make a hidden group the primary one when the item is in
+  that group already. The answer is a 422 on `primary`. v2 accepted this.
+- A plugin can hide an object through `OBJECT_SCOPE_CHECK` alone. v2 refused such a
+  host, group, user, user group, task or image in a field already, with a 404. Only
+  the answer changes: it is the 422 of an ID that does not exist. v2 still accepts
+  such an object of another class, for example a snapin of a host.
 
 A write that does not change the groups still works. The user can still remove a
 visible group. When it was the primary one, another group of the item takes its
