@@ -17,8 +17,10 @@ use FOG\Base\FOGController;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
+use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\SyncPathRules;
 use FOG\Util\UploadLimit;
@@ -594,6 +596,13 @@ class Snapin extends FOGController
                     )
                 );
             }
+            // Only now: a node that does not answer keeps the queued delete.
+            try {
+                self::takeBackDeletes([$snapinfile], (int)$storagegroup, $StorageNode);
+            } catch (\Throwable $e) {
+                self::$FOGSSH->disconnect();
+                throw $e;
+            }
             $rdir = $StorageNode->get('snapinpath');
             if (!self::$FOGSSH->exists($rdir)) {
                 if (false === self::$FOGSSH->sftp_mkdir($rdir)) {
@@ -730,6 +739,38 @@ class Snapin extends FOGController
             return true;
         }
         return $count > 0;
+    }
+    /**
+     * Cancels the queued deletes of files that an upload writes now, so that
+     * the delete of an older snapin never removes the new file. Call it when
+     * the connection to the node is open and before the first write.
+     *
+     * @param string[] $files        the sanitized file names
+     * @param int      $storagegroup the group the upload goes to
+     * @param object   $StorageNode  the node the upload goes to
+     *
+     * @throws \RuntimeException code 409 when FOG deletes one of the old
+     *                           files now
+     *
+     * @return void
+     */
+    public static function takeBackDeletes(array $files, int $storagegroup, $StorageNode): void
+    {
+        $busyFile = (new FileDeleteQueueManager())->releaseSnapinFiles(
+            $files,
+            $storagegroup,
+            (string)$StorageNode->get('ip'),
+            (string)$StorageNode->get('snapinpath')
+        );
+        if (null !== $busyFile) {
+            throw new \RuntimeException(
+                sprintf(
+                    _('The storage server is deleting an old file with the name %s now. Try again later.'),
+                    $busyFile
+                ),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
     }
     /**
      * Finds another snapin that names a file where a replication would put it.
@@ -1090,7 +1131,9 @@ class Snapin extends FOGController
      * @throws DuplicateKey              a snapin row names one of the
      *                                   files at this place
      * @throws \RuntimeException         SSH connect / mkdir / delete /
-     *                                   put failure
+     *                                   put failure; code 409 when an old
+     *                                   file of one of the names is being
+     *                                   deleted
      */
     public static function uploadFilesToNode(
         StorageNode $StorageNode,
@@ -1156,6 +1199,13 @@ class Snapin extends FOGController
         try {
             self::$FOGSSH->sftp();
             $rdir = $StorageNode->get('snapinpath');
+            // For every file, before the first node call, so a refusal
+            // writes nothing.
+            self::takeBackDeletes(
+                array_column($transfers, 'basename'),
+                $storagegroup,
+                $StorageNode
+            );
             if (!self::$FOGSSH->exists($rdir)) {
                 if (false === self::$FOGSSH->sftp_mkdir($rdir)) {
                     throw new \RuntimeException(
