@@ -57,6 +57,13 @@ class FileDeleter extends FOGService
      */
     private $_nextEngineTick = 0;
     /**
+     * Is this a storage node install, as the last pass read it? The wait has
+     * no database connection to read it with. null before the first pass.
+     *
+     * @var bool|null
+     */
+    private $_onNode = null;
+    /**
      * Is the host lookup/ping enabled
      *
      * @var int
@@ -493,7 +500,7 @@ class FileDeleter extends FOGService
     protected function waitUntilDue($nextrun)
     {
         parent::waitUntilDue($nextrun);
-        if (time() < $this->_nextEngineTick || NodeWrites::active()) {
+        if (time() < $this->_nextEngineTick || ($this->_onNode ?? NodeWrites::active())) {
             return;
         }
         // The wait released the database connection; the look needs it.
@@ -1114,7 +1121,9 @@ class FileDeleter extends FOGService
      */
     public function serviceRun()
     {
-        // First, so a queue that is broken cannot skip it.
+        $this->_onNode = NodeWrites::active();
+
+        // Before the queue, so a queue that is broken cannot skip it.
         $this->_runEngineJobs();
         $this->_commonOutput();
         parent::serviceRun();

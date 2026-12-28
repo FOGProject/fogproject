@@ -92,6 +92,14 @@ class SyncReplicator extends FOGReplicator
     private $_nextApplyTick = 0;
 
     /**
+     * Is this a storage node install, as the last pass read it? The wait has
+     * no database connection to read it with. null before the first pass.
+     *
+     * @var bool|null
+     */
+    private $_onNode = null;
+
+    /**
      * Seconds between two looks for a Sync now while the service waits for its
      * next pass (#3848).
      *
@@ -196,6 +204,7 @@ class SyncReplicator extends FOGReplicator
     /** Run metadata pulls independently of the image and file passes. */
     public function serviceRun()
     {
+        $this->_onNode = NodeWrites::active();
         $this->_remoteApply();
         $this->_remoteSnapinPick();
         $this->_syncNowStartPass();
@@ -218,7 +227,7 @@ class SyncReplicator extends FOGReplicator
     protected function waitUntilDue($nextrun)
     {
         parent::waitUntilDue($nextrun);
-        $apply = time() >= $this->_nextApplyTick && !NodeWrites::active();
+        $apply = time() >= $this->_nextApplyTick && !($this->_onNode ?? NodeWrites::active());
         $syncNow = $this->_syncNowDue();
         if (!$apply && !$syncNow) {
             return;
