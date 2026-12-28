@@ -173,25 +173,145 @@ class FileDeleter extends FOGService
         return self::validDate($stored) ? max($queued, self::viewerDate($shown)) : $queued;
     }
     /**
-     * Says which image or image store keeps an image folder.
+     * Says why an image folder must stay: an image or an image store of the
+     * same machine uses it, or another image has a path that overlaps it.
      *
-     * @param string $folder      the folder that stays
-     * @param object $StorageNode the node it is on
-     * @param array  $other       what Image::folderUsedAt() found
+     * The second one counts on any storage node (#4176). Two nodes with
+     * different addresses can use one share, and FOG cannot tell. So the log
+     * names the full folder, and an admin can delete it by hand after a check
+     * of the storage nodes.
      *
-     * @return string
+     * @param string $path        the folder, relative to the node's ftppath
+     * @param string $shown       the folder as the log line names it
+     * @param int    $groupId     the group of the queue row
+     * @param object $StorageNode the node
+     *
+     * @throws \Exception when that cannot be told, so the caller keeps the folder
+     *
+     * @return string|null the log line, or null to delete the folder
      */
-    private static function _usedText($folder, $StorageNode, array $other)
+    private static function _usedText($path, $shown, $groupId, $StorageNode)
     {
-        return sprintf(
-            0 === $other['id']
-                ? _('Not deleting image folder %1$s on %2$s: it is, or holds, the image store of storage node %3$s.')
-                : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
-            $folder,
+        $root = (string)$StorageNode->ftppath;
+        $other = Image::folderUsedAt($path, $groupId, (string)$StorageNode->ip, $root);
+        if (null !== $other) {
+            return sprintf(
+                0 === $other['id']
+                    ? _('Not deleting image folder %1$s on %2$s: it is, or holds, the image store of storage node %3$s.')
+                    : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
+                $shown,
+                $StorageNode->name,
+                $other['name'],
+                $other['id']
+            );
+        }
+        $other = Image::pathOverlap($path);
+        return null === $other ? null : sprintf(
+            _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) has the image path %5$s. It can use these files, because two storage nodes can use the same folder. Before you delete the folder by hand, check that the storage nodes of that image do not use the same folder.'),
+            rtrim($root, '/') . '/' . ltrim($path, '/'),
             $StorageNode->name,
             $other['name'],
-            $other['id']
+            $other['id'],
+            $other['path']
         );
+    }
+    /**
+     * The same for a snapin file: another snapin names it at the address of
+     * the node (#2949), or on any storage node (#4176).
+     *
+     * @param string $file        the file, relative to the node's snapinpath
+     * @param int    $groupId     the group of the queue row
+     * @param object $StorageNode the node
+     *
+     * @throws \Exception when that cannot be told, so the caller keeps the file
+     *
+     * @return string|null the log line, or null to delete the file
+     */
+    private static function _namedText($file, $groupId, $StorageNode)
+    {
+        $root = (string)$StorageNode->snapinpath;
+        // 0: the queue row carries no object ID, so every snapin is another.
+        $other = Snapin::fileNamedByOtherAt($file, 0, $groupId, (string)$StorageNode->ip, trim($root, '/'));
+        if (null !== $other) {
+            return sprintf(
+                _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.'),
+                $file,
+                $StorageNode->name,
+                $other['name'],
+                $other['id']
+            );
+        }
+        $other = Snapin::fileNamedAnywhere($file);
+        return null === $other ? null : sprintf(
+            _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) names the file %5$s. It can use this file, because two storage nodes can use the same folder. Before you delete the file by hand, check that the storage nodes of that snapin do not use the same folder.'),
+            rtrim($root, '/') . '/' . ltrim($file, '/'),
+            $StorageNode->name,
+            $other['name'],
+            $other['id'],
+            $other['file']
+        );
+    }
+    /**
+     * Opens the SSH session to a node.
+     *
+     * @param object $StorageNode the node
+     *
+     * @return bool
+     */
+    private static function _connect($StorageNode)
+    {
+        self::$FOGSSH->username = $StorageNode->user;
+        self::$FOGSSH->password = $StorageNode->pass;
+        self::$FOGSSH->host = $StorageNode->ip;
+        // A router row, not a StorageNode: resolve the node's own SSH port
+        // here.
+        return (bool)self::$FOGSSH->connect('', StorageNode::resolveSshPort($StorageNode->sshport ?? 0));
+    }
+    /**
+     * Names the older copies of a deleted image that stay with its folder, so
+     * an admin can find them (#4176). A copy counts when the ID in its name is
+     * the one of no image. This only logs: a node that cannot be read changes
+     * nothing for the queue row.
+     *
+     * @param string $path        the image folder, relative to the ftppath
+     * @param int    $groupId     the group of the queue row
+     * @param object $StorageNode the node
+     *
+     * @return void
+     */
+    private static function _logLeftCopies($path, $groupId, $StorageNode)
+    {
+        $root = rtrim((string)$StorageNode->ftppath, '/') . '/';
+        $path = trim($path, '/');
+        $slash = strrpos($path, '/');
+        $parent = false === $slash ? '' : substr($path, 0, $slash + 1);
+        $left = [];
+        try {
+            if (!self::_connect($StorageNode)) {
+                return;
+            }
+            foreach ((array)self::$FOGSSH->listDir(rtrim($root . $parent, '/')) as $name) {
+                $copy = Image::keptName((string)$name, substr($path, strlen($parent)));
+                if ($copy && $copy['image'] > 0
+                    && null === Image::folderUsedAt($parent . $name, $groupId, (string)$StorageNode->ip, $root)
+                ) {
+                    $left[] = $root . $parent . $name;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Only a log line is lost.
+            unset($e);
+        }
+        self::$FOGSSH->disconnect();
+        if ($left) {
+            self::outall(
+                sprintf(
+                    _('Older copies that belong to no image any more stay on %1$s too: %2$s'),
+                    $StorageNode->name,
+                    implode(', ', $left)
+                )
+            );
+        }
     }
     /**
      * Deletes the copies that captures kept beside a deleted image folder on
@@ -235,12 +355,7 @@ class FileDeleter extends FOGService
             }
             $copy = $parent . '/' . $name;
             try {
-                $other = Image::folderUsedAt(
-                    substr($copy, strlen($root)),
-                    (int)$filedelete->storagegroupID,
-                    (string)$StorageNode->ip,
-                    (string)$StorageNode->ftppath
-                );
+                $used = self::_usedText(substr($copy, strlen($root)), $copy, (int)$filedelete->storagegroupID, $StorageNode);
             } catch (\Throwable $e) {
                 // Fail closed: no check, no delete.
                 self::outall(
@@ -254,8 +369,8 @@ class FileDeleter extends FOGService
                 $done = false;
                 continue;
             }
-            if (null !== $other) {
-                self::outall(self::_usedText($copy, $StorageNode, $other));
+            if (null !== $used) {
+                self::outall($used);
                 continue;
             }
             $gone = self::$FOGSSH->delete($copy);
@@ -462,27 +577,17 @@ class FileDeleter extends FOGService
                         self::outall(_('Skipping unsafe queued delete path'));
                         continue;
                     }
-                    // Another snapin may name this file on this node (#2949),
-                    // or another image use this folder. Deleting it would
-                    // leave that one with no file. The queue row carries no
-                    // object id, so every row counts as another one. The row
-                    // is still completed below: skipping is the answer.
+                    // Another snapin may name this file (#2949), or another
+                    // image use this folder, on this node or through another
+                    // one (#4176). Deleting it would leave that one with no
+                    // file. The queue row carries no object id, so every row
+                    // counts as another one. The row is still completed below:
+                    // skipping is the answer.
                     $isSnapin = 'snapin' === strtolower((string)$filedelete->pathtype);
                     try {
-                        $other = $isSnapin
-                            ? Snapin::fileNamedByOtherAt(
-                                $queued,
-                                0,
-                                (int)$filedelete->storagegroupID,
-                                (string)$StorageNode->ip,
-                                trim((string)$StorageNode->snapinpath, '/')
-                            )
-                            : Image::folderUsedAt(
-                                $queued,
-                                (int)$filedelete->storagegroupID,
-                                (string)$StorageNode->ip,
-                                (string)$StorageNode->ftppath
-                            );
+                        $used = $isSnapin
+                            ? self::_namedText($queued, (int)$filedelete->storagegroupID, $StorageNode)
+                            : self::_usedText($queued, $queued, (int)$filedelete->storagegroupID, $StorageNode);
                     } catch (\Throwable $e) {
                         // Fail closed: no check, no delete.
                         self::outall(
@@ -499,34 +604,16 @@ class FileDeleter extends FOGService
                         $unfinished = true;
                         continue;
                     }
-                    if (null !== $other) {
-                        self::outall(
-                            $isSnapin
-                                ? sprintf(
-                                    _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.'),
-                                    $queued,
-                                    $StorageNode->name,
-                                    $other['name'],
-                                    $other['id']
-                                )
-                                : self::_usedText($queued, $StorageNode, $other)
-                        );
+                    if (null !== $used) {
+                        self::outall($used);
+                        if (!$isSnapin) {
+                            self::_logLeftCopies($queued, (int)$filedelete->storagegroupID, $StorageNode);
+                        }
                         continue;
                     }
                     $deleteFile = rtrim($filepath, DS) . DS . ltrim($queued, '/');
-                    $ip = $StorageNode->ip;
-                    $user = $StorageNode->user;
-                    $pass = $StorageNode->pass;
-                    self::$FOGSSH->username = $user;
-                    self::$FOGSSH->password = $pass;
-                    self::$FOGSSH->host = $ip;
-                    // A router row, not a StorageNode: resolve the node's
-                    // own SSH port here.
-                    $port = StorageNode::resolveSshPort(
-                        $StorageNode->sshport ?? 0
-                    );
                     try {
-                        if (!self::$FOGSSH->connect('', $port)) {
+                        if (!self::_connect($StorageNode)) {
                             self::outall(
                                 sprintf(
                                     "%s: %s.\n\t - %s.",
