@@ -19,11 +19,11 @@ use FOG\Base\FOGBase;
  * Filters, sorts and pages rows in memory, as a list of a table does.
  *
  * The kernels and initrds come from the FOS releases on GitHub, and the log
- * files from a storage node. Text compares without case, as the database does.
- * The key of a list is the last sort key, and case decides between two keys
- * that are otherwise the same, so every row has one place. The cursor is the signed one of RouteQuery, and holds the
- * sort values of a row, so a row that goes away between two pages breaks
- * nothing.
+ * files from a storage node. Text compares without case. An accent counts, which
+ * it does not in a list of a table. The key of a list is the last sort key, and
+ * case decides between two keys that are otherwise the same, so every row has
+ * one place. The cursor is the signed one of RouteQuery, and holds the sort
+ * values of a row, so a row that goes away between two pages breaks nothing.
  *
  * @category V2LiveList
  * @package  FOGProject

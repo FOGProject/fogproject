@@ -326,7 +326,8 @@ foreach (['AvailableKernel' => [$boot, ['id']], 'AvailableInitrd' => [$boot, ['i
     $t->check("$noun has its fields: " . implode(',', $have), $fields === $have);
     $t->check("$noun requires " . implode(',', $required), $required === ($schemas[$noun]['required'] ?? null));
     foreach ($schemas[$noun]['properties'] as $field => $property) {
-        $t->check("$noun.$field says what it is", '' !== (string)($property['description'] ?? '') && isset($property['example']));
+        // An enum lists its values, so it has no example.
+        $t->check("$noun.$field says what it is", '' !== (string)($property['description'] ?? '') && isset($property['example']) !== isset($property['$ref']));
     }
     foreach (['', 'List', 'Field', 'SortField'] as $suffix) {
         $names[] = $noun . $suffix;

@@ -199,8 +199,8 @@ The maintainer asked for them. They are new routes and new problem codes, which
 the change policy of a frozen v2 allows. v1 does not change.
 
 - `GET /available-kernels` and `GET /available-initrds` list the files of the
-  newest 100 FOS releases, read from GitHub and kept for 15 minutes. v1 reads
-  its own list, as before.
+  newest 100 FOS releases. FOG reads them from GitHub and keeps them for 15
+  minutes. v1 reads its own list, as before.
 - `GET /storage-nodes/{id}/log-files` lists the log files of a node. It answers
   their names and never their content. The node reports names only, so another
   folder in a log directory can be in the list. An external node keeps no FOG
@@ -212,12 +212,13 @@ the change policy of a frozen v2 allows. v1 does not change.
   path is what names the file.
 - **A source that does not answer gives a 503, never an empty list.** The codes
   are `upstream.unavailable` and `storagenode.unavailable`.
-- Text sorts and compares without case. Two paths that differ only in case are
-  two rows, and case decides which one is first.
-- A filter with a value that `architecture` or `type` does not have is a 422, as
-  for the other fields whose values FOG names.
-- They need `settings.view`, as their v1 routes do. A node that the caller
-  cannot see answers 404.
+- Text sorts and compares without case. An accent counts, which it does not in a
+  list of a table. Two paths that differ only in case are two rows, and case
+  decides which one is first.
+- A filter with an unknown value of `architecture` or `type` is a 422. The other
+  fields whose values FOG names do the same.
+- The three lists need `settings.view`, as their v1 routes do. A node that the
+  caller cannot see answers 404.
 
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 

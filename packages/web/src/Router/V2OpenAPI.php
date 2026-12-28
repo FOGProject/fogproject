@@ -1097,8 +1097,10 @@ final class V2OpenAPI extends FOGBase
                 'text' => ['type' => 'string'],
                 'date' => ['type' => 'string', 'format' => 'date-time'],
             ];
+            // The enum names its values, so it needs no example, and fog-sdk
+            // refuses one beside a $ref.
             $properties[$field] = 'enum' === $kind
-                ? self::_openEnum($schemas, $name . ucfirst($field), $spec[3]) + $said
+                ? self::_openEnum($schemas, $name . ucfirst($field), $spec[3]) + ['description' => $text]
                 : $types[$kind] + $said;
             if ('downloadUrl' === $field) {
                 $properties[$field]['format'] = 'uri';

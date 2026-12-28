@@ -352,8 +352,8 @@ const TABLE = [
     'ApiVersion' => 'Router',
     'V2Entity' => 'Router',
     'V2Handler' => 'Router',
-    'V2Members' => 'Router',
     'V2LiveList' => 'Router',
+    'V2Members' => 'Router',
     'V2Name' => 'Router',
     'V2OpenAPI' => 'Router',
     // The Remote FOG export is a read operation of the v2 router.
