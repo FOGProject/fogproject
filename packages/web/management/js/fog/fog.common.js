@@ -6505,6 +6505,42 @@ if ($.fn.dataTable) {
 
     $.notify(tableId, detail || message, 'error');
   };
+  fogDetailsControl();
+}
+/**
+ * Make the details control of a row open and close the details, and only that.
+ *
+ * Responsive makes the first cell of a row the control while columns are
+ * folded. Select takes a click in the same cell, so opening the details also
+ * selected the row, which could then be deleted or tasked by mistake (#4134).
+ * Every table asks before a click selects, so one answer here covers them all.
+ *
+ * Responsive also opens the details on Enter, but it makes the control
+ * focusable before it marks the control on the rows of a new draw. A list that
+ * gets its rows from the server has new rows on each draw, so the keyboard
+ * never reached the control there.
+ *
+ * @return {void}
+ */
+function fogDetailsControl() {
+  $(document).on('user-select.dt', function(e, dt, type, cell) {
+    if ($(dt.table().node()).hasClass('collapsed')
+      && $(cell.node()).hasClass('dtr-control')
+    ) {
+      e.preventDefault();
+    }
+  });
+  var proto = ($.fn.dataTable.Responsive || {}).prototype,
+    controlClass = proto && proto._controlClass;
+  if (!controlClass || !proto._tabIndexes) {
+    return;
+  }
+  proto._controlClass = function() {
+    controlClass.apply(this, arguments);
+    if ($(this.s.dt.table().node()).hasClass('collapsed')) {
+      this._tabIndexes();
+    }
+  };
 }
 /**
  * Suffix FOGManagerController::UNADJUSTED_SUFFIX appends to a date column's
