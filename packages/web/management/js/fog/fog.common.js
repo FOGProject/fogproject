@@ -9047,12 +9047,19 @@ function clearAllIntervals(){
   reinitialize();
 
   window.onpopstate = function(event){
-    // Ignore history entries we did not create. Tab navigation (fog.js) pushes
-    // a null state, search pushes { path: ... }, and the initial page-load
-    // entry has a null state. Only our AJAX page links push { target: ... }.
-    if(!event.state || !event.state.target) return;
-    var target = event.state.target;
-    var targetElement = $(".ajax-page-link[href='" + target + "']");
+    var target = event.state && event.state.target;
+    var targetElement;
+    if(target){
+      targetElement = $(".ajax-page-link[href='" + target + "']");
+    } else {
+      // An entry without a target: the first page of this browser tab, or a
+      // jump to an anchor (#), which shows the same page.
+      if(window.location.href.indexOf('#') !== -1) return;
+      target = window.location.pathname + window.location.search;
+      targetElement = $('.ajax-page-link').filter(function(){
+        return this.href === window.location.href;
+      });
+    }
     doPageLoad(target, targetElement, false);
   };
 
