@@ -76,12 +76,21 @@ $wire['group'] = [['id' => 5, 'name' => 'from-source']];
 $requests = 0;
 /** @var bool $imageVersion */
 $imageVersion = false;
-ImagePull::$fetcher = static function ($url, $options, $onBody) use (&$wire, &$requests, &$imageVersion, $source) {
+/** @var bool $settingsVersion */
+$settingsVersion = false;
+ImagePull::$fetcher = static function ($url, $options, $onBody) use (&$wire, &$requests, &$imageVersion, &$settingsVersion, $source) {
     ++$requests;
     $path = (string)parse_url($url, PHP_URL_PATH);
     foreach ($wire as $type => $rows) {
         if ('/fog/api/v2' . V2PeerExport::pathOf($type) === $path) {
             $capability = $imageVersion && 'host' === $type ? ['imageAssignments' => 1] : [];
+            $capability += $settingsVersion && 'host' === $type ? ['hostSettings' => 1] : [];
+            // A source sends the settings only when it is asked for them.
+            if ('host' === $type && false === strpos($url, 'hostSettings=1')) {
+                $rows = array_map(static function (array $row): array {
+                    return array_diff_key($row, ['settings' => 0]);
+                }, $rows);
+            }
             $onBody((string)json_encode($capability + ['version' => 1, 'serverId' => $source, 'data' => $rows,
                 'page' => ['returned' => count($rows), 'total' => count($rows), 'nextCursor' => null]]), 200);
             return ['status' => 200, 'error' => '', 'errno' => 0, 'headers' => []];
@@ -595,6 +604,304 @@ $wire['host'][0]['imageAssignment'] = ['id' => 17, 'generation' => 12];
 $t->check('a local edit wins over a source assignment', 202 === $status && 505 === $hostImage()
     && false !== strpos(implode(' ', $body['details'] ?? []), 'local image assignment'));
 unset($wire['host'][0]['imageAssignment']);
+
+// Host deployment settings (#3072).
+$reserved = (string)tempnam(sys_get_temp_dir(), 'fog-rap-boot-');
+$boot = $reserved . '.d';
+if (!mkdir($boot, 0700)) {
+    fwrite(STDERR, "cannot make the boot folder\n");
+    exit(1);
+}
+$banner = '6.6.30 (fos@buildroot) #1 SMP';
+$kernel = str_repeat("\0", 4096);
+$kernel = substr_replace($kernel, 'MZ', 0, 2);
+$kernel = substr_replace($kernel, pack('V', 0x40), 0x3c, 4);
+$kernel = substr_replace($kernel, "PE\0\0", 0x40, 4);
+$kernel = substr_replace($kernel, 'HdrS', 0x202, 4);
+$kernel = substr_replace($kernel, pack('v', 0x020f), 0x206, 2);
+$kernel = substr_replace($kernel, pack('v', 0x100), 0x20e, 2);
+$kernel = substr_replace($kernel, $banner . "\0", 0x300, strlen($banner) + 1);
+foreach (['bzImage', 'bzImage-next'] as $file) {
+    file_put_contents("$boot/$file", $kernel);
+}
+file_put_contents("$boot/init.xz", "\xfd" . '7zXZ' . "\x00" . str_repeat('z', 512));
+register_shutdown_function(static function () use ($boot, $reserved) {
+    @unlink($reserved);
+    foreach ([$boot, "$boot.gone"] as $dir) {
+        array_map('unlink', glob("$dir/*") ?: []);
+        @rmdir($dir);
+    }
+});
+$pdo->exec("DELETE FROM globalSettings WHERE settingKey='FOG_TFTP_PXE_KERNEL_DIR'");
+$pdo->prepare("INSERT INTO globalSettings (settingKey,settingDesc,settingValue,settingCategory)
+    VALUES ('FOG_TFTP_PXE_KERNEL_DIR','',?,'TFTP')")->execute([$boot . '/']);
+// The host tab above read the setting already, so write through the cache too.
+\FOG\Base\FOGBase::setSetting('FOG_TFTP_PXE_KERNEL_DIR', $boot . '/');
+$columns = ['kernel' => 'hostKernel', 'kernelArgs' => 'hostKernelArgs', 'kernelDevice' => 'hostDevice', 'init' => 'hostInit',
+    'biosExit' => 'hostExitBios', 'efiExit' => 'hostExitEfi', 'adDomain' => 'hostADDomain', 'adOu' => 'hostADOU'];
+$offered = ['kernel' => 'bzImage', 'kernelArgs' => 'nomodeset', 'kernelDevice' => '/dev/sda', 'init' => 'init.xz',
+    'biosExit' => 'sanboot', 'efiExit' => 'refind_efi', 'adDomain' => 'example.test', 'adOu' => 'OU=Lab'];
+$secrets = ['useAD' => 'sent-use-ad', 'ADUser' => 'sent-ad-user', 'ADPass' => 'sent-ad-password',
+    'adPass' => 'sent-ad-password-2', 'ADPassLegacy' => 'sent-legacy', 'productKey' => 'sent-product-key'];
+$wire['host'][0]['settings'] = $offered + $secrets;
+$settingsOf = static function (int $host = 11) use ($pdo, $columns): array {
+    $select = [];
+    foreach ($columns as $field => $column) {
+        $select[] = "`$column` AS `$field`";
+    }
+    return array_map('strval', $pdo->query('SELECT ' . implode(',', $select) . " FROM hosts WHERE hostID=$host")
+        ->fetch(\PDO::FETCH_ASSOC));
+};
+$set = static function (string $field, string $value) use ($pdo, $columns): void {
+    $pdo->prepare("UPDATE hosts SET `{$columns[$field]}`=? WHERE hostID=11")->execute([$value]);
+};
+$offer = static function (string $field, $value) use (&$wire): void {
+    $wire['host'][0]['settings'][$field] = $value;
+};
+$apply = static fn (): array => $call('applyexportPost', ['id' => 4, 'hostSettings' => 1]);
+$held = static function (array $body): array {
+    $fields = [];
+    foreach ($body['conflicts'] ?? [] as $conflict) {
+        foreach (preg_grep('/^settings\./', $conflict['fields']) as $field) {
+            $fields[] = substr($field, strlen('settings.'));
+        }
+    }
+    sort($fields);
+    return $fields;
+};
+$empty = array_fill_keys(array_keys($columns), '');
+foreach (array_keys($columns) as $field) {
+    $set($field, '');
+}
+$unsupported = 'The source server does not support host deployment settings. Update it to use this option.';
+[$status, $body] = $apply();
+$t->check('a source without host settings is named in one line, and nothing changes: ' . json_encode($body),
+    202 === $status && $empty === $settingsOf()
+    && 1 === count(array_keys($body['details'] ?? [], $unsupported, true)));
+$settingsVersion = true;
+[$status, $body] = $call('applyexportPost', ['id' => 4]);
+$t->check('without the opt-in no setting is taken: ' . json_encode($body), 202 === $status && $empty === $settingsOf()
+    && !isset($body['hostSettingsUnsupported']) && [] === $held($body));
+$set('kernelArgs', 'local-argument');
+[$status, $body] = $apply();
+$t->check('an empty local value takes the source value, and a different one stays and is named: ' . json_encode($body),
+    202 === $status && ['kernelArgs' => 'local-argument'] + $offered == $settingsOf() && ['kernelArgs'] === $held($body)
+    && 1 === count(array_keys($body['details'] ?? [], 'Conflict: host 31 source-host'
+        . ' (This server has another value for: Host Kernel Arguments. The local value stays.)', true))
+    && !isset($body['hostSettingsUnsupported']));
+$memory = (string)json_encode($pdo->query("SELECT raoSeen,raoApplied FROM remoteApplyObjects WHERE raoType='host'
+    AND raoLocalID=11")->fetch(\PDO::FETCH_ASSOC));
+$extra = $pdo->query('SELECT CONCAT_WS("|",hostUseAD,hostADUser,hostADPass,hostADPassLegacy,hostProductKey) FROM hosts
+    WHERE hostID=11')->fetchColumn();
+$t->check('a credential or product key inside settings is never written or remembered: ' . $memory,
+    false === strpos((string)$extra, 'sent-') && false === strpos($memory, 'sent-')
+    && false !== strpos($memory, 'settings'));
+$baseline = static function () use ($pdo): array {
+    $applied = json_decode((string)$pdo->query("SELECT raoApplied FROM remoteApplyObjects WHERE raoType='host'
+        AND raoLocalID=11")->fetchColumn(), true);
+    return $applied['settings'] ?? [];
+};
+$seen = (array)json_decode((string)$pdo->query("SELECT raoSeen FROM remoteApplyObjects WHERE raoType='host'
+    AND raoLocalID=11")->fetchColumn(), true);
+$t->check('the baseline is under one key of raoApplied, and raoSeen has no settings: ' . json_encode($baseline()),
+    !isset($seen['settings']) && 'nomodeset' !== ($baseline()['kernelArgs'] ?? null)
+    && array_diff_key($offered, ['kernelArgs' => 0]) == $baseline());
+$t->check('the changed field is in the audit log', 0 < (int)$pdo->query("SELECT COUNT(*) FROM auditChange
+    WHERE acSubjectType='host' AND acSubjectID=11 AND acField='kernelDevice'")->fetchColumn());
+$set('kernelArgs', '');
+[$status, $body] = $apply();
+$t->check('a field that Apply never set takes the value once it is empty: ' . json_encode($body), 202 === $status
+    && $offered == $settingsOf() && [] === $held($body) && 1 === $body['updated']);
+[$status, $body] = $apply();
+$t->check('a repeat writes nothing', 202 === $status && 0 === $body['updated'] && [] === $held($body));
+$set('kernelDevice', '/dev/nvme0n1');
+$offer('kernelArgs', 'quiet');
+[$status, $body] = $apply();
+$t->check('a local edit stays and is named, and the other fields still apply: ' . json_encode($body), 202 === $status
+    && '/dev/nvme0n1' === $settingsOf()['kernelDevice'] && 'quiet' === $settingsOf()['kernelArgs']
+    && ['kernelDevice'] === $held($body));
+$offer('kernelDevice', '/dev/nvme0n1');
+[$status, $body] = $apply();
+$call('applyexportPost', ['id' => 4]);
+$offer('kernelDevice', '/dev/sdb');
+[$status, $body] = $apply();
+$t->check('the baseline survives a run with the option off: ' . json_encode($body), 202 === $status
+    && '/dev/sdb' === $settingsOf()['kernelDevice'] && [] === $held($body));
+foreach ([
+    'a line break' => ['kernelArgs', "quiet\nchain http://other.test/x"],
+    'a carriage return' => ['adOu', "OU=Lab\rOU=Two"],
+    'a tab' => ['adDomain', "example\t.test"],
+    'a delete character' => ['kernelDevice', "/dev/sda\x7f"],
+    'a value too long for its column' => ['kernelDevice', str_repeat('a', 251)],
+    'an exit type that this server does not offer' => ['efiExit', 'chainload'],
+    'a value that is no string' => ['adDomain', 7],
+    'an iPXE and' => ['kernelArgs', 'quiet && chain http://x/y'],
+    'an iPXE or' => ['kernelArgs', 'quiet || x'],
+    'an iPXE semicolon' => ['kernelArgs', 'quiet ; x'],
+    'an iPXE comment' => ['kernelArgs', 'quiet #x'],
+    'a backslash at the end, which joins the next line' => ['kernelArgs', 'quiet \\'],
+    'a semicolon that the boot menu uncovers' => ['kernelArgs', ';& chain http://x/y'],
+    'a semicolon before a variable' => ['kernelDevice', ';${} chain http://x/y'],
+    'a word that ends in a backslash' => ['kernelArgs', 'quiet x\\ fogcontent=1'],
+    'a separator in the primary disk' => ['kernelDevice', '/dev/sda && reboot'],
+] as $what => [$field, $value]) {
+    $before = $settingsOf();
+    $good = $wire['host'][0]['settings'][$field];
+    $offer($field, $value);
+    [$status, $body] = $apply();
+    $t->check("$what is a conflict for that field only: " . json_encode($body), 202 === $status
+        && $before === $settingsOf() && [$field] === $held($body));
+    $offer($field, $good);
+}
+foreach (['a&&b', 'x=1;2', 'a#b', 'quiet'] as $value) {
+    $offer('kernelArgs', $value);
+    [$status, $body] = $apply();
+    $t->check("$value is no separator, so it applies: " . json_encode($body), 202 === $status
+        && $value === $settingsOf()['kernelArgs'] && [] === $held($body));
+}
+$offer('kernelArgs', 'spaced ');
+$apply();
+[$status, $body] = $apply();
+$t->check('a value with outer space is stored trimmed, and the next run has no conflict: ' . json_encode($body),
+    202 === $status && 'spaced' === $settingsOf()['kernelArgs'] && [] === $held($body));
+$offer('kernelArgs', 'quiet');
+[$status, $body] = $apply();
+$t->check('and a later value applies', 202 === $status && 'quiet' === $settingsOf()['kernelArgs'] && [] === $held($body));
+// A host that joins the domain here keeps its domain.
+$joins = static function (string $value) use ($pdo): void {
+    $pdo->prepare('UPDATE hosts SET hostUseAD=? WHERE hostID=11')->execute([$value]);
+};
+$domain = 'Conflict: host 31 source-host (This host joins the domain with an account of this server, so'
+    . ' its domain stays. To change it, set it by hand. The source has "%s".)';
+$joins('1');
+[$status, $body] = $apply();
+$t->check('a joining host with an equal domain is no conflict', 202 === $status && [] === $held($body));
+$offer('adOu', 'OU=Moved');
+[$status, $body] = $apply();
+$t->check('a joining host takes a new OU: ' . json_encode($body), 202 === $status
+    && 'OU=Moved' === $settingsOf()['adOu'] && [] === $held($body));
+foreach (['other.test', 'other.test', ''] as $value) {
+    $offer('adDomain', $value);
+    [$status, $body] = $apply();
+    $t->check("a joining host keeps its domain when the source sends '$value': " . json_encode($body), 202 === $status
+        && 'example.test' === $settingsOf()['adDomain'] && ['adDomain'] === $held($body)
+        && in_array(sprintf($domain, $value), $body['details'] ?? [], true) && 'example.test' === $baseline()['adDomain']
+        && '1' === $pdo->query('SELECT hostUseAD FROM hosts WHERE hostID=11')->fetchColumn());
+}
+$offer('adDomain', 'EXAMPLE.TEST');
+[$status, $body] = $apply();
+$t->check('a domain in another letter case is no conflict: ' . json_encode($body), 202 === $status
+    && 'example.test' === $settingsOf()['adDomain'] && [] === $held($body));
+$offer('adDomain', 'other.test');
+$joins('0');
+[$status, $body] = $apply();
+$t->check('with the join off the domain applies: ' . json_encode($body), 202 === $status
+    && 'other.test' === $settingsOf()['adDomain'] && [] === $held($body));
+$offer('adDomain', '');
+$apply();
+$joins('1');
+$offer('adDomain', 'example.test');
+[$status, $body] = $apply();
+$t->check('a joining host also keeps an empty domain: ' . json_encode($body), 202 === $status
+    && '' === $settingsOf()['adDomain'] && ['adDomain'] === $held($body));
+$joins('');
+[$status, $body] = $apply();
+$t->check('with no join the domain applies', 202 === $status && 'example.test' === $settingsOf()['adDomain']
+    && [] === $held($body));
+$offer('adOu', 'OU=Lab');
+$apply();
+$offer('biosExit', 'grub');
+unset($wire['host'][0]['settings']['adOu']);
+[$status, $body] = $apply();
+$t->check('a missing field is a conflict, and the others apply: ' . json_encode($body), 202 === $status
+    && 'grub' === $settingsOf()['biosExit'] && 'OU=Lab' === $settingsOf()['adOu'] && ['adOu'] === $held($body));
+$offer('adOu', 'OU=Lab');
+$offer('biosExit', '');
+[$status, $body] = $apply();
+$t->check('an empty exit type is valid', 202 === $status && '' === $settingsOf()['biosExit'] && [] === $held($body));
+$full = $wire['host'][0]['settings'];
+$wire['host'][0]['settings'] = 'not an object';
+$before = $settingsOf();
+[$status, $body] = $apply();
+$sorted = array_keys($columns);
+sort($sorted);
+$t->check('and one line names all of them, with no code name: ' . json_encode($body['details'] ?? []),
+    1 === count(preg_grep('/The source sent no value that this server can use for: Host Kernel, .*Host Primary Disk/', $body['details'] ?? []))
+    && [] === preg_grep('/settings\./', $body['details'] ?? []));
+$t->check('settings that are no object are a conflict for each field, and nothing is written: ' . json_encode($body),
+    202 === $status && $before === $settingsOf() && $sorted === $held($body));
+$wire['host'][0]['settings'] = $full;
+foreach (['kernel' => ['../bzImage', 'absent', 'init.xz'], 'init' => ['../init.xz', 'bzImage']] as $field => $names) {
+    foreach ($names as $name) {
+        $before = $settingsOf();
+        $good = $wire['host'][0]['settings'][$field];
+        $offer($field, $name);
+        [$status, $body] = $apply();
+        $t->check("$field $name is not a boot file here, so the local value stays: " . json_encode($body),
+            202 === $status && $before === $settingsOf() && [$field] === $held($body)
+            && 1 === count(array_keys($body['details'] ?? [], 'Conflict: host 31 source-host (Host ' . ucfirst($field)
+                . ": this server has no boot file \"$name\". The local value stays.)", true)));
+        $offer($field, $good);
+    }
+}
+$offer('kernel', 'bzImage-next');
+rename($boot, "$boot.gone");
+[$status, $body] = $apply();
+$t->check('a kernel folder that cannot be read refuses a name: ' . json_encode($body), 202 === $status
+    && 'bzImage' === $settingsOf()['kernel'] && ['kernel'] === $held($body));
+rename("$boot.gone", $boot);
+[$status, $body] = $apply();
+$t->check('a boot file that is here applies: ' . json_encode($body), 202 === $status
+    && 'bzImage-next' === $settingsOf()['kernel'] && [] === $held($body));
+// The list of one run is not kept for the next one: the daemon lives long.
+file_put_contents("$boot/bzImage-late", $kernel);
+$offer('kernel', 'bzImage-late');
+[$status, $body] = $apply();
+$t->check('a kernel that was added between two runs is seen: ' . json_encode($body), 202 === $status
+    && 'bzImage-late' === $settingsOf()['kernel'] && [] === $held($body));
+$offer('kernel', '');
+[$status, $body] = $apply();
+$t->check('an empty kernel name applies, and means the default', 202 === $status && '' === $settingsOf()['kernel']
+    && [] === $held($body));
+$offer('kernelArgs', 'held');
+foreach (['hostPending', 'hostMaintenanceOnly'] as $flag) {
+    $pdo->exec("UPDATE hosts SET $flag=1 WHERE hostID=11");
+    [$status, $body] = $apply();
+    $t->check("a host with $flag gets no settings: " . json_encode($body), 202 === $status
+        && 'quiet' === $settingsOf()['kernelArgs']);
+    $pdo->exec("UPDATE hosts SET $flag=0 WHERE hostID=11");
+}
+$pdo->exec("INSERT INTO tasks (taskName,taskHostID,taskStateID,taskTypeID) VALUES ('settings guard',11,1,1)");
+[$status, $body] = $apply();
+$t->check('a host with a task keeps its settings, with a reason that names them: ' . json_encode($body), 202 === $status
+    && 'quiet' === $settingsOf()['kernelArgs'] && ['kernelArgs'] === $held($body)
+    && 1 === count(preg_grep('/active task.*Host Kernel Arguments/', $body['details'] ?? []))
+    && 'quiet' === $baseline()['kernelArgs']);
+$pdo->exec("DELETE FROM tasks WHERE taskName='settings guard'");
+[$status, $body] = $apply();
+$t->check('after the task they apply', 202 === $status && 'held' === $settingsOf()['kernelArgs']);
+$saved = $wire;
+$wire['host'] = [['id' => 34, 'name' => 'source-fresh', 'settings' => $offered]];
+$wire['macaddressassociation'] = [['id' => 44, 'hostId' => 34, 'mac' => '02:00:00:00:12:04',
+    'primary' => true, 'pending' => false]];
+// A new host is the one case where only the settings ask for host.edit.
+$as(2, ['remoteserver.edit', 'host.view', 'host.create']);
+[$status, $body] = $apply();
+$t->check('a new host is not created with settings without host edit: ' . json_encode($body), 403 === $status
+    && false === $pdo->query("SELECT hostID FROM hosts WHERE hostName='source-fresh'")->fetchColumn());
+$as(1, []);
+[$status, $body] = $apply();
+$fresh = (int)$pdo->query("SELECT hostID FROM hosts WHERE hostName='source-fresh'")->fetchColumn();
+$t->check('a new host is created with the settings: ' . json_encode($body), 202 === $status && $fresh > 0
+    && $offered == $settingsOf($fresh));
+$wire = $saved;
+// The later checks expect one bound host.
+$pdo->exec("DELETE FROM remoteApplyObjects WHERE raoType='host' AND raoLocalID=$fresh");
+$pdo->exec("DELETE FROM hostMAC WHERE hmHostID=$fresh");
+$pdo->exec("DELETE FROM hosts WHERE hostID=$fresh");
+$pdo->exec("DELETE FROM remoteApplyObjects WHERE raoType='macaddressassociation' AND raoLocalID NOT IN (SELECT hmID FROM hostMAC)");
+$settingsVersion = false;
+
 [$status] = $call('releaseboundhostPost', ['id' => 4, 'host' => 11]);
 $t->check("a release needs the confirmation ($status)", 400 === $status && [11] === $bound());
 [$status] = $call('releaseboundhostPost', ['id' => 0, 'host' => 11, 'confirmed' => 1]);
@@ -603,4 +910,14 @@ $t->check("a release without a pairing is refused while the pairing exists ($sta
 $pdo->exec("UPDATE remoteServers SET rsPendingPin = 'changed', rsTokenCipher = '' WHERE rsID = 4");
 [$status] = $call('releaseboundhostPost', ['id' => 4, 'host' => 11, 'confirmed' => 1]);
 $t->check("a confirmed release removes the binding ($status)", 202 === $status && [] === $bound());
+// A new bind has no baseline, so a setting that differs here stays.
+$pdo->prepare("UPDATE remoteServers SET rsPendingPin = '', rsTokenCipher = ? WHERE rsID = 4")
+    ->execute([RemoteSecret::encrypt('test-token')]);
+$set('kernelArgs', 'set-here');
+$settingsVersion = true;
+$status = $confirm($compare());
+$t->check("the released host is bound again ($status)", 202 === $status && [11] === $bound());
+[$status, $body] = $apply();
+$t->check('after a new bind a local setting that differs stays and is a conflict: ' . json_encode($body),
+    202 === $status && 'set-here' === $settingsOf()['kernelArgs'] && in_array('kernelArgs', $held($body), true));
 $t->finish();

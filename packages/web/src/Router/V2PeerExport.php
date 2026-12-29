@@ -42,9 +42,9 @@ final class V2PeerExport extends FOGBase
     const COLLECTED = 'collectedAt';
 
     // The model keys each class sends. fields() gives them their v2 names.
-    // Keep free-form host configuration, account information, and credential
-    // and enrollment fields out of the query itself. Parent references use
-    // the same local ID namespace.
+    // Keep account information, and credential and enrollment fields out of
+    // the query itself. Free-form host configuration is sent only on request
+    // (HOST_SETTINGS). Parent references use the same local ID namespace.
     const KEYS = [
         'host' => ['id', 'name'],
         'group' => ['id', 'name'],
@@ -61,6 +61,10 @@ final class V2PeerExport extends FOGBase
             'gpuvendors', 'gpuproducts',
         ],
     ];
+
+    // The host deployment settings, sent only with hostSettings=1 (#3072).
+    // No credential or product key is in this list, and none may be added.
+    const HOST_SETTINGS = ['kernel', 'kernelArgs', 'kernelDevice', 'init', 'biosexit', 'efiexit', 'ADDomain', 'ADOU'];
 
     const INTEGER_FIELDS = ['id', 'hostId'];
     const BOOLEAN_FIELDS = ['primary', 'pending'];
@@ -107,6 +111,25 @@ final class V2PeerExport extends FOGBase
         return $fields;
     }
 
+    /** @return array<string,string> The v2 name of each host deployment setting, and its model key. */
+    public static function hostSettingsFields(): array
+    {
+        $fields = [];
+        foreach (self::HOST_SETTINGS as $key) {
+            $fields[V2Name::field($key)] = $key;
+        }
+        return $fields;
+    }
+
+    /** @return array<string,string> The v2 name of each host deployment setting, and its column. */
+    public static function hostSettingsColumns(): array
+    {
+        $columns = RouteRead::_classVars('host')['databaseFields'];
+        return array_map(static function (string $key) use ($columns): string {
+            return $columns[$key];
+        }, self::hostSettingsFields());
+    }
+
     /** @return array Hardware wire names and columns, excluding local metadata. */
     public static function hardwareFields(): array
     {
@@ -139,12 +162,13 @@ final class V2PeerExport extends FOGBase
         string $cursor,
         bool $observations = false,
         bool $assignments = false,
-        bool $snapins = false
+        bool $snapins = false,
+        bool $settings = false
     ): array {
         // Outside the transaction, as in V2Handler::_list(): it signs the cursors.
         ETag::key();
         // It can run again (#3799), as the read of a v2 list.
-        list($result, $page) = self::$DB->retryTransaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments, $snapins) {
+        list($result, $page) = self::$DB->retryTransaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments, $snapins, $settings) {
             $serverId = self::$DB->link()->query(
                 'SELECT `peiServerID` FROM `peerExportIdentity` WHERE `peiSlot` = 1'
             )->fetchColumn();
@@ -194,7 +218,8 @@ final class V2PeerExport extends FOGBase
                 'sort' => [],
                 'cursor' => $cursor,
                 'bind' => ($observations ? 'peer inventory observations' : ($assignments ? 'peer host image assignments' : 'peer export'))
-                    . ($snapins ? ' with snapin assignments' : ''),
+                    . ($snapins ? ' with snapin assignments' : '')
+                    . ($settings ? ' with host settings' : ''),
                 'limit' => $limit,
                 'columns' => $columns,
                 'where' => $where,
@@ -232,6 +257,15 @@ final class V2PeerExport extends FOGBase
                 }
                 unset($record);
             }
+            if ('host' === $class && $settings) {
+                $values = self::hostSettings($data);
+                foreach ($data as &$record) {
+                    if (isset($values[$record['id']])) {
+                        $record['settings'] = $values[$record['id']];
+                    }
+                }
+                unset($record);
+            }
             if ('host' === $class && $snapins) {
                 $refs = self::snapinAssignments($data);
                 $hostRefs = $data ? self::originRefs('host', array_map(static function (array $record): array {
@@ -264,6 +298,7 @@ final class V2PeerExport extends FOGBase
             if ('host' === $class) {
                 $result['imageAssignments'] = 1;
                 $result['snapinAssignments'] = 1;
+                $result['hostSettings'] = 1;
             }
             return [$result, $page];
         });
@@ -307,6 +342,34 @@ final class V2PeerExport extends FOGBase
             }
         }
         return $refs;
+    }
+
+    /**
+     * The deployment settings of the hosts of the page that this server owns.
+     * With snapin assignments a page also holds hosts that another server
+     * owns, and those get none.
+     *
+     * @return array<int,array<string,string>> Host ID => v2 name => value.
+     */
+    private static function hostSettings(array $hosts): array
+    {
+        if (!$hosts) {
+            return [];
+        }
+        $ids = array_column($hosts, 'id');
+        $fields = self::hostSettingsColumns();
+        $query = self::$DB->link()->prepare(
+            'SELECT `hostID`, `' . implode('`, `', $fields) . "` FROM `hosts` WHERE `hostExportOrigin` = 'local'"
+            . ' AND `hostID` IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $query->execute($ids);
+        $values = [];
+        foreach ($query->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            foreach ($fields as $field => $column) {
+                $values[(int)$row['hostID']][$field] = (string)$row[$column];
+            }
+        }
+        return $values;
     }
 
     /** @return array<int,list<int>> Complete ordered assignments of visible hosts. */
