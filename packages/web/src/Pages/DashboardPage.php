@@ -199,7 +199,7 @@ class DashboardPage extends FOGPage
             return [[], []];
         }
         $known = [];
-        foreach (Route::getIds('storagenode', false, ['ip', 'webroot', 'interface']) as $node) {
+        foreach (StorageNode::visibleRows(['ip', 'webroot', 'interface']) as $node) {
             $known[] = self::_bandwidthUrl($node['ip'], $node['webroot'], $node['interface']);
         }
         $urls = [];

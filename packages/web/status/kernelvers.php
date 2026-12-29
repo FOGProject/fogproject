@@ -14,7 +14,6 @@
 use FOG\Auth\Authorization;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGPage;
-use FOG\Items\StorageNode;
 use FOG\Util\VersionLabel;
 
 /**
@@ -74,7 +73,7 @@ if (isset($_POST['url'])) {
     }
 
     // This server sends the request, so only to a node (GHSA-84gg-3hfm-x6c5).
-    if (!StorageNode::isKernelVersionUrl($url)) {
+    if (!FOGPage::isNodeUrl($url, 'status/kernelvers.php')) {
         http_response_code(403);
         echo _('Host not allowed');
         exit;

@@ -29,6 +29,7 @@ use FOG\Items\PxeMenuPassword;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
@@ -2193,6 +2194,48 @@ abstract class FOGPage extends FOGBase
             $webroot = trim((string)self::getSetting('FOG_WEB_ROOT'), '/');
         }
         return $webroot === '' ? 'fog' : $webroot;
+    }
+    /**
+     * The URL of a script on a storage node.
+     *
+     * @param mixed  $ip      the node's address
+     * @param mixed  $webroot the node's webroot
+     * @param string $script  the script, relative to the webroot
+     *
+     * @return string
+     */
+    public static function nodeUrl($ip, $webroot, string $script): string
+    {
+        return (string)filter_var(
+            sprintf(
+                '%s://%s/%s/%s',
+                self::$httpproto,
+                // Bracket an IPv6 literal: URL host part.
+                self::urlHost($ip),
+                self::webrootPath($webroot),
+                $script
+            ),
+            FILTER_SANITIZE_URL
+        );
+    }
+    /**
+     * Whether a URL is the nodeUrl() of a node that the signed-in user may
+     * see. The whole URL is compared, so no other port, path or query passes.
+     *
+     * @param string $url    the URL from the browser
+     * @param string $script the script, relative to the webroot
+     *
+     * @return bool
+     */
+    public static function isNodeUrl(string $url, string $script): bool
+    {
+        foreach (StorageNode::visibleRows(['ip', 'webroot']) as $node) {
+            if (self::nodeUrl($node['ip'], $node['webroot'], $script) === $url) {
+                return true;
+            }
+        }
+
+        return false;
     }
     /**
      * Makes the action url update with the tab.

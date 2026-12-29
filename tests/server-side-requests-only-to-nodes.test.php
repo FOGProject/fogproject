@@ -3,7 +3,10 @@
  * A route that sends a request to an address from the browser sends it to a
  * storage node only (GHSA-84gg-3hfm-x6c5).
  *
- * THE RISK. status/logtoview.php took an IP address, status/kernelvers.php
+ * THE RISK. The sign-in check let every request in whose SCRIPT_NAME ended in
+ * getversion.php, and with nginx a caller can add that to any script. So the
+ * routes below needed no account there, and service/getversion.php?url= needed
+ * none on any web server. status/logtoview.php took an IP address, status/kernelvers.php
  * and the dashboard's bandwidth and testUrls took whole URLs. Each sent the
  * request from the FOG server, and the first two gave the whole answer back.
  * So any signed-in user could read web services that only the FOG server can
@@ -47,8 +50,11 @@ namespace {
      */
     class FogProxyWorld
     {
-        /** The address that the request arrived on. */
+        /** The address of this server in its node row. */
         const SERVER = '10.0.0.1';
+
+        /** @var string the address that the request arrived on */
+        public static $server = self::SERVER;
 
         /** @var array rows of nfsGroupMembers */
         const NODES = [
@@ -56,15 +62,16 @@ namespace {
             ['ngmID' => '2', 'ngmHostname' => '10.0.0.2', 'ngmWebroot' => '/fog/', 'ngmInterface' => 'eth0'],
             ['ngmID' => '3', 'ngmHostname' => '10.0.0.3', 'ngmWebroot' => '/fog/', 'ngmInterface' => 'eth0'],
             ['ngmID' => '4', 'ngmHostname' => '[fd00:0::5]', 'ngmWebroot' => '', 'ngmInterface' => 'eth0'],
+            ['ngmID' => '5', 'ngmHostname' => 'localhost', 'ngmWebroot' => '/fog/', 'ngmInterface' => 'eth0'],
         ];
 
-        /** The node that the user may not see. */
-        const HIDDEN = 3;
+        /** The nodes that the user may not see. */
+        const HIDDEN = [3, 5];
 
         public static function input($type, $name)
         {
             if (INPUT_SERVER === $type) {
-                return 'SERVER_ADDR' === $name ? self::SERVER : null;
+                return 'SERVER_ADDR' === $name ? self::$server : null;
             }
             return $_POST[$name] ?? null;
         }
@@ -93,13 +100,13 @@ namespace {
             $timeout = false,
             $headers = []
         ) {
-            self::$urls = array_merge(self::$urls, array_values((array)$urls));
+            self::$urls = array_merge(self::$urls, (array)$urls);
             return array_fill(0, count((array)$urls), '{"dev":"eth0","rx":1,"tx":2}');
         }
 
         public function isAvailable($urls, $timeout = 30, $port = -1)
         {
-            self::$urls = array_merge(self::$urls, array_values((array)$urls));
+            self::$urls = array_merge(self::$urls, (array)$urls);
             return [true];
         }
     }
@@ -118,16 +125,22 @@ namespace {
     }
 
     if (isset($argv[1])) {
-        list($what, $perms, $post) = json_decode((string)base64_decode($argv[1]), true);
+        list($what, $perms, $post, $server, $get) = json_decode((string)base64_decode($argv[1]), true);
+        FogProxyWorld::$server = $server;
         $db = FogTestHarness::fakeDb();
+        // No node has an extra address (nodeAddresses).
+        $db->pdo->rowCount = 0;
         $db->responder = static function ($sql) {
             return false === strpos($sql, 'FROM `nfsGroupMembers`') ? null : FogProxyWorld::NODES;
         };
-        $user = (new User())->set('id', 1)->set('name', 'someone');
+        $user = new User();
+        if (null !== $perms) {
+            $user->set('id', 1)->set('name', 'someone');
+        }
         foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
             FogTestHarness::setStatic($class, 'FOGUser', $user);
         }
-        FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
+        FogTestHarness::setStatic('Authorization', '_permCache', [1 => (array)$perms]);
         FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
         FogTestHarness::setStatic('FOGBase', 'ajax', true);
         FogTestHarness::setStatic('HookManager', 'knownEvents', ['OBJECT_SCOPE_CHECK' => true]);
@@ -135,14 +148,18 @@ namespace {
         $HookManager->register(
             'OBJECT_SCOPE_CHECK',
             static function (array $args) {
-                if ('storagenode' === $args['node'] && FogProxyWorld::HIDDEN === (int)$args['id']) {
+                if ('storagenode' === $args['node'] && in_array((int)$args['id'], FogProxyWorld::HIDDEN, true)) {
                     $args['allowed'] = false;
                 }
             }
         );
         $FOGURLRequests = new FogProxyRequests();
         FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $FOGURLRequests);
-        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['REQUEST_METHOD'] = $post ? 'POST' : 'GET';
+        $_GET = $get;
+        // nginx gives a script this name for /status/x.php/getversion.php.
+        FogTestHarness::setStatic('FOGBase', 'scriptname', "/fog/$what/getversion.php");
+        FogTestHarness::setStatic('FOGBase', 'newService', isset($get['newService']));
         $_SERVER['HTTP_X_CSRF_TOKEN'] = \FOG\Auth\CSRF::token();
         $_POST = $post;
         ob_start();
@@ -155,14 +172,14 @@ namespace {
             ]) . "\n";
             FogTestHarness::markVerdict();
         });
-        if ('status/' !== substr($what, 0, 7)) {
+        if (false === strpos($what, '/')) {
             (new \ReflectionClass(FogProxyDashboard::class))->newInstanceWithoutConstructor()->$what();
             exit;
         }
         $source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/' . $what);
         $source = preg_replace('/^<\?php/', '<?php namespace FogStatusFile;', $source, 1);
-        $source = preg_replace('/^require(?:_once)? [^;]*base\.inc\.php\';$/m', '', (string)$source, 1, $cut);
-        if (1 !== $cut) {
+        $source = preg_replace('/^(?:require(?:_once)? [^;]*base\.inc\.php\'|define\(\'FOG_MACHINE_REQUEST\', true\));$/m', '', (string)$source, -1, $cut);
+        if ($cut < 1) {
             exit("no base.inc.php line in $what");
         }
         $copy = dirname(FOG_CACHE_DIR) . '/' . basename($what);
@@ -176,15 +193,17 @@ namespace {
     /**
      * Runs one request in its own process.
      *
-     * @param string   $what  a status file, or a method of the dashboard
-     * @param array    $post  the posted fields
-     * @param string[] $perms the permissions of the user
+     * @param string   $what   a status file, or a method of the dashboard
+     * @param array    $post   the posted fields
+     * @param string[]|null $perms the permissions of the user, null for a visitor with no account
+     * @param string   $server the address that the request arrived on
+     * @param array    $get    the query fields
      *
      * @return array status, urls, body
      */
-    $ask = static function (string $what, array $post, array $perms = ['settings.view']): array {
-        $command = [PHP_BINARY, __FILE__, base64_encode((string)json_encode([$what, $perms, $post]))];
-        $child = proc_open($command, [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+    $ask = static function (string $what, array $post, ?array $perms = ['settings.view'], string $server = FogProxyWorld::SERVER, array $get = []): array {
+        $command = [PHP_BINARY, __FILE__, base64_encode((string)json_encode([$what, $perms, $post, $server, $get]))];
+        $child = proc_open($command, [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']], $pipes);
         if (!is_resource($child)) {
             return ['status' => 0, 'urls' => [], 'body' => 'no child'];
         }
@@ -221,6 +240,17 @@ namespace {
         'log: this server reads its own log' . $show($got),
         200 === $got['status'] && [] === $got['urls'] && '"Invalid Folder"' === $got['body']
     );
+    $got = $ask('status/logtoview.php', $log('192.0.2.9'), ['settings.view'], '192.0.2.9');
+    $t->check(
+        'log: a node with no row for its own address reads its own log' . $show($got),
+        [] === $got['urls'] && '"Invalid Folder"' === $got['body']
+    );
+    // Node 5 is hidden and its row holds a name of this server.
+    $got = $ask('status/logtoview.php', $log('127.0.0.1'), ['settings.view'], '127.0.0.1');
+    $t->check(
+        'log: this server is refused when its own node is hidden under a name' . $show($got),
+        403 === $got['status'] && [] === $got['urls']
+    );
     foreach ([FogProxyWorld::SERVER, '10.0.0.2'] as $address) {
         $got = $ask('status/logtoview.php', $log($address), ['host.view']);
         $t->check(
@@ -242,6 +272,8 @@ namespace {
         'https://10.0.0.2/fog/status/kernelvers.php?x=1',
         'https://10.0.0.2/server-status',
         'https://10.0.0.2@10.0.0.99/fog/status/kernelvers.php',
+        // The node that the user may not see.
+        'https://10.0.0.3/fog/status/kernelvers.php',
     ] as $url) {
         $got = $ask('status/kernelvers.php', ['url' => $url]);
         $t->check("version: $url is refused" . $show($got), 403 === $got['status'] && [] === $got['urls']);
@@ -249,12 +281,54 @@ namespace {
     $got = $ask('status/kernelvers.php', ['url' => $good], ['host.view']);
     $t->check('version: needs settings.view' . $show($got), 403 === $got['status'] && [] === $got['urls']);
 
+    // -------------------------------------------------- service/getversion.php
+
+    $version = 'https://10.0.0.2/fog/service/getversion.php';
+    foreach ([$version, $version . '?clientver=1'] as $url) {
+        $got = $ask('service/getversion.php', [], [], FogProxyWorld::SERVER, ['url' => $url]);
+        $t->check("getversion: $url is asked" . $show($got), 200 === $got['status'] && [$url] === $got['urls']);
+    }
+    foreach ([
+        'https://10.0.0.99/fog/service/getversion.php',
+        'https://10.0.0.3/fog/service/getversion.php',
+        'https://10.0.0.2:9098/fog/service/getversion.php',
+        'https://10.0.0.2/x/getversion.php',
+        'https://u:p@10.0.0.2/fog/service/getversion.php',
+        $version . '?x=1',
+    ] as $url) {
+        $got = $ask('service/getversion.php', [], [], FogProxyWorld::SERVER, ['url' => $url]);
+        $t->check("getversion: $url is refused" . $show($got), 403 === $got['status'] && [] === $got['urls']);
+    }
+    // What a client and FOS ask, with no account.
+    foreach (['clientver', 'client', 'caps'] as $field) {
+        $got = $ask('service/getversion.php', [], null, FogProxyWorld::SERVER, [$field => '1']);
+        $t->check("getversion: $field answers with no account" . $show($got), 200 === $got['status'] && '' !== $got['body']);
+    }
+
+    // ------------------------------------------------ a visitor with no account
+
+    foreach ([
+        ['service/getversion.php', [], ['newService' => '1', 'url' => $version]],
+        ['service/getversion.php', [], ['newService' => '1', 'url' => 'http://10.0.0.99/getversion.php']],
+        ['status/kernelvers.php', ['url' => $good], ['newService' => '1']],
+        ['status/kernelvers.php', ['url' => $good], ['clientver' => '1']],
+        ['status/logtoview.php', $log(FogProxyWorld::SERVER), ['newService' => '1']],
+        ['status/logtoview.php', $log('10.0.0.2'), ['clientver' => '1']],
+        ['status/getfiles.php', [], ['newService' => '1', 'path' => '/images']],
+    ] as list($what, $post, $get)) {
+        $got = $ask($what, $post, null, FogProxyWorld::SERVER, $get);
+        $t->check(
+            "no account: $what " . json_encode($get) . ' is refused' . $show($got),
+            401 === $got['status'] && [] === $got['urls'] && 'Unauthorized' === $got['body']
+        );
+    }
+
     // ----------------------------------------------------------- the dashboard
 
     $bandwidth = 'https://10.0.0.2/fog/status/bandwidth.php?dev=eth0';
     $post = [
-        'url' => ['http://10.0.0.99/', $bandwidth, 'https://10.0.0.2/server-status', ['nested']],
-        'names' => ['bad', 'good', 'path', 'nested']
+        'url' => ['http://10.0.0.99/', $bandwidth, 'https://10.0.0.2/server-status', ['nested'], 'https://10.0.0.3/fog/status/bandwidth.php?dev=eth0'],
+        'names' => ['bad', 'good', 'path', 'nested', 'hidden']
     ];
     $got = $ask('bandwidth', $post, []);
     $t->check('bandwidth: only the URL of a node is asked' . $show($got), [$bandwidth] === $got['urls']);

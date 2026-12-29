@@ -6764,9 +6764,10 @@ abstract class FOGBase
      */
     public static function is_authorized($return_bool = false)
     {
+        // Never decide by SCRIPT_NAME: with nginx the caller can add any file
+        // name to the end of it (GHSA-84gg-3hfm-x6c5).
         $authorized = (self::$FOGUser && self::$FOGUser->isValid())
-            || ((self::$newService || filter_input(INPUT_GET, 'clientver')) && basename(self::$scriptname) == 'getversion.php')
-            || (self::$newService && self::$Host->isValid() && self::$Host->get('pub_key'));
+            || (self::$newService && self::$Host && self::$Host->isValid() && self::$Host->get('pub_key'));
         if ($return_bool) {
             return $authorized;
         }

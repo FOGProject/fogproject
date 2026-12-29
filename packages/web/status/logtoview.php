@@ -213,13 +213,11 @@ if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
     return print json_encode(_('IP Passed is incorrect'));
 }
 // This server sends the request on, so only to a storage node that the user
-// may see (GHSA-84gg-3hfm-x6c5). SERVER_ADDR is this server, so it needs no
-// node row: a row that holds a name does not match the resolved address that
-// the main server sends to a node.
-$visible = StorageNode::visibleAt($address) ?? StorageNode::visibleAt($ip);
-if (false === $visible
-    || (null === $visible && $ip !== filter_input(INPUT_SERVER, 'SERVER_ADDR'))
-) {
+// may see (GHSA-84gg-3hfm-x6c5). SERVER_ADDR is this server: a node that gets
+// the request from the main server can have no row that matches it.
+$here = $ip === filter_input(INPUT_SERVER, 'SERVER_ADDR');
+$visible = StorageNode::visibleAt($here ? $ip : $address, $here);
+if (false === $visible || (null === $visible && !$here)) {
     http_response_code(403);
     echo json_encode(_('Host not allowed'));
     exit;
@@ -233,7 +231,7 @@ if (false === $visible
 // so even the master's own logs went through an unauthenticated request
 // to itself and got rejected. SERVER_ADDR is set by the web server from
 // the actual connection, independent of how the client addressed us.
-if ($ip === filter_input(INPUT_SERVER, 'SERVER_ADDR')) {
+if ($here) {
     $str = vals(
         $reverse,
         $HookManager,
