@@ -8,6 +8,7 @@
  *   - Imaging history          stacked bar/time by job kind + total line, polled every 5 min
  *   - Bandwidth                line/time, live (polled every 2.5 s)
  *   - Active tasks             table, live (polled every 5 s)
+ *   - Needs attention          list, polled every minute, storage nodes every 5 min
  *
  * Server JSON contracts are unchanged from the Flot version; only the client
  * rendering differs. moment + chartjs-adapter-moment provide the time axis.
@@ -138,12 +139,16 @@
    * it local and self-healing: a chain ends the first time it wakes up on a
    * page that no longer has its chart.
    *
-   * @param {string} sel The widget's container selector.
+   * @param {string|Element} sel The widget's container selector, or its
+   *                             element. The element tells this visit's widget
+   *                             from the same widget of a later visit.
    *
    * @return {boolean}
    */
   function alive(sel) {
-    return !!document.querySelector(sel);
+    return typeof sel === 'string'
+      ? !!document.querySelector(sel)
+      : document.body.contains(sel);
   }
 
   // Humanize a byte count using binary units.
@@ -374,6 +379,146 @@
       e.preventDefault();
     });
     poll();
+  }
+
+  // --- Needs attention (list) ------------------------------------------
+  // One line for each kind of problem (#4370). The server counts and writes
+  // the text (FOG\Util\Attention). The storage nodes are a request of their
+  // own, because a dead node takes seconds to not answer.
+  function setupAttention() {
+    var POLL_COUNTS = 60000;
+    // The lines, in the order they show, each with its icon.
+    var ICONS = {
+      tasks: 'list-check',
+      nodes: 'server',
+      disks: 'hard-drive',
+      images: 'image',
+      hosts: 'desktop',
+      macs: 'network-wired',
+      agents: 'robot'
+    };
+    var el = document.getElementById('dashboard-attention');
+    if (!el) {
+      return;
+    }
+    var $list = $(el);
+    var texts = $list.data();
+    var $card = $list.closest('.card');
+    var drawn = '';         // what is on the page, as JSON
+    var chains = [];
+
+    // The merged state: draw it only when it differs from the page, so an
+    // unchanged answer costs no flicker and no lost focus.
+    function draw() {
+      var items = {};
+      var answered = true;  // every chain had an answer or a failure
+      var fault = false;
+      chains.forEach(function (chain) {
+        $.extend(items, chain.items);
+        answered = answered && chain.answered;
+        fault = fault || chain.fault;
+      });
+      var lines = Object.keys(ICONS).filter(function (key) {
+        return items[key];
+      }).map(function (key) {
+        return { icon: ICONS[key], text: items[key].text, url: items[key].url };
+      });
+      if (fault) {
+        lines.push({ text: texts.partial, muted: true });
+      } else if (!lines.length && answered) {
+        lines.push({ text: texts.empty });
+      }
+      var next = JSON.stringify(lines);
+      if (!lines.length || next === drawn) {
+        return;
+      }
+      if (!drawn) {
+        $card.setLoading(false);
+      }
+      drawn = next;
+      $list.empty().append(lines.map(function (line) {
+        var $line = $('<li>', { 'class': line.muted ? 'text-muted' : null });
+        if (!line.url) {
+          return $line.text(line.text);
+        }
+        return $line.append(
+          $('<a>', { href: line.url }).text(' ' + line.text).prepend(
+            $('<i>', { 'class': 'fas fa-fw fa-' + line.icon, 'aria-hidden': 'true' })
+          )
+        );
+      }));
+    }
+
+    // An item with the count null keeps the last line of its key.
+    function take(chain, res) {
+      if (!res || !Array.isArray(res.items)) {
+        chain.fault = true;
+        return;
+      }
+      var items = {};
+      chain.fault = !!res.partial;
+      res.items.forEach(function (item) {
+        if (item.count === null) {
+          chain.fault = true;
+          item = chain.items[item.key];
+        }
+        if (item) {
+          items[item.key] = item;
+        }
+      });
+      chain.items = items;
+    }
+
+    function start(sub, delay) {
+      var chain = { items: {}, answered: false, fault: false, waits: false };
+      chain.poll = function () {
+        if (!alive(el)) {
+          stop();
+          return;
+        }
+        // A hidden tab asks nothing. onVisible() starts the chain again.
+        chain.waits = document.hidden;
+        if (chain.waits) {
+          return;
+        }
+        Pace.ignore(function () {
+          $.ajax({
+            url: BASE + '&sub=' + sub,
+            dataType: 'json',
+            success: function (res) { take(chain, res); },
+            error: function () { chain.fault = true; },
+            complete: function () {
+              chain.answered = true;
+              draw();
+              setTimeout(chain.poll, delay());
+            }
+          });
+        });
+      };
+      chains.push(chain);
+    }
+
+    function onVisible() {
+      if (!alive(el)) {
+        stop();
+        return;
+      }
+      chains.forEach(function (chain) {
+        if (chain.waits && !document.hidden) {
+          chain.poll();
+        }
+      });
+    }
+
+    function stop() {
+      document.removeEventListener('visibilitychange', onVisible);
+    }
+
+    $card.setLoading(true);
+    document.addEventListener('visibilitychange', onVisible);
+    start('attention', function () { return POLL_COUNTS; });
+    start('attentionnodes', nextSlow);
+    chains.forEach(function (chain) { chain.poll(); });
   }
 
   // --- Active tasks (table) --------------------------------------------
@@ -937,6 +1082,7 @@
   $.fogLoadNotices(true);
 
   $(function () {
+    setupAttention();
     setupActiveTasks();
     setupActivity();
     setupDiskUsage();

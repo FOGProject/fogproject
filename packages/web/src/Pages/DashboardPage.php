@@ -16,11 +16,11 @@ namespace FOG\Pages;
 use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
-use FOG\Db\DatabaseManager;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\Attention;
 use FOG\Util\Notices;
 use FOG\Util\SavedPrefs;
 use FOG\Util\VersionLabel;
@@ -226,85 +226,9 @@ class DashboardPage extends FOGPage
      */
     public function index(...$args)
     {
-        $pendingHosts = Route::getCount(
-            'host',
-            ['pending' => 1]
-        );
-        if (DatabaseManager::getColumns('hostMAC', 'hmMAC')) {
-            $pendingMACs = Route::getVisibleCount(
-                'macaddressassociation',
-                ['pending' => 1]
-            );
-        }
-        $pendingInfo = '%s <a href="?node=%s&sub=%s"><b>%s</b></a> %s';
-        $hostPend = sprintf(
-            $pendingInfo,
-            _('Click'),
-            'host',
-            'pending',
-            _('here'),
-            _('to review.')
-        );
-        $macPend = sprintf(
-            $pendingInfo,
-            _('Click'),
-            'host',
-            'pendingMacs',
-            _('here'),
-            _('to review.')
-        );
-        $setMesg = '';
-        if ($pendingHosts > 0) {
-            $title = $pendingHosts
-                . ' '
-                . (
-                    $pendingHosts != 1 ?
-                    _('Pending hosts') :
-                    _('Pending host')
-                );
-            self::displayAlert($title, $hostPend, 'warning', true, true);
-        }
-        if ($pendingMACs > 0) {
-            $title = $pendingMACs . ' ' . _('Pending macs');
-            self::displayAlert($title, $macPend, 'warning', true, true);
-        }
-        // fog-agent installs waiting for an admin (Pending Agents). The
-        // table arrives with schema step 416; before it, there is nothing
-        // to count.
-        if (DatabaseManager::getColumns('agentEnrollment', 'aeState')) {
-            $pendingAgents = Route::getVisibleCount(
-                'agentenrollment',
-                ['state' => 'pending']
-            );
-            if ($pendingAgents > 0) {
-                $title = $pendingAgents
-                    . ' '
-                    . (
-                        $pendingAgents != 1 ?
-                        _('Pending agents') :
-                        _('Pending agent')
-                    );
-                $agentPend = sprintf(
-                    $pendingInfo,
-                    _('Click'),
-                    'host',
-                    'pendingAgents',
-                    _('here'),
-                    _('to review.')
-                );
-                self::displayAlert($title, $agentPend, 'warning', true, true);
-            }
-        }
-        $SystemUptime = self::$FOGCore->systemUptime();
-        $fields = [
-            _('Web Server') => filter_input(
-                INPUT_SERVER,
-                'SERVER_ADDR'
-            ),
-            _('Load Average') => $SystemUptime['load'],
-            _('System Uptime') => $SystemUptime['uptime']
-        ];
-        $fields = (array)$fields;
+        // A plugin adds label => value rows here. They are drawn below the
+        // lines of the "Needs attention" card.
+        $fields = [];
         self::$HookManager
             ->processEvent(
                 'DASHBOARD_SYSTEM_FIELDS',
@@ -319,25 +243,7 @@ class DashboardPage extends FOGPage
         // g- keeps the horizontal gutter at its default 1.5rem.
         echo '<div class="row gy-3">';
         echo '<!-- FOG Overview Boxes -->';
-        // Server info basic.
-        echo '<div class="col-md-4">';
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">';
-        echo _('System Overview');
-        echo '</h4>';
-        echo '</div>';
-        echo '<div class="card-body">';
-        echo '<div class="dl-horizontal">';
-        foreach ($fields as $field => &$input) {
-            echo '<dt>' . $field . '</dt>'
-                . '<dd>' . $input . '</dd>';
-            unset($input);
-        }
-        echo '</div>';
-        echo '</div>';
-        echo '</div>';
-        echo '</div>';
+        echo self::attentionCard((array)$fields);
 
         // Group Activity
         echo '<div class="col-md-4">';
@@ -361,11 +267,6 @@ class DashboardPage extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
-        unset(
-            $fields,
-            $SystemUptime,
-            $tftp
-        );
         // Storage Usage
         echo '<div class="col-md-4">';
         echo '<div class="card card-primary card-outline">';
@@ -390,11 +291,6 @@ class DashboardPage extends FOGPage
 
         // The Agent Versions card moved to Hosts -> Overview (#2375), where
         // its counts follow the user's site scope.
-        unset(
-            $fields,
-            $SystemUptime,
-            $tftp
-        );
         // Running and queued tasks, above the imaging history. Absent, not
         // empty, for a user who may not read the task list.
         echo self::activeTasksCard();
@@ -579,6 +475,77 @@ class DashboardPage extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+    }
+    /**
+     * The "Needs attention" card markup (#4370).
+     *
+     * The browser asks for the lines and draws them (fog.dashboard.js,
+     * setupAttention()). This carries the two texts that are not a line.
+     *
+     * @param array $fields what plugins added to DASHBOARD_SYSTEM_FIELDS,
+     *                      label => value
+     *
+     * @return string
+     */
+    public static function attentionCard(array $fields): string
+    {
+        $rows = '';
+        foreach ($fields as $field => $input) {
+            $rows .= '<dt>' . $field . '</dt><dd>' . $input . '</dd>';
+        }
+
+        return '<div class="col-md-4">'
+            . '<div class="card card-primary card-outline">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . \Initiator::e(_('Needs attention')) . '</h4>'
+            . '</div>'
+            . '<div class="card-body">'
+            . '<ul id="dashboard-attention" class="list-unstyled mb-0" aria-live="polite" '
+            . 'data-empty="' . \Initiator::e(_('Nothing needs attention')) . '" '
+            . 'data-partial="' . \Initiator::e(_('Some checks gave no answer.')) . '"></ul>'
+            . ('' === $rows ? '' : '<div class="dl-horizontal mt-3">' . $rows . '</div>')
+            . '</div>'
+            . '</div>'
+            . '</div>';
+    }
+    /**
+     * The lines of the "Needs attention" card, without the storage nodes, as
+     * JSON (#4370).
+     *
+     * @return void
+     */
+    public function attention()
+    {
+        $this->_sendAttention(Attention::counts());
+    }
+    /**
+     * The storage node line of the "Needs attention" card, as JSON (#4370).
+     *
+     * A node that does not answer takes two seconds. The session is closed
+     * first, so no other page of this person waits for it.
+     *
+     * @return void
+     */
+    public function attentionnodes()
+    {
+        session_write_close();
+        $this->_sendAttention(Attention::nodes());
+    }
+    /**
+     * Sends an answer of Attention.
+     *
+     * @param array $answer the answer
+     *
+     * @return void
+     */
+    private function _sendAttention(array $answer)
+    {
+        header('Content-type: application/json');
+        // One bad byte in a translation must not hide the rest.
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($answer, JSON_INVALID_UTF8_SUBSTITUTE)
+        );
     }
     /**
      * The "Active tasks" card markup, or '' for a user who may not list

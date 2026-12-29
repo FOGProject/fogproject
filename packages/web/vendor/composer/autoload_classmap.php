@@ -632,6 +632,7 @@ return array(
     'FOG\\TaskHandling\\TaskingElement' => $baseDir . '/src/TaskHandling/TaskingElement.php',
     'FOG\\Util\\ArchiveOperationSnapshot' => $baseDir . '/src/Util/ArchiveOperationSnapshot.php',
     'FOG\\Util\\ArchiveUnicast' => $baseDir . '/src/Util/ArchiveUnicast.php',
+    'FOG\\Util\\Attention' => $baseDir . '/src/Util/Attention.php',
     'FOG\\Util\\BackgroundOperationOverview' => $baseDir . '/src/Util/BackgroundOperationOverview.php',
     'FOG\\Util\\BackgroundOperationProvider' => $baseDir . '/src/Util/BackgroundOperationProvider.php',
     'FOG\\Util\\CaptureFacts' => $baseDir . '/src/Util/CaptureFacts.php',
