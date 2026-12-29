@@ -666,6 +666,49 @@ final class RouteFieldPolicy extends FOGBase
         'snapin' => ['hosts' => 'host', 'storagegroups' => 'storagegroup'],
     ];
     /**
+     * Whether a list of ids in a request body is over the limit, which is the
+     * largest page that a list can answer. So a client can send back every id
+     * of a page.
+     *
+     * @param mixed $value The value of the field.
+     *
+     * @return bool
+     */
+    public static function isListTooLong($value)
+    {
+        return is_array($value) && count($value) > Route::EXPAND_MAX_ITEMS;
+    }
+    /**
+     * The refusal of a list that is too long.
+     *
+     * @return string
+     */
+    public static function listTooLongMessage()
+    {
+        return sprintf(_('This list takes at most %d ids.'), Route::EXPAND_MAX_ITEMS);
+    }
+    /**
+     * Refuses a list of ids that is too long. Problem makes the 400 a 422 on a
+     * versioned prefix.
+     *
+     * @param string $field The field, by its API name.
+     * @param mixed  $value The value of the field.
+     *
+     * @throws RouteProblem 400 when it is too long.
+     *
+     * @return void
+     */
+    public static function assertListSize($field, $value)
+    {
+        if (self::isListTooLong($value)) {
+            throw RouteProblem::message(
+                self::listTooLongMessage(),
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                RouteEntityWrite::_fieldProblem($field, 'validation.invalid', self::listTooLongMessage())
+            );
+        }
+    }
+    /**
      * Every body field of a class that answers validation.invalid when it
      * names no object. The API document lists them.
      *

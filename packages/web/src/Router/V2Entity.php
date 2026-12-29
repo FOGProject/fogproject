@@ -1541,6 +1541,9 @@ final class V2Entity extends FOGBase
         if (!is_array($value)) {
             return $macs ? _('This field takes a list of MAC addresses.') : _('This field takes a list of ids.');
         }
+        if (!$macs && RouteFieldPolicy::isListTooLong($value)) {
+            return RouteFieldPolicy::listTooLongMessage();
+        }
         foreach ($value as $item) {
             if ($macs
                 ? !is_string($item) || 1 !== preg_match('/' . self::MAC_PATTERN . '/D', $item)

@@ -5899,6 +5899,7 @@ class OpenAPI extends FOGBase
             'properties' => [
                 'ids' => [
                     'type' => 'array',
+                    'maxItems' => Route::EXPAND_MAX_ITEMS,
                     'items' => ['type' => 'integer'],
                     'description' => _('A list of whole numbers: the objects '
                         . 'to apply these values to. A string of digits, '
@@ -7202,14 +7203,16 @@ class OpenAPI extends FOGBase
     /**
      * The share-target lists, as sent and as returned.
      *
+     * @param array $limit The `maxItems` of each list, for a request.
+     *
      * @return array
      */
-    private static function _shareTargetsSchema()
+    private static function _shareTargetsSchema(array $limit = [])
     {
         $ids = [
             'type' => 'array',
             'items' => ['type' => 'integer']
-        ];
+        ] + $limit;
 
         return [
             'type' => 'object',
@@ -9511,7 +9514,7 @@ class OpenAPI extends FOGBase
                                     'type' => 'object',
                                     'properties' => [
                                         'name' => ['type' => 'string'],
-                                        'shares' => self::_shareTargetsSchema()
+                                        'shares' => self::_shareTargetsSchema(['maxItems' => Route::EXPAND_MAX_ITEMS])
                                     ]
                                 ]
                             ]

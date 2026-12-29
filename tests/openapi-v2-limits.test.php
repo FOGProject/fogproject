@@ -1,0 +1,149 @@
+<?php
+/**
+ * The limits, the formats and the texts of the v2 OpenAPI document.
+ *
+ *  - Every integer is int32 or int64, and an int32 can hold its values.
+ *  - The `maxLength` of a text column is the one of the server: the write
+ *    service accepts a value of that length and refuses a longer one.
+ *  - The lists of ids that a request writes have the limit of the server, and
+ *    the ones of an answer have none.
+ *  - Every operation has a description, and the document has a contact.
+ *
+ * Usage: php tests/openapi-v2-limits.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+use FOG\Router\Route;
+use FOG\Router\RouteEntityWrite;
+use FOG\Router\RouteRead;
+use FOG\Router\V2Entity;
+use FOG\Router\V2OpenAPI;
+use FOG\Router\V2Routes;
+
+FogTestHarness::boot('openapi-v2-limits');
+FogTestHarness::fakeDb();
+if (!defined('FOG_VERSION')) {
+    define('FOG_VERSION', '1.9.0-v2-limits-test');
+}
+$t = new FogChecks();
+$doc = json_decode((string)json_encode(V2OpenAPI::document()), true);
+$display = json_decode((string)json_encode(V2OpenAPI::document(true)), true);
+
+// ---- the integers. A map of names is walked too: there, "type" can be a
+// field, and its value is a schema and no list.
+$walk = static function (array $node, $path) use (&$walk) {
+    $found = [];
+    $type = $node['type'] ?? null;
+    if ('integer' === $type || (isset($type[0]) && is_array($type) && in_array('integer', $type, true))) {
+        $format = $node['format'] ?? '';
+        $values = array_filter(array_merge($node['enum'] ?? [], [$node['maximum'] ?? 0, $node['const'] ?? 0]), 'is_int');
+        $found[$path] = 'int64' === $format || ('int32' === $format && max($values) <= 2147483647);
+    }
+    foreach ($node as $key => $value) {
+        if (is_array($value) && !in_array($key, ['example', 'examples', 'default', 'enum'], true)) {
+            $found += $walk($value, $path . '/' . $key);
+        }
+    }
+
+    return $found;
+};
+foreach (['document' => $doc, 'display form' => $display] as $form => $one) {
+    $found = $walk($one, '');
+    $bad = array_keys($found, false, true);
+    $t->check("$form: every integer has a format, but not: " . implode(', ', array_slice($bad, 0, 10)), count($found) > 500 && [] === $bad);
+}
+$schemas = $doc['components']['schemas'];
+$formats = [
+    ['Host', 'id', 'int64'],
+    ['Host', 'imageId', 'int64'],
+    ['Snapin', 'size', 'int64'],
+    ['Problem', 'status', 'int32'],
+    ['Page', 'limit', 'int32'],
+    ['Page', 'total', 'int64'],
+];
+foreach ($formats as list($schema, $field, $format)) {
+    $got = $schemas[$schema]['properties'][$field]['format'] ?? 'none';
+    $t->check("$schema.$field is $format, got $got", $format === $got);
+}
+
+$got = $schemas['TaskDiskSelect']['format'] ?? 'none';
+$t->check("an integer enum is int32, got $got", 'int32' === $got);
+
+// ---- the text limits, each against the check of the write service.
+$texts = 0;
+foreach (V2Routes::all() as $route) {
+    if ('list' !== $route['op']) {
+        continue;
+    }
+    $class = $route['class'];
+    $noun = V2Routes::noun($class);
+    foreach (V2Entity::fields($class) as $name => $def) {
+        if (1 !== preg_match('/^(medium)?text\b/i', $def['definition'])) {
+            continue;
+        }
+        $limit = null;
+        foreach (['Create', 'Replace', 'Patch'] as $body) {
+            $limit = $limit ?? ($schemas[$noun . $body]['properties'][$name]['maxLength'] ?? null);
+        }
+        if (null === $limit || V2Entity::READ_ONLY === $def['mode']) {
+            continue;
+        }
+        $texts++;
+        $refused = static function ($length) use ($class, $def) {
+            $problems = [];
+            RouteEntityWrite::_assertFieldLengths(
+                $class,
+                RouteRead::_classVars($class),
+                (object)[$def['key'] => str_repeat('a', $length)],
+                $problems
+            );
+
+            return isset($problems[$def['key']]);
+        };
+        $t->check("$noun.$name: the server takes $limit characters", !$refused($limit));
+        $t->check("$noun.$name: the server refuses one more than $limit", $refused($limit + 1));
+    }
+}
+$t->check("text columns with a limit: $texts", $texts >= 10);
+$t->check('a sealed password has the limit of the plain value', 250 === ($schemas['HostPatch']['properties']['adPass']['maxLength'] ?? 0));
+$t->check('the value of a setting has no limit: the server has none', !isset($schemas['SettingPatch']['properties']['value']['maxLength']));
+
+// ---- the lists.
+$lists = 0;
+foreach (V2Entity::RELATIONS as $class => $relations) {
+    $noun = V2Routes::noun($class);
+    foreach ($relations as $name => $relation) {
+        $t->check("$noun.$name of an answer has no limit", !isset($schemas[$noun]['properties'][$name]['maxItems']));
+        $written = 'macs' !== $name && V2Entity::READ_ONLY !== ($relation['mode'] ?? '');
+        foreach (['Replace', 'Patch'] as $body) {
+            $got = $schemas[$noun . $body]['properties'][$name]['maxItems'] ?? null;
+            $t->check("$noun$body.$name: maxItems is " . json_encode($got), ($written ? Route::EXPAND_MAX_ITEMS : null) === $got);
+            $lists++;
+        }
+    }
+}
+$t->check("lists in a request: $lists", $lists >= 20);
+
+// ---- the words.
+$silent = [];
+foreach ($doc['paths'] as $path => $item) {
+    foreach ($item as $method => $operation) {
+        if ('' === trim($operation['description'] ?? '')) {
+            $silent[] = "$method $path";
+        }
+    }
+}
+$t->check('every operation has a description, but not: ' . implode(', ', array_slice($silent, 0, 10)), [] === $silent);
+$t->check('the document has a contact', isset($doc['info']['contact']['name'], $doc['info']['contact']['url']));
+
+$t->finish();

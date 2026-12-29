@@ -37,6 +37,11 @@ use FOG\Items\User;
 final class RouteQuery extends FOGBase
 {
     /**
+     * The longest v2 cursor, in bytes: a cursor and the 16 bytes of its HMAC,
+     * which are 22 in base64.
+     */
+    const SEALED_CURSOR_MAX = Route::CURSOR_MAX_BYTES + 22;
+    /**
      * Just ensures the where items are consistent for later use
      *
      * A STRING argument is request-supplied (the `[*:whereItems]` URL
@@ -1197,8 +1202,7 @@ final class RouteQuery extends FOGBase
      */
     private static function _cursorOpen($raw, $bind)
     {
-        // 22: the 16 bytes of the HMAC, in base64.
-        $whole = strlen($raw) > Route::CURSOR_MAX_BYTES + 22
+        $whole = strlen($raw) > self::SEALED_CURSOR_MAX
             ? false
             : base64_decode(strtr($raw, '-_', '+/'), true);
         $json = substr((string)$whole, 16);

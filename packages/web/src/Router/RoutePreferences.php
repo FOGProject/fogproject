@@ -201,6 +201,9 @@ final class RoutePreferences extends FOGBase
             }
         }
         if (array_key_exists('shares', $body)) {
+            foreach ((array)$body['shares'] as $kind => $ids) {
+                RouteFieldPolicy::assertListSize('shares.' . $kind, $ids);
+            }
             list($ok, $error, $status) = $manager->setShares(
                 (int)$id,
                 $userID,

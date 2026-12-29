@@ -646,6 +646,9 @@ final class RouteListing extends FOGBase
             foreach ($classVars['databaseFields'] as &$key) {
                 $key = $class->key($key);
                 if (isset($vars->$key)) {
+                    if ('id' === $key || 'ID' === substr($key, -2)) {
+                        RouteFieldPolicy::assertListSize($key, $vars->$key);
+                    }
                     $find[$key] = $vars->$key;
                 }
                 unset($key);

@@ -906,6 +906,7 @@ final class RouteEntityWrite extends FOGBase
         self::_normalizeGroupFlag($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
+        self::_assertListSizes($classname, $vars);
         // Before any field is set (#2295).
         self::_assertSettingName($class, $classname, $vars);
         self::_assertTagKeyUnset($classname, $class->get('name'), $vars);
@@ -3483,6 +3484,7 @@ final class RouteEntityWrite extends FOGBase
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars, $problems);
+        self::_assertListSizes($classname, $vars, $problems);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {
@@ -3721,6 +3723,35 @@ final class RouteEntityWrite extends FOGBase
         'printers' => 'printers',
         'snapins' => 'snapins',
     ];
+    /**
+     * Refuses a body with too many ids in one list
+     * (RouteFieldPolicy::isListTooLong()).
+     *
+     * @param string     $classname The lowercased class name.
+     * @param object     $vars      The decoded request body.
+     * @param array|null $problems  Collects the problems instead, as in
+     *                              _assertFieldLengths().
+     *
+     * @throws RouteProblem 400 for the first list that is too long.
+     *
+     * @return void
+     */
+    public static function _assertListSizes($classname, $vars, &$problems = null)
+    {
+        foreach (array_keys(RouteFieldPolicy::LIST_REFERENCES[$classname] ?? []) as $field) {
+            if (!RouteFieldPolicy::isListTooLong($vars->$field ?? null)) {
+                continue;
+            }
+            if (!is_array($problems)) {
+                RouteFieldPolicy::assertListSize($field, $vars->$field);
+            }
+            $problems[$field] = self::_fieldProblem(
+                $field,
+                'validation.invalid',
+                RouteFieldPolicy::listTooLongMessage()
+            )['errors'][0];
+        }
+    }
     /**
      * Refuses a body whose list, or a group's imageID, names no object
      * (#3392).
@@ -4486,6 +4517,12 @@ final class RouteEntityWrite extends FOGBase
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE,
                 json_encode(['error' => UploadLimit::tooLargeMessage($limit)])
+            );
+        }
+        if (UploadLimit::filesDropped()) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE,
+                json_encode(['error' => UploadLimit::tooManyMessage()])
             );
         }
     }

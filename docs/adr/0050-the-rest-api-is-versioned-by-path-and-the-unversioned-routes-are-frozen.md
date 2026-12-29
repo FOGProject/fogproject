@@ -324,6 +324,37 @@ be corrected later:
 - The Remote FOG puller refused an export with a field it did not know. It leaves
   such a field out now.
 
+## Amended 2026-12-29 — v2 can be corrected until 1.9.0 is on `stable`, and a list of ids has a limit
+
+Approved by the maintainer on 2026-12-29.
+
+**The freeze is complete when 1.9.0 is on `stable`.** Until then the maintainer can
+approve a correction that the change policy would send to a v3, because no release has
+v2 yet. The test `tests/openapi-versioned-frozen.test.php` still stops each one, and the
+release notes still name it. After that, the policy has no exception for 1.9.
+
+**A list of ids in a request body takes at most `Route::EXPAND_MAX_ITEMS` (2500) ids.**
+
+| Prefix | Before | Now |
+|---|---|---|
+| unversioned | accepted | 400 |
+| `/api/v1` and `/api/v2` | accepted | 422 |
+
+- **Reason:** one request could ask for work with no bound. The limit is the largest
+  page that a list with `expand` answers, so a client can send back every id of a page.
+- `errors[]` names the field and the limit. Nothing is written.
+- The documents say it as `maxItems`. The link lists of a v1 object have no type in the
+  v1 document, so they have no `maxItems` there.
+- The lists of an answer have no limit, and no `maxItems`.
+- **Consequence:** a write replaces the whole list. So v2 cannot change the members of a
+  group with more hosts than that. It can still change the other fields.
+
+**The v2 document says what the server already does.** It has a `format` for every
+integer, a `maxLength` where the server refuses a longer text, `maxItems` for `sort` and
+for the files of an upload, a description for every operation, and a contact. The freeze
+rule reads a new limit as a break, and these are the case "the document was wrong".
+`tests/openapi-v2-limits.test.php` holds each text limit to the check of the server.
+
 ## Amended 2026-12-28 — a deploy that no storage node can serve is refused (#4172)
 
 Approved by the maintainer on 2026-12-28: version 2 refuses a deploy or a multicast

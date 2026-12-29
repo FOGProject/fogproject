@@ -154,6 +154,15 @@ if (class_exists(UploadLimit::class)) {
     $t->check('a cap: PHP is lower', '2M' === UploadLimit::cappedFileSize('10M', '8M', '2M'));
     $t->check('a cap: the cap is lower', '10M' === UploadLimit::cappedFileSize('10M', '3000M', '3000M'));
     $t->check('a cap: no PHP limit', '10M' === UploadLimit::cappedFileSize('10M', '0', '0'));
+    // PHP keeps the first max_file_uploads files, and only this warning tells.
+    $t->check('files over max_file_uploads were dropped', UploadLimit::filesDropped('Maximum number of allowable file uploads has been exceeded'));
+    $t->check('no warning, no file dropped', !UploadLimit::filesDropped('') && !UploadLimit::filesDropped('Undefined variable'));
+    $entry = (string)file_get_contents(dirname(__DIR__) . '/packages/web/api/index.php');
+    $t->check(
+        'api/index.php keeps the warning before it loads any code',
+        false !== strpos($entry, "define('FOG_STARTUP_ERROR'")
+        && strpos($entry, "define('FOG_STARTUP_ERROR'") < strpos($entry, 'require ')
+    );
 } else {
     $t->check('FOG\Util\UploadLimit exists', false);
 }
