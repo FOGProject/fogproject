@@ -19,6 +19,8 @@
  *     submenu whose menu is not ticked.
  *  5. The owner of a WIM file and its edition, in both orders of the IDs.
  *  6. A user who may restore hosts and not images.
+ *  7. A menu item with a saved plugin row that cannot come back: the message
+ *     says so.
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it. The scratch database is per
@@ -29,9 +31,11 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Db\SchemaReconciler;
 use FOG\Items\User;
 use FOG\Pages\IpxeManagement;
 use FOG\Pages\RecycleBinManagement;
+use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
@@ -48,7 +52,19 @@ if ('1' === getenv('SNAP_CHILD')) {
     $grants = explode(',', (string)(getenv('BIN_GRANTS') ?: '*'));
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $grants]);
     $_SESSION['_csrf_token'] = 'test-token';
-    if ('ipxe' === $class) {
+    // A plugin whose rows belong to a menu item and to a note set.
+    $relations = SchemaReconciler::constraints();
+    foreach (['mnMenuID' => ['pxeMenu', 'pxeID'], 'mnSetID' => ['menuNoteSets', 'msID']] as $key => $parent) {
+        $relations[] = [
+            'child' => 'menuNotes', 'column' => $key, 'parent' => $parent[0], 'pcolumn' => $parent[1],
+            'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'menunotes'
+        ];
+    }
+    $memo = FogTestHarness::getStatic(SchemaReconciler::class, '_constraintsMemo');
+    FogTestHarness::setStatic(SchemaReconciler::class, '_constraintsMemo', array_fill_keys(array_keys($memo), $relations));
+    if ('delete' === $class) {
+        Route::deletemass('pxemenuoptions', ['id' => [(int)getenv('BIN_ID')]]);
+    } elseif ('ipxe' === $class) {
         (new \ReflectionClass(IpxeManagement::class))->newInstanceWithoutConstructor()->recentlydeletedrestorePost();
     } else {
         (new \ReflectionClass(RecycleBinManagement::class))->newInstanceWithoutConstructor()->recyclebinrestorePost();
@@ -190,7 +206,7 @@ foreach ([
 $pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID,imageOSID) VALUES (201,'left','left',1,1,1)");
 $pdo->exec("INSERT INTO hosts (hostID,hostName,hostImage) VALUES (201,'host-201',201)");
 $host = $delete('host', 201);
-$image = $delete('image', 201);
+$delete('image', 201);
 $seen = $restore([$host]);
 $notes = json_decode((string)$seen['body'][$host], true)['skipped'] ?? [];
 $t->check(
@@ -284,6 +300,38 @@ $t->check(
         && '601' === $column('SELECT hostID FROM hosts WHERE hostID=601')
         && '' === $column('SELECT imageID FROM images WHERE imageID=601')
         && (string)$entries[0] === $column("SELECT doID FROM deletedObjects WHERE doID={$entries[0]}")
+);
+
+// ----------------------------- 7. a saved plugin row that cannot come back
+$pdo->exec('CREATE TABLE menuNoteSets (msID INT NOT NULL PRIMARY KEY) ENGINE=InnoDB');
+$pdo->exec('CREATE TABLE menuNotes (mnID INT NOT NULL PRIMARY KEY, mnMenuID MEDIUMINT NOT NULL, mnSetID INT NOT NULL,'
+    . ' CONSTRAINT fk_menuNotes_mnMenuID FOREIGN KEY (mnMenuID) REFERENCES pxeMenu (pxeID) ON DELETE CASCADE,'
+    . ' CONSTRAINT fk_menuNotes_mnSetID FOREIGN KEY (mnSetID) REFERENCES menuNoteSets (msID) ON DELETE CASCADE) ENGINE=InnoDB');
+$pdo->exec('INSERT INTO menuNoteSets VALUES (1),(2)');
+$pdo->exec('UPDATE pxeMenu SET pxeDefault=0');
+$pdo->exec("INSERT INTO pxeMenu (pxeID,pxeName,pxeDefault) VALUES (440,'menu 440',1),(441,'menu 441',0)");
+$pdo->exec('INSERT INTO menuNotes VALUES (1,440,1),(2,440,2),(3,441,1)');
+$entries = [];
+foreach ([440, 441] as $id) {
+    wsafeRequest(__FILE__, $db, 'POST', '/fog/management/index.php', '', ['BIN_PAGE' => 'delete', 'BIN_ID' => (string)$id], false);
+    $entries[] = (int)$column("SELECT MAX(doID) FROM deletedObjects WHERE doType='pxemenuoptions' AND doObjectID=$id");
+}
+$t->check(
+    'setup: the menu items and their plugin rows are deleted',
+    $entries[0] > 0 && $entries[1] > 0 && '' === $column('SELECT mnID FROM menuNotes')
+);
+$pdo->exec('DELETE FROM menuNoteSets WHERE msID=2');
+$pdo->exec("INSERT INTO pxeMenu (pxeID,pxeName,pxeDefault) VALUES (442,'menu 442',1)");
+$seen = $restore($entries);
+$t->check(
+    'a menu item says how many plugin rows did not come back, after the note about the default: ' . $show($seen, $entries),
+    'Restored menu 440. It is not the default item, because another item is now the default.'
+        . ' Saved plugin rows that were not restored: 1.' === (json_decode($seen['body'][$entries[0]], true)['msg'] ?? null)
+);
+$t->check(
+    'and a menu item whose plugin rows all came back says nothing more: ' . $show($seen, $entries),
+    'Restored menu 441.' === (json_decode($seen['body'][$entries[1]], true)['msg'] ?? null)
+        && '1,3' === $column('SELECT mnID FROM menuNotes ORDER BY mnID')
 );
 
 $t->finish();

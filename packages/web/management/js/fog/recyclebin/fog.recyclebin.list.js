@@ -10,6 +10,8 @@
     // The rows that the dialog asks about, and the run that deletes them.
     toPurge = [],
     purgeRun = null,
+    // Whether the dialog closes, or waits for its fade to close.
+    canceled = true,
     // Whether posts are still going out.
     busy = false,
     table;
@@ -20,7 +22,7 @@
   }
   // The text for this number of items: key is 'restore', 'purge' or 'delete'.
   function counted(key, count) {
-    return count === 1 ? t(key + '-one') : t(key + '-many').replace('%d', count);
+    return t(key + (count === 1 ? '-one' : '-many')).replace('%d', count);
   }
   function named(row) {
     return row.type + ' ' + row.name;
@@ -210,20 +212,45 @@
     $('#recycleBinPurgeScripts').toggleClass('d-none', !has(['storagegroup']));
     $('#recycleBinPurgeFiles').toggleClass('d-none', !has(['image', 'snapin']));
     purgeProgress.text('');
-    purgeConfirm.text(counted('delete', rows.length)).prop('disabled', false);
+    purgeConfirm.text(counted('delete', rows.length));
     purgeModal.modal('show');
   });
   purgeConfirm.on('click', function() {
+    if (canceled) {
+      return;
+    }
     purgeConfirm.prop('disabled', true);
     purgeRun = run('purge', toPurge, purgeProgress, function() {
       purgeRun = null;
       $.hideModal(purgeModal);
     });
   });
-  // Cancel: the rows that are not asked for yet stay.
-  purgeModal.on('hide.bs.modal', function() {
+  // Cancel: the rows that are not asked for yet stay, and Confirm is off until
+  // the dialog opens again.
+  function cancel() {
+    canceled = true;
+    purgeConfirm.prop('disabled', true);
     if (purgeRun) {
       purgeRun.stop();
+    }
+  }
+  purgeModal.on('show.bs.modal', function() {
+    canceled = false;
+    purgeConfirm.prop('disabled', false);
+  }).on('hide.bs.modal', cancel).on('click', function(e) {
+    // Bootstrap ignores a close while the dialog fades in, and fires no event.
+    // A click beside the dialog counts only for a run: a double click on the
+    // button that opens the dialog also lands there.
+    if ($(e.target).closest('[data-bs-dismiss="modal"]').length || (e.target === this && purgeRun)) {
+      cancel();
+      $.hideModal(purgeModal);
+    }
+  });
+  // On the document: the dialog has no focus while it fades in.
+  $(document).off('keydown.recyclebin').on('keydown.recyclebin', function(e) {
+    if (e.key === 'Escape' && !canceled) {
+      cancel();
+      $.hideModal(purgeModal);
     }
   });
 })(jQuery);

@@ -119,12 +119,14 @@ class RecycleBinManagement extends FOGPage
             'title' => _('Recently Deleted'),
             'progress' => _('%1$d of %2$d'),
             'stop' => _('Stop'),
-            'delete-one' => _('Delete 1 item'),
-            'delete-many' => _('Delete %d items'),
-            'restore-one' => _('Restored: 1 item.'),
-            'restore-many' => _('Restored: %d items.'),
-            'purge-one' => _('Deleted permanently: 1 item.'),
-            'purge-many' => _('Deleted permanently: %d items.'),
+            // The script picks one by the count. ngettext() with 1 and with
+            // 2 gives the translator's singular and plural form.
+            'delete-one' => ngettext('Delete %d item', 'Delete %d items', 1),
+            'delete-many' => ngettext('Delete %d item', 'Delete %d items', 2),
+            'restore-one' => ngettext('Restored: %d item.', 'Restored: %d items.', 1),
+            'restore-many' => ngettext('Restored: %d item.', 'Restored: %d items.', 2),
+            'purge-one' => ngettext('Deleted permanently: %d item.', 'Deleted permanently: %d items.', 1),
+            'purge-many' => ngettext('Deleted permanently: %d item.', 'Deleted permanently: %d items.', 2),
             'not-allowed' => _('You may not change this item, or its plugin is not installed.'),
             'no-answer' => _('The server gave no answer.'),
             // RecycleBin::restore() starts its answer with this one.
@@ -134,10 +136,8 @@ class RecycleBinManagement extends FOGPage
         }
         echo $this->_box(
             $this->title,
-            '<div id="recycleBin"' . $texts . '>' . $filter
-            . $this->process(12, 'dataTable', $buttons, 'display table table-bordered table-striped', false)
-            . '</div>',
-            ['footer' => $modal]
+            $filter . $this->process(12, 'dataTable', $buttons, 'display table table-bordered table-striped', false),
+            ['footer' => $modal, 'bodyId' => 'recycleBin', 'bodyAttrs' => ltrim($texts)]
         );
     }
 
@@ -546,8 +546,8 @@ class RecycleBinManagement extends FOGPage
             200,
             [
                 'msg' => $restore ? _('Item restored.') : _('Item permanently deleted.'),
-                // title heads the success toast; notesTitle heads the
-                // warning toast that lists what the restore left out.
+                // For an API client. The page shows its own title, and does
+                // not read notesTitle.
                 'title' => $restore ? _('Restore Success') : _('Delete Success'),
                 'notesTitle' => _('Restore notes'),
                 'skipped' => $skipped,

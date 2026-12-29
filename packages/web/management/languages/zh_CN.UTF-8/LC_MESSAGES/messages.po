@@ -183,6 +183,10 @@ msgid_plural "%1$d large files were compared only in part, because %2$s runs no 
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d"
+msgstr "打印机已经存在"
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -378,6 +382,10 @@ msgstr ""
 #. translators: %1$s and %2$s are folders
 #, fuzzy, php-format
 msgid "%1$s or %2$s"
+msgstr "打印机已经存在"
+
+#, fuzzy, php-format
+msgid "%1$s used of %2$s, %3$s free"
 msgstr "打印机已经存在"
 
 #, fuzzy, php-format
@@ -960,6 +968,12 @@ msgstr "注册"
 msgid "%s AND conditions that FOG cannot read, so this rule matches no computer"
 msgstr ""
 
+#, php-format
+msgid "%s CPU"
+msgid_plural "%s CPUs"
+msgstr[0] ""
+msgstr[1] ""
+
 #, fuzzy, php-format
 msgid "%s Image Transfer Log"
 msgstr "图像传输日志"
@@ -999,6 +1013,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s at %s"
 msgstr "列表中的所有%s"
+
+#, php-format
+msgid "%s cache"
+msgstr ""
 
 #, php-format
 msgid "%s can only be run on one host at a time"
@@ -1048,6 +1066,10 @@ msgstr ""
 #, php-format
 msgid "%s does not exist. Re-run the FOG installer."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s free"
+msgstr "打印机已经存在"
 
 #, fuzzy, php-format
 msgid "%s free of %s"
@@ -1204,6 +1226,14 @@ msgstr "未能保存"
 #, php-format
 msgid "%s to %s"
 msgstr ""
+
+#, php-format
+msgid "%s total"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s used"
+msgstr "成像"
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1927,7 +1957,7 @@ msgstr "不复存在"
 msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
-msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses of this server. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
 #, fuzzy
@@ -2838,10 +2868,6 @@ msgid "Add WinPE boot media failed!"
 msgstr "添加管理单元失败！"
 
 #, fuzzy
-msgid "Add a Server Name"
-msgstr "LDAP服务器名称"
-
-#, fuzzy
 msgid "Add a remote FOG server"
 msgstr "有此服务器上没有snapins。"
 
@@ -2992,6 +3018,10 @@ msgstr "打印机"
 #, fuzzy
 msgid "Add server"
 msgstr "打印机"
+
+#, fuzzy
+msgid "Add server name"
+msgstr "LDAP服务器名称"
 
 #, fuzzy
 msgid "Add site failed!"
@@ -5085,12 +5115,6 @@ msgstr ""
 msgid "CAB files in the local cache: %d."
 msgstr ""
 
-msgid "CPU Cache"
-msgstr "CPU缓存"
-
-msgid "CPU Count"
-msgstr "CPU计数"
-
 #, fuzzy
 msgid "CPU Current Speed"
 msgstr "CPU速度"
@@ -5105,17 +5129,8 @@ msgstr "CPU最大速度"
 msgid "CPU Maximum Speed"
 msgstr "CPU最大速度"
 
-msgid "CPU Model"
-msgstr "CPU型号"
-
 msgid "CPU Normal Speed"
 msgstr "CPU正常速度"
-
-msgid "CPU Speed"
-msgstr "CPU速度"
-
-msgid "CPU Type"
-msgstr "CPU类型"
 
 msgid "CPU Version"
 msgstr "CPU版本"
@@ -7596,6 +7611,12 @@ msgstr "延迟"
 msgid "Delete"
 msgstr "删除"
 
+#, fuzzy, php-format
+msgid "Delete %d item"
+msgid_plural "Delete %d items"
+msgstr[0] "已删除"
+msgstr[1] "已删除"
+
 #, fuzzy
 msgid "Delete DNS record"
 msgstr "删除所选"
@@ -7749,6 +7770,12 @@ msgstr "已删除"
 
 msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Deleted permanently: %d item."
+msgid_plural "Deleted permanently: %d items."
+msgstr[0] "删除的文件数据"
+msgstr[1] "删除的文件数据"
 
 #, php-format
 msgid "Deleted the files of a failed capture: MAC %1$s, host %2$s, %3$d files, %4$s, %5$d days old"
@@ -8052,6 +8079,10 @@ msgstr "主机列表"
 
 msgid "Disk issues"
 msgstr ""
+
+#, fuzzy
+msgid "Disk usage"
+msgstr "主机列表"
 
 #, fuzzy
 msgid "Disks and Partitions"
@@ -9313,6 +9344,9 @@ msgstr "接口"
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr ""
 
+msgid "FOG issues the web certificate again without this name."
+msgstr ""
+
 msgid "FOG keeps only a hash of this token. A new token is shown once: copy it before you leave this page."
 msgstr ""
 
@@ -9827,9 +9861,6 @@ msgstr "无法删除文件"
 msgid "File System"
 msgstr "系统类型"
 
-msgid "File System Information"
-msgstr "文件系统信息"
-
 #, fuzzy
 msgid "File delete targets must be recorded on the main server"
 msgstr "有此服务器上没有组。"
@@ -9919,6 +9950,10 @@ msgstr ""
 #, fuzzy
 msgid "Files read"
 msgstr "文件大小"
+
+#, fuzzy
+msgid "Files that wait for this delete are removed from the storage nodes."
+msgstr "无法为这个主机创建库存！"
 
 #, fuzzy
 msgid "Filesize"
@@ -10225,13 +10260,6 @@ msgid "Free"
 msgstr ""
 
 #, fuzzy
-msgid "Free Disk Space"
-msgstr "使用的磁盘空间"
-
-msgid "Free Memory"
-msgstr "可用内存"
-
-#, fuzzy
 msgid "Free space is not available for external storage"
 msgstr "有此服务器上没有组。"
 
@@ -10306,9 +10334,6 @@ msgstr ""
 
 msgid "General"
 msgstr "一般"
-
-msgid "General Information"
-msgstr "一般信息"
 
 #, fuzzy
 msgid "Generate a new signing request"
@@ -13883,6 +13908,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load"
+msgstr ""
+
 msgid "Load (Used + Queued / Max Clients)"
 msgstr ""
 
@@ -14388,6 +14416,10 @@ msgstr "记忆"
 msgid "Memory limit cannot be less than 128"
 msgstr "菜单项或标题不能为空"
 
+#, fuzzy
+msgid "Memory usage"
+msgstr "记忆"
+
 msgid "Memtest payload"
 msgstr ""
 
@@ -14820,9 +14852,6 @@ msgstr "网络打印机"
 #, fuzzy
 msgid "Network Discovery"
 msgstr "网络打印机"
-
-msgid "Network Information"
-msgstr "网络信息"
 
 #, fuzzy
 msgid "Network Interface"
@@ -18198,6 +18227,9 @@ msgstr ""
 msgid "Problems"
 msgstr "不是一个数字"
 
+msgid "Processor"
+msgstr ""
+
 msgid "Processors"
 msgstr ""
 
@@ -18472,9 +18504,6 @@ msgstr "活动组播任务"
 msgid "REST API reference"
 msgstr ""
 
-msgid "RX"
-msgstr "RX"
-
 msgid "Range"
 msgstr ""
 
@@ -18614,6 +18643,10 @@ msgstr "复制带宽"
 #, fuzzy
 msgid "Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps."
 msgstr "事件必须是字符串"
+
+#, fuzzy
+msgid "Received"
+msgstr "接收"
 
 msgid "Received, in megabits per second, rounded to 2 places."
 msgstr ""
@@ -19021,6 +19054,10 @@ msgstr "去除"
 #, fuzzy
 msgid "Remove selected"
 msgstr "删除选定snapins"
+
+#, fuzzy
+msgid "Remove server name"
+msgstr "去除"
 
 #, fuzzy
 msgid "Remove software"
@@ -19502,6 +19539,12 @@ msgstr "注册主机"
 #, php-format
 msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Restored: %d item."
+msgid_plural "Restored: %d items."
+msgstr[0] "注册主机"
+msgstr[1] "注册主机"
 
 #, fuzzy
 msgid "Restores from storage pools skipped"
@@ -20095,6 +20138,10 @@ msgstr "对于同步启动"
 msgid "Saved key on %1$s for %2$s"
 msgstr "用户创建"
 
+#, php-format
+msgid "Saved plugin rows that were not restored: %d."
+msgstr ""
+
 msgid "Saved."
 msgstr ""
 
@@ -20382,6 +20429,10 @@ msgstr ""
 msgid "Seconds left to confirm"
 msgstr ""
 
+#, php-format
+msgid "Seconds left to confirm: %d"
+msgstr ""
+
 msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
 msgstr ""
 
@@ -20630,6 +20681,10 @@ msgid "Select one client to rotate."
 msgstr "历史管理单元"
 
 #, fuzzy
+msgid "Select one confirmed VLAN"
+msgstr "新建%s"
+
+#, fuzzy
 msgid "Select one deleted item."
 msgstr "历史管理单元"
 
@@ -20644,6 +20699,10 @@ msgstr "新建%s"
 #, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "图片未启用"
+
+#, fuzzy
+msgid "Select one name"
+msgstr "新建%s"
 
 msgid "Select one or more compared settings."
 msgstr ""
@@ -20758,6 +20817,9 @@ msgid "Send the path of the folder as a text."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
+msgstr ""
+
+msgid "Sent"
 msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
@@ -22882,9 +22944,6 @@ msgstr "有此服务器上没有snapins。"
 
 msgid "TTL"
 msgstr ""
-
-msgid "TX"
-msgstr "TX"
 
 #, fuzzy
 msgid "Table"
@@ -25999,6 +26058,10 @@ msgstr ""
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The new VLAN %s waits for confirmation."
+msgstr "网络信息"
+
 #, fuzzy
 msgid "The new `dataState` of the image."
 msgstr "图片"
@@ -26627,6 +26690,10 @@ msgstr "存储组更新"
 msgid "The remote snapin transfer grant is invalid."
 msgstr "任务类型无效"
 
+#, fuzzy, php-format
+msgid "The removal of %s waits for confirmation."
+msgstr "网络信息"
+
 #, fuzzy
 msgid "The renewed certificate, leaf then chain."
 msgstr "新建%s"
@@ -26962,6 +27029,10 @@ msgstr ""
 msgid "The script store is not available: %s"
 msgstr "有此服务器上没有组。"
 
+#, fuzzy
+msgid "The scripts of a storage group are deleted too."
+msgstr "存储组更新"
+
 msgid "The scripts of this storage group are already in the script store."
 msgstr ""
 
@@ -26995,9 +27066,6 @@ msgstr "没有文件被上传"
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "没有找到主机定义图片"
-
-msgid "The selected item will be deleted permanently."
-msgstr ""
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -29260,6 +29328,10 @@ msgstr ""
 msgid "This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token)."
 msgstr ""
 
+#, fuzzy
+msgid "This server reported no network interfaces."
+msgstr "|这不是主节点"
+
 msgid "This server signs its FOS kernels for UEFI Secure Boot. Each computer must trust the certificate of this server one time."
 msgstr ""
 
@@ -29646,12 +29718,6 @@ msgstr "成功更新"
 #, fuzzy
 msgid "Total Clients"
 msgstr "最大客户"
-
-msgid "Total Disk Space"
-msgstr "总磁盘空间"
-
-msgid "Total Memory"
-msgstr "总内存"
 
 msgid "Total rows the caller may see, unfiltered. For a site-restricted user this is the total within their sites, not the server total."
 msgstr ""
@@ -30663,12 +30729,6 @@ msgstr ""
 
 msgid "Used"
 msgstr ""
-
-msgid "Used Disk Space"
-msgstr "使用的磁盘空间"
-
-msgid "Used Memory"
-msgstr "使用的内存"
 
 #, fuzzy
 msgid "Used blocks"
@@ -32032,6 +32092,9 @@ msgid "You may not cancel tasks"
 msgstr "无法读取tmp文件。"
 
 msgid "You may not change a filter shared with everyone"
+msgstr ""
+
+msgid "You may not change this item, or its plugin is not installed."
 msgstr ""
 
 #, fuzzy
@@ -33503,6 +33566,10 @@ msgstr "|文件或无法达成通道"
 msgid "the query failed"
 msgstr "私钥失败"
 
+#, fuzzy, php-format
+msgid "the storage account cannot read %s on this node"
+msgstr "|文件或无法达成通道"
+
 #, fuzzy
 msgid "the target could not answer"
 msgstr "Pushbullet账户"
@@ -34032,6 +34099,21 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgid "CA private key"
 #~ msgstr "私钥失败"
 
+#~ msgid "CPU Cache"
+#~ msgstr "CPU缓存"
+
+#~ msgid "CPU Count"
+#~ msgstr "CPU计数"
+
+#~ msgid "CPU Model"
+#~ msgstr "CPU型号"
+
+#~ msgid "CPU Speed"
+#~ msgstr "CPU速度"
+
+#~ msgid "CPU Type"
+#~ msgstr "CPU类型"
+
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "无法连接到数据库"
@@ -34161,7 +34243,15 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgstr "捐款将被禁用"
 
 #, fuzzy
+#~ msgid "Delete 1 item"
+#~ msgstr "删除的文件数据"
+
+#, fuzzy
 #~ msgid "Delete All"
+#~ msgstr "删除的文件数据"
+
+#, fuzzy
+#~ msgid "Deleted permanently: 1 item."
 #~ msgstr "删除的文件数据"
 
 #~ msgid "Deploy Method"
@@ -34322,6 +34412,9 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgid "Failed to update/create image log"
 #~ msgstr "无法更新/创建图像日志"
 
+#~ msgid "File System Information"
+#~ msgstr "文件系统信息"
+
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "我不是雾Web服务器"
@@ -34333,6 +34426,16 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #, fuzzy
 #~ msgid "Force start"
 #~ msgstr "服务状态"
+
+#, fuzzy
+#~ msgid "Free Disk Space"
+#~ msgstr "使用的磁盘空间"
+
+#~ msgid "Free Memory"
+#~ msgstr "可用内存"
+
+#~ msgid "General Information"
+#~ msgstr "一般信息"
 
 #, fuzzy
 #~ msgid "Global Module Settings"
@@ -34830,6 +34933,9 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgid "Network  Settings"
 #~ msgstr "网络打印机"
 
+#~ msgid "Network Information"
+#~ msgstr "网络信息"
+
 #, fuzzy
 #~ msgid "New Address"
 #~ msgstr "IP地址"
@@ -34957,6 +35063,9 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgid "Provider subject: %s"
 #~ msgstr "主要组"
 
+#~ msgid "RX"
+#~ msgstr "RX"
+
 #, fuzzy
 #~ msgid "Read the documentation"
 #~ msgstr "位置"
@@ -35011,6 +35120,10 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 #~ msgid "Report"
 #~ msgstr "报告"
+
+#, fuzzy
+#~ msgid "Restored: 1 item."
+#~ msgstr "注册主机"
 
 #~ msgid "Results"
 #~ msgstr "结果"
@@ -35166,6 +35279,9 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgid "System Tools"
 #~ msgstr "系统类型"
 
+#~ msgid "TX"
+#~ msgstr "TX"
+
 #~ msgid "Task Reboot"
 #~ msgstr "任务重新启动"
 
@@ -35283,6 +35399,12 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgid "Too many MACs"
 #~ msgstr "主机主MAC"
 
+#~ msgid "Total Disk Space"
+#~ msgstr "总磁盘空间"
+
+#~ msgid "Total Memory"
+#~ msgstr "总内存"
+
 #, fuzzy
 #~ msgid "Unable to delete file data"
 #~ msgstr "无法删除文件"
@@ -35333,6 +35455,12 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 #~ msgid "Upload Reports"
 #~ msgstr "上传报告"
+
+#~ msgid "Used Disk Space"
+#~ msgstr "使用的磁盘空间"
+
+#~ msgid "Used Memory"
+#~ msgstr "使用的内存"
 
 #, fuzzy
 #~ msgid "User Administration"

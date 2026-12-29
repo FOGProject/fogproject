@@ -113,8 +113,8 @@ const ROWS = [
   row(5, 'group', 'Group', '<b>Lab</b>')
 ];
 
-/** The page, with every request that it sends. */
-async function open(rows) {
+/** The page, with every request that it sends. fade: the dialog fades, as in a browser. */
+async function open(rows, fade) {
   const dom = new jsdom.JSDOM('<!doctype html><body><input type="hidden" id="pageLength" value="10">'
     + '<input type="hidden" id="scrollMode" value="paged">' + html + '</body>', {
     runScripts: 'outside-only',
@@ -124,6 +124,17 @@ async function open(rows) {
   });
   const win = dom.window;
   win.Pace = {track: function(fn) { fn(); }, ignore: function(fn) { fn(); }};
+  // jsdom loads no stylesheet, and Bootstrap reads the length of the fade here.
+  const styleOf = win.getComputedStyle.bind(win);
+  win.getComputedStyle = function(el, pseudo) {
+    const style = styleOf(el, pseudo);
+    return !fade || !el.matches('.modal, .modal-dialog, .modal-backdrop') ? style : new Proxy(style, {
+      get: function(from, key) {
+        const value = {transitionDuration: '0.2s', transitionDelay: '0s'}[key] || from[key];
+        return typeof value === 'function' ? value.bind(from) : value;
+      }
+    });
+  };
   const run = function(rel) {
     win.eval(fs.readFileSync(path.join(JSDIR, rel), 'utf8'));
   };
@@ -222,6 +233,7 @@ async function purging(rows, ids) {
   let p = await open();
   same('nothing ticked: both buttons are off, with the hint', [[false, false], 'Select one or more rows first'],
     [p.on(), p.$('#recycleBinRestore').attr('title')]);
+  same('the button row is directly in the card body, as the stylesheet needs it', 1, p.$('.card-body > .btn-actionbox').length);
   same('a tag in a name is text in the table', 0, p.$('#dataTable tbody b').length);
   await p.tick([4]);
   same('a row that the user may not change turns nothing on', [false, false], p.on());
@@ -279,6 +291,11 @@ async function purging(rows, ids) {
   p = await restoring(ROWS, [3]);
   p.ok({msg: 'Restored tools. It is not the default item, because another item is now the default.'});
   same('the note of a menu item is in its message', ['Restored: 1 item.\ntools: It is not the default item, because another item is now the default.', 'warning', true],
+    p.toasts[0].slice(1));
+
+  p = await restoring(ROWS, [3]);
+  p.ok({msg: 'Restored tools. It is not the default item, because another item is now the default. Saved plugin rows that were not restored: 1.'});
+  same('two notes of a menu item are both in its message', ['Restored: 1 item.\ntools: It is not the default item, because another item is now the default. Saved plugin rows that were not restored: 1.', 'warning', true],
     p.toasts[0].slice(1));
 
   p = await restoring(ROWS, [5, 2, 1]);
@@ -416,6 +433,82 @@ async function purging(rows, ids) {
   await settle();
   same('a delete with no answer sends nothing more, and names both rows', [1, ['Deleted permanently: 0 items.', 'Host PC-7: ' + NO_ANSWER, 'Image Win11: ' + NO_ANSWER]],
     [p.sent.length, p.toasts[0][1].split('\n').sort()]);
+
+  // ------------------------------------------- a close while the dialog fades
+  const closers = {
+    'Cancel': function(q) { q.click('#cancelRecycleBinPurge'); },
+    'Esc': function(q) {
+      q.win.document.activeElement.dispatchEvent(new q.win.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    },
+    'a click beside the dialog': function(q) {
+      ['mousedown', 'click'].forEach(function(type) {
+        q.$('#recycleBinPurgeModal')[0].dispatchEvent(new q.win.MouseEvent(type, {bubbles: true}));
+      });
+    }
+  };
+  const modalOf = function(q) { return q.win.bootstrap.Modal.getInstance(q.$('#recycleBinPurgeModal')[0]); };
+  const until = async function(test) {
+    for (let i = 0; i < 300 && !test(); i++) {
+      await settle(5);
+    }
+    return !!test();
+  };
+  // The dialog is on the screen and still fades in.
+  const fadingIn = async function(q) {
+    q.click('#recycleBinPurge');
+    await until(function() { return q.$('#recycleBinPurgeModal').css('display') === 'block'; });
+    return modalOf(q)._isTransitioning && q.dialog();
+  };
+  const isGone = function(q) {
+    return until(function() { return q.$('#recycleBinPurgeModal').css('display') === 'none'; });
+  };
+  // trigger() also runs the handlers of a button that is off.
+  const confirm = function(q) {
+    q.click('#confirmRecycleBinPurge');
+    q.$('#confirmRecycleBinPurge').trigger('click');
+  };
+  for (const how of Object.keys(closers)) {
+    p = await open(ROWS, true);
+    await p.tick([1, 2, 3]);
+    await fadingIn(p);
+    await until(function() { return !modalOf(p)._isTransitioning; });
+    closers[how](p);
+    same(how + ', and the dialog fades out: Confirm is off', [true, false, true],
+      [modalOf(p)._isTransitioning, p.dialog(), p.$('#confirmRecycleBinPurge').prop('disabled')]);
+    confirm(p);
+    same(how + ', then Confirm in the fade-out: nothing is deleted', [true, 0], [await isGone(p), p.sent.length]);
+    await fadingIn(p);
+    same(how + ': Confirm is on when the dialog opens again', false, p.$('#confirmRecycleBinPurge').prop('disabled'));
+
+    p = await open(ROWS, true);
+    await p.tick([1, 2, 3]);
+    same(how + ': the dialog fades in', true, await fadingIn(p));
+    p.click('#confirmRecycleBinPurge');
+    closers[how](p);
+    p.ok();
+    await isGone(p);
+    same('Confirm, then ' + how + ' in the fade-in: no more posts, and the dialog closes', [1, 1, 'none'],
+      [p.sent.length, p.toasts.length, p.$('#recycleBinPurgeModal').css('display')]);
+  }
+  for (const how of ['Cancel', 'Esc']) {
+    p = await open(ROWS, true);
+    await p.tick([1, 2, 3]);
+    await fadingIn(p);
+    closers[how](p);
+    confirm(p);
+    same(how + ' in the fade-in, then Confirm: nothing is deleted, and the dialog closes', [true, 0], [await isGone(p), p.sent.length]);
+  }
+  p = await open(ROWS, true);
+  await p.tick([1]);
+  await fadingIn(p);
+  closers['a click beside the dialog'](p);
+  await until(function() { return !modalOf(p)._isTransitioning; });
+  same('the second click of a double click does not close the dialog', [true, false],
+    [p.dialog(), p.$('#confirmRecycleBinPurge').prop('disabled')]);
+  closers.Cancel(p);
+  p.click('#recycleBinPurge');
+  confirm(p);
+  same('Delete permanently in the fade-out does not turn Confirm on', [true, 0], [await isGone(p), p.sent.length]);
 
   // --------------------------------------------------------- the filter, 90 rows
   const many = [];

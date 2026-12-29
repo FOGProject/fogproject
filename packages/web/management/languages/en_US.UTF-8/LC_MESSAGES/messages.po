@@ -183,6 +183,10 @@ msgid_plural "%1$d large files were compared only in part, because %2$s runs no 
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d"
+msgstr "Printer already exists"
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -378,6 +382,10 @@ msgstr ""
 #. translators: %1$s and %2$s are folders
 #, fuzzy, php-format
 msgid "%1$s or %2$s"
+msgstr "Printer already exists"
+
+#, fuzzy, php-format
+msgid "%1$s used of %2$s, %3$s free"
 msgstr "Printer already exists"
 
 #, fuzzy, php-format
@@ -960,6 +968,12 @@ msgstr "Registered"
 msgid "%s AND conditions that FOG cannot read, so this rule matches no computer"
 msgstr ""
 
+#, php-format
+msgid "%s CPU"
+msgid_plural "%s CPUs"
+msgstr[0] ""
+msgstr[1] ""
+
 #, fuzzy, php-format
 msgid "%s Image Transfer Log"
 msgstr "Image Transfer Log"
@@ -999,6 +1013,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s at %s"
 msgstr "List All %s"
+
+#, php-format
+msgid "%s cache"
+msgstr ""
 
 #, php-format
 msgid "%s can only be run on one host at a time"
@@ -1048,6 +1066,10 @@ msgstr ""
 #, php-format
 msgid "%s does not exist. Re-run the FOG installer."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s free"
+msgstr "Printer already exists"
 
 #, fuzzy, php-format
 msgid "%s free of %s"
@@ -1204,6 +1226,14 @@ msgstr "has failed to save"
 #, php-format
 msgid "%s to %s"
 msgstr ""
+
+#, php-format
+msgid "%s total"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s used"
+msgstr "Imaged"
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1927,7 +1957,7 @@ msgstr " no longer exists"
 msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
-msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses of this server. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
 #, fuzzy
@@ -2838,10 +2868,6 @@ msgid "Add WinPE boot media failed!"
 msgstr "Add snapin failed!"
 
 #, fuzzy
-msgid "Add a Server Name"
-msgstr "LDAP Server Name"
-
-#, fuzzy
 msgid "Add a remote FOG server"
 msgstr "There are no snapins on this server."
 
@@ -2992,6 +3018,10 @@ msgstr "Remove selected printers"
 #, fuzzy
 msgid "Add server"
 msgstr "Remove selected printers"
+
+#, fuzzy
+msgid "Add server name"
+msgstr "LDAP Server Name"
 
 #, fuzzy
 msgid "Add site failed!"
@@ -5085,12 +5115,6 @@ msgstr ""
 msgid "CAB files in the local cache: %d."
 msgstr ""
 
-msgid "CPU Cache"
-msgstr "CPU Cache"
-
-msgid "CPU Count"
-msgstr "CPU Count"
-
 #, fuzzy
 msgid "CPU Current Speed"
 msgstr "CPU Speed"
@@ -5105,17 +5129,8 @@ msgstr "CPU Max Speed"
 msgid "CPU Maximum Speed"
 msgstr "CPU Max Speed"
 
-msgid "CPU Model"
-msgstr "CPU Model"
-
 msgid "CPU Normal Speed"
 msgstr "CPU Normal Speed"
-
-msgid "CPU Speed"
-msgstr "CPU Speed"
-
-msgid "CPU Type"
-msgstr "CPU Type"
 
 msgid "CPU Version"
 msgstr "CPU Version"
@@ -7595,6 +7610,12 @@ msgstr "Delayed"
 msgid "Delete"
 msgstr "Delete"
 
+#, fuzzy, php-format
+msgid "Delete %d item"
+msgid_plural "Delete %d items"
+msgstr[0] "Deleted"
+msgstr[1] "Deleted"
+
 #, fuzzy
 msgid "Delete DNS record"
 msgstr "Delete Selected"
@@ -7748,6 +7769,12 @@ msgstr "Deleted"
 
 msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Deleted permanently: %d item."
+msgid_plural "Deleted permanently: %d items."
+msgstr[0] "Delete file data"
+msgstr[1] "Delete file data"
 
 #, php-format
 msgid "Deleted the files of a failed capture: MAC %1$s, host %2$s, %3$d files, %4$s, %5$d days old"
@@ -8051,6 +8078,10 @@ msgstr "Host List"
 
 msgid "Disk issues"
 msgstr ""
+
+#, fuzzy
+msgid "Disk usage"
+msgstr "Host List"
 
 #, fuzzy
 msgid "Disks and Partitions"
@@ -9312,6 +9343,9 @@ msgstr "Interface"
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr ""
 
+msgid "FOG issues the web certificate again without this name."
+msgstr ""
+
 msgid "FOG keeps only a hash of this token. A new token is shown once: copy it before you leave this page."
 msgstr ""
 
@@ -9826,9 +9860,6 @@ msgstr "Failed to delete file"
 msgid "File System"
 msgstr "System Type"
 
-msgid "File System Information"
-msgstr "File System Information"
-
 #, fuzzy
 msgid "File delete targets must be recorded on the main server"
 msgstr "There are no groups on this server."
@@ -9918,6 +9949,10 @@ msgstr ""
 #, fuzzy
 msgid "Files read"
 msgstr "filesize"
+
+#, fuzzy
+msgid "Files that wait for this delete are removed from the storage nodes."
+msgstr "Failed to create inventory for this host!"
 
 #, fuzzy
 msgid "Filesize"
@@ -10224,13 +10259,6 @@ msgid "Free"
 msgstr ""
 
 #, fuzzy
-msgid "Free Disk Space"
-msgstr "Used Disk Space"
-
-msgid "Free Memory"
-msgstr "Free Memory"
-
-#, fuzzy
 msgid "Free space is not available for external storage"
 msgstr "There are no groups on this server."
 
@@ -10305,9 +10333,6 @@ msgstr ""
 
 msgid "General"
 msgstr "General"
-
-msgid "General Information"
-msgstr "General Information"
 
 #, fuzzy
 msgid "Generate a new signing request"
@@ -13894,6 +13919,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load"
+msgstr ""
+
 msgid "Load (Used + Queued / Max Clients)"
 msgstr ""
 
@@ -14399,6 +14427,10 @@ msgstr "Memory"
 msgid "Memory limit cannot be less than 128"
 msgstr "Menu Item or title cannot be blank"
 
+#, fuzzy
+msgid "Memory usage"
+msgstr "Memory"
+
 msgid "Memtest payload"
 msgstr ""
 
@@ -14831,9 +14863,6 @@ msgstr "Network Printer"
 #, fuzzy
 msgid "Network Discovery"
 msgstr "Network Printer"
-
-msgid "Network Information"
-msgstr "Network Information"
 
 #, fuzzy
 msgid "Network Interface"
@@ -18209,6 +18238,9 @@ msgstr ""
 msgid "Problems"
 msgstr "Not a number"
 
+msgid "Processor"
+msgstr ""
+
 msgid "Processors"
 msgstr ""
 
@@ -18483,9 +18515,6 @@ msgstr "Active Multicast Tasks"
 msgid "REST API reference"
 msgstr ""
 
-msgid "RX"
-msgstr "RX"
-
 msgid "Range"
 msgstr ""
 
@@ -18625,6 +18654,10 @@ msgstr "Replication Bandwidth"
 #, fuzzy
 msgid "Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps."
 msgstr "Event must be a string"
+
+#, fuzzy
+msgid "Received"
+msgstr "Receive"
 
 msgid "Received, in megabits per second, rounded to 2 places."
 msgstr ""
@@ -19032,6 +19065,10 @@ msgstr "Removed"
 #, fuzzy
 msgid "Remove selected"
 msgstr "Remove selected snapins"
+
+#, fuzzy
+msgid "Remove server name"
+msgstr "Removed"
 
 #, fuzzy
 msgid "Remove software"
@@ -19513,6 +19550,12 @@ msgstr "Registered Hosts"
 #, php-format
 msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Restored: %d item."
+msgid_plural "Restored: %d items."
+msgstr[0] "Registered Hosts"
+msgstr[1] "Registered Hosts"
 
 #, fuzzy
 msgid "Restores from storage pools skipped"
@@ -20106,6 +20149,10 @@ msgstr "Started sync for"
 msgid "Saved key on %1$s for %2$s"
 msgstr "User created"
 
+#, php-format
+msgid "Saved plugin rows that were not restored: %d."
+msgstr ""
+
 msgid "Saved."
 msgstr ""
 
@@ -20393,6 +20440,10 @@ msgstr ""
 msgid "Seconds left to confirm"
 msgstr ""
 
+#, php-format
+msgid "Seconds left to confirm: %d"
+msgstr ""
+
 msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
 msgstr ""
 
@@ -20641,6 +20692,10 @@ msgid "Select one client to rotate."
 msgstr "Snapin History"
 
 #, fuzzy
+msgid "Select one confirmed VLAN"
+msgstr "Create New %s"
+
+#, fuzzy
 msgid "Select one deleted item."
 msgstr "Snapin History"
 
@@ -20655,6 +20710,10 @@ msgstr "Create New %s"
 #, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "Image is not enabled"
+
+#, fuzzy
+msgid "Select one name"
+msgstr "Create New %s"
 
 msgid "Select one or more compared settings."
 msgstr ""
@@ -20769,6 +20828,9 @@ msgid "Send the path of the folder as a text."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
+msgstr ""
+
+msgid "Sent"
 msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
@@ -22893,9 +22955,6 @@ msgstr "There are no snapins on this server."
 
 msgid "TTL"
 msgstr ""
-
-msgid "TX"
-msgstr "TX"
 
 #, fuzzy
 msgid "Table"
@@ -26010,6 +26069,10 @@ msgstr ""
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The new VLAN %s waits for confirmation."
+msgstr "Network Information"
+
 #, fuzzy
 msgid "The new `dataState` of the image."
 msgstr "Images"
@@ -26638,6 +26701,10 @@ msgstr "Storage Group Updated"
 msgid "The remote snapin transfer grant is invalid."
 msgstr "Task type is not valid"
 
+#, fuzzy, php-format
+msgid "The removal of %s waits for confirmation."
+msgstr "Network Information"
+
 #, fuzzy
 msgid "The renewed certificate, leaf then chain."
 msgstr "Create New %s"
@@ -26973,6 +27040,10 @@ msgstr ""
 msgid "The script store is not available: %s"
 msgstr "There are no groups on this server."
 
+#, fuzzy
+msgid "The scripts of a storage group are deleted too."
+msgstr "Storage Group Updated"
+
 msgid "The scripts of this storage group are already in the script store."
 msgstr ""
 
@@ -27006,9 +27077,6 @@ msgstr "No file was uploaded"
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "No Image defined for this host"
-
-msgid "The selected item will be deleted permanently."
-msgstr ""
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -29271,6 +29339,10 @@ msgstr ""
 msgid "This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token)."
 msgstr ""
 
+#, fuzzy
+msgid "This server reported no network interfaces."
+msgstr " | This is not the master node"
+
 msgid "This server signs its FOS kernels for UEFI Secure Boot. Each computer must trust the certificate of this server one time."
 msgstr ""
 
@@ -29657,12 +29729,6 @@ msgstr "successfully updated"
 #, fuzzy
 msgid "Total Clients"
 msgstr "Max Clients"
-
-msgid "Total Disk Space"
-msgstr "Total Disk Space"
-
-msgid "Total Memory"
-msgstr "Total Memory"
 
 msgid "Total rows the caller may see, unfiltered. For a site-restricted user this is the total within their sites, not the server total."
 msgstr ""
@@ -30673,12 +30739,6 @@ msgstr ""
 
 msgid "Used"
 msgstr ""
-
-msgid "Used Disk Space"
-msgstr "Used Disk Space"
-
-msgid "Used Memory"
-msgstr "Used Memory"
 
 #, fuzzy
 msgid "Used blocks"
@@ -32042,6 +32102,9 @@ msgid "You may not cancel tasks"
 msgstr "Could not read tmp file."
 
 msgid "You may not change a filter shared with everyone"
+msgstr ""
+
+msgid "You may not change this item, or its plugin is not installed."
 msgstr ""
 
 #, fuzzy
@@ -33513,6 +33576,10 @@ msgstr " | File or path cannot be reached"
 msgid "the query failed"
 msgstr "Private key failed"
 
+#, fuzzy, php-format
+msgid "the storage account cannot read %s on this node"
+msgstr " | File or path cannot be reached"
+
 #, fuzzy
 msgid "the target could not answer"
 msgstr "Pushbullet Accounts"
@@ -34042,6 +34109,21 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "CA private key"
 #~ msgstr "Private key failed"
 
+#~ msgid "CPU Cache"
+#~ msgstr "CPU Cache"
+
+#~ msgid "CPU Count"
+#~ msgstr "CPU Count"
+
+#~ msgid "CPU Model"
+#~ msgstr "CPU Model"
+
+#~ msgid "CPU Speed"
+#~ msgstr "CPU Speed"
+
+#~ msgid "CPU Type"
+#~ msgstr "CPU Type"
+
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Cannot connect to database"
@@ -34168,7 +34250,15 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgstr "Donations are disabled"
 
 #, fuzzy
+#~ msgid "Delete 1 item"
+#~ msgstr "Delete file data"
+
+#, fuzzy
 #~ msgid "Delete All"
+#~ msgstr "Delete file data"
+
+#, fuzzy
+#~ msgid "Deleted permanently: 1 item."
 #~ msgstr "Delete file data"
 
 #~ msgid "Deploy Method"
@@ -34329,6 +34419,9 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Failed to update/create image log"
 
+#~ msgid "File System Information"
+#~ msgstr "File System Information"
+
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "I am not the fog web server"
@@ -34340,6 +34433,16 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #, fuzzy
 #~ msgid "Force start"
 #~ msgstr "Service Status"
+
+#, fuzzy
+#~ msgid "Free Disk Space"
+#~ msgstr "Used Disk Space"
+
+#~ msgid "Free Memory"
+#~ msgstr "Free Memory"
+
+#~ msgid "General Information"
+#~ msgstr "General Information"
 
 #, fuzzy
 #~ msgid "Global Module Settings"
@@ -34838,6 +34941,9 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Network  Settings"
 #~ msgstr "Network Printer"
 
+#~ msgid "Network Information"
+#~ msgstr "Network Information"
+
 #, fuzzy
 #~ msgid "New Address"
 #~ msgstr "IP Address"
@@ -34965,6 +35071,9 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Provider subject: %s"
 #~ msgstr "Primary Group"
 
+#~ msgid "RX"
+#~ msgstr "RX"
+
 #, fuzzy
 #~ msgid "Read the documentation"
 #~ msgstr "Location"
@@ -35019,6 +35128,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 
 #~ msgid "Report"
 #~ msgstr "Report"
+
+#, fuzzy
+#~ msgid "Restored: 1 item."
+#~ msgstr "Registered Hosts"
 
 #~ msgid "Results"
 #~ msgstr "Results"
@@ -35174,6 +35287,9 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "System Tools"
 #~ msgstr "System Type"
 
+#~ msgid "TX"
+#~ msgstr "TX"
+
 #~ msgid "Task Reboot"
 #~ msgstr "Task Reboot"
 
@@ -35291,6 +35407,12 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Too many MACs"
 #~ msgstr "Host Primary MAC"
 
+#~ msgid "Total Disk Space"
+#~ msgstr "Total Disk Space"
+
+#~ msgid "Total Memory"
+#~ msgstr "Total Memory"
+
 #, fuzzy
 #~ msgid "Unable to delete file data"
 #~ msgstr "Failed to delete file"
@@ -35341,6 +35463,12 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 
 #~ msgid "Upload Reports"
 #~ msgstr "Upload Reports"
+
+#~ msgid "Used Disk Space"
+#~ msgstr "Used Disk Space"
+
+#~ msgid "Used Memory"
+#~ msgstr "Used Memory"
 
 #, fuzzy
 #~ msgid "User Administration"
