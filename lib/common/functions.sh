@@ -12129,6 +12129,30 @@ installUtilities() {
         "$fogprogramdir/bin/fog-share" >>$error_log 2>&1 || st=1
     errorStat $st
     _installPoolReadScript
+    _installImageMove
+}
+# The program that copies an image into another storage pool (#3128). The main
+# server starts it as the storage account, so that account must not be able to
+# change it or its folder. Alpine has no /usr/bin/php, so the first line gets
+# the full path of the PHP program. A failure is one warning.
+_installImageMove() {
+    local bin="$fogprogramdir/bin" php=""
+    if [[ ${FOG_os_id} -eq 3 ]]; then
+        php=$(command -v "php${php_apk}" 2>/dev/null)
+    fi
+    [[ -n $php ]] || php=$(command -v php 2>/dev/null)
+    if [[ $php == /* ]] && chown root:root "$bin" >>$error_log 2>&1 \
+        && chmod go-w "$bin" >>$error_log 2>&1 \
+        && { printf '#!%s\n' "$php" && cat "$workingdir/../bin/fog-image-move.php"; } \
+            2>>$error_log >"$bin/.fog-image-move.new" \
+        && chown root:root "$bin/.fog-image-move.new" >>$error_log 2>&1 \
+        && chmod 0755 "$bin/.fog-image-move.new" >>$error_log 2>&1 \
+        && mv -f "$bin/.fog-image-move.new" "$bin/fog-image-move" >>$error_log 2>&1; then
+        return 0
+    fi
+    rm -f "$bin/.fog-image-move.new" "$bin/fog-image-move" >>$error_log 2>&1
+    echo " * FOG cannot move an image to another storage pool here: fog-image-move was not installed, see ${error_log}."
+    return 0
 }
 # The one command of the pool read key (#3995). The storage account runs it, so
 # that account must not be able to change it or its folder. A failure is one
