@@ -7783,6 +7783,10 @@ msgstr ""
 msgid "Host name"
 msgstr "ホスト名"
 
+#, fuzzy
+msgid "Host not allowed"
+msgstr "パスは許可されていません"
+
 msgid "Host token is currently in use"
 msgstr "ホストトークンは現在使用中です"
 

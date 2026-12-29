@@ -7982,6 +7982,10 @@ msgstr ""
 msgid "Host name"
 msgstr "Nazwa komputera"
 
+#, fuzzy
+msgid "Host not allowed"
+msgstr "Niedozwolona ścieżka"
+
 msgid "Host token is currently in use"
 msgstr "Token komputera jest obecnie używany"
 
