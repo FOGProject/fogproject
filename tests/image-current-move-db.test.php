@@ -737,6 +737,7 @@ $kept = [
     }, false, ''],
     'a node with no store on record' => [$sql('DELETE FROM imageStorePlaces WHERE ispNodeID = 2'), false, ''],
     'another image with this folder' => [$sql("UPDATE images SET imagePath = 'win11' WHERE imageID = 2"), false, 'secret-image'],
+    'the old pool on record again' => [$sql('UPDATE imageOnNode SET ionPathID = 51 WHERE ionImageID = 1 AND ionNodeID = 1'), false, 'no longer has the verified'],
     'something at the private name' => [static function () use ($m): void {
         mkdir($m->aside('old'));
     }, false, 'Something is at'],
