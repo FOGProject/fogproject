@@ -2,13 +2,14 @@
  * The Hardware Model edit page (#2651): General, Rules, Bundles (#3178),
  * Images (#3584) and Hosts tabs.
  *
- * The rules, the bundles, the images and the hosts are client-side grids over
- * one JSON list each. Rules, bundles and images take several selected rows: Add and Remove
- * selected sit below the rows. Add opens a modal; Remove selected asks to
- * confirm and posts the selected row ids to the sub of its own. Edit selected
- * of the Rules tab opens the same modal, filled from the selected row. The server
- * refuses a short wildcard pattern, an unknown source and a rule that
- * exists, and the refusal shows as the toast message. Every value from the
+ * The firmware minimums, the rules, the bundles, the images and the hosts are
+ * client-side grids over one JSON list each. All but the hosts take several
+ * selected rows: Add and Remove selected sit below the rows. Add opens a modal;
+ * Remove selected asks to confirm. For the rules, the bundles and the images it
+ * posts the selected row ids to the sub of its own. Edit selected of the rules
+ * and of the firmware minimums opens the same modal, filled from the selected
+ * row. The server refuses a short wildcard pattern, an unknown source and a rule
+ * that exists, and the refusal shows as the toast message. Every value from the
  * server is escaped before it goes into markup.
  */
 $(function() {
@@ -24,27 +25,6 @@ $(function() {
   $.registerGeneralTab({
     nameInputSel: '#hardwaremodel',
     formSel: '#hardwaremodel-general-form'
-  });
-  // A chosen device fills in its GUID and its version format.
-  $('#firmware-minimum-device').on('change', function() {
-    if (this.value) {
-      $('#firmware-minimum-guid').val(this.value);
-      $('#firmware-minimum-format').val($(this).find(':selected').data('format'));
-    }
-  });
-  $('#hardwaremodel-minimum-form').on('submit', function(ev) {
-    ev.preventDefault();
-    var form = $(this), button = form.find('button[type="submit"]');
-    if (button.prop('disabled')) {
-      return;
-    }
-    button.prop('disabled', true);
-    form.processForm(function(err) {
-      button.prop('disabled', false);
-      if (!err) {
-        $.reloadKeepingToasts();
-      }
-    });
   });
 
   function e(value) {
@@ -157,6 +137,160 @@ $(function() {
         confirmSel: '#' + o.prefix + '-delete-confirm'
       });
     });
+  }
+
+  // ---------------------------------------------------------------
+  // FIRMWARE MINIMUMS, the card below the General form (#4208). The dialogs are
+  // there only for a user who may change a minimum.
+  function setupMinimums() {
+    var card = $('#hardwaremodel-minimums'),
+      form = $('#hardwaremodel-minimum-form'),
+      modal = $('#hardwaremodel-minimum-modal'),
+      title = modal.find('.modal-title'),
+      addTitle = title.text(),
+      commit = $('#hardwaremodel-minimum-commit'),
+      device = $('#firmware-minimum-device'),
+      guid = $('#firmware-minimum-guid'),
+      version = $('#firmware-minimum-version'),
+      format = $('#firmware-minimum-format'),
+      editBtn = $('#hardwaremodel-minimum-edit'),
+      removeBtn = $('#hardwaremodel-minimum-remove'),
+      removeModal = '#hardwaremodel-minimum-delete-modal',
+      versionColumn = $.escapedColumn('version'),
+      showVersion = versionColumn.render,
+      // The last run of Remove selected, and whether it still runs.
+      removal,
+      removing = false,
+      table;
+
+    // Each number gets the same length, so 1.9.0 comes before 1.10.0 as text.
+    versionColumn.type = 'string';
+    versionColumn.render = function(d, type) {
+      return type === 'sort'
+        ? String(d).replace(/\d+/g, function(number) {
+          return number.replace(/^0+(?=\d)/, '').padStart(20, '0');
+        })
+        : showVersion(d, type);
+    };
+
+    function followSelection() {
+      var count = table.rows({selected: true}).count();
+      removeBtn.prop('disabled', removing || count === 0);
+      editBtn.prop('disabled', count !== 1);
+    }
+
+    table = $('#hardwaremodel-minimums-table').registerTable(followSelection, {
+      columns: [
+        $.escapedColumn('device'),
+        $.escapedColumn('guid'),
+        versionColumn,
+        $.escapedColumn('versionFormat')
+      ],
+      order: [[1, 'asc']],
+      rowId: 'id',
+      language: {emptyTable: text(card, 'empty')},
+      select: form.length ? undefined : false,
+      processing: true,
+      serverSide: false,
+      ajax: {
+        url: base + 'getMinimumList&id=' + encodeURIComponent(Common.id),
+        type: 'get'
+      }
+    });
+    if (!form.length) {
+      return;
+    }
+
+    // Without a row the dialog adds. The GUID of a row stays: another GUID
+    // makes a second minimum and does not change the first one.
+    function openDialog(row) {
+      form.find('.is-invalid').removeClass('is-invalid').next('span.invalid-feedback').remove();
+      title.text(row ? text(card, 'edit-title') : addTitle);
+      device.val('').closest('.row').toggleClass('d-none', !!row);
+      guid.val(row ? row.guid : '').prop('readonly', !!row);
+      version.val(row ? row.version : '');
+      format.val(row ? row.versionFormat : '');
+      modal.modal('show');
+    }
+    $('#hardwaremodel-minimum-add').on('click', function() {
+      openDialog();
+    });
+    editBtn.on('click', function() {
+      openDialog(table.rows({selected: true}).data()[0]);
+    });
+    // One GUID of a device is enough. The one that has a minimum comes first,
+    // so a second save changes that minimum.
+    device.on('change', function() {
+      var option = device.find(':selected'),
+        guids = option.data('guids'),
+        set = table.rows().ids().toArray();
+      if (!guids) {
+        return;
+      }
+      guid.val(guids.filter(function(id) {
+        return set.indexOf(id) !== -1;
+      })[0] || guids[0]);
+      format.val(option.data('format'));
+    });
+    form.on('submit', function(ev) {
+      ev.preventDefault();
+      commit.prop('disabled', true);
+      form.processForm(function(err) {
+        commit.prop('disabled', false);
+        // A refusal keeps the dialog and the typed text.
+        if (err) {
+          return;
+        }
+        $.hideModal(modal);
+        table.ajax.reload(null, false);
+      });
+    });
+
+    // Remove selected is off from the first post until the last answer.
+    function setRemoving(on) {
+      removing = on;
+      followSelection();
+      fogSyncActionBox(table);
+    }
+    function remove(guids) {
+      setRemoving(true);
+      removal = $.postInTurn(form.attr('action'), guids, function(id) {
+        return {firmwareMinimumGuid: id, firmwareMinimumRemove: 1};
+      }, $.noop, function(refused) {
+        // Null: no message of the server gave a reason.
+        if (refused.some(function(item) { return item.reason === null; })) {
+          $.notify(card.find('.card-title').text(), text(card, 'no-answer'), 'error');
+        }
+        $.finishConfirmDelete(removeModal);
+        setRemoving(false);
+        table.ajax.reload(null, false);
+      });
+    }
+    removeBtn.on('click', function() {
+      var guids = $.getSelectedIds(table);
+      $.confirmDelete(guids.length, function(closed) {
+        // Null is the click on Delete. It also calls when the dialog closes.
+        if (closed) {
+          return;
+        }
+        // $.confirmDelete() turned every button of the dialog off. Cancel stops
+        // the run, and with the focus in the dialog Esc does too.
+        $('#hardwaremodel-minimum-delete-cancel').prop('disabled', false).trigger('focus');
+        remove(guids);
+      }, {
+        modal: removeModal,
+        confirmSel: '#hardwaremodel-minimum-delete-confirm'
+      });
+    });
+    $(removeModal).on('hide.bs.modal', function() {
+      if (removal) {
+        removal.stop();
+      }
+    });
+  }
+
+  if ($('#hardwaremodel-minimums-table').length) {
+    setupMinimums();
   }
 
   // ---------------------------------------------------------------

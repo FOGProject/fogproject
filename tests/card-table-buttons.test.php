@@ -15,6 +15,7 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+use FOG\Items\HardwareModel;
 use FOG\Items\Host;
 use FOG\Items\Role;
 use FOG\Items\User;
@@ -39,7 +40,11 @@ $draw = static function ($node, $sub, $class, $method, array $perms, array $argu
     $page = $ref->newInstanceWithoutConstructor();
     $obj = $ref->getProperty('obj');
     $obj->setAccessible(true);
-    $edited = ['user' => User::class, 'role' => Role::class][$node] ?? Host::class;
+    $edited = [
+        'user' => User::class,
+        'role' => Role::class,
+        'hardwaremodel' => HardwareModel::class
+    ][$node] ?? Host::class;
     $obj->setValue($page, (new $edited())->set('id', 7)->set('name', 'x'));
     $call = $ref->getMethod($method);
     $call->setAccessible(true);
@@ -137,6 +142,9 @@ $macGroup = 'secondary macaddress-table-update-image=Mark selected image ignore 
 $firmwareGroup = 'secondary firmware-approve=Approve selected [firmware-exclude=Exclude selected]';
 $approveMacs = 'secondary approve=Approve selected [approveAll=Approve all matching]';
 $apply = 'warning hardwaremodel-apply=Apply rules now';
+$minimums = 'danger hardwaremodel-minimum-remove=Remove selected, '
+    . 'secondary hardwaremodel-minimum-edit=Edit selected | '
+    . 'primary hardwaremodel-minimum-add=Add firmware minimum';
 $toggles = static function ($prefix) {
     return "secondary {$prefix}Enable=Enable selected [{$prefix}Disable=Disable selected]";
 };
@@ -213,6 +221,14 @@ $rows = [
         [['*'], "danger hardwaremodel-rule-remove=Remove selected, $apply, secondary hardwaremodel-rule-edit=Edit selected | primary hardwaremodel-rule-add=Add rule"],
         [['hardwaremodel.view', 'hardwaremodel.create', 'hardwaremodel.delete'], 'danger hardwaremodel-rule-remove=Remove selected | primary hardwaremodel-rule-add=Add rule'],
         [['hardwaremodel.view', 'hardwaremodel.edit'], 'secondary hardwaremodel-rule-edit=Edit selected | ']
+    ]],
+    // A minimum needs both permissions (#4208).
+    ['hardwaremodel', 'edit', 'HardwareModelManagement', '_firmwareMinimums', [
+        [['*'], $minimums],
+        [['hardwaremodel.view', 'hardwaremodel.edit', 'firmware.approve'], $minimums],
+        [['hardwaremodel.view', 'hardwaremodel.edit'], 'no row'],
+        [['hardwaremodel.view', 'firmware.approve'], 'no row'],
+        [['hardwaremodel.view'], 'no row']
     ]],
     ['hardwaremodel', 'unassigned', 'HardwareModelManagement', 'unassigned', [
         [['*'], "$apply, secondary hardwaremodel-assign=Assign model to selected | primary hardwaremodel-create-rule=Create rule from selected"],
@@ -340,6 +356,10 @@ foreach ([
 $t->check(
     'the four buttons of the ticked scopes start off, with their hints, got ' . implode(', ', $off),
     [1, 1, 1, 1] === $off
+);
+$t->check(
+    'Edit selected of the firmware minimums says to select one row, and starts off',
+    1 === preg_match('/id="hardwaremodel-minimum-edit"[^>]*disabled="disabled" data-hint="Select one row"/', $html['_firmwareMinimums hardwaremodel'])
 );
 $t->check(
     'View deliveries keeps its own hint and starts off',

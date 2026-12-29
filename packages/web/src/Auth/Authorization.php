@@ -348,6 +348,8 @@ class Authorization extends FOGBase
             'list' => 'hardwaremodel.view',
             'getmodellist' => 'hardwaremodel.view',
             'getrulelist' => 'hardwaremodel.view',
+            // The firmware minimums on the General tab (#4208).
+            'getminimumlist' => 'hardwaremodel.view',
             'getmodelhosts' => 'hardwaremodel.view',
             // The Bundles tab (#3178). Each write sub also calls
             // HardwareModelBundleAssociation::assertChangeable().
