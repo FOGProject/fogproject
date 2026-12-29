@@ -3688,6 +3688,9 @@ abstract class FOGService extends FOGBase
      * The same holds for a target that is Unavailable: Image Verify could not
      * read it, for example while its disk was not mounted.
      *
+     * Neither holds for a target in which a check found problems since: no
+     * check has passed after it, so the copy is bad (#4341).
+     *
      * @param object $Obj    The image.
      * @param int    $nodeID The storage node of the copy.
      * @param bool   $target True for the copy that a push would replace.
@@ -3696,10 +3699,8 @@ abstract class FOGService extends FOGBase
      */
     private static function _copyConfirmed($Obj, $nodeID, $target = false)
     {
-        $row = (new ImageVerificationManager())->currentRow(
-            (int)$Obj->get('id'),
-            (int)$nodeID
-        );
+        $rows = new ImageVerificationManager();
+        $row = $rows->currentRow((int)$Obj->get('id'), (int)$nodeID);
         $generation = (int)$Obj->get('generation');
         if (null === $row || $generation !== $row['generation']) {
             return false;
@@ -3710,7 +3711,8 @@ abstract class FOGService extends FOGBase
                 || (ImageIntegrity::UNAVAILABLE === $row['state']
                 && ImageIntegrity::DUE !== $row['requested']))
         ) {
-            return $generation === $row['lastSuccessGeneration'];
+            return $generation === $row['lastSuccessGeneration']
+                && !$rows->sourceFailed((int)$Obj->get('id'), (int)$nodeID, $generation);
         }
         return ImageIntegrity::VERIFIED === $row['state']
             && ImageIntegrity::DUE !== $row['requested'];
