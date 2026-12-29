@@ -498,16 +498,33 @@ async function open(html, opts) {
   p.last().reply(200, {msg: 'ok'});
   await settle(300);
   same('so Cancel stops all of it', [1, false], [p.sent.length, p.shows('delete')]);
-  p = await open(pages.kernel, {fade: true});
-  await p.tick(...threeNames);
-  p.click('#bootfile-delete');
-  p.click('#bootfile-delete-confirm');
-  p.click('#bootfile-delete-cancel');
-  await settle(300);
-  p.last().reply(200, {msg: 'ok'});
-  await settle(300);
-  same('Cancel while the dialog still opens stops the run too, and the dialog closes', [1, false, ['init.xz', 'memtest.bin']],
-    [p.sent.length, p.shows('delete'), p.ticked()]);
+  for (const how of ['Cancel', 'Esc', 'A click beside the dialog', 'Another key']) {
+    p = await open(pages.kernel, {fade: true});
+    await p.tick(...threeNames);
+    p.click('#bootfile-delete');
+    // The backdrop comes first. A user sees the dialog after that, still fading.
+    for (let i = 0; i < 500 && p.$('#bootfile-delete-modal').css('display') === 'none'; i++) {
+      await settle(1);
+    }
+    p.click('#bootfile-delete-confirm');
+    if (how === 'Cancel') {
+      p.click('#bootfile-delete-cancel');
+    } else if (how === 'A click beside the dialog') {
+      p.click('#bootfile-delete-modal');
+    } else {
+      p.win.document.activeElement.dispatchEvent(new p.win.KeyboardEvent('keydown',
+        {key: how === 'Esc' ? 'Escape' : 'Shift', bubbles: true}));
+    }
+    await settle(300);
+    p.last().reply(200, {msg: 'ok'});
+    if (how === 'Another key') {
+      same(how + ' while the dialog still opens does not stop the run', 2, p.sent.length);
+      continue;
+    }
+    await settle(300);
+    same(how + ' while the dialog still opens stops the run, and the dialog closes', [1, false, ['init.xz', 'memtest.bin']],
+      [p.sent.length, p.shows('delete'), p.ticked()]);
+  }
 
   // ------------------------------------------------- loads that fail or come late
   p = await open(pages.kernel);

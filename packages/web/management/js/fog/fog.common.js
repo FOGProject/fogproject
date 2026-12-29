@@ -9369,7 +9369,7 @@ function setupBootFiles() {
     // selector. It also ticks what was ticked when the load started, at the
     // next draw. So it must not do that for this table.
     names = namesOf(api.rows({selected: true}).data().toArray());
-    api.off('preXhr.dt.dtSelect').off('draw.dt.dtSelect').one('draw.dt', function() {
+    api.off('preXhr.dt.dtSelect').one('draw.dt', function() {
       api.rows(function(i, row) {
         return names.indexOf(row.name) !== -1;
       }).select();
@@ -9517,10 +9517,14 @@ function setupBootFiles() {
       run.stop();
     }
   }
-  $(deleteModal).on('hide.bs.modal', stopRun);
-  // Bootstrap does not hide a dialog that still fades in. Cancel stops the run
-  // then too, and the dialog closes when the open request has its answer.
-  $('#bootfile-delete-cancel').on('click', stopRun);
+  // Bootstrap does not hide a dialog that still fades in. Cancel, Esc and a
+  // click beside the dialog stop the run then too, and the dialog closes when
+  // the open request has its answer.
+  $(deleteModal).on('hide.bs.modal', stopRun).on('click keydown', function(e) {
+    if (e.type === 'keydown' ? e.key === 'Escape' : e.target === this || e.target.id === 'bootfile-delete-cancel') {
+      stopRun();
+    }
+  });
 
   function syncDefault() {
     defaultConfirm.prop('disabled', busy || !defaultKey.val());
