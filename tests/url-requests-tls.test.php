@@ -17,12 +17,11 @@
  *      the sharpest case: the file lands on disk and is booted by every
  *      machine that images afterward.
  *   2. The signed-in administrator's PHP session id (and the CSRF token)
- *      were attached to every request. They are there so a node's status
- *      endpoint can authorize the call; sending them to a third party is a
- *      credential handed over for no purpose.
+ *      were attached to every request. No request carries them now: a node
+ *      gets a signature (#4294).
  *
- * Both are now decided by the URL's host rather than by the caller, so a
- * new caller cannot inherit either by not thinking about it. That decision
+ * The first is decided by the URL's host rather than by the caller, so a
+ * new caller cannot inherit it by not thinking about it. That decision
  * is the thing under test.
  *
  * The host matcher runs for real: it is a pure static, so it needs no
@@ -52,7 +51,7 @@ $src = (string)file_get_contents($file);
 preg_match('#public static function isFogHost.*?\n    \}#s', $src, $m);
 if (empty($m)) {
     $fails[] = 'FOGURLRequests::isFogHost() is gone; the TLS exemption and'
-        . ' the session-forwarding decision both key off it';
+        . ' the node signature both key off it';
 } else {
     eval(
         'function fogHostProbe($url, array $hosts) '
@@ -66,7 +65,7 @@ if (empty($m)) {
         'fogserver.example.lan'
     ];
     $cases = [
-        // Ours: exempt from verification, and allowed the session cookie.
+        // Ours: exempt from verification, and signed.
         ['https://10.0.0.5/fog/status/getsize.php', true],
         ['http://10.0.0.5/fog/status/getfiles.php?path=/images', true],
         ['https://NODE.EXAMPLE.LAN/fog/', true],
@@ -138,9 +137,7 @@ if (2 !== preg_match_all('#CURLOPT_SSL_VERIFYPEER\s*=>\s*true#', $src)) {
 }
 
 /*
- * 3. The exemption and the session forwarding are conditioned on the host.
- *    Checked by shape rather than by value: what must not come back is an
- *    unconditional cookie line, which is what shipped.
+ * 3. The exemption is conditioned on the host. Checked by shape.
  */
 if (!preg_match(
     '#if \(\$isFogHost\s*\n\s*&& !isset\(\$request->options\[CURLOPT_SSL_VERIFYPEER\]\)#',
@@ -150,35 +147,12 @@ if (!preg_match(
         . ' longer yields to a caller that named CURLOPT_SSL_VERIFYPEER'
         . ' itself';
 }
-if (!preg_match(
-    '#if \(\$isFogHost\s*\n?\s*&& !isset\(\$options\[CURLOPT_COOKIE\]\)#',
-    $src
-)) {
-    $fails[] = "the session cookie is no longer gated on \$isFogHost; the"
-        . " signed-in administrator's session id would be sent to every"
-        . ' third-party host this class fetches from';
-}
-/*
- * And only when there IS a session to forward. session_id() is '' in every
- * CLI daemon and in any API request authenticated by token rather than by
- * cookie, and the header still went out as the bare "PHPSESSID=". An empty
- * value satisfies isset() on the far side, so init.php's browser-less gate
- * opened, use_strict_mode found no id to resume, and PHP minted a throwaway
- * session per request -- ~3,000 an hour from the multicast daemon's node
- * reads alone. Pinned by shape for the same reason as the gate above: what
- * must not come back is a cookie line that runs with no session.
- */
-if (!preg_match(
-    '#!isset\(\$options\[CURLOPT_COOKIE\]\)\s*\n\s*&& session_id\(\) !== \x27\x27#',
-    $src
-)) {
-    $fails[] = 'the session cookie is no longer gated on there being a'
-        . ' session to send; a session-less caller would again send'
-        . ' "PHPSESSID=", which mints an empty session on the far side';
-}
-if (false === strpos($src, 'X-CSRF-Token:')) {
-    $fails[] = 'the CSRF token is no longer filtered out for third-party'
-        . ' hosts';
+// A node does not have the session, so it could only keep the cookie (#4294).
+foreach (['CURLOPT_COOKIE', 'CSRF::token', 'X-CSRF-Token'] as $credential) {
+    if (false !== strpos($src, $credential)) {
+        $fails[] = "$credential is back: a request sends the session or the"
+            . ' CSRF token of the signed-in user to another machine';
+    }
 }
 
 /*

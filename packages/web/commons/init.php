@@ -245,12 +245,12 @@ class Initiator
          * through a header instead of through the unconditional session_start()
          * it replaced.
          *
-         * FOGURLRequests was sending precisely that from every session-less
-         * caller (fixed at source there too, but the check belongs here: this is
-         * the chokepoint all 62 entry points reach, and a sender is easy to
-         * reintroduce). Browsers are unaffected -- a real session presents a
-         * non-empty id -- and a browser holding an emptied cookie now gets the
-         * same treatment as one holding none, which is the correct answer.
+         * FOGURLRequests once sent precisely that from every session-less
+         * caller. The check belongs here: this is the chokepoint all 62 entry
+         * points reach, and a sender is easy to reintroduce. Browsers are
+         * unaffected -- a real session presents a non-empty id -- and a browser
+         * holding an emptied cookie now gets the same treatment as one holding
+         * none, which is the correct answer.
          */
         $hasSession = ($_COOKIE[session_name()] ?? '') !== '';
         if (session_status() !== PHP_SESSION_ACTIVE
