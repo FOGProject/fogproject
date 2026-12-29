@@ -628,7 +628,7 @@ class FOGURLRequests extends FOGBase
          * The signature is the only credential of a request. The user's session
          * cookie and CSRF token are never sent: a node does not have the
          * session, so it can only keep them (#4294). Every node endpoint
-         * accepts the signature: a shared secret that master and node hold
+         * that FOG asks and that needs a credential accepts the signature: a shared secret that master and node hold
          * (GH-1312), which a CLI daemon and an API call have too.
          *
          * Bound to the method actually about to be sent. $available turns the

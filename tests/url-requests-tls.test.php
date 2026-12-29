@@ -51,7 +51,7 @@ $src = (string)file_get_contents($file);
 preg_match('#public static function isFogHost.*?\n    \}#s', $src, $m);
 if (empty($m)) {
     $fails[] = 'FOGURLRequests::isFogHost() is gone; the TLS exemption and'
-        . ' the session-forwarding decision both key off it';
+        . ' the node signature both key off it';
 } else {
     eval(
         'function fogHostProbe($url, array $hosts) '
@@ -65,7 +65,7 @@ if (empty($m)) {
         'fogserver.example.lan'
     ];
     $cases = [
-        // Ours: exempt from verification, and allowed the session cookie.
+        // Ours: exempt from verification, and signed.
         ['https://10.0.0.5/fog/status/getsize.php', true],
         ['http://10.0.0.5/fog/status/getfiles.php?path=/images', true],
         ['https://NODE.EXAMPLE.LAN/fog/', true],

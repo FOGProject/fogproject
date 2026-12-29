@@ -220,8 +220,9 @@ if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
     return print json_encode(_('IP Passed is incorrect'));
 }
 // This server sends the request on, so only to a storage node that the user
-// may see (GHSA-84gg-3hfm-x6c5). SERVER_ADDR is this server: a node that gets
-// the request from the main server can have no row that matches it.
+// may see (GHSA-84gg-3hfm-x6c5). SERVER_ADDR is this server, and not the
+// Host header, which holds any name that the browser typed. A node that gets the
+// request from the main server can have no row that matches it.
 // A signed request is always for this server, so it is never sent on.
 // This server can have more addresses, and its name can give a loopback one. Only
 // the address of a node row that the user sees counts then.
@@ -234,15 +235,6 @@ if (false === $visible || (null === $visible && !$here)) {
     echo json_encode(_('Host not allowed'));
     exit;
 }
-// Which storage node am I? Compare against SERVER_ADDR (the socket this
-// request actually landed on), not the client's Host header -- Host is
-// whatever name/alias the browser typed (a hostname behind OIDC, a load
-// balancer, an /etc/hosts alias), and almost never equals this node's own
-// IP as a substring. That mismatch always fell through to the "remote
-// node" branch below, which self-proxies over HTTP with no session --
-// so even the master's own logs went through an unauthenticated request
-// to itself and got rejected. SERVER_ADDR is set by the web server from
-// the actual connection, independent of how the client addressed us.
 if ($here) {
     $str = vals(
         $reverse,
