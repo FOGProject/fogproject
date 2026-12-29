@@ -298,6 +298,53 @@ $renamed = $read('hosts?limit=1')['json'];
 $t->check('server and object IDs persist across a rename and a fresh CGI process',
     $serverId === ($renamed['serverId'] ?? null) && [['id' => 11, 'name' => 'renamed']] === ($renamed['data'] ?? null));
 
+// Host deployment settings (#3072), only on request.
+$pdo->exec(
+    "UPDATE `hosts` SET `hostKernel` = 'bzImage', `hostKernelArgs` = 'nomodeset', `hostDevice` = '/dev/sda',"
+    . " `hostInit` = 'init.xz', `hostExitBios` = 'sanboot', `hostExitEfi` = 'refind_efi',"
+    . " `hostADDomain` = 'example.test', `hostADOU` = 'OU=Lab', `hostProductKey` = 'product-key-example',"
+    . " `hostUseAD` = '1' WHERE `hostID` IN (11, 14)"
+);
+$plain = $read('hosts');
+$withSettings = $read('hosts?hostSettings=1');
+$sent = array_column($withSettings['json']['data'] ?? [], null, 'id');
+$expected = ['kernel' => 'bzImage', 'kernelArgs' => 'nomodeset', 'kernelDevice' => '/dev/sda', 'init' => 'init.xz',
+    'biosExit' => 'sanboot', 'efiExit' => 'refind_efi', 'adDomain' => 'example.test', 'adOu' => 'OU=Lab'];
+$t->check('hostSettings=1 sends the eight settings of each local host, and an unset one as an empty string: '
+    . $withSettings['body'],
+    200 === $withSettings['status'] && $expected === ($sent[11]['settings'] ?? null)
+    && array_fill_keys(array_keys($expected), '') === ($sent[15]['settings'] ?? null) && !isset($sent[14]));
+$pdo->exec("UPDATE `hosts` SET `hostKernelArgs` = 'other-site-argument' WHERE `hostID` = 12");
+$siteA = $read('hosts?hostSettings=1');
+$siteB = $read('hosts?hostSettings=1', 'site-b');
+$t->check('a token that is limited to a site sees no host of another site, and none of its settings: ' . $siteA['body'],
+    [11, 15] === array_column($siteA['json']['data'] ?? [], 'id') && false === strpos($siteA['body'], 'other-site-argument')
+    && [12] === array_column($siteB['json']['data'] ?? [], 'id')
+    && 'other-site-argument' === ($siteB['json']['data'][0]['settings']['kernelArgs'] ?? null)
+    && false === strpos($siteB['body'], 'nomodeset'));
+$t->check('no credential, join switch or product key is in the export',
+    false === strpos($withSettings['body'], 'ad-user-example') && false === strpos($withSettings['body'], 'ad-password-example')
+    && false === strpos($withSettings['body'], 'product-key-example') && false === strpos($withSettings['body'], 'useAd'));
+$t->check('the host page advertises hostSettings with and without the parameter, and a plain record is unchanged: '
+    . $plain['body'],
+    1 === ($plain['json']['hostSettings'] ?? null) && 1 === ($withSettings['json']['hostSettings'] ?? null)
+    && [['id' => 11, 'name' => 'renamed'], ['id' => 15, 'name' => 'local-2']] === ($plain['json']['data'] ?? null));
+foreach (['hosts?hostSettings=0', 'hosts?hostSettings=', 'hosts?hostSettings=2', 'groups?hostSettings=1'] as $path) {
+    $refused = $read($path);
+    $t->check("$path is refused: " . $refused['body'], 422 === $refused['status']
+        && false !== strpos($refused['body'], 'hostSettings=1'));
+}
+$plainCursor = $read('hosts?limit=1')['json']['page']['nextCursor'] ?? '';
+$settingsCursor = $read('hosts?limit=1&hostSettings=1')['json']['page']['nextCursor'] ?? '';
+$t->check('a cursor of one mode is refused in the other mode',
+    '' !== $plainCursor && '' !== $settingsCursor
+    && 200 === $read('hosts?limit=1&hostSettings=1&cursor=' . rawurlencode($settingsCursor))['status']
+    && 422 === $read('hosts?limit=1&hostSettings=1&cursor=' . rawurlencode($plainCursor))['status']
+    && 422 === $read('hosts?limit=1&cursor=' . rawurlencode($settingsCursor))['status']);
+$both = array_column($readSnapins('hosts?snapinAssignments=1&hostSettings=1')['json']['data'] ?? [], null, 'id');
+$t->check('a host that another server owns gets no settings, also on the page that holds it',
+    isset($both[14]) && !isset($both[14]['settings']) && isset($both[11]['settings']));
+
 $create = static function (string $collection, array $data) use ($db): array {
     return wsafeRequest(__FILE__, $db, 'POST', '/fog/api/v2/' . $collection, json_encode($data), [
         'HTTPS' => 'on',

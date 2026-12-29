@@ -528,6 +528,12 @@ final class V2OpenAPI extends FOGBase
                         . 'The same token must be allowed to pull every assigned Snapin: one that it may not pull omits the '
                         . 'list of that host. The page then also holds the hosts that this server bound to another server.',
                 ];
+                $parameters[] = [
+                    'name' => 'hostSettings', 'in' => 'query',
+                    'schema' => ['$ref' => '#/components/schemas/PeerHostSettingsVersion'],
+                    'description' => 'Request the deployment settings of each host on each page after the host export '
+                        . 'advertises hostSettings. A host that another server owns has none.',
+                ];
             }
             if ('inventory' === $class) {
                 $operation['description'] .= ' With observations=1, reads hardware collected by this server'
@@ -2186,6 +2192,18 @@ final class V2OpenAPI extends FOGBase
                 'nullable' => true,
                 'description' => 'null means the host explicitly has no image assignment.',
             ];
+            $schemas['PeerHostSettingsVersion'] = ['type' => 'integer', 'enum' => [1]];
+            $schemas[$record . 'Page']['properties']['hostSettings'] = [
+                '$ref' => '#/components/schemas/PeerHostSettingsVersion',
+            ];
+            $settings = array_keys(V2PeerExport::hostSettingsFields());
+            $schemas['PeerExportHostSettings'] = self::_object(
+                array_fill_keys($settings, ['type' => 'string']),
+                $settings
+            ) + [
+                'description' => 'The deployment settings of the host. An empty string means that the setting is not set.',
+            ];
+            $schemas[$record]['properties']['settings'] = ['$ref' => '#/components/schemas/PeerExportHostSettings'];
             $schemas['PeerSnapinAssignmentVersion'] = ['type' => 'integer', 'enum' => [1]];
             $schemas[$record . 'Page']['properties']['snapinAssignments'] = [
                 '$ref' => '#/components/schemas/PeerSnapinAssignmentVersion',

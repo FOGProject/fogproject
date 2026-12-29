@@ -15,11 +15,13 @@ namespace FOG\Service;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGPage;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MACAddressAssociation;
 use FOG\Items\RemoteImage;
+use FOG\Items\Setting;
 use FOG\Items\Site;
 use FOG\Items\StorageNode;
 use FOG\Router\RouteRead;
@@ -50,7 +52,8 @@ final class RemoteApply extends FOGBase
         callable $read,
         string $expected = '',
         int $seconds = self::FETCH_SECONDS,
-        bool $requestImages = false
+        bool $requestImages = false,
+        bool $requestSettings = false
     ): array {
         $deadline = microtime(true) + $seconds;
         $collections = [];
@@ -59,6 +62,7 @@ final class RemoteApply extends FOGBase
         $bytes = 0;
         $observations = false;
         $images = false;
+        $settings = false;
         foreach (array_keys(V2PeerExport::KEYS) as $type) {
             $cursor = '';
             $rows = [];
@@ -76,6 +80,7 @@ final class RemoteApply extends FOGBase
                 $path = '/api/v2' . V2PeerExport::pathOf($type) . '?limit=' . self::PAGE_SIZE
                     . ('inventory' === $type && $observations ? '&observations=1' : '')
                     . ('host' === $type && $images ? '&imageAssignments=1' : '')
+                    . ('host' === $type && $settings ? '&hostSettings=1' : '')
                     . ('' === $cursor ? '' : '&cursor=' . rawurlencode($cursor));
                 $body = $read($path);
                 $bytes += strlen($body);
@@ -96,14 +101,24 @@ final class RemoteApply extends FOGBase
                     throw new \RuntimeException(_('The remote server ID changed. Apply stopped.'), 409);
                 }
                 $server = $id;
-                if ('host' === $type && $requestImages && !$images && '' === $cursor
-                    && ($page['imageAssignments'] ?? null) === 1
-                ) {
-                    // An older exporter rejects unknown query parameters.
-                    $images = true;
-                    continue;
+                if ('host' === $type && '' === $cursor) {
+                    // An older exporter rejects unknown query parameters, so
+                    // ask only for what the first page advertises. One second
+                    // read asks for all of it.
+                    $again = false;
+                    if ($requestImages && !$images && ($page['imageAssignments'] ?? null) === 1) {
+                        $images = $again = true;
+                    }
+                    if ($requestSettings && !$settings && ($page['hostSettings'] ?? null) === 1) {
+                        $settings = $again = true;
+                    }
+                    if ($again) {
+                        continue;
+                    }
                 }
-                if ('host' === $type && $images && ($page['imageAssignments'] ?? null) !== 1) {
+                if ('host' === $type && (($images && ($page['imageAssignments'] ?? null) !== 1)
+                    || ($settings && ($page['hostSettings'] ?? null) !== 1))
+                ) {
                     throw self::invalid();
                 }
                 if ('host' === $type && '' === $cursor && ($page['inventoryObservations'] ?? null) === 1) {
@@ -141,6 +156,9 @@ final class RemoteApply extends FOGBase
                             ? null
                             : ['id' => $reference['id'], 'generation' => $reference['generation']];
                     }
+                    if ('host' === $type && $settings) {
+                        $record['settings'] = self::validateSettings($row['settings'] ?? null);
+                    }
                     if ($bad) {
                         $refused[$type][$last] = ['fields' => $bad, 'row' => $record];
                     } else {
@@ -165,7 +183,57 @@ final class RemoteApply extends FOGBase
         return ['serverId' => $server, 'collections' => $collections, 'refused' => $refused]
             + ($observations ? ['inventoryObservations' => true] : [])
             + ($images ? ['imageAssignments' => true] : [])
-            + ($requestImages && !$images ? ['imageAssignmentsUnsupported' => true] : []);
+            + ($requestImages && !$images ? ['imageAssignmentsUnsupported' => true] : [])
+            + ($requestSettings && !$settings ? ['hostSettingsUnsupported' => true] : []);
+    }
+
+    /**
+     * Check the deployment settings of one host, field by field. A bad or
+     * missing field never stops the others. A field that is not known here is
+     * not read (ADR 0050), so no credential can arrive by this object.
+     *
+     * @param mixed $settings The object as the source sent it.
+     *
+     * @return array The good `values` by wire name, and the names of the `bad` fields.
+     */
+    private static function validateSettings($settings): array
+    {
+        $columns = V2PeerExport::hostSettingsColumns();
+        $values = [];
+        $bad = [];
+        foreach (V2PeerExport::hostSettingsFields() as $field => $key) {
+            $value = is_array($settings) ? $settings[$field] ?? null : null;
+            // save() trims, and the baseline must hold what it stores.
+            if (is_string($value)) {
+                $value = trim($value);
+            }
+            // A control character, such as a line break, would add a line to the boot script.
+            $valid = is_string($value) && 0 === preg_match('/\p{Cc}/u', $value)
+                && self::storableText($value, self::columnType('hosts', $columns[$field]));
+            if ($valid && '' !== $value && in_array($key, ['biosexit', 'efiexit'], true)) {
+                $valid = in_array($value, Setting::EXIT_TYPES, true);
+            }
+            // These two go into the kernel line as they are. iPXE starts a new
+            // command at these words, ends the line at a comment, and joins the
+            // next line to one that ends in a backslash. The boot menu also
+            // prints them without the characters & | $ { }, so `;&` is a `;` there.
+            if ($valid && in_array($key, ['kernelArgs', 'kernelDevice'], true)) {
+                foreach (explode(' ', $value . ' ' . preg_replace('/[&|${}]/', '', $value)) as $word) {
+                    if (in_array($word, ['&&', '||', ';'], true) || '#' === substr($word, 0, 1)
+                        || '\\' === substr($word, -1)
+                    ) {
+                        $valid = false;
+                        break;
+                    }
+                }
+            }
+            if ($valid) {
+                $values[$field] = $value;
+            } else {
+                $bad[] = $field;
+            }
+        }
+        return ['values' => $values, 'bad' => $bad];
     }
 
     private static function serverId(string $id): bool
@@ -591,7 +659,8 @@ final class RemoteApply extends FOGBase
             );
             $summary = ['confirmed' => $changed, 'created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => [], 'unshared' => 0]
                 // Present only when the option was on and the source cannot share assignments.
-                + (empty($snapshot['imageAssignmentsUnsupported']) ? [] : ['imageAssignmentsUnsupported' => true]);
+                + (empty($snapshot['imageAssignmentsUnsupported']) ? [] : ['imageAssignmentsUnsupported' => true])
+                + (empty($snapshot['hostSettingsUnsupported']) ? [] : ['hostSettingsUnsupported' => true]);
             $data = $snapshot['collections'];
             $refused = $snapshot['refused'] ?? [];
             $export = [];
@@ -607,6 +676,8 @@ final class RemoteApply extends FOGBase
                     self::conflict($summary, $server, $type, $id, $bad['row'], $bad['fields']);
                 }
             }
+            // The boot files of this server by type, read once in this run.
+            $bootFiles = [];
             $macs = [];
             $owners = [];
             foreach ($data['macaddressassociation'] as $id => $row) {
@@ -629,7 +700,8 @@ final class RemoteApply extends FOGBase
                         $site,
                         $export,
                         $summary,
-                        !empty($snapshot['imageAssignments']) ? $remote : 0
+                        !empty($snapshot['imageAssignments']) ? $remote : 0,
+                        $bootFiles
                     );
                 }
             }
@@ -731,6 +803,9 @@ final class RemoteApply extends FOGBase
         if (!empty($config['snapinAssignments'])) {
             $needed[] = 'host.edit';
             $needed[] = 'snapin.view';
+        }
+        if (!empty($config['hostSettings'])) {
+            $needed[] = 'host.edit';
         }
         foreach (['host' => $config['hosts'], 'group' => $config['groups']] as $type => $enabled) {
             if ($enabled) {
@@ -994,7 +1069,8 @@ final class RemoteApply extends FOGBase
         int $site,
         array $export,
         array &$summary,
-        int $imagePeer
+        int $imagePeer,
+        array &$bootFiles
     ): void {
         $host = 'host' === $type;
         $hasImage = $host && $imagePeer > 0 && array_key_exists('imageAssignment', $row);
@@ -1002,7 +1078,9 @@ final class RemoteApply extends FOGBase
         // cleared assignment, so only a missing key counts.
         $unshared = $host && $imagePeer > 0 && !array_key_exists('imageAssignment', $row);
         $image = $row['imageAssignment'] ?? null;
-        unset($row['imageAssignment']);
+        // Present on every host of a run that takes deployment settings.
+        $settings = $host ? $row['settings'] ?? null : null;
+        unset($row['imageAssignment'], $row['settings']);
         $table = $host ? 'hosts' : 'groups';
         $primary = array_filter($macs, static fn (array $mac): bool => $mac['primary']);
         $old = self::binding($server, $type, $id);
@@ -1096,6 +1174,9 @@ final class RemoteApply extends FOGBase
             // A total only: a source can leave many hosts out on every run.
             ++$summary['unshared'];
         }
+        if (null !== $settings) {
+            self::applySettings($server, $id, $row, $local, $settings, $applied, $summary, $bootFiles);
+        }
         self::record($server, $type, $id, $local, $row, $applied);
         if ($host && $macs) {
             self::macs($server, $id, $local, $macs, !$current, $export, $summary);
@@ -1108,11 +1189,7 @@ final class RemoteApply extends FOGBase
      */
     private static function applyImage(int $peer, int $host, ?array $reference, array &$applied, array &$summary): string
     {
-        $regular = Host::regularHostWhere('hostID') ?? '1=1';
-        $hostRow = self::query(
-            "SELECT hostImage FROM hosts WHERE hostID=? AND hostPending=0 AND ($regular) FOR UPDATE",
-            [$host]
-        )->fetch(\PDO::FETCH_ASSOC);
+        $hostRow = self::lockedRegularHost($host, 'hostImage');
         if (!$hostRow) {
             return '';
         }
@@ -1160,12 +1237,7 @@ final class RemoteApply extends FOGBase
         ) {
             return _('The mapped image is waiting for a verified current copy.');
         }
-        $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
-        $marks = implode(',', array_fill(0, count($states), '?'));
-        if (false !== self::query(
-            "SELECT taskID FROM tasks WHERE taskHostID=? AND taskStateID IN ($marks) LIMIT 1 FOR UPDATE",
-            array_merge([$host], $states)
-        )->fetchColumn()) {
+        if (self::hasActiveTask($host)) {
             return _('The host has an active task. Review the image assignment after it finishes.');
         }
         if (!(new Host($host))->set('imageID', $imageID)->save()) {
@@ -1174,6 +1246,167 @@ final class RemoteApply extends FOGBase
         $applied['imageAssignment'] = ['local' => $imageID, 'source' => $reference['id'], 'link' => (int)$pick['riID']];
         ++$summary['updated'];
         return '';
+    }
+
+    /**
+     * Lock and read a host that Apply may give values to. A pending host and a
+     * firmware maintenance host get none.
+     *
+     * @return array|false
+     */
+    private static function lockedRegularHost(int $host, string $columns)
+    {
+        $regular = Host::regularHostWhere('hostID') ?? '1=1';
+        return self::query("SELECT $columns FROM hosts WHERE hostID=? AND hostPending=0 AND ($regular) FOR UPDATE", [$host])
+            ->fetch(\PDO::FETCH_ASSOC);
+    }
+
+    /** @return bool Whether the host has a task in the queue or in progress. */
+    private static function hasActiveTask(int $host): bool
+    {
+        $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
+        $marks = implode(',', array_fill(0, count($states), '?'));
+        return false !== self::query(
+            "SELECT taskID FROM tasks WHERE taskHostID=? AND taskStateID IN ($marks) LIMIT 1 FOR UPDATE",
+            array_merge([$host], $states)
+        )->fetchColumn();
+    }
+
+    /**
+     * The names that the host page gives these settings, for a report line.
+     *
+     * @param string[] $fields The export fields.
+     */
+    private static function settingNames(array $fields): string
+    {
+        $names = [
+            'kernel' => _('Host Kernel'),
+            'kernelArgs' => _('Host Kernel Arguments'),
+            'kernelDevice' => _('Host Primary Disk'),
+            'init' => _('Host Init'),
+            'biosExit' => _('Host BIOS Exit Type'),
+            'efiExit' => _('Host EFI Exit Type'),
+            'adDomain' => _('Active Directory Domain Name'),
+            'adOu' => _('Active Directory Organizational Unit'),
+        ];
+        return implode(', ', array_map(static fn (string $field): string => $names[$field] ?? $field, $fields));
+    }
+
+    /**
+     * Give a host the deployment settings of its source, field by field. A
+     * local edit stays and is a conflict. The last applied values are kept
+     * under `settings`, so a run with the option off does not lose them.
+     *
+     * @param array $offer     The `values` and `bad` fields of validateSettings().
+     * @param array $bootFiles The boot file lists that this run has read.
+     */
+    private static function applySettings(
+        string $server,
+        int $id,
+        array $row,
+        int $host,
+        array $offer,
+        array &$applied,
+        array &$summary,
+        array &$bootFiles
+    ): void {
+        $fields = V2PeerExport::hostSettingsFields();
+        $select = [];
+        foreach (V2PeerExport::hostSettingsColumns() as $field => $column) {
+            $select[] = "`$column` AS `$field`";
+        }
+        // Read for the domain rule below. It is no synced field, and is never written.
+        $select[] = '`hostUseAD` AS `useAD`';
+        $current = self::lockedRegularHost($host, implode(',', $select));
+        if (!$current) {
+            return;
+        }
+        self::authorize('host', 'edit', $host);
+        $current = array_map('strval', $current);
+        $joins = !in_array($current['useAD'], ['', '0'], true);
+        unset($current['useAD']);
+        $named = static function (array $names): array {
+            return array_map(static function (string $name): string {
+                return 'settings.' . $name;
+            }, $names);
+        };
+        $remote = $offer['values'];
+        // A domain has no letter case, so another spelling is no change.
+        if (isset($remote['adDomain']) && 0 === strcasecmp($remote['adDomain'], $current['adDomain'])) {
+            $remote['adDomain'] = $current['adDomain'];
+        }
+        self::conflict($summary, $server, 'host', $id, $row, $named($offer['bad']), [], sprintf(
+            _('The source sent no value that this server can use for: %s. The local value stays.'),
+            self::settingNames($offer['bad'])
+        ));
+        // A boot file must exist here. A folder that cannot be read lists nothing, so it refuses too.
+        foreach (['kernel', 'init'] as $field) {
+            if (!isset($remote[$field]) || '' === $remote[$field] || $remote[$field] === $current[$field]) {
+                continue;
+            }
+            if (!isset($bootFiles[$field])) {
+                $bootFiles[$field] = FOGPage::kernelFileList($field);
+            }
+            if (!in_array($remote[$field], $bootFiles[$field], true)) {
+                self::conflict($summary, $server, 'host', $id, $row, $named([$field]), [], sprintf(
+                    _('%1$s: this server has no boot file "%2$s". The local value stays.'),
+                    self::settingNames([$field]),
+                    $remote[$field]
+                ));
+                unset($remote[$field]);
+            }
+        }
+        $baseline = $applied['settings'] ?? [];
+        $old = $baseline;
+        foreach (array_keys($remote) as $field) {
+            // With no baseline, an empty local value is not a local choice.
+            if (!isset($old[$field]) && '' === $current[$field]) {
+                $old[$field] = '';
+            }
+        }
+        [$next, $tracked, $conflicts] = self::values(
+            $remote,
+            $current,
+            ['raoApplied' => json_encode($old, JSON_THROW_ON_ERROR)]
+        );
+        self::conflict($summary, $server, 'host', $id, $row, $named($conflicts), [], sprintf(
+            _('This server has another value for: %s. The local value stays.'),
+            self::settingNames($conflicts)
+        ));
+        $changes = array_diff_assoc($next, $current);
+        // The join account of this server is used against the domain, so a
+        // source cannot move a joining host to another domain.
+        if ($joins && isset($changes['adDomain'])) {
+            unset($changes['adDomain'], $tracked['adDomain']);
+            $tracked += array_intersect_key($baseline, ['adDomain' => true]);
+            self::conflict($summary, $server, 'host', $id, $row, $named(['adDomain']), [], sprintf(
+                _('This host joins the domain with an account of this server, so its domain stays. To change it, set it by hand. The source has "%s".'),
+                $remote['adDomain']
+            ));
+        }
+        if ($changes && self::hasActiveTask($host)) {
+            foreach (array_keys($changes) as $field) {
+                unset($tracked[$field]);
+            }
+            $tracked += $baseline;
+            $waiting = array_keys($changes);
+            self::conflict($summary, $server, 'host', $id, $row, $named($waiting), [], sprintf(
+                _('The host has an active task. Review these settings after it finishes: %s'),
+                self::settingNames($waiting)
+            ));
+            $changes = [];
+        }
+        if ($changes) {
+            $item = new Host($host);
+            foreach ($changes as $field => $value) {
+                $item->set($fields[$field], $value);
+            }
+            if (!$item->save()) {
+                throw new \RuntimeException(_('The host settings could not be saved.'));
+            }
+            ++$summary['updated'];
+        }
+        $applied['settings'] = $tracked;
     }
 
     private static function verifiedPick(int $image, int $generation, int $group): bool
