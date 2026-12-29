@@ -171,8 +171,11 @@ class ApiDocumentation extends FOGPage
          * uses it.
          */
         printf(
-            '<div id="apidocs-container" data-spec-url="%s"></div>',
-            htmlentities($specUrl, ENT_QUOTES, 'utf-8')
+            '<div id="apidocs-container" data-spec-url="%s" data-token-note="%s"></div>',
+            htmlentities($specUrl, ENT_QUOTES, 'utf-8'),
+            \Initiator::e(
+                _('Your token is hidden here. The copy button copies the command with your token in it.')
+            )
         );
         echo '</div></div>';
     }

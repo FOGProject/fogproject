@@ -383,8 +383,8 @@ class Page extends FOGBase
             //
             // fog.apidocs.snippets.js goes with it, and before the node's own
             // list.js, because that file reads FogRequestSnippets at render
-            // time to build the try-it snippet tabs. It degrades to Swagger
-            // UI's built-in curl tabs if it is missing rather than failing.
+            // time to build the try-it snippet tabs. If it is missing, the
+            // page shows no command, because Swagger UI's own shows the token.
             if ('apidocs' === $node) {
                 $files[] = 'js/swagger-ui-bundle.js';
                 $files[] = 'js/fog/apidocs/fog.apidocs.snippets.js';

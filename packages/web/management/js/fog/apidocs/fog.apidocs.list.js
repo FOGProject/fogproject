@@ -77,13 +77,22 @@
      *
      * fog.apidocs.snippets.js supplies the generators and the config together,
      * because the two have to agree: a generator named in the config with no
-     * function behind it is dropped silently. If the file did not load, fall
-     * through to Swagger UI's own three curl tabs rather than rendering
-     * nothing.
+     * function behind it is dropped silently. If the file did not load,
+     * no command is drawn: Swagger UI's own curl panel shows the token (#4333).
      */
     function snippetOptions() {
         if (typeof FogRequestSnippets === 'undefined') {
-            return {};
+            return {
+                plugins: [{
+                    wrapComponents: {
+                        curl: function () {
+                            return function () {
+                                return null;
+                            };
+                        }
+                    }
+                }]
+            };
         }
         return {
             requestSnippetsEnabled: true,
