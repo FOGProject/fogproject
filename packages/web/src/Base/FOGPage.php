@@ -3443,6 +3443,14 @@ abstract class FOGPage extends FOGBase
                         $edit = array_merge($edit, $hwm['items']);
                         $modals .= $hwm['modal'];
                     }
+                    // The account and the API access of the ticked users.
+                    if (method_exists($this, 'accessActions')
+                        && $may('access')
+                    ) {
+                        $access = $this->accessActions();
+                        $edit = array_merge($edit, $access['items']);
+                        $modals .= $access['modal'];
+                    }
                     if (PeerExportOrigin::canConfirm((string)$node)) {
                         $edit[] = [
                             'id' => 'confirmExportOrigin',

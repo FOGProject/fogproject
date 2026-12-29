@@ -107,7 +107,8 @@ foreach ([40 => [], 41 => ['SNAP_PERMS' => 'user.view,user.edit']] as $id => $en
     $at = "`uId` = $id";
     foreach ([true, false] as $tagged) {
         $label = "$who: PUT " . ($tagged ? 'with' : 'without') . ' the etag';
-        foreach (['off/signin' => 'off/', 'off/' => 'off/', 'on/' => 'on/'] as $from => $want) {
+        // An off by a caller with less access is not a decision about the account.
+        foreach (['off/signin' => $env ? 'off/signin' : 'off/', 'off/' => 'off/', 'on/' => 'on/'] as $from => $want) {
             $put('on/' === $from ? 1 : 0, 'off/signin' === $from ? 'signin' : '', $id);
             $shown = (array)json_decode($rest('GET', $uri, '', $env)['body'], true);
             if (!$tagged) {
@@ -118,12 +119,12 @@ foreach ([40 => [], 41 => ['SNAP_PERMS' => 'user.view,user.edit']] as $id => $en
             $t->check(
                 "$label: what it read over $from gives $want, got " . $state($at) . ' ' . $r['status'] . ' ' . substr($r['body'], 0, 300),
                 200 === $r['status'] && $want === $state($at)
-                    && ('on/' === $want) === $answer['api'] && '' === $answer['apiOffBy']
+                    && ('on/' === $want) === $answer['api'] && explode('/', $want)[1] === $answer['apiOffBy']
                     && $answer['etag'] === (json_decode($rest('GET', $uri, '', $env)['body'], true)['etag'] ?? null)
             );
         }
     }
-    foreach ([[0, 'signin', ['api' => false], 'off/'], [0, 'signin', ['display' => 'x'], 'off/signin'], [1, '', ['api' => true], 'on/']] as list($api, $offBy, $body, $want)) {
+    foreach ([[0, 'signin', ['api' => false], $env ? 'off/signin' : 'off/'], [0, 'signin', ['display' => 'x'], 'off/signin'], [1, '', ['api' => true], 'on/']] as list($api, $offBy, $body, $want)) {
         $put($api, $offBy, $id);
         $r = $rest('PATCH', $uri, $body, $env);
         $t->check(

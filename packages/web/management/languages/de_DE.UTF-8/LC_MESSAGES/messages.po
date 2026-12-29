@@ -23326,6 +23326,9 @@ msgstr "Es gibt keine Gruppen auf diesem Server."
 msgid "The USB script shows this value."
 msgstr "Standard ist deaktiviert"
 
+msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the accounts or the tokens. API access stays off when a directory user signs in again."
+msgstr ""
+
 #, php-format
 msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
 msgstr "Die WIM-Datei hat sich geändert, nachdem %s die Edition ausgewählt hat. Wählen Sie die Edition im Tab „WIM-Datei“ dieses Images erneut aus."
@@ -27853,6 +27856,9 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "These storage nodes wait for the copy now: %s."
 msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 
+msgid "These users are signed out at their next request. Their API tokens stop until you enable the accounts again."
+msgstr ""
+
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Diese Methode ist nicht vorhanden"
@@ -28975,6 +28981,10 @@ msgid "This user holds nothing that you also hold and that a client may have, so
 msgstr ""
 
 #, fuzzy
+msgid "This user no longer exists."
+msgstr "läuft nicht mehr"
+
+#, fuzzy
 msgid "This username cannot sign in here yet. Ask your FOG administrator."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
@@ -29291,6 +29301,10 @@ msgstr "WIM-Imaging aktiviert"
 msgid "Turn off"
 msgstr ""
 
+#, fuzzy
+msgid "Turn off API access"
+msgstr "WIM-Imaging aktiviert"
+
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
@@ -29314,6 +29328,10 @@ msgstr ""
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
 msgstr ""
+
+#, fuzzy
+msgid "Turn on API access"
+msgstr "WIM-Imaging aktiviert"
 
 msgid "Turn on Auto"
 msgstr ""
