@@ -42,7 +42,10 @@
           logdata = '<pre>' + String(data).replace(/</g, '&lt;') + '</pre>';
         },
         'json'
-      ).done(function() {
+      ).fail(function(xhr) {
+        // Without this the log of the server picked before stays on the page.
+        logdata = '<pre>' + $.escapeHtml(xhr.responseJSON || xhr.responseText || xhr.statusText) + '</pre>';
+      }).always(function() {
         logsGoHere.html(
           '<div class="card card-primary card-outline">'
           + '<div class="card-header">'

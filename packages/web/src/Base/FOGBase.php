@@ -6493,9 +6493,12 @@ abstract class FOGBase
      * miss is one hash_hmac, so the cost is not worth a cache that could
      * then go stale against a rotated key.
      *
+     * @param bool $managed leave out the keys of the nodes that this server
+     *                      manages, see validNodeSignature()
+     *
      * @return array Distinct non-empty keys.
      */
-    private static function _nodeVerificationKeys()
+    private static function _nodeVerificationKeys(bool $managed = false)
     {
         // A storage node reads the database through views with no key in
         // them (#2998, ADR 0063). The main server signs a request to a node
@@ -6512,6 +6515,9 @@ abstract class FOGBase
         $global = trim((string) self::getSetting(self::NODE_API_KEY_SETTING));
         if ($global !== '') {
             $keys[] = $global;
+        }
+        if ($managed) {
+            return $keys;
         }
         $rows = self::$DB->query(
             'SELECT `ngmKey` FROM `nfsGroupMembers` '
@@ -6628,9 +6634,12 @@ abstract class FOGBase
      * installation's shared key or a per-peer one, and the receiver cannot
      * tell which from the request.
      *
+     * @param bool $managed accept only the server that manages this one: not
+     *                      a storage node that this server manages itself
+     *
      * @return bool
      */
-    public static function validNodeSignature()
+    public static function validNodeSignature(bool $managed = false)
     {
         $timestamp = $_SERVER['HTTP_X_FOG_NODE_TIMESTAMP'] ?? null;
         $signature = $_SERVER['HTTP_X_FOG_NODE_SIGNATURE'] ?? null;
@@ -6644,7 +6653,7 @@ abstract class FOGBase
         if (abs(time() - (int) $timestamp) > self::NODE_SIGNATURE_WINDOW) {
             return false;
         }
-        $keys = self::_nodeVerificationKeys();
+        $keys = self::_nodeVerificationKeys($managed);
         if (count($keys) < 1) {
             return false;
         }
