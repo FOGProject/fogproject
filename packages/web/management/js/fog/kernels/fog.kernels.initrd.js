@@ -65,14 +65,20 @@
       {data: 'arch', responsivePriority: 2},
       {data: 'type'},
       // The cell is text. By its type, a number, no filter would match it.
-      {data: dateData, searchBuilderType: 'string'}
+      {data: dateData, name: 'date', searchBuilderType: 'string'}
     ],
     // Keep saved table preferences and migrate the old tag sort once.
     stateLoadParams: function(settings, data) {
       if (!data.fogDateSort) {
         data.order = defaultOrder();
-        data.fogOrder = [[dateData, 'desc'], ['tag_name', 'desc']];
+        data.fogOrder = [['date', 'desc'], ['tag_name', 'desc']];
       }
+      // An older layout calls the Date column by its data object.
+      (data.fogOrder || []).forEach(function(entry) {
+        if (typeof entry[0] !== 'string') {
+          entry[0] = 'date';
+        }
+      });
     },
     stateSaveParams: function(settings, data) {
       data.fogDateSort = 1;

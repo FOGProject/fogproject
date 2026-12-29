@@ -2268,7 +2268,11 @@ class GroupManagement extends FOGPage
                         ? self::formatTime($value, self::displayFormat('datetime-short'))
                         : '';
                 }
-            ]
+            ],
+            [],
+            '',
+            // An object with the progress of the task, not a text.
+            ['task']
         );
     }
 

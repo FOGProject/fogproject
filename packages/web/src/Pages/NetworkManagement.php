@@ -6221,6 +6221,10 @@ class NetworkManagement extends FOGPage
                     'recordsTotal' => $result['total'],
                     'recordsFiltered' => $result['filtered'],
                     'data' => self::_topologyDisplay($rows),
+                    '_groupable' => array_fill_keys(
+                        array_keys(HostNetworkNeighborManager::topologySorts()),
+                        true
+                    ),
                     // The tooltip for a flagged date, as complex() sends it.
                     '_unadjustednote' => FOGManagerController::unadjustedNote()
                 ],

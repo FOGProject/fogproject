@@ -991,6 +991,7 @@ trait FOGPageRender
      * @param array  $order  alternate order aliases keyed by grid key
      * @param string $cap    trusted "<order> LIMIT <n>" that bounds the rows and
      *                       counts of a user without host.view
+     * @param array  $nogroup grid keys that a person cannot group the grid by
      *
      * @return void
      */
@@ -1000,7 +1001,8 @@ trait FOGPageRender
         string $scope,
         array $format = [],
         array $order = [],
-        string $cap = ''
+        string $cap = '',
+        array $nogroup = []
     ) {
         parse_str(file_get_contents('php://input'), $request);
         $viewsHosts = Authorization::can('host.view');
@@ -1016,6 +1018,7 @@ trait FOGPageRender
             if (isset($order[$key])) {
                 $column['order'] = $order[$key];
             }
+            $column['nogroup'] = in_array($key, $nogroup, true);
             $columns[] = $column;
         }
         foreach ($assets as $asset) {

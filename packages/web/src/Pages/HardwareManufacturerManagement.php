@@ -123,8 +123,6 @@ class HardwareManufacturerManagement extends FOGPage
         $search = trim(
             is_array($search) ? (string)($search['value'] ?? '') : ''
         );
-        // The order column by the data name the grid sends: a user can drag
-        // a column (ColReorder), which changes its index and not its name.
         $order = self::requestParam('order', []);
         $columns = self::requestParam('columns', []);
         $by = [
@@ -133,14 +131,7 @@ class HardwareManufacturerManagement extends FOGPage
             'aliascount' => '`aliascount`',
             'rulecount' => '`rulecount`'
         ];
-        $key = is_array($order) && isset($order[0]['column'])
-            && is_array($columns)
-            ? (string)($columns[(int)$order[0]['column']]['data'] ?? '')
-            : '';
-        $dir = is_array($order) && isset($order[0]['dir'])
-            && 'desc' === strtolower((string)$order[0]['dir'])
-            ? 'DESC'
-            : 'ASC';
+        $orderBy = HardwareCatalogJson::gridOrder($order, $columns, $by, 'mainlink');
         // The grid columns the column boxes and the Filter button
         // (SearchBuilder) may name (#3324). Aliases is a relationship: a
         // rule matches a manufacturer by any one of its aliases, and a
@@ -232,8 +223,7 @@ class HardwareManufacturerManagement extends FOGPage
             . "SEPARATOR ', ') FROM `hardwareManufacturerAliases` "
             . 'WHERE `hwaManufacturerID` = `hwfID`) AS `aliases` '
             . 'FROM `hardwareManufacturers`' . $where
-            . ' ORDER BY ' . ($by[$key] ?? $by['mainlink'])
-            . ' ' . $dir . ', `hwfID` ASC';
+            . ' ORDER BY ' . $orderBy . ', `hwfID` ASC';
         // A length of -1 asks for every row.
         if ($length > 0) {
             $sql .= ' LIMIT ' . $length . ' OFFSET ' . $start;
@@ -267,7 +257,9 @@ class HardwareManufacturerManagement extends FOGPage
                     '_searchtypes' => FOGManagerController::searchTypes(
                         'hardwareManufacturers',
                         $gridColumns
-                    )
+                    ),
+                    // Every column of this grid sorts.
+                    '_groupable' => array_fill_keys(array_keys($by), true)
                 ],
                 JSON_INVALID_UTF8_SUBSTITUTE
             )

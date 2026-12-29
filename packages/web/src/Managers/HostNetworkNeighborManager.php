@@ -260,6 +260,39 @@ class HostNetworkNeighborManager extends FOGManagerController
         return '(' . implode(' AND ', $parts) . ')';
     }
     /**
+     * The SQL to sort by the text of HostNetworkNeighbor::switchLabel(). The
+     * rows with "No LLDP heard" come first, then those with "Unknown switch".
+     *
+     * @param string $notHeard the SQL that is true for a row that heard no LLDP
+     * @param string $prefix   the column prefix of the table, 'hnn' or 'hnc'
+     *
+     * @return string
+     */
+    public static function switchSortSql(string $notHeard, string $prefix): string
+    {
+        return sprintf(
+            "IF(%s,'',CONCAT('1',IF(`%2\$sSysName` = '',`%2\$sChassisID`,`%2\$sSysName`)))",
+            $notHeard,
+            $prefix
+        );
+    }
+    /**
+     * The SQL to sort by the text of HostNetworkNeighbor::vlanLabel(): by the
+     * first VLAN as a number, then by the text.
+     *
+     * @param string $prefix the column prefix of the table, 'hnn' or 'hnc'
+     *
+     * @return string
+     */
+    public static function vlanSortSql(string $prefix): string
+    {
+        return sprintf(
+            "CONCAT(LPAD(COALESCE(`%1\$sPVID`,`%1\$sVLANs`)+0,5,' '),' ',"
+            . "CONCAT_WS(' ',`%1\$sPVID`,NULLIF(`%1\$sVLANs`,'')))",
+            $prefix
+        );
+    }
+    /**
      * True for a row with no switch name and no chassis ID. With NOT
      * notHeardSql() it is the "Unknown switch" row of switchLabel().
      *
@@ -273,6 +306,28 @@ class HostNetworkNeighborManager extends FOGManagerController
             "(COALESCE(%1\$s.`hnnChassisID`,'') = '' AND COALESCE(%1\$s.`hnnSysName`,'') = '')",
             $table
         );
+    }
+    /**
+     * The SQL that topology() sorts each column by, keyed by the grid's own
+     * column data names. The grid can group its rows by each of them (#4303).
+     *
+     * @return array
+     */
+    public static function topologySorts(): array
+    {
+        $t = '`hostNetworkNeighbor`';
+        return [
+            'switch' => self::switchSortSql(self::notHeardSql($t), 'hnn'),
+            'port' => $t . '.`hnnPortID`',
+            'hostName' => '`hosts`.`hostName`',
+            'interface' => $t . '.`hnnInterface`',
+            'mac' => $t . '.`hnnMAC`',
+            'portDescr' => $t . '.`hnnPortDescr`',
+            'vlan' => self::vlanSortSql('hnn'),
+            'speed' => $t . '.`hnnSpeed`',
+            'duplex' => $t . '.`hnnDuplex`',
+            'date' => $t . '.`hnnDate`'
+        ];
     }
     /**
      * The rows of the Network Topology page (#2477), one per (interface,
@@ -436,25 +491,7 @@ class HostNetworkNeighborManager extends FOGManagerController
             . ' LEFT JOIN `hosts` ON `hosts`.`hostID` = ' . $t . '.`hnnHostID`';
         $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 
-        $sorts = [
-            'switch' => sprintf(
-                "IF(%s,'',IF(%s.`hnnSysName` = '',%s.`hnnChassisID`,%s.`hnnSysName`))",
-                $notHeard,
-                $t,
-                $t,
-                $t
-            ),
-            'port' => $t . '.`hnnPortID`',
-            // Keyed by the grid's own column data names.
-            'hostName' => '`hosts`.`hostName`',
-            'interface' => $t . '.`hnnInterface`',
-            'mac' => $t . '.`hnnMAC`',
-            'portDescr' => $t . '.`hnnPortDescr`',
-            'vlan' => $t . '.`hnnPVID`',
-            'speed' => $t . '.`hnnSpeed`',
-            'duplex' => $t . '.`hnnDuplex`',
-            'date' => $t . '.`hnnDate`'
-        ];
+        $sorts = self::topologySorts();
         $orderBy = [];
         foreach ($order as $pair) {
             $column = (string)($pair[0] ?? '');

@@ -1810,6 +1810,8 @@
             if (err) {
                 return;
             }
+            // As processForm() does: see fogHasUnsavedForm().
+            hostInventoryForm.removeData('fogUnsaved');
         })
     });
 

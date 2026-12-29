@@ -10501,6 +10501,8 @@ abstract class FOGPage extends FOGBase
             $columns[] = [
                 'db' => $tableID,
                 'dt' => 'associations',
+                // It comes from the ID and sorts by it.
+                'nogroup' => true,
                 // Bulk-load every row's associations once (constant queries)
                 // before the formatter runs per row. dataOutput() invokes this
                 // with the full result set just before formatting.
@@ -10530,6 +10532,7 @@ abstract class FOGPage extends FOGBase
             $columns[] = [
                 'db' => $tableID,
                 'dt' => 'haspassword',
+                'nogroup' => true,
                 // One read for the whole export, not one query per row.
                 'prime' => function ($rows) use (&$protected) {
                     $protected = PxeMenuPassword::protectedIds();

@@ -88,7 +88,8 @@ const open = (html, address, script, saved) => {
   win.$.fn.modal = function() { return this; };
   win.Pace.track = (fn) => fn();
   win.fogPrefStore = (key, value) => { page.stored = value; };
-  win.fogPrefFetch = (key, done) => done(null, saved || '');
+  // A saved layout comes later, as it does from the server.
+  win.fogPrefFetch = (key, done) => (saved ? setTimeout(() => done(null, saved)) : done(null, ''));
   win.$.ajax = (options) => {
     const request = win.$.Deferred();
     request.abort = () => {};
@@ -140,12 +141,12 @@ const row = (tag, arch, date) => ({
   download: '../management/index.php?node=kernels&file=' + tag + '-' + arch + '&arch=' + arch,
 });
 const answer = (rows) => ({ status: 'ready', tag: '', companions: [], data: rows });
-const openFiles = (role) => {
+const openFiles = (role, saved) => {
   const page = open('<select id="fos-update-channel"><option>release</option><option>all</option></select>'
     + '<span id="fos-update-status"></span><table id="dataTable"><thead><tr><th>Tag Name</th><th>Version</th>'
     + '<th>Architecture</th><th>Type</th><th>Date</th></tr></thead></table><button id="download-send"></button>'
     + '<div id="downloadModal"><input id="' + role + '-name"><button id="confirmDownload"></button></div>',
-  '?node=kernels&sub=' + role, 'kernels/fog.kernels.' + role + '.js');
+  '?node=kernels&sub=' + role, 'kernels/fog.kernels.' + role + '.js', saved);
   page.table = page.$('#dataTable').DataTable();
   page.files = () => page.table.rows({ search: 'applied' }).data().toArray().map((r) => r.tag_name + ' ' + r.arch);
   page.last = () => page.requests[page.requests.length - 1];
@@ -198,7 +199,14 @@ const openFiles = (role) => {
     let p = openFiles(role);
     p.last().request.resolve(answer([row('one', 'x86_64', 'December 3, 2026'), row('one', 'arm64', 'December 3, 2026')]));
     await settle();
-    check(role + ': the toolbar', toolbar, p.buttons());
+    // Their columns have a key, so a person can group them (#4303).
+    check(role + ': the toolbar', toolbar.concat('Group by'), p.buttons());
+    const old = openFiles(role, JSON.stringify({ time: Date.now(), fogDateSort: 1, order: [[0, 'asc']],
+      fogOrder: [[{ _: 'date', sort: 'created', type: 'created' }, 'asc']] }));
+    await settle();
+    old.last().request.resolve(answer([row('one', 'x86_64', 'December 3, 2026')]));
+    await settle();
+    check(role + ': a layout from before the Date column had a name keeps its sort', [[4, 'asc']], old.table.order());
     check(role + ': Column search is off', true, p.$(p.button('Column search')).is('.disabled, :disabled'));
     if (p.button('Filter')) {
       await p.filter('Architecture', 'Equals', 'arm64');
