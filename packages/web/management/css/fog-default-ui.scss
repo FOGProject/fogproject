@@ -2070,6 +2070,30 @@ table.dataTable {
   }
 }
 
+// The table on the Tasks tab of a host and of a group. The markup of a link is
+// the one the task hooks have always received, with a large icon above the name.
+// Here the icon and the name are on one line, also when a long name wraps.
+.fog-task-types .fog-task-type {
+  overflow-wrap: anywhere;
+
+  a {
+    display: inline-flex;
+    align-items: baseline;
+  }
+
+  br {
+    display: none;
+  }
+
+  .fa-2x {
+    flex: none;
+    width: 1.25em;
+    margin-right: 0.35rem;
+    font-size: inherit;
+    text-align: center;
+  }
+}
+
 // Scroller sizes its box from row height x row count, on a filler div beside an
 // absolutely positioned table, so an open details row is not counted and shows
 // through a slot one row high. While one is open, swap the two: the table goes

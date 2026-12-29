@@ -230,6 +230,10 @@ $rows = [
     ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull-group="1"', ['remoteserver.edit', 'group.create', 'host.create'], ['remoteserver.edit', 'image.create', 'group.create']],
     ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull-group="1"', ['remoteserver.edit', 'group.create', 'host.create'], ['remoteserver.edit', 'image.create', 'host.create']],
     ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull-group="1"', ['remoteserver.edit', 'group.create', 'host.create'], ['group.create', 'host.create']],
+    // The dialogs of the source lists follow the same rights as their buttons.
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'id="remoteserver-unlink-modal"', ['remoteserver.edit'], ['remoteserver.create', 'remoteserver.delete']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'id="remoteserver-accept-modal"', ['remoteserver.edit'], ['remoteserver.create', 'remoteserver.delete']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'id="remoteserver-pull-group-site"', ['remoteserver.edit', 'group.create', 'host.create'], ['remoteserver.edit', 'image.create', 'group.create']],
     ['plugin', 'list', 'PluginManagement', 'index', [], 'id="plugin-upload"', ['*'], ['plugin.install', 'plugin.edit']],
     ['plugin', 'list', 'PluginManagement', 'index', [], 'id="activate"', ['plugin.edit'], ['plugin.view', 'plugin.install']],
     ['plugin', 'list', 'PluginManagement', 'index', [], 'id="install"', ['plugin.edit'], ['plugin.view', 'plugin.install']],

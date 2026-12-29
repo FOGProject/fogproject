@@ -2432,9 +2432,6 @@ msgstr ""
 msgid "API Tokens"
 msgstr ""
 
-msgid "API Tokens (issue, disable and delete the API credentials of users)"
-msgstr ""
-
 msgid "API Tokens Revoked"
 msgstr ""
 
@@ -2497,6 +2494,9 @@ msgstr ""
 msgid "Absent removes the package if it is installed."
 msgstr ""
 
+msgid "Accept"
+msgstr ""
+
 msgid "Accept Fail"
 msgstr ""
 
@@ -2513,6 +2513,9 @@ msgid "Accept new key"
 msgstr ""
 
 msgid "Accept source copy"
+msgstr ""
+
+msgid "Accept the source copy of each image below? The next pass replaces the local copy, and the changes in it are lost."
 msgstr ""
 
 msgid "Accepted for v6."
@@ -2671,6 +2674,9 @@ msgid "Add a rule"
 msgstr ""
 
 msgid "Add a storage pool to a storage node"
+msgstr ""
+
+msgid "Add address"
 msgstr ""
 
 msgid "Add alias"
@@ -2881,6 +2887,9 @@ msgstr ""
 msgid "Adopt the certificate in that directory"
 msgstr ""
 
+msgid "Advanced"
+msgstr ""
+
 msgid "Advanced Login Required"
 msgstr ""
 
@@ -2914,7 +2923,7 @@ msgstr ""
 msgid "Agent Approval Success"
 msgstr ""
 
-msgid "Agent Credentials (token scopes only; changes no session check)"
+msgid "Agent Credentials"
 msgstr ""
 
 msgid "Agent Denial Success"
@@ -3095,6 +3104,9 @@ msgstr ""
 msgid "All task types, including types added later"
 msgstr ""
 
+msgid "All ticks every box on this page. Administrator (full access) also covers areas, permissions and task types that FOG gets later, and the few actions that only a full administrator may use."
+msgstr ""
+
 msgid "All types"
 msgstr ""
 
@@ -3119,10 +3131,16 @@ msgstr ""
 msgid "Allow remote snapin pull"
 msgstr ""
 
+msgid "Allow selected"
+msgstr ""
+
 msgid "Allowed"
 msgstr ""
 
 msgid "Allowed Networks"
+msgstr ""
+
+msgid "Allowed task types: {allowed} of {total}"
 msgstr ""
 
 msgid "Allows editing/creating of Task States fog currently has."
@@ -4116,9 +4134,6 @@ msgstr ""
 msgid "Audit Log"
 msgstr ""
 
-msgid "Audit Log (shows attempted usernames; Manage sets how long it is kept)"
-msgstr ""
-
 msgid "Audit Report"
 msgstr ""
 
@@ -4275,6 +4290,9 @@ msgstr ""
 msgid "Bash Script"
 msgstr ""
 
+msgid "Basic"
+msgstr ""
+
 msgid "Basic Tasks"
 msgstr ""
 
@@ -4422,6 +4440,9 @@ msgstr ""
 msgid "Bound to Remote FOG host"
 msgstr ""
 
+msgid "Boxes changed, not saved yet: {count}"
+msgstr ""
+
 msgid "Branch Copy Confirmed"
 msgstr ""
 
@@ -4536,9 +4557,6 @@ msgid "Bundle updated!"
 msgstr ""
 
 msgid "Bundles"
-msgstr ""
-
-msgid "Bundles (named lists of software, snapins and printers)"
 msgstr ""
 
 msgid "Bundles from the hardware model"
@@ -4871,6 +4889,9 @@ msgid "Case Version"
 msgstr ""
 
 msgid "Catch-All Site"
+msgstr ""
+
+msgid "Category"
 msgstr ""
 
 msgid "Certificate"
@@ -5512,6 +5533,9 @@ msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
+msgstr ""
+
+msgid "Commands to run on the node"
 msgstr ""
 
 msgid "Commit"
@@ -7134,6 +7158,9 @@ msgstr ""
 msgid "Distinguished Name"
 msgstr ""
 
+msgid "Do not allow selected"
+msgstr ""
+
 msgid "Do not copy files into the folder of this image while the change runs. FOG can delete them."
 msgstr ""
 
@@ -8361,9 +8388,6 @@ msgstr ""
 msgid "FOS Secrets"
 msgstr ""
 
-msgid "FOS Secrets (values reach FOS for the root-run scripts)"
-msgstr ""
-
 msgid "FOS channel"
 msgstr ""
 
@@ -8755,6 +8779,9 @@ msgstr ""
 msgid "Filesystem"
 msgstr ""
 
+msgid "Fill the boxes:"
+msgstr ""
+
 msgid "Filter"
 msgstr ""
 
@@ -8784,9 +8811,6 @@ msgid "Finishing"
 msgstr ""
 
 msgid "Firmware"
-msgstr ""
-
-msgid "Firmware (one approval flashes the whole fleet)"
 msgstr ""
 
 msgid "Firmware Inventory"
@@ -9205,7 +9229,7 @@ msgstr ""
 msgid "Global Options"
 msgstr ""
 
-msgid "Global Saved Filters (appear in every user's filter picker)"
+msgid "Global Saved Filters"
 msgstr ""
 
 msgid "Global Settings Update Fail"
@@ -9541,9 +9565,6 @@ msgstr ""
 msgid "Hardware Models"
 msgstr ""
 
-msgid "Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)"
-msgstr ""
-
 msgid "Hardware Report"
 msgstr ""
 
@@ -9643,6 +9664,9 @@ msgid "Hide source groups"
 msgstr ""
 
 msgid "Hide source images"
+msgstr ""
+
+msgid "Hide source snapins"
 msgstr ""
 
 msgid "Hide this notice"
@@ -10361,7 +10385,7 @@ msgstr ""
 msgid "Image Associated"
 msgstr ""
 
-msgid "Image Boot PINs (read an issued PIN again)"
+msgid "Image Boot PINs"
 msgstr ""
 
 msgid "Image Compression Rating"
@@ -10436,7 +10460,7 @@ msgstr ""
 msgid "Image Task Completed"
 msgstr ""
 
-msgid "Image Transfer (pull image bytes to an independent FOG server)"
+msgid "Image Transfer"
 msgstr ""
 
 msgid "Image Type"
@@ -10679,7 +10703,7 @@ msgstr ""
 msgid "Impersonating"
 msgstr ""
 
-msgid "Impersonation (act as another user)"
+msgid "Impersonation"
 msgstr ""
 
 msgid "Impersonation ended"
@@ -12347,6 +12371,9 @@ msgstr ""
 msgid "Maintained by the server. It may be sent back unchanged, but a request that would change it is refused."
 msgstr ""
 
+msgid "Maintainer"
+msgstr ""
+
 msgid "Make and model"
 msgstr ""
 
@@ -12930,9 +12957,6 @@ msgstr ""
 msgid "Network"
 msgstr ""
 
-msgid "Network (VLAN interfaces, DNS and lease import on this server)"
-msgstr ""
-
 msgid "Network (on the wire)"
 msgstr ""
 
@@ -13006,9 +13030,6 @@ msgstr ""
 msgid "New"
 msgstr ""
 
-msgid "New Address"
-msgstr ""
-
 msgid "New image"
 msgstr ""
 
@@ -13067,9 +13088,6 @@ msgid "Next Run"
 msgstr ""
 
 msgid "Next due"
-msgstr ""
-
-msgid "Next page"
 msgstr ""
 
 msgid "Next problem"
@@ -13467,9 +13485,6 @@ msgid "No menu items were sent."
 msgstr ""
 
 msgid "No module matches."
-msgstr ""
-
-msgid "No more addresses"
 msgstr ""
 
 msgid "No need to sync"
@@ -14602,9 +14617,6 @@ msgstr ""
 msgid "On reboot we will try to find a new node"
 msgstr ""
 
-msgid "On the node"
-msgstr ""
-
 msgid "On the source server"
 msgstr ""
 
@@ -14740,9 +14752,6 @@ msgid "Only a user with full access can change how an account is linked to an id
 msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
-msgstr ""
-
-msgid "Only a user with full access can change these addresses."
 msgstr ""
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
@@ -15605,9 +15614,6 @@ msgstr ""
 msgid "Plugins"
 msgstr ""
 
-msgid "Plugins (uploading a plugin needs full access)"
-msgstr ""
-
 msgid "Plugins Forgotten"
 msgstr ""
 
@@ -15660,9 +15666,6 @@ msgid "Post-download"
 msgstr ""
 
 msgid "Post-download Scripts"
-msgstr ""
-
-msgid "Post-download Scripts (runs as root on every deploy)"
 msgstr ""
 
 msgid "Post-init"
@@ -16007,10 +16010,16 @@ msgstr ""
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull each group below and its hosts? A group or host whose name exists here is skipped."
+msgstr ""
+
 msgid "Pull firmware cache"
 msgstr ""
 
 msgid "Pull group"
+msgstr ""
+
+msgid "Pull host groups"
 msgstr ""
 
 msgid "Pull images over HTTPS"
@@ -16023,9 +16032,6 @@ msgid "Pull now"
 msgstr ""
 
 msgid "Pull recorded, activity unconfirmed"
-msgstr ""
-
-msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 msgid "Pull this image"
@@ -16062,7 +16068,7 @@ msgstr ""
 msgid "Put a rule for a few machines above a general rule that matches them too. A new order changes no host until the inventory is read again or you press Apply rules now."
 msgstr ""
 
-msgid "Put the group and its hosts in site"
+msgid "Put each group and its hosts in site"
 msgstr ""
 
 msgid "Queue Deletion Cancel Fail"
@@ -16103,7 +16109,7 @@ msgstr ""
 msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
 msgstr ""
 
-msgid "Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)"
+msgid "Quick Registration Profiles"
 msgstr ""
 
 msgid "Quick registration stopped: a host with this name already exists. Rename that host or change the quick registration name pattern."
@@ -16482,9 +16488,6 @@ msgstr ""
 msgid "Remote FOG Servers"
 msgstr ""
 
-msgid "Remote FOG Servers (pull image bytes from another FOG server)"
-msgstr ""
-
 msgid "Remote Image Synchronization"
 msgstr ""
 
@@ -16540,6 +16543,9 @@ msgid "Remove a link only when the username still belongs to the person who owns
 msgstr ""
 
 msgid "Remove a storage pool"
+msgstr ""
+
+msgid "Remove addresses"
 msgstr ""
 
 msgid "Remove agent seat"
@@ -16603,6 +16609,9 @@ msgstr ""
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -16610,6 +16619,9 @@ msgid "Remove the selected images from this model? The boot menu no longer deplo
 msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
+msgstr ""
+
+msgid "Remove {0} selected"
 msgstr ""
 
 msgid "Removed"
@@ -17967,6 +17979,9 @@ msgstr ""
 msgid "Select one host only"
 msgstr ""
 
+msgid "Select one image"
+msgstr ""
+
 msgid "Select one image that is not a WIM image"
 msgstr ""
 
@@ -17979,10 +17994,19 @@ msgstr ""
 msgid "Select one or more enabled rows"
 msgstr ""
 
+msgid "Select one or more images whose local copy changed"
+msgstr ""
+
+msgid "Select one or more linked images"
+msgstr ""
+
 msgid "Select one or more rows first"
 msgstr ""
 
 msgid "Select one row"
+msgstr ""
+
+msgid "Select one snapin"
 msgstr ""
 
 msgid "Select one webhook"
@@ -18446,7 +18470,7 @@ msgstr ""
 msgid "Shares"
 msgstr ""
 
-msgid "Shares of Storage Nodes (turn on or off a share that was marked for the web page on the node)"
+msgid "Shares of Storage Nodes"
 msgstr ""
 
 msgid "Show"
@@ -18468,6 +18492,10 @@ msgid "Show source images"
 msgstr ""
 
 msgid "Show source snapins"
+msgstr ""
+
+#, php-format
+msgid "Show the whole description of %s"
 msgstr ""
 
 msgid "Show with"
@@ -18918,7 +18946,7 @@ msgstr ""
 msgid "Snapin Timeout"
 msgstr ""
 
-msgid "Snapin Transfer (pull snapin bytes to an independent FOG server)"
+msgid "Snapin Transfer"
 msgstr ""
 
 msgid "Snapin Type"
@@ -19504,9 +19532,6 @@ msgstr ""
 msgid "Storage Sync"
 msgstr ""
 
-msgid "Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)"
-msgstr ""
-
 msgid "Storage Sync Item Create Fail"
 msgstr ""
 
@@ -19584,6 +19609,9 @@ msgid "Storage pool removed."
 msgstr ""
 
 msgid "Storage pool updated."
+msgstr ""
+
+msgid "Storage pools"
 msgstr ""
 
 msgid "Storage pools must be added on the main server."
@@ -19774,9 +19802,6 @@ msgid "Sync now: %s"
 msgstr ""
 
 msgid "System"
-msgstr ""
-
-msgid "System (database export with every stored secret; trusted certificate authorities)"
 msgstr ""
 
 msgid "System Log"
@@ -22253,6 +22278,9 @@ msgstr ""
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
+msgid "The last pick of this snapin is not finished."
+msgstr ""
+
 #, php-format
 msgid "The last run failed. A retry is scheduled, and the schedule pauses after %d failures."
 msgstr ""
@@ -23842,6 +23870,9 @@ msgstr ""
 msgid "The source answers with the confirmed pin."
 msgstr ""
 
+msgid "The source cannot send this snapin."
+msgstr ""
+
 msgid "The source cleared its image assignment. Review the local image."
 msgstr ""
 
@@ -23912,6 +23943,9 @@ msgstr ""
 msgid "The source image uses another imaging engine than the local image. Pick the image again."
 msgstr ""
 
+msgid "The source is not ready to send this image."
+msgstr ""
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -23963,6 +23997,9 @@ msgid "The source sent an invalid settings row."
 msgstr ""
 
 msgid "The source sent duplicate settings keys."
+msgstr ""
+
+msgid "The source sent too many snapins to list."
 msgstr ""
 
 msgid "The source server cut the export short. Nothing was imported."
@@ -24547,6 +24584,9 @@ msgstr ""
 msgid "There is no shim for arm64 here. An arm64 computer with Secure Boot on needs the certificate of this server in %s. The MOK list is not enough."
 msgstr ""
 
+msgid "There is no storage group to pick this snapin into."
+msgstr ""
+
 msgid "There is no such field."
 msgstr ""
 
@@ -25035,6 +25075,9 @@ msgstr ""
 msgid "This image is enabled."
 msgstr ""
 
+msgid "This image is linked already."
+msgstr ""
+
 msgid "This image is picked already."
 msgstr ""
 
@@ -25329,6 +25372,22 @@ msgstr ""
 msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
+#, php-format
+msgid "This role also holds permissions that FOG does not know now, for example of a plugin that is off: %s. They stay."
+msgstr ""
+
+msgid "This role can start every task type."
+msgstr ""
+
+msgid "This role can start no task yet. Choose its task types on the Task Types tab."
+msgstr ""
+
+msgid "This role can start no task."
+msgstr ""
+
+msgid "This role can then start no task. Hosts, groups and images show no task to its users."
+msgstr ""
+
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
 msgstr ""
 
@@ -25513,6 +25572,9 @@ msgid "This share was changed or removed on the node. Nothing was asked for. Loa
 msgstr ""
 
 msgid "This should ease migration or mass import new items."
+msgstr ""
+
+msgid "This snapin is already here. Delete the local snapin to pick it again."
 msgstr ""
 
 msgid "This snapin is disabled. FOG starts no new copy of it."
@@ -25905,6 +25967,12 @@ msgstr ""
 msgid "Turn off"
 msgstr ""
 
+msgid "Turn off All task types and click Update first."
+msgstr ""
+
+msgid "Turn off Auto"
+msgstr ""
+
 msgid "Turn off Fast Startup"
 msgstr ""
 
@@ -25921,6 +25989,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on Auto"
 msgstr ""
 
 msgid "Turn on Serve images over HTTPS on the master node."
@@ -26354,16 +26425,23 @@ msgstr ""
 msgid "Unlink Success"
 msgstr ""
 
+msgid "Unlink each image below? It stays on this server as a local image."
+msgstr ""
+
+#, php-format
+msgid "Unlink each image below? It stays on this server as a local image. The files of an image marked \"%s\" are moving now: that image stays disabled, and its folder holds files of two generations."
+msgstr ""
+
+msgid "Unlink images"
+msgstr ""
+
 msgid "Unlink its images before you change the address."
 msgstr ""
 
 msgid "Unlink its images before you change the storage group."
 msgstr ""
 
-msgid "Unlink this image? It stays on this server as a local image."
-msgstr ""
-
-msgid "Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations."
+msgid "Unlink selected"
 msgstr ""
 
 msgid "Unmark selected client ignore"
@@ -26856,6 +26934,9 @@ msgstr ""
 msgid "VLAN interfaces that FOG made."
 msgstr ""
 
+msgid "VLAN interfaces, DNS and lease import on this server"
+msgstr ""
+
 msgid "VLANs"
 msgstr ""
 
@@ -26968,6 +27049,9 @@ msgid "View deliveries"
 msgstr ""
 
 msgid "View metrics (reads the totals of all sites)"
+msgstr ""
+
+msgid "View only"
 msgstr ""
 
 msgid "WIM (WinPE)"
@@ -27418,9 +27502,6 @@ msgid "WinGet only. The FOG server downloads the installer once and hosts downlo
 msgstr ""
 
 msgid "WinPE Boot Media"
-msgstr ""
-
-msgid "WinPE Boot Media (upload the files a WinPE boot menu entry loads, and delete them)"
 msgstr ""
 
 msgid "WinPE Boot Media Create Fail"
@@ -28013,6 +28094,9 @@ msgstr ""
 msgid "access"
 msgstr ""
 
+msgid "act as another user"
+msgstr ""
+
 msgid "admin@example.com"
 msgstr ""
 
@@ -28048,6 +28132,9 @@ msgid "any storage node"
 msgstr ""
 
 msgid "any version"
+msgstr ""
+
+msgid "appear in every user's filter picker"
 msgstr ""
 
 msgid "approve signs the CSR, binds the certificate to the host and takes the host out of pending; deny records the refusal. Either way the agent learns the outcome on its next poll. Audited as agent.enroll."
@@ -28186,12 +28273,21 @@ msgstr ""
 msgid "cycles since last line"
 msgstr ""
 
+msgid "database export with every stored secret; trusted certificate authorities"
+msgstr ""
+
 msgid "day"
 msgid_plural "days"
 msgstr[0] ""
 msgstr[1] ""
 
 msgid "days"
+msgstr ""
+
+msgid "decide how a host that registers at boot is named, imaged and grouped"
+msgstr ""
+
+msgid "decides which folders are copied to every node, and which storage groups receive the root-run scripts"
 msgstr ""
 
 msgid "decompression"
@@ -28581,6 +28677,9 @@ msgstr ""
 msgid "isGroupTask must be true or false"
 msgstr ""
 
+msgid "issue, disable and delete the API credentials of users"
+msgstr ""
+
 msgid "it is not known which files the storage account can read on this node"
 msgstr ""
 
@@ -28692,6 +28791,12 @@ msgid "must be off, pinned or latest"
 msgstr ""
 
 msgid "must be specified"
+msgstr ""
+
+msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
+msgstr ""
+
+msgid "named lists of software, snapins and printers"
 msgstr ""
 
 msgid "names looked up"
@@ -28824,6 +28929,9 @@ msgstr ""
 msgid "on the submenu \"%1$s\": %2$s"
 msgstr ""
 
+msgid "one approval flashes the whole fleet"
+msgstr ""
+
 msgid "online (icmp echo)"
 msgstr ""
 
@@ -28875,7 +28983,19 @@ msgstr ""
 msgid "protected must be true or false."
 msgstr ""
 
+msgid "pull image bytes from another FOG server"
+msgstr ""
+
+msgid "pull image bytes to an independent FOG server"
+msgstr ""
+
+msgid "pull snapin bytes to an independent FOG server"
+msgstr ""
+
 msgid "queued, files, archives, settling or failed. A client must accept a state it does not know."
+msgstr ""
+
+msgid "read an issued PIN again"
 msgstr ""
 
 msgid "read-only"
@@ -28929,6 +29049,9 @@ msgstr ""
 msgid "row(s)"
 msgstr ""
 
+msgid "runs as root on every deploy"
+msgstr ""
+
 msgid "same contents as"
 msgstr ""
 
@@ -28965,6 +29088,9 @@ msgstr ""
 #. translators: %s is who sees a menu item, such as "Registered Hosts"
 #, php-format
 msgid "shown only with \"%s\""
+msgstr ""
+
+msgid "shows attempted usernames; Manage sets how long it is kept"
 msgstr ""
 
 msgid "signing out of FOG also signs out of this provider"
@@ -29211,10 +29337,16 @@ msgstr ""
 msgid "token must be the text that the preview gave."
 msgstr ""
 
+msgid "token scopes only; changes no session check"
+msgstr ""
+
 msgid "token: optional. Create one under Hosts, Agent Enrollment Tokens."
 msgstr ""
 
 msgid "transfer has started, the session can no longer be joined"
+msgstr ""
+
+msgid "turn on or off a share that was marked for the web page on the node"
 msgstr ""
 
 msgid "unable to be updated"
@@ -29254,6 +29386,12 @@ msgstr ""
 msgid "update to a newer kernel which may have more drivers built in"
 msgstr ""
 
+msgid "upload the files a WinPE boot menu entry loads, and delete them"
+msgstr ""
+
+msgid "uploading a plugin needs full access"
+msgstr ""
+
 msgid "urn:fog:request: and the request id, which the FOG-Request-Id header also carries."
 msgstr ""
 
@@ -29276,6 +29414,9 @@ msgid "value must be a valid IP Address"
 msgstr ""
 
 msgid "value must be numeric"
+msgstr ""
+
+msgid "values reach FOS for the root-run scripts"
 msgstr ""
 
 msgid "versionData does not match the index hash"

@@ -3508,116 +3508,16 @@ class GroupManagement extends FOGPage
      */
     public function groupTasks()
     {
-        // Predefine needed variables for closure function.
-        global $id;
-        $data = [];
-        // The closure we want to use.
-        $taskTypeIterator = function ($TaskType, $advanced) use (
-            &$data,
-            $id
-        ) {
-            if ($advanced != $TaskType->isAdvanced) {
-                return;
-            }
-            $data['<a href="?node=group&sub=deploy&id='
-                . $id
-                . '&type='
-                . $TaskType->id
-                . '" class="taskitem"><i class="fas fa-'
-                . $TaskType->icon
-                . ' fa-2x"></i><br/>'
-                . $TaskType->name
-                . '</a>'
-            ] = $TaskType->description;
-        };
-        // The keys we need to search for.
-        $key = [
-            'access' => [
-                'group',
-                'both'
-            ]
-        ];
-        // The items we're getting.
-        $items = Route::getList(
-            'tasktype',
-            $key,
-            'AND',
-            'id'
-        );
-        // Loop 1, the basic non-advanced tasks.
-        foreach ($items as &$TaskType) {
-            $taskTypeIterator($TaskType, 0);
-            unset($TaskType);
-        }
-        self::$HookManager->processEvent(
-            'GROUP_BASICTASKS_DATA',
-            ['data' => &$data]
-        );
-        $basic = self::stripedTable($data);
-
-        $data = [];
-        $advanced = 1;
-        // Loop 2, the advanced tasks.
-        foreach ($items as &$TaskType) {
-            $taskTypeIterator($TaskType, 1);
-            unset($TaskType);
-        }
-        self::$HookManager->processEvent(
-            'GROUP_ADVANCEDTASKS_DATA',
-            ['data' => &$data]
-        );
-        $advanced = self::stripedTable($data);
-        unset($data);
-        unset($items);
         $taskModal = $this->_groupTaskModal();
 
         echo '<div class="card">';
         echo '<div class="card-body">';
-        echo '<div id="taskAccordian">';
-
-        // Basic Tasks
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">';
-        echo '<a href="#tasksBasic" class="" data-bs-toggle="collapse" '
-            . 'data-bs-parent="#taskAccordian">';
-        echo _('Basic Tasks');
-        echo '</a>';
-        echo '</h4>';
-        echo '</div>';
-        echo '<div id="tasksBasic" class="collapse show">';
-        echo '<div class="card-body">';
-        echo '<table class="table table-striped">';
-        echo '<tbody>';
-        echo $basic;
-        echo '</tbody>';
-        echo '</table>';
-        echo '</div>';
-        echo '</div>';
-        echo '</div>';
-
-        // Advanced Tasks
-        echo '<div class="card card-warning card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">';
-        echo '<a href="#tasksAdvanced" class="" data-bs-toggle="collapse" '
-            . 'data-bs-parent="#taskAccordian">';
-        echo _('Advanced Tasks');
-        echo '</a>';
-        echo '</h4>';
-        echo '</div>';
-        echo '<div id="tasksAdvanced" class="collapse">';
-        echo '<div class="card-body">';
-        echo '<table class="table table-striped">';
-        echo '<tbody>';
-        echo $advanced;
-        echo '</tbody>';
-        echo '</table>';
-        echo '</div>';
-        echo '</div>';
-        echo '</div>';
-
-        echo '</div>';
+        echo $this->taskTypeTable(
+            'group',
+            ['group', 'both'],
+            'GROUP_BASICTASKS_DATA',
+            'GROUP_ADVANCEDTASKS_DATA'
+        );
         // Printed by edit() after the tabs, not here: see $_taskModal. The
         // card footer held only the modal, so it went with it.
         $this->_taskModal = $taskModal;

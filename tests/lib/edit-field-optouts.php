@@ -122,8 +122,9 @@ const RATCHET_OPTOUTS = [
     'Role' => [
         'allperm' => ['the Administrator box writes RolePermission rows (another model)', 'tables: rolePermissions'],
         'permission[]' => ['each box is a RolePermission row (another model)', 'tables: rolePermissions'],
+        'nobox[]' => ['each hidden input names a RolePermission row with no box, to keep it (another model)', 'none'],
         'tasktypeall' => ['the all-task-types box writes a RolePermission row (another model)', 'tables: rolePermissions'],
-        'tasktype[]' => ['each box is a RolePermission row (another model)', 'tables: rolePermissions']
+        'tasktype[]' => ['each hidden input is a RolePermission row (another model)', 'tables: rolePermissions']
     ],
     // Slice 4c. The password secrets never carry a declaration, so a 409
     // shows none of them. returnlocal is declared authsource and is not

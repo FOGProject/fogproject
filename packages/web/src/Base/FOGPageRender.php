@@ -1731,12 +1731,8 @@ trait FOGPageRender
      * `group`, or `both`. Neither is derived here; the caller passes the
      * access values it wants and gets back the accordion.
      *
-     * The anchor is the caller's, because the users of this need different
-     * links from the same rows: the host edit page tasks one host and names
-     * it in the URL, while the list tasks whatever is selected and has to
-     * defer that to the browser. Everything around the anchor -- the
-     * collapsible cards, the striped tables, the hooks a plugin adds rows
-     * through -- is the same either way.
+     * The "Queue Task" dialogs of the host list and the group list use it.
+     * The Tasks tabs draw the same rows with taskTypeTable().
      *
      * THE POWER PANE, AND WHY IT SITS IN THE MIDDLE. Shut down, restart and
      * wake are tasks in every sense that matters: each acts on the machines
@@ -1775,57 +1771,17 @@ trait FOGPageRender
         $advancedHook = '',
         ?callable $powerAnchor = null
     ) {
-        $items = Route::getList(
-            'tasktype',
-            ['access' => $access],
-            'AND',
-            'id'
-        );
-
-        $power = [];
-        if (null !== $powerAnchor) {
-            // Icons chosen from the set the task types already use, so the
-            // pane does not look like it came from somewhere else.
-            $power[$powerAnchor('shutdown', _('Shut Down'), 'power-off')] = _(
-                'Shuts down the selected machines. The FOG client carries '
-                . 'this out at its next check-in, so a machine that is off, '
-                . 'or has no client installed, is unaffected.'
-            );
-            $power[$powerAnchor('reboot', _('Restart'), 'arrow-rotate-right')]
-                = _(
-                    'Restarts the selected machines. As with Shut Down, the '
-                    . 'FOG client carries this out at its next check-in.'
-                );
-        }
-
         $panes = [];
-        foreach ([0, 1] as $advanced) {
-            $data = [];
-            foreach ($items as $TaskType) {
-                if ($advanced != $TaskType->isAdvanced) {
-                    continue;
-                }
-                // A type the role may not start is not offered (GH-1878).
-                if (!Authorization::canTaskType($TaskType->id)) {
-                    continue;
-                }
-                // Wake-Up belongs with the other two power actions, not in
-                // whichever pane ttIsAdvanced happens to put it in. Moved
-                // rather than copied: offering the same task twice in one
-                // accordion is worse than offering it in the wrong place.
-                if (count($power) > 0
-                    && TaskType::WAKE_UP == $TaskType->id
-                ) {
-                    $power[$anchor($TaskType)] = $TaskType->description;
-                    continue;
-                }
-                $data[$anchor($TaskType)] = $TaskType->description;
-            }
-            $hook = $advanced ? $advancedHook : $basicHook;
-            if ($hook) {
-                self::$HookManager->processEvent($hook, ['data' => &$data]);
-            }
-            $panes[$advanced] = self::stripedTable($data);
+        foreach ($this->taskTypeRows(
+            $access,
+            $anchor,
+            $basicHook,
+            $advancedHook,
+            $powerAnchor
+        ) as $part => $rows) {
+            $panes[$part] = self::stripedTable(
+                array_column($rows, 'description', 'anchor')
+            );
         }
 
         // Basic, Power, Advanced. The order is the answer to "what am I most
@@ -1836,16 +1792,16 @@ trait FOGPageRender
                 'id' => 'Basic',
                 'title' => _('Basic Tasks'),
                 'class' => 'primary',
-                'body' => $panes[0],
+                'body' => $panes['basic'],
                 'open' => true
             ]
         ];
-        if (count($power) > 0) {
+        if ('' !== $panes['power']) {
             $cards[] = [
                 'id' => 'Power',
                 'title' => _('Power'),
                 'class' => 'info',
-                'body' => self::stripedTable($power),
+                'body' => $panes['power'],
                 'open' => false
             ];
         }
@@ -1853,7 +1809,7 @@ trait FOGPageRender
             'id' => 'Advanced',
             'title' => _('Advanced Tasks'),
             'class' => 'warning',
-            'body' => $panes[1],
+            'body' => $panes['advanced'],
             'open' => false
         ];
 
@@ -1888,6 +1844,267 @@ trait FOGPageRender
         echo '</div>';
 
         return ob_get_clean();
+    }
+
+    /**
+     * The task types to offer, in the parts basic, power and advanced.
+     *
+     * The one source of the "Queue Task" accordion and of the table on the
+     * Tasks tabs. The anchor is the caller's: a Tasks tab names its host or
+     * group in the URL, while a list tasks whatever is selected and has to
+     * defer that to the browser.
+     *
+     * A type the role may not start is not offered (GH-1878). Shut Down and
+     * Restart are not task types, so that check does not apply to them.
+     *
+     * A hook gets anchor => description, and can add, change or remove a row.
+     * No description is escaped here. 'core' says that the row is still the one
+     * core gave the hook: taskTypeTable() escapes those.
+     *
+     * @param array         $access       ttIsAccess values to include.
+     * @param callable      $anchor       fn(stdClass $TaskType): string.
+     * @param string        $basicHook    Event fired with the basic rows.
+     * @param string        $advancedHook Event fired with the advanced rows.
+     * @param callable|null $powerAnchor  fn(string $action, string $label,
+     *                                    string $icon): string, the link for
+     *                                    shutdown and reboot. Null leaves
+     *                                    those two out.
+     * @param bool          $withPower    Put Wake-Up under power also when
+     *                                    there is no $powerAnchor.
+     *
+     * @return array<string, array<int, array{anchor: string, description: mixed, core: bool}>>
+     */
+    protected function taskTypeRows(
+        array $access,
+        callable $anchor,
+        $basicHook = '',
+        $advancedHook = '',
+        ?callable $powerAnchor = null,
+        $withPower = false
+    ) {
+        $items = Route::getList(
+            'tasktype',
+            ['access' => $access],
+            'AND',
+            'id'
+        );
+
+        $withPower = $withPower || null !== $powerAnchor;
+        $power = [];
+        if (null !== $powerAnchor) {
+            // Icons chosen from the set the task types already use, so the
+            // pane does not look like it came from somewhere else.
+            $power[$powerAnchor('shutdown', _('Shut Down'), 'power-off')] = _(
+                'Shuts down the selected machines. The FOG client carries '
+                . 'this out at its next check-in, so a machine that is off, '
+                . 'or has no client installed, is unaffected.'
+            );
+            $power[$powerAnchor('reboot', _('Restart'), 'arrow-rotate-right')]
+                = _(
+                    'Restarts the selected machines. As with Shut Down, the '
+                    . 'FOG client carries this out at its next check-in.'
+                );
+        }
+
+        $parts = ['basic' => [], 'power' => [], 'advanced' => []];
+        foreach ([0 => 'basic', 1 => 'advanced'] as $advanced => $part) {
+            $data = [];
+            foreach ($items as $TaskType) {
+                if ($advanced != $TaskType->isAdvanced) {
+                    continue;
+                }
+                // A type the role may not start is not offered (GH-1878).
+                if (!Authorization::canTaskType($TaskType->id)) {
+                    continue;
+                }
+                // Wake-Up belongs with the other two power actions, not in
+                // whichever part ttIsAdvanced happens to put it in. Moved
+                // rather than copied: offering the same task twice is worse
+                // than offering it in the wrong place.
+                if ($withPower && TaskType::WAKE_UP == $TaskType->id) {
+                    $power[$anchor($TaskType)] = $TaskType->description;
+                    continue;
+                }
+                $data[$anchor($TaskType)] = $TaskType->description;
+            }
+            $core = $data;
+            $hook = $advanced ? $advancedHook : $basicHook;
+            if ($hook) {
+                self::$HookManager->processEvent($hook, ['data' => &$data]);
+            }
+            foreach ($data as $link => $description) {
+                $parts[$part][] = [
+                    'anchor' => (string)$link,
+                    'description' => $description,
+                    'core' => array_key_exists($link, $core)
+                        && $core[$link] === $description
+                ];
+            }
+            unset($data);
+        }
+        foreach ($power as $link => $description) {
+            $parts['power'][] = [
+                'anchor' => (string)$link,
+                'description' => $description,
+                'core' => true
+            ];
+        }
+
+        return $parts;
+    }
+
+    /**
+     * The table of the Tasks tab of a host or a group, with its filter.
+     *
+     * $.registerTaskTable() in fog.common.js makes it a DataTable, and the
+     * page's own script binds the links. The CSS of .fog-task-types draws the
+     * link on one line: its markup is what the hooks have always received.
+     *
+     * @param string        $node         'host' or 'group', for the IDs and
+     *                                    the address of a link.
+     * @param array         $access       ttIsAccess values to include.
+     * @param string        $basicHook    Event fired with the basic rows.
+     * @param string        $advancedHook Event fired with the advanced rows.
+     * @param callable|null $powerAnchor  See taskTypeRows().
+     *
+     * @return string
+     */
+    protected function taskTypeTable(
+        $node,
+        array $access,
+        $basicHook,
+        $advancedHook,
+        ?callable $powerAnchor = null
+    ) {
+        global $id;
+
+        $parts = $this->taskTypeRows(
+            $access,
+            function ($TaskType) use ($node, $id) {
+                return '<a href="?node=' . $node . '&sub=deploy&id='
+                    . $id
+                    . '&type='
+                    . $TaskType->id
+                    . '" class="taskitem"><i class="fas fa-'
+                    . \Initiator::e($TaskType->icon)
+                    . ' fa-2x"></i><br/>'
+                    . \Initiator::e($TaskType->name)
+                    . '</a>';
+            },
+            $basicHook,
+            $advancedHook,
+            $powerAnchor,
+            true
+        );
+        $names = [
+            'basic' => _('Basic'),
+            'power' => _('Power'),
+            'advanced' => _('Advanced')
+        ];
+        $options = '<option value="all" selected>' . _('All') . '</option>';
+        $body = '';
+        foreach (array_keys($names) as $order => $part) {
+            if (!$parts[$part]) {
+                continue;
+            }
+            $options .= '<option value="' . $part . '">' . $names[$part] . '</option>';
+            foreach ($parts[$part] as $row) {
+                $body .= '<tr data-category="' . $part . '">'
+                    . '<td class="fog-task-type">' . $row['anchor'] . '</td>'
+                    . '<td data-order="' . $order . '">' . $names[$part] . '</td>'
+                    . self::_taskDescriptionCell($row)
+                    . '</tr>';
+            }
+        }
+        $table = $node . '-tasks-table';
+
+        return '<div class="row mb-3"><div class="col-sm-4">'
+            . '<label class="form-label" for="' . $table . '-category">'
+            . _('Category')
+            . '</label>'
+            . '<select id="' . $table . '-category" class="form-select" '
+            . 'autocomplete="off">' . $options . '</select>'
+            . '</div></div>'
+            . '<table id="' . $table . '" class="display table table-bordered '
+            . 'table-striped fog-task-types"><thead><tr>'
+            . '<th scope="col" width="25%">' . _('Task') . '</th>'
+            . '<th scope="col" width="12%">' . _('Category') . '</th>'
+            . '<th scope="col">' . _('Description') . '</th>'
+            . '</tr></thead><tbody>' . $body . '</tbody></table>';
+    }
+
+    /**
+     * The Description cell of one task: its first sentence, and a button for
+     * the whole text when there is more.
+     *
+     * The description of a hook row can be HTML. The <template> keeps it as
+     * it is for the child row. A short one with a tag gets the button too, or
+     * a link in it would be lost.
+     *
+     * @param array $row One row of taskTypeRows().
+     *
+     * @return string
+     */
+    private static function _taskDescriptionCell(array $row)
+    {
+        $whole = (string)$row['description'];
+        $text = $whole;
+        if ($row['core']) {
+            $whole = \Initiator::e($whole);
+        } else {
+            // A line break or the end of a block keeps two words apart.
+            $text = html_entity_decode(
+                strip_tags(preg_replace('#<(?:br|/(?:p|div|li|h\d))\b#i', ' $0', $whole)),
+                ENT_QUOTES | ENT_HTML5,
+                'UTF-8'
+            );
+        }
+        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+        $short = self::_firstSentence($text);
+        // Escaped two times: DataTables takes the tags out of a search value,
+        // and decodes one with an "&" through innerHTML. So the value itself
+        // has to be HTML.
+        $cell = '<td data-search="'
+            . htmlspecialchars(\Initiator::e($text), ENT_QUOTES, 'UTF-8')
+            . '">' . \Initiator::e($short);
+        if ($short !== $text || strip_tags($whole) !== $whole) {
+            $cell .= ' <button type="button" class="btn btn-sm btn-link p-0'
+                . ' fog-task-more" aria-expanded="false" aria-label="'
+                . \Initiator::e(sprintf(
+                    _('Show the whole description of %s'),
+                    trim(strip_tags($row['anchor']))
+                ))
+                . '"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>'
+                . '<template>' . $whole . '</template>';
+        }
+
+        return $cell . '</td>';
+    }
+
+    /**
+     * The first sentence of a text, or its start when that sentence is long.
+     *
+     * @param string $text Plain text, with single spaces.
+     *
+     * @return string
+     */
+    private static function _firstSentence($text)
+    {
+        $max = 160;
+        $end = mb_strlen($text, 'UTF-8');
+        foreach (['. ', '! ', '? '] as $mark) {
+            $at = mb_strpos($text, $mark, 0, 'UTF-8');
+            if (false !== $at) {
+                $end = min($end, $at + 1);
+            }
+        }
+        if ($end <= $max) {
+            return mb_substr($text, 0, $end, 'UTF-8');
+        }
+        // One more character: a word can end right at the limit.
+        $space = mb_strrpos(mb_substr($text, 0, $max + 1, 'UTF-8'), ' ', 0, 'UTF-8');
+        // A language without spaces has none near the limit.
+        return mb_substr($text, 0, $space > $max / 2 ? $space : $max, 'UTF-8') . '…';
     }
 
     /**

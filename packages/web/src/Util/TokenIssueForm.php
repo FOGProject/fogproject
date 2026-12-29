@@ -51,6 +51,13 @@ final class TokenIssueForm
     const MODE_FULL = 'full';
     const MODE_READONLY = 'readonly';
     const MODE_CUSTOM = 'custom';
+    /**
+     * The actions with a column of their own in a permission grid. Every
+     * other action is a labeled box in the column Other.
+     *
+     * @var array
+     */
+    const COLUMNS = ['view', 'create', 'edit', 'delete', 'task'];
 
     /**
      * Every permission string the Custom list offers.
@@ -94,6 +101,22 @@ final class TokenIssueForm
     }
 
     /**
+     * The name of a permission area, with what it grants small below it.
+     *
+     * For this grid and for the Permissions tab of a role.
+     *
+     * @param string $node the registry node
+     *
+     * @return string
+     */
+    public static function areaName($node)
+    {
+        $help = Authorization::permNodeHelp()[$node] ?? '';
+        return \Initiator::e(Authorization::permNodeLabels()[$node] ?? ucfirst($node))
+            . ('' === $help ? '' : '<small class="text-muted d-block">' . \Initiator::e($help) . '</small>');
+    }
+
+    /**
      * The permission grid of a Custom list: area rows by action columns, as
      * in the role editor, with an All column first (the row's 'node.*').
      *
@@ -126,7 +149,6 @@ final class TokenIssueForm
     ) {
         $offered = array_flip($choices);
         $can = array_flip($grantable);
-        $nodeLabels = Authorization::permNodeLabels();
         $actionLabels = Authorization::permActionLabels();
         $registry = Authorization::registry();
         // The task type actions are ttIDs: they go in the Other cell of
@@ -134,7 +156,7 @@ final class TokenIssueForm
         $typeIDs = array_map('strval', (array)($registry['tasktype'] ?? []));
         $typeNames = Authorization::taskTypeNames();
         unset($registry['tasktype']);
-        $columns = ['view', 'create', 'edit', 'delete', 'task'];
+        $columns = self::COLUMNS;
         $rows = [];
         foreach ($registry as $node => $nodeActions) {
             if (isset($offered[$node . '.*'])) {
@@ -200,7 +222,7 @@ final class TokenIssueForm
             . '</tr></thead><tbody>';
         foreach ($rows as $node => $nodeActions) {
             $html .= '<tr><td>'
-                . \Initiator::e($nodeLabels[$node] ?? ucfirst($node))
+                . self::areaName($node)
                 . '</td><td class="text-center">'
                 . $box($node . '.*', $idPrefix . '-' . $node . '-all', 'scope-all scope-box', $admin)
                 . '</td>';
