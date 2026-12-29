@@ -125,6 +125,7 @@ final class TokenIssueForm
         $offered = array_flip($choices);
         $can = array_flip($grantable);
         $nodeLabels = Authorization::permNodeLabels();
+        $pluginTitles = FOGPage::pluginMenuTitles();
         $actionLabels = Authorization::permActionLabels();
         $registry = Authorization::registry();
         // The task type actions are ttIDs: they go in the Other cell of
@@ -180,7 +181,9 @@ final class TokenIssueForm
             . '</tr></thead><tbody>';
         foreach ($rows as $node => $nodeActions) {
             $html .= '<tr><td>'
-                . \Initiator::e($nodeLabels[$node] ?? ucfirst($node))
+                . \Initiator::e(
+                    $nodeLabels[$node] ?? $pluginTitles[$node] ?? ucfirst($node)
+                )
                 . '</td><td class="text-center">'
                 . $box($node . '.*', $idPrefix . '-' . $node . '-all', 'scope-all scope-box')
                 . '</td>';

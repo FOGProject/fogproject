@@ -1086,9 +1086,10 @@ class Authorization extends FOGBase
      * Display labels for registry nodes: the role editor's matrix rows and
      * the Custom grid of an API token or OAuth client.
      *
-     * Every core node has one. A plugin node has none and reads as
-     * ucfirst() of its name. A node that grants something wide carries a
-     * short parenthetical saying what.
+     * Every core node has one. A plugin node has none: it reads as the title
+     * of its menu entry (FOGPage::pluginMenuTitles()), else as ucfirst() of
+     * its name. A node that grants something wide carries a short
+     * parenthetical saying what.
      *
      * @return array registry node => label
      */

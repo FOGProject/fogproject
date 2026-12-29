@@ -1013,6 +1013,32 @@ abstract class FOGPage extends FOGBase
         return $main;
     }
     /**
+     * The menu titles that plugins give their own nodes.
+     *
+     * For a label only. The permission filter of the sidebar does not apply:
+     * a role names an area that the viewer cannot open.
+     *
+     * @return array node => title
+     */
+    public static function pluginMenuTitles()
+    {
+        $menu = [];
+        $hookMenu = [];
+        self::$HookManager->processEvent(
+            'MAIN_MENU_DATA',
+            [
+                'main' => &$menu,
+                'hook_main' => &$hookMenu
+            ]
+        );
+        return array_map(
+            static function ($entry) {
+                return $entry[0];
+            },
+            $hookMenu
+        );
+    }
+    /**
      * Builds the menu structure.
      *
      * @param array $menu     The links to build upon.
