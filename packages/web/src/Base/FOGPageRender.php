@@ -181,7 +181,7 @@ trait FOGPageRender
         echo '<div class="card-footer">';
         // Without the button there is nothing to open this, and the confirm
         // modal's own Remove would post the same confirmdel if it were reached.
-        echo $allowRemove ? $this->assocDelModal($delItem) : '';
+        echo $allowRemove ? $this->assocDelModal($delItem, $noun) : '';
         echo $createModal;
         echo '</div>';
         echo '</div>';
