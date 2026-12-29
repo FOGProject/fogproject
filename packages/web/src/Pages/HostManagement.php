@@ -10503,22 +10503,9 @@ class HostManagement extends FOGPage
      */
     public function hostTasks()
     {
-        global $id;
-
-        $accordion = $this->taskTypeAccordion(
+        $table = $this->taskTypeTable(
+            'host',
             ['host', 'both'],
-            function ($TaskType) use ($id) {
-                return '<a href="?node=host&sub=deploy&id='
-                    . $id
-                    . '&type='
-                    . $TaskType->id
-                    . '" class="taskitem"><i class="fas fa-'
-                    . $TaskType->icon
-                    . ' fa-2x"></i><br/>'
-                    . $TaskType->name
-                    . '</a>';
-            },
-            'taskAccordian',
             'HOST_BASICTASKS_DATA',
             'HOST_ADVANCEDTASKS_DATA',
             function ($action, $label, $icon) {
@@ -10561,7 +10548,7 @@ class HostManagement extends FOGPage
         // No ID: the tab pane has host-tasks (#3709).
         echo '<div class="card">';
         echo '<div class="card-body">';
-        echo $accordion;
+        echo $table;
         echo '</div>';
         echo '<div class="card-footer">';
         echo $taskModal;
