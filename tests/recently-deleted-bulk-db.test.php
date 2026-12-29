@@ -52,11 +52,17 @@ if ('1' === getenv('SNAP_CHILD')) {
     $grants = explode(',', (string)(getenv('BIN_GRANTS') ?: '*'));
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $grants]);
     $_SESSION['_csrf_token'] = 'test-token';
-    // A plugin whose rows belong to a menu item and to a note set.
+    // A plugin whose notes belong to a menu item and to a note set. A note has
+    // lines, and a line has marks.
     $relations = SchemaReconciler::constraints();
-    foreach (['mnMenuID' => ['pxeMenu', 'pxeID'], 'mnSetID' => ['menuNoteSets', 'msID']] as $key => $parent) {
+    foreach ([
+        ['menuNotes', 'mnMenuID', 'pxeMenu', 'pxeID'],
+        ['menuNotes', 'mnSetID', 'menuNoteSets', 'msID'],
+        ['menuNoteLines', 'mlNoteID', 'menuNotes', 'mnID'],
+        ['menuNoteMarks', 'mkLineID', 'menuNoteLines', 'mlID']
+    ] as $key) {
         $relations[] = [
-            'child' => 'menuNotes', 'column' => $key, 'parent' => $parent[0], 'pcolumn' => $parent[1],
+            'child' => $key[0], 'column' => $key[1], 'parent' => $key[2], 'pcolumn' => $key[3],
             'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'menunotes'
         ];
     }
@@ -307,10 +313,17 @@ $pdo->exec('CREATE TABLE menuNoteSets (msID INT NOT NULL PRIMARY KEY) ENGINE=Inn
 $pdo->exec('CREATE TABLE menuNotes (mnID INT NOT NULL PRIMARY KEY, mnMenuID MEDIUMINT NOT NULL, mnSetID INT NOT NULL,'
     . ' CONSTRAINT fk_menuNotes_mnMenuID FOREIGN KEY (mnMenuID) REFERENCES pxeMenu (pxeID) ON DELETE CASCADE,'
     . ' CONSTRAINT fk_menuNotes_mnSetID FOREIGN KEY (mnSetID) REFERENCES menuNoteSets (msID) ON DELETE CASCADE) ENGINE=InnoDB');
+$pdo->exec('CREATE TABLE menuNoteLines (mlID INT NOT NULL PRIMARY KEY, mlNoteID INT NOT NULL,'
+    . ' CONSTRAINT fk_menuNoteLines_mlNoteID FOREIGN KEY (mlNoteID) REFERENCES menuNotes (mnID) ON DELETE CASCADE) ENGINE=InnoDB');
+$pdo->exec('CREATE TABLE menuNoteMarks (mkID INT NOT NULL PRIMARY KEY, mkLineID INT NOT NULL,'
+    . ' CONSTRAINT fk_menuNoteMarks_mkLineID FOREIGN KEY (mkLineID) REFERENCES menuNoteLines (mlID) ON DELETE CASCADE) ENGINE=InnoDB');
 $pdo->exec('INSERT INTO menuNoteSets VALUES (1),(2)');
 $pdo->exec('UPDATE pxeMenu SET pxeDefault=0');
 $pdo->exec("INSERT INTO pxeMenu (pxeID,pxeName,pxeDefault) VALUES (440,'menu 440',1),(441,'menu 441',0)");
 $pdo->exec('INSERT INTO menuNotes VALUES (1,440,1),(2,440,2),(3,441,1)');
+// Note 2 cannot come back: with it go lines 2 and 3, and mark 2.
+$pdo->exec('INSERT INTO menuNoteLines VALUES (1,1),(2,2),(3,2)');
+$pdo->exec('INSERT INTO menuNoteMarks VALUES (1,1),(2,2)');
 $entries = [];
 foreach ([440, 441] as $id) {
     wsafeRequest(__FILE__, $db, 'POST', '/fog/management/index.php', '', ['BIN_PAGE' => 'delete', 'BIN_ID' => (string)$id], false);
@@ -326,7 +339,11 @@ $seen = $restore($entries);
 $t->check(
     'a menu item says how many plugin rows did not come back, after the note about the default: ' . $show($seen, $entries),
     'Restored menu 440. It is not the default item, because another item is now the default.'
-        . ' Saved plugin rows that were not restored: 1.' === (json_decode($seen['body'][$entries[0]], true)['msg'] ?? null)
+        . ' Saved plugin rows that were not restored: 4.' === (json_decode($seen['body'][$entries[0]], true)['msg'] ?? null)
+);
+$t->check(
+    'and the rows below a note that came back are there',
+    '1' === $column('SELECT mlID FROM menuNoteLines') && '1' === $column('SELECT mkID FROM menuNoteMarks')
 );
 $t->check(
     'and a menu item whose plugin rows all came back says nothing more: ' . $show($seen, $entries),

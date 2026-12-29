@@ -510,6 +510,21 @@ async function purging(rows, ids) {
   confirm(p);
   same('Delete permanently in the fade-out does not turn Confirm on', [true, 0], [await isGone(p), p.sent.length]);
 
+  // The keyboard still reaches the page behind the dialog while it fades in.
+  const targets = function(q) { return q.sent.map(function(one) { return one.to; }); };
+  p = await open(ROWS, true);
+  await p.tick([1, 2]);
+  await fadingIn(p);
+  p.click('#recycleBinRestore');
+  confirm(p);
+  same('a restore behind the dialog, then Confirm: no delete beside it', [SHARED + 'restore'], targets(p));
+  p = await open(ROWS, true);
+  await p.tick([1, 2]);
+  await fadingIn(p);
+  p.click('#confirmRecycleBinPurge');
+  p.$('#recycleBinRestore').trigger('click');
+  same('Confirm, then Restore behind the dialog: no restore beside it', [[SHARED + 'purge'], 0], [targets(p), p.stop().length]);
+
   // --------------------------------------------------------- the filter, 90 rows
   const many = [];
   for (let i = 1; i <= 90; i++) {

@@ -184,16 +184,20 @@
 
   filter.on('change', reload);
   restore.on('click', function() {
-    var progress = $('<span class="me-2" role="status"></span>'),
-      stop = $('<button type="button" class="btn btn-outline-secondary"></button>').text(t('stop')),
-      running = $('<span class="float-start ms-3"></span>').append(progress, stop).insertAfter(restore),
-      // Newest deletion first, so each item comes back into the state that it
-      // left. The ID counts up, and deletedAt has whole seconds only.
-      restoreRun = run('restore', ticked().sort(function(a, b) {
-        return b.id - a.id;
-      }), progress, function() {
-        running.remove();
-      });
+    var progress, stop, running, restoreRun;
+    if (busy) {
+      return;
+    }
+    progress = $('<span class="me-2" role="status"></span>');
+    stop = $('<button type="button" class="btn btn-outline-secondary"></button>').text(t('stop'));
+    running = $('<span class="float-start ms-3"></span>').append(progress, stop).insertAfter(restore);
+    // Newest deletion first, so each item comes back into the state that it
+    // left. The ID counts up, and deletedAt has whole seconds only.
+    restoreRun = run('restore', ticked().sort(function(a, b) {
+      return b.id - a.id;
+    }), progress, function() {
+      running.remove();
+    });
     stop.on('click', function() {
       stop.prop('disabled', true);
       restoreRun.stop();
@@ -216,7 +220,8 @@
     purgeModal.modal('show');
   });
   purgeConfirm.on('click', function() {
-    if (canceled) {
+    // The keyboard can start a restore behind the dialog while it fades in.
+    if (canceled || busy) {
       return;
     }
     purgeConfirm.prop('disabled', true);
