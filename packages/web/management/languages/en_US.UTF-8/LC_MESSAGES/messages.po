@@ -2269,6 +2269,9 @@ msgstr "An image name is required!"
 msgid "A set of boot media holds the three files a WinPE client loads: a BCD store, boot.sdi and boot.wim. A set shows Ready only when all three files are stored."
 msgstr ""
 
+msgid "A setting uses {name}. Point that setting at another file first."
+msgstr ""
+
 msgid "A share can be turned on or off."
 msgstr ""
 
@@ -5927,6 +5930,10 @@ msgid "Choose the networks from the list."
 msgstr " | This is not the primary group"
 
 #, fuzzy
+msgid "Choose the setting that points at {name}."
+msgstr "Image is not enabled"
+
+#, fuzzy
 msgid "Choose the target disk at the client"
 msgstr " | This is not the primary group"
 
@@ -7751,8 +7758,16 @@ msgid "Delete associated hosts"
 msgstr "Delete Selected"
 
 #, fuzzy
+msgid "Delete boot files"
+msgstr "Delete file data"
+
+#, fuzzy
 msgid "Delete files and change engine"
 msgstr "Host Registration"
+
+#, fuzzy
+msgid "Delete from the boot directory? This cannot be undone."
+msgstr "Could not read temp file"
 
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr ""
@@ -9441,6 +9456,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
+msgstr ""
+
+msgid "FOG needs {name} for the boot menu."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -13138,6 +13156,10 @@ msgstr "Create New %s"
 msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
 msgstr ""
 
+#, fuzzy
+msgid "Keep selected"
+msgstr "Delete Selected"
+
 msgid "Keep the script password check"
 msgstr ""
 
@@ -15750,6 +15772,9 @@ msgid "No server that holds this image can serve it over HTTPS"
 msgstr ""
 
 msgid "No server that holds this image can serve it over HTTPS."
+msgstr ""
+
+msgid "No setting can use an unclassified file."
 msgstr ""
 
 msgid "No settings match your search."
@@ -20808,7 +20833,15 @@ msgid "Select one or more enabled rows"
 msgstr "Failed to create Host"
 
 #, fuzzy
+msgid "Select one or more files that are not kept"
+msgstr "Failed to create Host"
+
+#, fuzzy
 msgid "Select one or more images whose local copy changed"
+msgstr "Failed to create Host"
+
+#, fuzzy
+msgid "Select one or more kept files"
 msgstr "Failed to create Host"
 
 #, fuzzy
@@ -21249,8 +21282,8 @@ msgid "Set Storage Group as Primary for Snapins"
 msgstr "Storage Group Name"
 
 #, fuzzy
-msgid "Set as"
-msgstr "Service update failed"
+msgid "Set as default"
+msgstr "Update Printer"
 
 #, fuzzy
 msgid "Set by the installer"
@@ -22382,8 +22415,9 @@ msgstr ""
 msgid "Stop"
 msgstr ""
 
-msgid "Stop keeping"
-msgstr ""
+#, fuzzy
+msgid "Stop keeping selected"
+msgstr "Snapin updated"
 
 msgid "Stop managing (leave installed)"
 msgstr ""
@@ -24308,6 +24342,9 @@ msgstr "Storage Group Updated"
 #, fuzzy
 msgid "The cached manifest is missing on the FOG server"
 msgstr "There are no snapins on this server."
+
+msgid "The caller also needs tasktype.*. A list of single task types is not enough; without tasktype.* the answer is 403."
+msgstr ""
 
 msgid "The caller must also hold bundle.edit and must not be limited to sites. Otherwise the answer is 403 and nothing is written."
 msgstr ""
@@ -33485,8 +33522,9 @@ msgstr ""
 msgid "runs as root on every deploy"
 msgstr "has been destroyed"
 
-msgid "same contents as"
-msgstr ""
+#, fuzzy
+msgid "same contents as {names}"
+msgstr "Please enter a valid hostname"
 
 msgid "sealed under another server's key; type it again"
 msgstr ""
@@ -33973,6 +34011,9 @@ msgstr ""
 #, fuzzy
 msgid "{folder} on {node} (this storage node is not in a storage group of the image)"
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
+msgid "{name} is kept. Stop keeping it first."
+msgstr ""
 
 #, fuzzy
 #~ msgid " to login"
@@ -35305,6 +35346,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 
 #~ msgid "Session timeout"
 #~ msgstr "Session timeout"
+
+#, fuzzy
+#~ msgid "Set as"
+#~ msgstr "Service update failed"
 
 #, fuzzy
 #~ msgid "Short Name"

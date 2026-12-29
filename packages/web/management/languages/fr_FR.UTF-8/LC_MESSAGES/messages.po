@@ -2244,6 +2244,10 @@ msgstr "Le nom de l'autorisation est obligatoire."
 msgid "A set of boot media holds the three files a WinPE client loads: a BCD store, boot.sdi and boot.wim. A set shows Ready only when all three files are stored."
 msgstr ""
 
+#, fuzzy
+msgid "A setting uses {name}. Point that setting at another file first."
+msgstr "%s est déjà utilisé comme %s. Faites d’abord pointer cet élément vers un autre fichier."
+
 msgid "A share can be turned on or off."
 msgstr ""
 
@@ -5734,6 +5738,10 @@ msgid "Choose the networks from the list."
 msgstr "Ce n'est pas le maître de ce groupe"
 
 #, fuzzy
+msgid "Choose the setting that points at {name}."
+msgstr "L'image n'est pas activée."
+
+#, fuzzy
 msgid "Choose the target disk at the client"
 msgstr "Ce n'est pas le maître de ce groupe"
 
@@ -7435,8 +7443,16 @@ msgid "Delete associated hosts"
 msgstr "Supprimer les hôtes associés"
 
 #, fuzzy
+msgid "Delete boot files"
+msgstr "Échec de la suppression"
+
+#, fuzzy
 msgid "Delete files and change engine"
 msgstr "Enregistrement de l'hôte"
+
+#, fuzzy
+msgid "Delete from the boot directory? This cannot be undone."
+msgstr "Cela est irréversible."
 
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr ""
@@ -9039,6 +9055,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
+msgstr ""
+
+msgid "FOG needs {name} for the boot menu."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -12454,6 +12473,10 @@ msgstr "Créer une nouvelle tâche de session"
 msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
 msgstr ""
 
+#, fuzzy
+msgid "Keep selected"
+msgstr "Supprimer la sélection"
+
 msgid "Keep the script password check"
 msgstr ""
 
@@ -14894,6 +14917,9 @@ msgid "No server that holds this image can serve it over HTTPS"
 msgstr ""
 
 msgid "No server that holds this image can serve it over HTTPS."
+msgstr ""
+
+msgid "No setting can use an unclassified file."
 msgstr ""
 
 msgid "No settings match your search."
@@ -19722,7 +19748,15 @@ msgid "Select one or more enabled rows"
 msgstr "La purge des données anciennes a supprimé des lignes de"
 
 #, fuzzy
+msgid "Select one or more files that are not kept"
+msgstr "La purge des données anciennes a supprimé des lignes de"
+
+#, fuzzy
 msgid "Select one or more images whose local copy changed"
+msgstr "La purge des données anciennes a supprimé des lignes de"
+
+#, fuzzy
+msgid "Select one or more kept files"
 msgstr "La purge des données anciennes a supprimé des lignes de"
 
 #, fuzzy
@@ -20143,8 +20177,9 @@ msgstr "Définir le groupe de stockage comme principal pour les images"
 msgid "Set Storage Group as Primary for Snapins"
 msgstr "Définir le groupe de stockage comme principal pour les snapins"
 
-msgid "Set as"
-msgstr "Définir comme"
+#, fuzzy
+msgid "Set as default"
+msgstr "Ne plus utiliser la valeur par défaut"
 
 #, fuzzy
 msgid "Set by the installer"
@@ -21182,7 +21217,8 @@ msgstr ""
 msgid "Stop"
 msgstr ""
 
-msgid "Stop keeping"
+#, fuzzy
+msgid "Stop keeping selected"
 msgstr "Ne plus conserver"
 
 msgid "Stop managing (leave installed)"
@@ -23000,6 +23036,9 @@ msgstr "Le groupe ne possède aucun nœud maître activé."
 #, fuzzy
 msgid "The cached manifest is missing on the FOG server"
 msgstr "qu’occupe cette image sur le serveur."
+
+msgid "The caller also needs tasktype.*. A list of single task types is not enough; without tasktype.* the answer is 403."
+msgstr ""
 
 msgid "The caller must also hold bundle.edit and must not be limited to sites. Otherwise the answer is 403 and nothing is written."
 msgstr ""
@@ -32006,7 +32045,8 @@ msgstr "ligne(s)"
 msgid "runs as root on every deploy"
 msgstr "Arrêt après déploiement"
 
-msgid "same contents as"
+#, fuzzy
+msgid "same contents as {names}"
 msgstr "même contenu que"
 
 msgid "sealed under another server's key; type it again"
@@ -32469,6 +32509,10 @@ msgstr ""
 #, fuzzy
 msgid "{folder} on {node} (this storage node is not in a storage group of the image)"
 msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
+
+#, fuzzy
+msgid "{name} is kept. Stop keeping it first."
+msgstr "%s est marqué pour conservation. Désactivez d’abord cette protection."
 
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr " * La réplication des snapins est globalement désactivée."
@@ -33881,6 +33925,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 #~ msgid "Session timeout"
 #~ msgstr "Expiration de la session"
+
+#~ msgid "Set as"
+#~ msgstr "Définir comme"
 
 #~ msgid "Setup Mode -- shown as \"Custom\" or \"Custom mode\" in most firmware menus -- is the state a machine is in when its platform key has been cleared, and it is the only state in which these databases can be written. Turning Secure Boot OFF is not the same thing and does not help: a machine with Secure Boot disabled still has a platform key, and still refuses the write. Look for \"Custom mode\", \"Erase all Secure Boot settings\" or \"Clear Secure Boot keys\" in the firmware."
 #~ msgstr "Le mode de configuration (affiché comme « Personnalisé » ou « Mode personnalisé » dans la plupart des menus du firmware) correspond à l'état d'une machine lorsque sa clé de plateforme a été effacée. C'est le seul état dans lequel ces bases de données peuvent être écrites. Désactiver le démarrage sécurisé est inefficace : une machine dont le démarrage sécurisé est désactivé possède toujours une clé de plateforme et refuse toujours l'écriture. Recherchez « Mode personnalisé », « Effacer tous les paramètres de démarrage sécurisé » ou « Effacer les clés de démarrage sécurisé » dans le firmware."

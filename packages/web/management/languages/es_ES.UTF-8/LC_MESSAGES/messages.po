@@ -2266,6 +2266,9 @@ msgstr "Se requiere un nombre de imagen!"
 msgid "A set of boot media holds the three files a WinPE client loads: a BCD store, boot.sdi and boot.wim. A set shows Ready only when all three files are stored."
 msgstr ""
 
+msgid "A setting uses {name}. Point that setting at another file first."
+msgstr ""
+
 msgid "A share can be turned on or off."
 msgstr ""
 
@@ -5935,6 +5938,10 @@ msgid "Choose the networks from the list."
 msgstr "No hay grupos en este servidor."
 
 #, fuzzy
+msgid "Choose the setting that points at {name}."
+msgstr "La imagen no está habilitada"
+
+#, fuzzy
 msgid "Choose the target disk at the client"
 msgstr "No hay grupos en este servidor."
 
@@ -7762,8 +7769,16 @@ msgid "Delete associated hosts"
 msgstr "Eliminar seleccionado"
 
 #, fuzzy
+msgid "Delete boot files"
+msgstr "Eliminar los datos del archivo"
+
+#, fuzzy
 msgid "Delete files and change engine"
 msgstr "Lista de host"
+
+#, fuzzy
+msgid "Delete from the boot directory? This cannot be undone."
+msgstr "No se pudo leer el archivo temporal"
 
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr ""
@@ -9458,6 +9473,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
+msgstr ""
+
+msgid "FOG needs {name} for the boot menu."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -13183,6 +13201,10 @@ msgstr "Crear nuevo grupo"
 msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
 msgstr ""
 
+#, fuzzy
+msgid "Keep selected"
+msgstr "Eliminar seleccionado"
+
 msgid "Keep the script password check"
 msgstr ""
 
@@ -15801,6 +15823,9 @@ msgid "No server that holds this image can serve it over HTTPS"
 msgstr ""
 
 msgid "No server that holds this image can serve it over HTTPS."
+msgstr ""
+
+msgid "No setting can use an unclassified file."
 msgstr ""
 
 msgid "No settings match your search."
@@ -20867,7 +20892,15 @@ msgid "Select one or more enabled rows"
 msgstr "No se pudo crear la tarea"
 
 #, fuzzy
+msgid "Select one or more files that are not kept"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy
 msgid "Select one or more images whose local copy changed"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy
+msgid "Select one or more kept files"
 msgstr "No se pudo crear la tarea"
 
 #, fuzzy
@@ -21309,8 +21342,8 @@ msgid "Set Storage Group as Primary for Snapins"
 msgstr "Nombre del grupo de almacenamiento"
 
 #, fuzzy
-msgid "Set as"
-msgstr "actualización de servicio no pudo"
+msgid "Set as default"
+msgstr "Actualizar impresora"
 
 #, fuzzy
 msgid "Set by the installer"
@@ -22449,8 +22482,9 @@ msgstr ""
 msgid "Stop"
 msgstr ""
 
-msgid "Stop keeping"
-msgstr ""
+#, fuzzy
+msgid "Stop keeping selected"
+msgstr "Nombre snapin"
 
 msgid "Stop managing (leave installed)"
 msgstr ""
@@ -24383,6 +24417,9 @@ msgstr "Nombre del grupo de almacenamiento"
 #, fuzzy
 msgid "The cached manifest is missing on the FOG server"
 msgstr "No hay grupos en este servidor."
+
+msgid "The caller also needs tasktype.*. A list of single task types is not enough; without tasktype.* the answer is 403."
+msgstr ""
 
 msgid "The caller must also hold bundle.edit and must not be limited to sites. Otherwise the answer is 403 and nothing is written."
 msgstr ""
@@ -33557,8 +33594,9 @@ msgstr ""
 msgid "runs as root on every deploy"
 msgstr "Deben estar cifrados"
 
-msgid "same contents as"
-msgstr ""
+#, fuzzy
+msgid "same contents as {names}"
+msgstr "Por favor introduce un nombre de sesión"
 
 msgid "sealed under another server's key; type it again"
 msgstr ""
@@ -34043,6 +34081,9 @@ msgstr ""
 #, fuzzy
 msgid "{folder} on {node} (this storage node is not in a storage group of the image)"
 msgstr "Grupo de almacenamiento primaria"
+
+msgid "{name} is kept. Stop keeping it first."
+msgstr ""
 
 #, fuzzy
 #~ msgid " to login"
@@ -35371,6 +35412,10 @@ msgstr "Grupo de almacenamiento primaria"
 #, fuzzy
 #~ msgid "Session timeout"
 #~ msgstr "Nombre de sesión"
+
+#, fuzzy
+#~ msgid "Set as"
+#~ msgstr "actualización de servicio no pudo"
 
 #, fuzzy
 #~ msgid "Short Name"

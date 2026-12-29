@@ -2172,6 +2172,9 @@ msgstr ""
 msgid "A set of boot media holds the three files a WinPE client loads: a BCD store, boot.sdi and boot.wim. A set shows Ready only when all three files are stored."
 msgstr ""
 
+msgid "A setting uses {name}. Point that setting at another file first."
+msgstr ""
+
 msgid "A share can be turned on or off."
 msgstr ""
 
@@ -5337,6 +5340,9 @@ msgstr ""
 msgid "Choose the networks from the list."
 msgstr ""
 
+msgid "Choose the setting that points at {name}."
+msgstr ""
+
 msgid "Choose the target disk at the client"
 msgstr ""
 
@@ -6882,7 +6888,13 @@ msgstr ""
 msgid "Delete associated hosts"
 msgstr ""
 
+msgid "Delete boot files"
+msgstr ""
+
 msgid "Delete files and change engine"
+msgstr ""
+
+msgid "Delete from the boot directory? This cannot be undone."
 msgstr ""
 
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
@@ -8366,6 +8378,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
+msgstr ""
+
+msgid "FOG needs {name} for the boot menu."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -11539,6 +11554,9 @@ msgstr ""
 msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
 msgstr ""
 
+msgid "Keep selected"
+msgstr ""
+
 msgid "Keep the script password check"
 msgstr ""
 
@@ -13745,6 +13763,9 @@ msgid "No server that holds this image can serve it over HTTPS"
 msgstr ""
 
 msgid "No server that holds this image can serve it over HTTPS."
+msgstr ""
+
+msgid "No setting can use an unclassified file."
 msgstr ""
 
 msgid "No settings match your search."
@@ -18123,7 +18144,13 @@ msgstr ""
 msgid "Select one or more enabled rows"
 msgstr ""
 
+msgid "Select one or more files that are not kept"
+msgstr ""
+
 msgid "Select one or more images whose local copy changed"
+msgstr ""
+
+msgid "Select one or more kept files"
 msgstr ""
 
 msgid "Select one or more linked images"
@@ -18496,7 +18523,7 @@ msgstr ""
 msgid "Set Storage Group as Primary for Snapins"
 msgstr ""
 
-msgid "Set as"
+msgid "Set as default"
 msgstr ""
 
 msgid "Set by the installer"
@@ -19461,7 +19488,7 @@ msgstr ""
 msgid "Stop"
 msgstr ""
 
-msgid "Stop keeping"
+msgid "Stop keeping selected"
 msgstr ""
 
 msgid "Stop managing (leave installed)"
@@ -21102,6 +21129,9 @@ msgid "The cache or file is unavailable."
 msgstr ""
 
 msgid "The cached manifest is missing on the FOG server"
+msgstr ""
+
+msgid "The caller also needs tasktype.*. A list of single task types is not enough; without tasktype.* the answer is 403."
 msgstr ""
 
 msgid "The caller must also hold bundle.edit and must not be limited to sites. Otherwise the answer is 403 and nothing is written."
@@ -29217,7 +29247,7 @@ msgstr ""
 msgid "runs as root on every deploy"
 msgstr ""
 
-msgid "same contents as"
+msgid "same contents as {names}"
 msgstr ""
 
 msgid "sealed under another server's key; type it again"
@@ -29654,4 +29684,7 @@ msgid "{folder} on {node}"
 msgstr ""
 
 msgid "{folder} on {node} (this storage node is not in a storage group of the image)"
+msgstr ""
+
+msgid "{name} is kept. Stop keeping it first."
 msgstr ""

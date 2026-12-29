@@ -143,6 +143,11 @@ final class V2OpenAPI extends FOGBase
     const TASK_TYPE_TEXT = 'The caller also needs the permission of the task type, `tasktype.` and its id: '
         . '`tasktype.1` for a deploy. A change of the type needs the old and the new one. An OAuth token needs it as a scope.';
     /**
+     * What an operation that changes a task type itself says (#4216).
+     */
+    const EVERY_TASK_TYPE_TEXT = 'The caller also needs `tasktype.*`. A list of single task types is not enough. '
+        . 'An OAuth token needs it as a scope.';
+    /**
      * What every operation that answers a secret says.
      */
     const SECRET_TEXT = ' No other operation answers this secret. Send an Idempotency-Key: the same request with '
@@ -454,6 +459,9 @@ final class V2OpenAPI extends FOGBase
             if ('scheduledtask' !== $class) {
                 $operation['description'] .= ' A task with `firmwareFirst` also needs `tasktype.30`.';
             }
+        }
+        if ('tasktype' === $class && in_array($op, ['create', 'replace', 'patch', 'delete'], true)) {
+            $operation['description'] = self::EVERY_TASK_TYPE_TEXT;
         }
         if ('peerExport' === $op) {
             $operation['description'] = 'Reads records with verified local ownership, in source ID order. '

@@ -121,4 +121,27 @@ $r = $post(array_merge($needed, ['tasktype.1']));
 // The image of the fixture has no storage, so the next check refuses it.
 $t->check('with it the permission passes: ' . $r['status'] . ' ' . $r['body'], 422 === $r['status'] && false !== strpos($r['body'], 'Image is not valid'));
 
+// ---- a write of a task type needs every task type (#4216).
+$typeRows = static function () use ($pdo) {
+    return json_encode($pdo->query('SELECT * FROM `taskTypes` ORDER BY `ttID`')->fetchAll(\PDO::FETCH_ASSOC));
+};
+$before = $typeRows();
+$write = static function ($method, $path, $body, array $scopes) use ($db, $token) {
+    return wsafeRequest(__FILE__, $db, $method, '/fog/api/v2/task-types' . $path, $body, ['HTTP_AUTHORIZATION' => 'Bearer ' . $token($scopes)], false);
+};
+$patch = '{"kernelArgs":"mode=changed"}';
+foreach ([['POST', '', $patch], ['PUT', '/1', $patch], ['PATCH', '/1', $patch], ['DELETE', '/1', '']] as list($method, $path, $body)) {
+    $r = $write($method, $path, $body, ['task.*', 'tasktype.1']);
+    $t->check("$method /task-types$path with one task type: 403, got " . $r['status'], 403 === $r['status']);
+    $t->check(
+        "$method /task-types$path names the scope",
+        false !== strpos((string)($r['headers']['www-authenticate'] ?? ''), 'tasktype.*')
+    );
+    $operation = $doc['paths']['/task-types' . ('' === $path ? '' : '/{id}')][strtolower($method)] ?? [];
+    $t->check("$method /task-types$path says it", false !== strpos((string)($operation['description'] ?? ''), '`tasktype.*`'));
+}
+$t->check('no task type changed', $before === $typeRows());
+$r = $write('PATCH', '/1', $patch, ['task.*', 'tasktype.*']);
+$t->check('PATCH /task-types/1 with every task type: 200, got ' . $r['status'] . ' ' . $r['body'], 200 === $r['status']);
+
 $t->finish();

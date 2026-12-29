@@ -1,5 +1,11 @@
 # The REST API is versioned by path, and the unversioned routes are frozen
 
+Amended 2026-12-29 (#4216): a write of a task type needs `tasktype.*` beside the
+`task` permission, on the unversioned routes, v1 and v2. Without it the answer is
+403. This is a security fix: a caller who may start one task type could change
+what that type does. The operations document a 403 already. Approved by the
+maintainer on 2026-12-29, for v2 too.
+
 ## Status
 
 proposed, 2026-12-10. Implemented on `feat/api-versioning`. The decisions

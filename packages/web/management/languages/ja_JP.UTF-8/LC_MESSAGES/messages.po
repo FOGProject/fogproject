@@ -2176,6 +2176,10 @@ msgstr "セッション ID は必須です。"
 msgid "A set of boot media holds the three files a WinPE client loads: a BCD store, boot.sdi and boot.wim. A set shows Ready only when all three files are stored."
 msgstr "WinPE ブートメディアは、クライアントが読み込む BCD ストア、boot.sdi、boot.wim の 3 つのファイルで構成されます。3 つすべてが保存されると、準備完了と表示されます。"
 
+#, fuzzy
+msgid "A setting uses {name}. Point that setting at another file first."
+msgstr "%s は %s として使用中です。先に参照先を別のファイルへ変更してください。"
+
 msgid "A share can be turned on or off."
 msgstr ""
 
@@ -5601,6 +5605,10 @@ msgid "Choose the networks from the list."
 msgstr "このノードはこのグループのマスターではありません"
 
 #, fuzzy
+msgid "Choose the setting that points at {name}."
+msgstr "イメージが有効ではありません"
+
+#, fuzzy
 msgid "Choose the target disk at the client"
 msgstr "このノードはこのグループのマスターではありません"
 
@@ -7262,8 +7270,16 @@ msgid "Delete associated hosts"
 msgstr "関連付けられたホストを削除"
 
 #, fuzzy
+msgid "Delete boot files"
+msgstr "ホストの削除に失敗しました"
+
+#, fuzzy
 msgid "Delete files and change engine"
 msgstr "ホスト登録"
+
+#, fuzzy
+msgid "Delete from the boot directory? This cannot be undone."
+msgstr "スクリプト %s を削除しますか？この操作は元に戻せません。"
 
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr "このイメージの第 {generation} 世代を削除しますか？削除後は復元できません。"
@@ -8838,6 +8854,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
+msgstr ""
+
+msgid "FOG needs {name} for the boot menu."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -12203,6 +12222,10 @@ msgstr "新しいセッションタスクを作成"
 msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
 msgstr ""
 
+#, fuzzy
+msgid "Keep selected"
+msgstr "選択項目を削除"
+
 msgid "Keep the script password check"
 msgstr ""
 
@@ -14605,6 +14628,9 @@ msgid "No server that holds this image can serve it over HTTPS"
 msgstr ""
 
 msgid "No server that holds this image can serve it over HTTPS."
+msgstr ""
+
+msgid "No setting can use an unclassified file."
 msgstr ""
 
 msgid "No settings match your search."
@@ -19325,7 +19351,15 @@ msgid "Select one or more enabled rows"
 msgstr "保持期間に基づいてレコードを削除した対象:"
 
 #, fuzzy
+msgid "Select one or more files that are not kept"
+msgstr "保持期間に基づいてレコードを削除した対象:"
+
+#, fuzzy
 msgid "Select one or more images whose local copy changed"
+msgstr "保持期間に基づいてレコードを削除した対象:"
+
+#, fuzzy
+msgid "Select one or more kept files"
 msgstr "保持期間に基づいてレコードを削除した対象:"
 
 #, fuzzy
@@ -19742,8 +19776,9 @@ msgstr "イメージのプライマリストレージグループに設定"
 msgid "Set Storage Group as Primary for Snapins"
 msgstr "スナップインのプライマリストレージグループに設定"
 
-msgid "Set as"
-msgstr "次の値として設定"
+#, fuzzy
+msgid "Set as default"
+msgstr "既定の設定を解除"
 
 #, fuzzy
 msgid "Set by the installer"
@@ -20773,7 +20808,8 @@ msgstr ""
 msgid "Stop"
 msgstr "タスクを停止"
 
-msgid "Stop keeping"
+#, fuzzy
+msgid "Stop keeping selected"
 msgstr "保持を停止"
 
 #, fuzzy
@@ -22564,6 +22600,9 @@ msgstr "グループに有効なマスターノードがありません"
 #, fuzzy
 msgid "The cached manifest is missing on the FOG server"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
+msgid "The caller also needs tasktype.*. A list of single task types is not enough; without tasktype.* the answer is 403."
+msgstr ""
 
 msgid "The caller must also hold bundle.edit and must not be limited to sites. Otherwise the answer is 403 and nothing is written."
 msgstr ""
@@ -31463,7 +31502,8 @@ msgstr "行"
 msgid "runs as root on every deploy"
 msgstr "ダウンロード後スクリプト（展開のたびに root 権限で実行）"
 
-msgid "same contents as"
+#, fuzzy
+msgid "same contents as {names}"
 msgstr "次と同じ内容"
 
 msgid "sealed under another server's key; type it again"
@@ -31926,6 +31966,10 @@ msgstr ""
 #, fuzzy
 msgid "{folder} on {node} (this storage node is not in a storage group of the image)"
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
+#, fuzzy
+msgid "{name} is kept. Stop keeping it first."
+msgstr "%s は保持対象として指定されています。先に保持設定を解除してください。"
 
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr " * スナップインレプリケーションは全体設定で無効になっています"
@@ -34273,6 +34317,9 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 #~ msgid "Session timeout"
 #~ msgstr "セッションタイムアウト"
+
+#~ msgid "Set as"
+#~ msgstr "次の値として設定"
 
 #~ msgid "Setting logout to one second prior to next login"
 #~ msgstr "次回ログインの 1 秒前にログアウトするよう設定しています"

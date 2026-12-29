@@ -2262,6 +2262,9 @@ msgstr "È richiesto un nome di gruppo!"
 msgid "A set of boot media holds the three files a WinPE client loads: a BCD store, boot.sdi and boot.wim. A set shows Ready only when all three files are stored."
 msgstr ""
 
+msgid "A setting uses {name}. Point that setting at another file first."
+msgstr ""
+
 msgid "A share can be turned on or off."
 msgstr ""
 
@@ -5895,6 +5898,10 @@ msgid "Choose the networks from the list."
 msgstr "Questo non è il gruppo primario"
 
 #, fuzzy
+msgid "Choose the setting that points at {name}."
+msgstr "L'immagine non è abilitato"
+
+#, fuzzy
 msgid "Choose the target disk at the client"
 msgstr "Questo non è il gruppo primario"
 
@@ -7705,8 +7712,16 @@ msgid "Delete associated hosts"
 msgstr "Cancella selezionato"
 
 #, fuzzy
+msgid "Delete boot files"
+msgstr "Cancellare i file"
+
+#, fuzzy
 msgid "Delete files and change engine"
 msgstr "registrazione Host"
+
+#, fuzzy
+msgid "Delete from the boot directory? This cannot be undone."
+msgstr "Impossibile leggere il file temporaneo"
 
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr ""
@@ -9387,6 +9402,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
+msgstr ""
+
+msgid "FOG needs {name} for the boot menu."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -13023,6 +13041,10 @@ msgstr "Crea nuovo snapin"
 msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
 msgstr ""
 
+#, fuzzy
+msgid "Keep selected"
+msgstr "Cancella selezionato"
+
 msgid "Keep the script password check"
 msgstr ""
 
@@ -15594,6 +15616,9 @@ msgid "No server that holds this image can serve it over HTTPS"
 msgstr ""
 
 msgid "No server that holds this image can serve it over HTTPS."
+msgstr ""
+
+msgid "No setting can use an unclassified file."
 msgstr ""
 
 msgid "No settings match your search."
@@ -20616,7 +20641,15 @@ msgid "Select one or more enabled rows"
 msgstr "Impossibile creare Host"
 
 #, fuzzy
+msgid "Select one or more files that are not kept"
+msgstr "Impossibile creare Host"
+
+#, fuzzy
 msgid "Select one or more images whose local copy changed"
+msgstr "Impossibile creare Host"
+
+#, fuzzy
+msgid "Select one or more kept files"
 msgstr "Impossibile creare Host"
 
 #, fuzzy
@@ -21056,8 +21089,8 @@ msgid "Set Storage Group as Primary for Snapins"
 msgstr "Nome gruppo di archiviazione"
 
 #, fuzzy
-msgid "Set as"
-msgstr "Fallita impostazione"
+msgid "Set as default"
+msgstr "Aggiorna la stampante predefinita"
 
 #, fuzzy
 msgid "Set by the installer"
@@ -22162,8 +22195,9 @@ msgstr ""
 msgid "Stop"
 msgstr ""
 
-msgid "Stop keeping"
-msgstr ""
+#, fuzzy
+msgid "Stop keeping selected"
+msgstr "Snapin Protetto"
 
 msgid "Stop managing (leave installed)"
 msgstr ""
@@ -24063,6 +24097,9 @@ msgstr "Aggiornamento Gruppo di archiviazione fallito"
 #, fuzzy
 msgid "The cached manifest is missing on the FOG server"
 msgstr "Non ci sono snapins su questo server"
+
+msgid "The caller also needs tasktype.*. A list of single task types is not enough; without tasktype.* the answer is 403."
+msgstr ""
 
 msgid "The caller must also hold bundle.edit and must not be limited to sites. Otherwise the answer is 403 and nothing is written."
 msgstr ""
@@ -33185,8 +33222,9 @@ msgstr ""
 msgid "runs as root on every deploy"
 msgstr "è stato completato"
 
-msgid "same contents as"
-msgstr ""
+#, fuzzy
+msgid "same contents as {names}"
+msgstr "Si prega di inserire un nome host valido"
 
 msgid "sealed under another server's key; type it again"
 msgstr ""
@@ -33662,6 +33700,9 @@ msgstr ""
 #, fuzzy
 msgid "{folder} on {node} (this storage node is not in a storage group of the image)"
 msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
+
+msgid "{name} is kept. Stop keeping it first."
+msgstr ""
 
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr "* La replica Snapin è disattivata globalmente"
@@ -35040,6 +35081,10 @@ msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 
 #~ msgid "Session timeout"
 #~ msgstr "Timeout della sessione"
+
+#, fuzzy
+#~ msgid "Set as"
+#~ msgstr "Fallita impostazione"
 
 #, fuzzy
 #~ msgid "Short Name"
