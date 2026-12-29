@@ -2098,11 +2098,12 @@ class User extends FOGController
             $this->assertAssignable();
             return parent::save();
         }
-        // Before the transaction: it is no part of what is locked.
+        // Before the transaction: they are no part of what is locked.
         $hasOffBy = self::_hasApiOffBy();
+        $mayDecide = $bySignIn || 1 === self::_flag($this->get('api')) || Authorization::coversAccount($id);
         $fields = $this->databaseFields;
         try {
-            return $this->_withApiLock(function () use ($id, $whole, $bySignIn, $offBy, $hasOffBy) {
+            return $this->_withApiLock(function () use ($id, $whole, $bySignIn, $offBy, $hasOffBy, $mayDecide) {
                 $row = self::_lockedApi($id, $hasOffBy);
                 if (null !== $row) {
                     // Never over an off by an administrator, also when a new
@@ -2112,6 +2113,11 @@ class User extends FOGController
                     ) {
                         parent::set('api', 0);
                         $offBy = '';
+                    }
+                    // An off that was off already is no refused change. But a
+                    // caller with less access does not decide that it stays off.
+                    if (!$mayDecide && 0 === $row['api']) {
+                        $offBy = $row['apiOffBy'] ?? '';
                     }
                     if (!$whole) {
                         // parent::save() writes what differs from this.

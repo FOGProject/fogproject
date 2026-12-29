@@ -5852,6 +5852,20 @@ class Authorization extends FOGBase
         self::_throwForbidden($text, $missing);
     }
     /**
+     * Whether the caller holds all the access that the account has.
+     *
+     * The rule of assertCanChangeSignIn(), as an answer and not a refusal: for
+     * a save that is allowed, but may not record a decision of the caller.
+     *
+     * @param int $userID the account
+     *
+     * @return bool
+     */
+    public static function coversAccount($userID): bool
+    {
+        return self::$_signIn || !self::_hasActor() || '' === self::_uncovered((int)$userID)[0];
+    }
+    /**
      * What the account holds that the caller does not.
      *
      * For another account that is Identity::subsetRefusal(): permissions and

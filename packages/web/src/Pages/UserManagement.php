@@ -2226,18 +2226,174 @@ class UserManagement extends FOGPage
         ) {
             $this->_assertMayHandToken();
         }
-        $this->obj->set('api', $apien);
         // Write-only (#2776): an empty field, or one that decodes to
         // spaces only, keeps the stored token.
         if ('' !== $apitoken) {
             $this->obj->set('token', $apitoken);
-        } elseif ($apien && '' === (string)$this->obj->get('token')) {
-            // The legacy header needs a stored token to match. Opening the
-            // page used to mint one for every account that lacked it (row 73);
-            // now it is minted here, when the admin saves the API tab with the
-            // header on and the account has none.
+        }
+        $this->_setApiAccess($apien);
+    }
+    /**
+     * Sets the API access of the user, for the API tab and for the user list.
+     * User::save() decides whether the caller may do it.
+     *
+     * The legacy header needs a stored token to match. Opening the page used
+     * to mint one for every account that lacked it (row 73). Now it is minted
+     * here, when API access is saved as on and the account has none.
+     *
+     * @param int $on 1 for on, 0 for off
+     *
+     * @return void
+     */
+    private function _setApiAccess($on)
+    {
+        $this->obj->set('api', $on);
+        if ($on && '' === (string)$this->obj->get('token')) {
             $this->obj->set('token', self::createSecToken());
         }
+    }
+    /**
+     * The actions of the user list that change the ticked users, and their
+     * dialog. fog.user.list.js sends one post for each user to accessPost().
+     *
+     * An action with a question asks it first. Every action shows its progress
+     * in the dialog.
+     *
+     * @return array ['items' => array, 'modal' => string]
+     */
+    public static function accessActions()
+    {
+        $items = [];
+        foreach ([
+            ['userEnable', _('Enable selected'), 'enabled', 1, ''],
+            [
+                'userDisable',
+                _('Disable selected'),
+                'enabled',
+                0,
+                _('These users are signed out at their next request. Their API tokens stop until you enable the accounts again.')
+            ],
+            ['userApiOn', _('Turn on API access'), 'api', 1, ''],
+            [
+                'userApiOff',
+                _('Turn off API access'),
+                'api',
+                0,
+                _('The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the accounts or the tokens. API access stays off when a directory user signs in again.')
+            ]
+        ] as list($id, $text, $field, $value, $question)) {
+            $items[] = [
+                'id' => $id,
+                'text' => $text,
+                'props' => 'data-field="' . $field . '" data-value="' . $value . '"'
+                    . ('' === $question ? '' : ' data-question="' . \Initiator::e($question) . '"')
+                    . ' disabled'
+            ];
+        }
+        // The texts of fog.user.list.js, which also writes the title, the
+        // list, the question and the text of the confirm button.
+        $texts = '';
+        foreach ([
+            'progress' => _('%1$d of %2$d'),
+            'changed' => _('Changed: %s.'),
+            'no-answer' => _('The server gave no answer.')
+        ] as $key => $text) {
+            $texts .= ' data-' . $key . '="' . \Initiator::e($text) . '"';
+        }
+        $modal = self::makeModal(
+            'userAccessModal',
+            '<h4 class="modal-title" id="userAccessTitle"></h4>',
+            '<div id="userAccess"' . $texts . '>'
+            . '<ul class="text-break" id="userAccessList" style="max-height: 15em; overflow: auto"></ul>'
+            . '<p id="userAccessQuestion"></p>'
+            . '<p class="mb-0" id="userAccessProgress" role="status"></p>'
+            . '</div>',
+            self::makeButton(
+                'cancelUserAccess',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            ) . self::makeButton(
+                'confirmUserAccess',
+                _('Disable selected'),
+                'btn btn-primary float-end'
+            ),
+            '',
+            'secondary'
+        );
+        return ['items' => $items, 'modal' => $modal];
+    }
+    /**
+     * Turns one account, or its API access, on or off. POST only.
+     *
+     * @return void
+     */
+    public function access()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * The post of accessActions(), for the one user in the URL.
+     *
+     * Post: field (enabled or api) and value (0 or 1). It sets the value and
+     * is no toggle. The dispatcher checks user.edit and the scope of the user,
+     * as for the edit page, and User::save() holds the other rules: the own
+     * account, the last administrator, and a user with more access than the
+     * caller.
+     *
+     * @return void
+     */
+    public function accessPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('User Update Fail');
+        // With no ID the page has an empty user, and a save would make one.
+        if (!$this->obj->isValid()) {
+            self::sendFail(
+                new \Exception(_('This user no longer exists.')),
+                $title,
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        $field = filter_input(INPUT_POST, 'field');
+        $value = filter_input(INPUT_POST, 'value');
+        if (!in_array($field, ['enabled', 'api'], true)
+            || !in_array($value, ['0', '1'], true)
+        ) {
+            self::sendFail(
+                new \Exception(_('Nothing was changed. The request does not name a setting and a value of 0 or 1.')),
+                $title,
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $this->handleEditPost(
+            'User',
+            'USER_EDIT',
+            _('User updated!'),
+            _('User Update Success'),
+            $title,
+            function (&$serverFault) use ($field, $value) {
+                $on = (int)$value;
+                if ('api' === $field) {
+                    // Also when the value is the same: an off is a decision,
+                    // and no sign-in turns it on again.
+                    Authorization::assertCanChangeSignIn((int)$this->obj->get('id'));
+                    $this->_setApiAccess($on);
+                } else {
+                    $this->obj->set('disabled', 1 - $on);
+                }
+                if (!$this->obj->save()) {
+                    $serverFault = true;
+                    throw new \Exception(_('User update failed!'));
+                }
+                if ('api' === $field && 1 === $on) {
+                    $this->editPostReveal = [
+                        'notes' => array_values($this->_apiLimitNotes($this->obj))
+                    ];
+                }
+            }
+        );
     }
     /**
      * Refuses (403) unless the caller may set another user's legacy token.

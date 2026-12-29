@@ -158,6 +158,9 @@ $generationGroup = 'secondary image-generation-protect=Protect selected ['
 $generations = 'danger image-generation-delete=Delete selected, '
     . "secondary image-generation-restore=Restore selected, $generationGroup | ";
 
+$accessGroup = 'secondary userEnable=Enable selected [userDisable=Disable selected, '
+    . 'userApiOn=Turn on API access, userApiOff=Turn off API access]';
+
 // A boot directory with one file: without one, the tab draws no table.
 $bootDir = (string)tempnam(sys_get_temp_dir(), 'fog-boot-');
 unlink($bootDir);
@@ -180,6 +183,11 @@ $rows = [
             . 'secondary bootfile-keep=Keep selected [bootfile-unkeep=Stop keeping selected], '
             . 'secondary bootfile-default=Set as default | '],
         [['settings.view'], 'no row']
+    ]],
+    ['user', 'list', 'UserManagement', 'process', [
+        [['*'], "danger deleteSelected=Delete selected, $accessGroup | primary createnew=Add"],
+        [['user.view', 'user.edit'], "$accessGroup | "],
+        [['user.view'], 'no row']
     ]],
     // Nobody adds a generation by hand, so the right side is empty (#4209).
     ['image', 'edit', 'ImageManagement', 'imageGenerations', [
