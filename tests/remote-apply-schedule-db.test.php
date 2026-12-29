@@ -410,6 +410,68 @@ $pdo->exec('DELETE FROM siteUserMembers');
 $pdo->exec('DELETE FROM rolePermissions');
 $pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*')");
 SiteScope::forgetCaches();
+// Host deployment settings (#3072).
+$settingsReader = static function (array $row, string $path) use ($reader): string {
+    $result = json_decode($reader($row, $path), true);
+    if (0 === strpos($path, '/api/v2' . V2PeerExport::pathOf('host') . '?')) {
+        $result['hostSettings'] = 1;
+        if (false !== strpos($path, 'hostSettings=1')) {
+            foreach ($result['data'] as &$record) {
+                $record['settings'] = array_fill_keys(array_keys(V2PeerExport::hostSettingsFields()), '');
+                $record['settings']['kernelArgs'] = 'from-the-source';
+            }
+            unset($record);
+        }
+    }
+    return (string)json_encode($result);
+};
+$argued = static fn (): int => (int)$pdo->query("SELECT COUNT(*) FROM hosts WHERE hostKernelArgs='from-the-source'")
+    ->fetchColumn();
+$refusal = static function (array $change) use ($config): int {
+    Authorization::resetCache();
+    try {
+        RemoteApplySchedule::configure(3, true, $change + $config);
+    } catch (\Exception $error) {
+        // The site refusal is a plain Exception.
+        return (int)$error->getCode();
+    }
+    return 0;
+};
+$stored = static fn (): string => (string)$pdo->query('SELECT rasConfig FROM remoteApplySchedules WHERE rasRemoteID=3')
+    ->fetchColumn();
+$arm();
+RemoteApplySchedule::runDue($settingsReader);
+$t->check('a schedule saved without the key stays off and takes no settings: ' . json_encode($status()),
+    false === $status()['hostSettings'] && 0 === $argued());
+$before = $stored();
+$t->check('host settings need the hosts resource', 400 === $refusal(['hostSettings' => true, 'hosts' => false])
+    && $before === $stored());
+$limited();
+$t->check('a user without host edit cannot turn host settings on',
+    403 === $refusal(['hostSettings' => true, 'groups' => false, 'groupIds' => []]) && $before === $stored());
+$pdo->exec('DELETE FROM rolePermissions');
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*')");
+$arm(['hostSettings' => true]);
+RemoteApplySchedule::runDue($reader);
+$t->check('a source without host settings is recorded and asks no review: ' . json_encode($status()),
+    'success' === $status()['status'] && true === ($status()['summary']['hostSettingsUnsupported'] ?? null));
+$due();
+RemoteApplySchedule::runDue($settingsReader);
+$t->check('a scheduled run takes the settings of the selected hosts: ' . json_encode($status()),
+    true === $status()['hostSettings'] && false === ($status()['summary']['hostSettingsUnsupported'] ?? null)
+    && 1 === $argued());
+$pdo->exec("UPDATE hosts SET hostKernelArgs='' WHERE hostKernelArgs='from-the-source'");
+$pdo->exec('DELETE FROM rolePermissions');
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES
+    (1,'remoteserver.edit'),(1,'host.view'),(1,'host.create'),(1,'group.view'),(1,'group.create'),(1,'group.edit')");
+Authorization::resetCache();
+$due();
+RemoteApplySchedule::runDue($fails(new \LogicException('the read must not run')));
+$t->check('losing host edit pauses the schedule, and nothing is written: ' . $status()['status'],
+    !$status()['enabled'] && 'permission' === $status()['status'] && 0 === $argued());
+$pdo->exec('DELETE FROM rolePermissions');
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*')");
+Authorization::resetCache();
 $arm();
 $pdo->exec('DELETE FROM users WHERE uId=1');
 RemoteApplySchedule::runDue($fails(new \LogicException('the read must not run')));
