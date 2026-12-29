@@ -71,6 +71,29 @@ if ('' !== $prrRole) {
     require_once __DIR__ . '/lib/remote-pull-classes.php';
     require_once __DIR__ . '/lib/remote-server-page-classes.php';
     FogTestHarness::setStatic('FOGBase', 'ips', ['10.254.254.1']);
+    // A running server knows the name of each hook event. On an empty database
+    // both children write these names at the same time, and MariaDB 11.8
+    // refuses that inside a transaction (error 1020, #4379).
+    FogTestHarness::setStatic('HookManager', 'knownEvents', new class implements \ArrayAccess {
+        #[\ReturnTypeWillChange]
+        public function offsetExists($offset)
+        {
+            return true;
+        }
+        #[\ReturnTypeWillChange]
+        public function offsetGet($offset)
+        {
+            return true;
+        }
+        #[\ReturnTypeWillChange]
+        public function offsetSet($offset, $value)
+        {
+        }
+        #[\ReturnTypeWillChange]
+        public function offsetUnset($offset)
+        {
+        }
+    });
     $world = new RpfWorld();
     $world->files = ['A.img' => str_repeat('a', 80)];
     $world->imageRow = [
