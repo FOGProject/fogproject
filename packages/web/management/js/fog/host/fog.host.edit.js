@@ -175,7 +175,6 @@
             newmacField.off('keypress');
             newmacField.val('');
             $('#newMacDesc').val('');
-            $(this).modal('hide');
         }
     );
 
@@ -1704,24 +1703,19 @@
         e.preventDefault();
         scheduleModal.modal('show');
     });
-    scheduleModal.registerModal(
-        function(e) {
-            scheduleModalCreateBtn.on('click', function() {
-                $(this).prop('disabled', true);
-                scheduleForm.processForm(function(err) {
-                    scheduleModalCreateBtn.prop('disabled', false);
-                    if (err) {
-                        return;
-                    }
-                    $.hideModal(scheduleModal);
-                    powermanagementTable.draw(false);
-                });
-            });
-        },
-        function(e) {
-            $(this).modal('hide');
-        }
-    );
+    scheduleModal.registerModal();
+    // Outside the dialog events: a handler for each opening sent the form twice.
+    scheduleModalCreateBtn.on('click', function() {
+        $(this).prop('disabled', true);
+        scheduleForm.processForm(function(err) {
+            scheduleModalCreateBtn.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $.hideModal(scheduleModal);
+            powermanagementTable.draw(false);
+        });
+    });
 
     pmdelete.on('click', function(e) {
         scheduleBtn.prop('disabled', true);

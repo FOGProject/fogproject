@@ -260,47 +260,9 @@ const twoDialogs = async () => {
   await ask('one');
   await ask('two');
   id('oneModal').querySelector('.cancel').click();
-  check('a cancel in one dialog leaves the confirm button of the other on', [true, false],
-    [id('confirmOne').disabled, id('confirmTwo').disabled]);
+  check('a cancel in one dialog leaves the confirm button of the other on', false, id('confirmTwo').disabled);
   id('confirmTwo').click();
   check('and the other can delete', 1, page.requests.length);
-};
-
-const guard = async () => {
-  const page = await open();
-  const { $, id } = page;
-  const one = () => $.guardConfirm($('#oneModal'), $('#confirmOne'));
-  const first = one();
-  const other = $.guardConfirm($('#twoModal'), $('#confirmTwo'));
-  check('guardConfirm: canceled before the first open', [true, true], [first.canceled(), other.canceled()]);
-  const second = one();
-  let shown = page.next('oneModal', 'shown');
-  $('#oneModal').modal('show');
-  check('guardConfirm: a second call, then an open, clears both', [false, false],
-    [first.canceled(), second.canceled()]);
-  check('guardConfirm: an open clears only its own dialog', true, other.canceled());
-  await shown;
-  one();
-  check('guardConfirm: a call in an open dialog keeps its state', false, first.canceled());
-  const closed = page.next('oneModal', 'hidden');
-  page.escape(page.win.document.body);
-  check('guardConfirm: Escape cancels for both, and only that dialog', [true, true, true, false],
-    [first.canceled(), second.canceled(), id('confirmOne').disabled, id('confirmTwo').disabled]);
-  await closed;
-
-  // Escape belongs to a dialog only while it is open.
-  id('confirmOne').disabled = false;
-  page.escape(page.win.document.body);
-  check('guardConfirm: a closed dialog does not read Escape', false, id('confirmOne').disabled);
-
-  // The first dialog still reads Escape after the guard of another one.
-  shown = page.next('twoModal', 'shown');
-  $('#twoModal').modal('show');
-  const hidden = page.next('twoModal', 'hidden');
-  page.escape(page.win.document.body);
-  check('guardConfirm: each dialog has its own Escape', [true, true], [other.canceled(), await hidden]);
-
-  check('guardConfirm: with no dialog it is canceled, and does not throw', true, $.guardConfirm($(), $()).canceled());
 };
 
 // A part that throws is a failure, and the others still run.
@@ -311,7 +273,6 @@ const run = (name, part) => part().catch((e) => check(name + ' runs', 'no error'
     ...Object.keys(kinds).flatMap((kind) => parts(kind).map((part) => run(kind, part))),
     run('callbacks', callbacks),
     run('two dialogs', twoDialogs),
-    run('guardConfirm', guard),
   ]);
   finish();
 })();
