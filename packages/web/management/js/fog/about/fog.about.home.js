@@ -85,8 +85,11 @@
     published.resolve(channels);
   }
 
-  // The FOS Release and Latest builds, beside the installed files.
+  // The installed FOS files, with the FOS Release and Latest builds beside them.
+  // `catalogs` has the answer of each channel, and {} for a request that failed.
   var fos = $('#fog-fos-versions'),
+    fosFiles = JSON.parse(fos.find('#fos-files-table').attr('data-rows') || '[]'),
+    fosTable = null,
     catalogs = {},
     buildTag = /^\d{8}-\d{6}$/,
     releaseTag = /^\d+(\.\d+)+$/;
@@ -112,9 +115,9 @@
   function fosBuild(row, channel) {
     var data = catalogs[channel] || {};
     // The kernel catalog also has the init files of the same release.
-    return (data.status !== 'ready' ? [] : (row.attr('data-fos-role') === 'kernel' ? data.data : data.companions))
+    return (data.status !== 'ready' ? [] : (row.role === 'kernel' ? data.data : data.companions))
       .filter(function(file) {
-        return file.id.split('_').pop() === row.attr('data-fos-arch');
+        return file.id.split('_').pop() === row.arch;
       })[0];
   }
 
@@ -135,7 +138,7 @@
   // decides, and for one version the date. When a tag or a version is not known,
   // no update is claimed.
   function hasFosUpdate(row, build) {
-    var installed = {version: versionNumber(row.attr('data-version')), tag: row.attr('data-tag')},
+    var installed = {version: versionNumber(row.version), tag: row.tag},
       available = {version: versionNumber(build.version), tag: build.tag_name},
       built;
     if (!installed.tag || !available.tag || !installed.version || !available.version) {
@@ -154,26 +157,156 @@
     return built > 0 && built < build.created;
   }
 
-  function showFos(channel) {
-    var state = (catalogs[channel] || {}).status,
-      absent = ['ready', 'missing', 'empty'].indexOf(state) < 0 ? 'data-unavailable' : 'data-missing';
-    fos.find('tr[data-fos-arch!=""][data-fos-arch]').each(function() {
-      var row = $(this),
-        cell = row.find('.fos-' + channel),
-        build = fosBuild(row, channel);
-      if (!build) {
-        cell.text(fos.attr(absent));
-        return;
+  // The state of a channel that has no build to show: a text of the box.
+  function fosState(channel) {
+    if (!(channel in catalogs)) {
+      return 'checking';
+    }
+    return ['ready', 'missing', 'empty'].indexOf(catalogs[channel].status) < 0 ? 'unavailable' : 'missing';
+  }
+
+  function fosText(key) {
+    return fos.attr('data-' + key);
+  }
+
+  function muted(text) {
+    return '<span class="text-body-secondary">' + esc(text) + '</span>';
+  }
+
+  // Sorts 6.6.9 before 6.12.35. An unknown version sorts after each number.
+  function versionKey(version) {
+    return version ? version.replace(/\d+/g, function(number) { return number.padStart(12, '0'); }) : '~';
+  }
+
+  // A cell is what it shows, the text that a search reads, and its sort key.
+  function noteCell(text) {
+    return {html: muted(text), text: text, key: '~'};
+  }
+
+  // `hiddenText` says to a screen reader what the dash means.
+  function dashCell(hiddenText) {
+    return {
+      // Without position-relative the hidden text makes a narrow page wider.
+      html: !hiddenText ? muted('\u2014') : '<span class="position-relative"><span aria-hidden="true">'
+        + muted('\u2014') + '</span><span class="visually-hidden">' + esc(hiddenText) + '</span></span>',
+      text: '',
+      key: '~'
+    };
+  }
+
+  function versionCell(version, tag, update) {
+    var unknown = fosText('unavailable');
+    return {
+      html: '<div>' + (version ? esc(version) : muted(unknown)) + '</div>'
+        + '<div>' + esc(fosText('tag-label')) + ': ' + (tag ? esc(tag) : muted(unknown)) + '</div>'
+        + (update ? '<strong>' + esc(update) + '</strong>' : ''),
+      text: [version || unknown, tag || unknown, update].filter(Boolean).join(' '),
+      key: versionKey(version)
+    };
+  }
+
+  function buildCell(channel) {
+    return function(row) {
+      var build = fosBuild(row, channel);
+      if (row.backup) {
+        return dashCell();
       }
-      cell.text(versionNumber(build.version) || fos.attr('data-unavailable'))
-        .append($('<div>').text(fos.attr('data-tag-label') + ': ' + build.tag_name));
-      if (hasFosUpdate(row, build)) {
-        cell.append($('<strong>').text(fos.attr('data-update')));
+      if (!row.arch) {
+        return noteCell(fosText('other'));
+      }
+      return build
+        ? versionCell(versionNumber(build.version), build.tag_name, hasFosUpdate(row, build) ? fosText('update') : '')
+        : noteCell(fosText(fosState(channel)));
+    };
+  }
+
+  function backupsCell(row) {
+    var blocks = row.backups.map(function(backup) {
+      return [backup.name, (backup.version || fosText('unavailable')) + ', ' + (backup.tag || fosText('unavailable'))];
+    });
+    return !blocks.length ? dashCell(fosText('no-backup')) : {
+      html: '<ul class="list-unstyled mb-0">' + blocks.map(function(block) {
+        return '<li class="mb-1">' + block.map(esc).join('<br>') + '</li>';
+      }).join('') + '</ul>',
+      text: blocks.map(function(block) { return block.join(' '); }).join(' '),
+      key: blocks[0][0]
+    };
+  }
+
+  function fosColumn(name, cell) {
+    return {
+      data: name,
+      // By its own type, a column of names with a tag in them loses the tag.
+      type: 'string',
+      // The Filter button compares with the plain text. The search of the table
+      // decodes its text as HTML, so that text is escaped.
+      searchBuilder: {orthogonal: {display: 'filter', search: 'plain'}},
+      render: function(value, type, row) {
+        var shown = cell(row);
+        if (type === 'display') {
+          return shown.html;
+        }
+        if (type === 'plain') {
+          return shown.text;
+        }
+        return type === 'filter' ? esc(shown.text) : shown.key;
+      }
+    };
+  }
+
+  function drawFos() {
+    // The saved layout is read before the first draw, and an answer can come
+    // before it. It can also come after the user left the page.
+    if (fosTable && document.body.contains(fos[0])) {
+      fosTable.rows().invalidate().draw(false);
+    }
+  }
+
+  // One short line for a screen reader. The table itself is not read out.
+  function sayFos() {
+    $('#fog-fos-status').text(['release', 'latest'].map(function(channel) {
+      var catalog = catalogs[channel] || {};
+      return fosText(channel) + ': ' + (catalog.status === 'ready' ? catalog.tag : fosText(fosState(channel)));
+    }).join('. '));
+  }
+
+  if (fos.length) {
+    $('#fos-files-table').registerTable(null, {
+      data: fosFiles,
+      columns: [
+        fosColumn('name', function(row) {
+          return {
+            html: '<span>' + esc(row.name) + '</span>'
+              + (row.backup ? ' <span class="badge text-bg-secondary">' + esc(fosText('backup')) + '</span>' : ''),
+            text: row.name + (row.backup ? ' ' + fosText('backup') : ''),
+            key: row.name
+          };
+        }),
+        fosColumn('role', function(row) {
+          return {html: esc(fosText(row.role)), text: fosText(row.role), key: fosText(row.role)};
+        }),
+        fosColumn('version', function(row) { return versionCell(row.version, row.tag); }),
+        fosColumn('release', buildCell('release')),
+        fosColumn('latest', buildCell('latest')),
+        fosColumn('backups', backupsCell)
+      ],
+      rowId: 'name',
+      order: [],
+      serverSide: false,
+      select: false,
+      responsive: false,
+      // A cell has more than one line. Infinite scroll cuts each cell to one.
+      scroller: false,
+      language: {emptyTable: esc(fosText('empty'))},
+      initComplete: function() {
+        fosTable = this.api();
+        drawFos();
       }
     });
   }
 
-  if (fos.length) {
+  if (fosFiles.length) {
+    sayFos();
     ['release', 'latest'].forEach(function(channel) {
       $.ajax({
         url: '../management/index.php',
@@ -181,11 +314,14 @@
         dataType: 'json',
         timeout: 15000
       }).done(function(data) {
-        catalogs[channel] = data;
-        // Latest can arrive first, and it needs the date of the release.
-        Object.keys(catalogs).forEach(showFos);
+        catalogs[channel] = data || {};
       }).fail(function() {
-        showFos(channel);
+        catalogs[channel] = {};
+      }).always(function() {
+        // Latest can arrive first, and it needs the date of the release. The
+        // draw makes each cell again, so it also gets that.
+        sayFos();
+        drawFos();
       });
     });
   }
