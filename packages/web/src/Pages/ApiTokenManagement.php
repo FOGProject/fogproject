@@ -150,11 +150,8 @@ class ApiTokenManagement extends FOGPage
             ['width' => 22]
         ];
 
-        // Destructive left, commit right, one primary and it is the
-        // rightmost -- the house rule. Enable/Disable are a genuinely
-        // different operation from Issue rather than a lesser version of
-        // it, but they are still not the card's commit action, so they sit
-        // to its left as secondaries.
+        // Left: what acts on the ticked rows, Delete first. Right: Issue,
+        // which makes something new.
         $buttons = '';
         if ($mayDelete) {
             $buttons .= self::makeButton(
@@ -163,27 +160,19 @@ class ApiTokenManagement extends FOGPage
                 'btn btn-danger float-start'
             );
         }
-        $buttons .= '<div class="btn-group float-end">';
         if ($mayEdit) {
-            $buttons .= self::makeButton(
-                'apitokenDisable',
-                _('Disable selected'),
-                'btn btn-secondary'
-            );
-            $buttons .= self::makeButton(
-                'apitokenEnable',
-                _('Enable selected'),
-                'btn btn-secondary'
-            );
+            $buttons .= self::makeActionGroup([
+                ['id' => 'apitokenEnable', 'text' => _('Enable selected')],
+                ['id' => 'apitokenDisable', 'text' => _('Disable selected')]
+            ], 'left');
         }
         if ($mayCreate) {
             $buttons .= self::makeButton(
                 'issuetoken',
                 _('Issue Token'),
-                'btn btn-primary'
+                'btn btn-primary float-end'
             );
         }
-        $buttons .= '</div>';
 
         $modals = '';
         if ($mayDelete) {

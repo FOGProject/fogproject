@@ -98,16 +98,29 @@ list($bad2) = $runStep();
 $t->check('the step runs a second time with no error', [] === $bad2);
 $t->check('a second run changes nothing', $first === $show());
 
-// The statement equals the manifest create, character for character.
+// The statement equals the manifest create, character for character, less
+// the columns that later steps add (gh3029-winpe-wim-imaging, #3029).
 $manifest = require $web . '/commons/schema-expected.php';
 $entry = $manifest['tables']['winpeMedia'] ?? null;
 $t->check('the manifest lists winpeMedia', null !== $entry);
+$later = ' `wpmWimImaging` tinyint(1) NOT NULL DEFAULT 0,';
 $t->check(
-    'the step statement is the manifest create, character for character',
-    null !== $entry && $sql[0] === $entry['create']
+    'the step statement is the manifest create less the later columns, character for character',
+    null !== $entry && $sql[0] === str_replace($later, '', $entry['create'])
 );
 
-// The database agrees with the manifest, column by column.
+// The database agrees with the manifest, column by column, once the later
+// steps ran.
+foreach ($all as $candidate) {
+    if ('gh3029-winpe-wim-imaging' === $candidate['id']) {
+        FOG\Db\DatabaseManager::forgetTableColumns();
+        $statements = $candidate['run']();
+        foreach ($statements as $statement) {
+            $exec($statement, $candidate['id'], $statements);
+        }
+    }
+}
+$t->check('the later steps run', [] === $sink->errors);
 $cols = $pdo->query(
     "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE FROM information_schema.COLUMNS "
     . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'winpeMedia' ORDER BY ORDINAL_POSITION"

@@ -18,9 +18,12 @@ use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FosScriptStore;
+use FOG\Util\StoragePaths;
+use FOG\Util\WimEdition;
 
 /**
  * Storage Group object
@@ -396,7 +399,9 @@ class StorageGroup extends FOGController
      * @param int|null $imageID The image a deploy will read from. Under the
      *                          deploy policy Require Verified (#2429) only a
      *                          node with a verified copy of it is a
-     *                          candidate. Null picks as before, for a caller
+     *                          candidate. A node whose storage pool cannot
+     *                          serve it is no candidate while another node
+     *                          can (#4172). Null picks as before, for a caller
      *                          that is not a deploy.
      *
      * @throws DeployRefused Under Require Verified, when no node of the group
@@ -405,9 +410,15 @@ class StorageGroup extends FOGController
      *
      * @return object
      */
-    public function getOptimalStorageNode($imageID = null)
+    public function getOptimalStorageNode($imageID = null, ?array $sourceNodes = null)
     {
         $candidates = $this->deployNodeIDs();
+        if (null !== $sourceNodes) {
+            $candidates = array_values(array_intersect($candidates, $sourceNodes));
+            if (!$candidates) {
+                throw new DeployRefused(_('No eligible storage node has the archived generation'));
+            }
+        }
         if (null !== $imageID) {
             $candidates = DeployPolicy::filterCandidates(
                 (int)$imageID,
@@ -420,6 +431,12 @@ class StorageGroup extends FOGController
                         (string)$this->get('name')
                     )
                 );
+            }
+            // A node whose storage pool is off or not mounted is no choice
+            // while another one can serve (#4172). When none can, the pick
+            // stays, and the check of the node refuses with the reason.
+            if (count($candidates) > 1) {
+                $candidates = StoragePaths::servableNodes((int)$imageID, $candidates) ?: $candidates;
             }
         }
         $winner = null;
@@ -479,7 +496,29 @@ class StorageGroup extends FOGController
         if (empty($StorageNode) || !$StorageNode->isValid()) {
             throw new \Exception(_('No nodes available'));
         }
+        if (null === $imageID && null === $sourceNodes) {
+            $StorageNode->isGroupPick = true;
+        }
         return $StorageNode;
+    }
+    /**
+     * The node a listener gave for a deploy. When a pick without the image chose
+     * it, and it cannot serve the image, it is picked again in its group (#4172).
+     * A node that the listener set itself stays.
+     *
+     * @param StorageNode $node    The node.
+     * @param int         $imageID The image.
+     *
+     * @throws DeployRefused as getOptimalStorageNode()
+     *
+     * @return StorageNode
+     */
+    public static function repick($node, int $imageID)
+    {
+        if (!$node->isGroupPick || StoragePaths::servableNodes($imageID, [(int)$node->get('id')])) {
+            return $node;
+        }
+        return $node->getStorageGroup()->getOptimalStorageNode($imageID);
     }
     /**
      * A site node of a network scope, when this group can use it.
@@ -551,7 +590,8 @@ class StorageGroup extends FOGController
      *
      * Under the deploy policy Require Verified (#2429) a node without a
      * verified copy of the image is not a candidate, so no verified node to
-     * move to means no overflow.
+     * move to means no overflow. A node whose storage pool cannot serve the
+     * image is not a candidate either (#4172).
      *
      * @param StorageNode $StorageNode the node the host would use
      * @param int         $hostID      the host asking
@@ -603,6 +643,7 @@ class StorageGroup extends FOGController
         $verified = null === $imageID
             ? $enabled
             : DeployPolicy::filterCandidates((int)$imageID, $enabled);
+        $servable = null === $imageID ? $enabled : null;
         foreach ($enabled as $nodeID) {
             if ((int)$nodeID === $current) {
                 continue;
@@ -634,6 +675,15 @@ class StorageGroup extends FOGController
                     (int)$nodeID,
                     $nodeBusy,
                     $Node->get('maxClients')
+                );
+                continue;
+            }
+            // Read once, and only when a node has room (#4172).
+            $servable = $servable ?? StoragePaths::servableNodes((int)$imageID, $enabled);
+            if (!in_array((int)$nodeID, $servable, true)) {
+                $skipped[] = sprintf(
+                    'the storage pool of the image on node id %d is off or not mounted',
+                    (int)$nodeID
                 );
                 continue;
             }
@@ -677,24 +727,100 @@ class StorageGroup extends FOGController
         return $best;
     }
     /**
-     * Adds nodes to this storage group
+     * Locks this group, its nodes and the given nodes until the COMMIT. A write
+     * that decides from these rows runs after the write of another request, and
+     * sees what that one wrote.
+     *
+     * @param int[] $nodeIDs nodes of any group
+     *
+     * @throws \PDOException
+     *
+     * @return array node ID => whether it is in this group
+     */
+    private function _lockNodes(array $nodeIDs): array
+    {
+        $id = (int)$this->get('id');
+        RowSnapshot::rows('SELECT `ngID` FROM `nfsGroups` WHERE `ngID` = :id FOR UPDATE', [':id' => $id]);
+        $nodes = [];
+        foreach (RowSnapshot::rows(
+            'SELECT `ngmID`, `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmGroupID` = :id'
+            . ' OR `ngmID` IN (' . implode(',', self::positiveIntIds($nodeIDs) ?: [0]) . ')'
+            . ' ORDER BY `ngmID` FOR UPDATE',
+            [':id' => $id]
+        ) as $row) {
+            $nodes[(int)$row['ngmID']] = (int)$row['ngmGroupID'] === $id;
+        }
+        return $nodes;
+    }
+    /**
+     * Adds nodes to this storage group, which moves them out of their own.
+     *
+     * A moved node arrives as a normal member, so the group never gets a second
+     * master, or a first one that nobody chose. One node alone that moves into an
+     * empty group keeps its flag: there is nothing that it can replace.
      *
      * @param array $addArray the nodes to add
+     *
+     * @throws \PDOException
      *
      * @return object
      */
     public function addNode($addArray)
     {
-        (new StorageNodeManager())
-            ->update(
-                ['id' => $addArray],
-                '',
-                ['storagegroupID' => $this->get('id')]
-            );
-        $this->loadAllnodes();
-        $this->loadEnabledNodes();
-        $this->loadUsedtasks();
+        self::$DB->retryTransaction(function () use ($addArray): void {
+            $nodes = $this->_lockNodes((array)$addArray);
+            $moved = array_keys($nodes, false, true);
+            if (!$moved) {
+                return;
+            }
+            $write = ['storagegroupID' => $this->get('id')];
+            if (count($nodes) > 1) {
+                $write['isMaster'] = '0';
+            }
+            (new StorageNodeManager())->update(['id' => $moved], '', $write);
+        });
+        // It can ask each node whether it answers, so not while the rows are locked.
+        $reload = function (): void {
+            $this->loadAllnodes();
+            $this->loadEnabledNodes();
+            $this->loadUsedtasks();
+        };
+        if (!PDODB::afterCommit($reload)) {
+            $reload();
+        }
         return $this;
+    }
+    /**
+     * Makes one node the only master of this group.
+     *
+     * @param string $nodeID the node as posted; '' leaves the group with no master
+     *
+     * @throws \InvalidArgumentException code 400 for a node that is not in this
+     *                                   group; nothing is changed then
+     * @throws \PDOException
+     *
+     * @return void
+     */
+    public function setMasterNode(string $nodeID): void
+    {
+        self::$DB->retryTransaction(function () use ($nodeID): void {
+            $members = array_keys($this->_lockNodes([(int)$nodeID]), true, true);
+            if ('' !== $nodeID && !in_array($nodeID, array_map('strval', $members), true)) {
+                throw new \InvalidArgumentException(
+                    _('This storage node is not in this storage group. Nothing was changed.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            $manager = new StorageNodeManager();
+            $manager->update(
+                ['storagegroupID' => $this->get('id'), 'isMaster' => '1'],
+                '',
+                ['isMaster' => '0']
+            );
+            if ('' !== $nodeID) {
+                $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
+            }
+        });
     }
     /**
      * Removes nodes from this storage group.
@@ -792,21 +918,6 @@ class StorageGroup extends FOGController
         );
     }
     /**
-     * Deletes the storage group.
-     *
-     * Through the one cascade, as Site::destroy() does, so the page delete
-     * and the REST delete clear the same rows (#3727).
-     *
-     * @param string $key the key to match for removing
-     *
-     * @return bool|object
-     */
-    public function destroy($key = 'id')
-    {
-        Route::deletemass('storagegroup', ['id' => $this->get('id')]);
-        return parent::destroy($key);
-    }
-    /**
      * Saves the storage group elements.
      *
      * @return object
@@ -816,6 +927,16 @@ class StorageGroup extends FOGController
         // A new row has no id yet. Read it before the write, because the
         // script store folders are made for a new group only.
         $isNew = (int)$this->get('id') < 1;
+        // Before any write: an edition of a WIM file has no storage group
+        // (#3571).
+        if ($this->isDirty('images')) {
+            WimEdition::assertNoStorageGroup(
+                array_diff(
+                    self::positiveIntIds($this->get('images')),
+                    self::positiveIntIds($this->assocBaseline['images'] ?? [])
+                )
+            );
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.

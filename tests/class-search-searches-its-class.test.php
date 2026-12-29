@@ -39,14 +39,14 @@
  */
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('class-search');
 FogTestHarness::fakeDb();
 
 $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
-$routeFile = $web . '/src/Router/Route.php';
-$src = file_get_contents($routeFile);
+$src = fogRouteSource();
 
 /**
  * The source text of one method, brace-matched from its signature.
@@ -110,8 +110,8 @@ function searchStripComments($code)
     return $out;
 }
 
-$search = searchMethodBody($src, 'public static function search($class, $item)');
-$uni = searchMethodBody($src, 'public static function unisearch($item = null, $limit = 0)');
+$search = searchMethodBody($src, 'public static function search(ReadScope $scope, $class, $item)');
+$uni = searchMethodBody($src, 'public static function unisearch(ReadScope $scope, $item = null, $limit = 0)');
 $rows = searchMethodBody($src, 'private static function _searchRows(');
 
 $t->check('_searchRows() exists', '' !== $rows);

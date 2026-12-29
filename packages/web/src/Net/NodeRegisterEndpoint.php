@@ -15,7 +15,11 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
+use FOG\Db\DatabaseManager;
 use FOG\Exception\DuplicateKey;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Util\StoragePaths;
+use FOG\Util\StoredSecret;
 
 /**
  * Registers a storage node, and changes its credentials and its address, for
@@ -41,7 +45,8 @@ use FOG\Exception\DuplicateKey;
  * What each command may do, whatever the body asks for:
  *
  *  - newNode: the `ip` field equals the source address. A record at that
- *    address is a repeat and changes nothing. The name is the posted one when
+ *    address is a repeat that can record the default filesystem UUID once.
+ *    The name is the posted one when
  *    it is usable and free, else the address. The group is the posted one
  *    when it exists, else the lowest id. `isMaster` is never set, and the
  *    key and the TLS pin are never read from the request.
@@ -70,6 +75,14 @@ class NodeRegisterEndpoint extends FOGBase
      * @var int
      */
     const MAX_BODY = 65536;
+    /**
+     * The answer when StoragePaths::assertStoresApart() refuses an address. Its
+     * own text names a folder and a storage node, and the caller is only one
+     * node.
+     *
+     * @var string
+     */
+    const OVERLAP = 'at that address a folder of this node would overlap a storage pool of another storage node';
     /**
      * The commands.
      *
@@ -288,9 +301,10 @@ class NodeRegisterEndpoint extends FOGBase
         if ($ip !== $remoteIP) {
             return [403, 'a node registers only the address it calls from'];
         }
-        // A repeat: the installer checks first, and a re-run has nothing to add.
+        $uuid = (string)($f['filesystemUUID'] ?? '');
+        $path = (string)($f['path'] ?? '');
         if (count(self::_idsAt($ip)) > 0) {
-            return [200, false];
+            return [200, '' !== $uuid && StoragePaths::recordInstallerUuid($ip, $path, $uuid)];
         }
         $st = self::$DB->link()->query('SELECT `ngID` FROM `nfsGroups` ORDER BY `ngID`');
         $groupIDs = array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
@@ -316,10 +330,19 @@ class NodeRegisterEndpoint extends FOGBase
         } catch (DuplicateKey $e) {
             return [409, 'another storage node already has the name this node would register under'];
         } catch (\Exception $e) {
+            if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+                return [409, self::OVERLAP];
+            }
             // The model refused the record (StorageNode::assertAssignable()).
             return [400, $e->getMessage()];
         }
-        return $saved ? [200, true] : [500, 'the main server did not save the new node record'];
+        if (!$saved) {
+            return [500, 'the main server did not save the new node record'];
+        }
+        if ('' !== $uuid) {
+            StoragePaths::recordInstallerUuid($ip, $path, $uuid);
+        }
+        return [200, true];
     }
 
     /**
@@ -345,12 +368,37 @@ class NodeRegisterEndpoint extends FOGBase
         $db = self::$DB->link();
         $changed = false;
         foreach ($ids as $id) {
+            // The stored password is sealed (#3156), so SQL cannot compare
+            // it. Read the row, compare the opened password here, and write
+            // the sealed one. The UPDATE still holds the stored text it
+            // read, so two nodes that set the pair at once do not mix.
+            $read = $db->prepare(
+                'SELECT `ngmUser`, `ngmPass` FROM `nfsGroupMembers`'
+                . ' WHERE `ngmID` = ? AND `ngmHostname` = ?'
+            );
+            $read->execute([$id, $ip]);
+            $row = $read->fetch(\PDO::FETCH_ASSOC);
+            $read->closeCursor();
+            if (false === $row) {
+                continue;
+            }
+            $storedPass = (string)$row['ngmPass'];
+            if ((string)$row['ngmUser'] === $user
+                && StoredSecret::open($storedPass) === $pass
+            ) {
+                continue;
+            }
+            try {
+                $sealedPass = StoredSecret::seal($pass);
+            } catch (\InvalidArgumentException $e) {
+                return [400, 'the password is sealed text this server cannot open'];
+            }
             $st = $db->prepare(
                 'UPDATE `nfsGroupMembers` SET `ngmUser` = ?, `ngmPass` = ?'
                 . ' WHERE `ngmID` = ? AND `ngmHostname` = ?'
-                . ' AND (`ngmUser` <> ? OR `ngmPass` <> ?)'
+                . ' AND BINARY `ngmPass` = ?'
             );
-            $st->execute([$user, $pass, $id, $ip, $user, $pass]);
+            $st->execute([$user, $sealedPass, $id, $ip, $storedPass]);
             $changed = $changed || $st->rowCount() > 0;
         }
         return [200, $changed];
@@ -389,22 +437,44 @@ class NodeRegisterEndpoint extends FOGBase
         if (count(self::_idsAt($ip)) > 0) {
             return [409, 'another storage node is already registered at that address'];
         }
-        $db = self::$DB->link();
-        $moved = 0;
-        foreach ($mine as $id) {
-            if ('' !== $interface) {
-                $st = $db->prepare(
-                    'UPDATE `nfsGroupMembers` SET `ngmHostname` = ?, `ngmInterface` = ?'
-                    . ' WHERE `ngmID` = ? AND `ngmHostname` = ?'
-                );
-                $st->execute([$ip, $interface, $id, $old]);
-            } else {
-                $st = $db->prepare(
-                    'UPDATE `nfsGroupMembers` SET `ngmHostname` = ? WHERE `ngmID` = ? AND `ngmHostname` = ?'
-                );
-                $st->execute([$ip, $id, $old]);
+        // The new address can say that two records are one machine, so this is
+        // the check of StorageNode::save() (#3995).
+        $hasPools = (bool)DatabaseManager::tableColumns('storageNodePaths');
+        if ($hasPools) {
+            StoragePaths::lookUpNames();
+        }
+        try {
+            $moved = self::$DB->retryTransaction(static function () use ($mine, $old, $ip, $interface, $hasPools): int {
+                $places = $hasPools ? StoragePaths::lockPlaces() : [];
+                $db = self::$DB->link();
+                $moved = 0;
+                foreach ($mine as $id) {
+                    if ('' !== $interface) {
+                        $st = $db->prepare(
+                            'UPDATE `nfsGroupMembers` SET `ngmHostname` = ?, `ngmInterface` = ?'
+                            . ' WHERE `ngmID` = ? AND `ngmHostname` = ?'
+                        );
+                        $st->execute([$ip, $interface, $id, $old]);
+                    } else {
+                        $st = $db->prepare(
+                            'UPDATE `nfsGroupMembers` SET `ngmHostname` = ? WHERE `ngmID` = ? AND `ngmHostname` = ?'
+                        );
+                        $st->execute([$ip, $id, $old]);
+                    }
+                    $moved += $st->rowCount();
+                }
+                if ($hasPools && $moved > 0) {
+                    foreach ($mine as $id) {
+                        StoragePaths::assertStoresApart($id, $places);
+                    }
+                }
+                return $moved;
+            });
+        } catch (\RuntimeException $e) {
+            if (HTTPResponseCodes::HTTP_CONFLICT !== $e->getCode()) {
+                throw $e;
             }
-            $moved += $st->rowCount();
+            return [409, self::OVERLAP];
         }
         // The records were read above and written here: one that moved in
         // between is not a move that landed.

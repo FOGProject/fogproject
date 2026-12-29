@@ -37,6 +37,9 @@ namespace FOG\Audit;
  * the estate total, which is why the estate total is its own query rather
  * than the sum of the chart.
  *
+ * AN EDITION OF A WIM FILE IS NOT AN IMAGE HERE (#3571). It has no files and
+ * no storage group: its owner holds the one copy, and the owner is counted.
+ *
  * THE WINDOW IS AS-OF, matching Fleet and Hardware. Size is a state. The
  * range selects images ADDED inside it, which is the growth half.
  *
@@ -59,6 +62,21 @@ class StorageStats extends WindowedStats
      * @var int
      */
     const TOP_IMAGES = 10;
+
+    /**
+     * The image states that a tile counts and that filter the rows.
+     *
+     * @return array key of totals() => SQL condition
+     */
+    private static function _conditions()
+    {
+        $never = self::noDateSql('`imageLastDeploy`');
+
+        return [
+            'stale' => "$never
+                           OR `imageLastDeploy` < :staleBefore"
+        ];
+    }
 
     /**
      * Bytes the group is meant to hold, per storage group.
@@ -89,6 +107,7 @@ class StorageStats extends WindowedStats
         return "SELECT `imageName` AS `label`,
                        `imageServerSize` AS `c`
                   FROM `images`
+                 WHERE `imageWimSourceID` IS NULL
                  ORDER BY `imageServerSize` DESC
                  LIMIT " . self::TOP_IMAGES;
     }
@@ -103,6 +122,7 @@ class StorageStats extends WindowedStats
         return "SELECT " . self::daySlot('`imageDateTime`') . " AS `d`, COUNT(*) AS `c`
                   FROM `images`
                  WHERE `imageDateTime` BETWEEN :start AND :end
+                   AND `imageWimSourceID` IS NULL
                  GROUP BY " . self::daySlot('`imageDateTime`');
     }
 
@@ -118,7 +138,7 @@ class StorageStats extends WindowedStats
      * IT NEEDS THE START DATE TWICE, so the second use gets its own name.
      * A named placeholder cannot be repeated in one statement under native
      * prepares and the failure is silent -- see FleetStats::_ageBucketSql()
-     * and the gate in tests/lib/report-wiring.php. `_readTotals()` binds
+     * and the gate in tests/lib/report-wiring.php. `_read()` binds
      * it, from the CLAMPED start, so the two can never drift apart.
      *
      * @return string SQL taking :start, :end and :staleBefore.
@@ -126,15 +146,16 @@ class StorageStats extends WindowedStats
     private static function _totalsSql()
     {
         $never = self::noDateSql('`imageLastDeploy`');
+        $is = self::_conditions();
 
         return "SELECT COUNT(*) AS `images`,
                        COALESCE(SUM(`imageServerSize`), 0) AS `bytes`,
                        SUM(`imageReplicate` = 0) AS `notReplicated`,
                        SUM($never) AS `neverDeployed`,
-                       SUM($never
-                           OR `imageLastDeploy` < :staleBefore) AS `stale`,
+                       SUM({$is['stale']}) AS `stale`,
                        SUM(`imageDateTime` BETWEEN :start AND :end) AS `added`
-                  FROM `images`";
+                  FROM `images`
+                 WHERE `imageWimSourceID` IS NULL";
     }
 
     /**
@@ -157,10 +178,14 @@ class StorageStats extends WindowedStats
     /**
      * The images themselves, largest first.
      *
-     * @return string SQL taking no window.
+     * @param string $filter a key of _conditions(), or '' for every image
+     *
+     * @return string SQL taking no window, or :staleBefore for 'stale'.
      */
-    private static function _imagesSql()
+    private static function _imagesSql($filter = '')
     {
+        $is = self::_conditions()[$filter] ?? '';
+
         return "SELECT `images`.`imageID` AS `imageID`,
                        `images`.`imageName` AS `imageName`,
                        `images`.`imageServerSize` AS `bytes`,
@@ -172,13 +197,15 @@ class StorageStats extends WindowedStats
                   FROM `images`
                   LEFT OUTER JOIN `imageGroupAssoc`
                          ON `imageGroupAssoc`.`igaImageID` = `images`.`imageID`
+                 WHERE `images`.`imageWimSourceID` IS NULL"
+                . ('' === $is ? '' : " AND ($is)") . "
                  GROUP BY `images`.`imageID`
                  ORDER BY `images`.`imageServerSize` DESC
                  LIMIT " . (self::MAX_ROWS + 1);
     }
 
     /**
-     * The totals statement, with its extra bound date.
+     * Runs a statement that can hold a condition of _conditions().
      *
      * Clamped here rather than left to readWindow(), so that :staleBefore
      * carries exactly the start readWindow() will bind and not the one the
@@ -186,19 +213,21 @@ class StorageStats extends WindowedStats
      * a stale cutoff still sitting on the original start would count a
      * year of images as fresh with nothing to show for it.
      *
+     * @param string             $sql   the statement
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   The as-of date, FOG's clock.
      *
      * @return array
      */
-    private static function _readTotals(
+    private static function _read(
+        $sql,
         \DateTimeInterface $start,
         \DateTimeInterface $end
     ) {
         list($lo, $hi) = self::clamp($start, $end);
 
         return self::readWindow(
-            self::_totalsSql(),
+            $sql,
             $lo,
             $hi,
             [':staleBefore' => self::storageBound($lo)]
@@ -283,17 +312,20 @@ class StorageStats extends WindowedStats
     /**
      * The images themselves, largest first.
      *
-     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
-     * @param \DateTimeInterface $end   The as-of date, FOG's clock.
+     * @param \DateTimeInterface $start  Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end    The as-of date, FOG's clock.
+     * @param string             $filter 'stale' for the images that totals()
+     *                                   counts under that key
      *
      * @return array Rows, capped at MAX_ROWS.
      */
     public static function images(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        $filter = ''
     ) {
         return array_slice(
-            self::readWindow(self::_imagesSql(), $start, $end),
+            self::_read(self::_imagesSql($filter), $start, $end),
             0,
             self::MAX_ROWS
         );
@@ -312,7 +344,7 @@ class StorageStats extends WindowedStats
         \DateTimeInterface $start,
         \DateTimeInterface $end
     ) {
-        $rows = self::_readTotals($start, $end);
+        $rows = self::_read(self::_totalsSql(), $start, $end);
         $row = (array)($rows[0] ?? []);
 
         $estate = self::readWindow(self::_estateSql(), $start, $end);

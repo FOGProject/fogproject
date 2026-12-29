@@ -3,12 +3,9 @@
  * The firmware inventory report: the fwupdtool parser, the refusal rules,
  * and the schema step that seeds the task type (#2457).
  *
- * THE RISK. service/firmware.php has no credential: FOS cannot present one.
- * What stops a stranger replacing a host's firmware rows is
- * HostFirmware::refusal() (a checked-in Firmware Inventory task on the host
- * the MAC names), and what stops a hostile body storing junk is
- * HostFirmware::parse(). Both are static and need no database, so this test
- * drives the real code.
+ * The report token of the checked-in task authenticates each post.
+ * HostFirmware::refusal() enforces that and HostFirmware::parse() validates
+ * the device rows. Both can run without a database.
  *
  * WHAT THIS PINS:
  *   - parse(): a valid list, invalid JSON and a missing Devices list (null,
@@ -73,6 +70,34 @@ $t->check(
         && "a-guid\nb-guid" === $rows[0]['guids']
         && 1 === $rows[0]['updatable']
 );
+$t->check(
+    'a device from an older report has no version format',
+    '' === ($rows[0]['versionFormat'] ?? null)
+);
+foreach (['number', 'triplet', 'intel-me2', 'future-format'] as $format) {
+    $formatted = HostFirmware::parse($json([
+        array_merge($device, ['VersionFormat' => $format]),
+    ]));
+    $t->check(
+        'parse preserves the reported format ' . $format,
+        $format === ($formatted[0]['versionFormat'] ?? null)
+    );
+}
+foreach ([null, 3, ['triplet'], 'Triplet', "triplet\n", str_repeat('a', 33)] as $format) {
+    $formatted = HostFirmware::parse($json([
+        array_merge($device, ['VersionFormat' => $format]),
+    ]));
+    $t->check('parse leaves malformed formats unspecified', '' === ($formatted[0]['versionFormat'] ?? null));
+}
+foreach ([null, '', 371, "1\x00.2", str_repeat('1', 129)] as $version) {
+    $formatted = HostFirmware::parse($json([
+        array_merge($device, ['Version' => $version, 'VersionFormat' => 'number']),
+    ]));
+    $t->check(
+        'a missing or altered version has no version format',
+        '' === ($formatted[0]['versionFormat'] ?? null)
+    );
+}
 $t->check('parse returns null for invalid JSON', null === HostFirmware::parse('{nope'));
 $t->check('parse returns null for text that is not an object', null === HostFirmware::parse('"x"'));
 $t->check('parse returns null with no Devices', null === HostFirmware::parse('{"Other":[]}'));
@@ -484,9 +509,26 @@ if (preg_match(
     $created = preg_replace('/\s+/', ' ', $created);
 }
 $expected = $manifest['tables']['hostFirmware']['create'] ?? '';
+$formatColumn = "varchar(32) NOT NULL DEFAULT ''";
+$namedSchema = (string)file_get_contents($web . '/commons/schema-named/gh3148-firmware-version-format.php');
+$formatStep = strpos($namedSchema, "'id' => 'gh3148-firmware-version-format'");
 $t->check(
-    'the manifest create statement matches the step',
-    '' !== $created && $created === preg_replace('/\s+/', ' ', $expected)
+    'the named step adds the format column only if it is absent',
+    false !== $formatStep
+        && false !== strpos($namedSchema, "DatabaseManager::getColumns('hostFirmware', 'hfVersionFormat')", $formatStep)
+        && false !== strpos($namedSchema, 'ADD COLUMN `hfVersionFormat` ' . $formatColumn, $formatStep)
+);
+$t->check(
+    'the manifest create differs from the positional step only by the format column',
+    '' !== $created && $created === str_replace(
+        ' `hfVersionFormat` ' . $formatColumn . ',',
+        '',
+        (string)preg_replace('/\s+/', ' ', $expected)
+    )
+);
+$t->check(
+    'the manifest gives pre-existing rows an empty format',
+    $formatColumn === ($manifest['tables']['hostFirmware']['columns']['hfVersionFormat'] ?? null)
 );
 $t->check(
     'every ORM field is a manifest column',
