@@ -3,8 +3,8 @@
 # The buttons of a Remote FOG card (#4194): which ones it shows, which are in a
 # menu, and what each one does.
 #
-# This EXECUTES the whole page script, fog.common.js and Bootstrap on a real
-# DOM (jsdom) with the real jQuery. Only the wire ($.ajax, $.apiCall) and the
+# This EXECUTES the whole page script, fog.common.js, DataTables and Bootstrap on
+# a real DOM (jsdom) with the real jQuery. Only the wire ($.ajax, $.apiCall) and the
 # modals are stubbed.
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
@@ -40,8 +40,9 @@ if (!jsdom) {
   process.exit(process.env.CI ? 1 : 0);
 }
 const read = file => fs.readFileSync(js + file, 'utf8');
-const scripts = ['jquery.min.js', 'bootstrap5.bundle.min.js', 'fog/fog.common.js',
-  'fog/remoteserver/fog.remoteserver.list.js'].map(read);
+const scripts = ['jquery.min.js', 'bootstrap5.bundle.min.js', 'moment.min.js', 'datatables.min.js',
+  'dataTables.dateTime.min.js', 'fog/fog.common.js'].map(read);
+const script = read('fog/remoteserver/fog.remoteserver.list.js');
 
 let failures = 0;
 function check(name, cond, got) {
@@ -56,7 +57,7 @@ function check(name, cond, got) {
 const texts = {
   'edit': 'Edit', 'test': 'Test', 'delete-server': 'Delete server', 'pull-firmware': 'Pull firmware cache',
   'show-images': 'Show source images', 'show-groups': 'Show source groups', 'show-snapins': 'Show source snapins',
-  'hide-images': 'Hide source images', 'hide-groups': 'Hide source groups',
+  'hide-images': 'Hide source images', 'hide-groups': 'Hide source groups', 'hide-snapins': 'Hide source snapins',
   'apply-host-snapins': 'Apply host Snapin assignments', 'confirm-pin': 'Confirm pin',
   'confirm-new-pin': 'Confirm new pin', 'save-token': 'Save token and test', 'toggle-menu': 'Toggle Dropdown',
   'states': JSON.stringify({pinNew: 'n', pinChanged: 'c', needsToken: 't', ready: 'r'})
@@ -70,10 +71,8 @@ function open(may, server) {
     runScripts: 'outside-only',
     url: 'http://localhost/fog/management/index.php?node=remoteserver&sub=list'
   }).window;
-  w.eval(scripts[0]);
-  w.eval(scripts[1]);
   w.Pace = {track: fn => fn(), ignore: fn => fn()};
-  w.eval(scripts[2]);
+  scripts.forEach(source => w.eval(source));
   const $ = w.$, cards = $('#remoteserver-cards'), page = {w, $, gets: [], posts: [], modals: []};
   Object.keys(texts).forEach(key => cards.attr('data-' + key, texts[key]));
   may.forEach(right => cards.attr('data-may-' + right, '1'));
@@ -84,13 +83,18 @@ function open(may, server) {
   $.ajax = opts => {
     if (/sub=getRemoteServerList$/.test(opts.url || '')) {
       opts.success(list);
+    } else if (/userpref/.test(opts.url || '')) {
+      // The saved layout of a table: none.
+      if (opts.success) {
+        opts.success({});
+      }
     } else {
       page.gets.push(opts);
     }
     return $.Deferred();
   };
   w.confirm = () => true;
-  w.eval(scripts[3]);
+  w.eval(script);
   page.btn = handler => $('.card-footer .remoteserver-' + handler);
   // The footer in markup order: "side color text > menu item, menu item".
   page.footer = () => $('.card-footer').children().get().map(node => {
@@ -145,20 +149,17 @@ for (const [handler, sub] of [['show-images', 'getRemoteImages'], ['show-groups'
   page.btn(handler).trigger('click');
   check(handler + ' asks the source', last(page.gets).url.includes('sub=' + sub + '&id=7'), last(page.gets).url);
 }
-for (const [kind, answer] of [['images', {data: []}], ['groups', {data: [], sites: []}]]) {
-  const name = kind === 'images' ? 'Show source images' : 'Show source groups';
-  const text = () => page.btn('show-' + kind).text();
-  const request = page.gets.find(g => g.url.includes('sub=getRemote' + (kind === 'images' ? 'Images' : 'Groups')));
-  request.success(answer);
+for (const [kind, sub, answer] of [['images', 'getRemoteImages', {data: []}], ['groups', 'getRemoteGroups', {data: [], sites: []}],
+  ['snapins', 'getRemoteSnapins', {data: [], next: null, picks: [], groups: []}]]) {
+  const name = texts['show-' + kind], text = () => page.btn('show-' + kind).text();
+  page.gets.find(g => g.url.includes('sub=' + sub)).success(answer);
+  check(name + ' shows its list', $('.remoteserver-' + kind + ' table').length === 1);
   check(name + ' changes to Hide while its list is open', text() === texts['hide-' + kind], text());
   const asked = page.gets.length;
   page.btn('show-' + kind).trigger('click');
   check(name + ' comes back, the list closes and nothing is asked', text() === name && page.gets.length === asked
     && !$('.remoteserver-' + kind).children().length, text());
 }
-last(page.gets).success({data: [], picks: [], groups: []});
-check('Show source snapins shows its list and keeps its text', $('.remoteserver-snapins table').length === 1
-  && page.btn('show-snapins').text() === 'Show source snapins');
 for (const [handler, sub] of [['pull-firmware', 'pullfirmware'], ['delete', 'deleteserver']]) {
   page.btn(handler).trigger('click');
   check(handler + ' posts', last(page.posts).url.endsWith('sub=' + sub) && last(page.posts).data.id === 7);

@@ -2,14 +2,14 @@
 #
 # The snapin list of a Remote FOG card (#3089): what it shows for a snapin
 # that is not picked, one that is picked and unchanged, and one whose name or
-# file changed on the remote server.
+# file changed on the remote server, and for which of them Pick snapin is on.
 #
-# This runs showSnapins() of the shipped script on a real DOM (jsdom) with the
-# real jQuery. Only the request is a double.
+# This runs the whole page script with DataTables on the page's own HTML
+# (tests/lib/remote-server-page.js). Only the wire is a double.
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
-# global npm root. With node or jsdom missing the test FAILS if CI is set, and
-# prints SKIP otherwise.
+# global npm root. With node, php or jsdom missing the test FAILS if CI is
+# set, and prints SKIP otherwise.
 #
 # Usage: bash tests/remote-snapin-list-js.test.sh
 # Exit status 0 = pass (or a local skip), 1 = fail.
@@ -28,53 +28,16 @@ missing() {
 }
 
 command -v node >/dev/null 2>&1 || missing "node is not installed"
+command -v php >/dev/null 2>&1 || missing "php is not installed"
 
-export FOG_TEST_ROOT="$ROOT"
-node - "$ROOT/packages/web/management/js" <<'NODEEOF'
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-const cp = require('child_process');
-
-function findJsdom() {
-  const roots = [];
-  if (process.env.FOG_JSDOM_PATH) {
-    roots.push(process.env.FOG_JSDOM_PATH);
-  }
-  roots.push(process.env.FOG_TEST_ROOT);
-  const npx = path.join(os.homedir(), '.npm', '_npx');
-  try {
-    fs.readdirSync(npx).forEach(d => roots.push(path.join(npx, d, 'node_modules')));
-  } catch (e) { /* no npx cache */ }
-  try {
-    roots.push(cp.execSync('npm root -g', {stdio: ['ignore', 'pipe', 'ignore']}).toString().trim());
-  } catch (e) { /* no npm */ }
-  for (const r of roots) {
-    try {
-      return require(require.resolve('jsdom', {paths: [r]}));
-    } catch (e) { /* try the next root */ }
-  }
-  return null;
-}
-
-const jsdom = findJsdom();
+node - "$ROOT" <<'NODEEOF'
+const root = process.argv[2];
+const jsdom = require(root + '/tests/lib/find-jsdom.js')(root);
 if (!jsdom) {
   console.log((process.env.CI ? 'FAIL' : 'SKIP') + ': jsdom was not found (set FOG_JSDOM_PATH, or npm install jsdom)');
   process.exit(process.env.CI ? 1 : 0);
 }
-
-const js = process.argv[2];
-const source = fs.readFileSync(path.join(js, 'fog/remoteserver/fog.remoteserver.list.js'), 'utf8');
-const start = source.indexOf('  function showSnapins(');
-const end = source.indexOf('\n  }\n', start);
-if (start < 0 || end < 0) {
-  console.log('FAIL: showSnapins() was not found');
-  process.exit(1);
-}
-const window = new jsdom.JSDOM('<!doctype html><div id="card"><div class="remoteserver-snapins"></div></div>',
-  {runScripts: 'outside-only'}).window;
-window.eval(fs.readFileSync(path.join(js, 'jquery.min.js'), 'utf8'));
-const $ = window.$;
+const lib = require(root + '/tests/lib/remote-server-page.js');
 
 const entry = (id, name, sha512) => ({id, name, sha512, size: 1, transferable: true, hasArguments: false});
 const pick = (id, name, hash, more) => Object.assign({
@@ -89,32 +52,49 @@ const answer = {
     pick(5, 'Broken', 'then', {rspState: 'failed', rspLocalID: null, sName: null, rspMessage: 'No <i>space</i>'}),
     pick(6, 'Busy', 'f', {rspState: 'running', rspLocalID: null, sName: null})]
 };
-new window.Function('$', 't', 'get', 'size', 'snapinDialog', source.slice(start, end + 4) + '; return showSnapins;')(
-  $, key => key, (sub, done) => done(null, answer), String, () => {}
-)($('#card'), 0);
+const names = {1: 'New', 2: 'Same', 3: 'Name now', 4: 'File', 5: 'Broken', 6: 'Busy', 7: 'Hidden'};
+const CHANGED = 'Changed on the remote server. Delete the local snapin to pick it again.';
 
-const cell = (id, column) => $('#card tbody tr').eq(id - 1).children().eq(column);
-const local = id => cell(id, 3), button = id => cell(id, 4).find('button');
-const checks = {
-  'every snapin has one row of five cells': $('#card tbody tr').length === 7
-    && $('#card tbody tr').get().every(tr => tr.children.length === 5),
-  'a snapin that is not picked offers the button': local(1).text() === '' && button(1).length === 1 && !button(1).prop('disabled'),
-  'an unchanged pick names the local snapin with a link': local(2).text() === 'snapin-pick-complete <b>Local 2</b>'
-    && local(2).find('a').attr('href') === '../management/index.php?node=snapin&sub=edit&id=102',
-  'an unchanged pick has no button': button(2).length === 0,
-  'a changed name says so, with no button': local(3).text().indexOf('snapin-pick-changed') === 0 && button(3).length === 0,
-  'a changed file says so, with no button': local(4).text().indexOf('snapin-pick-changed') === 0 && button(4).length === 0,
-  'a pick with no name of its local snapin has no link': local(7).text() === 'snapin-pick-complete' && local(7).find('a').length === 0
-    && button(7).length === 0,
-  'a failed pick shows its reason and offers the button': local(5).text() === 'snapin-pick-failed: No <i>space</i>'
-    && !button(5).prop('disabled') && local(5).find('a').length === 0,
-  'a running pick has a disabled button': local(6).text() === 'snapin-pick-running' && button(6).prop('disabled'),
-  'names and reasons are text, not markup': $('#card b, #card i').length === 0
-};
-const failed = Object.keys(checks).filter(name => !checks[name]);
-failed.forEach(name => console.log('FAIL: ' + name));
-if (failed.length) {
+(async function() {
+  const html = lib.render(root, {all: ['*']}).all;
+  const page = await lib.open(root, jsdom, html, [{id: 7}], {getRemoteSnapins: answer});
+  await page.click(7, 'show-snapins');
+  const rows = page.rows(7, 'snapins'), $ = page.$;
+  const local = id => $(rows.find(tr => $(tr).children().first().text() === names[id])).children().eq(3);
+  // Whether Pick snapin is on with only this snapin ticked.
+  const offers = {};
+  for (const id of Object.keys(names)) {
+    await page.tick(7, 'snapins', names[id]);
+    offers[id] = page.ticked(7, 'snapins').join() === names[id] && page.on(7, 'snapins').join() === 'pick-snapin';
+    await page.tick(7, 'snapins', names[id]);
+  }
+  const checks = {
+    'every snapin has one row of four cells': rows.length === 7 && rows.every(tr => tr.children.length === 4),
+    'no row has a button': $(rows).find('button').length === 0,
+    'with nothing ticked Pick snapin is off': page.on(7, 'snapins').length === 0,
+    'a snapin that is not picked can be picked': local(1).text() === '' && offers[1],
+    'an unchanged pick names the local snapin with a link': local(2).text() === 'Picked <b>Local 2</b>'
+      && local(2).find('a').attr('href') === '../management/index.php?node=snapin&sub=edit&id=102',
+    'an unchanged pick cannot be picked': !offers[2],
+    'a changed name says so, and cannot be picked': local(3).text().indexOf(CHANGED) === 0 && !offers[3],
+    'a changed file says so, and cannot be picked': local(4).text().indexOf(CHANGED) === 0 && !offers[4],
+    'a pick with no name of its local snapin has no link': local(7).text() === 'Picked' && local(7).find('a').length === 0
+      && !offers[7],
+    'a failed pick shows its reason and can be picked again': local(5).text() === 'Failed: No <i>space</i>'
+      && offers[5] && local(5).find('a').length === 0,
+    'a running pick cannot be picked': local(6).text() === 'Downloading' && !offers[6],
+    'names and reasons are text, not markup': page.box(7, 'snapins').find('tbody').find('b, i').length === 0,
+    'no script error': page.errors.length === 0
+  };
+  const failed = Object.keys(checks).filter(name => !checks[name]);
+  failed.forEach(name => console.log('FAIL: ' + name));
+  if (failed.length) {
+    process.exit(1);
+  }
+  console.log('ok  ' + Object.keys(checks).length + ' checks passed');
+  process.exit(0);
+})().catch(error => {
+  console.log('FAIL: ' + (error && error.stack || error));
   process.exit(1);
-}
-console.log('ok  ' + Object.keys(checks).length + ' checks passed');
+});
 NODEEOF

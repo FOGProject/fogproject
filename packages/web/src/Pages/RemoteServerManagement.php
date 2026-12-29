@@ -209,12 +209,17 @@ class RemoteServerManagement extends FOGPage
             $this->_addServerCard($fields);
         }
         echo self::_replicationCard();
+        $mayEdit = self::mayPost('remoteserver', 'editserver');
+        // What pullgroupPost() checks: a pull of a group creates items here.
+        $mayPullGroup = self::mayPost('remoteserver', 'pullgroup')
+            && Authorization::can('group.create')
+            && Authorization::can('host.create');
         echo '<div id="remoteserver-cards"'
             . self::dataAttributes(
                 [
                     // Which controls the script draws. Every one but Delete,
                     // Test and the two Show buttons posts to an edit sub.
-                    'may-edit' => self::mayPost('remoteserver', 'editserver') ? '1' : '',
+                    'may-edit' => $mayEdit ? '1' : '',
                     'may-apply-export' => self::mayPost('remoteserver', 'applyexport') ? '1' : '',
                     'apply-schedule' => _('Scheduled Apply'),
                     'schedule-title' => _('Scheduled Apply'),
@@ -295,8 +300,8 @@ class RemoteServerManagement extends FOGPage
                     'apply-no-site' => _('No destination site selected'),
                     'confirm-apply-export' => _('Apply the visible export from this source server?'),
                     'may-delete' => self::mayPost('remoteserver', 'deleteserver') ? '1' : '',
-                    // A pull creates items here, so these two also check what
-                    // pickPost() and pullgroupPost() check.
+                    // A pull creates an image here, so this also checks what
+                    // pickPost() checks.
                     'may-pull' => self::mayPost('remoteserver', 'pick')
                         && Authorization::can('image.create') ? '1' : '',
                     'may-pick-snapin' => self::mayPost('remoteserver', 'picksnapin')
@@ -315,19 +320,27 @@ class RemoteServerManagement extends FOGPage
                     'snapin-choose' => _('Choose'),
                     'snapin-close' => _('Close'),
                     'snapin-no-args' => _('The source has arguments. Enter local values or confirm that none are needed.'),
-                    'snapin-next' => _('Next page'),
+                    'snapins-too-many' => _('The source sent too many snapins to list.'),
+                    // Why Pick snapin is off.
+                    'hint-one-snapin' => _('Select one snapin'),
+                    'hint-snapin-here' => _('This snapin is already here. Delete the local snapin to pick it again.'),
+                    'hint-snapin-busy' => _('The last pick of this snapin is not finished.'),
+                    'hint-snapin-blocked' => _('The source cannot send this snapin.'),
+                    'hint-snapin-group' => _('There is no storage group to pick this snapin into.'),
                     'snapin-pick-queued' => _('Queued'),
                     'snapin-pick-running' => _('Downloading'),
                     'snapin-pick-cleanup' => _('Finishing'),
                     'snapin-pick-complete' => _('Picked'),
                     'snapin-pick-failed' => _('Failed'),
                     'snapin-pick-changed' => _('Changed on the remote server. Delete the local snapin to pick it again.'),
-                    'may-pull-group' => self::mayPost('remoteserver', 'pullgroup')
-                        && Authorization::can('group.create')
-                        && Authorization::can('host.create') ? '1' : '',
+                    'may-pull-group' => $mayPullGroup ? '1' : '',
                     'confirm-delete' => _('Delete this server? Its images stay on this server as local images.'),
-                    'confirm-unlink' => _('Unlink this image? It stays on this server as a local image.'),
-                    'confirm-unlink-moving' => _('Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations.'),
+                    'confirm-unlink' => _('Unlink each image below? It stays on this server as a local image.'),
+                    'confirm-unlink-moving' => sprintf(
+                        _('Unlink each image below? It stays on this server as a local image. The files of an image marked "%s" are moving now: that image stays disabled, and its folder holds files of two generations.'),
+                        _('Moving files')
+                    ),
+                    'confirm-accept' => _('Accept the source copy of each image below? The next pass replaces the local copy, and the changes in it are lost.'),
                     'no-servers' => _('No remote server is set up.'),
                     'delete-server' => _('Delete server'),
                     'confirm-pin' => _('Confirm pin'),
@@ -338,6 +351,9 @@ class RemoteServerManagement extends FOGPage
                     // The same buttons, while their list is open (#3042).
                     'hide-images' => _('Hide source images'),
                     'hide-groups' => _('Hide source groups'),
+                    'hide-snapins' => _('Hide source snapins'),
+                    'select-hint' => _('Select one or more rows first'),
+                    'no-answer' => _('The server gave no answer.'),
                     'toggle-menu' => _('Toggle Dropdown'),
                     'test' => _('Test'),
                     'side-source' => _('On the source server'),
@@ -346,16 +362,21 @@ class RemoteServerManagement extends FOGPage
                     'open-page' => _('Open the page'),
                     'pull-group' => _('Pull group'),
                     'col-group' => _('Host group'),
-                    'dest-site' => _('Put the group and its hosts in site'),
                     'dest-site-source' => _('The site of the same name as on the source'),
-                    'confirm-pull-group' => _('Pull this group and its hosts? A group or host whose name exists here is skipped.'),
+                    'confirm-pull-group' => _('Pull each group below and its hosts? A group or host whose name exists here is skipped.'),
                     'pull' => _('Pull'),
                     'pull-now' => _('Pull now'),
                     'pull-firmware' => _('Pull firmware cache'),
                     'accept' => _('Accept source copy'),
-                    'unlink' => _('Unlink'),
-                    'update' => _('Update'),
-                    'auto' => _('Auto'),
+                    'unlink' => _('Unlink selected'),
+                    'auto-on' => _('Turn on Auto'),
+                    'auto-off' => _('Turn off Auto'),
+                    // Why a button of the image list is off.
+                    'hint-linked' => _('Select one or more linked images'),
+                    'hint-conflict' => _('Select one or more images whose local copy changed'),
+                    'hint-one-image' => _('Select one image'),
+                    'hint-image-linked' => _('This image is linked already.'),
+                    'hint-image-not-ready' => _('The source is not ready to send this image.'),
                     'yes' => _('Yes'),
                     'no' => _('No'),
                     'group' => _('Storage group:'),
@@ -373,6 +394,7 @@ class RemoteServerManagement extends FOGPage
                     'col-size' => _('Size'),
                     'col-transferable' => _('Ready to pull'),
                     'col-local' => _('Local copy'),
+                    'col-auto' => _('Auto'),
                     'edit' => _('Edit'),
                     'fix' => _('Fix'),
                     // The server states the JS tests, from one place.
@@ -484,6 +506,59 @@ class RemoteServerManagement extends FOGPage
             ),
             '',
             'default'
+        );
+        if ($mayEdit) {
+            echo self::_rowsModal('unlink', _('Unlink images'), _('Unlink'), 'danger');
+            echo self::_rowsModal('accept', _('Accept source copy'), _('Accept'), 'warning');
+        }
+        if ($mayPullGroup) {
+            // The script shows the site only when there is one to choose (#2867).
+            echo self::_rowsModal(
+                'pull-group',
+                _('Pull host groups'),
+                _('Pull'),
+                'primary',
+                '<div class="form-group d-none" id="remoteserver-pull-group-sites">'
+                . '<label for="remoteserver-pull-group-site">'
+                . _('Put each group and its hosts in site') . '</label>'
+                . '<select class="form-select" id="remoteserver-pull-group-site"'
+                . self::fogNoField() . '></select></div>'
+            );
+        }
+    }
+    /**
+     * A dialog that names the ticked rows of a source list and asks about
+     * them. The script writes the question and the names.
+     *
+     * @param string $name   The action, for the IDs.
+     * @param string $title  The title.
+     * @param string $commit The text of the button that starts the action.
+     * @param string $color  The color of that button, as in btn-<color>.
+     * @param string $fields The fields below the names.
+     *
+     * @return string
+     */
+    private static function _rowsModal(string $name, string $title, string $commit, string $color, string $fields = ''): string
+    {
+        return self::makeModal(
+            'remoteserver-' . $name . '-modal',
+            '<h4 class="modal-title">' . $title . '</h4>',
+            '<p class="remoteserver-rows-question"></p><ul class="remoteserver-rows-names"></ul>' . $fields,
+            self::makeButton(
+                'remoteserver-' . $name . '-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'remoteserver-' . $name . '-commit',
+                $commit,
+                'btn btn-' . $color . ' float-end remoteserver-rows-commit',
+                'type="button"'
+            ),
+            'remoteserver-rows-modal',
+            // The type of the dialog colors its buttons too.
+            'primary' === $color ? 'default' : $color
         );
     }
     /**
