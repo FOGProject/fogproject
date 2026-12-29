@@ -1233,7 +1233,6 @@ class RemoteServerManagement extends FOGPage
             }, self::_printerBusy());
         } catch (\Exception $error) {
             self::sendFail($error, _('Remote printers'));
-            return;
         }
         Audit::identify('remoteserver', $id, $result['server']);
         unset($result['server']);

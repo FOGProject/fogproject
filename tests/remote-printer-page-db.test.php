@@ -53,7 +53,14 @@ final class RppSource
     /** @var callable|null */
     public $before = null;
     /** @var string[] the paths that were asked for */
-    public $asked = [];
+    private $asked = [];
+
+    /** @return string[] the paths since the last call */
+    public function taken(): array
+    {
+        [$asked, $this->asked] = [$this->asked, []];
+        return $asked;
+    }
 
     public function answer(string $url, callable $body): array
     {
@@ -80,7 +87,14 @@ final class RppHooks
     /** @var int[] */
     public $hidden = [];
     /** @var array[] event name, arguments */
-    public $events = [];
+    private $events = [];
+
+    /** @return array[] the events since the last call */
+    public function taken(): array
+    {
+        [$events, $this->events] = [$this->events, []];
+        return $events;
+    }
 
     public function processEvent($event, $args = [])
     {
@@ -310,7 +324,7 @@ foreach (['map' => [1, $source->server, 8, 0, 22, null], 'unlink' => [1, $source
 NodeWrites::useForTest();
 
 // 6. A new local printer.
-$hooks->events = [];
+$hooks->taken();
 [$status, $body] = $call('mapRemotePrinterPost', $seen(6, ' Edge ', 'Local', [
     'create' => '1', 'printer' => 'Edge here', 'description' => 'By the door', 'printertype' => 'Local', 'ip' => '192.0.2.7', 'port' => '',
     'model' => 'M1', 'inf' => 'C:\secret.inf', 'configFile' => 'C:\secret.cfg', 'expected' => 0,
@@ -326,14 +340,14 @@ $row = $audits()[1] ?? [];
 $t->check('the audit row says that the printer was created, and holds no path: ' . json_encode($row),
     "source printer 6 of server {$source->server}: local printer $newID, before 0, created here" === ($row['alText'] ?? '')
     && false === strpos((string)json_encode($audits()), 'secret'));
-$events = array_column($hooks->events, 0);
-$args = $hooks->events[1][1] ?? [];
+$fired = $hooks->taken();
+$events = array_column($fired, 0);
+$args = $fired[1][1] ?? [];
 $t->check('a create runs the hooks of the printer page: ' . implode(',', $events), ['PRINTER_ADD_POST', 'PRINTER_ADD_SUCCESS'] === $events
     && isset($args['Printer'], $args['hook'], $args['code'], $args['msg'], $args['serverFault']) && $newID === (int)$args['Printer']->get('id'));
-$hooks->events = [];
 $why = $refused('mapRemotePrinterPost', ['printer' => 'Edge here'] + $create + $other, 409);
 $t->check('a name that exists here is refused', '' === $why, $why);
-$t->check('and a refused create runs no success hook', ['PRINTER_ADD_POST'] === array_column($hooks->events, 0));
+$t->check('and a refused create runs no success hook', ['PRINTER_ADD_POST'] === array_column($hooks->taken(), 0));
 $why = $refused('mapRemotePrinterPost', ['printer' => 'No address', 'printertype' => 'Local'] + $create + $other, 400);
 $t->check('a TCP/IP printer needs an address', '' === $why, $why);
 
@@ -347,11 +361,11 @@ $pdo->exec('RENAME TABLE auditLogAway TO auditLog');
 // 8. Unlink.
 $t->check('an unlink for a list that is out of date is refused', '' === ($why = $refused('unlinkRemotePrinterPost', ['expected' => 22] + $office, 409)), $why);
 $t->check('an unlink of a row with no local printer is refused', '' === ($why = $refused('unlinkRemotePrinterPost', $other, 400)), $why);
-$source->asked = [];
+$source->taken();
 $source->status = 500;
 [$status, $body] = $call('unlinkRemotePrinterPost', ['expected' => 21] + $office);
 $t->check('an unlink removes the link only, also when the source is away: ' . json_encode($body),
-    202 === $status && [6 => $newID] === $links() && 4 === $printers() && [] === $source->asked);
+    202 === $status && [6 => $newID] === $links() && 4 === $printers() && [] === $source->taken());
 $source->status = 0;
 $all8 = $audits();
 $t->check('the unlink writes an audit row',
