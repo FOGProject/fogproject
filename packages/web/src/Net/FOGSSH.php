@@ -267,9 +267,9 @@ class FOGSSH
      */
     public function __call($func, $args)
     {
-        if (str_contains($func, 'scp')) {
+        if (false !== strpos($func, 'scp')) {
             $linker = $this->_link;
-        } elseif (str_contains($func, 'sftp_')) {
+        } elseif (false !== strpos($func, 'sftp_')) {
             if (!$this->_sftp) {
                 $this->sftp();
             }
