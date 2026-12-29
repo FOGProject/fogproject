@@ -59,6 +59,13 @@ _makePoolAliasPrivate() {
     printf '%s\n' "$2" >> "$work/private"
 }
 
+# This test replaces the kernel mount table. Keep the hidden-target inspection
+# in that same fixture; the namespace test exercises the real parent bind.
+_protectPoolAliasTarget() {
+    [[ -f $1 && -d $2 ]] || return 1
+    chmod 000 -- "$2"
+}
+
 umount() {
     if [[ $busy == 1 && $2 == "${namespace}42" ]]; then
         return 1

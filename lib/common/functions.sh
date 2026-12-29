@@ -9606,7 +9606,7 @@ configureStoragePools() {
         printf 'Additional image storage pools require the installer-managed web configuration.\n' >> "$error_log"
         return 1
     fi
-    local service="${WEB_server_engine}" check i rc=0
+    local service="${WEB_server_engine}" check i rc=0 nfsExportChanged=0 webConfigChanged=0
     case $service in
         nginx) check=nginx ;;
         *)
@@ -9631,8 +9631,12 @@ configureStoragePools() {
     fi
     if [[ $rc -eq 0 ]]; then
         for i in "${!files[@]}"; do
+            if [[ -f ${files[i]} && ! -L ${files[i]} ]] && cmp -s -- "${next[i]}" "${files[i]}"; then
+                continue
+            fi
             if chmod 644 "${next[i]}" && mv -f "${next[i]}" "${files[i]}"; then
                 installed+=("$i")
+                if [[ $i == 0 ]]; then nfsExportChanged=1; else webConfigChanged=1; fi
                 # As configureNFS does for fog.exports: give the new file the
                 # SELinux label of its neighbors so mountd and the web server
                 # can read it. A no-op where restorecon is absent.
@@ -9643,8 +9647,10 @@ configureStoragePools() {
             fi
         done
     fi
-    if [[ $rc -eq 0 ]]; then
-        "$check" -t && exportfs -ra && _reloadStoragePoolWeb "$service" || rc=1
+    if [[ $rc -eq 0 && ${#installed[@]} -gt 0 ]]; then
+        "$check" -t || rc=1
+        if [[ $rc -eq 0 && $nfsExportChanged == 1 ]]; then exportfs -ra || rc=1; fi
+        if [[ $rc -eq 0 && $webConfigChanged == 1 ]]; then _reloadStoragePoolWeb "$service" || rc=1; fi
     fi >> "$error_log" 2>&1
     if [[ $rc -ne 0 && ${#installed[@]} -gt 0 ]]; then
         for i in "${installed[@]}"; do
@@ -9748,28 +9754,37 @@ configureAdditionalStoragePools() {
 
 configureNFS() {
     dots "Setting up NFS configuration file"
+    local nfsServiceChanged=no nfsExportsChanged=no nfsConfigStatus=0
     if [[ -f "/etc/nfs.conf" ]]; then
         # Fix all set port=20048 back to default values
-        sed -i '/^port=20048/ {s/^port=20048/# port=0/}' /etc/nfs.conf >>$error_log 2>&1
+        if grep -q '^port=20048' /etc/nfs.conf; then
+            if sed -i '/^port=20048/ {s/^port=20048/# port=0/}' /etc/nfs.conf >>$error_log 2>&1; then
+                nfsServiceChanged=yes
+            else
+                nfsConfigStatus=1
+            fi
+        fi
     fi
     # set port in nfs.conf.d directory
     if [[ -f "/etc/nfs.conf" && ! -d "/etc/nfs.conf.d/" ]]; then
-        mkdir /etc/nfs.conf.d
+        mkdir /etc/nfs.conf.d || nfsConfigStatus=1
     elif [[ -f "/usr/etc/nfs.conf" && ! -d "/usr/etc/nfs.conf.d/" ]]; then
-        mkdir /usr/etc/nfs.conf.d
+        mkdir /usr/etc/nfs.conf.d || nfsConfigStatus=1
     fi
     if [[ -f "/etc/nfs.conf" && ! -f "/etc/nfs.conf.d/fog-nfs.conf" ]]; then
-        cat > /etc/nfs.conf.d/fog-nfs.conf <<EOF
+        cat > /etc/nfs.conf.d/fog-nfs.conf <<EOF || nfsConfigStatus=1
 [mountd]
 port=20048
 EOF
+        [[ $nfsConfigStatus == 0 ]] && nfsServiceChanged=yes
     elif [[ -f "/usr/etc/nfs.conf" && ! -f "/usr/etc/nfs.conf.d/fog-nfs.conf" ]]; then
-        cat > /usr/etc/nfs.conf.d/fog-nfs.conf <<EOF
+        cat > /usr/etc/nfs.conf.d/fog-nfs.conf <<EOF || nfsConfigStatus=1
 [mountd]
 port=20048
 EOF
+        [[ $nfsConfigStatus == 0 ]] && nfsServiceChanged=yes
     fi
-    errorStat $?
+    errorStat $nfsConfigStatus
     dots "Setting up exports file"
     if [[ ${STORAGE_rebuild_nfs_exports} != yes ]]; then
         echo "Skipped"
@@ -9818,7 +9833,14 @@ EOF
             _stripFogExportsFrom "$nfsconfig" "${STORAGE_image_share_path}" || stripfailed=1
         fi
         if [[ $nfsst -eq 0 && $stripfailed -eq 0 ]]; then
-            mv -f "$newexports" "$nfsfogexports" >>$error_log 2>&1 || nfsst=1
+            if ! { [[ -f $nfsfogexports && ! -L $nfsfogexports ]] && cmp -s -- "$newexports" "$nfsfogexports"; }; then
+                if mv -f "$newexports" "$nfsfogexports" >>$error_log 2>&1; then
+                    nfsExportsChanged=yes
+                else
+                    nfsst=1
+                fi
+            fi
+            [[ -f ${nfsconfig}.fog-migrate.${timestamp} ]] && nfsExportsChanged=yes
             # The drop-in directory is new on most boxes; give the file the
             # SELinux label of its neighbors so nfsd/mountd can read it. The
             # status is ignored: restorecon is absent or a no-op elsewhere.
@@ -9854,15 +9876,13 @@ EOF
         dots "Setting up and starting RPCBind"
         if [[ $systemctl == yes ]]; then
             systemctl is-enabled --quiet rpcbind && true || systemctl enable rpcbind.service >>$error_log 2>&1
-            systemctl is-active --quiet rpcbind && systemctl stop rpcbind.service >>$error_log 2>&1 || true
             systemctl is-active --quiet rpcbind && true || systemctl start rpcbind.service >>$error_log 2>&1
             systemctl status rpcbind.service >>$error_log 2>&1
         else
             case ${FOG_os_id} in
                 1)
                     chkconfig rpcbind on >>$error_log 2>&1
-                    $initdpath/rpcbind stop >>$error_log 2>&1
-                    $initdpath/rpcbind start >>$error_log 2>&1
+                    $initdpath/rpcbind status >>$error_log 2>&1 || $initdpath/rpcbind start >>$error_log 2>&1
                     $initdpath/rpcbind status >>$error_log 2>&1
                     ;;
                 3)
@@ -9872,8 +9892,7 @@ EOF
                     # visible symptom was a deploy failing at mount time on a
                     # server whose install said RPCBind was started. See #863.
                     rc-update add rpcbind default >>$error_log 2>&1
-                    rc-service rpcbind stop >>$error_log 2>&1
-                    rc-service rpcbind start >>$error_log 2>&1
+                    rc-service rpcbind status >>$error_log 2>&1 || rc-service rpcbind start >>$error_log 2>&1
                     rc-service rpcbind status >>$error_log 2>&1
                     ;;
             esac
@@ -9883,21 +9902,30 @@ EOF
         for nfsItem in $nfsservice; do
             if [[ $systemctl == yes ]]; then
                 systemctl is-enabled --quiet $nfsItem && true || systemctl enable $nfsItem >>$error_log 2>&1
-                systemctl is-active --quiet $nfsItem && systemctl stop $nfsItem >>$error_log 2>&1 || true
-                systemctl is-active --quiet $nfsItem && true || systemctl start $nfsItem >>$error_log 2>&1
+                if [[ $nfsServiceChanged == yes ]] && systemctl is-active --quiet $nfsItem; then
+                    systemctl restart $nfsItem >>$error_log 2>&1
+                else
+                    systemctl is-active --quiet $nfsItem || systemctl start $nfsItem >>$error_log 2>&1
+                fi
                 systemctl status $nfsItem >>$error_log 2>&1
             else
                 case ${FOG_os_id} in
                     1)
                         chkconfig $nfsItem on >>$error_log 2>&1
-                        $initdpath/$nfsItem stop >>$error_log 2>&1
-                        $initdpath/$nfsItem start >>$error_log 2>&1
+                        if [[ $nfsServiceChanged == yes ]]; then
+                            $initdpath/$nfsItem restart >>$error_log 2>&1
+                        else
+                            $initdpath/$nfsItem status >>$error_log 2>&1 || $initdpath/$nfsItem start >>$error_log 2>&1
+                        fi
                         $initdpath/$nfsItem status >>$error_log 2>&1
                         ;;
                     2)
                         sysv-rc-conf $nfsItem on >>$error_log 2>&1
-                        $initdpath/nfs-kernel-server stop >>$error_log 2>&1
-                        $initdpath/nfs-kernel-server start >>$error_log 2>&1
+                        if [[ $nfsServiceChanged == yes ]]; then
+                            $initdpath/nfs-kernel-server restart >>$error_log 2>&1
+                        else
+                            $initdpath/nfs-kernel-server status >>$error_log 2>&1 || $initdpath/nfs-kernel-server start >>$error_log 2>&1
+                        fi
                         ;;
                     3)
                         # $nfsservice is a candidate list and the loop breaks on
@@ -9906,14 +9934,22 @@ EOF
                         # osid 3 arm meant no candidate ever ran. See #863.
                         [[ ! -x $initdpath/$nfsItem ]] && continue
                         rc-update add $nfsItem default >>$error_log 2>&1
-                        rc-service $nfsItem stop >>$error_log 2>&1
-                        rc-service $nfsItem start >>$error_log 2>&1
+                        if [[ $nfsServiceChanged == yes ]]; then
+                            rc-service $nfsItem restart >>$error_log 2>&1
+                        else
+                            rc-service $nfsItem status >>$error_log 2>&1 || rc-service $nfsItem start >>$error_log 2>&1
+                        fi
                         rc-service $nfsItem status >>$error_log 2>&1
                         ;;
                 esac
             fi
             [[ $? -eq 0 ]] && break
         done
+        errorStat $?
+    fi
+    if [[ $nfsExportsChanged == yes ]]; then
+        dots "Refreshing changed FOG NFS exports"
+        exportfs -ra >>$error_log 2>&1
         errorStat $?
     fi
 }

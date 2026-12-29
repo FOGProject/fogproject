@@ -53,6 +53,61 @@ _poolAliasRecordMatches() {
     inode=$(stat -c '%i' -- "$target" 2>/dev/null) && [[ ${recorded##*:} == "$inode" ]]
 }
 
+# A live bind hides the directory FOG created below it. A non-recursive bind
+# of its parent exposes that directory without touching the pool filesystem
+# or cloning the alias bind. Never chmod the public alias while it is mounted:
+# that would change the actual pool root.
+_protectPoolAliasTarget() (
+    local record="$1" target="$2" parent="${2%/*}" view='' hidden="$2" status
+    [[ -f $record && ! -L $record && ! -L $target ]] || return 1
+    if _poolAliasMountId "$target" >/dev/null; then
+        [[ ! -L /run/fog-pool-aliases ]] && install -d -m 755 /run/fog-pool-aliases || return 1
+        view=$(mktemp -d /run/fog-pool-aliases/parent.XXXXXX) || return 1
+        if ! LIBMOUNT_FORCE_MOUNT2=always mount --no-canonicalize --bind -- "$parent" "$view" ||
+            ! mount --make-private -- "$view"; then
+            printf 'FOG could not inspect the directory behind pool alias %s.\n' "$target" >&2
+            mountpoint -q -- "$view" && umount -- "$view"
+            rmdir -- "$view"
+            return 1
+        fi
+        hidden="$view/${target##*/}"
+    fi
+    status=0
+    if ! _poolAliasRecordMatches "$record" "$hidden" ||
+        [[ ! $(stat -c '%u:%g:%a' -- "$hidden") =~ ^0:0:(755|0)$ ]] ||
+        [[ -n $(ls -A -- "$hidden") ]] ||
+        ! chmod 000 -- "$hidden" ||
+        [[ $(stat -c '%u:%g:%a' -- "$hidden") != 0:0:0 ]]; then
+        printf 'FOG pool alias %s has no verified empty root-owned target to protect.\n' "$target" >&2
+        status=1
+    fi
+    if [[ -n $view ]]; then
+        if ! umount -- "$view"; then
+            printf 'FOG could not unmount the private inspection bind for %s.\n' "$target" >&2
+            status=1
+        else
+            rmdir -- "$view" || status=1
+        fi
+    fi
+    return "$status"
+)
+
+_protectPoolAliasTargets() {
+    local state="$1" prefix="$2" record id target failed=0
+    for record in "$state"/target-*; do
+        [[ -f $record && ! -L $record ]] || continue
+        id=${record##*-}
+        [[ $id =~ ^[1-9][0-9]*$ ]] || continue
+        target="$prefix$id"
+        [[ -e $target || -L $target ]] || continue
+        if ! _protectPoolAliasTarget "$record" "$target"; then
+            poolAliasUnprotectedIds+="$id "
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
 # A pool that fails does not stop the others. Fails at the end when one did.
 _restorePoolAliases() {
     local state="$1" prefix="$2" id source uuid boot failed=0 aliasName="${2##*/}"
@@ -71,6 +126,9 @@ _restorePoolAliases() {
 
 _restorePoolAlias() {
     local state="$1" target="$2" id="$3" source="$4" uuid="$5" boot="$6"
+    if [[ -e $target || -L $target ]]; then
+        _protectPoolAliasTarget "$state/target-$id" "$target" || return 1
+    fi
     if ! _poolAliasUuidMatches "$source" "$uuid" || ! _poolAliasUuidMatches "$source/dev" "$uuid"; then
         printf 'FOG NFSv4 pool %s unavailable: filesystem UUID check failed for %s\n' "$id" "$source" >&2
         # The legacy pseudoroot would otherwise serve the empty directory
@@ -82,11 +140,11 @@ _restorePoolAlias() {
     fi
     if ! _poolAliasMountId "$target" >/dev/null; then
         if [[ ! -e $target && ! -L $target ]]; then
-            mkdir -m 755 -- "$target" || return 1
+            mkdir -m 000 -- "$target" || return 1
             stat -c '%i' -- "$target" > "$state/target-$id" || return 1
         fi
         if ! _poolAliasRecordMatches "$state/target-$id" "$target" ||
-            [[ $(stat -c '%u:%a' -- "$target") != 0:755 || -n $(ls -A -- "$target") ]]; then
+            [[ $(stat -c '%u:%g:%a' -- "$target") != 0:0:0 || -n $(ls -A -- "$target") ]]; then
             printf '%s is not the empty folder that FOG made. It stays, and so does the record %s.\n' \
                 "$target" "$state/target-$id" >&2
             return 1
@@ -150,7 +208,13 @@ _unmountPoolAliases() {
             [[ $pattern == mount-dev- ]] && target+=/dev
             live=$(_poolAliasMountId "$target") || continue
             [[ "$boot $live" == "$(< "$record")" ]] || continue
-            umount -- "$target" || :
+            if ! umount -- "$target"; then
+                # nfsd can still pin the bind after exportfs -ra. A second
+                # cache flush may release that reference. A remaining busy
+                # mount stays in place and is reported below, never forced.
+                exportfs -f && umount -- "$target" ||
+                    printf 'FOG could not retire NFS pool alias bind %s with a normal unmount.\n' "$target" >&2
+            fi
         done
     done
     mounts=$(_poolAliasMounts "$prefix") || return 1
@@ -216,6 +280,38 @@ _clearPoolAliasExports() (
         chmod 644 "$next" && mv -- "$next" "$runtime/exports"
 )
 
+# Retire only rows whose pool changed or disappeared. A full fragment clear
+# invalidates filehandles on pools that the installer did not change.
+_withdrawChangedPoolAliasExports() (
+    local prefix="$1" keep="$2" runtime=/run/fog-pool-aliases next previous
+    [[ -f $runtime/exports && ! -L $runtime/exports ]] || return 0
+    next=$(mktemp "$runtime/exports.XXXXXX") || return 1
+    previous=$(mktemp "$runtime/exports.old.XXXXXX") || return 1
+    trap 'rm -f -- "$next" "$previous"' EXIT
+    cp -p -- "$runtime/exports" "$previous" || return 1
+    awk -v prefix="$prefix" -v keep="$keep" '
+        /^#/ { print; next }
+        index($1, prefix) != 1 { print; next }
+        {
+            id=substr($1, length(prefix)+1)
+            sub(/\/dev$/, "", id)
+            if (id ~ /^[1-9][0-9]*$/ && index(keep, " " id " ") != 0) print
+        }
+    ' "$previous" > "$next" || return 1
+    cmp -s -- "$previous" "$next" && return 0
+    chmod 644 "$next" && mv -- "$next" "$runtime/exports" || return 1
+    if ! exportfs -ra; then
+        cp -p -- "$previous" "$runtime/exports"
+        exportfs -ra
+        printf 'FOG could not withdraw changed NFSv4 pool alias exports.\n' >&2
+        return 1
+    fi
+    if ! exportfs -f; then
+        printf 'FOG withdrew changed aliases, but could not flush NFS export references before unmount.\n' >&2
+        return 1
+    fi
+)
+
 # nfs-utils' mountpoint option can miss a bind on the same filesystem.
 # The active fragment therefore lives in /run and starts empty on each boot.
 # Publish a row only after checking the exact live mount and backing UUID.
@@ -236,6 +332,7 @@ _publishPoolAliasExports() (
             _poolAliasUuidMatches "$source/dev" "$uuid" &&
             _poolAliasSameDirectory "$source" "$target" &&
             _poolAliasSameDirectory "$source/dev" "$target/dev" || continue
+        _protectPoolAliasTarget "$state/target-$id" "$target" || continue
         awk -v path="$target" '$1 == path || $1 == path "/dev"' "$state/exports" >> "$next" || return 1
     done < "$state/plan"
     chmod 644 "$next" && mv -- "$next" "$runtime/exports"
@@ -337,12 +434,12 @@ _poolAliasLivePlan() {
 
 # A pool that fails does not stop the others. Fails at the end when one did.
 _configurePoolAliases() (
-    local state="$1" namespace="$2" file="$3" failed=0 keep=' ' ready=''
-    local plan aliases='' id source uuid old next previousNamespace aliasName="${namespace##*/}"
-    local -a storagePoolSkips=()
+    local state="$1" namespace="$2" file="$3" failed=0 retireFailed=0 keep=' ' ready=''
+    local plan aliases='' id source uuid old next previousNamespace input aliasName="${namespace##*/}"
+    local poolAliasUnprotectedIds=' '
+    local -a storagePoolSkips=() exportInputs=()
     if [[ -L $file || -e $file ]]; then
-        _installerOwnsPoolAliasLink "$file" "$state" &&
-            ! grep -qvE '^[[:space:]]*(#|$)' "$file" || return 1
+        _installerOwnsPoolAliasLink "$file" "$state" || return 1
     fi
     if [[ ! -e $state ]]; then
         if ! _installerOwnsPoolExports "${nfsfogexports%.exports}-pools.exports" ||
@@ -356,11 +453,16 @@ _configurePoolAliases() (
     flock 9 || return 1
     previousNamespace=$namespace
     [[ -f $state/namespace ]] && previousNamespace=$(< "$state/namespace")
+    if ! _protectPoolAliasTargets "$state" "$previousNamespace"; then
+        printf 'FOG cannot withdraw pool aliases before their hidden directories are protected.\n' >&2
+        failed=1
+    fi
     : > "$state/disabled" || return 1
     if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="$NET_fog_server_ip" --mode=aliases); then
         printf '%s\n' "$plan" >&2
-        _unmountPoolAliases "$state" "$previousNamespace" &&
-            _removePoolAliasTargets "$state" "$previousNamespace"
+        _clearPoolAliasExports /run/fog-pool-aliases && exportfs -ra && exportfs -f || return 1
+        _unmountPoolAliases "$state" "$previousNamespace" "$poolAliasUnprotectedIds" &&
+            _removePoolAliasTargets "$state" "$previousNamespace" "$poolAliasUnprotectedIds" || return 2
         return 1
     fi
     plan=$(_poolAliasLivePlan "$plan" "${nfsfogexports%.exports}-pools.exports")
@@ -374,23 +476,27 @@ _configurePoolAliases() (
         fi
         ready+="$id"$'\t'"$source"$'\t'"$uuid"$'\n'
         aliases+="$id"$'\t'"$namespace$id"$'\n'
-        if _poolAliasUnchanged "$state" "$namespace" "$id" "$plan"; then
+        if [[ $poolAliasUnprotectedIds == *" $id "* ]]; then
+            failed=1
+        elif _poolAliasUnchanged "$state" "$namespace" "$id" "$plan"; then
             keep+="$id "
         fi
     done <<< "$plan"
     plan=${ready%$'\n'}
+    _withdrawChangedPoolAliasExports "$previousNamespace" "$keep" || return 1
     if [[ $previousNamespace == "$namespace" ]]; then
         # Only an alias that is gone or that has another source or UUID. One
         # that is busy keeps its folder. It gets no export, because the export
         # step compares the mounted folder with the source.
-        _unmountPoolAliases "$state" "$namespace" "$keep" || failed=1
-        _removePoolAliasTargets "$state" "$namespace" "$keep" || failed=1
+        _unmountPoolAliases "$state" "$namespace" "$keep $poolAliasUnprotectedIds" || retireFailed=1
+        _removePoolAliasTargets "$state" "$namespace" "$keep $poolAliasUnprotectedIds" || retireFailed=1
     else
         # The records name a pool only by its ID, so the old folders go first.
-        _unmountPoolAliases "$state" "$previousNamespace" &&
-            _removePoolAliasTargets "$state" "$previousNamespace" || return 1
+        _unmountPoolAliases "$state" "$previousNamespace" "$poolAliasUnprotectedIds" &&
+            _removePoolAliasTargets "$state" "$previousNamespace" "$poolAliasUnprotectedIds" || return 2
     fi
-    [[ -n $plan ]] || return "$failed"
+    [[ $retireFailed == 0 ]] || failed=1
+    [[ -n $plan ]] || { [[ $retireFailed == 0 ]] && return "$failed" || return 2; }
     # The legacy writer publishes a single known fsid=0. A custom root or
     # crossmnt can expose paths outside the explicit alias export pairs.
     [[ $namespace =~ ^(/[A-Za-z0-9._-]+)+$ &&
@@ -403,7 +509,10 @@ _configurePoolAliases() (
     _installerOwnsPoolExports "$old" || old=''
     next=$(mktemp "$state/exports.XXXXXX") || return 1
     trap 'rm -f -- "$next"' EXIT
-    renderStoragePoolExports "$aliases" "$old" "$nfsconfig" "$(dirname "$file")"/*.exports > "$next" || return 1
+    for input in "$(dirname "$file")"/*.exports; do
+        [[ $input == "$file" ]] || exportInputs+=("$input")
+    done
+    renderStoragePoolExports "$aliases" "$old" "$nfsconfig" "${exportInputs[@]}" > "$next" || return 1
     if [[ ${#storagePoolSkips[@]} -gt 0 ]]; then
         printf '%s\n' "${storagePoolSkips[@]}" >&2
         failed=1
@@ -418,13 +527,17 @@ _configurePoolAliases() (
             ln -s /run/fog-pool-aliases/exports "$file" || return 1
     fi
     _restorePoolAliases "$state" "$namespace" || failed=1
+    local before after
+    before=$(sha256sum /run/fog-pool-aliases/exports) || return 1
     _publishPoolAliasExports "$state" "$namespace" /run/fog-pool-aliases || return 1
-    if ! exportfs -ra; then
+    after=$(sha256sum /run/fog-pool-aliases/exports) || return 1
+    if [[ $before != "$after" ]] && ! exportfs -ra; then
         _clearPoolAliasExports /run/fog-pool-aliases
         exportfs -ra
         return 1
     fi
     rm -f -- "$state/disabled" || failed=1
+    [[ $retireFailed == 0 ]] || return 2
     return "$failed"
 )
 
@@ -449,7 +562,7 @@ _printPoolAliasManualInstructions() {
 }
 
 configureAdditionalPoolAliases() {
-    local file aliasName state=/etc/fog/storage-pool-aliases
+    local file aliasName rc state=/etc/fog/storage-pool-aliases
     file=$(_poolAliasExportFile)
     if [[ $STORAGE_rebuild_nfs_exports != yes ]]; then
         if _installerOwnsPoolAliasLink "$file"; then
@@ -457,9 +570,17 @@ configureAdditionalPoolAliases() {
         fi
         return 0
     fi
-    if ! aliasName=$(_storagePoolAliasName) ||
-        ! _configurePoolAliases "$state" "${STORAGE_image_share_path%/}/$aliasName" "$file" >> "$error_log" 2>&1; then
-        printf 'Warning: one or more FOG NFSv4 pool aliases could not be set up. See %s.\n' "$error_log"
+    if ! aliasName=$(_storagePoolAliasName); then
+        printf 'Warning: the FOG NFSv4 pool alias namespace could not be determined. See %s.\n' "$error_log"
+    elif _configurePoolAliases "$state" "${STORAGE_image_share_path%/}/$aliasName" "$file" >> "$error_log" 2>&1; then
+        :
+    else
+        rc=$?
+        if [[ $rc == 2 ]]; then
+            printf 'Warning: one or more FOG NFSv4 pool aliases could not be retired. Their remaining binds were left in place. See %s.\n' "$error_log"
+        else
+            printf 'Warning: one or more FOG NFSv4 pool aliases could not be set up. See %s.\n' "$error_log"
+        fi
     fi
 }
 

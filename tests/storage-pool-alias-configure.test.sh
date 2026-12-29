@@ -4,9 +4,8 @@
 #
 #   tests/storage-pool-alias-configure.test.sh
 #
-# The real suspendManagedStoragePoolExports, suspendManagedPoolAliases,
-# configureAdditionalStoragePools and configureAdditionalPoolAliases run in the
-# order of bin/installfog.sh, as root in tests/lib/ns-root.sh, and so does the
+# The real configureAdditionalStoragePools and configureAdditionalPoolAliases
+# run in the order of bin/installfog.sh, as root in tests/lib/ns-root.sh, as does the
 # boot helper that they install. /etc, /run and /images are scratch folders
 # there. Only these are stand-ins: the plan from the database, the filesystem
 # UUID that findmnt prints (a tmpfs has none), exportfs, systemctl and nginx.
@@ -107,8 +106,7 @@ line() { printf '%s\t/srv/%s\tdisk-%s\n' "$1" "$2" "$2"; }
 run() {
     printf '%s\n' "$@" > /tmp/plan
     : > "$error_log"
-    suspendManagedStoragePoolExports > /tmp/screen 2>&1
-    suspendManagedPoolAliases >> /tmp/screen 2>&1
+    : > /tmp/screen
     configureAdditionalStoragePools >> /tmp/screen 2>&1
     configureAdditionalPoolAliases >> /tmp/screen 2>&1
 }
@@ -142,10 +140,23 @@ is "$(cat "${A}7/name" "${A}8/name")" $'good\ntwo' 'each alias shows its own poo
 seven=$(ids "$V4" "${A}7"); eight=$(ids "$V4" "${A}8")
 mountIDs() { findmnt -rn -o ID --mountpoint "${A}7"; findmnt -rn -o ID --mountpoint "${A}7/dev"; }
 mount7=$(mountIDs)
+flushes() { grep -c '^exportfs -f$' /tmp/calls || :; }
+beforeFlushes=$(flushes)
+run "$(line 7 good)" "$(line 8 two)"
+is "$(mountIDs)" "$mount7" 'a repeat installer run leaves existing binds mounted'
+is "$(ids "$V4" "${A}7")$(ids "$V4" "${A}8")" "$seven$eight" 'a repeat installer run retains export IDs'
+is "$(flushes)" "$beforeFlushes" 'a repeat installer run does not flush the NFS export cache'
+mkdir /tmp/hidden-alias-parent
+mount --bind /images /tmp/hidden-alias-parent
+mount --make-private /tmp/hidden-alias-parent
+is "$(stat -c '%u:%g:%a' /tmp/hidden-alias-parent/.fog-pools-7)" 0:0:0 'the hidden alias target stays root-owned and mode 000'
+umount /tmp/hidden-alias-parent
+rmdir /tmp/hidden-alias-parent
 
 echo '== a pool is added =='
 disk three
 run "$(line 5 three)" "$(line 7 good)" "$(line 8 two)"
+is "$(flushes)" "$beforeFlushes" 'adding a pool does not flush unchanged exports'
 is "$(rows)" "$(both 5 7 8)" 'the new alias is exported too'
 is "$(ids "$V4" "${A}7")$(ids "$V4" "${A}8")" "$seven$eight" 'the aliases that were there keep their IDs'
 is "$(cat "$V3" "$V4" "$nfsfogexports" | grep -v '^#' | grep -o 'fsid=[0-9]*' | sort | uniq -d)" '' \
@@ -155,6 +166,7 @@ is "$(mountIDs)" "$mount7" 'the aliases that were there stay mounted'
 echo '== a pool is removed =='
 five=$(ids "$V4" "${A}5")
 run "$(line 7 good)" "$(line 8 two)"
+is "$(flushes)" "$((beforeFlushes + 1))" 'removing a pool flushes old export references once'
 is "$(rows)" "$(both 7 8)" 'its alias is not exported'
 is "$(mounted)" "$(both 7 8)" 'its alias is not mounted'
 [[ ! -e ${A}5 && -e /srv/three/name ]] && ok 'its empty folder is gone and its data stays' || bad 'the folder or the data of the removed pool is wrong'
@@ -188,21 +200,23 @@ mount -o remount,rw /srv/two
 run "$(line 7 good)" "$(line 8 two)"
 is "$(rows)$(ids "$V4" "${A}8")" "$(both 7 8)$eight" 'it is writable again: the alias is back with its IDs'
 
-echo '== the NFSv3 exports are withdrawn =='
+echo '== a failed web reload retains the prior NFSv3 exports =='
 printf '#!/bin/bash\nexit 1\n' > /tmp/bin/nginx
 run "$(line 7 good)" "$(line 8 two)"
-is "$(ls "$V3" 2>/dev/null)$(rows)$(mounted)" '' 'no NFSv3 pool export: no alias export and no alias mount'
+_installerOwnsPoolExports "$V3" && ok 'the prior NFSv3 export file remains managed' || bad 'the prior NFSv3 export file was lost'
+is "$(rows)$(mounted)" "$(both 7 8)$(both 7 8)" 'a failed web reload keeps the previously valid aliases'
 reboot
-is "$(rows)$(mounted)" '' '...and none after a restart'
+is "$(rows)$(mounted)" "$(both 7 8)$(both 7 8)" 'the unchanged aliases recover after restart'
 printf '#!/bin/bash\n' > /tmp/bin/nginx
 run "$(line 7 good)" "$(line 8 two)"
 is "$(rows)$(ids "$V4" "${A}7")$(ids "$V4" "${A}8")" "$(both 7 8)$seven$eight" 'the exports are back with the same IDs'
 
 echo '== the installer stops between the two steps =='
-suspendManagedStoragePoolExports
-suspendManagedPoolAliases
+# An interrupted transition leaves restoration disabled, but does not touch
+# the live rows or binds until the service is restarted.
+: > "$STATE/disabled"
 reboot
-is "$(rows)" '' 'a restart does not export an alias whose NFSv3 export is set aside'
+is "$(rows)" '' 'a restart leaves aliases disabled after an interrupted transition'
 run "$(line 7 good)" "$(line 8 two)"
 
 echo '== a restart =='
