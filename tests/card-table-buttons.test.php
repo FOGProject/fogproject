@@ -262,7 +262,21 @@ $rows = [
     ], [true]],
     ['network', 'netdnsrecords', 'NetworkManagement', '_dnsRecordsTable', [
         [['settings.view'], 'no row']
-    ], [false]]
+    ], [false]],
+    // The argument is whether FOG can add a VLAN on this system. Confirm is in
+    // the line above the table (#4205).
+    ['network', 'netvlans', 'NetworkManagement', '_vlansTable', [
+        [['*'], 'danger vlanRemove=Remove selected | primary vlanAdd=Add VLAN']
+    ], [true]],
+    ['network', 'netvlans', 'NetworkManagement', '_vlansTable', [
+        [['network.vlan'], 'danger vlanRemove=Remove selected | ']
+    ], [false]],
+    ['network', 'netdns', 'NetworkManagement', '_dnsEditCards', [
+        [['*'], 'danger netdnsRemove=Remove selected | primary netdnsAdd=Add server name']
+    ], [['external' => false, 'extra' => []], true]],
+    ['network', 'netdns', 'NetworkManagement', '_dnsEditCards', [
+        [['settings.view'], 'no row']
+    ], [['external' => false, 'extra' => []], false]]
 ];
 
 $t = new FogChecks();
