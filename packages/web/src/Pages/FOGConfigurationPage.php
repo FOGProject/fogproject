@@ -169,7 +169,7 @@ class FOGConfigurationPage extends FOGPage
                 continue;
             }
             echo '<div class="kernvers" urlcall="'
-                . $url
+                . \Initiator::e($url)
                 . '">';
             echo '</div>';
             echo '</div>';

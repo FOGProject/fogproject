@@ -9,9 +9,10 @@
  * class. A node with no interface raised PHP warnings.
  *
  * FOG Version Information printed the name of a storage node the same way, and
- * made the element ID from it.
+ * made the element ID from it. The Version tab of a node printed the HTML that
+ * the node sent. The Log Viewer printed the node name.
  *
- * The two pages are drawn by their own methods here. Only the answer of the
+ * The pages are drawn by their own methods here. Only the answer of the
  * node and the rows of the database are stubs.
  *
  * Usage: php tests/node-info-escapes.test.php
@@ -21,7 +22,9 @@
 use FOG\Items\StorageNode;
 use FOG\Net\FOGURLRequests;
 use FOG\Pages\FOGConfigurationPage;
+use FOG\Pages\LogViewerManagement;
 use FOG\Pages\ServerInfo;
+use FOG\Pages\StorageNodeManagement;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('node-info-escapes');
@@ -37,6 +40,9 @@ const NIE_ESCAPED = '&lt;script&gt;alert(1)&lt;/script&gt;';
  */
 class NieRequests extends FOGURLRequests
 {
+    /** @var mixed the data of the last request */
+    public $sent;
+
     private $_body;
 
     public function __construct(string $body)
@@ -55,6 +61,7 @@ class NieRequests extends FOGURLRequests
         $timeout = false,
         $headers = []
     ) {
+        $this->sent = $data;
         return [$this->_body];
     }
 
@@ -72,6 +79,17 @@ class NieServerInfo extends ServerInfo
     public function __construct(StorageNode $node)
     {
         parent::__construct();
+        $this->obj = $node;
+    }
+}
+
+/**
+ * The edit page of a node that is not in a database.
+ */
+class NieNodePage extends StorageNodeManagement
+{
+    public function __construct(StorageNode $node)
+    {
         $this->obj = $node;
     }
 }
@@ -292,7 +310,7 @@ foreach (['FOG_VERSION' => '1.8.0', 'FOG_CHANNEL' => 'Stable', 'FOG_COMMIT' => '
         define($constant, $value);
     }
 }
-// Only the nodes are rows here. Every other read has the harness's answer.
+// Only one node and its group are rows here. Every other read has the harness's answer.
 $fields = new \ReflectionProperty(StorageNode::class, 'databaseFields');
 if (PHP_VERSION_ID < 80100) {
     $fields->setAccessible(true);
@@ -303,11 +321,14 @@ $nodeRow = static function (array $columns) use ($allColumns): array {
         'ngmID' => 7,
         'ngmMemberName' => 'node name' . NIE_RAW,
         'ngmHostname' => '192.0.2.1',
-        'ngmWebroot' => '/fog/'
+        'ngmWebroot' => '/fog">' . NIE_RAW . '/'
     ];
     return $row + array_fill_keys(array_merge($allColumns, $columns), '1');
 };
 $db->responder = static function ($sql, $params) use ($nodeRow) {
+    if (false !== strpos($sql, 'FROM `nfsGroups`')) {
+        return ['ngID' => '1', 'ngName' => 'group', 'ngDesc' => '', 'ngTrustedCIDRs' => ''];
+    }
     if (false === strpos($sql, 'FROM `nfsGroupMembers`')) {
         return null;
     }
@@ -317,7 +338,7 @@ $db->responder = static function ($sql, $params) use ($nodeRow) {
 };
 $db->pdo->rowCount = 1;
 $db->pdo->rowFactory = static function (array $columns, $n) use ($nodeRow) {
-    return in_array('ngmID', $columns, true) ? $nodeRow($columns) : null;
+    return array_intersect(['ngmID', 'ngID'], $columns) ? $nodeRow($columns) : null;
 };
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new NieRequests('[]'));
 list($html, $messages) = nieDraw([new FOGConfigurationPage(), 'version']);
@@ -336,5 +357,142 @@ $t->check(
     ['nodekernvers-7'] === $hrefs && $hrefs === $ids
 );
 $t->check('version page: no stray </dl>', false === strpos($html, '</dl>'));
+$t->check(
+    'version page: the address of the node stays in its attribute',
+    1 === preg_match('/class="kernvers" urlcall="https:[^"<>]*' . preg_quote(NIE_ESCAPED, '/') . '[^"<>]*">/', $html)
+);
+
+// ------------------------------------------------------- the Log Viewer
+
+FogTestHarness::setStatic(
+    'FOGBase',
+    'FOGURLRequests',
+    new NieRequests((string)json_encode(['/var/log/nginx/error.log']))
+);
+list($html, $messages) = nieDraw([new LogViewerManagement(), 'index']);
+$t->check(
+    'log viewer: the node name shows as text: ' . implode('; ', $messages),
+    false !== strpos($html, '<option disabled> ------- node name' . NIE_ESCAPED . ' ------- </option>')
+);
+$t->check('log viewer: no raw tag is in the page', false === stripos($html, '<script'));
+
+// ------------------------------------------- the Version tab of a node
+
+/**
+ * The Version tab of a node that gives this answer.
+ *
+ * @param string $answer what status/kernelvers.php of the node answers
+ * @param bool   $online whether the node is online
+ *
+ * @return array [string $html, string[] $messages, mixed $sent]
+ */
+function nieTab(string $answer, bool $online = true): array
+{
+    $requests = new NieRequests($answer);
+    FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $requests);
+    $node = (new StorageNode())
+        ->set('name', 'nodename' . NIE_RAW)
+        ->set('ip', '192.0.2.1')
+        ->set('webroot', '/fog/')
+        ->set('online', $online);
+    $drawn = nieDraw([new NieNodePage($node), 'storagenodeVersion']);
+    $drawn[] = $requests->sent;
+    return $drawn;
+}
+
+list($html) = nieTab('', false);
+$t->check(
+    'version tab, offline: the node name shows as text',
+    false !== strpos($html, 'nodename' . NIE_ESCAPED . ' is not currently online')
+    && false === stripos($html, '<script')
+);
+
+$row = [];
+foreach (['name', 'role', 'version', 'release', 'note', 'role_label', 'installed'] as $key) {
+    $row[$key] = $key . NIE_RAW;
+}
+$answer = [
+    'node_vers' => 'vers' . NIE_RAW,
+    'node_label' => 'label' . NIE_RAW,
+    'node_build' => ['commit' => 'commit' . NIE_RAW, 'date' => 'date' . NIE_RAW],
+    'file_lang' => 'lang' . NIE_RAW,
+    'rows' => [$row, ['release' => ''] + $row]
+];
+list($html, $messages, $sent) = nieTab((string)json_encode($answer));
+$t->check('version tab: the node is asked for JSON', !isset($sent['ko']));
+$t->check('version tab: no raw tag is in the page', false === stripos($html, '<script'));
+$t->check('version tab: no PHP message: ' . implode('; ', $messages), [] === $messages);
+foreach (['label', 'name', 'role_label', 'version', 'release', 'note', 'installed'] as $key) {
+    $t->check("version tab: $key shows as text", false !== strpos($html, $key . NIE_ESCAPED));
+}
+
+$answer = [
+    'node_vers' => '1.8.1.300',
+    'node_label' => '1.8.1-Stable',
+    'node_build' => ['commit' => $commit, 'date' => '2026-12-24'],
+    'rows' => [
+        [
+            'name' => 'bzImage', 'role' => 'kernel', 'role_label' => 'FOS Kernel', 'version' => '6.12.1',
+            'release' => '20261227', 'note' => '', 'installed' => '2026-12-27 10:00:00'
+        ],
+        [
+            'name' => 'init.xz', 'role' => 'init', 'version' => '', 'release' => '',
+            'note' => 'no attr binary', 'installed' => '2026-12-27 10:00:01'
+        ]
+    ]
+];
+list($html, $messages) = nieTab((string)json_encode($answer));
+$t->check(
+    'version tab: the version line has its date and its link: ' . implode('; ', $messages),
+    false !== strpos($html, '1.8.1-Stable &middot; 2026-12-24 &middot; Commit <a href="')
+    && false !== strpos($html, '/commit/' . $commit . '"')
+);
+$t->check(
+    'version tab: the table has the same heads and cells as before',
+    false !== strpos(
+        $html,
+        '<table class="table table-striped"><tbody><tr><th>File</th><th>Role</th><th>Version</th>'
+        . '<th>FOS Release</th><th>Installed Date</th></tr>'
+        . '<tr><td>bzImage</td><td>FOS Kernel</td><td>6.12.1</td><td>20261227</td><td>2026-12-27 10:00:00</td></tr>'
+        . '<tr><td>init.xz</td><td>init</td><td><span class="text-muted">not readable</span></td>'
+        . '<td><span class="text-muted">no attr binary</span></td><td>2026-12-27 10:00:01</td></tr></tbody></table>'
+    )
+);
+
+// 1.8.0 and older send node_vers alone.
+unset($answer['node_label'], $answer['node_build']);
+list($html, $messages) = nieTab((string)json_encode($answer));
+$t->check(
+    'version tab, an older node: its full number shows: ' . implode('; ', $messages),
+    [] === $messages && false !== strpos($html, '<div class="card-body">1.8.1.300</div>')
+);
+list($html) = nieTab((string)json_encode(['rows' => []] + $answer));
+$t->check(
+    'version tab, no files: the page says so',
+    false !== strpos($html, 'No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR.')
+    && false === strpos($html, '<table')
+);
+
+$bad = [
+    'an HTML page' => '<div>raw' . NIE_RAW . '</div>',
+    'nothing' => '',
+    'a JSON text' => (string)json_encode('raw' . NIE_RAW),
+    'JSON without rows' => (string)json_encode(['bzImage' => 'raw' . NIE_RAW]),
+    'rows that are no list' => (string)json_encode(['rows' => 'raw' . NIE_RAW])
+];
+foreach ($bad as $what => $body) {
+    list($html, $messages) = nieTab($body);
+    $t->check(
+        "version tab, $what: a line of text, and not the answer: " . implode('; ', $messages),
+        [] === $messages && false === strpos($html, 'raw')
+        && false !== strpos($html, 'Storage Node did not return boot file information')
+    );
+}
+$odd = ['node_vers' => ['a'], 'node_label' => ['a'], 'node_build' => 'x', 'rows' => ['text', 5, null, ['name' => ['a']]]];
+list($html, $messages) = nieTab((string)json_encode($odd));
+$t->check(
+    'version tab, values that are not text: no PHP message: ' . implode('; ', $messages),
+    [] === $messages && false === strpos($html, 'Array')
+);
 
 $t->finish();
