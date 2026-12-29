@@ -12054,6 +12054,10 @@ msgstr "Sin administración de la impresora"
 msgid "No Report"
 msgstr "Reiniciar"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Nombre de sesión"
+
 msgid "No access is allowed"
 msgstr ""
 

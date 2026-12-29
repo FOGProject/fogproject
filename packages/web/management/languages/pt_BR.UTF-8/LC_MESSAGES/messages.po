@@ -11986,6 +11986,10 @@ msgstr "Sem gerenciamento de impressoras"
 msgid "No Report"
 msgstr "Relatório"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Sessão expirada"
+
 msgid "No access is allowed"
 msgstr ""
 

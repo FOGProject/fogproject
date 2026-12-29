@@ -11075,6 +11075,10 @@ msgstr "Brak zarządzania drukarkami"
 msgid "No Report"
 msgstr "Brak raportu"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Limit czasu sesji"
+
 msgid "No access is allowed"
 msgstr "Dostęp jest zabroniony"
 
