@@ -159,10 +159,13 @@ const LISTS = {
 
 /** The edit page of image 7 for one user, with every request that it sends.
  *  opts: hash, closed (the tab stays closed), fail (the status of each load),
- *  lists, and layout (hold back the saved layout: see page.layout). */
+ *  lists, layout (hold back the saved layout: see page.layouts), and fade (the
+ *  dialogs take a moment to open and to close, as in a browser). */
 async function open(html, opts) {
   opts = opts || {};
-  const dom = new jsdom.JSDOM('<!doctype html><body><input type="hidden" id="pageLength" value="10">'
+  const dom = new jsdom.JSDOM('<!doctype html><body>'
+    + (opts.fade ? '<style>.modal, .modal-dialog, .modal-backdrop { transition-duration: 0.1s; }</style>' : '')
+    + '<input type="hidden" id="pageLength" value="10">'
     + '<div class="modal" id="deleteModal"><button id="confirmDeleteModal">Delete {0} {node}</button></div>'
     + '<ul class="nav nav-tabs"><li><a data-bs-toggle="tab" class="active" href="#image-general">General</a></li>'
     + '<li><a data-bs-toggle="tab" href="#image-generations">Generations</a></li></ul>'
@@ -585,6 +588,55 @@ async function open(html, opts) {
   await settle();
   same('and the dialog closes', [false, 2, 0], [p.shows('label'), p.sent.length, p.reloads]);
   same('no error on the page, and no window.confirm()', [], p.errors);
+
+  // ------------------------------------- clicks while a dialog opens or closes
+  p = await open(pages.all, {fade: true});
+  await p.tick(9, 100, 103);
+  p.click('#image-generation-delete');
+  let opened = false;
+  p.$('#image-generation-delete-modal').on('shown.bs.modal.test', function() { opened = true; });
+  p.click('#image-generation-delete-confirm');
+  same('a click on Delete while the dialog still opens starts the run', [false, 1], [opened, p.sent.length]);
+  await settle(300);
+  same('Delete stays off when the dialog is open, and Cancel is on', [true, true, false],
+    [opened, p.$('#image-generation-delete-confirm').prop('disabled'), p.$('#image-generation-delete-cancel').prop('disabled')]);
+  p.$('#image-generation-delete-confirm').trigger('click');
+  same('and a second run does not start', 1, p.sent.length);
+  p.click('#image-generation-delete-cancel');
+  p.last().reply(202, {msg: 'ok'});
+  await settle(300);
+  same('so Cancel stops all of it', [1, false], [p.sent.length, p.shows('delete')]);
+  p.click('#image-generation-delete');
+  await settle(300);
+  p.click('#image-generation-delete-confirm');
+  same('the next opening works', ['100', 2], [p.last().data.generation, p.sent.length]);
+
+  for (const name of ['restore', 'label']) {
+    p = await open(pages.all, {fade: true});
+    await p.tick(9);
+    p.click('#image-generation-' + name);
+    await settle(300);
+    p.click('#image-generation-' + name + '-confirm');
+    p.last().reply(200, {msg: 'ok'});
+    p.click('#image-generation-' + name + '-confirm');
+    same(name + ': a click while the dialog closes posts nothing', 1, p.sent.length);
+    await settle(300);
+    await p.tick(103);
+    p.click('#image-generation-' + name);
+    await settle(300);
+    p.click('#image-generation-' + name + '-confirm');
+    same(name + ': the next opening works', '103', p.last().data.generation);
+  }
+
+  // The tab opens again during a run, and its load is still open at the end.
+  p = await open(pages.all);
+  await p.tick(9);
+  p.click('#image-generation-protect');
+  p.$('a[href="#image-general"]').tab('show');
+  p.$('a[href="#image-generations"]').tab('show');
+  p.last().reply(200, {msg: 'ok'});
+  await settle(60);
+  same('a load that was open when the run ended does not tick the row again', [[], 6], [p.ticked(), p.trs().length]);
 
   process.exit(failures ? 1 : 0);
 }()).catch(function(e) {

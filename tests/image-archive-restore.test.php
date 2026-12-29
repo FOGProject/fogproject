@@ -666,10 +666,10 @@ $t->check(
     17 === count($stored) && [] === preg_grep('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $stored, PREG_GREP_INVERT)
         && in_array('2026-12-14 08:00:00', $stored, true)
 );
+$rest = (string)json_encode($list);
 $t->check(
-    'the REST list has no createdSort',
-    [] !== $byGen && [] === array_column($byGen, 'createdSort')
-        && [] === array_column((array)($list['restores'] ?? []), 'createdSort')
+    'the REST list has created and no createdSort',
+    false !== strpos($rest, '"created":') && false === strpos($rest, 'createdSort')
 );
 $p = $page('generationsPost', 3, 0);
 $t->check('page generations: an image out of scope is 404, got ' . ($p['code'] ?? '?'), 404 === ($p['code'] ?? 0));

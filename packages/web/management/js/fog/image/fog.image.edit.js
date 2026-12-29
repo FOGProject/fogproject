@@ -847,8 +847,11 @@
         genUnprotectBtn = $('#image-generation-unprotect'),
         genLabelBtn = $('#image-generation-label'),
         genLabelText = $('#image-generation-label-text'),
-        // The buttons that post from the Restore and the Edit label dialog.
-        genCommits = $('#image-generation-restore-confirm, #image-generation-label-confirm'),
+        // The buttons that post from the three dialogs. A run turns them off, and
+        // the next opening of a dialog turns them on: a dialog that fades out can
+        // still get a click.
+        genCommits = $('#image-generation-delete-confirm, #image-generation-restore-confirm, '
+            + '#image-generation-label-confirm'),
         // The two DataTables. The first opening of the tab makes them.
         genGrid = null,
         restoreGrid = null,
@@ -917,7 +920,9 @@
         genProtectBtn.prop('disabled', genBusy || locked === rows.length);
         genUnprotectBtn.prop('disabled', genBusy || !locked);
         genLabelBtn.prop('disabled', genBusy || !one);
-        genCommits.prop('disabled', genBusy);
+        if (genBusy) {
+            genCommits.prop('disabled', true);
+        }
         fogSyncActionBox(genGrid);
     }
 
@@ -1034,6 +1039,8 @@
             if (!grid.settings()[0].bInitialised) {
                 return;
             }
+            // A load that did not end yet would tick its own rows again.
+            grid.off('draw.dt.dtSelect');
             // The page number, the search text and the ticks stay.
             grid.ajax.reload(function() {
                 // The widths are fixed after the first draw. Measure again, so
@@ -1084,7 +1091,8 @@
     if (genTable.length) {
         genTab.on('shown.bs.tab', loadGenerations);
         genDeleteBtn.on('click', function() {
-            var generations = genNumbers(genTicked());
+            var generations = genNumbers(genTicked()),
+                started = false;
             $('#image-generation-delete-question').text(
                 generations.length === 1
                     ? genI18n.confirmDelete.replace('{generation}', generations[0])
@@ -1098,6 +1106,12 @@
                 // $.confirmDelete() turned every button of the dialog off. Cancel
                 // stops the run, and with the focus in the dialog Esc does too.
                 $('#image-generation-delete-cancel').prop('disabled', false).trigger('focus');
+                // One run for each opening: $.confirmDelete() turns Delete on
+                // again when the dialog has faded in.
+                if (started) {
+                    return;
+                }
+                started = true;
                 genPost('deletegeneration', generations, {}, function() {
                     $.finishConfirmDelete(genDeleteModal);
                 });
@@ -1106,6 +1120,8 @@
                 confirmSel: '#image-generation-delete-confirm'
             });
         });
+        // On the tab, so that it runs after the handler of $.confirmDelete().
+        $('#image-generations').on('shown.bs.modal', genDeleteModal, genSyncButtons);
         $(genDeleteModal).on('hide.bs.modal', function() {
             if (genRun) {
                 genRun.stop();
@@ -1122,6 +1138,7 @@
                     : genI18n.confirmRestoreNoSize
                 ).replace('{generation}', genAsked)
             );
+            genCommits.prop('disabled', false);
             genRestoreModal.modal('show');
         });
         $('#image-generation-restore-confirm').on('click', function() {
@@ -1139,14 +1156,17 @@
             var row = genTicked()[0];
             genAsked = row.generation;
             genLabelText.val(row.label);
+            genCommits.prop('disabled', false);
             genLabelModal.modal('show');
         });
         $('#image-generation-label-confirm').on('click', function() {
             genPost('updategeneration', [genAsked], {label: genLabelText.val()}, function(refused) {
                 // A refusal keeps the dialog and the typed text.
-                if (!refused.length) {
-                    $.hideModal(genLabelModal);
+                if (refused.length) {
+                    genCommits.prop('disabled', false);
+                    return;
                 }
+                $.hideModal(genLabelModal);
             });
         });
         // A link to #image-generations opens the tab, which loads it. A tab
