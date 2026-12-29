@@ -41,6 +41,11 @@ class Task extends TaskType
     private const CAPTURE_POOL_FIELD = 'capturePathID';
     /** The column of the pool of a capture. No field list has it. */
     public const CAPTURE_POOL_COLUMN = 'taskCapturePathID';
+    /**
+     * The column of the partition sizes of a running capture (#4188). No field
+     * list has it, so save() and the API never touch it.
+     */
+    public const CAPTURED_SIZE_COLUMN = 'taskCapturedSize';
     /** Keep the capture binding in persistence without adding an API field. */
     public function __construct($data = '')
     {
@@ -1174,6 +1179,70 @@ class Task extends TaskType
         $node->set('path', $pool['path']);
         $node->set('ftppath', $pool['ftppath']);
         return $node;
+    }
+    /**
+     * Adds the size of one captured partition to the sizes of this capture.
+     *
+     * The list holds one entry per partition, each closed by a colon. The
+     * database reads, checks and appends in one UPDATE, so two reports at once
+     * both land. A size the list already holds changes nothing: FOS sends the
+     * same size with each report of a partition.
+     *
+     * The image gets the list at the checkout, with the new files (#4188).
+     * Until then its size describes the files it has. A capture that checked
+     * in before the upgrade has NULL here, and its sizes go to the image.
+     *
+     * @param string $size the partition size FOS reported
+     *
+     * @return void
+     */
+    public function addCapturedSize(string $size): void
+    {
+        $id = (int)$this->get('id');
+        $append = function (string $table, string $column, string $where, array $ids) use ($size): void {
+            // The size is bound under two names: a native prepare refuses one
+            // name used twice.
+            self::$DB->query(
+                "UPDATE `$table` SET `$column` = CONCAT(`$column`, "
+                . "IF(`$column` = '' OR RIGHT(`$column`, 1) = ':', '', ':'), "
+                . ":size, ':') "
+                . "WHERE $where "
+                . "AND LOCATE(CONCAT(':', :entry, ':'), CONCAT(':', `$column`, ':')) = 0",
+                [],
+                [':size' => $size, ':entry' => $size] + $ids
+            );
+        };
+        $append('tasks', self::CAPTURED_SIZE_COLUMN, '`taskID` = :id', [':id' => $id]);
+        if (self::$DB->affectedRows() > 0) {
+            return;
+        }
+        // The list holds the size, or it is NULL. Only NULL goes on.
+        $append(
+            'images',
+            'imageSize',
+            '`imageID` = :id AND EXISTS (SELECT 1 FROM `tasks` WHERE `taskID` = :task'
+            . ' AND `' . self::CAPTURED_SIZE_COLUMN . '` IS NULL)',
+            [':id' => (int)$this->get('imageID'), ':task' => $id]
+        );
+    }
+    /**
+     * The sizes that addCapturedSize() collected, as the database has them.
+     *
+     * @throws \RuntimeException when they cannot be read
+     *
+     * @return string|null null when the capture checked in before the upgrade
+     */
+    public function capturedSize(): ?string
+    {
+        $rows = self::$DB->query(
+            'SELECT `' . self::CAPTURED_SIZE_COLUMN . '` FROM `tasks` WHERE `taskID` = :id',
+            [],
+            [':id' => (int)$this->get('id')]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!empty(self::$DB->error)) {
+            throw new \RuntimeException(_('Could not read the partition sizes of this capture.'));
+        }
+        return $rows[0][self::CAPTURED_SIZE_COLUMN] ?? null;
     }
 
     /**

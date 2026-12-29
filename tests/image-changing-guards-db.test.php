@@ -1038,7 +1038,7 @@ $checkin = static function () use ($queue) {
     return (string)ob_get_clean();
 };
 $got = $between(2, $edit, $checkin);
-$t->check("11 a capture checks in: the size is cleared, and both edits stay: $got " . $now(), '##@GO' === $got && '2|between|' === $now());
+$t->check("11 a capture checks in: the size and both edits stay: $got " . $now(), '##@GO' === $got && '2|between|1000:' === $now());
 $between(2, $delete, $checkin);
 $t->check('11 a capture checks in, and its image was deleted: it is not made again', $gone());
 
