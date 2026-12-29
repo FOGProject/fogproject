@@ -729,7 +729,7 @@ $results[] = [3 === $got && 1 === LoadStoragePaths::asked(), 'storage pools: an 
 LoadStoragePaths::$out = [2, 3];
 $got = overflow($full, 5);
 $results[] = [
-    null === $got && false !== strpos(takeLog(), 'the storage pool of the image on node id 2 is off or not mounted'),
+    null === $got && false !== strpos(takeLog(), 'the storage pool of the image on node id 2 is off or not mounted, or the image moves'),
     'storage pools: with no other node that can serve the host stays, and the log says why'
 ];
 LoadStoragePaths::asked();

@@ -683,7 +683,7 @@ class StorageGroup extends FOGController
             $servable = $servable ?? StoragePaths::servableNodes((int)$imageID, $enabled);
             if (!in_array((int)$nodeID, $servable, true)) {
                 $skipped[] = sprintf(
-                    'the storage pool of the image on node id %d is off or not mounted',
+                    'the storage pool of the image on node id %d is off or not mounted, or the image moves',
                     (int)$nodeID
                 );
                 continue;

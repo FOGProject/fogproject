@@ -1532,18 +1532,22 @@ class StoragePaths extends FOGBase
     /**
      * Why a node cannot serve the copy of an image, from what is known now.
      *
-     * Only a pool that is off, or a disk that is not there, is a reason. A
-     * folder of the node itself is judged by its switch only.
+     * Only an image that moves, a pool that is off, or a disk that is not
+     * there, is a reason. A folder of the node itself is judged by the move and
+     * its switch only.
      *
      * @param array<string, mixed> $row A row of selections().
      *
-     * @return string 'off', 'gone' (this machine), 'recorded' (another node),
-     *                or '' when it can serve or nobody knows
+     * @return string 'moving' (#3128), 'off', 'gone' (this machine), 'recorded'
+     *                (another node), or '' when it can serve or nobody knows
      */
     private static function whyNotServed(array $row): string
     {
+        if ((int)$row['moving']) {
+            return 'moving';
+        }
         $pool = self::selectedPool($row);
-        if ('legacy' === $pool || (int)$row['isExternal'] || (int)$row['moving'] || '' === (string)$row[$pool . 'Path']) {
+        if ('legacy' === $pool || (int)$row['isExternal'] || '' === (string)$row[$pool . 'Path']) {
             return '';
         }
         if (!(int)$row[$pool . 'Enabled']) {
@@ -1588,7 +1592,11 @@ class StoragePaths extends FOGBase
     {
         $name = WimEdition::shownName((int)$image->get('id'), (string)$image->get('name'));
         if (!$named) {
-            $texts = [
+            $texts = 'moving' === $why ? [
+                'any' => _('The image %s cannot be deployed now. FOG moves its files to another storage pool, and no other storage node can serve it. Try again when the move is done.'),
+                'host' => _('The image %s cannot be deployed now. FOG moves its files to another storage pool, and no other storage node for this host can serve it. Try again when the move is done.'),
+                'multicast' => _('The image %s cannot be deployed now. FOG moves its files to another storage pool on the storage node that sends the multicast. Try again when the move is done.')
+            ] : [
                 'any' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.'),
                 'host' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node for this host can serve it.'),
                 'multicast' => _('The image %s cannot be deployed. Its storage pool on the storage node that sends the multicast is turned off, or its disk is not mounted.')
@@ -1597,16 +1605,19 @@ class StoragePaths extends FOGBase
         }
         $texts = [
             'any' => [
+                'moving' => _('The image %1$s cannot be deployed now. FOG moves its files to another storage pool on the storage node %3$s, and no other storage node can serve it. Try again when the move is done.'),
                 'off' => _('The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node can serve it.'),
                 'gone' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node can serve it.'),
                 'recorded' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
             ],
             'host' => [
+                'moving' => _('The image %1$s cannot be deployed now. FOG moves its files to another storage pool on the storage node %3$s, and no other storage node for this host can serve it. Try again when the move is done.'),
                 'off' => _('The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node for this host can serve it.'),
                 'gone' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node for this host can serve it.'),
                 'recorded' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node for this host can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
             ],
             'multicast' => [
+                'moving' => _('The image %1$s cannot be deployed now. Multicast sends from the storage node %3$s, and FOG moves the files of the image to another storage pool there. Try again when the move is done.'),
                 'off' => _('The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and its storage pool %2$s is turned off.'),
                 'gone' => _('The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and the disk of its storage pool %2$s is not mounted.'),
                 'recorded' => _('The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and the disk of its storage pool %2$s was not mounted at the last check. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
@@ -2701,6 +2712,11 @@ class StoragePaths extends FOGBase
                 . "WHERE idsState IN ('preparing', 'ready') AND " . $archive . ' LIMIT 1',
                 [$poolID],
                 _('A deploy of an archived generation uses this storage pool. Wait until it ends or cancel it.')
+            ],
+            [
+                'SELECT ionImageID FROM imageOnNode WHERE ionPathID = ? AND ionMoving = 1 LIMIT 1 FOR UPDATE',
+                [$poolID],
+                _('FOG moves the files of an image in this storage pool. Turn off the pool when the move is done.')
             ]
         ];
         foreach ($uses as [$sql, $values, $refusal]) {

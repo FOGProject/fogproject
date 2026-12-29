@@ -487,10 +487,16 @@ final class V2OpenAPI extends FOGBase
         if (null !== $live) {
             $operation['description'] = $live['description'];
         }
-        // Image::assertNoneChanging() refuses it (#3643).
+        // Image::assertNoneChanging() (#3643) and assertNoneMoving() (#3128)
+        // refuse it.
         if ('delete' === $op && 'image' === $class) {
             $operation['description'] = 'While FOG changes the imaging engine of the image (`dataState` is 2), '
-                . 'the answer is a 409 and nothing is deleted.';
+                . 'or moves its files to another storage pool, the answer is a 409 and nothing is deleted.';
+        }
+        // Image::save() refuses it (#3128).
+        if ('image' === $class && in_array($op, ['replace', 'patch'], true)) {
+            $operation['description'] = 'While FOG moves the files of the image to another storage pool, '
+                . 'another `path` answers a 409 and nothing is written.';
         }
         if ('startTask' === $op
             || (in_array($class, ['task', 'scheduledtask'], true) && in_array($op, ['create', 'replace', 'patch'], true))
