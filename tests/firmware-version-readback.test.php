@@ -87,6 +87,24 @@ foreach (['triplet' => true, 'dell-bios' => false, '' => false, 'number' => fals
     $expect("17760258 stored as '$format' for the target 1.15.2", $same, '1.15.2', '17760258', $format);
 }
 $expect('17760258 stored as dell-bios is 15.0.2', true, '15.0.2', '17760258', 'dell-bios');
+// A release can write a section with zeros in front. LVFS names the ThinkPad P53
+// BIOS N2NET66W 0.2.01; the computer reports 131073 after the restart, or 0.2.1
+// when the metadata is loaded. Hex and plain versions are compared as text.
+$expect('131073 as a triplet is the release 0.2.01', true, '0.2.01', '131073', 'triplet');
+$expect('131072 is not the release 0.2.01', false, '0.2.01', '131072', 'triplet');
+$expect('131082 (0.2.10) is not the release 0.2.01', false, '0.2.01', '131082', 'triplet');
+$expect('131073 is not the release 0.2.010', false, '0.2.010', '131073', 'triplet');
+$expect('131072 as a triplet is the release 0.2.00', true, '0.2.00', '131072', 'triplet');
+$expect('131073 with no stored format is not 0.2.01', false, '0.2.01', '131073', '');
+$expect('the hex text 0xc8 is not 0x000000c8', false, '0xc8', '200', 'hex');
+foreach ([
+    ['triplet', '0.2.1', '0.2.01', true], ['triplet', '0.2.01', '0.2.1', true], ['triplet', '0.2.10', '0.2.01', false],
+    ['triplet', '0.2.1', '0.2.1.0', false], ['plain', '0.2.1', '0.2.01', false], ['', '0.2.1', '0.2.01', false],
+] as [$format, $observed, $target, $same]) {
+    $ok = $matches->invoke(null, $target, $report($observed, $format, 'uefi_capsule'), '') === $same;
+    echo $ok ? 'PASS' : 'FAIL', ": the text $observed ('$format') for the target $target\n";
+    $failed += $ok ? 0 : 1;
+}
 if ($failed) {
     fwrite(STDERR, "$failed stored format checks failed\n");
     exit(1);

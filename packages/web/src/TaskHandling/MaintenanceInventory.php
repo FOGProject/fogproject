@@ -436,6 +436,10 @@ final class MaintenanceInventory extends FOGBase
      * format of the device in the metadata scan before the write. Without a
      * format that rawVersionText() knows, a raw number never matches: one
      * number is a different version in each format.
+     *
+     * A release can write a section with zeros in front: LVFS names a ThinkPad
+     * P53 BIOS 0.2.01, and the computer reports 0.2.1. fwupd compares the
+     * sections of a decimal format as numbers, so this does too.
      */
     private static function matchesGrantedVersion(string $target, array $reported, string $format): bool
     {
@@ -443,14 +447,23 @@ final class MaintenanceInventory extends FOGBase
         if ($observed === $target) {
             return true;
         }
-        if ($reported['plugin'] !== 'uefi_capsule' || $reported['versionFormat'] !== 'number'
-            || !ctype_digit($observed)
-        ) {
-            return false;
+        if ($reported['plugin'] === 'uefi_capsule' && $reported['versionFormat'] === 'number') {
+            $raw = (int)$observed;
+            if (!ctype_digit($observed) || $raw > 0xffffffff || (string)$raw !== $observed) {
+                return false;
+            }
+            $observed = self::rawVersionText($raw, $format);
+        } else {
+            $format = $reported['versionFormat'];
         }
-        $raw = (int)$observed;
-        return $raw <= 0xffffffff && (string)$raw === $observed
-            && self::rawVersionText($raw, $format) === $target;
+        return $observed === $target || (isset(self::RAW_VERSION_FIELDS[$format])
+            && self::withoutLeadingZeros((string)$observed) === self::withoutLeadingZeros($target));
+    }
+
+    /** A version of a decimal format, with no zeros in front of a section. */
+    private static function withoutLeadingZeros(string $version): string
+    {
+        return (string)preg_replace('/(^|\.)0+(?=\d)/', '$1', $version);
     }
 
     /** The text fwupd shows for a raw number, or null for a format it cannot convert. */
