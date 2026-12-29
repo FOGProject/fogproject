@@ -3776,7 +3776,11 @@ trait FOGPageRender
      * @param string $id     unique element id for this panel
      * @param string $title  translated card title
      * @param array  $chart  ['type' =>, 'labels' => [], 'series' => [
-     *                       ['label' =>, 'data' => []] ]]
+     *                       ['label' =>, 'data' => []] ]]. With `links` in a
+     *                       series and `url` beside it, a part is a link to
+     *                       url + its link; '' is no link. Two series with
+     *                       `links` also need `lineFormat`, such as
+     *                       '%1$s, %2$s': the series, then the label.
      * @param int    $cols   bootstrap columns at md and up
      * @param int    $height chart height in pixels
      *

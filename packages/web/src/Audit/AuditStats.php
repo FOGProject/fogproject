@@ -113,7 +113,7 @@ class AuditStats extends WindowedStats
                   FROM `auditLog`
                  WHERE `alCreatedTime` BETWEEN :start AND :end" . Route::visibleSql('auditlog') . "
                  GROUP BY `alCreatedBy`
-                 ORDER BY `c` DESC";
+                 ORDER BY `c` DESC, `label` ASC";
     }
 
     /**
@@ -127,7 +127,7 @@ class AuditStats extends WindowedStats
                   FROM `auditLog`
                  WHERE `alCreatedTime` BETWEEN :start AND :end" . Route::visibleSql('auditlog') . "
                  GROUP BY `alType`
-                 ORDER BY `c` DESC";
+                 ORDER BY `c` DESC, `label` ASC";
     }
 
     /**
@@ -159,12 +159,13 @@ class AuditStats extends WindowedStats
      * a JSON response nobody reads it in.
      *
      * @param string $filter a key of _conditions(), or '' for every event
+     * @param string $where  the condition of _graphWhere(), which wins, or ''
      *
-     * @return string SQL taking :start and :end.
+     * @return string SQL taking :start and :end, and the binds of $where.
      */
-    private static function _eventsSql($filter = '')
+    private static function _eventsSql($filter = '', $where = '')
     {
-        $is = self::_conditions()[$filter] ?? '';
+        $is = '' === $where ? (self::_conditions()[$filter] ?? '') : $where;
 
         return "SELECT `alID` AS `id`,
                        `alCreatedTime` AS `at`,
@@ -182,6 +183,83 @@ class AuditStats extends WindowedStats
                 . ('' === $is ? '' : " AND ($is)") . Route::visibleSql('auditlog') . "
                  ORDER BY `alCreatedTime` DESC, `alID` DESC
                  LIMIT " . (self::MAX_ROWS + 1);
+    }
+
+    /**
+     * The condition for the events behind a part of a graph.
+     *
+     * @param array              $graph the graph filter, see partWhere()
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     *
+     * @return array [SQL condition, binds]
+     */
+    private static function _graphWhere(
+        array $graph,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end
+    ) {
+        switch ($graph['graph']) {
+            case 'audit-by-type':
+                return self::partWhere(
+                    '`alType`',
+                    $graph,
+                    $graph['other'] ? self::byType($start, $end) : []
+                );
+            case 'audit-by-actor':
+                return self::partWhere(
+                    '`alCreatedBy`',
+                    $graph,
+                    $graph['other'] ? self::byActor($start, $end) : []
+                );
+            case 'audit-per-day':
+                return self::dayWhere(
+                    '`alCreatedTime`',
+                    $graph,
+                    self::readWindow(self::_perDaySql(), $start, $end),
+                    $start,
+                    $end
+                );
+            case 'audit-denied-per-day':
+                list($day, $binds) = self::dayWhere(
+                    '`alCreatedTime`',
+                    $graph,
+                    self::readWindow(self::_deniedPerDaySql(), $start, $end),
+                    $start,
+                    $end
+                );
+                return [self::_conditions()['denied'] . " AND $day", $binds];
+        }
+
+        return self::NO_ROWS;
+    }
+
+    /**
+     * The events of a request, and one more when the limit cuts them.
+     *
+     * @param \DateTimeInterface $start  Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end    Inclusive upper bound, FOG's clock.
+     * @param string             $filter a key of _conditions(), or ''
+     * @param array              $graph  the graph filter, or []
+     *
+     * @return array
+     */
+    private static function _rows(
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        $filter,
+        array $graph
+    ) {
+        list($where, $binds) = [] === $graph
+            ? ['', []]
+            : self::_graphWhere($graph, $start, $end);
+
+        return self::readWindow(
+            self::_eventsSql($filter, $where),
+            $start,
+            $end,
+            $binds
+        );
     }
 
     /**
@@ -228,19 +306,19 @@ class AuditStats extends WindowedStats
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
      *
-     * @return array Ordered list of ['label' => string, 'count' => int].
+     * @return array Ordered list, as topN() returns it.
      */
     public static function byActor(
         \DateTimeInterface $start,
         \DateTimeInterface $end
     ) {
         return self::topN(
-            self::_named(
-                self::readWindow(self::_byActorSql(), $start, $end)
-            ),
+            self::readWindow(self::_byActorSql(), $start, $end),
             'label',
             'c',
-            self::TOP_N
+            self::TOP_N,
+            // An unauthenticated attempt has no actor.
+            _('Unattributed')
         );
     }
 
@@ -250,19 +328,19 @@ class AuditStats extends WindowedStats
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
      *
-     * @return array Ordered list of ['label' => string, 'count' => int].
+     * @return array Ordered list, as topN() returns it.
      */
     public static function byType(
         \DateTimeInterface $start,
         \DateTimeInterface $end
     ) {
         return self::topN(
-            self::_named(
-                self::readWindow(self::_byTypeSql(), $start, $end)
-            ),
+            self::readWindow(self::_byTypeSql(), $start, $end),
             'label',
             'c',
-            self::TOP_N
+            self::TOP_N,
+            // A row from before a type existed has none.
+            _('Unattributed')
         );
     }
 
@@ -273,16 +351,18 @@ class AuditStats extends WindowedStats
      * @param \DateTimeInterface $end    Inclusive upper bound, FOG's clock.
      * @param string             $filter 'denied' or 'failed' for the rows that
      *                                   totals() counts under that key
+     * @param array              $graph  the graph filter, or []
      *
      * @return array Rows, capped at MAX_ROWS.
      */
     public static function events(
         \DateTimeInterface $start,
         \DateTimeInterface $end,
-        $filter = ''
+        $filter = '',
+        array $graph = []
     ) {
         return array_slice(
-            self::readWindow(self::_eventsSql($filter), $start, $end),
+            self::_rows($start, $end, $filter, $graph),
             0,
             self::MAX_ROWS
         );
@@ -293,13 +373,16 @@ class AuditStats extends WindowedStats
      *
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     * @param array              $graph the graph filter of the table, or [].
+     *                                  Only `truncated` depends on it.
      *
      * @return array events, actors, addresses, denied, failed, partial,
      *               truncated
      */
     public static function totals(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        array $graph = []
     ) {
         $rows = self::readWindow(self::_totalsSql(), $start, $end);
         $row = (array)($rows[0] ?? []);
@@ -310,32 +393,11 @@ class AuditStats extends WindowedStats
         ) {
             $out[$k] = (int)($row[$k] ?? 0);
         }
-        $out['truncated'] = $out['events'] > self::MAX_ROWS;
+        $shown = [] === $graph
+            ? $out['events']
+            : count(self::_rows($start, $end, '', $graph));
+        $out['truncated'] = $shown > self::MAX_ROWS;
 
         return $out;
-    }
-
-    /**
-     * Give the empty label a word.
-     *
-     * An unauthenticated attempt has no actor and a row written before a
-     * type existed has no type, both stored as ''. An empty legend entry
-     * beside a large slice is the least readable way to show either -- and
-     * on the actor chart it is the interesting one.
-     *
-     * @param array $rows rows carrying a `label` key
-     *
-     * @return array
-     */
-    private static function _named(array $rows)
-    {
-        foreach ($rows as &$row) {
-            if (null === $row['label'] || '' === $row['label']) {
-                $row['label'] = _('Unattributed');
-            }
-        }
-        unset($row);
-
-        return $rows;
     }
 }

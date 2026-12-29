@@ -68,12 +68,6 @@ class Imaging_Report extends ReportManagement
      */
     const DEFAULT_WINDOW = '-30 days';
     /**
-     * How many images get their own bar before the rest are folded up.
-     *
-     * @var int
-     */
-    const TOP_IMAGES = 8;
-    /**
      * What a tile opens. See ReportManagement::SHOW.
      *
      * @var array<string, array{string, bool}>
@@ -82,6 +76,31 @@ class Imaging_Report extends ReportManagement
         'runs' => ['imaging-runs', false],
         'activity' => ['imaging-activity', false]
     ];
+    /**
+     * See ReportManagement::ALL_ROWS.
+     *
+     * @var string
+     */
+    const ALL_ROWS = 'runs';
+    /**
+     * See ReportManagement::graphs().
+     *
+     * @return array
+     */
+    protected static function graphs()
+    {
+        return [
+            'imaging-per-day' => [
+                'title' => _('Runs per day'),
+                'series' => _('Runs'),
+                'day' => true
+            ],
+            'imaging-by-image' => [
+                'title' => _('Runs by image'),
+                'series' => _('Runs')
+            ]
+        ];
+    }
     /**
      * Display page.
      *
@@ -105,9 +124,9 @@ class Imaging_Report extends ReportManagement
         ];
 
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $totals = ImagingStats::totals($start, $end);
+        $totals = ImagingStats::totals($start, $end, self::graphFilter());
         $perDay = ImagingStats::runsPerDay($start, $end);
-        $byImage = ImagingStats::runsByImage($start, $end, self::TOP_IMAGES);
+        $byImage = ImagingStats::runsByImage($start, $end);
 
         echo '<div class="card">';
         echo '<div class="card-header">';
@@ -153,6 +172,7 @@ class Imaging_Report extends ReportManagement
             ]
         ];
         echo self::renderStatTiles(self::linkTiles($tiles, $start, $end));
+        $line = self::filterLine($tiles, $start, $end);
 
         // 0, not the -1 default: that default resolves the current node
         // and id into an object, and a falsy one skips tabFields'
@@ -165,43 +185,21 @@ class Imaging_Report extends ReportManagement
                 [
                     'name' => _('Activity'),
                     'id' => 'imaging-activity',
-                    'generator' => function () use ($perDay, $byImage) {
+                    'generator' => function () use ($perDay, $byImage, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'imaging-per-day',
-                            _('Runs per day'),
-                            [
-                                'type' => 'line',
-                                'labels' => array_column($perDay, 'date'),
-                                'series' => [
-                                    [
-                                        'label' => _('Runs'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($perDay, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            7
+                        echo self::renderGraph(
+                            'line',
+                            ['imaging-per-day' => $perDay],
+                            7,
+                            $start,
+                            $end
                         );
-                        echo self::renderChartPanel(
-                            'imaging-by-image',
-                            _('Runs by image'),
-                            [
-                                'type' => 'doughnut',
-                                'labels' => array_column($byImage, 'image'),
-                                'series' => [
-                                    [
-                                        'label' => _('Runs'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($byImage, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            5
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['imaging-by-image' => $byImage],
+                            5,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -209,7 +207,8 @@ class Imaging_Report extends ReportManagement
                 [
                     'name' => _('Runs'),
                     'id' => 'imaging-runs',
-                    'generator' => function () {
+                    'generator' => function () use ($line) {
+                        echo $line;
                         $this->render(12, 'imaging-table');
                     }
                 ]
@@ -232,7 +231,7 @@ class Imaging_Report extends ReportManagement
     protected function reportRows()
     {
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $rows = ImagingStats::runs($start, $end);
+        $rows = ImagingStats::runs($start, $end, self::graphFilter());
 
         // State ids become names through the model, memoized on the distinct
         // id -- there are a handful of them and they are hook-overridable,

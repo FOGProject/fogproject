@@ -56,12 +56,6 @@ class Snapin_Report extends ReportManagement
      */
     const DEFAULT_WINDOW = '-30 days';
     /**
-     * How many snapins get their own slice before the rest are folded up.
-     *
-     * @var int
-     */
-    const TOP_SNAPINS = 8;
-    /**
      * What a tile opens. See ReportManagement::SHOW.
      *
      * @var array<string, array{string, bool}>
@@ -70,6 +64,38 @@ class Snapin_Report extends ReportManagement
         'runs' => ['snapin-report-runs', false],
         'failed' => ['snapin-report-runs', true]
     ];
+    /**
+     * See ReportManagement::ALL_ROWS.
+     *
+     * @var string
+     */
+    const ALL_ROWS = 'runs';
+    /**
+     * See ReportManagement::graphs().
+     *
+     * @return array
+     */
+    protected static function graphs()
+    {
+        return [
+            'snapin-per-day' => [
+                'title' => _('Runs and failures per day'),
+                'series' => _('Runs'),
+                'day' => true,
+                'line' => true
+            ],
+            'snapin-failed-per-day' => [
+                'title' => _('Runs and failures per day'),
+                'series' => _('Failed'),
+                'day' => true,
+                'line' => true
+            ],
+            'snapin-failures' => [
+                'title' => _('Failures by snapin'),
+                'series' => _('Failed')
+            ]
+        ];
+    }
     /**
      * Display page.
      *
@@ -93,14 +119,10 @@ class Snapin_Report extends ReportManagement
         ];
 
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $totals = SnapinStats::totals($start, $end);
+        $totals = SnapinStats::totals($start, $end, self::graphFilter());
         $perDay = SnapinStats::runsPerDay($start, $end);
         $failDay = SnapinStats::failuresPerDay($start, $end);
-        $bySnapin = SnapinStats::failuresBySnapin(
-            $start,
-            $end,
-            self::TOP_SNAPINS
-        );
+        $bySnapin = SnapinStats::failuresBySnapin($start, $end);
 
         echo '<div class="card">';
         echo '<div class="card-header">';
@@ -155,50 +177,24 @@ class Snapin_Report extends ReportManagement
                 [
                     'name' => _('Activity'),
                     'id' => 'snapin-report-activity',
-                    'generator' => function () use ($perDay, $failDay, $bySnapin) {
+                    'generator' => function () use ($perDay, $failDay, $bySnapin, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'snapin-per-day',
-                            _('Runs and failures per day'),
+                        echo self::renderGraph(
+                            'line',
                             [
-                                'type' => 'line',
-                                'labels' => array_column($perDay, 'date'),
-                                'series' => [
-                                    [
-                                        'label' => _('Runs'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($perDay, 'count')
-                                        )
-                                    ],
-                                    [
-                                        'label' => _('Failed'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($failDay, 'count')
-                                        )
-                                    ]
-                                ]
+                                'snapin-per-day' => $perDay,
+                                'snapin-failed-per-day' => $failDay
                             ],
-                            7
+                            7,
+                            $start,
+                            $end
                         );
-                        echo self::renderChartPanel(
-                            'snapin-failures',
-                            _('Failures by snapin'),
-                            [
-                                'type' => 'doughnut',
-                                'labels' => array_column($bySnapin, 'snapin'),
-                                'series' => [
-                                    [
-                                        'label' => _('Failed'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($bySnapin, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            5
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['snapin-failures' => $bySnapin],
+                            5,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -230,8 +226,9 @@ class Snapin_Report extends ReportManagement
     protected function reportRows()
     {
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $rows = SnapinStats::runs($start, $end);
-        // Before the filter: the cap cuts the runs, not the failures.
+        $rows = SnapinStats::runs($start, $end, self::graphFilter());
+        // Before the filter of the tile: the cap cuts the runs, not the
+        // failures. A graph filter is in the SQL, before the cap.
         $truncated = count($rows) >= SnapinStats::MAX_ROWS;
         if ('failed' === self::shownFilter()) {
             $rows = array_filter($rows, [SnapinStats::class, 'isFailure']);
