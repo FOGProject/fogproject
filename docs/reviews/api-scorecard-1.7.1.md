@@ -33,9 +33,7 @@ v2 document. They are decisions, not open rows: no CORS headers, the names of th
 limit headers (`RateLimit` and `RateLimit-Policy`), no refresh tokens, tokens that are
 not JWTs, and ids that are numbers.
 
-**Lists in a request with no limit (2026-12-29).** They are not ids, so the limit of
-2500 does not cover them: `macs` of a host, `events` of a webhook, `names` of
-`POST /group/join`, `rows` of an import, and `captureFacts.disks` with its `partitions`.
+**Every list in a request has a limit (2026-12-29).** ADR 0050 has the table.
 
 ## 1.8 summary
 
