@@ -714,8 +714,10 @@ class ImageVerificationManager extends FOGManagerController
      * A copy that is right keeps its row: it waits for nothing, and a Failed
      * row can stop the deploys from the node. So does a copy that a check
      * found bad: without that result, it could be the source of good copies
-     * later. The write asks this too, so a check that ends after the read here
-     * is not lost. A row that says this already stays: each pass asks again.
+     * later. Its reason goes to imageCopyWaits, and shows beside the result
+     * (#4338). The write asks this too, so a check that ends after the read
+     * here is not lost. A row that says this already stays: each pass asks
+     * again.
      *
      * All of it is asked on the main server too: it does not take the word of
      * a storage node. The generation and the path of the text are those of the
@@ -730,12 +732,15 @@ class ImageVerificationManager extends FOGManagerController
      *
      * @return int|false The rows the write changed; false when it failed.
      *                   0 when nothing is to be written, and on a storage
-     *                   node, which hands the write to the main server.
+     *                   node, which hands the write to the main server. For
+     *                   a copy with problems, the answer of
+     *                   ImageCopyWaitManager::store().
      */
     public function markRefused(int $imageID, int $nodeID, string $reason)
     {
         $st = self::$DB->link()->prepare(
             'SELECT `imagePath`, IFNULL(' . self::_keepsSql('`imageGeneration`') . ', 0), `imageGeneration`,'
+            . ' IFNULL(' . self::problemsSql('`imageGeneration`') . ', 0),'
             . ' `ivGeneration`, `ivState`, `ivFailures`, `ivMessage` FROM `images`'
             . ' LEFT JOIN `imageVerifications` ON `ivImageID` = `imageID` AND `ivNodeID` = ? WHERE `imageID` = ?'
         );
@@ -749,9 +754,12 @@ class ImageVerificationManager extends FOGManagerController
         if (null === $message) {
             throw new \InvalidArgumentException(sprintf('Unknown reason: %s', $reason));
         }
+        if ((int)$row[3]) {
+            return (new ImageCopyWaitManager())->store($imageID, $nodeID, $reason);
+        }
         $message = mb_substr($message, 0, 1000);
         if ((int)$row[1]
-            || [(string)$row[2], ImageIntegrity::FAILED, self::REFUSED, $message] === array_map('strval', array_slice($row, 3))
+            || [(string)$row[2], ImageIntegrity::FAILED, self::REFUSED, $message] === array_map('strval', array_slice($row, 4))
             || !NodeWrites::route(
                 ['op' => 'verify', 'kind' => 'refused', 'image' => $imageID, 'node' => $nodeID, 'reason' => $reason]
             )
@@ -800,8 +808,20 @@ class ImageVerificationManager extends FOGManagerController
             . ' OR (`ivLastSuccessGeneration` = ' . $generation . ' AND ('
             . "(`ivState` = '" . ImageIntegrity::PENDING . "' AND `ivRequested` = " . ImageIntegrity::REQUESTED . ')'
             . " OR (`ivState` = '" . ImageIntegrity::UNAVAILABLE . "' AND NOT $due)))"
-            . " OR (`ivState` <> '" . ImageIntegrity::VERIFIED . "'"
-            . " AND IFNULL(`ivFailures`, '" . self::REFUSED . "') NOT IN ('" . self::REFUSED . "', '" . self::STOPPED . "'))))";
+            . ' OR ' . self::problemsSql($generation) . '))';
+    }
+    /**
+     * The test of a row with the problems of a check at the image's
+     * generation, and no check has passed since.
+     *
+     * @param string $generation SQL for the image's generation.
+     *
+     * @return string SQL, in parentheses; NULL when there is no row
+     */
+    public static function problemsSql(string $generation): string
+    {
+        return '(`ivGeneration` = ' . $generation . " AND `ivState` <> '" . ImageIntegrity::VERIFIED . "'"
+            . " AND IFNULL(`ivFailures`, '" . self::REFUSED . "') NOT IN ('" . self::REFUSED . "', '" . self::STOPPED . "'))";
     }
     /**
      * Is the row of an image on a node that of markRefused()?
@@ -827,23 +847,34 @@ class ImageVerificationManager extends FOGManagerController
      *
      * Without this, the old reason stays until a check has read the copy, and
      * the next copy counts as the repair of a bad one (markRepairing()). The
-     * refusal replaced what the last check said, so a check is due.
+     * refusal replaced what the last check said, so a check is due. A refusal
+     * beside the problems of a check (imageCopyWaits) replaced nothing: only
+     * its reason goes.
      *
-     * @param int $imageID The image.
-     * @param int $nodeID  The storage node.
+     * @param int       $imageID   The image.
+     * @param int       $nodeID    The storage node.
+     * @param bool|null $isRefused The answer of isRefused(), when the caller
+     *                             has it; null reads it.
      *
      * @return int|false The rows the write changed; false when it failed.
      *                   0 on a storage node, which hands the write to the
      *                   main server.
      */
-    public function clearRefused(int $imageID, int $nodeID)
+    public function clearRefused(int $imageID, int $nodeID, ?bool $isRefused = null)
     {
         // Read first: the replicator asks this for every image and node of a
         // pass, and a storage node would send each one to the main server.
-        if (!$this->isRefused($imageID, $nodeID)
+        $waits = new ImageCopyWaitManager();
+        $isRefused = $isRefused ?? $this->isRefused($imageID, $nodeID);
+        $hasRefusal = $waits->hasRefusal($imageID, $nodeID);
+        if ((!$isRefused && !$hasRefusal)
             || !NodeWrites::route(['op' => 'verify', 'kind' => 'unrefused', 'image' => $imageID, 'node' => $nodeID])
         ) {
             return 0;
+        }
+        $cleared = $hasRefusal ? $waits->clear($imageID, $nodeID) : 0;
+        if (!$isRefused) {
+            return $cleared;
         }
         $st = self::$DB->link()->prepare(
             'UPDATE `imageVerifications` SET `ivState` = ?, `ivMessage` = \'\', `ivFailures` = NULL'

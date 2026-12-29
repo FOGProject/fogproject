@@ -64,7 +64,8 @@ use FOG\Util\SyncNow;
  *  - verify{refused,unrefused}: why the replicator does not copy an image to a
  *    node T, and that nothing stops it any more (the same rule, #3834). The
  *    node sends a code of Image::refusalText(), and the text is made here. A
- *    confirmed copy keeps its row, and so does one that a check found bad.
+ *    confirmed copy keeps its row, and so does one that a check found bad: its
+ *    reason goes to imageCopyWaits (#4338).
  *  - verify{waiting,unwaiting}: that the newest copy of an image waits for a
  *    node T, and that it does not wait any more (the same rule, #4190). The
  *    node sends a code of ImageCopyWaitManager::reasonText().

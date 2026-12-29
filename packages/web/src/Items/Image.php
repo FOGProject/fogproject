@@ -1318,21 +1318,40 @@ class Image extends FOGController
      * Why nothing may write into an image folder, as a text that names no
      * image: it is stored or shown, and nobody knows who reads it.
      *
-     * @param string $code  the reason: see the keys here
+     * @param string $code  the reason: a key of _refusalTexts()
      * @param string $shown the folder as the text names it
      *
      * @return string|null null for a code that FOG does not know
      */
     public static function refusalText(string $code, string $shown): ?string
     {
-        $texts = [
+        $text = self::_refusalTexts()[$code] ?? null;
+        return null === $text ? null : sprintf($text, $shown);
+    }
+    /**
+     * The codes that refusalText() knows.
+     *
+     * @return string[]
+     */
+    public static function refusalCodes(): array
+    {
+        return array_keys(self::_refusalTexts());
+    }
+    /**
+     * The texts of refusalText(). A code has 16 characters or fewer
+     * (imageCopyWaits.icwReason).
+     *
+     * @return array code => text, with %s for the folder
+     */
+    private static function _refusalTexts(): array
+    {
+        return [
             'deleted' => _('An image in Recently Deleted still has its files in the folder %s. Delete it there for good, or change the path of this image. If you do not see it there, ask an administrator. Nothing was moved or deleted.'),
             'live' => _('Another image now has its files in the folder %s. Change the path of this image. Nothing was moved or deleted.'),
             'inner' => _('The folder of another image is now inside the folder %s. The next pass leaves it out. Nothing was moved or deleted.'),
             'unread' => _('FOG could not check whether an image in Recently Deleted has its files in the folder %s. The FOG error log has the cause. Nothing was moved or deleted.'),
             'views' => _('This storage node cannot check whether an image in Recently Deleted has its files in the folder %s: its view of the database is from an older version of FOG. Update the main FOG server first. If it is up to date, run its installer again. Nothing was moved or deleted.')
         ];
-        return isset($texts[$code]) ? sprintf($texts[$code], $shown) : null;
     }
     /**
      * The code of the refusal when Recently Deleted cannot be read. The cause

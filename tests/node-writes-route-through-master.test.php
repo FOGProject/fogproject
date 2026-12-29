@@ -305,6 +305,35 @@ $t->check(
 );
 $pdo->exec('DELETE FROM `imageVerifications`');
 
+// The refusal of a copy with problems is in imageCopyWaits (#4338). A node
+// sends the same two operations for it: the reason once an hour, and the end
+// only when a row is there.
+$pdo->exec(
+    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivGeneration`, `ivFailures`)'
+    . " SELECT 10, 1, 'failed', `imageGeneration`, '{\"count\":1,\"items\":[]}' FROM `images` WHERE `imageID` = 10"
+);
+$refusedOp = ['op' => 'verify', 'kind' => 'refused', 'image' => 10, 'node' => 1, 'reason' => 'deleted'];
+$unrefusedOp = ['op' => 'verify', 'kind' => 'unrefused', 'image' => 10, 'node' => 1];
+$iv = new ImageVerificationManager();
+$GLOBALS['sent'] = [];
+$iv->clearRefused(10, 1);
+$t->check('no refusal beside the problems: its end is not sent', [] === $GLOBALS['sent']);
+$iv->markRefused(10, 1, 'deleted');
+$t->check('a node sends the refusal of a copy with problems, and writes no row', [[$refusedOp]] === $GLOBALS['sent'] && 0 === rtRows($pdo, 'imageCopyWaits'));
+$pdo->prepare(
+    "INSERT INTO `imageCopyWaits` (`icwImageID`, `icwNodeID`, `icwReason`, `icwSince`, `icwLastReport`) VALUES (10, 1, 'deleted', ?, ?)"
+)->execute([gmdate('Y-m-d H:i:s', time() - 600), gmdate('Y-m-d H:i:s', time() - 600)]);
+$GLOBALS['sent'] = [];
+$iv->markRefused(10, 1, 'deleted');
+$t->check('the same reason is not sent again in the hour', [] === $GLOBALS['sent']);
+$iv->markRefused(10, 1, 'live');
+$t->check('another reason is sent at once', [[['reason' => 'live'] + $refusedOp]] == $GLOBALS['sent']);
+$GLOBALS['sent'] = [];
+$iv->clearRefused(10, 1);
+$t->check('a node sends the end of it, and the row stays', [[$unrefusedOp]] === $GLOBALS['sent'] && 1 === rtRows($pdo, 'imageCopyWaits'));
+$pdo->exec('DELETE FROM `imageCopyWaits`');
+$pdo->exec('DELETE FROM `imageVerifications`');
+
 // A node reports a wait once an hour, and takes one back only when a row is
 // there (#4190). It learns whether the main server took the change.
 $waits = new ImageCopyWaitManager();

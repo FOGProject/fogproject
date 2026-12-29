@@ -1340,17 +1340,24 @@ abstract class FOGService extends FOGBase
         };
         // Shows on the image page why the image is not copied to a node; null
         // takes that back. A copy that is right keeps its row: it waits for
-        // nothing, and a Failed row can stop the deploys from the node.
+        // nothing, and a Failed row can stop the deploys from the node. One
+        // with the problems of a check is not right, whatever its state says
+        // now (#4338).
         $showRefused = function ($nodeID, $reason) use ($Obj) {
             try {
                 $rows = new ImageVerificationManager();
+                $imageID = (int)$Obj->get('id');
+                $generation = (int)$Obj->get('generation');
                 if (null === $reason) {
-                    if ($rows->isRefused((int)$Obj->get('id'), $nodeID)) {
-                        $this->freedCopies[(int)$Obj->get('id') . '|' . $nodeID] = true;
-                        $rows->clearRefused((int)$Obj->get('id'), $nodeID);
+                    $isRefused = $rows->isRefused($imageID, $nodeID);
+                    if ($isRefused) {
+                        $this->freedCopies[$imageID . '|' . $nodeID] = true;
                     }
-                } elseif (!self::copyConfirmed((int)$Obj->get('id'), $nodeID, (int)$Obj->get('generation'), true)) {
-                    $rows->markRefused((int)$Obj->get('id'), $nodeID, $reason);
+                    $rows->clearRefused($imageID, $nodeID, $isRefused);
+                } elseif (!self::copyConfirmed($imageID, $nodeID, $generation, true)
+                    || $rows->sourceFailed($imageID, $nodeID, $generation)
+                ) {
+                    $rows->markRefused($imageID, $nodeID, $reason);
                 }
             } catch (\Throwable $e) {
                 self::outall(
@@ -1546,6 +1553,11 @@ abstract class FOGService extends FOGBase
         // transfer. Only a failure at the current generation blocks, until a
         // check passes.
         if (self::_sourceFailed($objType, $Obj, $myStorageNodeID)) {
+            // Nothing copies to a source, so nothing else takes back the
+            // reason from the time when another node was the source (#4338).
+            if (Image::isReplicationSource($myStorageGroupID, (int)$Obj->get('id'))) {
+                $showRefused((int)$myStorageNodeID, null);
+            }
             $showWaiting();
             self::outall(
                 ' * ' . sprintf(

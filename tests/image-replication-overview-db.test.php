@@ -70,6 +70,42 @@ $t->check('Only a refused row has a last attempt, as a sortable time and as text
     && $integrity[12]['lastAttempt__display'] === $byNode['Replica A']['lastAttempt__display']
     && '' !== $byNode['Replica A']['lastAttempt__display']
     && null === $byNode['Replica B']['lastAttempt'] && null === $byNode['Replica B']['lastAttempt__display']);
+// The row of a copy with the problems of a check keeps them, and the overview
+// shows the refusal too (#4338).
+$found = '{"count":1,"items":[{"path":"d1p1.img","problem":"checksum"}]}';
+foreach (['failed', 'pending', 'pulling', 'unavailable'] as $is) {
+    $manager->record(1, 13, ['generation' => 7, 'state' => 'failed', 'failures' => $found, 'message' => 'a check']);
+    $manager->record(1, 13, ['state' => $is]);
+    $before = $rows()['Replica B'];
+    $manager->markRefused(1, 13, 'live');
+    $during = $rows()['Replica B'];
+    $blocked = $manager->sourceFailed(1, 13, 7);
+    $manager->clearRefused(1, 13);
+    $t->check("The overview shows the refusal of a copy with problems, $is, until it ends",
+        'refused' !== $before['status'] && null === $before['message']
+        && 'refused' === $during['status'] && 7 === $during['sourceGeneration']
+        && Image::refusalText('live', 'example-image') === $during['message']
+        && 1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', (string)$during['lastAttempt'])
+        && '' !== (string)$during['lastAttempt__display']
+        && $before === $rows()['Replica B']
+        && $blocked && $manager->sourceFailed(1, 13, 7));
+}
+$manager->markRefused(1, 13, 'live');
+$seen = [$rows()['Replica B']['status']];
+$db->exec("UPDATE imageCopyWaits SET icwLastReport = '2000-01-01 00:00:00'");
+$seen[] = $rows()['Replica B']['status'];
+$t->check('A refusal that no pass reports any more is not shown', ['refused', 'unknown'] === $seen);
+$db->exec('DELETE FROM imageCopyWaits');
+$manager->markRefused(1, 13, 'live');
+$manager->record(1, 13, ['state' => 'verified', 'failures' => null, 'readAt' => date('Y-m-d H:i:s')]);
+$t->check('A copy that a check confirms shows no refusal',
+    'verified' === $rows()['Replica B']['status'] && null === $rows()['Replica B']['message']);
+$manager->record(1, 13, ['state' => 'failed', 'failures' => $found]);
+$db->exec("UPDATE imageCopyWaits SET icwReason = 'reading'");
+$t->check('A wait of a storage pool is no refusal',
+    'unknown' === $rows()['Replica B']['status'] && null === $rows()['Replica B']['message']);
+$db->exec('DELETE FROM imageCopyWaits');
+$db->exec('DELETE FROM imageVerifications WHERE ivNodeID = 13');
 $db->exec('UPDATE images SET imageGeneration = 8 WHERE imageID = 1');
 $byNode = $rows();
 $t->check('A prior generation cannot confirm a current wait',

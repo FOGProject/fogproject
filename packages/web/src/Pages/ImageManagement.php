@@ -2807,7 +2807,9 @@ class ImageManagement extends FOGPage
     }
     /**
      * The rows of ImageIntegrity::rows() for the Integrity tab. A node that
-     * the newest copy of the image waits for has the text 'wait' (#4190).
+     * the newest copy of the image waits for has the text 'wait' (#4190). So
+     * has one that FOG refuses to copy to, while its row shows the result of
+     * a check that found problems (#4338).
      *
      * @param int $imageID the image
      *
@@ -2836,9 +2838,11 @@ class ImageManagement extends FOGPage
             $wait = $waits[(int)$row['nodeID']] ?? null;
             if (null !== $wait) {
                 $row['wait'] = sprintf(
-                    _('Waits for the newest copy since %1$s: %2$s'),
+                    null === $wait['refusal']
+                        ? _('Waits for the newest copy since %1$s: %2$s')
+                        : _('Not copied to this storage node since %1$s: %2$s'),
                     ImageIntegrity::timeDisplay($wait['since']),
-                    ImageCopyWaitManager::reasonText($wait['reason']) ?? $wait['reason']
+                    $wait['refusal'] ?? ImageCopyWaitManager::reasonText($wait['reason']) ?? $wait['reason']
                 );
             }
         }

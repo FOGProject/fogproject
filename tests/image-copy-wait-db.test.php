@@ -297,4 +297,50 @@ $t->check('the rows that the API returns have no wait', $plain == ImageIntegrity
 $pdo->exec("UPDATE `imageCopyWaits` SET `icwLastReport` = '" . $at(time() - 24 * $hour) . "'");
 $t->check('a last report of 24 hours ago shows no wait', $plain == $tab(10));
 
+// ---- a refusal in the place of a wait (#4338) ----------------------------------
+$codes = \FOG\Items\Image::refusalCodes();
+$t->check(
+    'no code of a refusal is one of a wait, and each fits the column',
+    [] !== $codes && [] === array_filter($codes, static function (string $code): bool {
+        return null !== ImageCopyWaitManager::reasonText($code) || strlen($code) > 16
+            || null === \FOG\Items\Image::refusalText($code, 'x');
+    })
+);
+$pdo->exec('DELETE FROM `imageCopyWaits`');
+$waits->store(10, 2, 'reading', $now);
+$t->check(
+    'a refusal replaces a wait at once, and its time begins then',
+    0 < $waits->store(10, 2, 'deleted', $now + 60) && [[10, 2, 'deleted', $at($now + 60), $at($now + 60)]] === $rows()
+        && $waits->hasRefusal(10, 2)
+);
+$t->check('the same refusal in the same hour writes nothing', 0 === $waits->store(10, 2, 'deleted', $now + 120));
+$t->check(
+    'another reason of it is written at once, and the time it began stays',
+    0 < $waits->store(10, 2, 'live', $now + 180) && [[10, 2, 'live', $at($now + 60), $at($now + 180)]] === $rows()
+);
+$t->check(
+    'a wait replaces a refusal at once too',
+    0 < $waits->store(10, 2, 'pin', $now + 240) && [[10, 2, 'pin', $at($now + 240), $at($now + 240)]] === $rows()
+        && !$waits->hasRefusal(10, 2)
+);
+$pdo->exec('DELETE FROM `imageCopyWaits`');
+$wait(10, 2, $now - 9 * $hour, $now, 'deleted');
+$t->check('a refusal is no notice about a storage pool', [] === $waits->due($now) && null === $notice($now));
+$pdo->exec('DELETE FROM `imageCopyWaits`');
+$waits->store(10, 2, 'deleted');
+$t->check('the tab shows no refusal of a copy without problems', $plain == $tab(10));
+$pdo->exec(
+    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivGeneration`, `ivFailures`, `ivMessage`)'
+    . " SELECT 10, 2, 'failed', `imageGeneration`, '{\"count\":1,\"items\":[{\"path\":\"a\",\"problem\":\"size\"}]}', '' FROM `images` WHERE `imageID` = 10"
+);
+$with = array_column($tab(10), null, 'nodeID')[2];
+$since = (string)$pdo->query('SELECT `icwSince` FROM `imageCopyWaits`')->fetchColumn();
+$path = (string)$pdo->query('SELECT `imagePath` FROM `images` WHERE `imageID` = 10')->fetchColumn();
+$t->check(
+    'and beside the problems of a check it does: ' . json_encode($with),
+    'Not copied to this storage node since ' . ImageIntegrity::timeDisplay($since) . ': '
+        . \FOG\Items\Image::refusalText('deleted', $path) === ($with['wait'] ?? '')
+        && 'failed' === $with['state'] && 1 === $with['failureCount']
+);
+
 $t->finish();

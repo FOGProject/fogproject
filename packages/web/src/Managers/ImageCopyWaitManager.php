@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Items\Image;
 use FOG\Service\NodeWrites;
 
 /**
@@ -24,6 +25,11 @@ use FOG\Service\NodeWrites;
  * the images whose newest copy waits, because an extra storage pool of
  * another storage node did not confirm its files. The unique key is
  * (icwImageID, icwNodeID): one row for each image and node.
+ *
+ * A row can also hold why FOG refuses the copy, when the row of the check
+ * must keep the problems it found (#4338). Its reason is then a code of
+ * Image::refusalText(). The two sets of codes have no code in common. What
+ * the replicator reported last is in the row.
  *
  * The table has no model, so this is not an FOGManagerController.
  *
@@ -88,14 +94,17 @@ class ImageCopyWaitManager extends FOGBase
         return null;
     }
     /**
-     * Stores that the newest copy of an image waits for a node.
+     * Stores that the newest copy of an image waits for a node, or that FOG
+     * refuses the copy (ImageVerificationManager::markRefused()).
      *
      * The time the wait began stays while the row stays. The reason and the
-     * time of the last report change at most once an hour.
+     * time of the last report change at most once an hour. A wait that
+     * replaces a refusal, and the reverse, is written at once and begins now.
+     * So is another reason of a refusal, but its time stays.
      *
      * @param int      $imageID The image.
      * @param int      $nodeID  The storage node.
-     * @param string   $reason  A code of reasonText().
+     * @param string   $reason  A code of reasonText() or Image::refusalText().
      * @param int|null $now     The time now, Unix seconds; null reads the clock.
      *
      * @throws \InvalidArgumentException for an unknown code
@@ -106,32 +115,64 @@ class ImageCopyWaitManager extends FOGBase
      */
     public function store(int $imageID, int $nodeID, string $reason, ?int $now = null)
     {
-        if (null === self::reasonText($reason)) {
+        $isRefusal = in_array($reason, Image::refusalCodes(), true);
+        if (!$isRefusal && null === self::reasonText($reason)) {
             throw new \InvalidArgumentException('Unknown reason for a copy that waits');
         }
         $now = $now ?? time();
         $row = self::_row($imageID, $nodeID);
-        if (null !== $row) {
+        if (null !== $row
+            && ($isRefusal ? $reason === $row['icwReason'] : null !== self::reasonText($row['icwReason']))
+        ) {
             // A time in the future comes from a clock that was set back.
             $age = $now - self::niceDate($row['icwLastReport'])->getTimestamp();
             if ($age >= 0 && $age < self::REPORT_EVERY) {
                 return 0;
             }
         }
-        $op = ['op' => 'verify', 'kind' => 'waiting', 'image' => $imageID, 'node' => $nodeID, 'reason' => $reason];
+        // For a refusal the main server runs markRefused(), which decides
+        // again where the reason goes.
+        $kind = $isRefusal ? 'refused' : 'waiting';
+        $op = ['op' => 'verify', 'kind' => $kind, 'image' => $imageID, 'node' => $nodeID, 'reason' => $reason];
         if (!NodeWrites::route($op, $result)) {
             return NodeWrites::accepted($result) ? 0 : false;
         }
         $time = self::_storageTime($now);
+        // The server assigns from left to right, so the time comes before the
+        // reason that it reads.
         $st = self::$DB->link()->prepare(
             'INSERT INTO `imageCopyWaits` (`icwImageID`, `icwNodeID`, `icwReason`, `icwSince`, `icwLastReport`)'
             . ' VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE'
+            . ' `icwSince` = IF(' . self::refusalSql() . ' = ' . (int)$isRefusal . ', `icwSince`, VALUES(`icwSince`)),'
             . ' `icwReason` = VALUES(`icwReason`), `icwLastReport` = VALUES(`icwLastReport`)'
         );
         return $st->execute([$imageID, $nodeID, $reason, $time, $time]) ? $st->rowCount() : false;
     }
     /**
-     * Removes the wait of an image for a node.
+     * The test of a row that holds a refusal and no wait.
+     *
+     * @return string SQL, in parentheses
+     */
+    public static function refusalSql(): string
+    {
+        // The codes are constants of the source, so they are safe inline.
+        return "(`icwReason` IN ('" . implode("', '", Image::refusalCodes()) . "'))";
+    }
+    /**
+     * Does the row of an image and a node hold a refusal?
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The storage node.
+     *
+     * @return bool
+     */
+    public function hasRefusal(int $imageID, int $nodeID): bool
+    {
+        $row = self::_row($imageID, $nodeID);
+        return null !== $row && in_array($row['icwReason'], Image::refusalCodes(), true);
+    }
+    /**
+     * Removes the wait of an image for a node, or the refusal in its place.
      *
      * @param int $imageID The image.
      * @param int $nodeID  The storage node.
@@ -155,35 +196,55 @@ class ImageCopyWaitManager extends FOGBase
         return $st->execute([$imageID, $nodeID]) ? $st->rowCount() : false;
     }
     /**
-     * The waits of an image that the replicator still reports.
+     * The waits and refusals of an image that the replicator still reports.
+     *
+     * A refusal shows only beside the problems that it belongs to. So a check
+     * that passes and a new capture hide it at once, before the next pass.
      *
      * @param int      $imageID The image.
      * @param int|null $now     The time now, Unix seconds; null reads the clock.
      *
-     * @return array node ID => ['since' => string, 'reason' => code]
+     * @return array node ID => ['since' => string, 'reason' => code,
+     *               'refusal' => the text of a refusal, null for a wait]
      */
     public function forImage(int $imageID, ?int $now = null): array
     {
         $rows = self::_select(
-            'SELECT `icwNodeID`, `icwSince`, `icwReason` FROM `imageCopyWaits`'
-            . ' WHERE `icwImageID` = ? AND `icwLastReport` > ?',
-            [$imageID, self::_storageTime(($now ?? time()) - self::REPORT_ENDS)]
+            'SELECT `icwNodeID`, `icwSince`, `icwReason`, `imagePath` FROM `imageCopyWaits`'
+            . ' JOIN `images` ON `imageID` = `icwImageID`'
+            . ' LEFT JOIN `imageVerifications` ON `ivImageID` = `icwImageID` AND `ivNodeID` = `icwNodeID`'
+            . ' WHERE `icwImageID` = ? AND `icwLastReport` > ?'
+            . ' AND (NOT ' . self::refusalSql() . ' OR ' . ImageVerificationManager::problemsSql('`imageGeneration`') . ')',
+            [$imageID, self::reportedAfter($now)]
         );
         $waits = [];
         foreach ($rows as $row) {
             $waits[(int)$row['icwNodeID']] = [
                 'since' => (string)$row['icwSince'],
-                'reason' => (string)$row['icwReason']
+                'reason' => (string)$row['icwReason'],
+                'refusal' => Image::refusalText((string)$row['icwReason'], (string)$row['imagePath'])
             ];
         }
         return $waits;
+    }
+    /**
+     * The time that the last report of a row must be after, to be shown.
+     *
+     * @param int|null $now The time now, Unix seconds; null reads the clock.
+     *
+     * @return string
+     */
+    public static function reportedAfter(?int $now = null): string
+    {
+        return self::_storageTime(($now ?? time()) - self::REPORT_ENDS);
     }
     /**
      * The waits that are due for the banner and that the signed-in user may
      * see, the longest first.
      *
      * The scope is in the query, so a name that the user may not see is
-     * never read.
+     * never read. A refusal is no wait of a storage pool: the image page and
+     * the overview show it.
      *
      * @param int $now The time now, Unix seconds.
      *
@@ -193,10 +254,10 @@ class ImageCopyWaitManager extends FOGBase
      */
     public function due(int $now): ?array
     {
-        $due = '`icwSince` <= ? AND `icwLastReport` > ?';
+        $due = '`icwSince` <= ? AND `icwLastReport` > ? AND NOT ' . self::refusalSql();
         $times = [
             self::_storageTime($now - self::BANNER_AFTER),
-            self::_storageTime($now - self::REPORT_ENDS)
+            self::reportedAfter($now)
         ];
         if ([] === self::_select('SELECT 1 FROM `imageCopyWaits` WHERE ' . $due . ' LIMIT 1', $times)) {
             return [];
@@ -240,7 +301,7 @@ class ImageCopyWaitManager extends FOGBase
     {
         try {
             $rows = self::_select(
-                'SELECT `icwLastReport` FROM `imageCopyWaits` WHERE `icwImageID` = ? AND `icwNodeID` = ?',
+                'SELECT `icwLastReport`, `icwReason` FROM `imageCopyWaits` WHERE `icwImageID` = ? AND `icwNodeID` = ?',
                 [$imageID, $nodeID]
             );
         } catch (\Throwable $e) {
