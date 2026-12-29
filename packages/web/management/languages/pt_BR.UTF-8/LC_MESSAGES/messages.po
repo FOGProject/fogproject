@@ -381,6 +381,10 @@ msgid "%1$s or %2$s"
 msgstr "Impressora já existe"
 
 #, fuzzy, php-format
+msgid "%1$s used of %2$s, %3$s free"
+msgstr "Impressora já existe"
+
+#, fuzzy, php-format
 msgid "%1$s used, %2$s free, %3$s total"
 msgstr "Impressora já existe"
 
@@ -960,6 +964,12 @@ msgstr "Registrado"
 msgid "%s AND conditions that FOG cannot read, so this rule matches no computer"
 msgstr ""
 
+#, php-format
+msgid "%s CPU"
+msgid_plural "%s CPUs"
+msgstr[0] ""
+msgstr[1] ""
+
 #, fuzzy, php-format
 msgid "%s Image Transfer Log"
 msgstr "Transferência de Imagem Log"
@@ -999,6 +1009,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s at %s"
 msgstr "Listar todos os %s"
+
+#, php-format
+msgid "%s cache"
+msgstr ""
 
 #, php-format
 msgid "%s can only be run on one host at a time"
@@ -1048,6 +1062,10 @@ msgstr ""
 #, php-format
 msgid "%s does not exist. Re-run the FOG installer."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s free"
+msgstr "Impressora já existe"
 
 #, fuzzy, php-format
 msgid "%s free of %s"
@@ -1204,6 +1222,14 @@ msgstr "não foi capaz de salvar"
 #, php-format
 msgid "%s to %s"
 msgstr ""
+
+#, php-format
+msgid "%s total"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s used"
+msgstr "fotografada"
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1927,7 +1953,7 @@ msgstr " não existe mais"
 msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
-msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses of this server. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
 #, fuzzy
@@ -2844,10 +2870,6 @@ msgid "Add WinPE boot media failed!"
 msgstr "Adicionar snap-in falhou!"
 
 #, fuzzy
-msgid "Add a Server Name"
-msgstr "Nome do servidor LDAP"
-
-#, fuzzy
 msgid "Add a remote FOG server"
 msgstr "Não há snapins neste servidor."
 
@@ -2998,6 +3020,10 @@ msgstr "Impressora"
 #, fuzzy
 msgid "Add server"
 msgstr "Impressora"
+
+#, fuzzy
+msgid "Add server name"
+msgstr "Nome do servidor LDAP"
 
 #, fuzzy
 msgid "Add site failed!"
@@ -5091,12 +5117,6 @@ msgstr ""
 msgid "CAB files in the local cache: %d."
 msgstr ""
 
-msgid "CPU Cache"
-msgstr "cache CPU"
-
-msgid "CPU Count"
-msgstr "Contagem de CPU"
-
 #, fuzzy
 msgid "CPU Current Speed"
 msgstr "velocidade da CPU"
@@ -5111,17 +5131,8 @@ msgstr "CPU Max Speed"
 msgid "CPU Maximum Speed"
 msgstr "CPU Max Speed"
 
-msgid "CPU Model"
-msgstr "Modelo CPU"
-
 msgid "CPU Normal Speed"
 msgstr "CPU de velocidade normal"
-
-msgid "CPU Speed"
-msgstr "velocidade da CPU"
-
-msgid "CPU Type"
-msgstr "Tipo de CPU"
 
 msgid "CPU Version"
 msgstr "Versão CPU"
@@ -8060,6 +8071,10 @@ msgid "Disk issues"
 msgstr ""
 
 #, fuzzy
+msgid "Disk usage"
+msgstr "Lista de Host"
+
+#, fuzzy
 msgid "Disks and Partitions"
 msgstr "Versão CPU"
 
@@ -9319,6 +9334,9 @@ msgstr "Interface"
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr ""
 
+msgid "FOG issues the web certificate again without this name."
+msgstr ""
+
 msgid "FOG keeps only a hash of this token. A new token is shown once: copy it before you leave this page."
 msgstr ""
 
@@ -9833,9 +9851,6 @@ msgstr "Falha ao excluir arquivo"
 msgid "File System"
 msgstr "Tipo de sistema"
 
-msgid "File System Information"
-msgstr "Informações sobre o arquivo do sistema"
-
 #, fuzzy
 msgid "File delete targets must be recorded on the main server"
 msgstr "Não existem grupos neste servidor."
@@ -10231,13 +10246,6 @@ msgid "Free"
 msgstr ""
 
 #, fuzzy
-msgid "Free Disk Space"
-msgstr "Espaço em disco usado"
-
-msgid "Free Memory"
-msgstr "Memoria livre"
-
-#, fuzzy
 msgid "Free space is not available for external storage"
 msgstr "Não existem grupos neste servidor."
 
@@ -10312,9 +10320,6 @@ msgstr ""
 
 msgid "General"
 msgstr "Geral"
-
-msgid "General Information"
-msgstr "Informação geral"
 
 #, fuzzy
 msgid "Generate a new signing request"
@@ -13889,6 +13894,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load"
+msgstr ""
+
 msgid "Load (Used + Queued / Max Clients)"
 msgstr ""
 
@@ -14394,6 +14402,10 @@ msgstr "Memória"
 msgid "Memory limit cannot be less than 128"
 msgstr "Artigo ou título de menu não pode ficar em branco"
 
+#, fuzzy
+msgid "Memory usage"
+msgstr "Memória"
+
 msgid "Memtest payload"
 msgstr ""
 
@@ -14826,9 +14838,6 @@ msgstr "impressora de rede"
 #, fuzzy
 msgid "Network Discovery"
 msgstr "impressora de rede"
-
-msgid "Network Information"
-msgstr "Informações de rede"
 
 #, fuzzy
 msgid "Network Interface"
@@ -18204,6 +18213,9 @@ msgstr ""
 msgid "Problems"
 msgstr "Não é um número"
 
+msgid "Processor"
+msgstr ""
+
 msgid "Processors"
 msgstr ""
 
@@ -18478,9 +18490,6 @@ msgstr "Tarefas Multicast ativos"
 msgid "REST API reference"
 msgstr ""
 
-msgid "RX"
-msgstr "RX"
-
 msgid "Range"
 msgstr ""
 
@@ -18620,6 +18629,10 @@ msgstr "Bandwidth Replication"
 #, fuzzy
 msgid "Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps."
 msgstr "Evento deve ser uma string"
+
+#, fuzzy
+msgid "Received"
+msgstr "Receber"
 
 msgid "Received, in megabits per second, rounded to 2 places."
 msgstr ""
@@ -19027,6 +19040,10 @@ msgstr "Removido"
 #, fuzzy
 msgid "Remove selected"
 msgstr "Remover snapins selecionados"
+
+#, fuzzy
+msgid "Remove server name"
+msgstr "Removido"
 
 #, fuzzy
 msgid "Remove software"
@@ -20388,6 +20405,10 @@ msgstr ""
 msgid "Seconds left to confirm"
 msgstr ""
 
+#, php-format
+msgid "Seconds left to confirm: %d"
+msgstr ""
+
 msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
 msgstr ""
 
@@ -20636,6 +20657,10 @@ msgid "Select one client to rotate."
 msgstr "História Snapin"
 
 #, fuzzy
+msgid "Select one confirmed VLAN"
+msgstr "Criar novo %s"
+
+#, fuzzy
 msgid "Select one deleted item."
 msgstr "História Snapin"
 
@@ -20650,6 +20675,10 @@ msgstr "Criar novo %s"
 #, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "A imagem não está habilitado"
+
+#, fuzzy
+msgid "Select one name"
+msgstr "Criar novo %s"
 
 msgid "Select one or more compared settings."
 msgstr ""
@@ -20764,6 +20793,9 @@ msgid "Send the path of the folder as a text."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
+msgstr ""
+
+msgid "Sent"
 msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
@@ -22888,9 +22920,6 @@ msgstr "Não há snapins neste servidor."
 
 msgid "TTL"
 msgstr ""
-
-msgid "TX"
-msgstr "TX"
 
 #, fuzzy
 msgid "Table"
@@ -26009,6 +26038,10 @@ msgstr ""
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The new VLAN %s waits for confirmation."
+msgstr "Informações de rede"
+
 #, fuzzy
 msgid "The new `dataState` of the image."
 msgstr "imagens"
@@ -26636,6 +26669,10 @@ msgstr "Grupo de armazenamento Atualizado"
 #, fuzzy
 msgid "The remote snapin transfer grant is invalid."
 msgstr "tipo de tarefa não é válido"
+
+#, fuzzy, php-format
+msgid "The removal of %s waits for confirmation."
+msgstr "Informações de rede"
 
 #, fuzzy
 msgid "The renewed certificate, leaf then chain."
@@ -29270,6 +29307,10 @@ msgstr ""
 msgid "This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token)."
 msgstr ""
 
+#, fuzzy
+msgid "This server reported no network interfaces."
+msgstr " | Este não é o nó mestre"
+
 msgid "This server signs its FOS kernels for UEFI Secure Boot. Each computer must trust the certificate of this server one time."
 msgstr ""
 
@@ -29656,12 +29697,6 @@ msgstr "atualizado com sucesso"
 #, fuzzy
 msgid "Total Clients"
 msgstr "Clientes Max"
-
-msgid "Total Disk Space"
-msgstr "Espaço em disco total"
-
-msgid "Total Memory"
-msgstr "Memória total"
 
 msgid "Total rows the caller may see, unfiltered. For a site-restricted user this is the total within their sites, not the server total."
 msgstr ""
@@ -30673,12 +30708,6 @@ msgstr ""
 
 msgid "Used"
 msgstr ""
-
-msgid "Used Disk Space"
-msgstr "Espaço em disco usado"
-
-msgid "Used Memory"
-msgstr "memória usada"
 
 #, fuzzy
 msgid "Used blocks"
@@ -33517,6 +33546,10 @@ msgstr " | Arquivo ou o caminho não pode ser alcançado"
 msgid "the query failed"
 msgstr "chave privada falhou"
 
+#, fuzzy, php-format
+msgid "the storage account cannot read %s on this node"
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
 #, fuzzy
 msgid "the target could not answer"
 msgstr "Contas Pushbullet"
@@ -34046,6 +34079,21 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #~ msgid "CA private key"
 #~ msgstr "chave privada falhou"
 
+#~ msgid "CPU Cache"
+#~ msgstr "cache CPU"
+
+#~ msgid "CPU Count"
+#~ msgstr "Contagem de CPU"
+
+#~ msgid "CPU Model"
+#~ msgstr "Modelo CPU"
+
+#~ msgid "CPU Speed"
+#~ msgstr "velocidade da CPU"
+
+#~ msgid "CPU Type"
+#~ msgstr "Tipo de CPU"
+
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Não é possível conectar ao banco de dados"
@@ -34336,6 +34384,9 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Falha ao atualizar / criar o registo de imagem"
 
+#~ msgid "File System Information"
+#~ msgstr "Informações sobre o arquivo do sistema"
+
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "Eu não sou o servidor web nevoeiro"
@@ -34347,6 +34398,16 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #, fuzzy
 #~ msgid "Force start"
 #~ msgstr "status do serviço"
+
+#, fuzzy
+#~ msgid "Free Disk Space"
+#~ msgstr "Espaço em disco usado"
+
+#~ msgid "Free Memory"
+#~ msgstr "Memoria livre"
+
+#~ msgid "General Information"
+#~ msgstr "Informação geral"
 
 #, fuzzy
 #~ msgid "Global Module Settings"
@@ -34844,6 +34905,9 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #~ msgid "Network  Settings"
 #~ msgstr "impressora de rede"
 
+#~ msgid "Network Information"
+#~ msgstr "Informações de rede"
+
 #, fuzzy
 #~ msgid "New Address"
 #~ msgstr "Endereço de IP"
@@ -34970,6 +35034,9 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #, fuzzy, php-format
 #~ msgid "Provider subject: %s"
 #~ msgstr "Grupo primário"
+
+#~ msgid "RX"
+#~ msgstr "RX"
 
 #, fuzzy
 #~ msgid "Read the documentation"
@@ -35180,6 +35247,9 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #~ msgid "System Tools"
 #~ msgstr "Tipo de sistema"
 
+#~ msgid "TX"
+#~ msgstr "TX"
+
 #~ msgid "Task Reboot"
 #~ msgstr "Reiniciar tarefa"
 
@@ -35293,6 +35363,12 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #~ msgid "Too many MACs"
 #~ msgstr "Hospedeiro primário MAC"
 
+#~ msgid "Total Disk Space"
+#~ msgstr "Espaço em disco total"
+
+#~ msgid "Total Memory"
+#~ msgstr "Memória total"
+
 #, fuzzy
 #~ msgid "Unable to delete file data"
 #~ msgstr "Falha ao excluir arquivo"
@@ -35343,6 +35419,12 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 
 #~ msgid "Upload Reports"
 #~ msgstr "carregar relatórios"
+
+#~ msgid "Used Disk Space"
+#~ msgstr "Espaço em disco usado"
+
+#~ msgid "Used Memory"
+#~ msgstr "memória usada"
 
 #, fuzzy
 #~ msgid "User Administration"

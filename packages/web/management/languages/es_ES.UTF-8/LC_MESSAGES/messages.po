@@ -379,6 +379,10 @@ msgid "%1$s or %2$s"
 msgstr "Impresora ya existe"
 
 #, fuzzy, php-format
+msgid "%1$s used of %2$s, %3$s free"
+msgstr "Impresora ya existe"
+
+#, fuzzy, php-format
 msgid "%1$s used, %2$s free, %3$s total"
 msgstr "Impresora ya existe"
 
@@ -958,6 +962,12 @@ msgstr "Registrado"
 msgid "%s AND conditions that FOG cannot read, so this rule matches no computer"
 msgstr ""
 
+#, php-format
+msgid "%s CPU"
+msgid_plural "%s CPUs"
+msgstr[0] ""
+msgstr[1] ""
+
 #, fuzzy, php-format
 msgid "%s Image Transfer Log"
 msgstr "Transferencia de imágenes Entrar"
@@ -997,6 +1007,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s at %s"
 msgstr "Línea"
+
+#, php-format
+msgid "%s cache"
+msgstr ""
 
 #, php-format
 msgid "%s can only be run on one host at a time"
@@ -1046,6 +1060,10 @@ msgstr ""
 #, php-format
 msgid "%s does not exist. Re-run the FOG installer."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s free"
+msgstr "Impresora ya existe"
 
 #, fuzzy, php-format
 msgid "%s free of %s"
@@ -1202,6 +1220,14 @@ msgstr "no ha logrado ahorrar"
 #, php-format
 msgid "%s to %s"
 msgstr ""
+
+#, php-format
+msgid "%s total"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s used"
+msgstr "Nombre de la imagen"
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1925,7 +1951,7 @@ msgstr "Impresora ya existe"
 msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
-msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses of this server. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
 #, fuzzy
@@ -2850,10 +2876,6 @@ msgid "Add WinPE boot media failed!"
 msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
-msgid "Add a Server Name"
-msgstr "servidor TFTP"
-
-#, fuzzy
 msgid "Add a remote FOG server"
 msgstr "No hay grupos en este servidor."
 
@@ -3004,6 +3026,10 @@ msgstr "Impresora"
 #, fuzzy
 msgid "Add server"
 msgstr "Impresora"
+
+#, fuzzy
+msgid "Add server name"
+msgstr "servidor TFTP"
 
 #, fuzzy
 msgid "Add site failed!"
@@ -5100,12 +5126,6 @@ msgstr ""
 msgid "CAB files in the local cache: %d."
 msgstr ""
 
-msgid "CPU Cache"
-msgstr "caché de la CPU"
-
-msgid "CPU Count"
-msgstr "Contador de la CPU"
-
 #, fuzzy
 msgid "CPU Current Speed"
 msgstr "Velocidad de la CPU"
@@ -5120,18 +5140,9 @@ msgstr "Velocidad máxima de la CPU"
 msgid "CPU Maximum Speed"
 msgstr "Velocidad máxima de la CPU"
 
-msgid "CPU Model"
-msgstr "Modelo de CPU"
-
 #, fuzzy
 msgid "CPU Normal Speed"
 msgstr "Velocidad máxima de la CPU"
-
-msgid "CPU Speed"
-msgstr "Velocidad de la CPU"
-
-msgid "CPU Type"
-msgstr "Tipo de CPU"
 
 msgid "CPU Version"
 msgstr "Versión de la CPU"
@@ -8071,6 +8082,10 @@ msgid "Disk issues"
 msgstr ""
 
 #, fuzzy
+msgid "Disk usage"
+msgstr "Hospedadores"
+
+#, fuzzy
 msgid "Disks and Partitions"
 msgstr "Versión de la CPU"
 
@@ -9335,6 +9350,9 @@ msgstr "General"
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr ""
 
+msgid "FOG issues the web certificate again without this name."
+msgstr ""
+
 msgid "FOG keeps only a hash of this token. A new token is shown once: copy it before you leave this page."
 msgstr ""
 
@@ -9854,9 +9872,6 @@ msgstr "No se pudo crear el usuario"
 msgid "File System"
 msgstr "Tipo de sistema"
 
-msgid "File System Information"
-msgstr "Presentar la información del sistema"
-
 #, fuzzy
 msgid "File delete targets must be recorded on the main server"
 msgstr "No hay grupos en este servidor."
@@ -10251,13 +10266,6 @@ msgid "Free"
 msgstr ""
 
 #, fuzzy
-msgid "Free Disk Space"
-msgstr "Espacio de disco usado"
-
-msgid "Free Memory"
-msgstr "Memoria libre"
-
-#, fuzzy
 msgid "Free space is not available for external storage"
 msgstr "No hay grupos en este servidor."
 
@@ -10332,9 +10340,6 @@ msgstr ""
 
 msgid "General"
 msgstr "General"
-
-msgid "General Information"
-msgstr "Información general"
 
 #, fuzzy
 msgid "Generate a new signing request"
@@ -13941,6 +13946,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load"
+msgstr ""
+
 msgid "Load (Used + Queued / Max Clients)"
 msgstr ""
 
@@ -14452,6 +14460,10 @@ msgstr "Memoria"
 msgid "Memory limit cannot be less than 128"
 msgstr "Elementos de menú o el título no puede estar en blanco"
 
+#, fuzzy
+msgid "Memory usage"
+msgstr "Memoria"
+
 msgid "Memtest payload"
 msgstr ""
 
@@ -14885,9 +14897,6 @@ msgstr "impresora de red"
 #, fuzzy
 msgid "Network Discovery"
 msgstr "impresora de red"
-
-msgid "Network Information"
-msgstr "Información de la red"
 
 #, fuzzy
 msgid "Network Interface"
@@ -18271,6 +18280,9 @@ msgstr ""
 msgid "Problems"
 msgstr "No un número"
 
+msgid "Processor"
+msgstr ""
+
 msgid "Processors"
 msgstr ""
 
@@ -18546,9 +18558,6 @@ msgstr "MulticastTask"
 msgid "REST API reference"
 msgstr ""
 
-msgid "RX"
-msgstr "RX"
-
 msgid "Range"
 msgstr ""
 
@@ -18688,6 +18697,10 @@ msgstr ""
 #, fuzzy
 msgid "Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps."
 msgstr "Evento debe ser una cadena"
+
+#, fuzzy
+msgid "Received"
+msgstr "retirar"
 
 msgid "Received, in megabits per second, rounded to 2 places."
 msgstr ""
@@ -19095,6 +19108,10 @@ msgstr "Remoto"
 
 #, fuzzy
 msgid "Remove selected"
+msgstr "Remoto"
+
+#, fuzzy
+msgid "Remove server name"
 msgstr "Remoto"
 
 #, fuzzy
@@ -20459,6 +20476,10 @@ msgstr ""
 msgid "Seconds left to confirm"
 msgstr ""
 
+#, php-format
+msgid "Seconds left to confirm: %d"
+msgstr ""
+
 msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
 msgstr ""
 
@@ -20706,6 +20727,10 @@ msgid "Select one client to rotate."
 msgstr "Camino snapin"
 
 #, fuzzy
+msgid "Select one confirmed VLAN"
+msgstr "Crear nuevo grupo"
+
+#, fuzzy
 msgid "Select one deleted item."
 msgstr "Camino snapin"
 
@@ -20720,6 +20745,10 @@ msgstr "Crear nuevo grupo"
 #, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "La imagen no está habilitada"
+
+#, fuzzy
+msgid "Select one name"
+msgstr "Crear nuevo grupo"
 
 msgid "Select one or more compared settings."
 msgstr ""
@@ -20834,6 +20863,9 @@ msgid "Send the path of the folder as a text."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
+msgstr ""
+
+msgid "Sent"
 msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
@@ -22972,9 +23004,6 @@ msgstr "No hay grupos en este servidor."
 
 msgid "TTL"
 msgstr ""
-
-msgid "TX"
-msgstr "TX"
 
 #, fuzzy
 msgid "Table"
@@ -26094,6 +26123,10 @@ msgstr ""
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The new VLAN %s waits for confirmation."
+msgstr "Información de la red"
+
 #, fuzzy
 msgid "The new `dataState` of the image."
 msgstr "Imagen"
@@ -26722,6 +26755,10 @@ msgstr "Nombre del grupo de almacenamiento"
 #, fuzzy
 msgid "The remote snapin transfer grant is invalid."
 msgstr "tipo de tarea no es válida"
+
+#, fuzzy, php-format
+msgid "The removal of %s waits for confirmation."
+msgstr "Información de la red"
 
 #, fuzzy
 msgid "The renewed certificate, leaf then chain."
@@ -29353,6 +29390,10 @@ msgstr ""
 msgid "This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token)."
 msgstr ""
 
+#, fuzzy
+msgid "This server reported no network interfaces."
+msgstr "La dirección MAC ya está en uso por otro host"
+
 msgid "This server signs its FOS kernels for UEFI Secure Boot. Each computer must trust the certificate of this server one time."
 msgstr ""
 
@@ -29738,12 +29779,6 @@ msgstr "actualizado exitosamente"
 #, fuzzy
 msgid "Total Clients"
 msgstr "Clientela"
-
-msgid "Total Disk Space"
-msgstr "El espacio total del disco"
-
-msgid "Total Memory"
-msgstr "Memoria total"
 
 msgid "Total rows the caller may see, unfiltered. For a site-restricted user this is the total within their sites, not the server total."
 msgstr ""
@@ -30755,12 +30790,6 @@ msgstr ""
 
 msgid "Used"
 msgstr ""
-
-msgid "Used Disk Space"
-msgstr "Espacio de disco usado"
-
-msgid "Used Memory"
-msgstr "Memoria usada"
 
 #, fuzzy
 msgid "Used blocks"
@@ -33597,6 +33626,10 @@ msgstr "está protegido, no se permite la eliminación"
 msgid "the query failed"
 msgstr "clave privada fracasó"
 
+#, fuzzy, php-format
+msgid "the storage account cannot read %s on this node"
+msgstr "No se pudo leer el archivo temporal"
+
 #, fuzzy
 msgid "the target could not answer"
 msgstr "Añadir nueva cuenta de usuario"
@@ -34127,6 +34160,21 @@ msgstr "Grupo de almacenamiento primaria"
 #~ msgid "CA private key"
 #~ msgstr "clave privada fracasó"
 
+#~ msgid "CPU Cache"
+#~ msgstr "caché de la CPU"
+
+#~ msgid "CPU Count"
+#~ msgstr "Contador de la CPU"
+
+#~ msgid "CPU Model"
+#~ msgstr "Modelo de CPU"
+
+#~ msgid "CPU Speed"
+#~ msgstr "Velocidad de la CPU"
+
+#~ msgid "CPU Type"
+#~ msgstr "Tipo de CPU"
+
 #, fuzzy
 #~ msgid "Capone"
 #~ msgstr "última Desplegado"
@@ -34422,6 +34470,9 @@ msgstr "Grupo de almacenamiento primaria"
 #~ msgid "Failed to update/create image log"
 #~ msgstr "No se pudo crear Complemento de empleo"
 
+#~ msgid "File System Information"
+#~ msgstr "Presentar la información del sistema"
+
 #, fuzzy, php-format
 #~ msgid "Filesystem UUID does not match storage path %s."
 #~ msgstr "Método no existe"
@@ -34429,6 +34480,16 @@ msgstr "Grupo de almacenamiento primaria"
 #, fuzzy
 #~ msgid "Force start"
 #~ msgstr "Estado del servicio"
+
+#, fuzzy
+#~ msgid "Free Disk Space"
+#~ msgstr "Espacio de disco usado"
+
+#~ msgid "Free Memory"
+#~ msgstr "Memoria libre"
+
+#~ msgid "General Information"
+#~ msgstr "Información general"
 
 #, fuzzy
 #~ msgid "Global Module Settings"
@@ -34931,6 +34992,9 @@ msgstr "Grupo de almacenamiento primaria"
 #~ msgid "Network  Settings"
 #~ msgstr "impresora de red"
 
+#~ msgid "Network Information"
+#~ msgstr "Información de la red"
+
 #, fuzzy
 #~ msgid "New Address"
 #~ msgstr "Dirección IP ha cambiado"
@@ -35052,6 +35116,9 @@ msgstr "Grupo de almacenamiento primaria"
 #, fuzzy, php-format
 #~ msgid "Provider subject: %s"
 #~ msgstr "Actualización de Grupo Primario"
+
+#~ msgid "RX"
+#~ msgstr "RX"
 
 #, fuzzy
 #~ msgid "Read the documentation"
@@ -35264,6 +35331,9 @@ msgstr "Grupo de almacenamiento primaria"
 #~ msgid "System Tools"
 #~ msgstr "Tipo de sistema"
 
+#~ msgid "TX"
+#~ msgstr "TX"
+
 #, fuzzy
 #~ msgid "Task Reboot"
 #~ msgstr "Reiniciar"
@@ -35356,6 +35426,12 @@ msgstr "Grupo de almacenamiento primaria"
 #~ msgid "This version of FOG has no network scopes."
 #~ msgstr "Método no existe"
 
+#~ msgid "Total Disk Space"
+#~ msgstr "El espacio total del disco"
+
+#~ msgid "Total Memory"
+#~ msgstr "Memoria total"
+
 #, fuzzy
 #~ msgid "Unable to delete file data"
 #~ msgstr "No se pudo crear el usuario"
@@ -35407,6 +35483,12 @@ msgstr "Grupo de almacenamiento primaria"
 #, fuzzy
 #~ msgid "Upload Reports"
 #~ msgstr "Subir archivo"
+
+#~ msgid "Used Disk Space"
+#~ msgstr "Espacio de disco usado"
+
+#~ msgid "Used Memory"
+#~ msgstr "Memoria usada"
 
 #, fuzzy
 #~ msgid "User Administration"

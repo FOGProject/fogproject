@@ -379,6 +379,10 @@ msgid "%1$s or %2$s"
 msgstr "%1$s sur %2$s"
 
 #, fuzzy, php-format
+msgid "%1$s used of %2$s, %3$s free"
+msgstr "%1$s sur %2$s : %3$s"
+
+#, fuzzy, php-format
 msgid "%1$s used, %2$s free, %3$s total"
 msgstr "%1$s sur %2$s : %3$s"
 
@@ -958,6 +962,12 @@ msgstr "Inscrit"
 msgid "%s AND conditions that FOG cannot read, so this rule matches no computer"
 msgstr ""
 
+#, php-format
+msgid "%s CPU"
+msgid_plural "%s CPUs"
+msgstr[0] ""
+msgstr[1] ""
+
 #, fuzzy, php-format
 msgid "%s Image Transfer Log"
 msgstr "Journal des transferts d'images"
@@ -997,6 +1007,10 @@ msgstr "%s possède déjà un jeton nommé « %s ». Chaque jeton doit avoir un 
 #, fuzzy, php-format
 msgid "%s at %s"
 msgstr "Liste %s"
+
+#, fuzzy, php-format
+msgid "%s cache"
+msgstr "Clés mises en cache"
 
 #, php-format
 msgid "%s can only be run on one host at a time"
@@ -1046,6 +1060,10 @@ msgstr "%s ne déclare pas les migrations schema(), donc sa réinstallation supp
 #, php-format
 msgid "%s does not exist. Re-run the FOG installer."
 msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
+
+#, fuzzy, php-format
+msgid "%s free"
+msgstr "%1$s sur %2$s"
 
 #, fuzzy, php-format
 msgid "%s free of %s"
@@ -1202,6 +1220,14 @@ msgstr "Ce fichier est trop volumineux pour être un certificat."
 #, php-format
 msgid "%s to %s"
 msgstr ""
+
+#, php-format
+msgid "%s total"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s used"
+msgstr "utilisé"
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1908,7 +1934,7 @@ msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
 msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
-msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses of this server. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
 #, fuzzy
@@ -2779,10 +2805,6 @@ msgid "Add WinPE boot media failed!"
 msgstr "L'ajout du site a échoué !"
 
 #, fuzzy
-msgid "Add a Server Name"
-msgstr "Nom du serveur LDAP"
-
-#, fuzzy
 msgid "Add a remote FOG server"
 msgstr "qu’occupe cette image sur le serveur."
 
@@ -2917,6 +2939,10 @@ msgstr "Ajouter la sélection comme groupes"
 #, fuzzy
 msgid "Add server"
 msgstr "Ajouter la sélection"
+
+#, fuzzy
+msgid "Add server name"
+msgstr "Nom du serveur LDAP"
 
 msgid "Add site failed!"
 msgstr "L'ajout du site a échoué !"
@@ -4928,12 +4954,6 @@ msgstr ""
 msgid "CAB files in the local cache: %d."
 msgstr ""
 
-msgid "CPU Cache"
-msgstr "Mémoire cache du processeur"
-
-msgid "CPU Count"
-msgstr "Nombre de processeurs"
-
 msgid "CPU Current Speed"
 msgstr "Vitesse actuelle du processeur"
 
@@ -4946,17 +4966,8 @@ msgstr "Vitesse maximale du processeur"
 msgid "CPU Maximum Speed"
 msgstr "Vitesse maximale du processeur"
 
-msgid "CPU Model"
-msgstr "Modèle du processeur"
-
 msgid "CPU Normal Speed"
 msgstr "Vitesse nominale du processeur"
-
-msgid "CPU Speed"
-msgstr "Vitesse du processeur"
-
-msgid "CPU Type"
-msgstr "Type de processeur"
 
 msgid "CPU Version"
 msgstr "Version du processeur"
@@ -7722,6 +7733,10 @@ msgid "Disk issues"
 msgstr "Disque Mo/s"
 
 #, fuzzy
+msgid "Disk usage"
+msgstr "Disque Mo/s"
+
+#, fuzzy
 msgid "Disks and Partitions"
 msgstr "Version client"
 
@@ -8915,6 +8930,10 @@ msgstr "Interface"
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr "FOG émet son propre certificat de serveur web. Si vous préférez qu'il utilise l'un de vos certificats (provenant d'un client ACME, de votre autorité de certification d'entreprise ou d'un certificat acheté), il existe trois façons de le spécifier ; les deux premières n'envoient jamais la clé privée à cette application web."
 
+#, fuzzy
+msgid "FOG issues the web certificate again without this name."
+msgstr "Émis. Le certificat et l'hôte auquel il est lié."
+
 msgid "FOG keeps only a hash of this token. A new token is shown once: copy it before you leave this page."
 msgstr ""
 
@@ -9397,9 +9416,6 @@ msgstr "Le chemin d'accès au fichier à supprimer était"
 msgid "File System"
 msgstr "Système"
 
-msgid "File System Information"
-msgstr "Informations sur le système de fichiers"
-
 #, fuzzy
 msgid "File delete targets must be recorded on the main server"
 msgstr "La ressource n'est pas annulable."
@@ -9777,12 +9793,6 @@ msgstr "Identifiant le plus utilisé trouvé"
 msgid "Free"
 msgstr "Gratuit"
 
-msgid "Free Disk Space"
-msgstr "Espace disque libre"
-
-msgid "Free Memory"
-msgstr "Mémoire libre"
-
 #, fuzzy
 msgid "Free space is not available for external storage"
 msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
@@ -9850,9 +9860,6 @@ msgstr ""
 
 msgid "General"
 msgstr "Général"
-
-msgid "General Information"
-msgstr "Informations générales"
 
 msgid "Generate a new signing request"
 msgstr "Générer une nouvelle demande de signature"
@@ -13147,6 +13154,9 @@ msgstr "Liste les versions du projet FOS publiées sur GitHub (api.github.com), 
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr "Liste les versions du projet FOS publiées sur GitHub (api.github.com), et non les noyaux installés sur ce serveur. Le serveur doit pouvoir accéder à GitHub. Chaque entrée comporte les champs `id`, `date`, `version`, `type`, `arch`, `download` et `tag_name`."
 
+msgid "Load"
+msgstr ""
+
 msgid "Load (Used + Queued / Max Clients)"
 msgstr ""
 
@@ -13614,6 +13624,10 @@ msgstr "Mémoire"
 msgid "Memory limit cannot be less than 128"
 msgstr "La limite de mémoire ne peut pas être inférieure à 128"
 
+#, fuzzy
+msgid "Memory usage"
+msgstr "Mémoire"
+
 msgid "Memtest payload"
 msgstr "Charge utile Memtest"
 
@@ -14010,9 +14024,6 @@ msgstr "Interface réseau"
 #, fuzzy
 msgid "Network Discovery"
 msgstr "Imprimante réseau"
-
-msgid "Network Information"
-msgstr "Informations réseau"
 
 msgid "Network Interface"
 msgstr "Interface réseau"
@@ -17222,6 +17233,10 @@ msgstr "Problème"
 msgid "Problems"
 msgstr "Problème"
 
+#, fuzzy
+msgid "Processor"
+msgstr "Processeurs"
+
 msgid "Processors"
 msgstr "Processeurs"
 
@@ -17471,9 +17486,6 @@ msgstr "Tâches rapides"
 msgid "REST API reference"
 msgstr "Référence de l'API REST"
 
-msgid "RX"
-msgstr "RX"
-
 msgid "Range"
 msgstr ""
 
@@ -17612,6 +17624,10 @@ msgstr "Bande passante de réplication"
 #, fuzzy
 msgid "Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps."
 msgstr "doit être un nombre entier compris entre 0 et 100"
+
+#, fuzzy
+msgid "Received"
+msgstr "Recevoir"
 
 msgid "Received, in megabits per second, rounded to 2 places."
 msgstr ""
@@ -18005,6 +18021,10 @@ msgstr "Échec de la suppression"
 
 msgid "Remove selected"
 msgstr "Supprimer la sélection"
+
+#, fuzzy
+msgid "Remove server name"
+msgstr "Échec de la suppression"
 
 #, fuzzy
 msgid "Remove software"
@@ -19313,6 +19333,10 @@ msgstr "Secondes avant que le client n'abandonne. 0 correspond à l'absence de d
 msgid "Seconds left to confirm"
 msgstr ""
 
+#, php-format
+msgid "Seconds left to confirm: %d"
+msgstr ""
+
 msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
 msgstr ""
 
@@ -19558,6 +19582,10 @@ msgid "Select one client to rotate."
 msgstr "Sélectionner le snapin à exécuter"
 
 #, fuzzy
+msgid "Select one confirmed VLAN"
+msgstr "Créez un %s"
+
+#, fuzzy
 msgid "Select one deleted item."
 msgstr "Sélectionner le snapin à exécuter"
 
@@ -19572,6 +19600,10 @@ msgstr "Créez un %s"
 #, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "L'image n'est pas activée."
+
+#, fuzzy
+msgid "Select one name"
+msgstr "Créez un %s"
 
 msgid "Select one or more compared settings."
 msgstr ""
@@ -19687,6 +19719,9 @@ msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
 msgstr "Identifiant unique sensible ; renvoyé uniquement après que l’hôte mTLS a validé la tentative prête."
+
+msgid "Sent"
+msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
 msgstr "Envoyé sous forme d'en-tête Authorization: Bearer, seul &mdash; aucun en-tête fog-api-token n'est requis. Chaque jeton est associé aux rôles de cet utilisateur."
@@ -21638,9 +21673,6 @@ msgstr "qu’occupe cette image sur le serveur."
 
 msgid "TTL"
 msgstr "TTL"
-
-msgid "TX"
-msgstr "TX"
 
 msgid "Table"
 msgstr "Tableau"
@@ -24713,6 +24745,10 @@ msgstr ""
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The new VLAN %s waits for confirmation."
+msgstr "Informations réseau"
+
 #, fuzzy
 msgid "The new `dataState` of the image."
 msgstr "images"
@@ -25346,6 +25382,10 @@ msgstr "Le groupe ne possède aucun nœud maître activé."
 #, fuzzy
 msgid "The remote snapin transfer grant is invalid."
 msgstr "L'utilisateur actuel n'est pas valide."
+
+#, fuzzy, php-format
+msgid "The removal of %s waits for confirmation."
+msgstr "Informations réseau"
 
 msgid "The renewed certificate, leaf then chain."
 msgstr "Le certificat renouvelé, avec le certificat final en premier, suivi de la chaîne de certification."
@@ -27986,6 +28026,10 @@ msgstr "Ce serveur enregistre quelle personne s'est connectée à quelle machine
 msgid "This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token)."
 msgstr ""
 
+#, fuzzy
+msgid "This server reported no network interfaces."
+msgstr " | Cela ne veut pas le nœud maître"
+
 msgid "This server signs its FOS kernels for UEFI Secure Boot. Each computer must trust the certificate of this server one time."
 msgstr ""
 
@@ -28367,12 +28411,6 @@ msgstr "Sujet ajouté avec succès !"
 
 msgid "Total Clients"
 msgstr "Nombre total de clients"
-
-msgid "Total Disk Space"
-msgstr "Espace disque total"
-
-msgid "Total Memory"
-msgstr "Mémoire totale"
 
 msgid "Total rows the caller may see, unfiltered. For a site-restricted user this is the total within their sites, not the server total."
 msgstr "Nombre total de lignes visibles par l'appelant, sans filtrage. Pour un utilisateur soumis à des restrictions d'accès, il s'agit du total des lignes affichées sur ses sites, et non du total du serveur."
@@ -29333,12 +29371,6 @@ msgstr ""
 
 msgid "Used"
 msgstr "Utilisé"
-
-msgid "Used Disk Space"
-msgstr "Espace disque utilisé"
-
-msgid "Used Memory"
-msgstr "Mémoire utilisée"
 
 #, fuzzy
 msgid "Used blocks"
@@ -32034,6 +32066,10 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 msgid "the query failed"
 msgstr "Échec lié à la clé privée"
 
+#, fuzzy, php-format
+msgid "the storage account cannot read %s on this node"
+msgstr "Le fichier est illisible."
+
 #, fuzzy
 msgid "the target could not answer"
 msgstr "L’archive ne s’est pas extraite comme prévu."
@@ -32552,6 +32588,21 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "CA private key"
 #~ msgstr "La clé privée a échoué"
 
+#~ msgid "CPU Cache"
+#~ msgstr "Mémoire cache du processeur"
+
+#~ msgid "CPU Count"
+#~ msgstr "Nombre de processeurs"
+
+#~ msgid "CPU Model"
+#~ msgstr "Modèle du processeur"
+
+#~ msgid "CPU Speed"
+#~ msgstr "Vitesse du processeur"
+
+#~ msgid "CPU Type"
+#~ msgstr "Type de processeur"
+
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossible de se connecter à la base de données"
@@ -32853,6 +32904,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Fields withheld from list responses are returned here."
 #~ msgstr "Les champs non inclus dans les réponses de liste sont renvoyés ici."
 
+#~ msgid "File System Information"
+#~ msgstr "Informations sur le système de fichiers"
+
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "Je ne suis pas le serveur web de brouillard"
@@ -32871,8 +32925,17 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Force start"
 #~ msgstr "Démarrage du service"
 
+#~ msgid "Free Disk Space"
+#~ msgstr "Espace disque libre"
+
+#~ msgid "Free Memory"
+#~ msgstr "Mémoire libre"
+
 #~ msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 #~ msgstr "Vous trouverez des instructions détaillées pour cette procédure et pour l'inscription directe depuis le menu de démarrage PXE, sans clé USB, dans le guide de démarrage sécurisé :"
+
+#~ msgid "General Information"
+#~ msgstr "Informations générales"
 
 #, php-format
 #~ msgid "Generated from this server's own routing and model metadata, so it describes the classes and routes this install exposes. The raw document is at %s."
@@ -33389,6 +33452,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Network  Settings"
 #~ msgstr "Interface réseau"
 
+#~ msgid "Network Information"
+#~ msgstr "Informations réseau"
+
 #, fuzzy
 #~ msgid "New Address"
 #~ msgstr "Adresse"
@@ -33540,6 +33606,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 #~ msgid "RESOURCES"
 #~ msgstr "RESSOURCES"
+
+#~ msgid "RX"
+#~ msgstr "RX"
 
 #, fuzzy
 #~ msgid "Read the documentation"
@@ -33773,6 +33842,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "System Tools"
 #~ msgstr "Outils système"
 
+#~ msgid "TX"
+#~ msgstr "TX"
+
 #~ msgid "Task Reboot"
 #~ msgstr "Redémarrage lié à la tâche"
 
@@ -33948,6 +34020,12 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Too many MACs"
 #~ msgstr "Trop d’adresses MAC"
 
+#~ msgid "Total Disk Space"
+#~ msgstr "Espace disque total"
+
+#~ msgid "Total Memory"
+#~ msgstr "Mémoire totale"
+
 #~ msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 #~ msgstr "Deux méthodes sont décrites dans le guide mentionné ci-dessus : une clé USB live avec le kit ci-dessus, ou le démarrage PXE du client et le choix de « Enregistrer la clé de démarrage sécurisé », qui récupère désormais MOK.der sur le réseau automatiquement, sans clé USB."
 
@@ -34014,6 +34092,12 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 #~ msgid "Use the following link to go to the client page."
 #~ msgstr "Utilisez le lien suivant pour accéder à la page client."
+
+#~ msgid "Used Disk Space"
+#~ msgstr "Espace disque utilisé"
+
+#~ msgid "Used Memory"
+#~ msgstr "Mémoire utilisée"
 
 #~ msgid "User Administration"
 #~ msgstr "Administration des utilisateurs"
