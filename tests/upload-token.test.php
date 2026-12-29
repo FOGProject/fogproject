@@ -142,8 +142,14 @@ $run = function (array $o = []) use ($pin, $livePin) {
         'livePin' => function ($url) use ($o, $livePin) {
             return $o['live'] ?? $livePin;
         },
-        'prepare' => function ($n, $mac) use (&$prepared, $o) {
-            $prepared[] = [$n->get('id'), $mac];
+        'capturePool' => static function (int $node, int $pool) use ($o): array {
+            if (7 !== $node || 23 !== $pool) {
+                throw new \RuntimeException('unexpected capture pool');
+            }
+            return $o['pool'];
+        },
+        'prepare' => function ($n, $mac, $pool) use (&$prepared, $o) {
+            $prepared[] = null === $pool ? [$n->get('id'), $mac] : [$n->get('id'), $mac, $pool];
             return $o['prepare'] ?? true;
         },
     ];
@@ -181,6 +187,18 @@ $t->check(
     'the SFTP step gets the node and the lowercase MAC without colons',
     [[7, '001122334455']] === $prep
 );
+
+$pinnedPool = ['path' => '/pool', 'ftppath' => '/pool-alias', 'uuid' => 'pool-id'];
+$pinnedTask = ['capturePathID' => 23];
+list($v, , , $prep) = $run([
+    'node' => ['path' => '/pool', 'ftppath' => '/pool-alias'],
+    'task' => $pinnedTask,
+    'pool' => $pinnedPool,
+]);
+$t->check('HTTPS preparation uses the admitted store and its expected UUID',
+    '' !== $v['fogcontentuptoken'] && [[7, '001122334455', $pinnedPool]] === $prep);
+list($v, , , $prep) = $run(['task' => $pinnedTask, 'pool' => $pinnedPool]);
+$t->check('a pinned task cannot prepare the legacy store', $empty === $v && [] === $prep);
 
 // A second mint replaces the hash.
 $task2 = new UploadTokenFakeModel(['id' => 99, 'hostID' => 4, 'storagenodeID' => 7, 'uploadTokenHash' => '']);
@@ -295,7 +313,7 @@ $t->check('primaryMac() answers "" when the host has none', '' === UploadToken::
     return [];
 }));
 
-// prepareFolder(): the staging folder is empty after it.
+// prepareFolder(): the staging folder has no committed file after it.
 /**
  * An SFTP stand-in over an array of path => mode.
  */
@@ -400,8 +418,8 @@ list($ok, $ssh) = $runPrep([
     $dir . '/old.part' => 0100664,
 ]);
 $t->check(
-    'a stale committed file and a stale .part file at mint are gone after it',
-    $ok && [] === $ssh->listDir($dir) && 2 === count($ssh->unlinked)
+    'a stale committed file is gone after the mint, and a .part file waits for the reset of the node (#4172)',
+    $ok && ['old.part'] === $ssh->listDir($dir) && [$dir . '/d1p2.img.000'] === $ssh->unlinked
 );
 list($ok, $ssh) = $runPrep([
     '/images/dev-https' => 040755,

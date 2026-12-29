@@ -1259,14 +1259,14 @@ foreach ($holders as $name => $run) {
 // ------------------------------------------ a REST edit of the state (#3409)
 
 $edit = function (Task $EditTask, $stateID, array &$moved) {
-    $save = new \ReflectionMethod(\FOG\Router\Route::class, '_saveEdited');
+    $save = new \ReflectionMethod(\FOG\Router\RouteEntityWrite::class, '_saveEdited');
     if (PHP_VERSION_ID < 80100) {
         $save->setAccessible(true);
     }
     $before = (int)$EditTask->get('stateID');
     return $save->invokeArgs(null, [$EditTask->set('stateID', $stateID), &$moved, $before]);
 };
-$finish = new \ReflectionMethod(\FOG\Router\Route::class, '_finishEndedTasks');
+$finish = new \ReflectionMethod(\FOG\Router\RouteEntityWrite::class, '_finishEndedTasks');
 if (PHP_VERSION_ID < 80100) {
     $finish->setAccessible(true);
 }
@@ -1286,8 +1286,8 @@ $t->check(
 // A bulk edit is one transaction: the file work waits for its COMMIT.
 $addTask(1124, 151, 12, 3);
 $addTask(1125, 122, 12, 3);
-$bulkEdit = new \ReflectionMethod(\FOG\Router\Route::class, '_joiningUpdate');
-$varsOf = new \ReflectionMethod(\FOG\Router\Route::class, '_classVars');
+$bulkEdit = new \ReflectionMethod(\FOG\Router\RouteJoining::class, '_joiningUpdate');
+$varsOf = new \ReflectionMethod(\FOG\Router\RouteRead::class, '_classVars');
 if (PHP_VERSION_ID < 80100) {
     $bulkEdit->setAccessible(true);
     $varsOf->setAccessible(true);
@@ -1303,6 +1303,7 @@ $pdo->exec(
     'INSERT INTO taskTypes (ttID, ttName, ttType, ttIsAccess) VALUES'
     . " (12, 'All Snapins', 'fog', 'both')"
 );
+FogTestHarness::setStatic('Authorization', '_taskTypes', null);
 FogTestHarness::setStatic('Authorization', '_registry', null);
 $savedUser = FogTestHarness::getStatic('FOGBase', 'FOGUser');
 $admin1 = (new \FOG\Items\User())->set('id', 1)->set('name', 'fog');

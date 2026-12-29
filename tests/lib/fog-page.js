@@ -37,6 +37,19 @@ module.exports = {
         run('fog/fog.common.js');
         return win;
     },
+    // Waits a moment, and then until no dialog of the page opens or closes:
+    // Bootstrap drops a hide() before that.
+    settle: async win => {
+        const wait = ms => new Promise(done => setTimeout(done, ms));
+        const fades = () => win.$('.modal').toArray().some(el => {
+            const modal = win.bootstrap.Modal.getInstance(el);
+            return modal && modal._isTransitioning;
+        });
+        await wait(30);
+        for (let i = 0; i < 500 && fades(); i++) {
+            await wait(10);
+        }
+    },
     check: (name, want, got) => {
         const ok = JSON.stringify(want) === JSON.stringify(got);
         failures += ok ? 0 : 1;

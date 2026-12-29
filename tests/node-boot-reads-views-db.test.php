@@ -181,6 +181,9 @@ if ('' !== $case) {
                     $drop->setAccessible(true);
                 }
                 $drop->invoke(null, [], [['regProfileID' => 1]]);
+                // The menu's WIM check. A view that is missing reads as no
+                // minimum, so the refusal itself is the proof.
+                echo 'WIM-MINIMUM=' . ('' !== \FOG\Util\ImagingEngine::wimFirmwareRefusal(1) ? 'refused' : 'allowed') . "\n";
                 echo "OK\n";
                 break;
             case 'content':
@@ -277,8 +280,13 @@ $pdo->exec(
     . " (1, 'fog.local', 'Boot from hard disk', '', 2, NULL, 1),"
     . " (2, 'fog.memtest', 'Run Memtest86+', '', 2, NULL, 0),"
     . " (3, 'fog.reg', 'Quick Registration and Inventory', '', 0, 'mode=autoreg', 0),"
-    . " (4, 'fog.deployimage', 'Deploy Image', 'login', 1, NULL, 0)"
+    . " (4, 'fog.deployimage', 'Deploy Image', 'login', 1, NULL, 0),"
+    . " (5, 'fog.deploymodel', 'Deploy by Hardware Model', 'params', 2, NULL, 0)"
 );
+// A model with an enabled image, so the menu offers the entry (#3584).
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (1, 'model')");
+$pdo->exec("INSERT INTO `hardwareModelImageAssoc` (`hmiaModelID`, `hmiaImageID`) VALUES (1, 10)");
+$pdo->exec("INSERT INTO `hardwareModelFirmwareMinimums` VALUES (1, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
 $pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`) VALUES (1, 'Queued'), (2, 'In-Progress'), (3, 'Complete')");
 $pdo->exec(
     "INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttKernel`, `ttType`) VALUES"
@@ -392,7 +400,11 @@ $expect = static function (string $label, string $out, array $must) use (&$fails
     }
 };
 
-$expect('unknown MAC: the default menu', $run('menu', 'aa:bb:cc:dd:ee:99'), ["#!ipxe\n", "DONE\n"]);
+$expect(
+    'unknown MAC: the default menu, with Deploy by Hardware Model',
+    $run('menu', 'aa:bb:cc:dd:ee:99'),
+    ["#!ipxe\n", "item fog.deploymodel ", "DONE\n"]
+);
 $expect('registered host, no task: its menu', $run('menu', 'aa:bb:cc:dd:ee:01'), ["#!ipxe\n", "DONE\n"]);
 $expect(
     'registered host with a deploy task in the node group: its boot script',
@@ -404,7 +416,7 @@ $expect(
     $run('valid'),
     ["\nITEM-FOUND\n", "\nPASS-EMPTY\n", "\nNODE-VALID\n", "\nMAIN-INVALID\n"]
 );
-$expect('node services read their lists', $run('services'), ["\nOK\n", "\nITEM=yes\n"]);
+$expect('node services read their lists', $run('services'), ["\nOK\n", "\nITEM=yes\n", "\nWIM-MINIMUM=refused\n"]);
 $expect('content.php finds a task read token and a transfer grant', $run('content'), ["\nTASK-TOKEN=found\n", "\nTRANSFER-TOKEN=found\n"]);
 
 // Every setting a boot, content or service read asked for that the installer

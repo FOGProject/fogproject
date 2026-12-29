@@ -51,7 +51,7 @@ const AUS_HASH = 'AUSuserpasshash0123456789';
 
 $pdo->exec(
     "INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (5, 'ausvictim', '"
-    . AUS_HASH . "', 1, '" . AUS_TOKEN . "')"
+    . AUS_HASH . "', 1, 'sha256:" . hash('sha256', AUS_TOKEN) . "')"
 );
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'ausgroup')");
 $pdo->exec(
@@ -106,7 +106,8 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
             foreach (['pass', 'key', 'token', 'password'] as $secretKey) {
                 $t->check("$label $class $shape: no `$secretKey` key anywhere", !in_array($secretKey, $keys, true));
             }
-            foreach ([AUS_PASS, AUS_KEY, AUS_TOKEN, AUS_HASH, base64_encode(AUS_TOKEN)] as $value) {
+            // The stored form of the token is its hash (#3169): it must not leak either.
+            foreach ([AUS_PASS, AUS_KEY, AUS_TOKEN, AUS_HASH, base64_encode(AUS_TOKEN), 'sha256:' . hash('sha256', AUS_TOKEN)] as $value) {
                 $t->check("$label $class $shape: the body holds no secret value", false === strpos($r['body'], $value));
             }
         }

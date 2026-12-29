@@ -85,7 +85,7 @@ FogTestHarness::setStatic('Authorization', '_registry', null);
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
 $names = static function (string $term): array {
-    $found = FogTestHarness::callStatic(Route::class, '_searchRows', ['setting', $term, 0]);
+    $found = FogTestHarness::callStatic('RouteListing', '_searchRows', ['setting', $term, 0]);
     $out = array_map(static function ($r) {
         return $r['name'];
     }, (array)$found);

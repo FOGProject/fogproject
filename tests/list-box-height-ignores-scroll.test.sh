@@ -11,6 +11,12 @@
 # has no layout, so the test gives the positions: each box is at a fixed place
 # in its scroller, less what that scroller has scrolled.
 #
+# A table with all its rows in the page gets the same height. When its card
+# shows more than one list, each list gets the start height instead (#4290).
+#
+# A Scroller table with scrollFixed keeps its own start height, and Scroller is
+# still measured (#4299).
+#
 # Usage: bash tests/list-box-height-ignores-scroll.test.sh
 # Exit status 0 = pass (or a local skip), 1 = fail.
 
@@ -61,5 +67,61 @@ same('on a scrolled page', 'page', { page: 73 });
 same('in a content area that scrolls by itself', 'page', { main: 73 });
 same('in a scrolled modal', 'modal', { modal: 73 });
 same('in a modal over a scrolled page', 'modal', { page: 73 });
+
+// ------------------------------- a table with all its rows in the page (#4290)
+// Its options come from the real registerTable().
+let options = null;
+win.$.fn.DataTable = function(given) {
+  options = given;
+  throw new Error('stop');
+};
+win.$.fn.dataTable = { ext: {}, isDataTable: () => false };
+const optionsOf = (given) => {
+  try {
+    win.$('<table>').registerTable(null, given);
+  } catch (e) { /* the options are here */ }
+  return options;
+};
+const all = optionsOf({ scroller: false });
+let measured = 0;
+let adjusted = 0;
+win.fogColumnsAligned = () => false;
+// The boxes of a card, as { name: 'shown' or 'hidden' }. Sizes the first.
+const card = (boxes, start, init = all) => {
+  const node = doc.createElement('div');
+  node.className = 'card';
+  node.innerHTML = Object.keys(boxes).map(() => '<div class="dt-container"><div class="dt-scroll-body"></div></div>').join('');
+  doc.querySelector('.app-main').appendChild(node);
+  node.getBoundingClientRect = () => ({ top: 200, bottom: 560 });
+  const bodies = Array.from(node.querySelectorAll('.dt-scroll-body'));
+  bodies.forEach((body, i) => {
+    body.getClientRects = () => (Object.values(boxes)[i] === 'shown' ? [1] : []);
+    body.getBoundingClientRect = () => ({ top: 300, bottom: 500 });
+  });
+  bodies[0].style.maxHeight = start;
+  measured = 0;
+  adjusted = 0;
+  win.fogSizeScroller({
+    init: () => init,
+    table: () => ({ container: () => node.querySelector('.dt-container') }),
+    settings: () => [{ _fogPostShowAdjusted: true }],
+    page: { len: () => 25 },
+    rows: () => ({ count: () => 0 }),
+    scroller: { measure: () => { measured++; } },
+    columns: { adjust: () => { adjusted++; } },
+  });
+  return [bodies[0].style.maxHeight, measured, adjusted];
+};
+[page, main, modal].forEach((node) => { node.scrollTop = 0; });
+check('all rows: the same height, Scroller is not measured, the columns are aligned',
+  ['320px', 0, 1], card({ one: 'shown' }, '55vh'));
+check('all rows: two lists in a card get the start height again', ['55vh', 0, 1], card({ one: 'shown', two: 'shown' }, '320px'));
+check('all rows: a list in a hidden tab does not count', ['320px', 0, 1], card({ one: 'shown', two: 'hidden' }, '55vh'));
+
+// ------------------------------------ a Scroller table with scrollFixed (#4299)
+const fixed = optionsOf({ scrollFixed: true, scrollHeight: '40vh' });
+check('Scroller with scrollFixed: the start height again, Scroller is measured, the columns are aligned',
+  ['40vh', 1, 1], card({ one: 'shown' }, '320px', fixed));
+check('Scroller without it: the height that is left', ['320px', 1, 1], card({ one: 'shown' }, '40vh', optionsOf({})));
 finish();
 NODEEOF

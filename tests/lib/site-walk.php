@@ -175,6 +175,9 @@ function siteWalkState(\PDO $pdo)
  *                        limit of a plugin listener, with %s for the id.
  *                        perms: the permissions the person holds, in place of
  *                        the usual.
+ *                        zone: the display time zone, else UTC. gets: a list of
+ *                        `get` fields. The page method runs once for each in
+ *                        one child, and the body is the list of its answers.
  *                        args: what a page method is called with. open: the
  *                        node, sub, id and tab of a page that is built by its
  *                        constructor. cgi: run under php-cgi, because
@@ -284,6 +287,10 @@ function siteWalkChild()
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
 
     $request = $spec['request'];
+    if (isset($request['zone'])) {
+        FogTestHarness::setStatic('FOGBase', 'TimeZone', $request['zone']);
+        FogTestHarness::setStatic('FOGBase', '_displayTimeZone', new \DateTimeZone($request['zone']));
+    }
     $get = $request['get'] ?? [];
     $post = $request['post'] ?? [];
     $GLOBALS['filter_input_fixture'] = [INPUT_GET => $get, INPUT_POST => $post];
@@ -377,7 +384,15 @@ function siteWalkChild()
         }
         $method = new \ReflectionMethod($class, $request['method']);
         $method->setAccessible(true);
-        $answer = $method->invoke($page, ...($request['args'] ?? []));
+        if (isset($request['gets'])) {
+            $answer = [];
+            foreach ($request['gets'] as $get) {
+                $GLOBALS['filter_input_fixture'][INPUT_GET] = $get;
+                $answer[] = $method->invoke($page);
+            }
+        } else {
+            $answer = $method->invoke($page, ...($request['args'] ?? []));
+        }
         if (null !== $answer) {
             echo json_encode($answer);
         }

@@ -37,29 +37,36 @@
         $('#snapin-overview-groups tbody').html(rows);
     }
 
-    function renderRuns(d, i18n) {
-        var rows = '';
-        $.each(d.runs || [], function(i, r) {
-            // No host id (the run's job is gone): an empty cell. A host id
-            // with no name (the host is deleted): its id, without a link.
-            var host = '';
-            if (r.hostID !== null && r.hostID !== undefined) {
-                host = r.host
-                    ? '<a href="?node=host&sub=edit&id=' + (parseInt(r.hostID, 10) || 0)
-                        + '">' + $.escapeHtml(r.host) + '</a>'
-                    : $.escapeHtml('#' + r.hostID);
-            }
-            rows += '<tr><td>' + host + '</td><td>' + $.escapeHtml(r.completed)
-                + '</td><td>' + $.escapeHtml(String(r.code)) + '</td><td>'
-                + '<span class="badge ' + (r.ok ? 'text-bg-success' : 'text-bg-danger')
-                + '">' + $.escapeHtml(r.ok ? i18n.success : i18n.failed)
-                + '</span></td></tr>';
-        });
-        if (rows === '') {
-            rows = '<tr><td colspan="4" class="text-muted">'
-                + $.escapeHtml(i18n.noRecent || '') + '</td></tr>';
+    var runsTable = null;
+
+    function renderRuns(i18n, id) {
+        if (runsTable) {
+            $.fogOverview.reloadGrid(runsTable);
+            return;
         }
-        $('#snapin-overview-runs tbody').html(rows);
+        runsTable = $.fogOverview.registerGrid('#snapin-overview-runs', 'snapin', 'getOverviewRunsGrid', id, {
+            order: [[1, 'desc']],
+            columns: [
+                {data: 'host', render: function(data, type, row) {
+                    if (type !== 'display') {
+                        return data;
+                    }
+                    var text = $.escapeHtml(data || '');
+                    return row.hostExists
+                        ? '<a href="?node=host&sub=edit&id=' + parseInt(row.hostExists, 10) + '">' + text + '</a>'
+                        : text;
+                }},
+                $.escapedColumn('completed'),
+                $.escapedColumn('code'),
+                {data: 'result', render: function(data, type, row) {
+                    return type === 'display'
+                        ? '<span class="badge ' + (Number(row.code) === 0 ? 'text-bg-success' : 'text-bg-danger')
+                            + '">' + $.escapeHtml(data) + '</span>'
+                        : data;
+                }}
+            ],
+            language: {emptyTable: i18n.noRecent || ''}
+        });
     }
 
     function renderSnapinOverview(d) {
@@ -92,7 +99,8 @@
             i18n
         );
         renderGroups(d, i18n);
-        renderRuns(d, i18n);
+        $.itemSwitchState('#snapin-overview', d, i18n);
+        renderRuns(i18n, $('#snapin-overview-card').data('snapin-id'));
     }
 
     function loadSnapinOverview() {
@@ -106,6 +114,7 @@
         $.ajax({
             url: '../management/index.php?node=snapin&sub=getOverview&id=' + id,
             dataType: 'json',
+            data: {overviewGrid: 1},
             success: function(d) {
                 // Dropped when the user has moved to another snapin.
                 if (id === overview.selectedId()) {
@@ -119,10 +128,32 @@
     // (fog.overview.js). This page fills the pane and polls it.
     var overview = $.fogOverview({
         root: ROOT,
+        beforePane: function() {
+            var table = runsTable;
+            runsTable = null;
+            if (table) {
+                $.fogOverview.destroyGrid(table);
+            }
+        },
         onPane: function() {
             loadSnapinOverview();
         }
     });
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadSnapinOverview, PANE_POLL_MS);
+
+    // Enable, Disable, Replicate on and Replicate off (#3843). Delegated, since
+    // the pane is replaced when another snapin is selected.
+    $(ROOT).on('click', '.item-switch', function(e) {
+        e.preventDefault();
+        var card = document.querySelector('#snapin-overview-card');
+        if (!card) {
+            return;
+        }
+        $.itemSwitch(
+            $(this),
+            [parseInt(card.getAttribute('data-snapin-id'), 10)],
+            loadSnapinOverview
+        );
+    });
 })(jQuery);

@@ -38,7 +38,7 @@ use FOG\Audit\Retention;
  * So the cost of a ninth unit is paid, once, and everything below follows
  * from making the daemon say what it does:
  *
- * - RETENTIONRUNNERGLOBALENABLED turns retention off. It is the only switch
+ * - RETENTIONGLOBALENABLED turns retention off. It is the only switch
  *   that does, apart from the windows themselves, and it is named for it.
  * - The sleep time IS the sweep interval. There is no second schedule held
  *   inside the loop, so `systemctl status` and the log agree with the
@@ -50,8 +50,9 @@ use FOG\Audit\Retention;
  *   let somebody answer.
  *
  * Non-root, like FOGPluginRunner and unlike the other seven. It needs a
- * database connection and nothing else -- no filesystem, no network, no
- * process control -- so there is no reason for it to be able to do more.
+ * database connection, and the script store, which the web user can write
+ * (#4185) -- no network, no process control -- so there is no reason for it to be able
+ * to do more.
  * That is enforced by User=/Group= in the unit file, which installInitScript()
  * rewrites from the FOGWEBUSER placeholder.
  *

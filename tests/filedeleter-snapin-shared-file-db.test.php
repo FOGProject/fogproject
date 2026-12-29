@@ -15,8 +15,8 @@
  *    one share (#4176);
  *  - a file that no other snapin names goes, on every node;
  *  - the queue row is completed either way;
- *  - a failed check (the association table is gone) refuses the delete and
- *    logs it;
+ *  - a failed check (the association table is gone) refuses the delete,
+ *    logs it, and keeps the row queued;
  *  - an image item asks about images, never about snapins;
  *  - an image item stays on every node when another image has its path or one
  *    in it, for the nodes can use one share (#4176): (f) to (i);
@@ -36,6 +36,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/bin-read-hook.php';
 $pdo = efdBoot('filedeleter');
 $t = new FogChecks();
 
@@ -194,6 +195,22 @@ $t->check(
     ['10.9.0.1 /opt/fog/snapins/f.exe', '10.9.0.2 /opt/fog/snapins/f.exe', '10.9.0.3 /opt/fog/snapins/f.exe'] === $deleted
 );
 
+// It comes back from Recently Deleted during the check of node 1: after the
+// live snapins were read, and before the entries.
+foreach ([0, 1] as $read) {
+    fdSeed($pdo, 'Snapin', false);
+    $pdo->exec('DELETE FROM `fileDeleteQueue` WHERE `fdqStorageGroupID` = 2');
+    BinReadStatement::arm($pdo, $read, static function () use ($pdo) {
+        $pdo->exec("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (7, 'keeper', 'f.exe')");
+        $pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (7, 2, 1)');
+    });
+    list($deleted, $text) = fdRun($ssh, $log);
+    $t->check(
+        "(a) a restore before read $read of Recently Deleted: the file stays (" . json_encode($deleted) . ')',
+        BinReadStatement::disarm() && [] === $deleted && false !== strpos($text, 'snapin keeper (id 7) names the file f.exe.')
+    );
+}
+
 // (b) no other snapin: both nodes delete.
 fdSeed($pdo, 'Snapin', false);
 list($deleted, $text) = fdRun($ssh, $log);
@@ -210,7 +227,7 @@ $pdo->exec('DROP TABLE `snapinGroupAssoc`');
 list($deleted, $text) = fdRun($ssh, $log);
 $t->check('(c) a failed check deletes nothing', [] === $deleted);
 $states = $pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_COLUMN);
-$t->check('(c) both queue rows wait for the next pass', ['1', '1'] === array_map('strval', $states));
+$t->check('(c) both queue rows are tried again', ['1', '1'] === array_map('strval', $states));
 $t->check(
     '(c) the log says the check failed',
     false !== strpos($text, 'Not deleting snapin file f.exe on n1: could not check whether another snapin names it:')
@@ -230,28 +247,19 @@ $t->check(
 );
 $t->check('(d) an image item logs no snapin refusal', false === strpos($text, 'Not deleting'));
 
-// (e) the real delete flow: deleteFile() queues the snapin's own file, then
-// destroy() removes its row, as FOGPage::deletePost() does. The deleter
-// must then delete the file: the deleted snapin is not "another" snapin.
+// (e) the real delete flow: the delete queues the snapin's own file and
+// removes its row; a purge from Recently Deleted then releases the queue
+// row (#3158), which leaves it unheld, as written here. The deleter must
+// then delete the file: the deleted snapin is not "another" snapin.
 fdSeed($pdo, 'Snapin', true);
 $pdo->exec('DELETE FROM `fileDeleteQueue`');
-// deleteFile() names the queuing user; the deleter needs the real one back.
-$priorUser = FogTestHarness::getStatic('FOGBase', 'FOGUser');
-FogTestHarness::setStatic('FOGBase', 'FOGUser', new class {
-    public function get($key)
-    {
-        return 'tester';
-    }
-    // No permissions to judge: the queue row is not limited.
-    public function isValid()
-    {
-        return false;
-    }
-});
-$own = new \FOG\Items\Snapin(7);
-$own->deleteFile();
-$own->destroy();
-FogTestHarness::setStatic('FOGBase', 'FOGUser', $priorUser);
+$pdo->exec(
+    'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+    . " `fdqCreateBy`, `fdqState`, `fdqPathType`, `fdqHoldDoID`) VALUES ('f.exe', 2, NOW(), 'tester', 1, 'Snapin', NULL)"
+);
+(new \FOG\Items\Snapin(7))->destroy();
+// The purge. While the entry is there, it needs the file.
+$pdo->exec('DELETE FROM `deletedObjects`');
 // The deleter waits FILEDELETEQUEUESLEEPTIME (6 hours) on a new row: age it.
 $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqCreateDate` = '2000-01-01 00:00:00'");
 $t->check(
@@ -317,7 +325,7 @@ foreach (['win10', 'win11x', 'office/win11'] as $path) {
     $t->check("(g) $path: both nodes get the delete", $both === $deleted && false === strpos($text, 'Not deleting'));
 }
 
-// (i) the copy a capture kept beside an image (#3494), with no image ID in its
+// (j) the copy a capture kept beside an image (#3494), with no image ID in its
 // name: it goes with a deleted image, and stays on every node when an image has
 // that path (a new one, say): it can be the only old copy of that image.
 foreach (['win11.movetmp', 'win11.movetmp.drop'] as $kept) {
@@ -326,7 +334,7 @@ foreach (['win11.movetmp', 'win11.movetmp.drop'] as $kept) {
         $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqPathName` = '$kept'");
         list($deleted, $text) = fdRun($ssh, $log);
         sort($deleted);
-        $t->check("(i) image 7 at $path: $kept goes where no image uses win11", $want === $deleted);
+        $t->check("(j) image 7 at $path: $kept goes where no image uses win11", $want === $deleted);
     }
 }
 
@@ -374,10 +382,10 @@ function fdState(\PDO $pdo)
     return (string)$pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchColumn();
 }
 $image = ': image keeper (id 7) still uses it.';
-$store = ': it is, or holds, the image store of storage node n2.';
+$store = ': it holds the image store ';
 
 // (j) the folder is in the store of another record of the machine, or it holds
-// that store: nothing is deleted, and the row is done.
+// that store: nothing is deleted.
 foreach ([
     'the folder of an image of a store in this one' => [[], $image],
     'an image has its folder in it' => [['image' => 'win/office'], $image],
@@ -409,7 +417,8 @@ foreach ([
     list($deleted, $text) = fdRun($ssh, $log);
     $t->check("(j) $what: nothing is deleted (" . json_encode($deleted) . ')', [] === $deleted);
     $t->check("(j) $what: the log says why", false !== strpos($text, " on n1$why"));
-    $t->check("(j) $what: the row is done", '4' === fdState($pdo));
+    // A store in the folder can go, so that row is tried again.
+    $t->check("(j) $what: the row", ($why === $store ? '1' : '4') === fdState($pdo));
 }
 
 // (k) nobody else uses the folder: it goes.
@@ -487,7 +496,7 @@ $pdo->exec(
     . " VALUES ('n3', 2, '/images/branch', '1', '10.9.0.1')"
 );
 list($deleted, $text) = fdRun($ssh, $log);
-$t->check('(l) another record answers it: nothing is deleted, and the row is done', [] === $deleted && '4' === fdState($pdo));
+$t->check('(l) another record answers it: nothing is deleted, and the log says who', [] === $deleted && false !== strpos($text, 'storage node n3'));
 
 // (m) a failed read in the case of the issue: nothing goes, and the row waits.
 foreach ([
@@ -513,5 +522,37 @@ $t->check(
     '(h) the log says the check failed',
     false !== strpos($text, 'Not deleting image folder win11 on n1: could not check whether another image uses it:')
 );
+
+// (i) one pass reads the copy of each entry once: a copy that breaks after the
+// first read stops a new pass, not this one.
+$pdo->exec('DELETE FROM `deletedObjects`');
+$pdo->exec("INSERT INTO `deletedObjects` (`doType`, `doObjectID`, `doName`, `doSnapshot`, `doDeletedAt`) VALUES ('image', 8,"
+    . " 'binned', '{\"root\":{\"row\":{\"imagePath\":\"win11\"}},\"tables\":{\"imageGroupAssoc\":[{\"igaStorageGroupID\":1}]}}', NOW())");
+$read = [];
+$needs = static function ($path, array &$read) {
+    return \FOG\Items\RecycleBin::itemNeedingAt('image', $path, 1, '10.9.0.1', '/images', $read);
+};
+$t->check('(i) the entry needs its folder', ['id' => 8, 'name' => 'binned'] === $needs('win11', $read));
+foreach (['win11.movetmp' => true, 'win11.movetmp.drop' => true, 'win7.movetmp.img8.gen2.drop' => true, 'win11.movetmp.img9.gen2' => false, 'win11.movetmp.older' => false, 'win1.movetmp' => false] as $kept => $want) {
+    $t->check(
+        "(i) the entry needs $kept, a copy a capture kept beside its image: " . ($want ? 'yes' : 'no'),
+        $want === (null !== $needs($kept, $read))
+    );
+}
+$pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{'");
+try {
+    $t->check('(i) the same pass does not read the copy again', null === $needs('other', $read) && null !== $needs('win11', $read));
+} catch (\RuntimeException $e) {
+    $t->check('(i) the same pass does not read the copy again: ' . $e->getMessage(), false);
+}
+$new = [];
+try {
+    $needs('other', $new);
+    $t->check('(i) a new pass reads it', false);
+} catch (\RuntimeException $e) {
+    $t->check('(i) a new pass reads it', false !== strpos($e->getMessage(), 'binned'));
+}
+$pdo->exec('DELETE FROM `deletedObjects`');
+$t->check('(i) an entry that is gone needs nothing', null === $needs('other', $read) && [] === $read['image']);
 
 $t->finish();
