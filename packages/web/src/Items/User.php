@@ -18,6 +18,8 @@ use FOG\Auth\Authorization;
 use FOG\Auth\Identity;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Managers\UserPrefManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -47,6 +49,40 @@ class User extends FOGController
      * @var bool
      */
     const SIGN_IN_KEEPS_ACCOUNT = true;
+    /**
+     * Says that API access stays off when an administrator turned it off
+     * (#4226).
+     *
+     * A sign-in plugin reads whether this constant exists. With it, the
+     * plugin uses directoryApi(), endDirectoryApi() and startDirectoryApi(),
+     * and never sets `api` itself. Do not remove it.
+     *
+     * @var bool
+     */
+    const SIGN_IN_KEEPS_API_OFF = true;
+    /**
+     * The value of `apiOffBy` when a sign-in turned API access off, so a
+     * later sign-in may turn it on again.
+     *
+     * @var string
+     */
+    public const API_OFF_BY_SIGN_IN = 'signin';
+    /**
+     * The sign-in page for local accounts, in place of a domain.
+     *
+     * USER_LOGGING_IN fires with it, so a plugin can still refuse the sign-in.
+     * A directory plugin must not ask its directory then. The colon keeps it
+     * apart from every domain: SIGN_IN_DOMAIN refuses it.
+     *
+     * @var string
+     */
+    const SIGN_IN_LOCAL = ':local';
+    /**
+     * What a domain on the sign-in form can look like.
+     *
+     * @var string
+     */
+    const SIGN_IN_DOMAIN = '/^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,62}[A-Za-z0-9])?$/D';
     /**
      * A session established by presenting a local password.
      *
@@ -109,8 +145,21 @@ class User extends FOGController
         'authsource' => 'uAuthSource',
         // '1' = this account may hold API credentials but may not sign in.
         // See isAPIOnly() and schema step 360.
-        'apionly' => 'uAPIOnly'
+        'apionly' => 'uAPIOnly',
+        // '1' = the account is turned off: no way in accepts it. See
+        // isDisabled() and schema step gh3158-user-disabled.
+        'disabled' => 'uDisabled',
+        // Who turned `api` off: 'signin' = a sign-in plugin did. '' = an
+        // administrator, or nobody knows. Only save() decides it. See
+        // directoryApi() and schema step gh4226-user-api-off-by.
+        'apiOffBy' => 'uAPIOffBy'
     ];
+    /**
+     * Whether a sign-in set `api` on this object, for the next save() only.
+     *
+     * @var bool
+     */
+    private $_apiBySignIn = false;
     /**
      * The required fields
      *
@@ -174,21 +223,6 @@ class User extends FOGController
             || (bool)preg_match('#^[a-f0-9]{32}$#i', $value);
     }
     /**
-     * Validates the users password and user
-     *
-     * The $adminTest parameter is gone. It made the credential typed into
-     * the old delete re-authentication prompt belong to a uType 0 account --
-     * pre-RBAC shorthand for "not a mobile user". Under roles the tiering is
-     * the role's job. That prompt is gone too: delete now asks for
-     * confirmation, not a password.
-     *
-     * @param string $username the username to test
-     * @param string $password the password to test
-     * @param bool   $remember Are we remembering user?
-     *
-     * @return bool
-     */
-    /**
      * Records a refused credential.
      *
      * Here rather than in validatePw() or loginPost() because this is the
@@ -210,15 +244,21 @@ class User extends FOGController
      * account resolved: an id here would assert that the attempt named a
      * real account, which is the same disclosure.
      *
+     * The one exception is a disabled account (#3158 U5a), which records
+     * $reason. An administrator turned the account off, so the row says that
+     * a turned-off account was tried. The caller still gets the answer a
+     * wrong password gets, so nothing reaches the person signing in.
+     *
      * @param string $username the name that was attempted
      * @param object $tmpUser  the account it resolved to, if any
+     * @param string $reason   the text for the row, '' for none
      *
      * @return void
      */
-    private static function _auditLoginFailure($username, $tmpUser = null)
+    private static function _auditLoginFailure($username, $tmpUser = null, $reason = '')
     {
         // No name presented is not a failed attempt, it is no attempt.
-        // Route::_testAuth() calls passwordValidate() with whatever basic
+        // RouteAuth::_testAuth() calls passwordValidate() with whatever basic
         // auth produced, which is a pair of empty strings on every API
         // request that carries no Authorization header at all -- and those
         // are ordinary traffic, not credential guesses. Recording them would
@@ -240,6 +280,7 @@ class User extends FOGController
                 'authSource' => $tmpUser instanceof User
                     ? (string)$tmpUser->get('authsource')
                     : '',
+                'text' => (string)$reason,
                 'renderable' => 1
             ]
         );
@@ -272,6 +313,75 @@ class User extends FOGController
         password_verify((string)$password, self::NO_ACCOUNT_HASH);
     }
     /**
+     * The audit text of every refusal of a disabled account.
+     *
+     * One string, so a search of the audit log for disabled accounts finds
+     * every way in that refused one.
+     */
+    const DISABLED_REASON = 'account disabled';
+    /**
+     * Whether this account is turned off (#3158 U5a).
+     *
+     * A disabled account keeps its row, its roles and its tokens, and no way
+     * in accepts it: passwordValidate() (the form, the iPXE menu, FOS, Basic),
+     * establishSession() (OIDC, LDAP Kerberos), sessionPermittedHere() (an
+     * existing session, the remember-me replay), APIToken::refusal(), the
+     * legacy fog-user-token, the OAuth token endpoint, impersonation and a
+     * boot PIN. Enabling it again gives all of them back.
+     *
+     * Reads this object's own row. Every caller tests an object it loaded
+     * on this request, so the answer is the stored one. Anything that is not
+     * a non-zero number reads as enabled: a NULL, and the absent column of a
+     * database that has not yet run gh3158-user-disabled. An upgrade must not
+     * lock everybody out before its schema step runs. A row that cannot be
+     * read at all leaves the account not valid, and every caller refuses an
+     * account that is not valid first.
+     *
+     * A new way in that holds an object it did not load itself (a hook's or
+     * a provider's) asks storedDisabled() instead.
+     *
+     * @return bool
+     */
+    public function isDisabled()
+    {
+        return 1 === self::_flag($this->get('disabled'));
+    }
+    /**
+     * Whether the stored account with this id is disabled.
+     *
+     * For a caller holding an object it did not load: passwordValidate()
+     * may get its account from a USER_LOGGING_IN listener, and
+     * establishSession() is handed whatever its provider built. A fresh
+     * read is the stored answer. An account that cannot be read is refused.
+     *
+     * @param int $id the account
+     *
+     * @return bool
+     */
+    public static function storedDisabled($id)
+    {
+        $account = new self((int)$id);
+        return !$account->isValid() || $account->isDisabled();
+    }
+    /**
+     * Records that a session of this disabled account was refused.
+     *
+     * For the two session gates, which refuse without a password check of
+     * their own: LoadGlobals dropping an existing session, and
+     * _isLoggedIn() refusing a remember-me replay. The same denied row as
+     * every other refusal of a disabled account.
+     *
+     * @return void
+     */
+    public function auditDisabledSession()
+    {
+        self::_auditLoginFailure(
+            (string)$this->get('name'),
+            $this,
+            self::DISABLED_REASON
+        );
+    }
+    /**
      * Whether this account is barred from interactive sign-in.
      *
      * An API-only account is a service account: it may hold API tokens and
@@ -299,10 +409,10 @@ class User extends FOGController
      */
     public function isAPIOnly()
     {
-        return 1 === self::_apiOnlyFlag($this->get('apionly'));
+        return 1 === self::_flag($this->get('apionly'));
     }
     /**
-     * An API-only value as it is stored: 1 or 0.
+     * An API-only or disabled value as it is stored: 1 or 0.
      *
      * MySQL stores '01', ' 1' and '1e0' as 1, so a test for '1' alone let
      * them pass the last-administrator guard (#3719). Every number that is
@@ -314,7 +424,7 @@ class User extends FOGController
      *
      * @return int|null null when the value is not one
      */
-    private static function _apiOnlyFlag($value)
+    private static function _flag($value)
     {
         if (is_string($value)) {
             // is_numeric() accepts a space at the end only from PHP 8 on.
@@ -449,14 +559,17 @@ class User extends FOGController
      *
      * The one test both session gates run: LoadGlobals for an existing
      * session and _isLoggedIn() for a remember-me replay. One method so the
-     * two can never disagree. False for an API-only account, and for an
-     * account whose roles restrict it to networks this request is not from.
+     * two can never disagree. False for a disabled account, for an API-only
+     * account, and for an account whose roles restrict it to networks this
+     * request is not from. A disabled account's session ends on its next
+     * request, because both callers test an object loaded on this request.
      *
      * @return bool
      */
     public function sessionPermittedHere()
     {
-        return !$this->isAPIOnly()
+        return !$this->isDisabled()
+            && !$this->isAPIOnly()
             && $this->networkAllows(self::requestAddress());
     }
     /**
@@ -520,10 +633,89 @@ class User extends FOGController
             ? _('The allowed networks could not be read from the database. Try again.')
             : $denied;
     }
+    /**
+     * The domain that a person chose on the sign-in form, in one spelling.
+     *
+     * @param mixed $domain the choice, null for none
+     *
+     * @return string|false '' for no choice, SIGN_IN_LOCAL, a domain in lower
+     *                      case, or false for a value that no form offers
+     */
+    private static function _signInDomain($domain)
+    {
+        if (null === $domain) {
+            return '';
+        }
+        if (!is_string($domain)) {
+            return false;
+        }
+        $domain = strtolower(trim($domain));
+        return '' === $domain
+            || self::SIGN_IN_LOCAL === $domain
+            || 1 === preg_match(self::SIGN_IN_DOMAIN, $domain)
+            ? $domain
+            : false;
+    }
+    /**
+     * Refuses, and records, a sign-in with a domain that no plugin vouched for.
+     *
+     * A person who chose a domain means the account of that directory. So
+     * the typed name must not lead to a local account with the same name, and
+     * the password is not compared with one. A plugin can vouch only for an
+     * account of a directory, as in every other sign-in.
+     *
+     * The refusal writes the audit row and does the work of a wrong password.
+     * It gives no reason.
+     *
+     * @param string|false $domain        the result of _signInDomain()
+     * @param string       $username      the name that was attempted
+     * @param string       $password      the password that was attempted
+     * @param mixed        $account       the account that a plugin gave
+     * @param mixed        $authenticated whether a plugin vouched for it
+     *
+     * @return bool true when the sign-in is refused and recorded
+     */
+    private static function _refuseUnvouchedDomain($domain, $username, $password, $account, $authenticated)
+    {
+        if ('' === $domain || self::SIGN_IN_LOCAL === $domain) {
+            return false;
+        }
+        if (true === $authenticated
+            && $account instanceof self
+            && $account->isValid()
+            && '' !== trim((string)$account->get('authsource'))
+        ) {
+            return false;
+        }
+        self::_auditLoginFailure($username, $account);
+        self::_spendPasswordCheck($username, $password, false);
+        return true;
+    }
+    /**
+     * Validates the users password and user
+     *
+     * The $adminTest parameter is gone. It made the credential typed into
+     * the old delete re-authentication prompt belong to a uType 0 account --
+     * pre-RBAC shorthand for "not a mobile user". Under roles the tiering is
+     * the role's job. That prompt is gone too: delete now asks for
+     * confirmation, not a password.
+     *
+     * @param string            $username the username to test
+     * @param string            $password the password to test
+     * @param bool              $remember Are we remembering user?
+     * @param string|false|null $domain   the domain that the person chose on
+     *                                    the directory page, SIGN_IN_LOCAL for
+     *                                    the page for local accounts, null or
+     *                                    '' without such pages. false, as every
+     *                                    other value, is refused
+     *
+     * @return bool
+     */
     public function passwordValidate(
         $username,
         $password,
-        $remember = false
+        $remember = false,
+        $domain = null
     ) {
         // The web form and the API answered before this. The logins from
         // iPXE and FOS come here, and theirs is refused, not ended: a quick
@@ -551,21 +743,34 @@ class User extends FOGController
         // authsource stamp, so it can never be used to bypass the password
         // of a local account.
         $authenticated = false;
-        // asSignIn(): a directory plugin stores the roles the directory
-        // grants here. An account still signed in does not judge them.
-        Authorization::asSignIn(
-            static function () use ($username, $password, &$tmpUser, &$authenticated) {
-                self::$HookManager->processEvent(
-                    'USER_LOGGING_IN',
-                    [
-                        'username' => $username,
-                        'password' => $password,
-                        'user' => &$tmpUser,
-                        'authenticated' => &$authenticated
-                    ]
-                );
-            }
-        );
+        $domain = self::_signInDomain($domain);
+        // A malformed domain is refused below, and no plugin gets the password.
+        if (false !== $domain) {
+            // asSignIn(): a directory plugin stores the roles the directory
+            // grants here. An account still signed in does not judge them.
+            Authorization::asSignIn(
+                static function () use ($username, $password, $domain, &$tmpUser, &$authenticated) {
+                    self::$HookManager->processEvent(
+                        'USER_LOGGING_IN',
+                        [
+                            'username' => $username,
+                            'password' => $password,
+                            'domain' => $domain,
+                            'user' => &$tmpUser,
+                            'authenticated' => &$authenticated
+                        ]
+                    );
+                }
+            );
+        }
+        // On this FOG server only the local password counts. A plugin can
+        // refuse the sign-in, and cannot vouch for it.
+        if (self::SIGN_IN_LOCAL === $domain) {
+            $authenticated = false;
+        }
+        if (self::_refuseUnvouchedDomain($domain, $username, $password, $tmpUser, $authenticated)) {
+            return false;
+        }
         $ident = (int)$tmpUser->get('id');
         if (!$tmpUser->isValid()) {
             $tmpUser = (new User())
@@ -603,6 +808,19 @@ class User extends FOGController
          */
         if ($tmpUser->isValid() && $tmpUser->isAPIOnly()) {
             self::_auditLoginFailure($username, $tmpUser);
+            self::_spendPasswordCheck($username, $password, $authenticated);
+            return false;
+        }
+        /*
+         * A disabled account has no way in, whoever vouches for it (#3158
+         * U5a). Here, before the password compare and before the remember-me
+         * cookie, for the reasons the API-only refusal above gives. Read
+         * from the stored row: a USER_LOGGING_IN listener may have handed
+         * over an object it built itself. The caller gets false, which is
+         * what a wrong password gets.
+         */
+        if ($tmpUser->isValid() && self::storedDisabled($tmpUser->get('id'))) {
+            self::_auditLoginFailure($username, $tmpUser, self::DISABLED_REASON);
             self::_spendPasswordCheck($username, $password, $authenticated);
             return false;
         }
@@ -869,6 +1087,24 @@ class User extends FOGController
                 ->set('type', $type);
         }
         /*
+         * A disabled account gets no session (#3158 U5a). After the rebind
+         * above, for the reason Gate A below gives: the id stamped into the
+         * session is the account to test. A provider that proves an identity
+         * itself (OIDC, LDAP Kerberos) reaches here without
+         * passwordValidate(). Read from the stored row, because a provider
+         * hands over an object it built. The message is the one a wrong
+         * password shows (ProcessLogin::loginPost()), so the refusal does not
+         * say the account exists.
+         */
+        if (self::storedDisabled($this->get('id'))) {
+            self::_auditLoginFailure(
+                (string)$this->get('name'),
+                $this,
+                self::DISABLED_REASON
+            );
+            throw new \Exception(_('Invalid Login'));
+        }
+        /*
          * Gate A of the role network restriction (see networkAllows()).
          * AFTER the block above, deliberately: that block can replace this
          * object's id with self::$FOGUser's, and the id written into the
@@ -947,35 +1183,35 @@ class User extends FOGController
      * caller expects. Kept whole so third-party callers keep working; the
      * two halves are available separately above.
      *
-     * @param string $username the username
-     * @param string $password the password
-     * @param bool   $remember Are we remembering user?
+     * @param string            $username the username
+     * @param string            $password the password
+     * @param bool              $remember Are we remembering user?
+     * @param string|false|null $domain   as for passwordValidate()
      *
      * @return object
      */
     public function validatePw(
         $username,
         $password,
-        $remember = false
+        $remember = false,
+        $domain = null
     ) {
         if (session_status() !== PHP_SESSION_ACTIVE) {
             session_start();
         }
-        /**
-         * Test the username for funky characters and return
-         * immediately if found.
-         */
+        // A name with funky characters is refused before passwordValidate(),
+        // so no plugin sees it (#3633). D: the `$` of PATTERN would allow a
+        // final newline.
         $test = preg_match(
-            self::PATTERN,
-            $username
+            self::PATTERN . 'D',
+            (string)$username
         );
         // $remember is passed as false: the remember-me credential is issued
         // below, after establishSession() has accepted the sign-in, so a
         // sign-in refused by the role network gate leaves none behind.
-        if ($this->passwordValidate($username, $password, false)) {
-            if (!$test) {
-                return new self(0);
-            }
+        if (!$test) {
+            self::_auditLoginFailure($username);
+        } elseif ($this->passwordValidate($username, $password, false, $domain)) {
             $session = $this->establishSession();
             if ($remember) {
                 $this->_issueRememberMe();
@@ -1004,7 +1240,8 @@ class User extends FOGController
                 'password' => &$password
             ]
         );
-        return $this;
+        // A refused name is never an account, also on a loaded object.
+        return $test ? $this : new self(0);
     }
     /**
      * Sets the passed value
@@ -1026,10 +1263,197 @@ class User extends FOGController
             $value = self::generateHash($value);
         }
         // A value that is no flag stays as it came: the API and save() refuse it.
-        if ('apionly' === $this->key($key)) {
-            $value = self::_apiOnlyFlag($value) ?? $value;
+        if (in_array($this->key($key), ['apionly', 'disabled'], true)) {
+            $value = self::_flag($value) ?? $value;
+        }
+        // The API token is stored as its hash (#3169). Loading a row writes
+        // $this->data directly, not through set(), so a stored hash is never
+        // hashed twice. The token lookup sets the presented token here too,
+        // so it finds the row by the same hash.
+        if ($this->key($key) == 'token'
+            && !$override
+        ) {
+            $value = self::apiTokenHash($value);
+        }
+        // Set after a sign-in did, this is the decision of the new caller.
+        if ('api' === $this->key($key)) {
+            $this->_apiBySignIn = false;
         }
         return parent::set($key, $value);
+    }
+    /**
+     * Applies the "Allow API" of a server or provider at a sign-in (#4226).
+     *
+     * The rule for every sign-in plugin, and the only place where a sign-in
+     * turns API access on for an account that exists:
+     *
+     *   on,              not allowed       -> off, by the sign-in
+     *   off by sign-in,  allowed and sure  -> on
+     *   everything else                    -> nothing is written
+     *
+     * So an off by an administrator stays off. The row is read and locked in
+     * the transaction that writes it, so an administrator who turns API
+     * access off at the same time wins.
+     *
+     * @param bool $allowed whether the server or provider allows API access
+     * @param bool $sure    false when a server before it did not answer
+     *
+     * @throws \Throwable when the account cannot be read or stored
+     *
+     * @return void
+     */
+    public function directoryApi(bool $allowed, bool $sure): void
+    {
+        $hasOffBy = self::_hasApiOffBy();
+        $this->_withApiLock(function () use ($allowed, $sure, $hasOffBy) {
+            $row = self::_lockedApi((int)$this->get('id'), $hasOffBy);
+            if (null === $row) {
+                throw self::_unreadable();
+            }
+            // What the row holds now, not what this object loaded.
+            $this->data = $row + $this->data;
+            $this->original = $row + $this->original;
+            unset($this->dirty['api'], $this->dirty['apiOffBy']);
+            if (1 === $row['api']) {
+                if ($allowed) {
+                    return;
+                }
+                $this->endDirectoryApi();
+            } elseif ($allowed && $sure && self::API_OFF_BY_SIGN_IN === ($row['apiOffBy'] ?? '')) {
+                $this->startDirectoryApi(true);
+            } else {
+                return;
+            }
+            if (!$this->save()) {
+                throw new \Exception(
+                    _('The API access of the account could not be stored.'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+        });
+    }
+    /**
+     * Turns API access off on this object, by the sign-in. An object that is
+     * off stays as it is, so an off by an administrator stays theirs.
+     *
+     * Saves nothing. For a caller that holds the lock on the row already.
+     *
+     * @return void
+     */
+    public function endDirectoryApi(): void
+    {
+        if (1 === self::_flag($this->get('api'))) {
+            $this->startDirectoryApi(false);
+        }
+    }
+    /**
+     * Sets the API access that a new account of a directory starts with.
+     *
+     * Saves nothing.
+     *
+     * @param bool $allowed false: off, until a sure sign-in allows it
+     *
+     * @return void
+     */
+    public function startDirectoryApi(bool $allowed): void
+    {
+        $this->set('api', (int)$allowed)
+            ->set('apiOffBy', $allowed ? '' : self::API_OFF_BY_SIGN_IN);
+        $this->_apiBySignIn = true;
+    }
+    /**
+     * Whether users.uAPIOffBy exists. New code runs before its schema step
+     * does, and nobody may be locked out then.
+     *
+     * @throws \Exception code 500 when the columns cannot be read
+     *
+     * @return bool
+     */
+    private static function _hasApiOffBy(): bool
+    {
+        try {
+            $columns = DatabaseManager::tableColumns('users');
+        } catch (\PDOException $e) {
+            $columns = [];
+        }
+        // An empty list is a failed read, not a table without the column.
+        if (!$columns) {
+            throw self::_unreadable();
+        }
+        return in_array('uapioffby', $columns, true);
+    }
+    /**
+     * The error of an account that could not be read. Such a read must never
+     * count as "no such account" or as "a sign-in did it".
+     *
+     * @return \Exception
+     */
+    private static function _unreadable(): \Exception
+    {
+        return new \Exception(
+            _('The account could not be read.'),
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+        );
+    }
+    /**
+     * Reads the API access of a stored account and locks its row.
+     *
+     * A locking read gives the newest row. A plain SELECT inside a
+     * transaction gives the row as it was at the first read.
+     *
+     * @param int  $id       the account
+     * @param bool $hasOffBy the answer of _hasApiOffBy()
+     *
+     * @throws \Exception when the read fails
+     *
+     * @return array|null `api` as 0 or 1, and `apiOffBy` when the column
+     *                    exists; null when there is no such account
+     */
+    private static function _lockedApi($id, $hasOffBy): ?array
+    {
+        try {
+            $rows = self::_accountRows(
+                'SELECT `uAllowAPI`' . ($hasOffBy ? ', `uAPIOffBy`' : '')
+                . ' FROM `users` WHERE `uId` = :value FOR UPDATE',
+                $id
+            );
+        } catch (\PDOException $e) {
+            // The transaction is gone, so the error is for its owner (#3437).
+            if (PDODB::askedToRestart($e)) {
+                throw $e;
+            }
+            throw self::_unreadable();
+        }
+        if (!$rows) {
+            return null;
+        }
+        $row = ['api' => (int)(0 !== (int)$rows[0]['uAllowAPI'])];
+        if ($hasOffBy) {
+            $row['apiOffBy'] = (string)$rows[0]['uAPIOffBy'];
+        }
+        return $row;
+    }
+    /**
+     * Runs work that locks the row of an account, in the open transaction or
+     * in a new one. On a failure this object is as it was before.
+     *
+     * @param callable $work the work; its return value is returned
+     *
+     * @throws \Throwable what $work, or the server, threw
+     *
+     * @return mixed
+     */
+    private function _withApiLock(callable $work)
+    {
+        $state = [$this->data, $this->original, $this->dirty, $this->editWritten];
+        try {
+            return self::$DB->hasActiveTransaction()
+                ? $work()
+                : self::$DB->transaction($work);
+        } catch (\Throwable $e) {
+            [$this->data, $this->original, $this->dirty, $this->editWritten] = $state;
+            throw $e;
+        }
     }
     /**
      * Tests if an object is valid
@@ -1153,14 +1577,18 @@ class User extends FOGController
             return false;
         }
         /*
-         * The API-only refusal and Gate B of the role network restriction,
-         * for a session this request did not create: a remember-me cookie
+         * The disabled and API-only refusals and Gate B of the role network
+         * restriction, for a session this request did not create: a
+         * remember-me cookie
          * that ProcessLogin::processMainLogin() replays without ever calling
          * establishSession(), minted before the flag was set or from another
          * address. ProcessLogin acts on this return; LoadGlobals runs the
          * same test for an existing session.
          */
         if (!$this->sessionPermittedHere()) {
+            if ($this->isDisabled()) {
+                $this->auditDisabledSession();
+            }
             return false;
         }
         $keys = [
@@ -1448,14 +1876,18 @@ class User extends FOGController
      *
      * Roles and user groups are one way. The fields that decide how an
      * account signs in are the other: whoever sets them can sign in as it.
+     * Turning an account off takes its access away, so it needs the same.
      *
      * The bulk edit asks this before its transaction.
+     *
+     * @param int|null $storedApi the stored `api` when save() has locked the
+     *                            row, null to read it here
      *
      * @throws \Exception code 403 when the caller may not make the change
      *
      * @return void
      */
-    public function assertAssignable()
+    public function assertAssignable($storedApi = null)
     {
         Authorization::assertCanAssignRoles($this->assocAdded('RoleUser', 'role'));
         Authorization::assertCanJoinUserGroups(
@@ -1468,10 +1900,10 @@ class User extends FOGController
         );
         $id = $this->_storedID();
         $stored = new self($id);
-        $differs = function ($key) use ($stored) {
+        $differs = function ($key) use ($stored, $storedApi) {
             // Off is stored as '0', '' or null. Names compare without case,
             // as the column does.
-            $was = trim((string)$stored->get($key)) ?: '';
+            $was = trim((string)('api' === $key && null !== $storedApi ? $storedApi : $stored->get($key))) ?: '';
             $now = trim((string)$this->get($key)) ?: '';
             if ('name' === $key && 0 === strcasecmp($was, $now)) {
                 return false;
@@ -1492,8 +1924,10 @@ class User extends FOGController
         ) {
             Authorization::assertCanChangeSignIn($id, true);
         }
+        // Off as well as on: a disable takes away the use of everything the
+        // account holds (#3767).
         if ($id > 0
-            && count(array_filter(['name', 'password', 'type', 'api', 'token', 'apionly'], $differs))
+            && count(array_filter(['name', 'password', 'type', 'api', 'token', 'apionly', 'disabled'], $differs))
         ) {
             Authorization::assertCanChangeSignIn($id);
         }
@@ -1537,10 +1971,7 @@ class User extends FOGController
             ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
             : [];
         if (!empty($res->error)) {
-            throw new \Exception(
-                _('The account could not be read.'),
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-            );
+            throw self::_unreadable();
         }
         return $rows ?: [];
     }
@@ -1568,13 +1999,23 @@ class User extends FOGController
      */
     public function save()
     {
+        // The mark lasts for one save, also for one that fails.
+        $bySignIn = $this->_apiBySignIn;
+        $this->_apiBySignIn = false;
         // A user built from an array did not pass through set().
-        if (isset($this->data['apionly'])) {
-            $flag = self::_apiOnlyFlag($this->data['apionly']);
-            if (null === $flag) {
-                throw new \Exception(_('The API-only setting must be 0 or 1.'));
+        $refusals = [
+            'apionly' => _('The API-only setting must be 0 or 1.'),
+            'disabled' => _('The disabled setting must be 0 or 1.')
+        ];
+        foreach ($refusals as $key => $refusal) {
+            if (!isset($this->data[$key])) {
+                continue;
             }
-            $this->data['apionly'] = $flag;
+            $flag = self::_flag($this->data[$key]);
+            if (null === $flag) {
+                throw new \Exception($refusal);
+            }
+            $this->data[$key] = $flag;
         }
         // The database rounds 1.6 to 2 and clamps a number too large for the
         // column. Store that number, so the guard judges what is stored (#3791).
@@ -1593,14 +2034,13 @@ class User extends FOGController
             $this->_assertAuthSourceKeepsBreakGlass($taken);
             $this->_assertApiOnlyKeepsInteractiveLogin($taken);
             $this->_assertTypeKeepsSignIn($taken);
-            // Before the row is written, so a refusal leaves no half-made user.
-            $this->assertAssignable();
+            $this->_assertDisableAllowed($taken);
             // Captured before the save, because that is what stamps the id on.
             $isNew = (int)$this->get('id') < 1;
             // Propagate a failed write rather than reporting success; the
             // association work below has no row to attach to either. See
             // tests/save-propagates-failure.test.php.
-            if (!parent::save()) {
+            if (!$this->_saveRow($bySignIn)) {
                 return false;
             }
             if ($isNew && !SiteScope::sitesInUse()) {
@@ -1614,6 +2054,94 @@ class User extends FOGController
             if ($adminLocked) {
                 Authorization::unlockAdminGuard();
             }
+        }
+    }
+    /**
+     * Writes the row, and decides `apiOffBy` when the save writes `api`.
+     *
+     * '' for everybody but a sign-in, so an off by the page, the API, a bulk
+     * edit or an import is the decision of an administrator, also when API
+     * access was off already. A value that other code set is not stored.
+     *
+     * @param bool $bySignIn whether a sign-in set `api` (see directoryApi())
+     *
+     * @throws \Exception as assertAssignable(); code 500 when the row cannot
+     *                    be read
+     *
+     * @return bool|object false when the write failed
+     */
+    private function _saveRow($bySignIn)
+    {
+        unset($this->data['apiOffBy'], $this->dirty['apiOffBy'], $this->editBaseline['apiOffBy']);
+        if (isset($this->original['apiOffBy'])) {
+            $this->data['apiOffBy'] = $this->original['apiOffBy'];
+        }
+        // A row that load() did not find is written whole; see parent::save().
+        $whole = !$this->found || (int)$this->get('id') < 1;
+        $writesApi = $whole
+            ? (int)$this->get('id') > 0 || array_key_exists('api', $this->data)
+            : $this->isDirty('api') && !$this->editUntouched('api');
+        // With a taken name, a new object can write an account that exists.
+        $id = $writesApi ? $this->_storedID() : 0;
+        $offBy = $bySignIn && 1 !== self::_flag($this->get('api'))
+            ? self::API_OFF_BY_SIGN_IN
+            : '';
+        if ($id < 1) {
+            if ($whole) {
+                unset($this->data['apiOffBy']);
+            }
+            // The column starts as '', so only a sign-in has to name it.
+            if ($writesApi && '' !== $offBy && self::_hasApiOffBy()) {
+                parent::set('apiOffBy', $offBy);
+            }
+            // Before the row is written, so a refusal leaves no half-made user.
+            $this->assertAssignable();
+            return parent::save();
+        }
+        // Before the transaction: they are no part of what is locked.
+        $hasOffBy = self::_hasApiOffBy();
+        $mayDecide = $bySignIn || 1 === self::_flag($this->get('api')) || Authorization::coversAccount($id);
+        $fields = $this->databaseFields;
+        try {
+            return $this->_withApiLock(function () use ($id, $whole, $bySignIn, $offBy, $hasOffBy, $mayDecide) {
+                $row = self::_lockedApi($id, $hasOffBy);
+                if (null !== $row) {
+                    // Never over an off by an administrator, also when a new
+                    // account has the name of one that exists.
+                    if ($bySignIn && 0 === $row['api']
+                        && self::API_OFF_BY_SIGN_IN !== ($row['apiOffBy'] ?? '')
+                    ) {
+                        parent::set('api', 0);
+                        $offBy = '';
+                    }
+                    // An off that was off already is no refused change. But a
+                    // caller with less access does not decide that it stays off.
+                    if (!$mayDecide && 0 === $row['api']) {
+                        $offBy = $row['apiOffBy'] ?? '';
+                    }
+                    if (!$whole) {
+                        // parent::save() writes what differs from this.
+                        $this->original = $row + $this->original;
+                    }
+                }
+                if ($hasOffBy) {
+                    parent::set('apiOffBy', $offBy);
+                } else {
+                    unset($this->databaseFields['apiOffBy']);
+                }
+                $this->assertAssignable($row['api'] ?? null);
+                return parent::save();
+            });
+        } catch (\PDOException $e) {
+            // Inside a caller's transaction the caller's work is gone too, so
+            // the error is the caller's, which runs it again (#3437).
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            self::logFault($e->getMessage());
+            return false;
+        } finally {
+            $this->databaseFields = $fields;
         }
     }
     /**
@@ -1645,10 +2173,10 @@ class User extends FOGController
         return $typeIsValid && in_array($type, [0, 1]);
     }
     /**
-     * The sign-in source, API-only, or account type that the password sign-in
-     * refuses, that this save newly sets on an account that exists. The three guards
-     * below judge exactly these, and only they need the last-administrator
-     * lock.
+     * The sign-in source, API-only, disabled, or account type that the password
+     * sign-in refuses, that this save newly sets on an account that exists. The
+     * four guards below judge exactly these, and only they need the
+     * last-administrator lock.
      *
      * Compared with the stored row, not with isDirty() alone: set() marks a
      * field dirty when it holds the same value. A change that only gives a
@@ -1658,7 +2186,7 @@ class User extends FOGController
      *
      * @return array the changes for Authorization::adminExistsGiven():
      *               'authSources' => [id => source], 'apiOnly' => [id => true],
-     *               'types' => [id => type]
+     *               'disabled' => [id => true], 'types' => [id => type]
      */
     private function _signInTaken()
     {
@@ -1668,6 +2196,7 @@ class User extends FOGController
             ? trim((string)$this->get('authsource'))
             : '';
         $apiOnly = ($whole || $this->isDirty('apionly')) && $this->isAPIOnly();
+        $disabled = ($whole || $this->isDirty('disabled')) && $this->isDisabled();
         $type = 0;
         $typeBlocks = false;
         if ($whole || $this->isDirty('type')) {
@@ -1676,12 +2205,14 @@ class User extends FOGController
             $asked = $type;
             $typeBlocks = !self::typeSignsIn($asked);
         }
-        if ('' === $source && !$apiOnly && !$typeBlocks) {
+        if ('' === $source && !$apiOnly && !$disabled && !$typeBlocks) {
             return [];
         }
         $id = $this->_storedID();
+        // Every column: a database that has not yet run gh3158-user-disabled
+        // has no uDisabled to name.
         $rows = $id < 1 ? [] : self::_accountRows(
-            'SELECT `uAuthSource`, `uAPIOnly`, `uType` FROM `users` WHERE `uId` = :value',
+            'SELECT * FROM `users` WHERE `uId` = :value',
             $id
         );
         $taken = [];
@@ -1693,6 +2224,9 @@ class User extends FOGController
         }
         if ($apiOnly && 0 === (int)$rows[0]['uAPIOnly']) {
             $taken['apiOnly'] = [$id => true];
+        }
+        if ($disabled && 0 === (int)($rows[0]['uDisabled'] ?? 0)) {
+            $taken['disabled'] = [$id => true];
         }
         if ($typeBlocks && $type !== (int)$rows[0]['uType']) {
             $taken['types'] = [$id => $type];
@@ -1783,6 +2317,32 @@ class User extends FOGController
         Authorization::assertLocalAdminRemains(
             ['apiOnly' => $taken['apiOnly']]
         );
+    }
+    /**
+     * Refuses a disable that locks someone out (#3158 U5a).
+     *
+     * On save() for the reason the two guards above are: users.uDisabled is
+     * an ordinary field, so the edit page, a REST PUT /fog/user/{id}, the CSV
+     * import and a plugin all reach it here. Authorization::assertMayDisable()
+     * refuses a user turning off their own account, and turning off the last
+     * enabled administrator.
+     *
+     * A new account cannot lock anybody out, so it may be created disabled.
+     * Enabling only ever gives a way in back. A new object with a taken name
+     * is judged as that account, for the reason given on the auth-source
+     * guard.
+     *
+     * @param array $taken the answer of _signInTaken()
+     *
+     * @throws \Exception when the disable is refused
+     * @return void
+     */
+    private function _assertDisableAllowed(array $taken)
+    {
+        if (empty($taken['disabled'])) {
+            return;
+        }
+        Authorization::assertMayDisable(key($taken['disabled']));
     }
     /**
      * Refuses to give the last administrator who can sign in, or the last one
@@ -1898,22 +2458,5 @@ class User extends FOGController
                 'usergroupID'
             )
         );
-    }
-    /**
-     * Removes the item from the database.
-     *
-     * @param string $key the key to remove
-     *
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        // Funnel through the cascade authority so user-keyed associations
-        // (native roleUserAssoc, site plugin siteUserAssoc)
-        // are cleared via DELETEMASS_API on every delete path. deletemass also
-        // deletes the user row; the trailing parent::destroy() is a harmless
-        // no-op that preserves the audit-log/history entry.
-        Route::deletemass('user', ['id' => $this->get('id')]);
-        return parent::destroy($key);
     }
 }

@@ -9,7 +9,8 @@
  * from that connection's session status. It checks that:
  *  - on a node the pass sends none;
  *  - on the main server the same pass sends at least one (the sweeps of
- *    tasks that can never run), so the count proves something.
+ *    tasks that can never run), so the count proves something;
+ *  - only the main server connects to the TFTP host for the U-Boot files.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
  * fog_nodereport_ts_<pid>.
@@ -72,6 +73,31 @@ $pdo->exec(
     . " VALUES (1, 'orphan', 4242, $queued, 1)"
 );
 
+// A scheduled task that is not due: without one the pass ends before the TFTP
+// files.
+$pdo->exec(
+    'INSERT INTO `scheduledTasks` (`stID`, `stName`, `stType`, `stTaskTypeID`, `stGroupHostID`, `stDateTime`)'
+    . " VALUES (1, 'later', 'S', 1, 4242, " . (time() + 86400) . ')'
+);
+/** Counts the connects, and refuses them. */
+class TsSsh extends \FOG\Net\FOGSSH
+{
+    /** @var int */
+    public static $connects = 0;
+
+    public function connect($host = '', $port = 0, $autologin = true, $connectmethod = 'ssh2_connect')
+    {
+        self::$connects++;
+        return false;
+    }
+}
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', new TsSsh());
+/** The connects since the start. */
+function tsConnects(): int
+{
+    return TsSsh::$connects;
+}
+
 /**
  * Writes the application's connection has sent: its own session status.
  */
@@ -113,7 +139,9 @@ $t->check(
     'and left the orphan task alone',
     $queued === (int)$pdo->query('SELECT `taskStateID` FROM `tasks` WHERE `taskID` = 1')->fetchColumn()
 );
+$t->check('and did not connect to the TFTP host', 0 === tsConnects());
 $onMaster = tsPass(false);
+$t->check('the main server does connect to it', 1 === tsConnects());
 $t->check('a pass on the main server sends writes (the sweeps)', $onMaster > 0);
 $t->check(
     'and marks the orphan task failed',

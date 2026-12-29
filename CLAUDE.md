@@ -171,8 +171,9 @@ Net effect: a typical commit will often include `messages.pot` + `.po` churn and
 
 ### Why `FOG_VERSION` is not written on a branch
 
-`FOG_VERSION` is `git rev-list master..HEAD --count` put through
-`.githooks/lib/fog-version.sh` — a property of the commit graph. Anything that
+`FOG_VERSION` ends in a commit count from `.githooks/lib/fog-version.sh`.
+On `working-*` the count starts at the 1.6.0 release commit, so a release never
+lowers it (#3648). It is a property of the commit graph. Anything that
 writes it into a *tracked* file makes every branch open at the same time hold a
 **different value on the same line**, and each merge then leaves the others with
 a hand-resolved conflict on `System.php` before they can be updated (which the
@@ -257,7 +258,9 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   8.3, 8.4 and 8.5, mysql:8.0 and mysql:9 run nightly in fog-workflows'
   `fogproject-nightly.yml`, with README badges, and in the stable release
   gate. Which checks a pull request runs depends on its diff (see the path
-  filter below).
+  filter below). In a pull request and in the queue, the suite and each
+  database leg run in parts, on several machines (see **CI runs the tests in
+  parts**).
   `regenerate / …` is deliberately *not* required: it is skipped on
   fork PRs, and requiring it would leave those unmergeable.
   `fogproject / upgrade from stable` was added on 2026-10-28. It builds a real
@@ -377,9 +380,33 @@ bug in the test. Fix the test; do not re-run the check until it goes green.
 (#2527: `fogupdater-update-source.test.sh` failed 35 of 160 loaded runs on the
 early-exit pipe rule.)
 
+### CI runs the tests in parts
+
+In a pull request and in the merge queue, `tests (PHP 7.4)` is two machines,
+`schema on mariadb:10.5` is five, and each other schema leg is four. A part is `FOG_TEST_PART=<part>/<parts> sh
+tests/run-all.sh`, and every test is in exactly one part
+(`tests/run-all-parts.test.sh`). `tests (PHP 7.4)` itself only reports: it fails
+unless every part succeeded. The nightly and the stable release gate run the
+suite in one piece.
+
+`tests/timings.txt` holds the seconds of each long test, without and with a
+database. It decides only which part a test is in. A new test needs no line
+there. When one part takes much longer than the others, copy the numbers from
+the "slowest tests" list at the end of the CI logs.
+
+The serial chain (`FOG_TEST_SERIAL`) of a part sets how long that part takes,
+because it uses one core. Keep a test out of it when it does not need it, and
+do not wait on a real clock in it when a hook can shorten the wait.
+
+CI does not load the PHP extensions that FOG never uses: the list is in
+fog-workflows' `fogproject-tests.yml`. If FOG or a test starts to use one of
+them, take it off that list first. Otherwise the test skips and reads as a
+pass.
+
 ### The `phpstan` check is two passes — run both, unscoped
 
-One check-run named `phpstan`, one job, **two steps**. Run both before pushing:
+One required check named `phpstan`, **two passes on two machines**. Run both
+before pushing:
 
 ```
 vendor/bin/phpstan analyse --memory-limit=2G --no-progress
@@ -388,9 +415,12 @@ vendor/bin/phpstan analyse -c phpstan-tests.neon --memory-limit=2G --no-progress
 
 `phpstan analyse <one file>` is not a smaller version of either. Naming a path
 overrides the config's own `paths`, so a scoped run skips the whole `tests/`
-pass and passes for reasons the real command never touches. The two live in the
-same job on purpose: the ruleset requires the single context `phpstan`, so
-neither pass can be required without the other.
+pass and passes for reasons the real command never touches. In CI each pass is
+one leg of the `phpstan_pass` job. The job `phpstan` holds the required name
+and only reports. It always runs, because a required job that is skipped counts
+as success. It fails unless both legs succeeded, or were skipped on purpose
+(the path filter, or a commit that `regenerate` pushed). So neither pass can
+be required without the other.
 
 The second pass analyzes `tests/` against `phpstan-tests-baseline.neon`, and
 **that baseline counts occurrences, not lines.** Adding a second use of an
@@ -607,6 +637,24 @@ Hand-edit `openapi.class.php` in the same commit:
 | added or renamed a route alias, or an optional trailing segment | the prose on the affected operation — aliases are collapsed to one documented path deliberately |
 | added a field to a special request body (e.g. the task body) | the literal property list in `_classPaths()` |
 
+v1 and v2 are frozen (ADR 0050). `tests/openapi-versioned-frozen.test.php` fails on
+a change that is not an addition. It also fails until an addition is captured: run
+`php tests/openapi-versioned-frozen.test.php --capture` and commit the fixtures in the
+same pull request. A new writable model field also needs an entry in
+`V2Entity::ADDED`, or every v2 `PUT` breaks.
+
+**A change to the v2 document must also be known to fog-sdk.** On a `working-*` pull
+request, the advisory check `fog-sdk knows the v2 API` runs fog-sdk's generator (branch
+`dev`) on the new document. It does not block the merge. It is red in three cases:
+
+- The generator refuses a new item.
+- A new route does not reach a client (TypeScript, Python or PowerShell).
+- A new field does not reach the TypeScript or Python client. PowerShell has no types for fields.
+
+When it is red, teach `spec/generators/v2` in FOGProject/fog-sdk as part of the same work.
+Merge that to fog-sdk's `dev`, then run the check again. A gap that is merged stops
+fog-sdk's nightly spec update.
+
 Two standing rules:
 
 - If a commit touches `route.class.php` and not `openapi.class.php`, say in the message why no
@@ -757,6 +805,8 @@ reasoning and the rejected alternatives:
 - **Translation**: `_('string')` inline, with the whole phrase as one msgid. Never build a label from translated fragments. Do not read or add `$foglang` keys. `text.php` keeps only the language names and the keys old plugins read. `tests/no-foglang-reads-in-core.test.php` refuses any other use
 - **Newer files**: `declare(strict_types=1)` at top; older files do not have this — don't add it retroactively
 - **`getManager()`**: still the way to reach a model's manager, unchanged
+- **Conditional fields**: declare a field that depends on another field with `FOGPageRender::fieldWhen()`, and enforce
+  it in the model with `$databaseFieldsRequiredWhen`. No show-and-hide handler. See `docs/development/conditional-fields.md`
 
 ### Button color and alignment
 
@@ -767,8 +817,10 @@ button stand out — pick the one that matches what kind of action it is.
 |---|---|---|
 | Create / Update / Add / commit the card | `btn btn-primary float-end` | **right** |
 | Destructive (Delete, Remove selected, Cancel task) | `btn btn-danger float-start` | **left** |
+| Breaks something that works now (Rotate secret, Apply rules now) | `btn btn-warning float-start` | **left**, after the destructive button. A button of its own, never in a menu |
+| Acts on the ticked rows of a table (Enable, Approve, Edit selected) | `btn btn-secondary float-start` | **left**, after the amber one |
 | Cancel / dismiss in a modal | `btn btn-outline-secondary float-start` | left |
-| Genuinely different operation (Resume, Pause, Reset token) | `btn btn-success` / `btn-warning` | per case |
+| Genuinely different operation (Resume, Pause, Reset token beside its field) | `btn btn-success` / `btn-warning` | per case |
 | File "Browse" prefix inside an `input-group` | `btn btn-info` (via `makeLabel`) | n/a |
 
 **Why destructive goes left:** most people click with their right hand, so
@@ -779,8 +831,31 @@ deliberate travel. Being explicit and purposeful is the point.
 Anything sitting to its left is `btn btn-secondary`. Two blues touching read as
 one wide button, so the supporting action must be visibly a lesser one. The
 reference pair is an association tab: `[Create New X (secondary)][Add selected
-(primary)]`, and the host MAC table repeats it: `[Add New MAC Address
-(secondary)][Mark selected… (primary split)]`.
+(primary)]`.
+
+**The buttons on one side of a row are joined.** They touch, and only the outer
+corners of the run are round. "Joined button rows" in `fog-default-ui.scss`
+does this for every `float-start` and `float-end` button, in core and plugins,
+and it skips hidden buttons. So put no `ms-*` or `me-*` on such a button
+(`tests/joined-button-rows.test.php` refuses it), and do not nest one
+`.btn-group` in another. Two or more grays in one run, or two or more reds,
+are drawn as outlines by the same rule: keep `btn-secondary` and `btn-danger`
+in the markup.
+
+**A list groups related actions under one button.** `FOGPage::makeActionGroup()`
+takes the actions that the user may use: the first is the button, the rest are its
+menu. On the left: Delete selected alone, then Edit (what changes the ticked rows).
+On the right: Deploy (the tasks) beside Add. Do not add one more button beside them.
+Draw the row with `FOGPage::actionBox()`, which adds the "Select one or more rows
+first" hint; an action that needs another selection carries its own `data-hint`.
+
+**A table in a card or a tab follows the same rule.** The right side holds only what
+makes or fetches something new. The host MAC table is the reference: `[Delete selected
+(danger)][Mark selected image ignore | v (secondary group)]` on the left, `[Add New MAC
+Address (primary)]` on the right. A user's OAuth Clients table has the amber button too:
+`[Delete selected][Rotate secret][Enable selected | v]` and `[Create Client]`. A script that
+turns these buttons off or on outside a table event calls `fogSyncActionBox(table)` after
+it, which sets the arrow of the menu. `tests/card-table-buttons.test.php` pins each row.
 
 Watch the emission order, and check what the *container* is first — **floats do
 nothing inside a flex container**, and most of the containers here are flex:

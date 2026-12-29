@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Items\StorageNode;
 
 /**
  * File Delete Queue handler class (informative).
@@ -26,6 +27,12 @@ use FOG\Base\FOGManagerController;
  */
 class FileDeleteQueueManager extends FOGManagerController
 {
+    /**
+     * A queue row `f` that Recently Deleted holds (#3158): its hold names an
+     * entry that still exists. heldIDs() reads it; claim() takes its negation.
+     */
+    const HELD = '`f`.`fdqHoldDoID` IS NOT NULL AND EXISTS (SELECT 1 FROM `deletedObjects` `d`'
+        . ' WHERE `d`.`doID` = `f`.`fdqHoldDoID`)';
     /**
      * The base table name.
      *
@@ -42,22 +49,105 @@ class FileDeleteQueueManager extends FOGManagerController
     public function cancel($filedeletequeueids)
     {
         $canceled = self::getCancelledState();
+        $this->finish($filedeletequeueids, (int)$canceled);
+    }
+
+    private function finish($ids, int $state): void
+    {
+        $ids = array_values(array_map('intval', (array)$ids));
+        if (!$ids) {
+            return;
+        }
         $notComplete = self::fastmerge(
             (array)self::getQueuedStates(),
             (array)self::getProgressState()
         );
-        $findWhere = [
-            'id' => (array)$filedeletequeueids,
-            'stateID' => $notComplete
-        ];
-        $this->update(
-            $findWhere,
-            '',
-            [
-                'completedTime' => self::storageNow(),
-                'stateID' => $canceled
-            ]
+        self::$DB->transaction(function () use ($ids, $state, $notComplete): void {
+            $this->update(
+                ['id' => $ids, 'stateID' => $notComplete],
+                '',
+                ['completedTime' => self::storageNow(), 'stateID' => $state]
+            );
+            $query = self::$DB->link()->prepare(
+                'DELETE t FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID = t.fdtQueueID'
+                . ' WHERE q.fdqState = ? AND q.fdqID IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+            );
+            $query->execute(array_merge([$state], $ids));
+        });
+    }
+
+    /** Null denotes legacy work, while an empty array completes a bound row. */
+    public function pendingTargets(int $id): ?array
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT q.fdqTargetsBound, t.fdtNodeID, t.fdtPoolID, t.fdtUUID, t.fdtRoot'
+            . ' FROM fileDeleteQueue q LEFT JOIN fileDeleteTargets t ON t.fdtQueueID = q.fdqID AND t.fdtDone IS NULL'
+            . ' WHERE q.fdqID = ? AND q.fdqState = ? ORDER BY t.fdtNodeID'
         );
+        $query->execute([$id, self::getProgressState()]);
+        $rows = $query->fetchAll(\PDO::FETCH_ASSOC);
+        if (!$rows) {
+            return [];
+        }
+        return !(int)$rows[0]['fdqTargetsBound'] ? null : (null === $rows[0]['fdtNodeID'] ? [] : $rows);
+    }
+
+    public function finishTarget(int $id, int $nodeID): void
+    {
+        $query = self::$DB->link()->prepare(
+            'UPDATE fileDeleteTargets SET fdtDone = ? WHERE fdtQueueID = ? AND fdtNodeID = ? AND fdtDone IS NULL'
+        );
+        $query->execute([self::storageNow(), $id, $nodeID]);
+    }
+    /**
+     * The rows of these ids that Recently Deleted holds (#3158): a hold that
+     * names an entry that still exists. A hold that names a gone entry is
+     * released, for a server without the foreign key that clears it.
+     *
+     * @param int[] $ids the queue row ids
+     *
+     * @throws \PDOException when the hold cannot be read: the caller deletes
+     *                       nothing (fails closed)
+     *
+     * @return array id => true
+     */
+    public function heldIDs(array $ids)
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if (!$ids) {
+            return [];
+        }
+        $st = self::$DB->link()->prepare(
+            'SELECT `f`.`fdqID` FROM `fileDeleteQueue` `f`'
+            . ' WHERE `f`.`fdqID` IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+            . ' AND ' . self::HELD
+        );
+        $st->execute($ids);
+        return array_fill_keys(array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)), true);
+    }
+    /**
+     * Marks a row in progress, only while it is still queued and not held
+     * (#3158). One statement, so a restore that cancels the row and this
+     * claim cannot both win.
+     *
+     * @param int $id the queue row id
+     *
+     * @throws \PDOException when the row cannot be read: the caller deletes
+     *                       nothing (fails closed)
+     *
+     * @return bool whether this caller now holds the row
+     */
+    public function claim($id)
+    {
+        $queued = array_values(array_map('intval', (array)self::getQueuedStates()));
+        $st = self::$DB->link()->prepare(
+            'UPDATE `fileDeleteQueue` `f` SET `f`.`fdqState` = ?'
+            . ' WHERE `f`.`fdqID` = ? AND `f`.`fdqState` IN ('
+            . implode(',', array_fill(0, count($queued), '?')) . ')'
+            . ' AND NOT (' . self::HELD . ')'
+        );
+        $st->execute(array_merge([(int)self::getProgressState(), (int)$id], $queued));
+        return 1 === $st->rowCount();
     }
     /**
      * Completes the passed tasks
@@ -68,51 +158,7 @@ class FileDeleteQueueManager extends FOGManagerController
      */
     public function complete($filedeletequeueids)
     {
-        $completed = self::getCompleteState();
-        $notComplete = self::fastmerge(
-            (array)self::getQueuedStates(),
-            (array)self::getProgressState()
-        );
-        $findWhere = [
-            'id' => (array)$filedeletequeueids,
-            'stateID' => $notComplete,
-        ];
-        $this->update(
-            $findWhere,
-            '',
-            [
-                'completedTime' => self::storageNow(),
-                'stateID' => $completed
-            ]
-        );
-    }
-    /**
-     * Marks a row in progress, only while it is still queued or in progress.
-     * One statement, so a cancel and this claim cannot both win. A row that
-     * is in progress already is one that a stopped worker left.
-     *
-     * @param int $id the queue row id
-     *
-     * @throws \PDOException when the row cannot be read: nothing is deleted
-     *
-     * @return bool whether the caller may delete the files of the row
-     */
-    public function claim($id)
-    {
-        $progress = (int)self::getProgressState();
-        $statement = self::$DB->link()->prepare(
-            'UPDATE `fileDeleteQueue` SET `fdqState` = ? WHERE `fdqID` = ? AND `fdqState` IN ('
-            . implode(',', array_map('intval', (array)self::getQueuedStates())) . ')'
-        );
-        $statement->execute([$progress, (int)$id]);
-        if (1 === $statement->rowCount()) {
-            return true;
-        }
-        $statement = self::$DB->link()->prepare(
-            'SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqID` = ? AND `fdqState` = ?'
-        );
-        $statement->execute([(int)$id, $progress]);
-        return 1 === (int)$statement->fetchColumn();
+        $this->finish($filedeletequeueids, (int)self::getCompleteState());
     }
     /**
      * Takes back the queued deletes of snapin files that are about to be
@@ -134,83 +180,131 @@ class FileDeleteQueueManager extends FOGManagerController
      * leaves the queue as it was. Only a row that the worker takes in between
      * is found by the second look.
      *
-     * @param string[] $files      the file names the upload writes
-     * @param int      $group      the storage group of the upload
-     * @param string   $ip         the address of the upload's node
-     * @param string   $snapinpath the snapin path of the upload's node
+     * A row that Recently Deleted holds stays: its entry still needs it, and
+     * claim() does not take it. Ask heldSnapinFile() first: the row would
+     * delete the new file when its entry goes.
+     *
+     * Two storage nodes can use one snapin folder, and FOG cannot see that. So
+     * a waiting delete is canceled in every storage group, with the names
+     * compared as in Snapin::fileNamedAnywhere() (#4177). A file can then stay
+     * behind on a separate node. A running delete refuses only at the place of
+     * the upload: it must not stop an upload to another node.
+     *
+     * @param string[] $files  the file names the upload writes
+     * @param int[]    $groups the storage groups with a node at the place of
+     *                         the upload (StoragePaths::snapinPlaces()), for
+     *                         the refusal
      *
      * @throws \PDOException when the queue cannot be read or written
      *
      * @return string|null the first file whose delete is in progress, or null
      */
-    public function releaseSnapinFiles(
-        array $files,
-        int $group,
-        string $ip,
-        string $snapinpath
-    ): ?string {
-        // This file at this place. BINARY: the node's disk knows letter case
-        // and the collation does not. The place is the one of
-        // Snapin::fileNamedAtLocation().
-        $where = "LOWER(`fdqPathType`) = 'snapin' "
-            . "AND BINARY TRIM(LEADING '/' FROM `fdqPathName`) = BINARY :file "
-            . 'AND (`fdqStorageGroupID` = :group OR EXISTS ('
-            . 'SELECT 1 FROM `nfsGroupMembers` `n` '
-            . 'WHERE `n`.`ngmGroupID` = `fdqStorageGroupID` '
-            . 'AND `n`.`ngmHostname` = :ip '
-            . "AND TRIM(BOTH '/' FROM `n`.`ngmSnapinPath`) = :path))";
-        $place = [
-            ':group' => $group,
-            ':ip' => $ip,
-            ':path' => trim($snapinpath, '/')
-        ];
+    public function releaseSnapinFiles(array $files, array $groups): ?string
+    {
+        $where = self::_snapinWhere($groups);
+        $running = '`f`.`fdqState` = ' . (int)self::getProgressState();
         foreach ($files as $file) {
-            if ($this->_deleteRuns($where, $place + [':file' => $file])) {
+            if ($this->_rowMatches($running, $where, $file)) {
                 return $file;
+            }
+        }
+        $canceled = (int)self::getCancelledState();
+        $waiting = '`f`.`fdqState` IN (' . implode(',', array_map('intval', (array)self::getQueuedStates()))
+            . ') AND NOT (' . self::HELD . ')';
+        // PHP compares the names: no SQL function does it as plainPath() does.
+        $names = array_map([StorageNode::class, 'plainPath'], $files);
+        $rows = self::$DB->link()->prepare(
+            'SELECT `f`.`fdqID`, `f`.`fdqPathName` FROM `fileDeleteQueue` `f`'
+            . " WHERE LOWER(`f`.`fdqPathType`) = 'snapin' AND " . $waiting
+        );
+        $rows->execute();
+        $ids = [];
+        foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($id, $name)) {
+            if (in_array(StorageNode::plainPath((string)$name), $names, true)) {
+                $ids[] = (int)$id;
             }
         }
         // The state is in the WHERE, so a row the worker just took is not
         // marked canceled here. The second look below finds it.
-        $statement = self::$DB->link()->prepare(
-            'UPDATE `fileDeleteQueue` SET `fdqState` = :canceled, '
-            . '`fdqCompletedDate` = :completed WHERE `fdqState` IN ('
-            . implode(',', array_map('intval', (array)self::getQueuedStates()))
-            . ') AND ' . $where
+        $cancel = self::$DB->link()->prepare(
+            'UPDATE `fileDeleteQueue` `f` SET `f`.`fdqState` = ' . $canceled . ', '
+            . '`f`.`fdqCompletedDate` = :completed WHERE `f`.`fdqID` = :id AND ' . $waiting
         );
+        // The targets of a canceled row go with it, as in finish().
+        $forget = self::$DB->link()->prepare(
+            'DELETE `t` FROM `fileDeleteTargets` `t` JOIN `fileDeleteQueue` `f` ON `f`.`fdqID` = `t`.`fdtQueueID`'
+            . ' WHERE `f`.`fdqState` = ' . $canceled . ' AND `f`.`fdqID` = :id'
+        );
+        self::$DB->transaction(static function () use ($ids, $cancel, $forget): void {
+            foreach ($ids as $id) {
+                $cancel->execute([':id' => $id, ':completed' => self::storageNow()]);
+                $forget->execute([':id' => $id]);
+            }
+        });
         foreach ($files as $file) {
-            $statement->execute(
-                $place + [
-                    ':file' => $file,
-                    ':canceled' => (int)self::getCancelledState(),
-                    ':completed' => self::storageNow()
-                ]
-            );
-        }
-        foreach ($files as $file) {
-            if ($this->_deleteRuns($where, $place + [':file' => $file])) {
+            if ($this->_rowMatches($running, $where, $file)) {
                 return $file;
             }
         }
         return null;
     }
     /**
-     * Whether a row that matches is in progress. Impure: the worker changes
-     * the answer between two calls.
+     * The first of these snapin files whose queued delete Recently Deleted
+     * holds.
      *
-     * @param string $where the condition of releaseSnapinFiles()
-     * @param array  $place its parameters
+     * Snapin::assertFileFree() finds most of them by the saved copy of the
+     * entry. An entry with a damaged copy names no file there, but its row
+     * here still does, and it deletes the file when the entry is purged.
+     *
+     * @param string[] $files  the file names the upload writes
+     * @param int[]    $groups as for releaseSnapinFiles()
+     *
+     * @throws \PDOException when the queue cannot be read
+     *
+     * @return string|null
+     */
+    public function heldSnapinFile(array $files, array $groups): ?string
+    {
+        $where = self::_snapinWhere($groups);
+        foreach ($files as $file) {
+            if ($this->_rowMatches(self::HELD, $where, $file)) {
+                return $file;
+            }
+        }
+        return null;
+    }
+    /**
+     * The condition on a queue row `f` for one snapin file, :file, at a place.
+     *
+     * @param int[] $groups the storage groups with a node at the place
+     *
+     * @return string
+     */
+    private static function _snapinWhere(array $groups): string
+    {
+        // BINARY: the node's disk knows letter case and the collation does not.
+        return "LOWER(`f`.`fdqPathType`) = 'snapin' "
+            . "AND BINARY TRIM(LEADING '/' FROM `f`.`fdqPathName`) = BINARY :file "
+            . 'AND `f`.`fdqStorageGroupID` IN (' . implode(',', array_map('intval', $groups)) . ')';
+    }
+    /**
+     * Whether a row for this file meets a condition. Impure: the worker
+     * changes the answer between two calls.
+     *
+     * @param string $condition the condition on the row `f`
+     * @param string $where     _snapinWhere()
+     * @param string $file      the file name
      *
      * @phpstan-impure
      *
      * @return bool
      */
-    private function _deleteRuns(string $where, array $place): bool
+    private function _rowMatches(string $condition, string $where, string $file): bool
     {
         $statement = self::$DB->link()->prepare(
-            'SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqState` = '
-            . (int)self::getProgressState() . ' AND ' . $where
+            'SELECT COUNT(*) FROM `fileDeleteQueue` `f` WHERE ' . $condition . ' AND ' . $where
         );
-        $statement->execute($place);
+        $statement->execute([':file' => $file]);
         $count = (int)$statement->fetchColumn();
         $statement->closeCursor();
         return $count > 0;

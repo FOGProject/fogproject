@@ -72,6 +72,11 @@ nothing anywhere to say so.
    installer loop was already over every unit file, so this needed no new
    substitution.
 
+   Amended 2026-12-28 (#4185): it also writes to the script store
+   ([ADR 0047](0047-the-scripts-fos-runs-as-root-live-on-the-fog-server.md)),
+   where it removes the folder of a storage group that ages out of Recently
+   Deleted. The web user can write there, so the daemon needs no more rights.
+
 3. **`RETENTIONGLOBALENABLED`, not `RETENTIONRUNNERGLOBALENABLED`.** The other
    three keys name the runner because they configure the process — its log, its
    tty, its cycle. This one names the feature because that is what it turns off.

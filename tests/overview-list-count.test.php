@@ -222,7 +222,7 @@ $t->check(
 );
 $t->check(
     'every endpoint reads the host scope or the kind scope',
-    false !== strpos($method($read('src/Pages/HostManagement.php'), 'public function getOverviewPingHosts()'), "scopedObjectWhere('host'")
+    false !== strpos($method($read('src/Pages/HostManagement.php'), 'public function getOverviewPingHosts()'), "RouteQuery::_requestScopeWhere('host'")
     && false !== strpos($method($read('src/Pages/ImageManagement.php'), 'public function getOverviewHosts()'), "scopedObjectWhere('host'")
     && false !== strpos($method($read('src/Pages/SnapinManagement.php'), 'public function getOverviewHosts()'), "scopedObjectWhere('host'")
     && false !== strpos($method($read('src/Pages/SoftwareManagement.php'), 'public function getOverviewHosts()'), "scopedObjectWhere('host'")

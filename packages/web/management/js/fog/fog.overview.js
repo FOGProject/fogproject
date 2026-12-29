@@ -20,7 +20,10 @@
  *     pane request; selection matches id and kind) and `badgeClass` (one of
  *     text-bg-danger, text-bg-warning, text-bg-secondary; with the badge
  *     value 0 no badge shows).
- * The returned object has selectedId(), selectedKind() and filters().
+ * The returned object has selectedId(), selectedKind() and filters(). After the
+ * page changed an item, reload() loads the list and the open pane again, and
+ * select(id, kind) opens that item and loads the list again. When the item is not
+ * in the list, select() first clears the search and the filters that can hide it.
  *
  * Each page keeps its own pane code and its own poll. It passes onPane(id),
  * called after a pane's HTML is inserted, and uses the returned selectedId()
@@ -54,7 +57,9 @@
                 },
                 filters: function() {
                     return {};
-                }
+                },
+                reload: function() {},
+                select: function() {}
             };
         }
         var prefix = root.attr('id'),
@@ -338,7 +343,25 @@
             selectedKind: function() {
                 return selectedKind;
             },
-            filters: filterValues
+            filters: filterValues,
+            // loadList(true) keeps the scroll position of the list.
+            reload: function() {
+                loadList(true);
+                if (selectedId) {
+                    loadPane(selectedId);
+                }
+            },
+            select: function(id, kind) {
+                var shown = $('#' + prefix + '-list a[data-id="' + id + '"]').filter(function() {
+                    return ($(this).attr('data-kind') || '') === (kind || '');
+                });
+                if (!shown.length) {
+                    $('#' + prefix + '-search').val('');
+                    filterSelects().val('0');
+                }
+                selectItem(id, kind);
+                loadList(true);
+            }
         };
     };
 
@@ -489,5 +512,60 @@
             }
         }
         $(legendSel).html(legend.join(' &nbsp; '));
+    };
+    // Whether DataTables has built the table. ready() is not the test for
+    // that: on a server-side grid it stays false when the first request fails.
+    function gridIsBuilt(table) {
+        return table.settings()[0].bInitialised;
+    }
+    // Reloads a pane grid. registerTable() builds the table only after the
+    // saved layout loads, and a reload before that throws, so wait then.
+    $.fogOverview.reloadGrid = function(table, done) {
+        if (gridIsBuilt(table)) {
+            table.ajax.reload(done, false);
+            return;
+        }
+        table.ready(function() {
+            table.ajax.reload(done, false);
+        });
+    };
+    // Tears down a pane grid before its markup goes. destroy() throws on a
+    // table that is not built yet, and an answer that comes after it throws
+    // too, so wait for the open request. Replacing the pane removes the event
+    // handlers of its nodes: take the grid out of the pane first. The whole
+    // wrapper goes, if there is one: DataTables still lays it out.
+    $.fogOverview.destroyGrid = function(table) {
+        function isBusy() {
+            var request = table.settings()[0].jqXHR;
+            return !gridIsBuilt(table) || (request && request.readyState !== 4);
+        }
+        if (!isBusy()) {
+            table.destroy();
+            return;
+        }
+        $(table.table().container() || table.table().node()).detach();
+        // xhr fires before the rows are drawn, for a failed request too.
+        table.on('xhr', function() {
+            setTimeout(function() {
+                if (!isBusy()) {
+                    table.destroy();
+                }
+            }, 0);
+        });
+    };
+    // A paged grid inside an Overview pane. The pane owns its lifetime and
+    // reloads it with reloadGrid() on its usual refresh.
+    $.fogOverview.registerGrid = function(selector, node, sub, id, options) {
+        return $(selector).registerTable(null, $.extend({
+            scroller: false,
+            select: false,
+            serverSide: true,
+            processing: true,
+            ajax: {
+                url: '../management/index.php?node=' + node + '&sub=' + sub
+                    + (id ? '&id=' + encodeURIComponent(id) : ''),
+                type: 'POST'
+            }
+        }, options));
     };
 })(jQuery);

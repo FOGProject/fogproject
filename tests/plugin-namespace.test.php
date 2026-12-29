@@ -303,7 +303,7 @@ $ext = rtrim(FOG_PLUGIN_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
 $derivations = [
     // Bundled root.
     $base . 'lib/plugins/ldap/src/Managers/LDAPManager.php' => 'ldap',
-    $base . 'lib/plugins/capone/src/Util/CaponeTasking.php' => 'capone',
+    $base . 'lib/plugins/location/src/Util/ScopeMigration.php' => 'location',
     $base . 'lib/plugins/ou/src/Pages/OUManagement.php' => 'ou',
     // External root.
     $ext . 'alphaplugin/src/Items/Widget.php' => 'alphaplugin',

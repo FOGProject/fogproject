@@ -57,6 +57,27 @@ use FOG\Auth\Authorization;
 class SnapinStats extends WindowedStats
 {
     /**
+     * How many snapins the failures chart names.
+     *
+     * @var int
+     */
+    const TOP_N = 8;
+
+    /**
+     * The condition of a run that failed. See the class docblock.
+     *
+     * @var string
+     */
+    const FAILED = '`st`.`stReturnCode` <> 0';
+
+    /**
+     * The name of a run's snapin: its id when the snapin is gone.
+     *
+     * @var string
+     */
+    const LABEL = "COALESCE(NULLIF(`snapins`.`sName`, ''), CONCAT('#', `st`.`stSnapinID`))";
+
+    /**
      * The joins every statement here shares.
      *
      * A snapin task knows its snapin by id and its host only through the
@@ -128,7 +149,7 @@ class SnapinStats extends WindowedStats
         return "SELECT " . self::daySlot('`st`.`stCompleteDate`') . " AS `d`, COUNT(*) AS `c`
                   FROM `snapinTasks` AS `st`" . self::_siteJoin() . "
                  WHERE `st`.`stCompleteDate` BETWEEN :start AND :end
-                   AND `st`.`stReturnCode` <> 0" . self::_siteSql() . "
+                   AND " . self::FAILED . self::_siteSql() . "
                  GROUP BY " . self::daySlot('`st`.`stCompleteDate`');
     }
 
@@ -191,20 +212,59 @@ class SnapinStats extends WindowedStats
      */
     private static function _snapinRecentRunsSql($limit, $hostWhere)
     {
-        return "SELECT `snapinJobs`.`sjHostID` AS `hostID`,
-                       COALESCE(`hosts`.`hostName`, '') AS `hostName`,
-                       `st`.`stCompleteDate` AS `completed`,
-                       `st`.`stReturnCode` AS `code`
-                  FROM `snapinTasks` AS `st`
-                  LEFT OUTER JOIN `snapinJobs`
-                         ON `snapinJobs`.`sjID` = `st`.`stJobID`
-                  LEFT OUTER JOIN `hosts`
-                         ON `hosts`.`hostID` = `snapinJobs`.`sjHostID`
-                 WHERE `st`.`stSnapinID` = :snapinID
-                   AND `st`.`stCompleteDate` BETWEEN :start AND :end"
-                . (null === $hostWhere ? '' : " AND (" . $hostWhere . ")") . "
+        [$fields, $from, $where] = self::_recentRunSource($hostWhere, ':snapinID', ':start', ':end');
+        return "SELECT {$fields['hostID']} AS `hostID`, {$fields['hostName']} AS `hostName`,
+                       {$fields['completed']} AS `completed`, {$fields['code']} AS `code`
+                  FROM $from WHERE $where
                  ORDER BY `st`.`stCompleteDate` DESC, `st`.`stID` DESC
                  LIMIT " . max(1, (int)$limit);
+    }
+
+    /**
+     * The shared rows and window of a snapin's recent-run list.
+     *
+     * @return array{array<string, string>, string, string}
+     */
+    private static function _recentRunSource($hostWhere, string $snapin, string $start, string $end): array
+    {
+        return [
+            [
+                'id' => '`st`.`stID`',
+                'hostID' => '`snapinJobs`.`sjHostID`',
+                'hostName' => "COALESCE(`hosts`.`hostName`, '')",
+                'hostExists' => '`hosts`.`hostID`',
+                'completed' => '`st`.`stCompleteDate`',
+                'code' => '`st`.`stReturnCode`'
+            ],
+            '`snapinTasks` AS `st` LEFT OUTER JOIN `snapinJobs` ON `snapinJobs`.`sjID` = `st`.`stJobID`'
+                . ' LEFT OUTER JOIN `hosts` ON `hosts`.`hostID` = `snapinJobs`.`sjHostID`',
+            "`st`.`stSnapinID` = $snapin AND `st`.`stCompleteDate` BETWEEN $start AND $end"
+                . ($hostWhere === null ? '' : ' AND (' . $hostWhere . ')')
+        ];
+    }
+
+    /**
+     * The recent-run source for an Overview grid with server-side paging.
+     *
+     * @return array{array<string, string>, string, string}
+     */
+    public static function recentRunGridSource(
+        int $snapinID,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        ?string $hostWhere
+    ): array {
+        [$start, $end] = self::clamp($start, $end);
+        [$fields, $from, $where] = self::_recentRunSource(
+            $hostWhere,
+            (string)$snapinID,
+            "'" . self::storageBound($start) . "'",
+            "'" . self::storageBound($end) . "'"
+        );
+        $fields['host'] = "COALESCE(NULLIF({$fields['hostName']}, ''), CONCAT('#', {$fields['hostID']}), '')";
+        $fields['completedOrder'] = "CONCAT({$fields['completed']}, LPAD({$fields['id']}, 12, '0'))";
+        unset($fields['hostName']);
+        return [$fields, $from, "$snapinID > 0 AND $where"];
     }
 
     /**
@@ -214,13 +274,12 @@ class SnapinStats extends WindowedStats
      */
     private static function _failuresBySnapinSql()
     {
-        return "SELECT COALESCE(NULLIF(`snapins`.`sName`, ''),
-                       CONCAT('#', `st`.`stSnapinID`)) AS `snapin`,
+        return "SELECT " . self::LABEL . " AS `snapin`,
                        COUNT(*) AS `c`
                   FROM `snapinTasks` AS `st`
                   " . self::_joins() . "
                  WHERE `st`.`stCompleteDate` BETWEEN :start AND :end
-                   AND `st`.`stReturnCode` <> 0" . self::_siteSql() . "
+                   AND " . self::FAILED . self::_siteSql() . "
                  GROUP BY `snapin`
                  ORDER BY `c` DESC, `snapin` ASC";
     }
@@ -233,13 +292,14 @@ class SnapinStats extends WindowedStats
      * reads. MAX_ROWS + 1 so "there were more" is answerable without a
      * second COUNT.
      *
-     * @return string SQL taking :start and :end.
+     * @param string $where the condition of _graphWhere(), or ''
+     *
+     * @return string SQL taking :start and :end, and the binds of $where.
      */
-    private static function _runsSql()
+    private static function _runsSql($where = '')
     {
         return "SELECT `st`.`stID` AS `id`,
-                       COALESCE(NULLIF(`snapins`.`sName`, ''),
-                           CONCAT('#', `st`.`stSnapinID`)) AS `snapin`,
+                       " . self::LABEL . " AS `snapin`,
                        COALESCE(`hosts`.`hostName`, '') AS `hostName`,
                        `snapinJobs`.`sjHostID` AS `hostID`,
                        `st`.`stCompleteDate` AS `completed`,
@@ -249,9 +309,75 @@ class SnapinStats extends WindowedStats
                        `st`.`stState` AS `stateID`
                   FROM `snapinTasks` AS `st`
                   " . self::_joins() . "
-                 WHERE `st`.`stCompleteDate` BETWEEN :start AND :end" . self::_siteSql() . "
+                 WHERE `st`.`stCompleteDate` BETWEEN :start AND :end"
+                . ('' === $where ? '' : " AND ($where)") . self::_siteSql() . "
                  ORDER BY `st`.`stCompleteDate` DESC, `st`.`stID` DESC
                  LIMIT " . (self::MAX_ROWS + 1);
+    }
+
+    /**
+     * The condition for the runs behind a part of a graph.
+     *
+     * @param array              $graph the graph filter, see partWhere()
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     *
+     * @return array [SQL condition, binds]
+     */
+    private static function _graphWhere(
+        array $graph,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end
+    ) {
+        switch ($graph['graph']) {
+            case 'snapin-failures':
+                list($snapin, $binds) = self::partWhere(
+                    self::LABEL,
+                    $graph,
+                    $graph['other'] ? self::failuresBySnapin($start, $end) : []
+                );
+                return [self::FAILED . " AND $snapin", $binds];
+            case 'snapin-per-day':
+                return self::dayWhere(
+                    '`st`.`stCompleteDate`',
+                    $graph,
+                    self::readWindow(self::_runsPerDaySql(), $start, $end),
+                    $start,
+                    $end
+                );
+            case 'snapin-failed-per-day':
+                list($day, $binds) = self::dayWhere(
+                    '`st`.`stCompleteDate`',
+                    $graph,
+                    self::readWindow(self::_failuresPerDaySql(), $start, $end),
+                    $start,
+                    $end
+                );
+                return [self::FAILED . " AND $day", $binds];
+        }
+
+        return self::NO_ROWS;
+    }
+
+    /**
+     * The runs of a request, and one more when the limit cuts them.
+     *
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     * @param array              $graph the graph filter, or []
+     *
+     * @return array
+     */
+    private static function _rows(
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        array $graph = []
+    ) {
+        list($where, $binds) = [] === $graph
+            ? ['', []]
+            : self::_graphWhere($graph, $start, $end);
+
+        return self::readWindow(self::_runsSql($where), $start, $end, $binds);
     }
 
     /**
@@ -297,28 +423,19 @@ class SnapinStats extends WindowedStats
      *
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
-     * @param int                $limit how many snapins keep their own entry
      *
-     * @return array Ordered list of ['snapin' => string, 'count' => int].
+     * @return array Ordered list, as topN() returns it.
      */
     public static function failuresBySnapin(
         \DateTimeInterface $start,
-        \DateTimeInterface $end,
-        $limit = 10
+        \DateTimeInterface $end
     ) {
-        $top = self::topN(
+        return self::topN(
             self::readWindow(self::_failuresBySnapinSql(), $start, $end),
             'snapin',
             'c',
-            $limit
+            self::TOP_N
         );
-
-        $out = [];
-        foreach ($top as $row) {
-            $out[] = ['snapin' => $row['label'], 'count' => $row['count']];
-        }
-
-        return $out;
     }
 
     /**
@@ -326,18 +443,32 @@ class SnapinStats extends WindowedStats
      *
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     * @param array              $graph the graph filter, or []
      *
      * @return array Rows, capped at MAX_ROWS.
      */
     public static function runs(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        array $graph = []
     ) {
         return array_slice(
-            self::readWindow(self::_runsSql(), $start, $end),
+            self::_rows($start, $end, $graph),
             0,
             self::MAX_ROWS
         );
+    }
+
+    /**
+     * Whether a row of runs() is a failure, for the count and for its rows.
+     *
+     * @param array $row a row of runs()
+     *
+     * @return bool
+     */
+    public static function isFailure(array $row)
+    {
+        return 0 !== (int)($row['code'] ?? 0);
     }
 
     /**
@@ -446,21 +577,25 @@ class SnapinStats extends WindowedStats
      *
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     * @param array              $graph the graph filter of the table, or [].
+     *                                  Only `truncated` depends on it.
      *
      * @return array runs, failures, snapins, hosts, truncated
      */
     public static function totals(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        array $graph = []
     ) {
-        $rows = self::readWindow(self::_runsSql(), $start, $end);
+        $rows = self::_rows($start, $end);
+        $shown = [] === $graph ? $rows : self::_rows($start, $end, $graph);
         $capped = array_slice($rows, 0, self::MAX_ROWS);
 
         $failures = 0;
         $snapins = [];
         $hosts = [];
         foreach ($capped as $row) {
-            if (0 !== (int)($row['code'] ?? 0)) {
+            if (self::isFailure((array)$row)) {
                 $failures++;
             }
             $snapins[(string)($row['snapin'] ?? '')] = true;
@@ -476,7 +611,7 @@ class SnapinStats extends WindowedStats
             'failures' => $failures,
             'snapins' => count($snapins),
             'hosts' => count($hosts),
-            'truncated' => count($rows) > self::MAX_ROWS
+            'truncated' => count($shown) > self::MAX_ROWS
         ];
     }
 }

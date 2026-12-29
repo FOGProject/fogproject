@@ -105,6 +105,12 @@ $t->check(
     )
     && false !== strpos($answerSrc, "_('Newest copy: %s (landing not confirmed)')")
 );
+$t->check(
+    "the page's answer holds only `newest` and `stuck`",
+    1 === preg_match("/\\\$answer = \[\s*'newest' => [^;]*\];/", $answerSrc)
+    && 1 === substr_count($answerSrc, "\$answer['")
+    && 1 === substr_count($answerSrc, 'json_encode(')
+);
 $modals = substr($page, (int)strpos($page, "// The two confirmations of a stuck landing"), 1100);
 $t->check(
     'both confirmation modals are echoed only under image.edit',

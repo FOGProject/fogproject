@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\UpdateInformation;
 
 /**
  * Kernels and Inits.
@@ -303,8 +304,8 @@ class KernelManagement extends FOGPage
      * Removes a boot file from the directory.
      *
      * Refused for a file a default points at and for one marked kept. The
-     * row buttons already hide in those cases; this refuses it anyway,
-     * because a hidden button is a courtesy and not a rule.
+     * Delete button is off in those cases; this refuses it anyway, because a
+     * button that is off is a courtesy and not a rule.
      *
      * Deleted over the same SSH/SFTP connection kernelfetch() uses to put
      * files there, not with unlink(). That is where the writes go, the TFTP
@@ -465,96 +466,92 @@ class KernelManagement extends FOGPage
         return $out;
     }
     /**
-     * The boot directory, as a table of what is there and what it is for.
+     * Why the boot directory cannot be listed.
      *
-     * Deliberately the same listing on both the kernel and the initrd page
-     * rather than one filtered per page. The Role column is what makes it
-     * legible, and a file whose role is not what an admin expected is
-     * exactly what they came to look at -- filtering it out of the page they
-     * happened to open would hide the answer.
+     * The page shows this in place of the table, and getBootFileList()
+     * answers it.
      *
-     * A plain server-sorted table, not a DataTable: this pane is not the
-     * active tab on arrival, and DataTables computes column widths wrong
-     * inside a hidden pane. The row count here is tens.
-     *
-     * @return string
+     * @return string '' when the directory can be read
      */
-    private function _bootFileTable()
+    private static function _bootDirProblem()
     {
         $dir = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
-        if ('' === $dir || !is_dir($dir) || !is_readable($dir)) {
-            return '<div class="alert alert-warning">'
-                . _('The boot directory cannot be read.')
-                . ' '
-                . \Initiator::e($dir)
-                . ' '
-                . _('Check FOG_TFTP_PXE_KERNEL_DIR.')
-                . '</div>';
+        if ('' !== $dir && is_dir($dir) && is_readable($dir)) {
+            return '';
         }
-        $names = @scandir($dir);
-        if (false === $names) {
-            $names = [];
+
+        return _('The boot directory cannot be read.')
+            . ' '
+            . $dir
+            . ' '
+            . _('Check FOG_TFTP_PXE_KERNEL_DIR.');
+    }
+    /**
+     * Serves the rows of the Local files tab, as {"data": [...]}.
+     *
+     * @return void
+     */
+    public function getBootFileList()
+    {
+        $problem = self::_bootDirProblem();
+        if ('' !== $problem) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                [
+                    'error' => $problem,
+                    'title' => _('Boot File Failed')
+                ]
+            );
         }
-        $roleLabels = [
+        header('Content-type: application/json');
+        // One file name that is not UTF-8 must not empty the list.
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            (string)json_encode(
+                ['data' => self::_bootFileList()],
+                JSON_INVALID_UTF8_SUBSTITUTE
+            )
+        );
+    }
+    /**
+     * What is in the boot directory, and what each file is for.
+     *
+     * Deliberately the same listing on both the kernel and the initrd page
+     * rather than one filtered per page. The role is what makes it legible,
+     * and a file whose role is not what an admin expected is exactly what
+     * they came to look at -- filtering it out of the page they happened to
+     * open would hide the answer.
+     *
+     * The values are not escaped: the script does that.
+     *
+     * @return array one row for each file, in the order that the page shows
+     */
+    private static function _bootFileList()
+    {
+        $dir = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
+        $roles = [
             self::BOOT_ROLE_KERNEL => _('FOS Kernel'),
             self::BOOT_ROLE_INIT => _('FOS Init'),
             self::BOOT_ROLE_PAYLOAD => _('Boot Payload'),
             self::BOOT_ROLE_OTHER => _('Unclassified')
         ];
-        $roleOrder = [
-            self::BOOT_ROLE_KERNEL => 0,
-            self::BOOT_ROLE_INIT => 1,
-            self::BOOT_ROLE_PAYLOAD => 2,
-            self::BOOT_ROLE_OTHER => 3
-        ];
-        $pointers = self::_defaultPointers();
-        $rows = [];
-        foreach ($names as $name) {
-            if ('.' === $name || '..' === $name || self::isFogCode($name)) {
-                continue;
-            }
+        $roleOrder = array_flip(array_keys($roles));
+        $files = [];
+        foreach (@scandir($dir) ?: [] as $name) {
             $path = $dir . DIRECTORY_SEPARATOR . $name;
-            if (!is_file($path)) {
+            if (self::isFogCode($name) || !is_file($path)) {
                 continue;
             }
-            $rows[] = self::bootFileInfo($path);
+            $files[] = self::bootFileInfo($path);
         }
         usort(
-            $rows,
-            function ($a, $b) use ($roleOrder) {
-                $ao = $roleOrder[$a['role']] ?? 9;
-                $bo = $roleOrder[$b['role']] ?? 9;
-                if ($ao !== $bo) {
-                    return $ao - $bo;
-                }
-                $adot = substr_count($a['name'], '.');
-                $bdot = substr_count($b['name'], '.');
-                if ($adot !== $bdot) {
-                    return $adot - $bdot;
-                }
-
-                return strnatcasecmp($b['name'], $a['name']);
+            $files,
+            static function ($a, $b) use ($roleOrder) {
+                return ($roleOrder[$a['role']] ?? 9) <=> ($roleOrder[$b['role']] ?? 9)
+                    ?: substr_count($a['name'], '.') <=> substr_count($b['name'], '.')
+                    ?: strnatcasecmp($b['name'], $a['name']);
             }
         );
-        if (!count($rows)) {
-            return '<div class="alert alert-warning">'
-                . _('No files in the boot directory.')
-                . '</div>';
-        }
-        $mayEdit = Authorization::can('settings.edit');
-        $out = '<div class="table-responsive">';
-        $out .= '<table class="table table-striped fog-bootfile-table">';
-        $out .= '<thead><tr>'
-            . '<th>' . _('File') . '</th>'
-            . '<th>' . _('Role') . '</th>'
-            . '<th>' . _('Version') . '</th>'
-            . '<th>' . _('FOS Release') . '</th>'
-            . '<th>' . _('Size') . '</th>'
-            . '<th>' . _('Modified') . '</th>'
-            . '<th>' . _('In use as') . '</th>'
-            . '<th>' . _('Keep') . '</th>'
-            . ($mayEdit ? '<th>' . _('Actions') . '</th>' : '')
-            . '</tr></thead><tbody>';
         /**
          * Two names with the same checksum are the same kernel. Saying so is
          * what stops "keep three versions" meaning three copies of one --
@@ -562,137 +559,204 @@ class KernelManagement extends FOGPage
          * other way to tell whether an update actually changed anything.
          */
         $byChecksum = [];
-        foreach ($rows as $row) {
-            if ('' !== $row['checksum']) {
-                $byChecksum[$row['checksum']][] = $row['name'];
+        foreach ($files as $file) {
+            if ('' !== $file['checksum']) {
+                $byChecksum[$file['checksum']][] = $file['name'];
             }
         }
-        foreach ($rows as $row) {
-            $name = $row['name'];
-            $inUse = [];
-            foreach ($pointers as $key => $points) {
-                if ($points === $name) {
-                    $inUse[] = $key;
-                }
+        $pointers = self::_defaultPointers();
+        $rows = [];
+        foreach ($files as $file) {
+            $name = $file['name'];
+            $inUse = array_keys($pointers, $name, true);
+            $settings = [];
+            foreach (self::_defaultKeysFor($file['role']) as $key => $label) {
+                $settings[] = ['key' => $key, 'label' => $label];
             }
-            $same = array_diff(
-                $byChecksum[$row['checksum']] ?? [],
-                [$name]
-            );
-            $out .= '<tr data-bootfile="' . \Initiator::e($name) . '">';
-            $out .= '<td><code>' . \Initiator::e($name) . '</code>'
-                . (
-                    count($same) ?
-                    '<br><small class="text-muted">'
-                    . _('same contents as')
-                    . ' '
-                    . \Initiator::e(implode(', ', $same))
-                    . '</small>' :
-                    ''
-                )
-                . '</td>';
-            $out .= '<td>'
-                . \Initiator::e($roleLabels[$row['role']] ?? $row['role'])
-                . '</td>';
-            $out .= '<td>'
-                . (
-                    '' !== $row['kernelVersion'] ?
-                    \Initiator::e($row['kernelVersion']) :
-                    '<span class="text-muted">' . _('not readable')
-                    . '</span>'
-                )
-                . '</td>';
-            $out .= '<td>'
-                . (
-                    '' !== $row['releaseTag'] ?
-                    \Initiator::e($row['releaseTag']) :
-                    '<span class="text-muted">'
-                    . \Initiator::e($row['tagReason'])
-                    . '</span>'
-                )
-                . '</td>';
-            $out .= '<td>' . \Initiator::e(self::formatByteSize($row['size']))
-                . '</td>';
-            $out .= '<td>'
-                . \Initiator::e(
-                    self::formatTime('@' . $row['mtime'], self::displayFormat('datetime-short'))
-                )
-                . '</td>';
-            $out .= '<td>'
-                . (
-                    count($inUse) ?
-                    '<span class="badge text-bg-primary">'
-                    . \Initiator::e(implode('</span> <span '
-                        . 'class="badge text-bg-primary">', $inUse))
-                    . '</span>' :
-                    '<span class="text-muted">&mdash;</span>'
-                )
-                . '</td>';
-            $out .= '<td>'
-                . (
-                    $row['pinned'] ?
-                    '<span class="badge text-bg-success">' . _('Kept')
-                    . '</span>' :
-                    '<span class="text-muted">&mdash;</span>'
-                )
-                . '</td>';
-            if ($mayEdit) {
-                $out .= '<td>' . $this->_bootFileActions($row, $inUse)
-                    . '</td>';
-            }
-            $out .= '</tr>';
+            $rows[] = [
+                'name' => $name,
+                'same' => array_values(
+                    array_diff($byChecksum[$file['checksum']] ?? [], [$name])
+                ),
+                'role' => $file['role'],
+                'roleLabel' => $roles[$file['role']] ?? $file['role'],
+                'roleOrder' => $roleOrder[$file['role']] ?? 9,
+                'version' => $file['kernelVersion'],
+                'release' => $file['releaseTag'],
+                'releaseReason' => $file['tagReason'],
+                'size' => $file['size'],
+                'sizeText' => self::formatByteSize($file['size']),
+                'mtime' => $file['mtime'],
+                'modified' => self::formatTime(
+                    '@' . $file['mtime'],
+                    self::displayFormat('datetime-short')
+                ),
+                'inUse' => $inUse,
+                'pinned' => $file['pinned'],
+                'settings' => $settings,
+                // bootfiledeletePost() refuses the same files.
+                'canDelete' => !$file['pinned']
+                    && !count($inUse)
+                    && !self::isFogBootAsset($name)
+            ];
         }
-        $out .= '</tbody></table></div>';
 
-        return $out;
+        return $rows;
     }
     /**
-     * The per-row controls: keep, set as a default, delete.
+     * Draws the table of the Local files tab, its buttons and its dialogs.
      *
-     * Delete is refused for a file a default points at, for one that is
-     * kept and for one that FOG ships for the boot menu, and the button is simply absent in those cases rather than
-     * present and failing -- the POST handler refuses it too, because a
-     * missing button is a UI courtesy and not a rule.
+     * setupBootFiles() of fog.common.js loads the rows from
+     * getBootFileList() and works the buttons.
      *
-     * @param array $row   one bootFileInfo() record
-     * @param array $inUse setting keys currently naming this file
+     * @return void
+     */
+    private function _bootFileTable()
+    {
+        $problem = self::_bootDirProblem();
+        if ('' !== $problem) {
+            echo '<div class="alert alert-warning">'
+                . \Initiator::e($problem)
+                . '</div>';
+            return;
+        }
+        $mayEdit = Authorization::can('settings.edit');
+        // The other tab has columns of its own, and is drawn by now.
+        $this->headerData = [
+            _('File'),
+            _('Role'),
+            _('Version'),
+            _('FOS Release'),
+            _('Size'),
+            _('Modified'),
+            _('In use as'),
+            _('Keep')
+        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
+        // The script fills in the {name} and {names} of a file.
+        echo '<div id="bootfiles"'
+            . self::dataAttributes([
+                'i18n' => (string)json_encode([
+                    'same' => _('same contents as {names}'),
+                    'notReadable' => _('not readable'),
+                    'kept' => _('Kept'),
+                    'empty' => _('No files in the boot directory.'),
+                    'loadFail' => _('Unable to load the list.'),
+                    'deleteKept' => _('{name} is kept. Stop keeping it first.'),
+                    'deleteUsed' => _('A setting uses {name}. Point that setting at another file first.'),
+                    'deleteFog' => _('FOG needs {name} for the boot menu.'),
+                    'unclassified' => _('No setting can use an unclassified file.'),
+                    'choose' => _('Choose the setting that points at {name}.'),
+                    'select' => _('Please select an option'),
+                    'failed' => _('Boot File Failed'),
+                    'noAnswer' => _('The server gave no answer.')
+                ])
+            ]) . '>';
+        $this->render(
+            12,
+            'bootfile-table',
+            $mayEdit ? self::_bootFileButtons() : '',
+            'display table table-bordered table-striped',
+            false
+        );
+        if ($mayEdit) {
+            echo self::_bootFileModals();
+        }
+        echo '</div>';
+    }
+    /**
+     * The buttons below the local files. They act on the ticked rows, and
+     * each is off until a row that it applies to is ticked.
      *
      * @return string
      */
-    private function _bootFileActions(array $row, array $inUse)
+    private static function _bootFileButtons()
     {
-        $name = \Initiator::e($row['name']);
-        $keys = self::_defaultKeysFor($row['role']);
-        $out = '<div class="btn-group btn-group-sm" role="group">';
-        $out .= '<button type="button" class="btn btn-secondary '
-            . 'fog-bootfile-keep" data-name="' . $name . '" data-keep="'
-            . ($row['pinned'] ? '0' : '1') . '">'
-            . ($row['pinned'] ? _('Stop keeping') : _('Keep'))
-            . '</button>';
-        if (count($keys)) {
-            $out .= '<button type="button" class="btn btn-primary '
-                . 'dropdown-toggle" data-bs-toggle="dropdown" '
-                . 'aria-expanded="false">'
-                . _('Set as')
-                . '</button><ul class="dropdown-menu">';
-            foreach ($keys as $key => $label) {
-                $out .= '<li><a class="dropdown-item fog-bootfile-default" '
-                    . 'href="#" data-name="' . $name . '" data-key="'
-                    . \Initiator::e($key) . '">'
-                    . \Initiator::e($label)
-                    . '</a></li>';
-            }
-            $out .= '</ul>';
-        }
-        $out .= '</div>';
-        if (!count($inUse) && !$row['pinned'] && !self::isFogBootAsset($row['name'])) {
-            $out .= ' <button type="button" class="btn btn-sm btn-danger '
-                . 'fog-bootfile-delete" data-name="' . $name . '">'
-                . _('Delete')
-                . '</button>';
-        }
+        $off = static function ($hint) {
+            return 'disabled="disabled" data-hint="' . \Initiator::e($hint) . '"';
+        };
 
-        return $out;
+        return self::makeButton(
+            'bootfile-delete',
+            _('Delete selected'),
+            'btn btn-danger float-start',
+            'type="button" disabled="disabled"'
+        )
+        . self::makeActionGroup(
+            [
+                [
+                    'id' => 'bootfile-keep',
+                    'text' => _('Keep selected'),
+                    'props' => $off(_('Select one or more files that are not kept'))
+                ],
+                [
+                    'id' => 'bootfile-unkeep',
+                    'text' => _('Stop keeping selected'),
+                    'props' => $off(_('Select one or more kept files'))
+                ]
+            ],
+            'left'
+        )
+        . self::makeButton(
+            'bootfile-default',
+            _('Set as default'),
+            'btn btn-secondary float-start',
+            'type="button" ' . $off(_('Select one row'))
+        );
+    }
+    /**
+     * The two dialogs of the Local files tab. The script names the files.
+     *
+     * @return string
+     */
+    private static function _bootFileModals()
+    {
+        $dismiss = 'type="button" data-bs-dismiss="modal"';
+
+        return self::makeModal(
+            'bootfile-delete-modal',
+            '<h4 class="modal-title">' . _('Delete boot files') . '</h4>',
+            '<p>'
+            . _('Delete from the boot directory? This cannot be undone.')
+            . '</p><ul class="mb-0" id="bootfile-delete-list"></ul>',
+            self::makeButton(
+                'bootfile-delete-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                $dismiss
+            )
+            . self::makeButton(
+                'bootfile-delete-confirm',
+                _('Delete'),
+                'btn btn-outline-secondary float-end',
+                'type="button"'
+            ),
+            '',
+            'danger'
+        )
+        . self::makeModal(
+            'bootfile-default-modal',
+            '<h4 class="modal-title">' . _('Set as default') . '</h4>',
+            '<p id="bootfile-default-question"></p>'
+            . self::makeLabel('form-label', 'bootfile-default-key', _('Setting'))
+            . '<select class="form-select" id="bootfile-default-key"'
+            . self::fogNoField()
+            . '></select>',
+            self::makeButton(
+                'bootfile-default-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                $dismiss
+            )
+            . self::makeButton(
+                'bootfile-default-confirm',
+                _('Set as default'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ),
+            '',
+            'primary'
+        );
     }
     /**
      * Render the kernel/initrd download view.
@@ -718,12 +782,9 @@ class KernelManagement extends FOGPage
             _('Version'),
             _('Architecture'),
             _('Type'),
-            _('Date'),
-            // Per-row Download (#2340). The button under the table sits below
-            // the fold at 25 rows, so each release carries its own.
-            _('Action')
+            _('Date')
         ];
-        $this->attributes = [[], [], [], [], [], []];
+        $this->attributes = [[], [], [], [], []];
 
         $buttons = '';
         if (self::mayPost('kernels', $type)) {
@@ -779,10 +840,8 @@ class KernelManagement extends FOGPage
             );
         }
 
-        // The other half of the pair (#2344). A FOS kernel and initrd are
-        // normally taken from the same release, so the window offers the
-        // matching file too, on by default. The JS fills in the name and
-        // hides the option when the release has no matching file.
+        // The other half of the pair (#2344) comes from the same catalog.
+        // The JS shows the option when the tag and architecture match.
         $companion = $isKernel ? 'initrd' : 'kernel';
         $companionLabel = $isKernel
             ? _('Also download the matching initrd from this release')
@@ -793,11 +852,6 @@ class KernelManagement extends FOGPage
         $companionNone = $isKernel
             ? _('This release has no matching initrd.')
             : _('This release has no matching kernel.');
-        // A lookup that fails (GitHub down or rate-limited) says so, rather
-        // than claiming the release has no match.
-        $companionError = $isKernel
-            ? _('The initrd list could not be loaded. Only the kernel will download.')
-            : _('The kernel list could not be loaded. Only the initrd will download.');
         $companionBlock = '<div id="companion-block" class="mt-3">'
             . '<div class="form-check">'
             . '<input type="checkbox" class="form-check-input" '
@@ -806,7 +860,8 @@ class KernelManagement extends FOGPage
             . $companionLabel
             . '</label>'
             . '</div>'
-            . '<div id="companion-input" class="mt-2">'
+            . '<div id="companion-input" class="mt-2"'
+            . self::fieldWhen(['download-companion' => 'checked']) . '>'
             . '<label class="form-label" for="' . $companion . '-name">'
             . $companionName
             . '</label>'
@@ -815,15 +870,15 @@ class KernelManagement extends FOGPage
                 $companion . '-name',
                 '',
                 'text',
-                $companion . '-name'
+                $companion . '-name',
+                '',
+                // Required, unless its section is hidden.
+                true
             )
             . '</div>'
             . '</div>'
             . '<p id="companion-none" class="form-text mt-3 d-none">'
             . $companionNone
-            . '</p>'
-            . '<p id="companion-error" class="form-text mt-3 d-none">'
-            . $companionError
             . '</p>';
 
         $downloadModal = self::makeModal(
@@ -847,6 +902,7 @@ class KernelManagement extends FOGPage
                 true
             )
             . '</div>'
+            . '<p id="download-fos-build" class="form-text mt-2"></p>'
             . $companionBlock,
             $confirmDownloadBtn . $cancelDownloadBtn,
             '',
@@ -871,6 +927,7 @@ class KernelManagement extends FOGPage
                 'name' => _('Available downloads'),
                 'id' => $type . '-releases',
                 'generator' => function () use ($buttons) {
+                    echo $this->_fosChannelSelector();
                     echo $this->process(
                         12,
                         'dataTable',
@@ -883,7 +940,7 @@ class KernelManagement extends FOGPage
                 'name' => _('Local files'),
                 'id' => $type . '-local',
                 'generator' => function () {
-                    echo $this->_bootFileTable();
+                    $this->_bootFileTable();
                 }
             ]
         ];
@@ -898,6 +955,36 @@ class KernelManagement extends FOGPage
             ]
         );
     }
+    /**
+     * Select a native FOS channel or browse the existing release history.
+     *
+     * @return string
+     */
+    private function _fosChannelSelector()
+    {
+        $default = UpdateInformation::defaultFosChannel(FOG_VERSION);
+        $options = ['release' => _('FOS Release'), 'latest' => _('Latest'), 'all' => _('Release history')];
+        $messages = [
+            'loading' => _('Loading FOS versions…'),
+            'unavailable' => _('FOS release information could not be loaded.'),
+            'missing' => _('No FOS release is published for this selection.'),
+            'empty' => _('No downloads are available for this selection.'),
+            'resolved' => _('Release tag'),
+        ];
+        $html = '<div class="d-flex flex-wrap align-items-center gap-2 mb-3">'
+            . '<label for="fos-update-channel" class="form-label mb-0">' . _('FOS channel') . '</label>'
+            . '<select id="fos-update-channel" class="form-select w-auto">';
+        foreach ($options as $value => $label) {
+            $html .= '<option value="' . $value . '"' . ($default === $value ? ' selected' : '')
+                . '>' . \Initiator::e($label) . '</option>';
+        }
+        $html .= '</select><span id="fos-update-status" class="text-body-secondary" role="status"';
+        foreach ($messages as $state => $message) {
+            $html .= ' data-' . $state . '="' . \Initiator::e($message) . '"';
+        }
+        return $html . '></span></div>';
+    }
+
     /**
      * Process a kernel/initrd download request.
      *

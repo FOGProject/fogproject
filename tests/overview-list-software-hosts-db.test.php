@@ -58,6 +58,16 @@ $t->check('scope: nothing in scope is an empty list', [] === SoftwareManagement:
 $t->check('an invalid id is an empty list', [] === SoftwareManagement::overviewTargetHosts(0));
 $t->check('an unknown id is an empty list', [] === SoftwareManagement::overviewTargetHosts(99));
 
+// A temporary firmware host with a model whose bundle holds the entry (#3146).
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostHardwareModelID`, `hostMaintenanceOnly`) VALUES (6, 'fw-model', 9, 1), (7, 'model', 9, 0)");
+$pdo->exec('INSERT INTO `hardwareModelBundleAssoc` (`hmbaModelID`, `hmbaBundleID`) VALUES (9, 3)');
+$pdo->exec("INSERT INTO `bundleItems` (`biBundleID`, `biType`, `biItemID`) VALUES (3, 'software', 5)");
+$names = array_column(SoftwareManagement::overviewTargetHosts(5), 'name');
+$t->check('a temporary firmware host is not targeted, a regular host with its model is: ' . implode(',', $names),
+    in_array('model', $names, true) && !in_array('fw-model', $names, true));
+$t->check('and the badge does not count it', 5 === SoftwareManagement::overviewSoftware('')['software'][0]['hosts']);
+$pdo->exec('DELETE FROM `hosts` WHERE `hostID` IN (6, 7)');
+
 // The pane list stops at OVERVIEW_HOST_ROWS (200). The popup does not.
 $hosts = [];
 $assoc = [];
