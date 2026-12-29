@@ -2,18 +2,31 @@
   // DHCP scopes (#2313). Auto-loaded by the js/fog/<node>/fog.<node>.<sub>.js
   // convention on the DHCP Scopes page, and on no other page.
   //
-  // The rows are printed by the server and escaped there; the buttons read the
-  // row from data attributes, which are text. Every write goes to
-  // sub=netscopes, and the server checks the permission, the CSRF token and
-  // every value again.
+  // The rows come from sub=getnetscopes as plain text, and column() escapes
+  // them; the storage nodes, the boot files and the state are HTML, escaped by
+  // the server. The buttons below the table act on the ticked rows. Every
+  // write goes to sub=netscopes, and the server checks the permission, the
+  // CSRF token and every value again.
   var url = '../management/index.php?node=network&sub=netscopes',
+    wrap = $('#scopes'),
     modal = $('#scopeModal'),
     delModal = $('#scopeDeleteModal'),
+    delList = $('#scopeDeleteList'),
+    delConfirm = $('#scopeDeleteConfirm'),
+    deleteBtn = $('#scopeDelete'),
+    editBtn = $('#scopeEdit'),
+    enableBtn = $('#scopeEnable'),
+    disableBtn = $('#scopeDisable'),
+    // The rows that Delete in the dialog asks for.
+    toDelete = [],
+    deleteRun = null,
+    // Whether the posts for some rows are still going out.
+    busy = false,
+    table,
     fields = ['name', 'description', 'family', 'vlan', 'kind', 'interface',
       'network', 'prefix', 'rangeStart', 'rangeEnd', 'router', 'dns',
       'leaseTime', 'regProfileID', 'storageNodeIDs', 'bootFiles',
-      'storageGroupID'],
-    deleteId = 0;
+      'storageGroupID'];
 
   function clearErrors() {
     modal.find('.is-invalid').removeClass('is-invalid');
@@ -92,13 +105,6 @@
     $('#scope-family, #scope-kind').trigger('change');
     modal.modal('show');
   }
-  function rowOf(tr) {
-    var row = {id: tr.attr('data-id')};
-    $.each(fields, function(i, field) {
-      row[field] = tr.attr('data-' + field.toLowerCase());
-    });
-    return row;
-  }
 
   $('#scope-kind').on('change', showKind);
   $('#scope-family').on('change', showFamily);
@@ -108,39 +114,176 @@
     e.preventDefault();
     openForm('add', {});
   });
-  $('#scopesTable').on('click', '.scope-edit', function(e) {
-    e.preventDefault();
-    openForm('edit', rowOf($(this).closest('tr')));
+
+  // A column of plain text or of a number. opts: type is the DataTables type,
+  // sort is the key of the row that holds the sort value.
+  function column(field, opts) {
+    opts = $.extend({type: 'string'}, opts);
+    return {
+      data: field,
+      type: opts.type,
+      render: function(d, t, row) {
+        if (t === 'sort' || t === 'type') {
+          return opts.sort ? row[opts.sort] : d;
+        }
+        return $.escapeHtml(d) || '—';
+      }
+    };
+  }
+  // The ticked rows. With enabled, only the ones in that state.
+  function ticked(enabled) {
+    return table.rows(function(i, row) {
+      return enabled === undefined || row.enabled === enabled;
+    }, {selected: true}).data().toArray();
+  }
+  function syncButtons() {
+    var count = ticked().length;
+    deleteBtn.prop('disabled', busy || !count);
+    editBtn.prop('disabled', count !== 1);
+    enableBtn.prop('disabled', busy || !ticked(false).length);
+    disableBtn.prop('disabled', busy || !ticked(true).length);
+    fogSyncActionBox(table);
+  }
+  // The page number, the search text and the ticks stay.
+  function reloadRows() {
+    table.ajax.reload(null, false);
+  }
+
+  table = $('#scopesTable').registerTable(syncButtons, {
+    select: wrap.data('can-edit') === 1 ? undefined : false,
+    serverSide: false,
+    responsive: false,
+    scroller: false,
+    rowId: 'id',
+    order: [],
+    ajax: {
+      url: '../management/index.php?node=network&sub=getnetscopes',
+      type: 'get'
+    },
+    columns: [
+      column('name'),
+      column('vlan', {type: 'num'}),
+      column('kind'),
+      column('family'),
+      column('interface'),
+      column('subnet', {sort: 'subnetSort'}),
+      column('range', {sort: 'rangeSort'}),
+      column('router', {sort: 'routerSort'}),
+      column('regProfile'),
+      {
+        // Empty when the nodes that the scope names are off or deleted.
+        data: 'siteNodes',
+        type: 'html',
+        render: function(d) { return d === '' ? '—' : d; }
+      },
+      {data: 'bootFiles', type: 'html'},
+      column('menuEntries', {type: 'num'}),
+      column('hosts', {type: 'num', sort: 'hostsSort'}),
+      column('leases', {type: 'num', sort: 'leasesSort'}),
+      column('pool', {type: 'num', sort: 'poolSort'}),
+      column('tasks', {type: 'num', sort: 'tasksSort'}),
+      {data: 'state', type: 'html'},
+      column('enabledText')
+    ]
   });
-  $('#scopesTable').on('click', '.scope-delete', function(e) {
+  // The primary network is set on the Network Settings page, so its rows are
+  // never ticked, also after Select All.
+  table.on('select.dt', function() {
+    table.rows(function(i, row) {
+      return !!row.primary;
+    }, {selected: true}).deselect();
+  });
+
+  editBtn.on('click', function(e) {
     e.preventDefault();
-    deleteId = $(this).closest('tr').attr('data-id');
+    openForm('edit', ticked()[0].edit);
+  });
+
+  deleteBtn.on('click', function(e) {
+    e.preventDefault();
+    // The last request of a run that was canceled can still be open.
+    if (busy) {
+      return;
+    }
+    toDelete = ticked();
+    delList.empty().append($.map(toDelete, function(row) {
+      return $('<li></li>').attr('data-id', row.id).text(row.name);
+    }));
+    delConfirm.prop('disabled', false);
     delModal.modal('show');
   });
-  $('#scopeDeleteConfirm').on('click', function(e) {
+  // A deleted row leaves the list, and a refused one stays with its reason.
+  function showDeleted(row, reason) {
+    var item = delList.children('[data-id="' + row.id + '"]');
+    if (reason === '') {
+      item.remove();
+      return;
+    }
+    item.addClass('text-danger')
+      .text(row.name + ': ' + (reason || wrap.data('no-answer')));
+  }
+  delConfirm.on('click', function(e) {
     e.preventDefault();
-    var btn = $(this);
-    btn.prop('disabled', true);
-    $.apiCall('post', url, {action: 'delete', id: deleteId}, function(err) {
-      btn.prop('disabled', false);
-      if (!err) {
+    busy = true;
+    delConfirm.prop('disabled', true);
+    syncButtons();
+    deleteRun = $.postInTurn(url, toDelete, function(row) {
+      return {action: 'delete', id: row.id};
+    }, showDeleted, function(refused) {
+      busy = false;
+      // Delete asks again for these. A row that was not sent has no answer
+      // that showed its reason.
+      toDelete = $.map(refused, function(item) {
+        showDeleted(item.row, item.reason);
+        return item.row;
+      });
+      delConfirm.prop('disabled', false);
+      if (!refused.length) {
         $.hideModal(delModal);
-        $.reloadKeepingToasts();
       }
+      syncButtons();
+      reloadRows();
     });
   });
-  $('#scopesTable').on('click', '.scope-toggle', function(e) {
-    e.preventDefault();
-    var tr = $(this).closest('tr');
-    $.apiCall('post', url, {
-      action: 'toggle',
-      id: tr.attr('data-id'),
-      enabled: tr.attr('data-enabled') === '1' ? 0 : 1
-    }, function(err) {
-      if (!err) {
-        $.reloadKeepingToasts();
+  // Cancel: the rows that are not asked for yet stay.
+  delModal.on('hide.bs.modal', function() {
+    if (deleteRun) {
+      deleteRun.stop();
+    }
+  });
+
+  // Enable or disable the ticked rows that are in the other state.
+  function toggle(enabled) {
+    var before = ticked();
+    busy = true;
+    syncButtons();
+    $.postInTurn(url, ticked(!enabled), function(row) {
+      return {action: 'toggle', id: row.id, enabled: enabled ? 1 : 0};
+    }, $.noop, function(refused) {
+      var kept = $.map(refused, function(item) { return item.row.id; }),
+        // The rows with no answer: no message of the server named them.
+        silent = $.map(refused, function(item) {
+          return item.reason === null ? item.row.name : null;
+        });
+      busy = false;
+      if (silent.length) {
+        $.notify(silent.join(', '), wrap.data('no-answer'), 'error');
       }
+      // A refused row keeps its tick, for another try.
+      table.rows($.map(before, function(row) {
+        return kept.indexOf(row.id) === -1 ? '#' + row.id : null;
+      })).deselect();
+      syncButtons();
+      reloadRows();
     });
+  }
+  enableBtn.on('click', function(e) {
+    e.preventDefault();
+    toggle(true);
+  });
+  disableBtn.on('click', function(e) {
+    e.preventDefault();
+    toggle(false);
   });
   $('#scopeSave').on('click', function(e) {
     e.preventDefault();
@@ -151,7 +294,7 @@
       btn.prop('disabled', false);
       if (!err) {
         $.hideModal(modal);
-        $.reloadKeepingToasts();
+        reloadRows();
         return;
       }
       // apiCall has already shown the server's message. The fields get theirs.

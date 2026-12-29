@@ -63,6 +63,8 @@ use FOG\Service\NetworkServiceRunner;
  * getnetleases, netsettings) are kept so resolvePagePermission() returns the
  * identical permission for each: a GET is settings.view and a POST is
  * settings.edit. netscopes (DHCP Scopes, #2313) is new, and takes the same.
+ * getnetscopes, getnetreservations and getnetdnsrecords (#4204) feed the
+ * tables of three of these pages, and take settings.view.
  * netvlans (VLANs, #2313) is the exception: its GET and its POST both need
  * network.vlan (Authorization::SUB_OVERRIDES).
  * netdns (DNS Names) keeps its GET on settings.view, and its POST, which adds
@@ -1746,10 +1748,10 @@ class NetworkManagement extends FOGPage
      * @param array $scopes  the scopes, enabled or not
      * @param array $subnets the primary subnets, NetworkSettings::subnets()
      *
-     * @return string the escaped cell text: Primary for an address in the
+     * @return string the plain cell text: Primary for an address in the
      *                primary subnet, the scope's name for one in a scope
      *                (a disabled one too), None for one in neither (a scope
-     *                that was deleted)
+     *                that was deleted), '' for an IPv6 address
      */
     private function _reservationNetwork(array $r, array $scopes, array $subnets)
     {
@@ -1761,19 +1763,223 @@ class NetworkManagement extends FOGPage
         );
         switch ($of['kind']) {
             case 'scope':
-                return \Initiator::e($of['name']);
+                return (string)$of['name'];
             case 'primary':
-                return \Initiator::e(_('Primary'));
+                return _('Primary');
             case 'none':
-                return \Initiator::e(_('None'));
+                return _('None');
         }
-        return '&mdash;';
+        return '';
+    }
+    /**
+     * The value that sorts a cell with an address: by number for an IP
+     * address, by text for a name.
+     *
+     * @param string $text an address, a host name, or '' for a dash
+     *
+     * @return string 4 or 6 and the address in hex, else the lowercase text
+     */
+    private static function _addressSortKey($text)
+    {
+        $text = (string)$text;
+        if (false === filter_var($text, FILTER_VALIDATE_IP)) {
+            return strtolower($text);
+        }
+        return (false === strpos($text, ':') ? '4' : '6')
+            . bin2hex((string)inet_pton($text));
+    }
+    /**
+     * The buttons on the left below one of the three tables: they act on the
+     * ticked rows. The script of the page turns each one on and off.
+     *
+     * @param string $prefix  the start of each button ID: scope, reservation
+     *                        or dnsRecord
+     * @param bool   $toggles whether a row can be enabled and disabled here
+     *
+     * @return string
+     */
+    private static function _selectedRowButtons($prefix, $toggles = true)
+    {
+        // Off until a row that the action applies to is ticked.
+        $off = function ($hint) {
+            return 'disabled="disabled" data-hint="' . \Initiator::e($hint) . '"';
+        };
+        $buttons = self::makeButton(
+            $prefix . 'Delete',
+            _('Delete selected'),
+            'btn btn-danger float-start',
+            'type="button" disabled="disabled"'
+        ) . self::makeButton(
+            $prefix . 'Edit',
+            _('Edit selected'),
+            'btn btn-secondary float-start',
+            'type="button" ' . $off(_('Select one row'))
+        );
+        if (!$toggles) {
+            return $buttons;
+        }
+        return $buttons . self::makeActionGroup(
+            [
+                [
+                    'id' => $prefix . 'Enable',
+                    'text' => _('Enable selected'),
+                    'props' => $off(_('Select one or more disabled rows'))
+                ],
+                [
+                    'id' => $prefix . 'Disable',
+                    'text' => _('Disable selected'),
+                    'props' => $off(_('Select one or more enabled rows'))
+                ]
+            ],
+            'left'
+        );
+    }
+    /**
+     * The list in a Delete dialog: the script writes the names of the ticked
+     * rows in it, and the reason beside a row that was refused.
+     *
+     * @param string $prefix the start of the list's ID, as in
+     *                       _selectedRowButtons()
+     *
+     * @return string
+     */
+    private static function _deleteList($prefix)
+    {
+        return '<ul class="text-break mb-0" id="' . $prefix
+            . 'DeleteList" aria-live="polite"></ul>';
+    }
+    /**
+     * The rows of the Reservations table.
+     *
+     * The text columns are plain: fog.network.netreservations.js escapes
+     * them. host is escaped HTML. A row says nothing about a hidden host but
+     * that there is one.
+     *
+     * @return array
+     */
+    private function _reservationRows()
+    {
+        $e = ['Initiator', 'e'];
+        $families = ['v4' => _('IPv4'), 'v6' => _('IPv6')];
+
+        $rows = [];
+        // The scope of a row is the one whose subnet holds its address.
+        $scopes = (new NetworkScopeManager())->all();
+        $ns = new NetworkServices();
+        $subnets = NetworkSettings::subnets($ns->config(), $ns->interfaces());
+        foreach ((new NetworkReservationManager())->listing() as $r) {
+            $host = '&mdash;';
+            if ($r['hostID'] > 0) {
+                $host = '<a href="' . $e(
+                    '../management/index.php?node=host&sub=edit&id='
+                    . (int)$r['hostID']
+                ) . '">' . $e($r['hostName']) . '</a>';
+            } elseif ($r['hostHidden']) {
+                $host = $e(_('Not in your sites'));
+            }
+            $rows[] = [
+                'id' => (int)$r['id'],
+                'enabled' => (bool)$r['enabled'],
+                // The dialogs name the row by its address.
+                'name' => (string)$r['address'],
+                'family' => $families[$r['family']] ?? $r['family'],
+                'client' => (string)$r['client'],
+                'address' => (string)$r['address'],
+                'addressSort' => self::_addressSortKey($r['address']),
+                'network' => $this->_reservationNetwork($r, $scopes, $subnets),
+                'hostname' => (string)$r['hostname'],
+                'host' => $host,
+                'enabledText' => $r['enabled'] ? _('Yes') : _('No'),
+                // A disabled row is not written, so it has no state to show.
+                'state' => $r['enabled']
+                    ? $this->_netStateLabel($r['state'])
+                    : '',
+                'message' => (string)$r['message'],
+                // What openForm() of the script fills the form with.
+                'edit' => [
+                    'id' => (string)(int)$r['id'],
+                    'family' => (string)$r['family'],
+                    'client' => (string)$r['client'],
+                    'address' => (string)$r['address'],
+                    'hostname' => (string)$r['hostname']
+                ]
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * The rows of the Reservations table, as DataTables JSON.
+     *
+     * The sub name starts with "get", so its permission is settings.view, as
+     * the page's. It changes nothing.
+     *
+     * @return void
+     */
+    public function getnetreservations()
+    {
+        self::checkAuthAndCSRF();
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            ['data' => $this->_reservationRows()]
+        );
+    }
+    /**
+     * The Reservations table and the buttons below it. The script loads the
+     * rows from getnetreservations().
+     *
+     * @param bool $canEdit  whether the reservation buttons exist
+     * @param bool $canGroup whether Reserve a group exists: settings.edit
+     *                       and group.view
+     *
+     * @return string
+     */
+    private function _reservationsTable($canEdit, $canGroup)
+    {
+        $this->headerData = [
+            _('Family'),
+            _('MAC or DUID'),
+            _('Address'),
+            _('Network'),
+            _('Hostname'),
+            _('FOG host'),
+            _('Enabled'),
+            _('State'),
+            _('Message')
+        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
+        $buttons = '';
+        if ($canEdit) {
+            $buttons = self::_selectedRowButtons('reservation')
+                . self::makeButton(
+                    'reservationAdd',
+                    _('Add reservation'),
+                    'btn btn-primary float-end',
+                    'type="button"'
+                );
+            // Needs group.view as well: the preview reads a group's hosts.
+            // The float-end siblings land right to left in the order
+            // emitted: this one is left of Add.
+            if ($canGroup) {
+                $buttons .= self::makeButton(
+                    'reservationGroup',
+                    _('Reserve a group'),
+                    'btn btn-secondary float-end',
+                    'type="button"'
+                );
+            }
+        }
+        return $this->process(
+            12,
+            'reservationsTable',
+            $buttons,
+            'display table table-bordered table-striped',
+            false
+        );
     }
     /**
      * The Reservations card of the Reservations page, with its form.
      *
-     * The rows are printed here, escaped, and the buttons carry the row in
-     * data attributes for fog.network.netreservations.js. Reading follows the
+     * fog.network.netreservations.js draws the rows. Reading follows the
      * page (settings.view). The buttons exist only for a user who holds
      * settings.edit on a server where a reservation can be saved, and
      * netreservationsPost() checks both again.
@@ -1785,59 +1991,6 @@ class NetworkManagement extends FOGPage
         $e = ['Initiator', 'e'];
         list($canEdit, $reason) = $this->_reservationsAccess();
         $canGroup = $canEdit && Authorization::can('group.view');
-        $families = ['v4' => _('IPv4'), 'v6' => _('IPv6')];
-
-        $rows = '';
-        // The scope of a row is the one whose subnet holds its address.
-        $scopes = (new NetworkScopeManager())->all();
-        $ns = new NetworkServices();
-        $subnets = NetworkSettings::subnets($ns->config(), $ns->interfaces());
-        foreach ((new NetworkReservationManager())->listing() as $r) {
-            $network = $this->_reservationNetwork($r, $scopes, $subnets);
-            $host = '&mdash;';
-            if ($r['hostID'] > 0) {
-                $host = '<a href="' . $e(
-                    '../management/index.php?node=host&sub=edit&id='
-                    . (int)$r['hostID']
-                ) . '">' . $e($r['hostName']) . '</a>';
-            } elseif ($r['hostHidden']) {
-                $host = $e(_('Not in your sites'));
-            }
-            $actions = '';
-            if ($canEdit) {
-                $actions = '<button type="button" class="btn btn-danger '
-                    . 'btn-sm reservation-delete">' . $e(_('Delete'))
-                    . '</button> '
-                    . '<button type="button" class="btn btn-secondary '
-                    . 'btn-sm reservation-edit">' . $e(_('Edit'))
-                    . '</button> '
-                    . '<button type="button" class="btn btn-warning '
-                    . 'btn-sm reservation-toggle">'
-                    . $e($r['enabled'] ? _('Disable') : _('Enable'))
-                    . '</button>';
-            }
-            $rows .= '<tr data-id="' . (int)$r['id'] . '"'
-                . ' data-family="' . $e($r['family']) . '"'
-                . ' data-client="' . $e($r['client']) . '"'
-                . ' data-address="' . $e($r['address']) . '"'
-                . ' data-hostname="' . $e($r['hostname']) . '"'
-                . ' data-enabled="' . ($r['enabled'] ? 1 : 0) . '">'
-                . '<td>' . $e($families[$r['family']] ?? $r['family']) . '</td>'
-                . '<td><code>' . $e($r['client']) . '</code></td>'
-                . '<td>' . $e($r['address']) . '</td>'
-                . '<td>' . $network . '</td>'
-                . '<td>' . ('' === $r['hostname']
-                    ? '&mdash;'
-                    : $e($r['hostname'])) . '</td>'
-                . '<td>' . $host . '</td>'
-                . '<td>' . $e($r['enabled'] ? _('Yes') : _('No')) . '</td>'
-                // A disabled row is not written, so it has no state to show.
-                . '<td>' . ($r['enabled']
-                    ? $e($this->_netStateLabel($r['state']))
-                    : '&mdash;') . '</td>'
-                . '<td>' . $e($r['message']) . '</td>'
-                . '<td>' . $actions . '</td></tr>';
-        }
         $body = '';
         if ('' !== $reason) {
             $body .= '<div class="alert alert-warning">' . $e($reason)
@@ -1848,39 +2001,7 @@ class NetworkManagement extends FOGPage
                 . 'FOGNetworkServices checks each one again, writes the '
                 . 'DHCP configuration, and shows the state here.')
         ) . '</p>'
-            . '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle"'
-            . ' id="reservationsTable"><thead><tr>'
-            . '<th>' . $e(_('Family')) . '</th>'
-            . '<th>' . $e(_('MAC or DUID')) . '</th>'
-            . '<th>' . $e(_('Address')) . '</th>'
-            . '<th>' . $e(_('Network')) . '</th>'
-            . '<th>' . $e(_('Hostname')) . '</th>'
-            . '<th>' . $e(_('FOG host')) . '</th>'
-            . '<th>' . $e(_('Enabled')) . '</th>'
-            . '<th>' . $e(_('State')) . '</th>'
-            . '<th>' . $e(_('Message')) . '</th>'
-            . '<th></th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
-        if ($canEdit) {
-            $body .= self::makeButton(
-                'reservationAdd',
-                _('Add reservation'),
-                'btn btn-primary float-end',
-                'type="button"'
-            );
-            // Needs group.view as well: the preview reads a group's hosts.
-            // The card body is a block, so the float-end siblings land
-            // right to left in the order emitted: this one is left of Add.
-            if ($canGroup) {
-                $body .= self::makeButton(
-                    'reservationGroup',
-                    _('Reserve a group'),
-                    'btn btn-secondary float-end',
-                    'type="button"'
-                );
-            }
-            $body .= '<div class="clearfix"></div>';
-        }
+            . $this->_reservationsTable($canEdit, $canGroup);
 
         $modals = $this->_reservationModals($canEdit, $canGroup);
         return $this->_reservationsWrap(
@@ -2055,7 +2176,7 @@ class NetworkManagement extends FOGPage
                 _('Delete reservation'),
                 '<p>' . $e(
                     _('The address is no longer kept for this client.')
-                ) . '</p>',
+                ) . '</p>' . self::_deleteList('reservation'),
                 self::makeButton(
                     'reservationDeleteCancel',
                     _('Cancel'),
@@ -2086,7 +2207,9 @@ class NetworkManagement extends FOGPage
     private function _reservationsWrap($canEdit, $inner)
     {
         return '<div id="reservations" data-can-edit="' . ($canEdit ? 1 : 0)
-            . '">' . $inner . '</div>';
+            . '" data-no-answer="'
+            . \Initiator::e(_('The server gave no answer.')) . '">'
+            . $inner . '</div>';
     }
     /**
      * The Reservations page: the card with its table, the Add button and
@@ -2753,11 +2876,103 @@ class NetworkManagement extends FOGPage
         return [Authorization::can('network.dns') && '' === $reason, $reason];
     }
     /**
+     * The rows of the DNS Records table. Every column is plain text:
+     * fog.network.netdnsrecords.js escapes it.
+     *
+     * @return array
+     */
+    private function _dnsRecordRows()
+    {
+        $rows = [];
+        foreach ((new NetworkDnsRecordManager())->listing() as $r) {
+            $rows[] = [
+                'id' => (int)$r['id'],
+                'enabled' => (bool)$r['enabled'],
+                'name' => (string)$r['name'],
+                'type' => $this->_netDnsRecordType($r['type']),
+                'target' => implode(
+                    ', ',
+                    array_diff([$r['value'], $r['value6']], [''])
+                ),
+                'targetSort' => self::_addressSortKey(
+                    '' === $r['value'] ? $r['value6'] : $r['value']
+                ),
+                'enabledText' => $r['enabled'] ? _('Yes') : _('No'),
+                // A disabled row is not written, so it has no state to show.
+                'state' => $r['enabled']
+                    ? $this->_netStateLabel($r['state'])
+                    : '',
+                'message' => (string)$r['message'],
+                // What openForm() of the script fills the form with.
+                'edit' => [
+                    'id' => (string)(int)$r['id'],
+                    'type' => (string)$r['type'],
+                    'name' => (string)$r['name'],
+                    'value' => (string)$r['value'],
+                    'value6' => (string)$r['value6']
+                ]
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * The rows of the DNS Records table, as DataTables JSON.
+     *
+     * The sub name starts with "get", so its permission is settings.view, as
+     * the page's. It changes nothing.
+     *
+     * @return void
+     */
+    public function getnetdnsrecords()
+    {
+        self::checkAuthAndCSRF();
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            ['data' => $this->_dnsRecordRows()]
+        );
+    }
+    /**
+     * The DNS Records table and the buttons below it. The script loads the
+     * rows from getnetdnsrecords().
+     *
+     * @param bool $canEdit whether the record buttons exist
+     *
+     * @return string
+     */
+    private function _dnsRecordsTable($canEdit)
+    {
+        $this->headerData = [
+            _('Type'),
+            _('Name'),
+            _('Address or target'),
+            _('Enabled'),
+            _('State'),
+            _('Message')
+        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
+        $buttons = '';
+        if ($canEdit) {
+            $buttons = self::_selectedRowButtons('dnsRecord')
+                . self::makeButton(
+                    'dnsRecordAdd',
+                    _('Add DNS record'),
+                    'btn btn-primary float-end',
+                    'type="button"'
+                );
+        }
+        return $this->process(
+            12,
+            'dnsRecordsTable',
+            $buttons,
+            'display table table-bordered table-striped',
+            false
+        );
+    }
+    /**
      * The DNS Records card, with its form.
      *
-     * The rows are printed here, escaped, and the buttons carry the row in
-     * data attributes for fog.network.netdnsrecords.js. Reading follows the
-     * page (settings.view). The buttons exist only for a user who holds
+     * fog.network.netdnsrecords.js draws the rows. Reading follows the page
+     * (settings.view). The buttons exist only for a user who holds
      * network.dns on a server where FOG serves DNS, and netdnsrecordsPost()
      * checks both again.
      *
@@ -2767,45 +2982,6 @@ class NetworkManagement extends FOGPage
     {
         $e = ['Initiator', 'e'];
         list($canEdit, $reason) = $this->_dnsRecordsAccess();
-
-        $rows = '';
-        foreach ((new NetworkDnsRecordManager())->listing() as $r) {
-            $actions = '';
-            if ($canEdit) {
-                $actions = '<button type="button" class="btn btn-danger '
-                    . 'btn-sm dnsrecord-delete">' . $e(_('Delete'))
-                    . '</button> '
-                    . '<button type="button" class="btn btn-secondary '
-                    . 'btn-sm dnsrecord-edit">' . $e(_('Edit'))
-                    . '</button> '
-                    . '<button type="button" class="btn btn-warning '
-                    . 'btn-sm dnsrecord-toggle">'
-                    . $e($r['enabled'] ? _('Disable') : _('Enable'))
-                    . '</button>';
-            }
-            $rows .= '<tr data-id="' . (int)$r['id'] . '"'
-                . ' data-type="' . $e($r['type']) . '"'
-                . ' data-name="' . $e($r['name']) . '"'
-                . ' data-value="' . $e($r['value']) . '"'
-                . ' data-value6="' . $e($r['value6']) . '"'
-                . ' data-enabled="' . ($r['enabled'] ? 1 : 0) . '">'
-                . '<td>' . $e($this->_netDnsRecordType($r['type'])) . '</td>'
-                . '<td><code>' . $e($r['name']) . '</code></td>'
-                . '<td>' . $e(
-                    '' === $r['value6']
-                        ? $r['value']
-                        : ('' === $r['value']
-                            ? $r['value6']
-                            : $r['value'] . ', ' . $r['value6'])
-                ) . '</td>'
-                . '<td>' . $e($r['enabled'] ? _('Yes') : _('No')) . '</td>'
-                // A disabled row is not written, so it has no state to show.
-                . '<td>' . ($r['enabled']
-                    ? $e($this->_netStateLabel($r['state']))
-                    : '&mdash;') . '</td>'
-                . '<td>' . $e($r['message']) . '</td>'
-                . '<td>' . $actions . '</td></tr>';
-        }
         $body = '';
         if ('' !== $reason) {
             $body .= '<div class="alert alert-warning">' . $e($reason)
@@ -2820,27 +2996,11 @@ class NetworkManagement extends FOGPage
         ) . ' <a href="' . $e('?node=network&sub=netsettings') . '">'
             . $e(_('Set the upstream DNS servers in the Network Settings.'))
             . '</a></p>'
-            . '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle"'
-            . ' id="dnsRecordsTable"><thead><tr>'
-            . '<th>' . $e(_('Type')) . '</th>'
-            . '<th>' . $e(_('Name')) . '</th>'
-            . '<th>' . $e(_('Address or target')) . '</th>'
-            . '<th>' . $e(_('Enabled')) . '</th>'
-            . '<th>' . $e(_('State')) . '</th>'
-            . '<th>' . $e(_('Message')) . '</th>'
-            . '<th></th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
-        if ($canEdit) {
-            $body .= self::makeButton(
-                'dnsRecordAdd',
-                _('Add DNS record'),
-                'btn btn-primary float-end',
-                'type="button"'
-            ) . '<div class="clearfix"></div>';
-        }
+            . $this->_dnsRecordsTable($canEdit);
 
         $modals = $this->_dnsRecordModals($canEdit);
         return '<div id="dnsrecords" data-can-edit="' . ($canEdit ? 1 : 0)
+            . '" data-no-answer="' . $e(_('The server gave no answer.'))
             . '" data-label-name-host="' . $e(_('Name'))
             . '" data-label-name-cname="' . $e(_('Alias'))
             . '" data-label-name-forward="' . $e(_('Domain'))
@@ -2969,7 +3129,7 @@ class NetworkManagement extends FOGPage
                 _('Delete DNS record'),
                 '<p>' . $e(
                     _('FOG DNS no longer answers for this record.')
-                ) . '</p>',
+                ) . '</p>' . self::_deleteList('dnsRecord'),
                 self::makeButton(
                     'dnsRecordDeleteCancel',
                     _('Cancel'),
@@ -3359,34 +3519,103 @@ class NetworkManagement extends FOGPage
         );
     }
     /**
-     * The four count cells of a DHCP Scopes row.
+     * The four count texts of a DHCP Scopes row.
      *
      * @param array|null $c the NetworkCounts row, null when there is none
      *
-     * @return string four td cells
+     * @return array hosts, leases, pool and tasks => the plain text, '' for
+     *               a dash
      */
     private function _scopeCountCells($c)
     {
         if (null === $c) {
-            return str_repeat('<td>&mdash;</td>', 4);
+            return ['hosts' => '', 'leases' => '', 'pool' => '', 'tasks' => ''];
         }
-        $pool = '&mdash;';
+        $pool = '';
         if (null !== $c['percent']) {
-            $pool = \Initiator::e(
-                sprintf(
-                    _('%1$s of %2$s (%3$d%%)'),
-                    number_format($c['pool']),
-                    number_format($c['size']),
-                    $c['percent']
-                )
+            $pool = sprintf(
+                _('%1$s of %2$s (%3$d%%)'),
+                number_format($c['pool']),
+                number_format($c['size']),
+                $c['percent']
             );
         } elseif (null !== $c['pool']) {
-            $pool = \Initiator::e(number_format($c['pool']));
+            $pool = number_format($c['pool']);
         }
-        return '<td>' . number_format($c['hosts']) . '</td>'
-            . '<td>' . number_format($c['leases']) . '</td>'
-            . '<td>' . $pool . '</td>'
-            . '<td>' . number_format($c['tasks']) . '</td>';
+        return [
+            'hosts' => number_format($c['hosts']),
+            'leases' => number_format($c['leases']),
+            'pool' => $pool,
+            'tasks' => number_format($c['tasks'])
+        ];
+    }
+    /**
+     * The count columns of a DHCP Scopes row: each text, and beside it the
+     * number that sorts the column.
+     *
+     * @param array|null $c the NetworkCounts row, null when there is none
+     *
+     * @return array hosts, hostsSort, leases, leasesSort and so on
+     */
+    private function _scopeCountColumns($c)
+    {
+        $columns = [];
+        foreach ($this->_scopeCountCells($c) as $key => $text) {
+            $columns[$key] = $text;
+            // null sorts a dash below 0.
+            $columns[$key . 'Sort'] = $c[$key] ?? null;
+        }
+        return $columns;
+    }
+    /**
+     * The row of the primary network. The installer and the Network Settings
+     * page set it, so it cannot be ticked and it has nothing to edit.
+     *
+     * @param string     $id        the ID of the row
+     * @param string     $family    the IP version
+     * @param string     $interface the FOG interface, '' for none
+     * @param string     $subnet    "network/prefix", '' for none
+     * @param array      $range     the first and the last address, [] for none
+     * @param string     $router    the router, '' for none
+     * @param array|null $c         the NetworkCounts row, null when there is
+     *                              none
+     *
+     * @return array
+     */
+    private function _primaryScopeRow(
+        $id,
+        $family,
+        $interface,
+        $subnet,
+        array $range,
+        $router,
+        $c
+    ) {
+        $e = ['Initiator', 'e'];
+        return [
+            'id' => $id,
+            'primary' => true,
+            'enabled' => false,
+            'name' => _('Primary'),
+            'vlan' => null,
+            'kind' => '',
+            'family' => $family,
+            'interface' => $interface,
+            'subnet' => $subnet,
+            'subnetSort' => self::_addressSortKey(explode('/', $subnet, 2)[0]),
+            'range' => implode(' - ', $range),
+            'rangeSort' => self::_addressSortKey($range[0] ?? ''),
+            'router' => $router,
+            'routerSort' => self::_addressSortKey($router),
+            'regProfile' => '',
+            'siteNodes' => '&mdash;',
+            'bootFiles' => '&mdash;',
+            'menuEntries' => null
+        ] + $this->_scopeCountColumns($c) + [
+            'state' => '<a href="' . $e('?node=network&sub=netsettings') . '">'
+                . $e(_('Network → Settings')) . '</a>',
+            'enabledText' => ''
+        ];
     }
     /**
      * The local interfaces a Direct scope can use: those that hold an IPv4 or
@@ -3428,31 +3657,19 @@ class NetworkManagement extends FOGPage
         return $out;
     }
     /**
-     * The DHCP Scopes page: the primary network, then each scope, the Add
-     * button and both modals. A POST goes to netscopesPost().
+     * The rows of the DHCP Scopes table: the primary network, then each
+     * scope.
      *
-     * Reading follows the page (settings.view). The buttons exist only for a
-     * user who holds settings.edit on a server where a scope can be saved,
-     * and netscopesPost() checks both again. The rows are printed here,
-     * escaped, and the buttons carry the row in data attributes for
-     * fog.network.netscopes.js.
+     * The text columns are plain: fog.network.netscopes.js escapes them.
+     * siteNodes, bootFiles and state are escaped HTML.
      *
-     * @return void
+     * @return array
      */
-    public function netscopes()
+    private function _scopeRows()
     {
-        $this->title = _('DHCP Scopes');
         $e = ['Initiator', 'e'];
         $ns = new NetworkServices();
         $config = $ns->config();
-        // The buttons exist only for settings.edit on a server that can
-        // save a scope. $reason says why a scope cannot be saved.
-        $reason = $this->_scopesDisabled($config);
-        $canEdit = Authorization::can('settings.edit') && '' === $reason;
-        // Site-only mode: the server can save scopes but hands out no
-        // addresses, so a scope here is a site with no DHCP data.
-        $siteOnly = '' === $reason
-            && '' !== $this->_scopesSiteReason($config);
         $kinds = ['relay' => _('Relay'), 'direct' => _('Direct')];
         // The Primary network is the one the rest of the module uses: the
         // server address and a valid mask, else the FOG interface.
@@ -3469,60 +3686,35 @@ class NetworkManagement extends FOGPage
         // three reads (the visible hosts, the leases, the active tasks).
         $counts = $this->_scopeCounts($config, $subnets, $scopeRows);
 
-        // The primary network is set by the installer and the Network
-        // Settings page, so its row has no buttons.
-        $rows = '<tr id="scopePrimary">'
-            . '<td>' . $e(_('Primary')) . '</td>'
-            . '<td>&mdash;</td>'
-            . '<td>&mdash;</td>'
-            . '<td>' . $e(_('IPv4')) . '</td>'
-            . '<td>' . ('' === (string)($config['NET_interface'] ?? '')
-                ? '&mdash;'
-                : $e($config['NET_interface'])) . '</td>'
-            . '<td>' . ('' === $primarySubnet
-                ? '&mdash;'
-                : $e($primarySubnet)) . '</td>'
-            . '<td>' . ('' === (string)($config['DHCP_range_start'] ?? '')
-                ? '&mdash;'
-                : $e(
-                    $config['DHCP_range_start'] . ' - '
-                    . ($config['DHCP_range_end'] ?? '')
-                )) . '</td>'
-            . '<td>' . ('' === (string)($config['DHCP_router'] ?? '')
-                ? '&mdash;'
-                : $e($config['DHCP_router'])) . '</td>'
-            . '<td>&mdash;</td>'
-            . '<td>&mdash;</td>'
-            . '<td>&mdash;</td>'
-            . '<td>&mdash;</td>'
-            . $this->_scopeCountCells($counts['primary4'] ?? null)
-            . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
-            . $e(_('Network → Settings')) . '</a></td>'
-            . '<td>&mdash;</td><td></td></tr>';
+        $interface = (string)($config['NET_interface'] ?? '');
+        $rangeStart = (string)($config['DHCP_range_start'] ?? '');
+        $rows = [
+            $this->_primaryScopeRow(
+                'scopePrimary',
+                _('IPv4'),
+                $interface,
+                $primarySubnet,
+                '' === $rangeStart
+                    ? []
+                    : [$rangeStart, (string)($config['DHCP_range_end'] ?? '')],
+                (string)($config['DHCP_router'] ?? ''),
+                $counts['primary4'] ?? null
+            )
+        ];
         // The DHCPv6 range of the primary network has its own row.
         if ('' !== $primarySubnet6) {
-            $rows .= '<tr id="scopePrimary6">'
-                . '<td>' . $e(_('Primary')) . '</td>'
-                . '<td>&mdash;</td>'
-                . '<td>&mdash;</td>'
-                . '<td>' . $e(_('IPv6')) . '</td>'
-                . '<td>' . ('' === (string)($config['NET_interface'] ?? '')
-                    ? '&mdash;'
-                    : $e($config['NET_interface'])) . '</td>'
-                . '<td>' . $e($primarySubnet6) . '</td>'
-                . '<td>' . $e(
-                    ($config['DHCP6_range_start'] ?? '') . ' - '
-                    . ($config['DHCP6_range_end'] ?? '')
-                ) . '</td>'
-                . '<td>&mdash;</td>'
-                . '<td>&mdash;</td>'
-                . '<td>&mdash;</td>'
-                . '<td>&mdash;</td>'
-                . '<td>&mdash;</td>'
-                . $this->_scopeCountCells($counts['primary6'] ?? null)
-                . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
-                . $e(_('Network → Settings')) . '</a></td>'
-                . '<td>&mdash;</td><td></td></tr>';
+            $rows[] = $this->_primaryScopeRow(
+                'scopePrimary6',
+                _('IPv6'),
+                $interface,
+                $primarySubnet6,
+                [
+                    (string)($config['DHCP6_range_start'] ?? ''),
+                    (string)($config['DHCP6_range_end'] ?? '')
+                ],
+                '',
+                $counts['primary6'] ?? null
+            );
         }
         // One query for every row: the iPXE menu entries limited to a scope.
         $menuCounts = $scopeManager->menuCounts();
@@ -3562,23 +3754,6 @@ class NetworkManagement extends FOGPage
             }
         }
         foreach ($scopeRows as $r) {
-            $actions = '';
-            if ($canEdit) {
-                $actions = '<button type="button" class="btn btn-danger '
-                    . 'btn-sm scope-delete">' . $e(_('Delete'))
-                    . '</button> '
-                    . '<button type="button" class="btn btn-secondary '
-                    . 'btn-sm scope-edit">' . $e(_('Edit'))
-                    . '</button>';
-                // A server that hands out no addresses has nothing to
-                // enable, and netscopesPost() refuses the toggle there.
-                if (!$siteOnly) {
-                    $actions .= ' <button type="button" class="btn '
-                        . 'btn-warning btn-sm scope-toggle">'
-                        . $e($r['enabled'] ? _('Disable') : _('Enable'))
-                        . '</button>';
-                }
-            }
             $state = '&mdash;';
             $noRange = NetworkScopes::isSiteOnly($r);
             $hasNetwork = NetworkScopes::hasNetwork($r);
@@ -3592,74 +3767,164 @@ class NetworkManagement extends FOGPage
                     $state .= '<br><small>' . $e($r['message']) . '</small>';
                 }
             }
-            $rows .= '<tr data-id="' . (int)$r['id'] . '"'
-                . ' data-name="' . $e($r['name']) . '"'
-                . ' data-description="' . $e($r['description']) . '"'
-                . ' data-vlan="' . $e(null === $r['vlan'] ? '' : $r['vlan'])
-                . '"'
-                . ' data-kind="' . $e($r['kind']) . '"'
-                . ' data-family="' . $e($r['family']) . '"'
-                . ' data-interface="' . $e($r['interface']) . '"'
-                . ' data-network="' . $e($r['network']) . '"'
-                . ' data-prefix="' . ($hasNetwork ? (int)$r['prefix'] : '') . '"'
-                . ' data-rangestart="' . $e($r['rangeStart']) . '"'
-                . ' data-rangeend="' . $e($r['rangeEnd']) . '"'
-                . ' data-router="' . $e($r['router']) . '"'
-                . ' data-dns="' . $e($r['dns']) . '"'
-                . ' data-leasetime="'
-                . $e(null === $r['leaseTime'] ? '' : $r['leaseTime']) . '"'
-                . ' data-regprofileid="'
-                . (null === $r['regProfileID'] ? '' : (int)$r['regProfileID'])
-                . '"'
-                . ' data-storagenodeids="'
-                . implode(',', array_map('intval', $r['storageNodeIDs']))
-                . '"'
-                . ' data-storagegroupid="'
-                . (null === $r['storageGroupID'] ? '' : (int)$r['storageGroupID'])
-                . '"'
-                . ' data-bootfiles="' . ($r['bootFiles'] ? 1 : 0) . '"'
-                . ' data-enabled="' . ($r['enabled'] ? 1 : 0) . '">'
-                . '<td>' . $e($r['name']) . '</td>'
-                . '<td>' . (null === $r['vlan']
-                    ? '&mdash;'
-                    : (int)$r['vlan']) . '</td>'
-                . '<td>' . $e($kinds[$r['kind']] ?? $r['kind']) . '</td>'
-                . '<td>' . $e('v6' === $r['family'] ? _('IPv6') : _('IPv4'))
-                . '</td>'
-                . '<td>' . ('' === $r['interface']
-                    ? '&mdash;'
-                    : $e($r['interface'])) . '</td>'
-                . '<td>' . ($hasNetwork
-                    ? $e($r['network'] . '/' . $r['prefix'])
-                    : $e(_('No network'))) . '</td>'
-                . '<td>' . ($noRange
-                    ? '&mdash;'
-                    : $e($r['rangeStart'] . ' - ' . $r['rangeEnd']))
-                . '</td>'
-                . '<td>' . ('' === $r['router']
-                    ? '&mdash;'
-                    : $e($r['router'])) . '</td>'
-                . '<td>' . (isset($profiles[(int)$r['regProfileID']])
-                    ? $e($profiles[(int)$r['regProfileID']]['name'])
-                    : '&mdash;') . '</td>'
-                . '<td>' . $this->_siteNodesCell(
+            $rows[] = [
+                'id' => (int)$r['id'],
+                'enabled' => (bool)$r['enabled'],
+                'name' => (string)$r['name'],
+                'vlan' => null === $r['vlan'] ? null : (int)$r['vlan'],
+                'kind' => $kinds[$r['kind']] ?? $r['kind'],
+                'family' => 'v6' === $r['family'] ? _('IPv6') : _('IPv4'),
+                'interface' => (string)$r['interface'],
+                'subnet' => $hasNetwork
+                    ? $r['network'] . '/' . $r['prefix']
+                    : _('No network'),
+                'subnetSort' => self::_addressSortKey($r['network']),
+                'range' => $noRange
+                    ? ''
+                    : $r['rangeStart'] . ' - ' . $r['rangeEnd'],
+                'rangeSort' => self::_addressSortKey($r['rangeStart']),
+                'router' => (string)$r['router'],
+                'routerSort' => self::_addressSortKey($r['router']),
+                'regProfile' => (string)(
+                    $profiles[(int)$r['regProfileID']]['name'] ?? ''
+                ),
+                'siteNodes' => $this->_siteNodesCell(
                     $r,
                     $nodes,
                     $nodeAddresses,
                     $groups
-                ) . '</td>'
-                . '<td>' . $this->_bootFilesCell(
+                ),
+                'bootFiles' => $this->_bootFilesCell(
                     $r,
                     $nodes,
                     $nodeAddresses,
                     $bootReady
-                ) . '</td>'
-                . '<td>' . (int)($menuCounts[(int)$r['id']] ?? 0) . '</td>'
-                . $this->_scopeCountCells($counts['scope' . (int)$r['id']] ?? null)
-                . '<td>' . $state . '</td>'
-                . '<td>' . $e($r['enabled'] ? _('Yes') : _('No')) . '</td>'
-                . '<td>' . $actions . '</td></tr>';
+                ),
+                'menuEntries' => (int)($menuCounts[(int)$r['id']] ?? 0)
+            ] + $this->_scopeCountColumns(
+                $counts['scope' . (int)$r['id']] ?? null
+            ) + [
+                'state' => $state,
+                'enabledText' => $r['enabled'] ? _('Yes') : _('No'),
+                // What openForm() of the script fills the form with, as text.
+                'edit' => [
+                    'id' => (string)(int)$r['id'],
+                    'name' => (string)$r['name'],
+                    'description' => (string)$r['description'],
+                    'vlan' => (string)$r['vlan'],
+                    'kind' => (string)$r['kind'],
+                    'family' => (string)$r['family'],
+                    'interface' => (string)$r['interface'],
+                    'network' => (string)$r['network'],
+                    'prefix' => $hasNetwork ? (string)(int)$r['prefix'] : '',
+                    'rangeStart' => (string)$r['rangeStart'],
+                    'rangeEnd' => (string)$r['rangeEnd'],
+                    'router' => (string)$r['router'],
+                    'dns' => (string)$r['dns'],
+                    'leaseTime' => (string)$r['leaseTime'],
+                    'regProfileID' => (string)$r['regProfileID'],
+                    'storageNodeIDs' => implode(
+                        ',',
+                        array_map('intval', $r['storageNodeIDs'])
+                    ),
+                    'bootFiles' => $r['bootFiles'] ? '1' : '0',
+                    'storageGroupID' => (string)$r['storageGroupID']
+                ]
+            ];
         }
+        return $rows;
+    }
+    /**
+     * The rows of the DHCP Scopes table, as DataTables JSON.
+     *
+     * The sub name starts with "get", so its permission is settings.view, as
+     * the page's. It changes nothing.
+     *
+     * @return void
+     */
+    public function getnetscopes()
+    {
+        self::checkAuthAndCSRF();
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            ['data' => $this->_scopeRows()]
+        );
+    }
+    /**
+     * The DHCP Scopes table and the buttons below it. The script loads the
+     * rows from getnetscopes().
+     *
+     * @param bool $canEdit  whether the scope buttons exist
+     * @param bool $siteOnly this server hands out no addresses, so it has
+     *                       nothing to enable: netscopesPost() refuses it
+     *
+     * @return string
+     */
+    private function _scopesTable($canEdit, $siteOnly)
+    {
+        $this->headerData = [
+            _('Name'),
+            _('VLAN'),
+            _('Kind'),
+            _('IP version'),
+            _('Interface'),
+            _('Subnet'),
+            _('Range'),
+            _('Router'),
+            _('Registration profile'),
+            _('Site storage nodes'),
+            _('Boot files'),
+            _('Limited menu entries'),
+            _('Hosts'),
+            _('Leases'),
+            _('Pool'),
+            _('Tasks'),
+            _('State'),
+            _('DHCP enabled')
+        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
+        $buttons = '';
+        if ($canEdit) {
+            $buttons = self::_selectedRowButtons('scope', !$siteOnly)
+                . self::makeButton(
+                    'scopeAdd',
+                    _('Add scope'),
+                    'btn btn-primary float-end',
+                    'type="button"'
+                );
+        }
+        return $this->process(
+            12,
+            'scopesTable',
+            $buttons,
+            'display table table-bordered table-striped',
+            false
+        );
+    }
+    /**
+     * The DHCP Scopes page: the primary network and each scope, the buttons
+     * below them and both modals. A POST goes to netscopesPost().
+     *
+     * Reading follows the page (settings.view). The buttons exist only for a
+     * user who holds settings.edit on a server where a scope can be saved,
+     * and netscopesPost() checks both again. fog.network.netscopes.js draws
+     * the rows.
+     *
+     * @return void
+     */
+    public function netscopes()
+    {
+        $this->title = _('DHCP Scopes');
+        $e = ['Initiator', 'e'];
+        $config = (new NetworkServices())->config();
+        // The buttons exist only for settings.edit on a server that can
+        // save a scope. $reason says why a scope cannot be saved.
+        $reason = $this->_scopesDisabled($config);
+        $canEdit = Authorization::can('settings.edit') && '' === $reason;
+        // Site-only mode: the server can save scopes but hands out no
+        // addresses, so a scope here is a site with no DHCP data.
+        $siteOnly = '' === $reason
+            && '' !== $this->_scopesSiteReason($config);
         $body = '';
         if ('' !== $reason) {
             $body .= '<div class="alert alert-warning">' . $e($reason)
@@ -3699,46 +3964,18 @@ class NetworkManagement extends FOGPage
                         . 'serve a relayed IPv6 scope.')
                 ) . '</p>'
                 : '');
-        $body .= '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle"'
-            . ' id="scopesTable"><thead><tr>'
-            . '<th>' . $e(_('Name')) . '</th>'
-            . '<th>' . $e(_('VLAN')) . '</th>'
-            . '<th>' . $e(_('Kind')) . '</th>'
-            . '<th>' . $e(_('IP version')) . '</th>'
-            . '<th>' . $e(_('Interface')) . '</th>'
-            . '<th>' . $e(_('Subnet')) . '</th>'
-            . '<th>' . $e(_('Range')) . '</th>'
-            . '<th>' . $e(_('Router')) . '</th>'
-            . '<th>' . $e(_('Registration profile')) . '</th>'
-            . '<th>' . $e(_('Site storage nodes')) . '</th>'
-            . '<th>' . $e(_('Boot files')) . '</th>'
-            . '<th>' . $e(_('Limited menu entries')) . '</th>'
-            . '<th>' . $e(_('Hosts')) . '</th>'
-            . '<th>' . $e(_('Leases')) . '</th>'
-            . '<th>' . $e(_('Pool')) . '</th>'
-            . '<th>' . $e(_('Tasks')) . '</th>'
-            . '<th>' . $e(_('State')) . '</th>'
-            . '<th>' . $e(_('DHCP enabled')) . '</th>'
-            . '<th></th></tr></thead><tbody>' . $rows
-            . '</tbody></table></div>';
-        $modals = '';
-        if ($canEdit) {
-            $body .= self::makeButton(
-                'scopeAdd',
-                _('Add scope'),
-                'btn btn-primary float-end',
-                'type="button"'
-            ) . '<div class="clearfix"></div>';
-            $modals = $this->_scopeModals(
+        $body .= $this->_scopesTable($canEdit, $siteOnly);
+        $modals = $canEdit
+            ? $this->_scopeModals(
                 $config,
-                $profiles,
-                $nodes,
+                $this->_regProfiles(),
+                $this->_storageNodes(),
                 $siteOnly,
-                $groups
-            );
-        }
-        echo '<div id="scopes" data-can-edit="' . ($canEdit ? 1 : 0) . '">'
+                (new NetworkScopeManager())->storageGroups()
+            )
+            : '';
+        echo '<div id="scopes" data-can-edit="' . ($canEdit ? 1 : 0)
+            . '" data-no-answer="' . $e(_('The server gave no answer.')) . '">'
             . $this->_box(_('DHCP Scopes'), $body, ['footer' => $modals])
             . '</div>';
     }
@@ -4192,14 +4429,13 @@ class NetworkManagement extends FOGPage
      * confirmation.
      *
      * @param array $config   the installer's network settings
-     * @param array $profiles _regProfiles(), already read for the table
-     * @param array $nodes    _storageNodes(), already read for the table
+     * @param array $profiles _regProfiles()
+     * @param array $nodes    _storageNodes()
      * @param bool  $siteOnly this server hands out no addresses: the form
      *                        has no kind, interface, range, router, DNS or
      *                        lease time field, so the browser cannot send
      *                        DHCP data for a scope here
-     * @param array $groups   storageGroups(): id => name, already read for
-     *                        the table
+     * @param array $groups   storageGroups(): id => name
      *
      * @return string the markup
      */
@@ -4415,7 +4651,7 @@ class NetworkManagement extends FOGPage
                 _('The hosts that are pinned to this scope lose the pin. If '
                     . 'FOG serves the network of the scope, it stops after '
                     . 'the next service pass.')
-            ) . '</p>',
+            ) . '</p>' . self::_deleteList('scope'),
             self::makeButton(
                 'scopeDeleteCancel',
                 _('Cancel'),
