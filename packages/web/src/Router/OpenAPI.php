@@ -4482,10 +4482,13 @@ class OpenAPI extends FOGBase
                         'required' => true,
                         'content' => [
                             'application/json' => [
-                                'schema' => self::_exportDocumentSchema()
+                                'schema' => self::_exportDocumentSchema(['maxItems' => RouteImportExport::MAX_IMPORT_ROWS])
                             ],
                             'text/csv' => [
-                                'schema' => ['type' => 'string']
+                                'schema' => [
+                                    'type' => 'string',
+                                    'description' => sprintf(_('At most %d rows, without the header row.'), RouteImportExport::MAX_IMPORT_ROWS)
+                                ]
                             ]
                         ]
                     ]
@@ -5621,9 +5624,11 @@ class OpenAPI extends FOGBase
      * The fog-export document GET /{class}/export answers and
      * POST /{class}/import takes.
      *
+     * @param array $limit The `maxItems` of the rows, for a request.
+     *
      * @return array
      */
-    private static function _exportDocumentSchema()
+    private static function _exportDocumentSchema(array $limit = [])
     {
         return [
             'type' => 'object',
@@ -5643,7 +5648,7 @@ class OpenAPI extends FOGBase
                         'type' => 'object',
                         'additionalProperties' => true
                     ]
-                ]
+                ] + $limit
             ],
             'required' => ['format', 'version', 'type', 'rows']
         ];
@@ -5952,7 +5957,7 @@ class OpenAPI extends FOGBase
                     'items' => ['type' => 'string'],
                     'description' => _('Names to resolve. Each is created '
                         . 'if no object already has it.')
-                ],
+                ] + (self::$_v1 ? ['maxItems' => Route::NAMES_MAX_ITEMS] : []),
                 'siteID' => self::_newObjectSiteSchema()
             ]
         ];
@@ -10752,7 +10757,7 @@ class OpenAPI extends FOGBase
                                     : ['task.completed', 'task.failed', 'task.canceled', 'task.*']
                             ],
                             'description' => _('The events to send. An empty list is every event.')
-                        ],
+                        ] + (self::$_v1 ? ['maxItems' => \FOG\Webhook\Endpoints::MAX_EVENTS] : []),
                         'enabled' => ['type' => 'boolean', 'default' => true]
                     ]
                 ]]]
@@ -11550,7 +11555,9 @@ class OpenAPI extends FOGBase
                     . 'names joined with commas. The id is always included. '
                     . 'The keys of a requested expand token are kept. A field '
                     . 'the class does not declare answers 400 '
-                    . '`validation.unknown_field` (422 on /api/v1).'
+                    . '`validation.unknown_field` (422 on /api/v1). More than '
+                    . '100 names answer 400 `validation.invalid` (422 on '
+                    . '/api/v1).'
                 )
             ],
             'cursor' => [

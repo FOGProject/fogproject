@@ -357,6 +357,22 @@ approved it for all three in 1.9, because one request could ask for work with no
 - An upload with more files than PHP takes is refused too, 413, or 422 on v2. PHP
   dropped the rest and FOG answered 204. That was a false success.
 
+**Every other list of a request has a limit too**, with the same answer. The maintainer
+approved it for 1.9 on the same day. Each limit is far above real use:
+
+| List | Limit | Over it |
+|---|---|---|
+| `macs` of a host | 2500 | refused |
+| `names` of `POST /group/join`, and a list in any field of a body filter | 2500 | refused |
+| `events` of a webhook | 100 | refused |
+| `fields` of the query | 100 | refused |
+| The rows of `POST /{class}/import` | 100000 | refused |
+| What an agent reports: `features` and `identity.warnings` 256, `identity.macs` of an enrollment 3000 | | the first ones are kept, and the server logs a line |
+
+- **A report of a computer is never refused by these new limits.** A refusal would stop
+  the computer from checking in.
+- An import of 20000 hosts works, so a limit of 10000 rows was too low.
+
 **The v2 document says what the server already does.** It has a `format` for every
 integer, a `maxLength` where the server refuses a longer text, `maxItems` for `sort`,
 a description for every operation, and a contact. The freeze

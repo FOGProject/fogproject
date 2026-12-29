@@ -648,9 +648,13 @@ final class RouteListing extends FOGBase
                 $isReference = isset($references[$key]);
                 $key = $class->key($key);
                 if (isset($vars->$key)) {
-                    if ($isReference || 'id' === $key || 'ID' === substr($key, -2)) {
-                        RouteFieldPolicy::assertListSize($key, $vars->$key);
-                    }
+                    $holdsIds = $isReference || 'id' === $key || 'ID' === substr($key, -2);
+                    RouteFieldPolicy::assertListSize(
+                        $key,
+                        $vars->$key,
+                        null,
+                        $holdsIds ? null : Route::EXPAND_MAX_ITEMS
+                    );
                     $find[$key] = $vars->$key;
                 }
                 unset($key);

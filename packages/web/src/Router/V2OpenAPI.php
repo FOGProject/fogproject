@@ -22,6 +22,7 @@ use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\StoredSecret;
 use FOG\Util\TokenIssueForm;
+use FOG\Webhook\Endpoints;
 use FOG\Webhook\EventBody;
 
 /**
@@ -1022,7 +1023,8 @@ final class V2OpenAPI extends FOGBase
         return self::_listParameter(
             'fields',
             sprintf('The fields to answer, separated by commas. The %s is always there.', $key),
-            self::_enum($schemas, $noun . 'Field', $names, true)
+            self::_enum($schemas, $noun . 'Field', $names, true),
+            ['maxItems' => Route::FIELDS_MAX_KEYS]
         );
     }
     /**
@@ -1383,6 +1385,9 @@ final class V2OpenAPI extends FOGBase
                 $update[$field] = V2Entity::TAG_FIELD === $field ? $answer : ['readOnly' => true] + $answer;
                 continue;
             }
+            if ('webhookendpoint' === $class && 'events' === $field) {
+                $schema['maxItems'] = Endpoints::MAX_EVENTS;
+            }
             $create[$field] = $schema;
             $update[$field] = in_array($def['key'], $hidden, true) ? $answer : $schema;
             if (V2Entity::CREATE_ONLY === $def['mode']) {
@@ -1408,7 +1413,7 @@ final class V2OpenAPI extends FOGBase
             }
             $read[$field] = $list;
             // Not in the answer: a stored list can be longer.
-            $limit = 'macs' === $field ? [] : ['maxItems' => Route::EXPAND_MAX_ITEMS];
+            $limit = ['maxItems' => 'macs' === $field ? Route::MACS_MAX_ITEMS : Route::EXPAND_MAX_ITEMS];
             $create[$field] = $list + $limit;
             // An edit counts only the ids that it adds, which no keyword says.
             $update[$field] = $list + (V2Entity::isMemberList($relation) ? [] : $limit);
