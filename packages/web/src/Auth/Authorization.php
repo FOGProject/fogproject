@@ -529,6 +529,8 @@ class Authorization extends FOGBase
             'retryengine' => 'image.delete',
             'cancelengine' => 'image.edit',
             'enginestatus' => 'image.view',
+            'movecurrent' => 'image.edit',
+            'currentmovestatus' => 'image.view',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
             // restoring makes a new image; deleting removes history.

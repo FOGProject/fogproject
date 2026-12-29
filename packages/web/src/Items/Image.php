@@ -447,6 +447,14 @@ class Image extends FOGController
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+        $query = self::$DB->link()->prepare('SELECT 1 FROM imageOnNode WHERE ionMoving = 1 AND ionImageID IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ') LIMIT 1');
+        $query->execute($ids);
+        $moving = $query->fetchColumn();
+        $query->closeCursor();
+        if (false !== $moving) {
+            throw new \RuntimeException(_('An image is being moved. Wait until the move is done.'), HTTPResponseCodes::HTTP_CONFLICT);
+        }
     }
     /**
      * The fields that a save gives a new or a changed value.
@@ -627,12 +635,14 @@ class Image extends FOGController
      * @return array|null ['id' => int, 'name' => string, 'path' => string, as
      *                    stored] of the lowest image ID, or null
      */
-    public static function pathOverlap(string $folder, int $exceptImageID = 0): ?array
+    public static function pathOverlap(string $folder, int $exceptImageID = 0, ?callable $counts = null): ?array
     {
         $mine = StorageNode::plainPath($folder);
         $rows = self::$DB->link()->query('SELECT `imageID`, `imageName`, `imagePath` FROM `images` ORDER BY `imageID`');
         foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($id, $name, $path)) {
-            if ((int)$id !== $exceptImageID && self::isOverlap($mine, StorageNode::plainPath((string)$path))) {
+            if ((int)$id !== $exceptImageID && self::isOverlap($mine, StorageNode::plainPath((string)$path))
+                && (null === $counts || $counts((int)$id, StorageNode::plainPath((string)$path)))
+            ) {
                 return ['id' => (int)$id, 'name' => (string)$name, 'path' => (string)$path];
             }
         }
@@ -824,6 +834,15 @@ class Image extends FOGController
                     _('The imaging engine of this image is being changed. Change the path when that is done.'),
                     HTTPResponseCodes::HTTP_CONFLICT
                 );
+            }
+            if ((int)$this->get('id') > 0 && !$this->editUntouched('path')) {
+                $query = self::$DB->link()->prepare('SELECT 1 FROM imageOnNode WHERE ionImageID = ? AND ionMoving = 1 LIMIT 1');
+                $query->execute([(int)$this->get('id')]);
+                $moving = $query->fetchColumn();
+                $query->closeCursor();
+                if (false !== $moving) {
+                    throw new \RuntimeException(_('The image path cannot change while the image is being moved.'), HTTPResponseCodes::HTTP_CONFLICT);
+                }
             }
             // The path reaches the lftp script too: no control character.
             if (SyncPathRules::hasControlChar($path)) {

@@ -946,6 +946,41 @@
         engineShow({});
     });
 
+    var move = $('#image-move-panel'),
+        moveTarget = $('#image-move-target'),
+        moveStart = $('#image-move-start'),
+        moveActive = true;
+    function moveUpdate() {
+        moveStart.prop('disabled', moveActive || !moveTarget.val());
+    }
+    function moveCall(sub, values) {
+        $.apiCall('post', '../management/index.php?node=image&sub=' + sub,
+            $.extend({imageid: Common.id}, values), function(err, answer) {
+                if (!move[0] || !document.body.contains(move[0])) {
+                    return;
+                }
+                if (!err && answer) {
+                    $('#image-move-status').text(answer.text);
+                    $('#image-move-reason').text(answer.reason);
+                    moveActive = answer.active;
+                }
+                moveUpdate();
+            });
+    }
+    if (move.length) {
+        moveTarget.on('change', moveUpdate);
+        $('#image-move-refresh').on('click', function() {
+            moveCall('currentmovestatus', {});
+        });
+        moveStart.on('click', function() {
+            var pair = moveTarget.val().split(':');
+            moveActive = true;
+            moveUpdate();
+            moveCall('movecurrent', {nodeid: pair[0], poolid: pair[1]});
+        });
+        moveCall('currentmovestatus', {});
+    }
+
     // ---------------------------------------------------------------
     // GENERATIONS TAB (#2331, S4). Both tables load from the generations sub
     // when the tab opens, and again after an action. The text and the

@@ -303,20 +303,8 @@ class StoragePaths extends FOGBase
         $folder = StorageNode::plainPath($path);
         $unsure = null;
         $movedImageID = null;
-        if (null !== $movedPlacement && $movedPlacement['nodeID'] === (int)$node->id) {
-            $row = self::selection($movedPlacement['imageID'], $movedPlacement['nodeID']);
-            if ($row && !(int)$row['moving'] && !(int)$row['isExternal'] && (int)$row['poolEnabled']
-                && (int)$row['poolID'] === $movedPlacement['poolID']
-                && '' !== (string)$row['poolPath'] && '' !== (string)$row['poolFtpPath']
-            ) {
-                $movedImageID = $movedPlacement['imageID'];
-                foreach ($names as $name) {
-                    if (self::overlaps($row['poolPath'], $name) || self::overlaps($row['poolFtpPath'], $name)) {
-                        $movedImageID = null;
-                        break;
-                    }
-                }
-            }
+        if (null !== $movedPlacement && self::moveCleanupMatches((int)$node->id, $names, $movedPlacement)) {
+            $movedImageID = $movedPlacement['imageID'];
         }
         foreach (self::nodesAt($node) as $nodeID => $record) {
             $images = self::placedImages((int)$nodeID);
@@ -342,6 +330,27 @@ class StoragePaths extends FOGBase
             }
         }
         return $unsure;
+    }
+
+    /** A cleanup exemption belongs only to a still-confirmed destination binding. */
+    public static function moveCleanupMatches(int $nodeID, array $names, array $move): bool
+    {
+        if ($nodeID !== $move['nodeID']) {
+            return false;
+        }
+        $row = self::selection($move['imageID'], $nodeID);
+        if (!$row || (int)$row['moving'] || (int)$row['isExternal'] || !(int)$row['poolEnabled']
+            || (int)$row['poolID'] !== $move['poolID'] || $row['poolPath'] === null || $row['poolFtpPath'] === null
+            || $row['poolPath'] === '' || $row['poolFtpPath'] === ''
+        ) {
+            return false;
+        }
+        foreach ($names as $name) {
+            if (self::overlaps($row['poolPath'], $name) || self::overlaps($row['poolFtpPath'], $name)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Does this node have an additional pool chosen for this image, usable or not? */
@@ -2648,6 +2657,7 @@ class StoragePaths extends FOGBase
      */
     private static function assertPoolIdle(int $nodeID, int $poolID, array $pool): void
     {
+        ImageMoveJob::assertPoolNotMoving($nodeID, $poolID);
         if ($pool['default']) {
             throw new \RuntimeException(
                 _('The default storage pool cannot be turned off. Make another pool the default first.'),
@@ -2794,6 +2804,64 @@ class StoragePaths extends FOGBase
         return ['source' => $source, 'target' => $poolID, 'generation' => (int)$image['imageGeneration'], 'path' => (string)$image['imagePath']];
     }
 
+    /** The enabled, UUID-bound pool that a Current job can read or write. */
+    public static function currentMovePool(int $nodeID, int $poolID, bool $hold = false): array
+    {
+        if ($hold) {
+            self::lockPool(self::lockNativeNode($nodeID), $poolID);
+        }
+        return self::capturePool($nodeID, $poolID) + ['id' => $poolID];
+    }
+
+    /** Minimum free bytes that must remain when a move stages its copy. */
+    public static function currentMoveMinimum(int $nodeID, int $poolID): int
+    {
+        return (int)self::statement('SELECT snpMinFree FROM storageNodePaths WHERE snpNodeID = ? AND snpID = ?',
+            [$nodeID, $poolID])->fetchColumn();
+    }
+
+    /** Change the selected Current binding while keeping admission fenced. */
+    public static function switchCurrentMove(int $imageID, int $nodeID, array $pinned): void
+    {
+        self::assertMainServer();
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('The Current placement and job phase must change together.');
+        }
+        $node = self::lockNativeNode($nodeID);
+        self::lockPool($node, $pinned['source']);
+        self::lockPool($node, $pinned['target']);
+        $image = self::statement(
+            'SELECT imageGeneration, imagePath FROM images WHERE imageID = ? FOR UPDATE',
+            [$imageID]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (!$image || (int)$image['imageGeneration'] !== $pinned['generation'] || $image['imagePath'] !== $pinned['path']) {
+            throw new \RuntimeException(_('The image changed during the move.'), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        $changed = self::statement(
+            'UPDATE imageOnNode SET ionPathID = ? WHERE ionImageID = ? AND ionNodeID = ? AND ionPathID = ? AND ionMoving = 1',
+            [$pinned['target'], $imageID, $nodeID, $pinned['source']]
+        )->rowCount();
+        if (1 !== $changed) {
+            throw new \RuntimeException(_('The image placement changed. Try again.'), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+    }
+
+    /** Reopen the moved Current copy, in the same transaction that records cleanup. */
+    public static function finishCurrentMove(int $imageID, int $nodeID, int $poolID): void
+    {
+        self::assertMainServer();
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('The Current placement and job phase must change together.');
+        }
+        $changed = self::statement(
+            'UPDATE imageOnNode SET ionMoving = 0 WHERE ionImageID = ? AND ionNodeID = ? AND ionPathID = ? AND ionMoving = 1',
+            [$imageID, $nodeID, $poolID]
+        )->rowCount();
+        if (1 !== $changed) {
+            throw new \RuntimeException(_('The image placement changed. Try again.'), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+    }
+
     /** The pool that is recorded for an image on a node, or null. */
     public static function assignedPool(int $imageID, int $nodeID): ?int
     {
@@ -2873,6 +2941,7 @@ class StoragePaths extends FOGBase
         self::assertMainServer();
         return self::$DB->transaction(static function () use ($nodeID, $pathID, $clear): array {
             $pool = self::lockPool(self::lockNativeNode($nodeID), $pathID);
+            ImageMoveJob::assertPoolNotMoving($nodeID, $pathID);
             if ($pool['default']) {
                 throw new \RuntimeException(_('The default storage pool cannot be removed. Make another pool the default first.'), HTTPResponseCodes::HTTP_CONFLICT);
             }

@@ -254,6 +254,8 @@ class Audit extends FOGBase
     // data (#3690). The subject is the image; the text names both engines. A
     // preview and a refusal write no row.
     const IMAGE_ENGINE_CHANGED = 'image.engine.changed';
+    const IMAGE_MOVE_REQUESTED = 'image.move.requested';
+    const IMAGE_MOVE_COMPLETED = 'image.move.completed';
     // The same for an image with data (#3643): FOG deletes its files first
     // (ImageEngineJob). The subject is the image; the text names both engines.
     // An administrator asks for it, retries it or cancels it. The file delete

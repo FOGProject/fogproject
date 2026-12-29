@@ -1020,6 +1020,51 @@ class FOGSSH
         return strtolower($this->_captureProbe($command)) === strtolower($uuid);
     }
 
+    /** Filesystem identity and free bytes for a pool already checked by the resolver. */
+    public function currentMoveFilesystem(string $root): array
+    {
+        $path = escapeshellarg($root);
+        $answer = $this->_captureProbe("stat -Lc '%d:%i' -- $path && df -PB1 -- $path | awk 'NR == 2 {print \$4}'");
+        if (!preg_match('/\A([0-9]+:[0-9]+)\s+([0-9]+)\z/D', $answer, $match)) {
+            throw new \RuntimeException(_('The storage pool identity or free space could not be read.'));
+        }
+        return ['identity' => $match[1], 'free' => (int)$match[2]];
+    }
+
+    /** A move must be able to exclude mounts within the image tree. */
+    public function assertCurrentMoveMounts(string $root, string $folder): void
+    {
+        $mounts = $this->_readMountTable();
+        if ($mounts === null) {
+            throw new \RuntimeException(_('The storage node mount table could not be read for the move.'));
+        }
+        foreach ($mounts as $mount) {
+            if (0 === strpos($mount, rtrim($root, '/') . '/')
+                && ($mount === $folder || 0 === strpos($folder, $mount . '/') || 0 === strpos($mount, $folder . '/'))
+            ) {
+                throw new \RuntimeException(_('The move folder overlaps another mount point.'));
+            }
+        }
+    }
+
+    /** Persist the staged data and metadata before the main server changes a binding. */
+    public function syncCurrentMove(string $root): void
+    {
+        if ('synced' !== $this->_captureProbe('sync -f -- ' . escapeshellarg($root) . ' && printf synced')) {
+            throw new \RuntimeException(_('The staged image could not be synchronized to the destination disk.'));
+        }
+    }
+
+    /** Publish within one pool. Never replace a folder already at the target. */
+    public function publishCurrentMove(string $from, string $to): void
+    {
+        $source = escapeshellarg($from);
+        $target = escapeshellarg($to);
+        if ('published' !== $this->_captureProbe("mv -nT -- $source $target && test ! -e $source && printf published")) {
+            throw new \RuntimeException(_('The current image could not be published at its destination.'));
+        }
+    }
+
     /** Whether the installed node can take a capture into a storage pool. */
     public function supportsPinnedCapture(string $webroot): bool
     {

@@ -200,11 +200,15 @@ final class StoreUser extends FOGBase
         string $path,
         int $exceptImageID,
         array &$binNeeds,
-        bool $isPreview = false
+        bool $isPreview = false,
+        ?array $movedPlacement = null
     ): ?array {
         $recorded = StorePlaces::recorded();
         // No store has an ID yet. Then no answer of a node can name one.
         if ([] === $recorded) {
+            if (null !== $movedPlacement) {
+                throw self::_unread($nodeID, $root);
+            }
             return null;
         }
         StoreNodes::refresh();
@@ -217,7 +221,7 @@ final class StoreUser extends FOGBase
                 StoreUnread::OTHER
             );
         }
-        return (new self($nodeID, $root, $path, $isPreview, $recorded))->_find($exceptImageID, $binNeeds);
+        return (new self($nodeID, $root, $path, $isPreview, $recorded))->_find($exceptImageID, $binNeeds, $movedPlacement);
     }
 
     /**
@@ -251,7 +255,7 @@ final class StoreUser extends FOGBase
      *
      * @return array|null as folderUser()
      */
-    private function _find(int $exceptImageID, array &$binNeeds): ?array
+    private function _find(int $exceptImageID, array &$binNeeds, ?array $movedPlacement): ?array
     {
         // Read again each time. It also shows that the session still works.
         $own = StoreNodes::look($this->_nodeID, $this->_root, true);
@@ -259,13 +263,13 @@ final class StoreUser extends FOGBase
             throw self::_unread($this->_nodeID, $this->_root);
         }
         $this->_own = $own;
-        $this->_images = self::_readImages($exceptImageID, $binNeeds);
+        $this->_images = self::_readImages($exceptImageID, $binNeeds, $movedPlacement);
         $this->_roots = StoreNodes::roots();
         $user = $this->_userAround() ?? $this->_storeIn() ?? $this->_userOfRoot();
         if (null !== $user) {
             return $user;
         }
-        if ($this->_isChanged($exceptImageID)) {
+        if ($this->_isChanged($exceptImageID, $movedPlacement)) {
             throw new StoreUnread(
                 sprintf(
                     _('An image or a storage node that can need %1$s on the storage node %2$s changed during the check, so FOG checks the folder again later.'),
@@ -275,6 +279,9 @@ final class StoreUser extends FOGBase
                 $this->_nodeID,
                 StoreUnread::OTHER
             );
+        }
+        if (null !== $movedPlacement && ($this->_unknown || $this->_silent)) {
+            throw self::_unread($this->_nodeID, $this->_root);
         }
         // Not before: the folder could have a user.
         foreach ($this->_unknown as $folder) {
@@ -305,11 +312,11 @@ final class StoreUser extends FOGBase
      *
      * @return bool
      */
-    private function _isChanged(int $exceptImageID): bool
+    private function _isChanged(int $exceptImageID, ?array $movedPlacement): bool
     {
         // Recently Deleted too, so not the answer that the caller keeps.
         $binNeeds = [];
-        $now = self::_spots(self::_readImages($exceptImageID, $binNeeds), StoreNodes::roots());
+        $now = self::_spots(self::_readImages($exceptImageID, $binNeeds, $movedPlacement), StoreNodes::roots());
         foreach (array_diff_key($now, self::_spots($this->_images, $this->_roots)) as list($nodeID, $root, $stored)) {
             if ($this->_isNearby($nodeID, $root, StorageNode::pathParts($stored))) {
                 return true;
@@ -1080,7 +1087,7 @@ final class StoreUser extends FOGBase
      * @return array[] each 'id', 'name', 'path' (as plainPath()), 'stored',
      *                 'nodes' (IDs) and 'deleted'
      */
-    private static function _readImages(int $exceptImageID, array &$binNeeds): array
+    private static function _readImages(int $exceptImageID, array &$binNeeds, ?array $movedPlacement = null): array
     {
         $live = static function () use ($exceptImageID): array {
             $images = [];
@@ -1118,6 +1125,9 @@ final class StoreUser extends FOGBase
                 $image['deleted'] ? [] : ($assigned[$image['id']] ?? []),
                 ...array_values(array_intersect_key($nodes, array_flip($of)))
             ));
+            if (null !== $movedPlacement && !$image['deleted'] && $image['id'] === $movedPlacement['imageID']) {
+                $image['nodes'] = array_values(array_diff($image['nodes'], [$movedPlacement['nodeID']]));
+            }
         }
         unset($image);
         return $images;

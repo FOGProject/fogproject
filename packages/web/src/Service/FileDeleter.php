@@ -21,6 +21,8 @@ use FOG\Items\StorageNode;
 use FOG\Managers\FileDeleteQueueManager;
 use FOG\Router\Route;
 use FOG\Util\ImageEngineJob;
+use FOG\Util\ImageMoveJob;
+use FOG\Util\ImageMoveFiles;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoreIdPass;
 use FOG\Util\StoreUser;
@@ -330,7 +332,8 @@ class FileDeleter extends FOGService
         int $storagegroupID,
         $StorageNode,
         int $exceptImageID,
-        array &$binNeeds
+        array &$binNeeds,
+        ?array $move = null
     ): ?array {
         $ip = (string)$StorageNode->ip;
         $store = (string)$StorageNode->ftppath;
@@ -339,6 +342,29 @@ class FileDeleter extends FOGService
             'storagegroupID' => $storagegroupID, 'ftppath' => $store
         ];
         $poolRoot = (string)($StorageNode->poolRoot ?? '');
+        if (null !== $move) {
+            $names = array_values(array_filter([$store, $poolRoot], static fn(string $name): bool => $name !== ''));
+            $check = static function () use ($node, $names, $move, $path, $store, &$binNeeds): ?array {
+                if (!StoragePaths::moveCleanupMatches((int)$node->id, $names, $move)
+                    || StoragePaths::currentMovePool((int)$node->id, $move['poolID']) !== $move['destination']
+                ) {
+                    throw new \RuntimeException(_('The moved image no longer has the verified destination placement.'));
+                }
+                return StoragePaths::poolFolderUser($node, $path, $names, 0, $move)
+                    ?? StoragePaths::folderNeededBy($node, $store, $path, 0, $binNeeds)
+                    ?? RecycleBin::itemNeedingAt('image', $path, (int)$node->storagegroupID, $node->ip, $store, $binNeeds)
+                    ?? RecycleBin::itemOverlapping('image', $path, $binNeeds)
+                    ?? Image::pathOverlap($path, 0, static function (int $id, string $found) use ($move, $path): bool {
+                        // This last lookup has no node information. The actual
+                        // node references of this image are checked by StoreUser.
+                        return $id !== $move['imageID'] || $found !== StorageNode::plainPath($path);
+                    });
+            };
+            $other = $check()
+                ?? StoreUser::folderUser($node->id, $ip, (int)($StorageNode->sshport ?? 0), $store, $path, 0, $binNeeds, false, $move)
+                ?? $check();
+            return null === $other ? null : ['retry' => true] + $other;
+        }
         $look = static function () use ($path, $storagegroupID, $node, $exceptImageID, $ip, $store, $poolRoot, &$binNeeds): ?array {
             // A queued delete that names a pool (#3128).
             $named = '' === $poolRoot ? null : StoragePaths::poolFolderUser($node, $path, [$store, $poolRoot], $exceptImageID);
@@ -640,6 +666,11 @@ class FileDeleter extends FOGService
         } catch (\Throwable $e) {
             self::outall(sprintf(' * %s', $e->getMessage()));
         }
+        try {
+            ImageMoveJob::runAll();
+        } catch (\Throwable $e) {
+            self::outall(sprintf(' * %s', $e->getMessage()));
+        }
         // From the end: a pass that took minutes is not run again at once.
         $this->_nextEngineTick = time() + self::ENGINE_JOB_TICK;
     }
@@ -806,6 +837,7 @@ class FileDeleter extends FOGService
                     ] : ['id' => array_column($targets, 'fdtNodeID')]
                 );
                 $byNode = null === $targets ? [] : array_column($targets, null, 'fdtNodeID');
+                $move = ImageMoveJob::cleanupPlacement((int)$filedelete->id);
                 // A node that still holds the file keeps the row queued (#3007).
                 $unfinished = null !== $targets && count($targets) !== count($StorageNodes);
                 foreach ($StorageNodes as $StorageNode) {
@@ -815,6 +847,10 @@ class FileDeleter extends FOGService
                         continue;
                     }
                     if (null !== $target && !(int)$StorageNode->isEnabled) {
+                        if ($move !== null) {
+                            $unfinished = true;
+                            continue;
+                        }
                         $queue->finishTarget((int)$filedelete->id, (int)$StorageNode->id);
                         continue;
                     }
@@ -825,7 +861,8 @@ class FileDeleter extends FOGService
                         $StorageNode,
                         $binNeeds,
                         0,
-                        $target
+                        $target,
+                        $move
                     );
                     if (null !== $target && !$outcome['retry']) {
                         $queue->finishTarget((int)$filedelete->id, (int)$StorageNode->id);
@@ -941,7 +978,38 @@ class FileDeleter extends FOGService
         $StorageNode,
         array &$binNeeds,
         int $exceptImageID = 0,
-        ?array $target = null
+        ?array $target = null,
+        ?array $move = null
+    ): array {
+        if (null === $move) {
+            return self::_deleteOnNode($pathtype, $path, $storagegroupID, $StorageNode, $binNeeds, $exceptImageID, $target, null);
+        }
+        if (null === $target || (int)$StorageNode->id !== $move['nodeID'] || $path !== $move['path']
+            || (int)$target['fdtPoolID'] !== $move['source']['id']
+        ) {
+            return self::_outcome(self::FAILED, _('The queued move source no longer matches the operation.'), true);
+        }
+        $release = StorageNode::lockImageFiles($move['imageID'], (string)$StorageNode->ip,
+            rtrim((string)$target['fdtRoot'], '/') . '/' . $path, 0);
+        if (null === $release) {
+            return self::_outcome(self::FAILED, _('Another operation is using the image files. Try again.'), true);
+        }
+        try {
+            return self::_deleteOnNode($pathtype, $path, $storagegroupID, $StorageNode, $binNeeds, 0, $target, $move);
+        } finally {
+            $release();
+        }
+    }
+
+    private static function _deleteOnNode(
+        string $pathtype,
+        string $path,
+        int $storagegroupID,
+        $StorageNode,
+        array &$binNeeds,
+        int $exceptImageID,
+        ?array $target,
+        ?array $move
     ): array {
         $poolRoot = '';
         if (null !== $target) {
@@ -1062,7 +1130,7 @@ class FileDeleter extends FOGService
                 $other = $other ?? $binned ?? $live()
                     ?? ($anywhere = self::userAnywhere('snapin', $queued, 0, $binNeeds));
             } else {
-                $other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds);
+                $other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds, $move);
             }
         } catch (\Throwable $e) {
             // Fail closed: no check, no delete. The row is tried
@@ -1147,8 +1215,23 @@ class FileDeleter extends FOGService
             if ('' !== $poolRoot && !self::$FOGSSH->matchesCapturePool($poolRoot, rtrim($folder, '/'), (string)$target['fdtUUID'])) {
                 throw new \RuntimeException(sprintf(_('Queued storage pool %s is unavailable or its UUID does not match.'), $poolRoot));
             }
+            if ($move !== null) {
+                $files = new ImageMoveFiles(self::$FOGSSH, static function (): void {});
+                $facts = $files->poolFacts($move['source']);
+                if ($facts['identity'] !== $move['sourceIdentity']) {
+                    throw new \RuntimeException(_('The old storage pool identity changed after the move.'));
+                }
+                $destination = $files->poolFacts($move['destination']);
+                if ($destination['identity'] !== $move['destinationIdentity']) {
+                    throw new \RuntimeException(_('The new storage pool identity changed after the move.'));
+                }
+                if (!self::$FOGSSH->isGone($deleteFile)) {
+                    self::$FOGSSH->assertCurrentMoveMounts($move['source']['path'], $move['source']['path'] . '/' . $queued);
+                    $files->verifyCleanup($files->folder($move['source']['ftppath'], $queued), $move['manifest']);
+                }
+            }
             if (null !== $target
-                && null !== ($other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds))
+                && null !== ($other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds, $move))
             ) {
                 self::$FOGSSH->disconnect();
                 return self::_folderStays($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds, $other);
@@ -1196,7 +1279,7 @@ class FileDeleter extends FOGService
             ) {
                 $outcome = $inside;
             } elseif (null !== $target
-                && null !== ($other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds))
+                && null !== ($other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds, $move))
             ) {
                 self::$FOGSSH->disconnect();
                 return self::_folderStays($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds, $other);

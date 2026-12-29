@@ -47,6 +47,7 @@ use FOG\Router\Route;
 use FOG\Util\CaptureFacts;
 use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageEngineJob;
+use FOG\Util\ImageMoveJob;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
@@ -2214,6 +2215,15 @@ class ImageManagement extends FOGPage
         ];
 
         if (!$isEdition) {
+            if (!\FOG\Service\NodeWrites::active() && Authorization::can('image.edit')) {
+                $tabData[] = [
+                    'name' => _('Move Image'),
+                    'id' => 'image-current-move',
+                    'generator' => function () {
+                        $this->_imageCurrentMove();
+                    }
+                ];
+            }
             // Integrity (#2429). Read-only for a viewer; the Verify Image
             // button inside it is drawn only for a user who may edit the
             // image.
@@ -3440,6 +3450,60 @@ class ImageManagement extends FOGPage
                 ];
             }
         );
+    }
+
+    private function _imageCurrentMove(): void
+    {
+        $id = (int)$this->obj->get('id');
+        [$groups] = StoragePools::groupsAndMaster($id);
+        $options = '';
+        foreach (Route::getList('storagenode', ['storagegroupID' => $groups, 'isEnabled' => 1]) as $node) {
+            $nodeID = (int)$node->id;
+            $pools = StoragePools::imagePools((int)$node->storagegroupID, $nodeID);
+            $source = StoragePools::assignedPool($id, $nodeID);
+            if ($source === null) {
+                foreach ($pools as $pool) {
+                    if ($pool['default']) {
+                        $source = $pool['id'];
+                        break;
+                    }
+                }
+            }
+            foreach ($pools as $pool) {
+                if ($pool['id'] !== null && $pool['id'] !== $source) {
+                    $options .= '<option value="' . $nodeID . ':' . (int)$pool['id'] . '">'
+                        . \Initiator::e($node->name . ' · ' . $pool['path']) . '</option>';
+                }
+            }
+        }
+        $state = ImageMoveJob::status($id);
+        echo '<div id="image-move-panel" class="card"><div class="card-body">'
+            . '<p>' . _('The current copy moves on one storage node. Archived generations stay in their existing pools.') . '</p>'
+            . '<p id="image-move-status" role="status">' . \Initiator::e($state['text']) . '</p>'
+            . '<p id="image-move-reason" role="status">' . \Initiator::e($state['reason']) . '</p>'
+            . '<label for="image-move-target">' . _('Destination storage node and pool') . '</label>'
+            . '<select id="image-move-target" class="form-select"><option value="">' . _('Choose a destination pool')
+            . '</option>' . $options . '</select></div><div class="card-footer">'
+            . '<button type="button" class="btn btn-secondary" id="image-move-refresh">' . _('Refresh') . '</button>'
+            . '<button type="button" class="btn btn-primary float-end" id="image-move-start" disabled>' . _('Move current image')
+            . '</button></div></div>';
+    }
+
+    public function movecurrentPost()
+    {
+        $this->_generationSub(_('Move Image Failed'), static function ($image, $id): array {
+            $node = (int)filter_input(INPUT_POST, 'nodeid', FILTER_VALIDATE_INT);
+            $pool = (int)filter_input(INPUT_POST, 'poolid', FILTER_VALIDATE_INT);
+            ImageMoveJob::request($id, $node, $pool);
+            return [HTTPResponseCodes::HTTP_ACCEPTED, ImageMoveJob::status($id)];
+        });
+    }
+
+    public function currentmovestatusPost()
+    {
+        $this->_generationSub(_('Move Image Status Failed'), static function ($image, $id): array {
+            return [HTTPResponseCodes::HTTP_OK, ImageMoveJob::status($id)];
+        });
     }
     /**
      * Dispatch anchor for sub=retryengine, as verifyimage().
