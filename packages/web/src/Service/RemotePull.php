@@ -96,6 +96,12 @@ class RemotePull extends FOGBase
      */
     const CURLE_PIN = 90;
     /**
+     * The largest number an int(11) column holds.
+     *
+     * @var int
+     */
+    const INT_MAX = 2147483647;
+    /**
      * The name lookup: fn(string $host): array of address texts. Null uses
      * the system. A test sets it.
      *
@@ -119,6 +125,17 @@ class RemotePull extends FOGBase
     public function __construct(ImagePull $puller)
     {
         $this->_puller = $puller;
+    }
+    /**
+     * Whether a value of a source can be stored as the ID of a source image.
+     *
+     * @param mixed $value The value.
+     *
+     * @return bool
+     */
+    public static function isStorableID($value): bool
+    {
+        return is_int($value) && $value >= 1 && $value <= self::INT_MAX;
     }
     /**
      * Whether a URL may be used to reach a source, and where it points.
@@ -344,7 +361,7 @@ class RemotePull extends FOGBase
     {
         $doc = json_decode($body, true);
         if (!is_array($doc)
-            || !is_int($doc['generation'] ?? null)
+            || !is_int($doc['generation'] ?? null) || $doc['generation'] < 0 || $doc['generation'] > self::INT_MAX
             || !is_string($doc['manifest'] ?? null) || 1 !== preg_match('/^[0-9a-f]{64}$/', $doc['manifest'])
             || !is_string($doc['url'] ?? null)
             || !FosTlsPin::isPin($doc['pin'] ?? null)
@@ -909,7 +926,7 @@ class RemotePull extends FOGBase
         self::recordContact((int)$srv['id']);
         $listed = [];
         foreach ($doc['data'] as $item) {
-            if (is_array($item) && is_int($item['id'] ?? null)) {
+            if (is_array($item) && self::isStorableID($item['id'] ?? null)) {
                 $listed[$item['id']] = $item;
             }
         }
@@ -1012,13 +1029,13 @@ class RemotePull extends FOGBase
             return;
         }
         if (201 !== $status || 0 !== $result['errno'] || '' !== $result['error']) {
-            $this->_message(
-                $linkID,
-                sprintf(
-                    _('Paused: the grant request failed: %s'),
-                    mb_substr('' !== $result['error'] ? $result['error'] : 'HTTP ' . $status, 0, 300)
-                )
-            );
+            // The body of another status is not read, so curl's error says
+            // nothing there: name the status.
+            $error = mb_substr($result['error'], 0, 300);
+            if (0 !== $status || '' === $error) {
+                $error = 'HTTP ' . $status . (201 === $status && '' !== $error ? ': ' . $error : '');
+            }
+            $this->_message($linkID, sprintf(_('Paused: the grant request failed: %s'), $error));
             return;
         }
         if (null === $result['grant']) {

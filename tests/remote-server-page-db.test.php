@@ -523,6 +523,13 @@ $t->check(
 );
 $pdo->exec('DELETE FROM images WHERE imageID = 901');
 $world->name = 'win11';
+foreach ([0, -1, 2147483648] as $id) {
+    $world->remoteID = $id;
+    $t->check("images: a source image with the ID $id is not listed", [] === $call('getRemoteImages', [], ['id' => 1])[1]['data']);
+}
+$world->remoteID = 2147483647;
+$t->check('images: the largest ID that the database stores is listed', 1 === count($call('getRemoteImages', [], ['id' => 1])[1]['data']));
+$world->remoteID = 41;
 $imageDef['osID'] = 'No Such OS';
 list($status, $body) = $call('pickPost', $pick);
 $t->check(

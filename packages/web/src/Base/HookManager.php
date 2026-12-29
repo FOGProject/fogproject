@@ -14,6 +14,7 @@
 
 namespace FOG\Base;
 
+use FOG\Db\PDODB;
 use FOG\Items\HookEvent;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
@@ -180,9 +181,17 @@ class HookManager extends EventManager
             // The registry of event names is the main server's to write: a
             // storage node writes nothing to the database (#2988, ADR 0062).
             if (!NodeWrites::active()) {
-                (new HookEvent())
-                    ->set('name', $event)
-                    ->save();
+                $write = function () use ($event) {
+                    (new HookEvent())
+                        ->set('name', $event)
+                        ->save();
+                };
+                // Never inside the caller's transaction: MariaDB 11.6.2+
+                // refuses the insert with 1020 when another request wrote
+                // the table meanwhile, and the caller's save fails (#4379).
+                if (!PDODB::afterTransaction($write)) {
+                    $write();
+                }
             }
         }
         if (!isset($this->data[$event])) {

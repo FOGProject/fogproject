@@ -1980,7 +1980,7 @@ class RemoteServerManagement extends FOGPage
         }
         $out = [];
         foreach ($doc['data'] as $item) {
-            if (is_array($item) && is_int($item['id'] ?? null)) {
+            if (is_array($item) && RemotePull::isStorableID($item['id'] ?? null)) {
                 $out[] = [
                     'id' => $item['id'],
                     'name' => (string)($item['name'] ?? ''),
