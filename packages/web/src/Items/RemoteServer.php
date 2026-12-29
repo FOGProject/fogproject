@@ -25,6 +25,7 @@ use FOG\Base\FOGController;
  * in the database. storageGroupID names the group the pulled images land in;
  * NULL means the pass skips the server. pullAll makes the pass add each image
  * that the source offers (#3089), as the user in pullAllUser; 0 is nobody.
+ * pullAllError says why that user may add no image now, or is empty.
  *
  * @category RemoteServer
  * @package  FOGProject
@@ -82,6 +83,7 @@ class RemoteServer extends FOGController
         'receiveBandwidth' => 'rsReceiveBandwidth',
         'pullAll' => 'rsPullAll',
         'pullAllUser' => 'rsPullAllUser',
+        'pullAllError' => 'rsPullAllError',
         'enabled' => 'rsEnabled',
         'peerApprovalPull' => 'rsPeerApprovalPull',
         'peerApprovalTokenID' => 'rsPeerApprovalTokenID',

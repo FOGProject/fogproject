@@ -1288,9 +1288,9 @@ $ready = static function (int $on, int $user) use ($pdo, $may, $picker, $actAs, 
     $pdo->exec('DELETE FROM remoteImages');
     $pdo->exec('DELETE FROM remoteImageOffers');
     $pdo->prepare(
-        'INSERT INTO remoteServers (rsID, rsName, rsURL, rsPin, rsPendingPin, rsTokenCipher, rsStorageGroupID, rsPullAll, rsPullAllUser) '
-        . "VALUES (60, 'all', ?, ?, ?, ?, 1, ?, ?)"
-    )->execute([RSP_URL, RSP_PIN_A, RSP_PIN_B, RemoteSecret::encrypt(RPF_API_TOKEN), $on, $user]);
+        'INSERT INTO remoteServers (rsID, rsName, rsURL, rsPin, rsPendingPin, rsTokenCipher, rsStorageGroupID, rsPullAll, rsPullAllUser, rsPullAllError) '
+        . "VALUES (60, 'all', ?, ?, ?, ?, 1, ?, ?, ?)"
+    )->execute([RSP_URL, RSP_PIN_A, RSP_PIN_B, RemoteSecret::encrypt(RPF_API_TOKEN), $on, $user, $on ? 'the refusal' : '']);
     $pdo->exec("INSERT INTO remoteImageOffers VALUES (60, 50, ''), (60, 41, 'the stored reason')");
     $may($picker);
     $actAs(2);
@@ -1302,6 +1302,10 @@ $offered = static function () use ($pdo): array {
     return $pdo->query('SELECT rioRemoteImageID, rioReason FROM remoteImageOffers ORDER BY rioRemoteImageID')->fetchAll(\PDO::FETCH_KEY_PAIR);
 };
 $bothKept = [41 => 'the stored reason', 50 => ''];
+// Why the user of the option may add no image. The pass writes it.
+$refusal = static function () use ($server): string {
+    return (string)$server(60)['rsPullAllError'];
+};
 
 // Turning it on and off.
 $ready(0, 0);
@@ -1330,7 +1334,8 @@ foreach (['storagegroup:1', "storagenode:$node"] as $what) {
 $ready(1, 2);
 $may(['remoteserver.*']);
 list($status) = $call('editserverPost', ['id' => 60, 'pullall' => 0]);
-$t->check('pull all: turning it off needs only remoteserver.edit, and the reasons go', 202 === $status && [0, 0] === $option() && [50 => ''] === $offered());
+$t->check('pull all: turning it off needs only remoteserver.edit, and the reasons go', 202 === $status && [0, 0] === $option()
+    && [50 => ''] === $offered() && '' === $refusal());
 
 // A save that changes nothing of it.
 foreach (['with' => ['pullall' => 1], 'without' => []] as $how => $sent) {
@@ -1338,7 +1343,7 @@ foreach (['with' => ['pullall' => 1], 'without' => []] as $how => $sent) {
     $may(['remoteserver.*']);
     list($status) = $call('editserverPost', $sent + ['id' => 60, 'name' => 'new name', 'groupid' => 1, 'url' => RSP_URL, 'enabled' => 1]);
     $t->check("pull all: a save $how the option that changes no token, pin or group keeps it and its user", 202 === $status
-        && 'new name' === $server(60)['rsName'] && [1, 3] === $option() && $bothKept === $offered());
+        && 'new name' === $server(60)['rsName'] && [1, 3] === $option() && $bothKept === $offered() && 'the refusal' === $refusal());
 }
 
 // A new token, pin or group: the user who saves it takes the option over, or
@@ -1355,7 +1360,7 @@ foreach ($renewals as $what => [$method, $sent]) {
     list($status, $body) = $call($method, $sent);
     $t->check(
         "pull all: a new $what from a user who may pick: the option is theirs, and the reasons for the old user go",
-        202 === $status && [1, 2] === $option() && [50 => ''] === $offered() && false === strpos((string)$body['msg'], 'off now')
+        202 === $status && [1, 2] === $option() && [50 => ''] === $offered() && '' === $refusal() && false === strpos((string)$body['msg'], 'off now')
     );
     $ready(1, 3);
     $old = $server(60);
@@ -1364,7 +1369,7 @@ foreach ($renewals as $what => [$method, $sent]) {
     $now = $server(60);
     $t->check(
         "pull all: a new $what from a user without image.create: saved, the option is off, and the answer says so: " . json_encode($body),
-        202 === $status && [0, 0] === $option() && [50 => ''] === $offered() && false !== strpos((string)$body['msg'], 'off now')
+        202 === $status && [0, 0] === $option() && [50 => ''] === $offered() && '' === $refusal() && false !== strpos((string)$body['msg'], 'off now')
         && [$old['rsTokenCipher'], $old['rsPin'], $old['rsStorageGroupID']] !== [$now['rsTokenCipher'], $now['rsPin'], $now['rsStorageGroupID']]
     );
     if ('group' !== $what) {
@@ -1383,7 +1388,17 @@ $ready(1, 3);
 $pdo->exec("UPDATE remoteServers SET rsPendingPin = rsPin WHERE rsID = 60");
 $may(['remoteserver.*']);
 list($status) = $call('confirmpinPost', ['id' => 60, 'pin' => RSP_PIN_A]);
-$t->check('pull all: the same pin again is no new pin', 202 === $status && [1, 3] === $option());
+$t->check('pull all: the same pin again is no new pin', 202 === $status && [1, 3] === $option() && 'the refusal' === $refusal());
+
+// A contact that works clears the error of the source only.
+$ready(1, 2);
+RspPage::$pin = RSP_PIN_A;
+$pdo->exec("UPDATE remoteServers SET rsLastError = 'http_403' WHERE rsID = 60");
+list($status) = $call('testServer', [], ['id' => 60]);
+$t->check('pull all: Test clears the error of the source and keeps the refusal', 200 === $status
+    && '' === $server(60)['rsLastError'] && 'the refusal' === $refusal());
+list(, $body) = $call('getRemoteServerList');
+$t->check('the server list has the refusal', 'the refusal' === ($body['data'][0]['pullAllError'] ?? null));
 
 // A new address.
 $ready(1, 2);
@@ -1391,7 +1406,7 @@ RspPage::$pin = RSP_PIN_B;
 list($status, $body) = $call('editserverPost', ['id' => 60, 'url' => 'https://other.example.test/fog', 'pullall' => 1]);
 $t->check(
     'pull all: a new address turns it off, also when the save asks for it, and the handled images go: ' . json_encode($body),
-    202 === $status && [0, 0] === $option() && [] === $offered() && false !== strpos((string)$body['msg'], 'off now')
+    202 === $status && [0, 0] === $option() && [] === $offered() && '' === $refusal() && false !== strpos((string)$body['msg'], 'off now')
 );
 
 // While the source answers.
@@ -1465,6 +1480,53 @@ $t->check(
     409 === $status && 'This image is picked already.' === $body['error'] && $images + 1 === $count('images') && 1 === $count('remoteImages')
 );
 $pdo->exec('DELETE FROM images WHERE imageID = 990');
+// The server changes while the source answers the pick. The first case changes
+// nothing that the pick used.
+$changes = [
+    'rsName' => 'renamed', 'rsURL' => 'https://other.example.test/fog', 'rsPin' => RSP_PIN_B, 'rsTokenCipher' => 'other', 'rsStorageGroupID' => 3
+];
+foreach ($changes as $column => $value) {
+    $ready(1, 2);
+    $world->onRequest = static function (string $kind) use ($pdo, $world, $column, $value): void {
+        if ('grant' === $kind) {
+            $world->onRequest = null;
+            $pdo->prepare("UPDATE remoteServers SET $column = ? WHERE rsID = 60")->execute([$value]);
+        }
+    };
+    list($status, $body) = $call('pickPost', $picked);
+    if ('rsName' === $column) {
+        $t->check('pick: a new name of the server while the source answered: the image is added', 202 === $status && 1 === $count('remoteImages'));
+        $pdo->exec("DELETE FROM images WHERE imageName = 'picked again'");
+        continue;
+    }
+    $t->check(
+        "pick: $column changed while the source answered: 409, load the list again, and nothing is stored: " . json_encode($body),
+        409 === $status && false !== strpos((string)$body['error'], 'Load the list again') && $images === $count('images')
+        && 0 === $count('remoteImages') && $bothKept === $offered()
+    );
+}
+// A name that the database cannot store is refused before the source gives a
+// grant. The name on the source can have it: the link stores another character.
+$emoji = "\u{1F4BB}";
+$ready(1, 2);
+$seen->reset();
+list($status, $body) = $call('pickPost', ['name' => 'picked ' . $emoji] + $picked);
+$t->check('pick: a name with an emoji is refused with the next step: ' . json_encode($body), 409 === $status
+    && false !== strpos((string)$body['error'], 'Use another name') && $images === $count('images') && ['GET'] === array_column($seen->all(), 'method'));
+$world->name = 'win11 ' . $emoji;
+$pdo->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES'");
+list($status) = $call('pickPost', $picked);
+$pdo->exec("SET SESSION sql_mode = ''");
+$t->check('pick: a source name with an emoji can be picked under another name', 202 === $status
+    && "win11 \u{FFFD}" === $pdo->query('SELECT riRemoteName FROM remoteImages')->fetchColumn());
+$pdo->exec("DELETE FROM images WHERE imageName = 'picked again'");
+$world->name = 'win11';
+$ready(1, 2);
+foreach ([0,-1, 2147483648] as $id) {
+    $world->remoteID = $id;
+    $t->check("images: a source image with the ID $id is not listed", [] === $call('getRemoteImages', [], ['id' => 60])[1]['data']);
+}
+$world->remoteID = 41;
 $pdo->exec('DELETE FROM remoteServers');
 $pdo->exec('DELETE FROM remoteImages');
 $pdo->exec('DELETE FROM remoteImageOffers');

@@ -65,7 +65,7 @@ function fogInitializeClone(\PDO $pdo, string $expected): array
         $pairs = $pdo->exec(
             "UPDATE remoteServers SET rsEnabled = 0, rsPin = '', rsPendingPin = '', rsTokenCipher = NULL,"
             . ' rsPeerApprovalPull = 0, rsPeerApprovalTokenID = NULL, rsLastContact = NULL, rsUnreachableSince = NULL,'
-            . " rsLastError = '', rsPullAll = 0, rsPullAllUser = 0"
+            . " rsLastError = '', rsPullAll = 0, rsPullAllUser = 0, rsPullAllError = ''"
         );
         // The reasons were written for the user of the source server.
         $pdo->exec("DELETE FROM remoteImageOffers WHERE rioReason <> ''");

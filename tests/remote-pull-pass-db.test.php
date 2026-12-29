@@ -279,6 +279,41 @@ $reset();
 $world->listed = false;
 $pass();
 $t->check('an image the source no longer lists: gone', 'gone' === $link()['riState'] && ['list'] === $kinds());
+// What the answer of a grant does to a linked image. The body of an answer that
+// is not 201 is not read, so curl's text for it says nothing.
+foreach ([
+    401 => ['idle', 'The source server refused the API token (HTTP 401).'],
+    403 => ['gone', 'The source refused a grant (HTTP 403).'],
+    404 => ['gone', 'The source refused a grant (HTTP 404).'],
+    409 => ['gone', 'The source refused a grant (HTTP 409).'],
+    500 => ['idle', 'Paused: the grant request failed: HTTP 500'],
+    503 => ['idle', 'Paused: the grant request failed: HTTP 503'],
+    0 => ['idle', 'Paused: the grant request failed: Failure writing output to destination'],
+] as $code => $want) {
+    foreach (['idle', 'moving'] as $state) {
+        $reset();
+        $world->generation = 2;
+        $world->files = $gen2;
+        $world->grantStatus = $code;
+        $pdo->exec("UPDATE remoteImages SET riState = '$state'");
+        $pass();
+        $got = [$link()['riState'], $link()['riMessage'], $server()['rsLastError']];
+        $message = 'moving' === $state && 'gone' === $want[0]
+            ? $want[1] . ' The image stays disabled until a pull finishes.'
+            : $want[1];
+        $t->check(
+            "a grant that answers $code for a linked image that is $state: " . json_encode($got),
+            ['moving' === $state ? 'moving' : $want[0], $message, 401 === $code ? 'http_401' : ''] === $got && ['list', 'grant'] === $kinds()
+        );
+    }
+}
+$world->grantStatus = 201;
+$reset();
+$world->generation = 2147483648;
+$pass();
+$world->generation = 2;
+$t->check('a generation that the database cannot store: the grant is not used, and the message says so: ' . $link()['riMessage'],
+    'idle' === $link()['riState'] && 'The source sent a grant that cannot be used.' === $link()['riMessage']);
 
 // ---------------------------------------------------------------------------
 // Conflicts: the local copy is not the one the last pull left.
@@ -1943,7 +1978,7 @@ $offers = static function () use ($pdo, $world, $wipe, $root, $gen2, $allow, $of
     $allow('remoteserver.edit', 'image.create');
     $pdo->exec(
         "UPDATE `remoteServers` SET `rsEnabled` = 1, `rsURL` = 'https://src.example.test/fog', `rsPin` = '" . str_repeat('B', 43) . "=', "
-        . "`rsTokenCipher` = 'cipher', `rsStorageGroupID` = 1, `rsPullAll` = 1, `rsPullAllUser` = 5, `rsLastError` = '' WHERE `rsID` = 1"
+        . "`rsTokenCipher` = 'cipher', `rsStorageGroupID` = 1, `rsPullAll` = 1, `rsPullAllUser` = 5, `rsLastError` = '', `rsPullAllError` = '' WHERE `rsID` = 1"
     );
     $hiding = '';
     FogTestHarness::setStatic('FOGBase', 'FOGUser', $service);
@@ -1978,6 +2013,9 @@ $grantsAsked = static function () use ($world): array {
     return array_map('intval', array_column(array_filter($world->log, static function (array $e): bool {
         return 'grant' === $e[1];
     }), 2));
+};
+$refusal = static function () use ($server): string {
+    return (string)$server()['rsPullAllError'];
 };
 /** Runs $do once, while the source answers the grant request number $at. */
 $duringGrant = static function (callable $do, int $at = 1) use ($world): void {
@@ -2072,9 +2110,14 @@ foreach ([403, 409, 500] as $refused) {
     $pass();
     $t->check("a grant that answers $refused adds nothing and stores a reason: " . json_encode($handled()), [] === $names()
         && 3 === count(array_filter($handled(), static function (string $reason) use ($refused): bool {
-            return false !== strpos($reason, "HTTP $refused");
+            return false !== strpos($reason, "HTTP $refused") && false !== strpos($reason, 'FOG tries again in the next pass.');
         })));
 }
+$offers();
+$world->grantStatus = 0;
+$pass();
+$t->check('a source that stops answering: the reason has the error of the connection and the next step: ' . json_encode($handled()[41]), [] === $names()
+    && false !== strpos($handled()[41], 'Failure writing') && false !== strpos($handled()[41], 'FOG tries again in the next pass.'));
 $offers();
 $world->grantStatus = 401;
 $pass();
@@ -2083,6 +2126,46 @@ $offers();
 $world->imageRow = [];
 $pass();
 $t->check('a grant with no image definition adds nothing', [] === $names() && 'The source sent a grant that cannot be used.' === $handled()[41]);
+
+// Values that the database cannot store, in the strict mode of a new server.
+$strict = static function () use ($pdo, $pass): string {
+    $pdo->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES'");
+    try {
+        return $pass();
+    } finally {
+        $pdo->exec("SET SESSION sql_mode = ''");
+    }
+};
+$emoji = "\u{1F4BB}";
+$offers();
+$world->listMore = [$offer(0, 'zero'), $offer(-1, 'minus'), $offer(2147483648, 'high'), $offer(2147483647, 'last')];
+$strict();
+$t->check('a source ID outside 1 to 2147483647 is skipped, and no grant is asked for it: ' . json_encode($handled()),
+    ['win11', 'last'] === $names() && [41 => '', 2147483647 => ''] === $handled() && [] === array_diff($grantsAsked(), [41, 2147483647]));
+$offers();
+$world->listMore = [$offer(42, "Ubuntu $emoji"), $offer(43, 'Debian')];
+$strict();
+$t->check('a name with an emoji is not added, and the reason says so before a grant is asked: ' . json_encode($handled()),
+    ['win11', 'Debian'] === $names() && false !== strpos((string)$handled()[42], 'Use another name') && !in_array(42, $grantsAsked(), true));
+$offers();
+$world->listMore = [$offer(42, 'Ubuntu' . str_repeat(' ', 300)), $offer(43, 'Debian')];
+$strict();
+$t->check('a source name with 300 spaces at its end is added: ' . json_encode($handled()), $all === $names());
+$offers();
+$world->imageRow['osID'] = "Plan 9 $emoji";
+$strict();
+$t->check('an operating system with an emoji: the reason is stored: ' . json_encode($handled()), [] === $names()
+    && "This server has no operating system named Plan 9 \u{FFFD}." === ($handled()[41] ?? ''));
+$offers();
+$world->imageRow = ['description' => "my $emoji", 'size' => "1$emoji"] + $world->imageRow;
+$strict();
+$t->check('a description and a size with an emoji: the image is added: ' . json_encode($handled()), $all === $names()
+    && ['imageDesc' => "my \u{FFFD}", 'imageSize' => ''] == rpfRow($pdo, "SELECT imageDesc, imageSize FROM images WHERE imageName = 'Ubuntu'"));
+$offers();
+$world->generation = 2147483648;
+$strict();
+$t->check('a generation out of range: nothing is added, and the reason says that the grant cannot be used: ' . json_encode($handled()),
+    [] === $names() && 'The source sent a grant that cannot be used.' === ($handled()[41] ?? ''));
 
 // Not transferable.
 $offers();
@@ -2159,11 +2242,16 @@ foreach ($gone as $what => [$sql, $why]) {
     $pdo->exec('INSERT INTO remoteImages (riRemoteServerID, riRemoteImageID, riLocalImageID, riAuto) VALUES (1, 99, 900, 1)');
     $pdo->exec($sql);
     $pass();
-    $error = (string)$server()['rsLastError'];
+    $error = $refusal();
     $t->check(
-        "the user $what: no image is added, and the server card says why: $error",
+        "the user $what: no image is added, and the server card says why and what to do: $error",
         ['kept'] === $names() && [] === $handled() && false !== strpos($error, $why) && false === strpos($error, 'puller') && ['list'] === $kinds()
+        && false !== strpos($error, 'urn the option off') && 255 >= mb_strlen($error) && '' === $server()['rsLastError']
     );
+    \FOG\Service\RemotePull::recordContact(1);
+    $t->check("the user $what: a contact that works keeps the refusal", $error === $refusal());
+    $pass();
+    $t->check("the user $what: and so does the next pass", $error === $refusal());
     $t->check("the user $what: a linked image is still looked at", 'gone' === rpfRow($pdo, 'SELECT riState FROM remoteImages WHERE riRemoteImageID = 99')['riState']);
     $offers();
     $duringGrant(static function () use ($pdo, $sql): void {
@@ -2172,26 +2260,32 @@ foreach ($gone as $what => [$sql, $why]) {
     $pass();
     $t->check(
         "the user $what while the source answers: that image and the later ones are not added: " . json_encode($names()),
-        ['win11'] === $names() && [41 => ''] === $handled() && false !== strpos((string)$server()['rsLastError'], $why)
+        ['win11'] === $names() && [41 => ''] === $handled() && false !== strpos($refusal(), $why)
     );
 }
 foreach (['storagegroup:1' => 'cannot use the storage group', 'remoteserver:1' => 'no longer has the permissions'] as $what => $why) {
     $offers();
     $hiding = $what;
     $pass();
-    $t->check("the user cannot see $what: no image is added", [] === $names() && false !== strpos((string)$server()['rsLastError'], $why));
+    $t->check("the user cannot see $what: no image is added", [] === $names() && false !== strpos($refusal(), $why)
+        && false !== strpos($refusal(), 'urn the option off'));
     $hiding = '';
+    $world->listed = false;
+    $world->listMore = [];
     $pass();
-    $t->check("the user can see $what again: the images are added, and the error is gone", $all === $names() && '' === (string)$server()['rsLastError']);
+    $t->check("the user can see $what again: the refusal is gone, also when the source offers nothing", [] === $names() && '' === $refusal());
+    $offers();
+    $pass();
+    $t->check("the user can see $what again: the images are added", $all === $names());
 }
 $offers();
 $pdo->exec('RENAME TABLE rolePermissions TO rolePermissions_away');
 $pass();
 $pdo->exec('RENAME TABLE rolePermissions_away TO rolePermissions');
-$t->check('the permissions cannot be read: no image is added, and the card says so: ' . $server()['rsLastError'], [] === $names() && [] === $handled()
-    && false !== strpos((string)$server()['rsLastError'], 'could not be read'));
+$t->check('the permissions cannot be read: no image is added, and the card says so: ' . $refusal(), [] === $names() && [] === $handled()
+    && false !== strpos($refusal(), 'could not be read'));
 $pass();
-$t->check('and the next pass tries again', $all === $names());
+$t->check('and the next pass tries again', $all === $names() && '' === $refusal());
 
 // A person picks and unlinks while the source answers.
 $offers();
@@ -2238,14 +2332,37 @@ foreach (['remoteImages' => '', 'auditLog' => "IF NEW.alType = 'remote.image.pic
     $offers();
     $pdo->exec("CREATE TRIGGER pull_all_stop BEFORE INSERT ON `$table` FOR EACH ROW BEGIN $only SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'secret text'; "
         . ('' === $only ? '' : 'END IF; ') . 'END');
-    $pass();
+    $log = $pass();
     $pdo->exec('DROP TRIGGER pull_all_stop');
     $t->check(
         "an insert into $table fails: no image and no link stay, and the reason has no text of the database: " . json_encode([$names(), $handled()]),
         [] === $names() && [] === $linkedIDs() && [] === $pdo->query('SELECT * FROM imageGroupAssoc')->fetchAll()
-        && 3 === count($handled()) && false === strpos((string)json_encode($handled()), 'secret text') && !in_array('', $handled(), true)
+        && 3 === count($handled()) && false === strpos((string)json_encode($handled()), 'secret text')
+        && 3 === count(array_filter($handled(), static function (string $reason): bool {
+            return 0 === strpos($reason, 'Add image failed!') && false !== strpos($reason, 'Sync Path Replicator')
+                && false !== strpos($reason, 'FOG tries again in the next pass.') && 255 > mb_strlen($reason);
+        }))
     );
+    $t->check("an insert into $table fails: the log of the pass has one line for each image, and no bound value: $log", 3 === preg_match_all(
+        '/^ \* Image (win11|Ubuntu|Debian) of the remote server src was not added: .*faults-service\.log/m',
+        $log
+    ) && false === strpos($log, 'Params:'));
 }
+// A database error that comes as an exception: the log has its text.
+$offers();
+$duringGrant(static function () use ($pdo): void {
+    $pdo->exec('RENAME TABLE remoteImageOffers TO remoteImageOffers_away');
+});
+$log = $pass();
+$pdo->exec('RENAME TABLE remoteImageOffers_away TO remoteImageOffers');
+$t->check("a database error: the log of the pass has its text and no bound value: $log", [] === $names()
+    && 1 === preg_match('/^ \* Image win11 of the remote server src was not added: .*remoteImageOffers/m', $log) && false === strpos($log, 'Params:'));
+
+// The names in the texts above are the ones that the pages show.
+$t->check('the Log Viewer names the log of the pass as the reason does', false !== strpos(
+    (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/LogViewerManagement.php'),
+    "_('Sync Path Replicator')"
+));
 
 ImagePull::$fetcher = null;
 $t->finish();

@@ -18,6 +18,12 @@ use FOG\Util\StoragePools;
  * when a server has "Pull all images that this server offers" on (#3089). The
  * caller checks the permissions. Each refusal here is an exception whose text
  * is for the user and whose code is the HTTP status.
+ *
+ * @category RemoteImagePick
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
  */
 final class RemoteImagePick extends FOGBase
 {
@@ -141,6 +147,12 @@ final class RemoteImagePick extends FOGBase
                 '' === $name ? HTTPResponseCodes::HTTP_BAD_REQUEST : HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+        if ($name !== RemotePull::storable($name)) {
+            throw new \Exception(
+                _('FOG cannot store a character of the image name, such as an emoji. Use another name.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
         if (self::nameTaken($name)) {
             throw new \Exception(
                 sprintf(_('An image named %s exists already.'), $name),
@@ -228,7 +240,7 @@ final class RemoteImagePick extends FOGBase
         $groupID = (int)$row['rsStorageGroupID'];
         $Image = (new Image())
             ->set('name', $name)
-            ->set('description', (string)($definition['description'] ?? ''))
+            ->set('description', RemotePull::storable((string)($definition['description'] ?? '')))
             ->set('osID', $ids['osID'])
             ->set('path', $path)
             ->set('imageTypeID', $ids['imageTypeID'])
@@ -282,7 +294,7 @@ final class RemoteImagePick extends FOGBase
             ->plainInsert()
             ->set('remoteServerID', (int)$row['rsID'])
             ->set('remoteImageID', $remoteID)
-            ->set('remoteName', $remoteName)
+            ->set('remoteName', RemotePull::storable($remoteName, 255))
             ->set('localImageID', (int)$Image->get('id'))
             ->set('auto', $auto)
             ->set('pullRequested', 1)

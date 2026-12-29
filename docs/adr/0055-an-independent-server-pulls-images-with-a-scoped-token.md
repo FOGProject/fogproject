@@ -346,7 +346,10 @@ checks as a pick.
   needs `remoteserver.edit`, `image.create`, and a storage group that the user
   can see. It checks this again in the transaction of each image, after it
   locks the server row. A user who is gone, disabled or no longer allowed adds
-  no image, and the server card says why. The linked images still update.
+  no image, and the server card says why. The linked images still update. The
+  reason is in `rsPullAllError`, apart from `rsLastError`, which each contact
+  that works clears. It goes when a pass finds that the user may add images
+  again, and when the option is turned off or taken over.
 - **A new token, pin or storage group** gives the option to the user who saves
   it, when that user may turn it on. Otherwise the option goes off.
 - **A new address** turns the option off.
@@ -375,6 +378,8 @@ manifest comparison is what catches a changed file.
 | Case | Result |
 |---|---|
 | A local image already has the same name, and no `remoteImages` row links it | Refused at pick time: Conflict. The admin renames one of the two. "Pull all images" leaves the image out and shows the reason. |
+| The address, pin, token or storage group of the server changed while the source answered a pick | Refused: Conflict. Nothing is created. The admin loads the list again. |
+| The source lists an ID outside 1 to 2147483647 | The image is not shown and not picked. |
 | A reference (an OS, an image type) does not exist locally | Refused at pick time: Conflict, with the missing name. |
 | The source sent an unknown imaging engine, or WIM values that this server cannot use (#3577) | Refused at pick time: nothing is created. On a later pull, no file moves and the state is `failed`. A half-moved image stays `moving`. |
 | The source image has another imaging engine than the local image (#3577) | No file moves and the state is `failed`. A half-moved image stays `moving`. The admin picks the image again. |
@@ -705,6 +710,7 @@ each request.
 | `RemoteServerManagement::_setPullAll()` (amended 2026-12-29, #3089) | A user with `remoteserver.edit`, `image.create` and a storage group that they can see turns "Pull all images" on, or takes it over with a new token, pin or group. `remoteserver.edit` alone turns it off. The maintainer approved it on 2026-12-29. |
 | `RemotePull::_assumePullAllUser()` (amended 2026-12-29, #3089) | The pull pass creates images as the user of the option, while that user still passes the checks of a pick. Before, the pass created none. |
 | `RemoteServerManagement::settoken()` (amended 2026-12-29, #3089) | Narrows: refused when the address or the pin changed while the source answered. |
+| `RemoteServerManagement::pickPost()` (amended 2026-12-29, #3089) | Narrows: refused when the address, the pin, the token or the storage group changed while the source answered. |
 
 ## Paths around the checks
 

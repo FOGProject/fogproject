@@ -107,7 +107,7 @@ try {
 $t->check('a re-run of the step succeeds', $rerun);
 
 // The positional step cannot create the columns added by the named step.
-$namedColumns = ['rsPeerApprovalPull', 'rsPeerApprovalTokenID', 'rsReceiveBandwidth', 'rsPullAll', 'rsPullAllUser'];
+$namedColumns = ['rsPeerApprovalPull', 'rsPeerApprovalTokenID', 'rsReceiveBandwidth', 'rsPullAll', 'rsPullAllUser', 'rsPullAllError'];
 foreach (['remoteServers', 'remoteImages'] as $table) {
     $have = $pdo->query(
         "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
@@ -263,8 +263,9 @@ for ($run = 0; $run < 2; $run++) {
     if (0 === $run) {
         $t->check('the option is off and names no user after the upgrade', [
             'rsPullAll' => 0,
-            'rsPullAllUser' => 0
-        ] == $pdo->query('SELECT rsPullAll, rsPullAllUser FROM remoteServers WHERE rsID = 1')->fetch(\PDO::FETCH_ASSOC));
+            'rsPullAllUser' => 0,
+            'rsPullAllError' => ''
+        ] == $pdo->query('SELECT rsPullAll, rsPullAllUser, rsPullAllError FROM remoteServers WHERE rsID = 1')->fetch(\PDO::FETCH_ASSOC));
         $pdo->exec("INSERT INTO remoteImageOffers VALUES (1, 14, 'why')");
         $pdo->exec('UPDATE remoteServers SET rsPullAll = 1, rsPullAllUser = 5 WHERE rsID = 1');
     }

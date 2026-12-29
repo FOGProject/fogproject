@@ -156,7 +156,9 @@ const texts = p => p.toasts.map(toast => toast[1]);
   // ---------------------------------------------------------------- pull all images (#3089)
   p = await open({getRemoteImages: {data: [
     image(1, 'Ubuntu', {reason: 'An image named <b>Ubuntu</b> exists already.'}), image(2, 'win11')
-  ]}}, [{id: 7, pullAll: 1}, {id: 8, pullAll: 0}]);
+  ]}}, [{id: 7, pullAll: 1, pullAllError: 'No image is added: <b>why</b>'}, {id: 8, pullAll: 0}]);
+  same('card: why no image is added shows as text, on its own server', [true, false],
+    [7, 8].map(id => p.$('.remoteserver-card[data-id="' + id + '"] .remoteserver-status').text().includes('No image is added: <b>why</b>')));
   await p.click(7, 'show-images');
   same('images: the reason that an image was not added shows as text', ['An image named <b>Ubuntu</b> exists already.', ''],
     p.cells(7, 'images', 4));

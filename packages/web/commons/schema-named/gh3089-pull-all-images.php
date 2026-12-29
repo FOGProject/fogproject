@@ -16,6 +16,7 @@ return [
         foreach ([
             'rsPullAll' => 'tinyint(1) NOT NULL DEFAULT 0',
             'rsPullAllUser' => 'int(11) NOT NULL DEFAULT 0',
+            'rsPullAllError' => "varchar(255) NOT NULL DEFAULT ''",
         ] as $column => $definition) {
             if (!\FOG\Db\DatabaseManager::getColumns('remoteServers', $column)) {
                 $steps[] = "ALTER TABLE `remoteServers` ADD COLUMN `$column` $definition";

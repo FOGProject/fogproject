@@ -313,6 +313,10 @@
     if (s.lastError) {
       parts.push(e(t('last-error')) + ' ' + e(s.lastError));
     }
+    // Why "Pull all images" adds none. Test does not clear it.
+    if (s.pullAllError) {
+      parts.push(e(s.pullAllError));
+    }
     return '<p class="text-muted remoteserver-status">' + parts.join(' &middot; ') + '</p>';
   }
 

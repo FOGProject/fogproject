@@ -658,7 +658,8 @@ class RemoteServerManagement extends FOGPage
                         self::displayFormat('datetime')
                     )
                     : '',
-                'lastError' => (string)$row['rsLastError']
+                'lastError' => (string)$row['rsLastError'],
+                'pullAllError' => (string)($row['rsPullAllError'] ?? '')
             ];
         }
         static::jsonSend(
@@ -1414,17 +1415,20 @@ class RemoteServerManagement extends FOGPage
      * @param array $first   The row that the checks used.
      * @param array $now     The locked row.
      * @param array $columns The columns that must be the same.
+     * @param string $text   The refusal, or '' for the one of a save.
      *
      * @throws \Exception 409
      *
      * @return void
      */
-    private static function _assertSame(array $first, array $now, array $columns): void
+    private static function _assertSame(array $first, array $now, array $columns, string $text = ''): void
     {
         foreach ($columns as $column) {
             if ((string)$first[$column] !== (string)$now[$column]) {
                 throw new \Exception(
-                    _('This server was changed meanwhile. Nothing was saved. Reload the page and try again.'),
+                    '' !== $text
+                        ? $text
+                        : _('This server was changed meanwhile. Nothing was saved. Reload the page and try again.'),
                     HTTPResponseCodes::HTTP_CONFLICT
                 );
             }
@@ -1487,7 +1491,7 @@ class RemoteServerManagement extends FOGPage
                 [':s' => (int)$row['rsID']]
             );
         }
-        $server->set('pullAll', $user > 0 ? 1 : 0)->set('pullAllUser', $user);
+        $server->set('pullAll', $user > 0 ? 1 : 0)->set('pullAllUser', $user)->set('pullAllError', '');
         return $note;
     }
     /**
@@ -1502,7 +1506,7 @@ class RemoteServerManagement extends FOGPage
     private static function _dropPullAll(RemoteServer $server, array $row): string
     {
         RemotePull::write('DELETE FROM `remoteImageOffers` WHERE `rioRemoteServerID` = :s', [':s' => (int)$row['rsID']]);
-        $server->set('pullAll', 0)->set('pullAllUser', 0);
+        $server->set('pullAll', 0)->set('pullAllUser', 0)->set('pullAllError', '');
         return 1 === (int)$row['rsPullAll'] ? self::_pullAllOff() : '';
     }
     /**
@@ -1514,11 +1518,6 @@ class RemoteServerManagement extends FOGPage
     {
         return _('"Pull all images that this server offers" is off now. A user who may create images in the storage group can turn it on again.');
     }
-    /**
-     * Dispatch anchor for sub=pullnow. A GET never does the work.
-     *
-     * @return void
-     */
     private static function _clearPeerApproval(RemoteServer $server, array $row): void
     {
         if (array_key_exists('rsPeerApprovalPull', $row)) {
@@ -1555,6 +1554,11 @@ class RemoteServerManagement extends FOGPage
         $server->set('peerApprovalPull', $pull)->set('peerApprovalTokenID', $token ?: null);
     }
 
+    /**
+     * Dispatch anchor for sub=pullnow. A GET never does the work.
+     *
+     * @return void
+     */
     public function pullnow()
     {
         self::methodNotAllowed();
@@ -1886,8 +1890,14 @@ class RemoteServerManagement extends FOGPage
             $created = self::$DB->retryTransaction(
                 static function () use ($row, $remoteID, $listed, $name, $path, $auto, $definition, $ids): int {
                     // One at a time with the pull pass, which locks this row
-                    // too and can link the same image (#3089).
-                    self::_serverRow((int)$row['rsID'], true);
+                    // too and can link the same image (#3089). The list and the
+                    // grant are of the source that the pick started with.
+                    self::_assertSame(
+                        $row,
+                        self::_serverRow((int)$row['rsID'], true),
+                        ['rsURL', 'rsPin', 'rsTokenCipher', 'rsStorageGroupID'],
+                        _('This server was changed meanwhile, so no image was added. Load the list again with Show source images, then pick the image.')
+                    );
                     if (RemoteImagePick::linked((int)$row['rsID'], $remoteID)) {
                         throw RemoteImagePick::pickedAlready();
                     }
@@ -3987,7 +3997,7 @@ class RemoteServerManagement extends FOGPage
         }
         $out = [];
         foreach ($doc['data'] as $item) {
-            if (is_array($item) && is_int($item['id'] ?? null)) {
+            if (is_array($item) && RemotePull::isStorableID($item['id'] ?? null)) {
                 $out[] = [
                     'id' => $item['id'],
                     'name' => (string)($item['name'] ?? ''),
