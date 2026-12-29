@@ -8613,6 +8613,10 @@ msgstr ""
 msgid "Host name"
 msgstr "nombre de host"
 
+#, fuzzy
+msgid "Host not allowed"
+msgstr "Método no existe"
+
 msgid "Host token is currently in use"
 msgstr ""
 

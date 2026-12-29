@@ -7996,6 +7996,10 @@ msgstr ""
 msgid "Host name"
 msgstr "Nom d'hôte"
 
+#, fuzzy
+msgid "Host not allowed"
+msgstr "Chemin non autorisé"
+
 msgid "Host token is currently in use"
 msgstr "Le jeton d'hôte est actuellement utilisé"
 

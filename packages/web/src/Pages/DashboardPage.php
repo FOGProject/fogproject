@@ -111,23 +111,6 @@ class DashboardPage extends FOGPage
             if (!($StorageNode->isEnabled && $StorageNode->isGraphEnabled)) {
                 continue;
             }
-            $ip = $StorageNode->ip;
-            /**
-             * GH-529: was a literal '/fog/', so a node served from any other
-             * webroot was graphed against a URL that does not exist. Each node
-             * carries its own webroot (ngmWebroot) and they need not agree with
-             * this server's, so use the node's. The collapse below tidies the
-             * slashes whichever way the value was stored.
-             */
-            // Bracket an IPv6 literal: it becomes the host of a URL below.
-            $url = self::urlHost($ip)
-                . '/' . self::webrootPath($StorageNode->webroot ?? null) . '/';
-            $url = preg_replace(
-                '#/+#',
-                '/',
-                $url
-            );
-            $url = self::$httpproto.'://' . $url;
             self::$_nodeOpts[] = sprintf(
                 '<option value="%s" data-name="%s"%s>%s</option>',
                 \Initiator::e($StorageNode->id),
@@ -136,9 +119,9 @@ class DashboardPage extends FOGPage
                 \Initiator::e($StorageNode->name)
             );
             self::$_nodeNames[] = $StorageNode->name;
-            self::$_nodeURLs[] = sprintf(
-                '%sstatus/bandwidth.php?dev=%s',
-                $url,
+            self::$_nodeURLs[] = self::_bandwidthUrl(
+                $StorageNode->ip,
+                $StorageNode->webroot ?? null,
                 $StorageNode->interface
             );
             self::$_nodeColors[] = $StorageNode->graphcolor;
@@ -155,6 +138,80 @@ class DashboardPage extends FOGPage
         }
         self::$_nodeOpts = implode((array)self::$_nodeOpts);
         self::$_tftp = self::getSetting('FOG_TFTP_HOST');
+    }
+    /**
+     * The URL where a node reports its bandwidth.
+     *
+     * @param mixed $ip        the node's address
+     * @param mixed $webroot   the node's webroot
+     * @param mixed $interface the node's network interface
+     *
+     * @return string
+     */
+    private static function _bandwidthUrl($ip, $webroot, $interface)
+    {
+        /**
+         * GH-529: was a literal '/fog/', so a node served from any other
+         * webroot was graphed against a URL that does not exist. Each node
+         * carries its own webroot (ngmWebroot) and they need not agree with
+         * this server's, so use the node's. The collapse below tidies the
+         * slashes whichever way the value was stored.
+         */
+        // Bracket an IPv6 literal: it is the host of the URL.
+        $url = preg_replace(
+            '#/+#',
+            '/',
+            self::urlHost($ip) . '/' . self::webrootPath($webroot) . '/'
+        );
+
+        return sprintf(
+            '%s://%sstatus/bandwidth.php?dev=%s',
+            self::$httpproto,
+            $url,
+            $interface
+        );
+    }
+    /**
+     * The posted URLs that are the bandwidth URL of a node the user may see,
+     * each with its posted name.
+     *
+     * This server sends the requests, so the browser must not choose where
+     * they go (GHSA-84gg-3hfm-x6c5).
+     *
+     * @return array [string[] $urls, array $names], with the same indexes
+     */
+    private static function _postedNodeUrls()
+    {
+        // With no storage node on the graph the browser posts neither list.
+        $sent = (array)filter_input(
+            INPUT_POST,
+            'url',
+            FILTER_DEFAULT,
+            FILTER_REQUIRE_ARRAY
+        );
+        $sentNames = (array)filter_input(
+            INPUT_POST,
+            'names',
+            FILTER_DEFAULT,
+            FILTER_REQUIRE_ARRAY
+        );
+        if (count($sent) < 1) {
+            return [[], []];
+        }
+        $known = [];
+        foreach (StorageNode::visibleRows(['ip', 'webroot', 'interface']) as $node) {
+            $known[] = self::_bandwidthUrl($node['ip'], $node['webroot'], $node['interface']);
+        }
+        $urls = [];
+        $names = [];
+        foreach ($sent as $i => $url) {
+            if (in_array($url, $known, true)) {
+                $urls[] = $url;
+                $names[] = $sentNames[$i] ?? '';
+            }
+        }
+
+        return [$urls, $names];
     }
     /**
      * The index to display.
@@ -755,27 +812,8 @@ class DashboardPage extends FOGPage
     public function bandwidth()
     {
         header('Content-type: application/json');
-        $sent = filter_input(
-            INPUT_POST,
-            'url',
-            FILTER_DEFAULT,
-            FILTER_REQUIRE_ARRAY
-        );
-        $names = filter_input(
-            INPUT_POST,
-            'names',
-            FILTER_DEFAULT,
-            FILTER_REQUIRE_ARRAY
-        );
-        $urls = [];
-        foreach ((array)$sent as &$url) {
-            $urls[] = $url;
-            unset($url);
-        }
-        $urls = array_values(
-            array_filter($urls)
-        );
-        $datas = self::$FOGURLRequests->process(
+        list($urls, $names) = self::_postedNodeUrls();
+        $datas = count($urls) < 1 ? [] : self::$FOGURLRequests->process(
             $urls,
             'GET',
             null,
@@ -807,19 +845,7 @@ class DashboardPage extends FOGPage
     public function testUrls()
     {
         header('Content-type: application/json');
-        // With no storage node on the graph the browser posts neither list.
-        $sent = (array)filter_input(
-            INPUT_POST,
-            'url',
-            FILTER_DEFAULT,
-            FILTER_REQUIRE_ARRAY
-        );
-        $names = (array)filter_input(
-            INPUT_POST,
-            'names',
-            FILTER_DEFAULT,
-            FILTER_REQUIRE_ARRAY
-        );
+        list($sent, $names) = self::_postedNodeUrls();
         $testurls = [];
         foreach ($sent as &$url) {
             $testurls[] = parse_url($url, PHP_URL_HOST);

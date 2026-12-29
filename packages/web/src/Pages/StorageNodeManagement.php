@@ -1905,15 +1905,10 @@ class StorageNodeManagement extends FOGPage
             echo ' ';
             echo _('is not currently online');
         } else {
-            $url = filter_var(
-                sprintf(
-                    '%s://%s/%s/status/kernelvers.php',
-                    self::$httpproto,
-                    // Bracket an IPv6 literal: URL host part.
-                    self::urlHost($this->obj->get('ip')),
-                    self::webrootPath($this->obj->get('webroot'))
-                ),
-                FILTER_SANITIZE_URL
+            $url = self::nodeUrl(
+                $this->obj->get('ip'),
+                $this->obj->get('webroot'),
+                'status/kernelvers.php'
             );
             // The JSON form: the node sends data, and this server draws it. The
             // node keeps the HTML form (ko=1) for a server that is older.

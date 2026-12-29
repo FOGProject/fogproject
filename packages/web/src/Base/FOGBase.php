@@ -605,7 +605,7 @@ abstract class FOGBase
         // to a string function, such as stripos() or basename(). On the CLI
         // the variables are absent, so filter_input() answers null. PHP 8.1
         // deprecates a null argument there, and PHP 9 makes it an error.
-        self::$scriptname = (string)filter_input(INPUT_SERVER, 'SCRIPT_NAME');
+        self::$scriptname = self::runningScript((string)filter_input(INPUT_SERVER, 'SCRIPT_NAME'));
         self::$httpreqwith = (string)filter_input(
             INPUT_SERVER,
             'HTTP_X_REQUESTED_WITH'
@@ -6756,6 +6756,22 @@ abstract class FOGBase
         return self::$_hasFogUsers;
     }
     /**
+     * SCRIPT_NAME without the path that a caller can add behind the script.
+     *
+     * For /service/hostname.php/jobs.php, nginx runs hostname.php and gives
+     * the whole path as SCRIPT_NAME. FOG decides by the last part which
+     * answers a script may give, so the caller could pick another script's
+     * (GHSA-84gg-3hfm-x6c5).
+     *
+     * @param string $name SCRIPT_NAME, as the web server gives it
+     *
+     * @return string
+     */
+    public static function runningScript(string $name): string
+    {
+        return (string)preg_replace('#(\.php)/.*$#isU', '$1', $name);
+    }
+    /**
      * Is Authorized to perform action simplified
      *
      * @param $return_bool Defaults to false, but can return bool
@@ -6764,9 +6780,10 @@ abstract class FOGBase
      */
     public static function is_authorized($return_bool = false)
     {
+        /** @var Host|null $host null until getHostItem() runs */
+        $host = self::$Host;
         $authorized = (self::$FOGUser && self::$FOGUser->isValid())
-            || ((self::$newService || filter_input(INPUT_GET, 'clientver')) && basename(self::$scriptname) == 'getversion.php')
-            || (self::$newService && self::$Host->isValid() && self::$Host->get('pub_key'));
+            || (self::$newService && $host && $host->isValid() && $host->get('pub_key'));
         if ($return_bool) {
             return $authorized;
         }

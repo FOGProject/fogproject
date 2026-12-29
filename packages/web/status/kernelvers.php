@@ -11,6 +11,7 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGPage;
 use FOG\Util\VersionLabel;
@@ -51,6 +52,9 @@ $url = filter_input(INPUT_POST, 'url');
 if (isset($_POST['url'])) {
     // Prevent an unauthenticated user from making arbitrary requests.
     FOGCore::checkAuthAndCSRF();
+    // FOG Version Information is the page that asks, so its view permission.
+    // 'list', because any other sub needs edit on a POST.
+    Authorization::requirePagePermission('about', 'list');
 
     $url = filter_input(INPUT_POST, 'url');
     if (!$url || !filter_var($url, FILTER_VALIDATE_URL)) {
@@ -65,6 +69,13 @@ if (isset($_POST['url'])) {
     if (!in_array($scheme, $allowed_schemes, true)) {
         http_response_code(400);
         echo _('Unsupported URL Scheme');
+        exit;
+    }
+
+    // This server sends the request, so only to a node (GHSA-84gg-3hfm-x6c5).
+    if (!FOGPage::isNodeUrl($url, 'status/kernelvers.php')) {
+        http_response_code(403);
+        echo _('Host not allowed');
         exit;
     }
 
