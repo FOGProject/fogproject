@@ -14,6 +14,7 @@
 
 namespace FOG\Base;
 
+use FOG\Db\PDODB;
 use FOG\Items\HookEvent;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
@@ -180,9 +181,12 @@ class HookManager extends EventManager
             // The registry of event names is the main server's to write: a
             // storage node writes nothing to the database (#2988, ADR 0062).
             if (!NodeWrites::active()) {
-                (new HookEvent())
-                    ->set('name', $event)
-                    ->save();
+                // Not a change that the request asked for (#4158).
+                PDODB::unwatched('hookEvents', static function () use ($event) {
+                    (new HookEvent())
+                        ->set('name', $event)
+                        ->save();
+                });
             }
         }
         if (!isset($this->data[$event])) {

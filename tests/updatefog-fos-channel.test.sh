@@ -50,6 +50,8 @@ else
             FOG_git_path="$work/repo" branch=stable error_log="$work/log"
             yesFlag=(-Y) channelArgs=() sfoschannel="$1"
             export ARGV_OUT="$work/argv"
+            # The real one also records the message for the update log.
+            updateSay() { echo " * $1"; }
             eval "$block"
         ) > "$work/out" 2>&1
         cat "$work/argv"

@@ -15,6 +15,9 @@
  * FILTER_REQUIRE_ARRAY), or null for a field that is not posted. It answers
  * only when 'filter_input_fixture' has no entry for the field.
  *
+ * Options with a range filter the value, as PHP does. Any other filter is
+ * ignored.
+ *
  * Two tests share this file, so the declaration is guarded.
  */
 
@@ -24,14 +27,17 @@ if (!function_exists(__NAMESPACE__ . '\filter_input')) {
     /**
      * @param int    $type    INPUT_POST or INPUT_GET.
      * @param string $name    The field.
-     * @param int    $filter  Ignored.
-     * @param mixed  $options Ignored.
+     * @param int    $filter  The filter, for $options with a range.
+     * @param mixed  $options The options of the filter.
      *
      * @return mixed
      */
     function filter_input($type, $name, $filter = FILTER_DEFAULT, $options = 0)
     {
         if (isset($GLOBALS['filter_input_fixture'][$type][$name])) {
+            if (is_array($options) && isset($options['options'])) {
+                return \filter_var($GLOBALS['filter_input_fixture'][$type][$name], $filter, $options);
+            }
             return $GLOBALS['filter_input_fixture'][$type][$name];
         }
         return 'networks' === $name

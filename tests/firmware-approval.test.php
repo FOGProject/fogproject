@@ -43,6 +43,7 @@ use FOG\Router\Route;
 use FOG\Util\FirmwareApproval;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('firmware-approval');
 $db = FogTestHarness::fakeDb();
@@ -427,7 +428,13 @@ FogTestHarness::setStatic(
         5 => ['host.view'],
         6 => ['host.view', 'firmware.approve'],
         7 => ['*'],
+        8 => ['firmware.approve'],
     ]
+);
+$byHost = Authorization::resolvePagePermission('firmware', 'getHostFirmwareList', true);
+$t->check(
+    'the By host list takes host.view: with it allowed, without it refused',
+    Authorization::can($byHost, 5) && !Authorization::can($byHost, 8)
 );
 $t->check(
     'the empty sub, list and getfirmwarelist resolve to host.view',
@@ -478,7 +485,7 @@ $t->check(
     'no sub of the firmware node falls to the default view or edit mapping',
     1 === preg_match(
         "/'firmware' => \[\s*'' => 'host\.view',\s*'list' => 'host\.view',\s*'getfirmwarelist' => 'host\.view',"
-        . "\s*'gethostdevicelist' => 'host\.view',\s*'approve' => 'firmware\.approve',\s*'exclude' => 'firmware\.approve',\s*'clear' => 'firmware\.approve'\s*\]/",
+        . "\s*'gethostdevicelist' => 'host\.view',\s*'gethostfirmwarelist' => 'host\.view',\s*'approve' => 'firmware\.approve',\s*'exclude' => 'firmware\.approve',\s*'clear' => 'firmware\.approve',\s*'fetchapproved' => 'firmware\.approve'\s*\]/",
         $src('src/Auth/Authorization.php')
     )
 );
@@ -497,10 +504,12 @@ $t->check(
         && false !== strpos($page, 'public function approve()')
         && false !== strpos($page, 'public function exclude()')
         && false !== strpos($page, 'public function clear()')
-        && 3 === substr_count($page, '$this->_postOnlyAnswer();')
+        && false !== strpos($page, 'public function fetchapproved()')
+        && 4 === substr_count($page, '$this->_postOnlyAnswer();')
         && false !== strpos($page, 'public function approvePost()')
         && false !== strpos($page, 'public function excludePost()')
         && false !== strpos($page, 'public function clearPost()')
+        && false !== strpos($page, 'public function fetchapprovedPost()')
 );
 $t->check(
     'the post handler checks auth and CSRF first and reads groups from the post as a list of keys',
@@ -517,7 +526,7 @@ $t->check(
     !in_array('firmwaredecision', $valid, true) && !in_array('firmwareoffer', $valid, true)
         && !in_array('firmwaredecisions', $valid, true) && !in_array('firmwareoffers', $valid, true)
 );
-$routeSrc = $src('src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $t->check(
     'Route.php names neither class',
     false === stripos($routeSrc, 'firmwaredecision') && false === stripos($routeSrc, 'firmwareoffer')
@@ -586,6 +595,19 @@ foreach (['off', 'required', '  required  '] as $good) {
     $t->check(
         sprintf('Setting::save() accepts "%s"', $good),
         !($e instanceof \InvalidArgumentException)
+    );
+}
+// FOG_FIRMWARE_WITH_DEPLOY (#3147) has the same guard.
+foreach (['off' => true, 'before' => true, 'after' => true, '' => false, 'Before' => false] as $value => $ok) {
+    $refused = false;
+    try {
+        (new Setting())->set('name', 'FOG_FIRMWARE_WITH_DEPLOY')->set('value', $value)->save();
+    } catch (\InvalidArgumentException $e) {
+        $refused = 400 === $e->getCode();
+    }
+    $t->check(
+        sprintf('Setting::save() %s FOG_FIRMWARE_WITH_DEPLOY "%s"', $ok ? 'accepts' : 'refuses', $value),
+        $refused === !$ok
     );
 }
 $e = new Setting();

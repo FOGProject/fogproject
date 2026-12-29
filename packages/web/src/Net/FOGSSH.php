@@ -26,10 +26,12 @@ use FOG\Util\SyncPathRules;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  *
+ * @method resource|false exec(string $command) ssh2_exec(), via __call
  * @method array|false sftp_stat(string $path) ssh2_sftp_stat(), via __call
  * @method array|false sftp_lstat(string $path) ssh2_sftp_lstat(), via __call
  * @method string|false sftp_realpath(string $path) ssh2_sftp_realpath(), via __call
  * @method bool sftp_mkdir(string $dirname, int $mode = 0777, bool $recursive = false) ssh2_sftp_mkdir(), via __call
+ * @method bool sftp_rmdir(string $dirname) ssh2_sftp_rmdir(), via __call
  * @method bool sftp_rename(string $from, string $to) ssh2_sftp_rename(), via __call
  * @method bool auth_pubkey_file(string $username, string $pubkeyfile, string $privkeyfile) ssh2_auth_pubkey_file(), via __call
  */
@@ -85,15 +87,29 @@ class FOGSSH
     /**
      * Which stage of connect() failed, if one did.
      *
-     * Either 'connect' (the handshake never completed) or 'login' (the server
+     * Either 'connect' (the handshake never completed), 'hostkey' (FOG did not
+     * accept the server, so it sent no credentials) or 'login' (the server
      * answered and refused the credentials). connect() returns a bare false
-     * for both, so without this the caller cannot tell a transport problem
-     * from a wrong password. FOGFTP already carries the same pair for the
-     * same reason; this mirrors it.
+     * for all, so without this the caller cannot tell a transport problem
+     * from a wrong password. FOGFTP already carries the first and the last for
+     * the same reason; this mirrors it.
      *
      * @var string
      */
     private $_lastFailure = '';
+    /**
+     * Why connect() did not accept the host key, as a text for the user.
+     *
+     * @var string
+     */
+    private $_hostKeyRefusal = '';
+    /**
+     * The saved host keys for the server of this session (SshKnownKeys::at()),
+     * null when no storage node has its address.
+     *
+     * @var array|null
+     */
+    private $_savedKeys;
     /**
      * Which credential the last successful login() used.
      *
@@ -114,6 +130,8 @@ class FOGSSH
         $this->_link = null;
         $this->_sftp = null;
         $this->_lastFailure = '';
+        $this->_hostKeyRefusal = '';
+        $this->_savedKeys = null;
         $this->_authMethod = '';
     }
     /**
@@ -173,11 +191,33 @@ class FOGSSH
     /**
      * Which stage of the last connect() failed.
      *
-     * @return string 'connect', 'login', or '' when it succeeded.
+     * @return string 'connect', 'hostkey', 'login', or '' when it succeeded.
      */
     public function lastFailure()
     {
         return $this->_lastFailure;
+    }
+    /**
+     * Why the last connect() did not accept the host key of the server.
+     *
+     * @return string The translated text, '' when lastFailure() is not hostkey.
+     */
+    public function hostKeyRefusal()
+    {
+        return $this->_hostKeyRefusal;
+    }
+    /**
+     * What to show or to log when connect() returned false.
+     *
+     * Not for a computer that images: the text has the address of the node.
+     *
+     * @param string $text The text of the caller.
+     *
+     * @return string The host key refusal when there is one, else $text
+     */
+    public function failureText(string $text): string
+    {
+        return '' === $this->_hostKeyRefusal ? $text : $this->_hostKeyRefusal;
     }
     /**
      * Sets the variable for us to use later.
@@ -272,14 +312,46 @@ class FOGSSH
         return $func(...$args);
     }
     /**
+     * The key type that the server of this session showed.
+     *
+     * @return string
+     */
+    private function _hostKeyType(): string
+    {
+        $methods = @ssh2_methods_negotiated($this->_link);
+        $type = (string)($methods['hostkey'] ?? '');
+        // Three signatures of one RSA key.
+        return in_array($type, SshKnownKeys::RSA_METHODS, true) ? 'ssh-rsa' : $type;
+    }
+    /**
+     * The fingerprint of the host key of this session.
+     *
+     * @param string $hash sha256 or sha1
+     *
+     * @return string Lowercase hex, '' when ssh2 cannot make it
+     */
+    private function _fingerprint(string $hash): string
+    {
+        // An older ext-ssh2 has no SHA-256.
+        $name = 'SSH2_FINGERPRINT_' . strtoupper($hash);
+        if (!defined($name)) {
+            return '';
+        }
+        $hex = @ssh2_fingerprint($this->_link, constant($name) | SSH2_FINGERPRINT_HEX);
+        return is_string($hex) ? strtolower($hex) : '';
+    }
+    /**
      * Connect to the ssh server
+     *
+     * The host key of a storage node is checked before the sign-in, so another
+     * server at its address gets no password and no key signature (ADR 0070).
      *
      * @param string $host          the host to connect to
      * @param int    $port          the port to use
      * @param bool   $autologin     should we auto login
      * @param string $connectmethod how to connect to the ftp server
      *
-     * @return object
+     * @return self|false
      */
     public function connect(
         $host = '',
@@ -288,6 +360,8 @@ class FOGSSH
         $connectmethod = 'ssh2_connect'
     ) {
         $this->_lastFailure = '';
+        $this->_hostKeyRefusal = '';
+        $this->_savedKeys = null;
         try {
             if (!$host) {
                 $host = $this->host;
@@ -309,6 +383,13 @@ class FOGSSH
                     _('The PHP ssh2 extension is not loaded')
                 );
             }
+            $this->_lastFailure = 'hostkey';
+            $this->_savedKeys = SshKnownKeys::at((string)$host, (int)$port);
+            $this->_lastFailure = 'connect';
+            // A client that is used again must not keep the SFTP handle of the
+            // server before: file calls would go to that server.
+            $this->disconnect();
+            $methods = null === $this->_savedKeys ? '' : SshKnownKeys::methods($this->_savedKeys);
             // ssh2_connect() takes no limit of its own: it uses
             // default_socket_timeout for the TCP connection. Set it for this
             // call only, so other streams in the request keep their value.
@@ -318,7 +399,11 @@ class FOGSSH
             );
             try {
                 // ext-ssh2 takes an IPv6 address without brackets only.
-                $this->_link = ssh2_connect(trim((string)$host, '[]'), $port);
+                $this->_link = ssh2_connect(
+                    trim((string)$host, '[]'),
+                    $port,
+                    '' === $methods ? [] : ['hostkey' => $methods]
+                );
             } finally {
                 if ($oldTimeout !== false) {
                     ini_set('default_socket_timeout', $oldTimeout);
@@ -328,12 +413,27 @@ class FOGSSH
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
             }
+            // Also without $autologin: the caller signs in on this link.
+            if (null !== $this->_savedKeys) {
+                $this->_lastFailure = 'hostkey';
+                $refusal = SshKnownKeys::check($this->_savedKeys, $this->_hostKeyType(), function (string $hash): string {
+                    return $this->_fingerprint($hash);
+                });
+                if ('' !== $refusal) {
+                    throw new \Exception($refusal);
+                }
+            }
             if ($autologin) {
                 $this->_lastFailure = 'login';
                 $this->login();
             }
             $this->_lastFailure = '';
         } catch (\Exception $e) {
+            if ('hostkey' === $this->_lastFailure) {
+                // No later call may use this link, or one from before.
+                $this->disconnect();
+                $this->_hostKeyRefusal = $e->getMessage();
+            }
             FOGCore::error($e->getMessage());
             return false;
         }
@@ -368,7 +468,7 @@ class FOGSSH
         $this->data['password'] = $tftpPass;
         $this->data['host'] = $tftpHost;
         if (!$this->connect()) {
-            throw new \Exception(_('Unable to connect to ssh'));
+            throw new \Exception($this->failureText(_('Unable to connect to ssh')));
         }
         return $this;
     }
@@ -447,10 +547,41 @@ class FOGSSH
                 }
                 $this->_authMethod = 'password';
             }
+            $this->_rememberHostKey();
         } catch (\Exception $e) {
             throw new \Exception($e->getMessage());
         }
         return $this;
+    }
+    /**
+     * Saves the host key of a storage node after its first sign-in. Another
+     * request can have saved the key of another server since the check: then
+     * this session ends.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private function _rememberHostKey(): void
+    {
+        if (null === $this->_savedKeys) {
+            return;
+        }
+        $stage = $this->_lastFailure;
+        $this->_lastFailure = 'hostkey';
+        try {
+            $refusal = SshKnownKeys::remember($this->_savedKeys, $this->_hostKeyType(), function (string $hash): string {
+                return $this->_fingerprint($hash);
+            });
+        } catch (\Exception $e) {
+            $refusal = $e->getMessage();
+        }
+        if ('' !== $refusal) {
+            $this->_authMethod = '';
+            $this->disconnect();
+            throw new \Exception($refusal);
+        }
+        $this->_lastFailure = $stage;
     }
     /**
      * Checks if a file exists
@@ -464,6 +595,18 @@ class FOGSSH
         $this->sftp();
         $sftp_wrap = "ssh2.sftp://{$this->_sftp}{$path}";
         return @is_dir($sftp_wrap) || @file_exists($sftp_wrap);
+    }
+    /**
+     * Whether a path is a folder. exists() is true for a file too.
+     *
+     * @param string $path The absolute path on the node.
+     *
+     * @return bool
+     */
+    public function isFolder(string $path): bool
+    {
+        $this->sftp();
+        return @is_dir("ssh2.sftp://{$this->_sftp}{$path}");
     }
     /**
      * Whether a path is really not there (#3494).
@@ -653,6 +796,62 @@ class FOGSSH
         }
         return $hasRoot ? $mounts : null;
     }
+    /** Check the pool mount and that its SFTP alias names the same directory. */
+    public function matchesCapturePool(string $root, string $alias, string $uuid): bool
+    {
+        $path = escapeshellarg($root);
+        $ftpPath = escapeshellarg($alias);
+        $command = "test \"$(realpath -- $path)\" = $path && "
+            . "test \"$(stat -Lc '%d:%i' -- $path)\" = \"$(stat -Lc '%d:%i' -- $ftpPath)\" && "
+            . "findmnt -rn -o UUID --target $path";
+        return strtolower($this->_captureProbe($command)) === strtolower($uuid);
+    }
+
+    /** Whether the installed node can take a capture into a storage pool. */
+    public function supportsPinnedCapture(string $webroot): bool
+    {
+        return $this->_sendsHeader($webroot, 'X-FOG-Capture-Pool: 1');
+    }
+
+    /** Whether the installed node stores and sweeps older generations in a storage pool (#4000). */
+    public function supportsPoolArchive(string $webroot): bool
+    {
+        return $this->_sendsHeader($webroot, 'X-FOG-Archive-Pool: 1');
+    }
+
+    /** Read the installed node's live capability over the existing SSH session. */
+    private function _sendsHeader(string $webroot, string $header): bool
+    {
+        foreach (['http', 'https'] as $scheme) {
+            $url = escapeshellarg(ContentToken::serviceUrl($scheme, '127.0.0.1', $webroot, 'service/content.php'));
+            // TLS is inside this authenticated connection, to loopback only.
+            // Do not follow redirects into another web site.
+            $headers = $this->_captureProbe(
+                "curl -ksS --noproxy '*' --max-time 4 -o /dev/null -D - $url"
+                . " | tr -d '\\r' | grep -ix " . escapeshellarg($header)
+            );
+            if (0 === strcasecmp($headers, $header)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function _captureProbe(string $command): string
+    {
+        $stream = @$this->exec($command);
+        if (!is_resource($stream)) {
+            return '';
+        }
+        try {
+            stream_set_blocking($stream, true);
+            stream_set_timeout($stream, 10);
+            return trim((string)stream_get_contents($stream, 256));
+        } finally {
+            fclose($stream);
+        }
+    }
+
     /**
      * The stream URL of a remote path over the open sftp session, the same
      * ssh2.sftp:// form exists() and put() use. A caller that streams a
@@ -796,6 +995,46 @@ class FOGSSH
         return false === $data ? '' : (string)$data;
     }
     /**
+     * Reads one range of a remote file over the open sftp session (#3574).
+     *
+     * Not readFile(): that reads from the start, and gives '' for a file it
+     * cannot read. A caller that parses the bytes must know the difference.
+     *
+     * @param string $path   the path on the node
+     * @param int    $offset the first byte
+     * @param int    $length the number of bytes
+     *
+     * @throws \RuntimeException when the open, the seek or the read fails, or
+     *                           the file ends first
+     *
+     * @return string exactly $length bytes
+     */
+    public function readRange(string $path, int $offset, int $length): string
+    {
+        $stream = @fopen($this->sftpUrl($path), 'rb');
+        if (false === $stream) {
+            throw new \RuntimeException(sprintf('%s cannot be opened', $path));
+        }
+        try {
+            $data = '';
+            while (strlen($data) < $length) {
+                // A short read is normal. Seek to the bytes received, as
+                // _readMountTable() does, so read-ahead skips nothing.
+                $at = $offset + strlen($data);
+                $chunk = 0 === @fseek($stream, $at)
+                    ? @fread($stream, min(self::CHUNK_SIZE, $length - strlen($data)))
+                    : false;
+                if (false === $chunk || '' === $chunk) {
+                    throw new \RuntimeException(sprintf('%s cannot be read at byte %d', $path, $at));
+                }
+                $data .= $chunk;
+            }
+        } finally {
+            fclose($stream);
+        }
+        return $data;
+    }
+    /**
      * The names directly in one remote directory, no recursion.
      *
      * scanFilesystem() walks the whole tree, but it lists a symlink or a FIFO
@@ -820,9 +1059,21 @@ class FOGSSH
         }
         return array_values(array_diff($names, ['.', '..']));
     }
+    /**
+     * Whether a remote path names or resolves into the reserved alias space.
+     *
+     * @param string $path Remote file or directory.
+     * @return bool
+     */
+    public function isPoolAliasPath(string $path): bool
+    {
+        return SyncPathRules::isPoolAliasPath($path)
+            || SyncPathRules::isPoolAliasPath((string)@$this->sftp_realpath($path));
+    }
+
     public function scanFilesystem($remote_file)
     {
-        if (!$this->exists($remote_file)) {
+        if ($this->isPoolAliasPath($remote_file) || !$this->exists($remote_file)) {
             return [];
         }
         $sftp = $this->_sftp;
@@ -832,7 +1083,7 @@ class FOGSSH
         if (is_dir($dir)) {
             if ($dh = opendir($dir)) {
                 while (($file = readdir($dh)) !== false) {
-                    if ($file == '.' || $file == '..') {
+                    if ($file === '.' || $file === '..' || SyncPathRules::isPoolAliasPath($file)) {
                         continue;
                     }
                     // filetype() does not follow a symlink: a link reads as
@@ -870,7 +1121,7 @@ class FOGSSH
      */
     public function size($path)
     {
-        if (!$this->exists($path)) {
+        if ($this->isPoolAliasPath($path) || !$this->exists($path)) {
             return 0;
         }
         $files = $this->scanFilesystem($path) ?: [$path];
@@ -944,8 +1195,14 @@ class FOGSSH
      */
     public function delete($path)
     {
-        // Never "/": listDir() can list it, so this would empty the node.
-        if ('' === rtrim($path, '/')) {
+        // A symlink at the final component can still be unlinked. Its parent
+        // must not resolve inside a reserved alias.
+        return '' !== rtrim($path, '/') && !$this->isPoolAliasPath(dirname($path)) && $this->_deleteTree($path);
+    }
+
+    private function _deleteTree($path): bool
+    {
+        if (SyncPathRules::isPoolAliasPath($path)) {
             return false;
         }
         // lstat, not exists(): exists() follows a symlink, so a link whose
@@ -975,7 +1232,7 @@ class FOGSSH
         // retry below answers.
         $emptied = true;
         foreach ((array)$this->listDir($path) as $name) {
-            if (!$this->delete(rtrim($path, '/') . '/' . $name)) {
+            if (!$this->_deleteTree(rtrim($path, '/') . '/' . $name)) {
                 $emptied = false;
             }
         }

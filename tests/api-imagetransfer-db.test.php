@@ -16,6 +16,12 @@
  *  - an image with no verified copy is a 409 imagetransfer.not_verified, and
  *    one verified only on a node with no serveHttps is a 409
  *    imagetransfer.no_serving_node;
+ *  - a WIM image is listed and granted only for a caller whose `engines` names
+ *    exactly `wim` (#3577); any other value is a 409
+ *    imagetransfer.engine_unsupported with no contentTransfers row, and the
+ *    box, the permission and the scope refuse it as they refuse any image;
+ *  - an edition of a WIM file (#3571) is never listed or granted, and its owner
+ *    is;
  *  - the default transferAllowed seam of content.php, run against the
  *    database: it holds for a live token, and it fails once the token is
  *    disabled, expired, narrowed or gone.
@@ -84,6 +90,18 @@ function apiRouteRigHook($db)
             'OBJECT_SCOPE_CHECK',
             function ($arguments) use ($denied) {
                 if ('image' === $arguments['node'] && $denied === (int)$arguments['id']) {
+                    $arguments['allowed'] = false;
+                }
+            }
+        );
+    }
+    // A listener that hides storage groups and nodes: class:ID, with commas.
+    if ('' !== (string)getenv('IT_HIDE')) {
+        $hidden = explode(',', (string)getenv('IT_HIDE'));
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'OBJECT_SCOPE_CHECK',
+            function ($arguments) use ($hidden) {
+                if (in_array($arguments['node'] . ':' . $arguments['id'], $hidden, true)) {
                     $arguments['allowed'] = false;
                 }
             }
@@ -293,7 +311,69 @@ $r = $as('fog_it_hostview', 'POST', '/fog/api/v1/imagetransfer/1');
 $t->check('host.view token: grant is 403, got ' . $r['status'], 403 === $r['status']);
 $r = $as('fog_it_hostview', 'GET', '/fog/api/v1/imagetransfer');
 $t->check('host.view token: list is 403, got ' . $r['status'], 403 === $r['status']);
+
+$versionPath = '/fog/api/v1/imagetransfer/versions';
+$r = $as('fog_it_pull', 'GET', $versionPath);
+$versions = json_decode((string)($r['body'] ?? ''), true);
+$t->check(
+    'the existing scoped pairing token can read versions without minting a transfer grant',
+    200 === $r['status'] && is_string($versions['version'] ?? null)
+    && is_string($versions['channel'] ?? null) && is_bool($versions['hasBuild'] ?? null)
+    && is_array($versions['files'] ?? null) && 1 === count($rows())
+);
+$r = $as('fog_it_hostview', 'GET', $versionPath);
+$t->check('an unrelated Bearer scope cannot read peer versions', 403 === $r['status']);
+$r = wsafeRequest(__FILE__, $db, 'GET', $versionPath, '', [], true);
+$t->check('legacy credentials cannot read peer versions', 401 === $r['status'] && $code($r) === 'auth.bearer_required');
+$r = $as('fog_it_pull', 'GET', '/fog/imagetransfer/versions');
+$t->check('the unversioned API does not expose peer versions', 404 === $r['status']);
+$r = $as('fog_it_pull', 'POST', $versionPath);
+$t->check('the peer versions endpoint rejects writes', 405 === $r['status']);
 $t->check('host.view token: no row stored', 1 === count($rows()));
+
+$settingsPath = '/fog/api/v1/imagetransfer/settings';
+$install = $pdo->prepare(
+    'INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES (?, ?)'
+    . ' ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)'
+);
+$install->execute(['FOG_OTHER_TAG_1_LABEL', '']);
+$install->execute(['FOG_OTHER_TAG_2_LABEL', 'Asset number']);
+$install->execute(['FOG_SERVER_LABEL', 'synthetic identity']);
+$install->execute(['FOG_AD_DEFAULT_PASSWORD', 'synthetic excluded value']);
+$install->execute(['FOG_API_ALLOW_HTTP', '1']);
+$pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'FOG_WEB_BRAND_TEXT'");
+$r = $as('fog_it_pull', 'GET', $settingsPath);
+$settings = json_decode($r['body'], true);
+$values = array_column((array)($settings['settings'] ?? []), 'value', 'key');
+$t->check(
+    'peer settings preserve empty and omit absent rows and excluded keys',
+    200 === $r['status'] && ($settings['format'] ?? null) === 1 && is_string($settings['fogVersion'] ?? null)
+    && ($values['FOG_OTHER_TAG_1_LABEL'] ?? null) === '' && ($values['FOG_OTHER_TAG_2_LABEL'] ?? null) === 'Asset number'
+    && !isset($values['FOG_WEB_BRAND_TEXT']) && !isset($values['FOG_SERVER_LABEL'])
+    && !isset($values['FOG_AD_DEFAULT_PASSWORD'])
+    && false === strpos($r['body'], 'synthetic excluded value')
+    && [] === array_diff(array_keys($values), [
+        'FOG_OTHER_TAG_1_LABEL', 'FOG_OTHER_TAG_2_LABEL', 'FOG_TIME_FORMAT', 'FOG_TABLE_SCROLL_MODE',
+        'FOG_VIEW_DEFAULT_SCREEN', 'FOG_DATA_RETURNED', 'FOG_USE_ANIMATION_EFFECTS',
+    ])
+    && ($r['headers']['cache-control'] ?? '') === 'no-store'
+);
+$r = $as('fog_it_hostview', 'GET', $settingsPath);
+$t->check('the settings route rejects an unrelated scope', 403 === $r['status']);
+$r = wsafeRequest(__FILE__, $db, 'GET', $settingsPath, '', [], true);
+$t->check('the settings route requires Bearer', 401 === $r['status'] && $code($r) === 'auth.bearer_required');
+$r = $as('fog_it_pull', 'GET', '/fog/imagetransfer/settings');
+$t->check('the unversioned API does not expose peer settings', 404 === $r['status']);
+$r = wsafeRequest(
+    __FILE__,
+    $db,
+    'GET',
+    $settingsPath,
+    '',
+    ['HTTP_AUTHORIZATION' => 'Bearer fog_it_pull', 'HTTPS' => ''],
+    false
+);
+$t->check('peer settings require TLS even with HTTP allowed for other API routes', 403 === $r['status'] && $code($r) === 'auth.tls_required');
 
 // The two 409s and the 404.
 $r = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/2');
@@ -345,6 +425,38 @@ $deny = wsafeRequest(
 );
 $t->check('object scope: a denied image is a grant 404, got ' . $deny['status'], 404 === $deny['status']);
 $t->check('object scope: no row stored', 1 === count($rows()));
+
+// A plugin hides a node or its storage group from the owner of the token: that
+// node serves nothing, as one that is not there (#4174).
+$hide = static function (string $what, string $method, string $suffix) use ($db): array {
+    $r = wsafeRequest(__FILE__, $db, $method, '/fog/api/v1/imagetransfer' . $suffix, '',
+        ['HTTP_AUTHORIZATION' => 'Bearer fog_it_pull', 'IT_HIDE' => $what], false);
+    return [$r['status'], (array)json_decode($r['body'], true), $r['body']];
+};
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (7, 'group7')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (1, 7, 0)');
+list($status, $shown) = $hide('storagegroup:99', 'POST', '/1');
+$t->check('hidden place: a grant names the groups that the caller can see: ' . json_encode($shown['image']['associations'] ?? null),
+    201 === $status && 'storagegroups:group1|group7' === ($shown['image']['associations'] ?? null));
+list($status, $shown, $body) = $hide('storagegroup:7', 'POST', '/1');
+$t->check('hidden group of the image: the grant works and does not name it, got ' . $status,
+    201 === $status && '' === ($shown['image']['associations'] ?? null) && false === strpos($body, 'group7'));
+$pdo->exec('DELETE FROM `contentTransfers` WHERE `ctID` <> ' . (int)$row['ctID']);
+foreach (['storagegroup:1', 'storagenode:5'] as $what) {
+    list($status, $refusal, $body) = $hide($what, 'POST', '/1');
+    $t->check("hidden $what: 409 imagetransfer.not_verified that names no node, got $status $body",
+        409 === $status && 'imagetransfer.not_verified' === ($refusal['code'] ?? '') && false === strpos($body, '192.0.2.'));
+    list($status, $hiddenList) = $hide($what, 'GET', '');
+    $flags = array_column((array)($hiddenList['data'] ?? []), 'transferable', 'id');
+    $t->check("hidden $what: the list says so: " . json_encode($flags),
+        200 === $status && false === ($flags[1] ?? null) && ('storagenode:5' === $what) === ($flags[5] ?? null));
+}
+$t->check('hidden place: the refusals stored no row', 1 === count($rows()));
+list($status, $other) = $hide('storagenode:5', 'POST', '/5');
+$t->check('hidden master: the other verified node serves the image, got ' . $status,
+    201 === $status && 'https://192.0.2.53/fog/service/content.php' === ($other['url'] ?? null));
+$pdo->exec('DELETE FROM `contentTransfers` WHERE `ctImageID` = 5');
+$pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` = 7');
 
 // The default transferAllowed seam of content.php, against the database.
 $allowed = static function ($tokenID, $imageID, array $more = []) use ($db) {
@@ -422,6 +534,145 @@ $pdo->exec('RENAME TABLE `contentTransfersGone` TO `contentTransfers`');
 $t->check(
     'a grant that cannot be stored is a 500 with no token, got ' . $r['status'] . ' ' . $code($r),
     500 === $r['status'] && 'server.internal' === $code($r) && false === strpos($r['body'], '"token"')
+);
+
+// A WIM image (#3577): only a caller that names the engine `wim` gets it.
+// Image 6 is an import: index 6, with an applied size above 32 bits.
+$image->execute([6, 'wim-img', 'img6', 3, 1]);
+// The rows an image joins to, so that the PUT below finds a valid image.
+$pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (1, 'Single Disk', 'n')");
+$pdo->exec(
+    'INSERT INTO `imagePartitionTypes` (`imagePartitionTypeID`, `imagePartitionTypeName`, `imagePartitionTypeValue`) '
+    . "VALUES (1, 'Everything', 'all')"
+);
+$pdo->exec(
+    "UPDATE `images` SET `imageEngine` = 'wim', `imageWimCompress` = 'fast', `imageWimIndex` = 6, "
+    . '`imageWimAppliedBytes` = 20000000000, `imageWimRecovery` = 1, `imageWimFastStartupOff` = 1, `imageCleanBootEntries` = 2, `imageOSID` = 1 WHERE `imageID` = 6'
+);
+$assoc->execute([6]);
+$verified->execute([6, 5, 3, 'verified']);
+$manifest->execute([6, 3, 'image.wim', 6000, str_repeat('9', 64)]);
+$listed = static function ($query) use ($as) {
+    $r = $as('fog_it_pull', 'GET', '/fog/api/v1/imagetransfer' . $query);
+    $rows = json_decode($r['body'], true)['data'] ?? null;
+    return [$r['status'], is_array($rows) ? array_column($rows, null, 'id') : null];
+};
+list(, $plain) = $listed('');
+foreach (['', '?engines=', '?engines[]=wim', '?engines=WIM', '?engines=%20wim', '?engines=dism', '?engines=partclone'] as $query) {
+    $before = count($rows());
+    list($status, $got) = $listed($query);
+    $t->check(
+        "WIM list '$query': 200 and the WIM image is left out, got $status " . json_encode(array_keys((array)$got)),
+        200 === $status && [1, 2, 3, 5] === array_keys((array)$got)
+    );
+    $r = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/6' . $query);
+    $t->check(
+        "WIM grant '$query': 409 imagetransfer.engine_unsupported and no token row, got " . $r['status'] . ' ' . $code($r),
+        409 === $r['status'] && 'imagetransfer.engine_unsupported' === $code($r) && $before === count($rows())
+    );
+}
+$t->check(
+    'WIM grant: the 409 says why',
+    'This image uses an imaging engine that the pulling server did not name.' === (json_decode($r['body'], true)['detail'] ?? null)
+);
+foreach (['?engines=partclone,wim', '?engines=wim', '?engines=dism,wim'] as $query) {
+    list($status, $got) = $listed($query);
+    $t->check(
+        "WIM list '$query': 200 and the WIM image is offered, got $status " . json_encode(array_keys((array)$got)),
+        200 === $status && [1, 2, 3, 5, 6] === array_keys((array)$got) && true === $got[6]['transferable']
+    );
+    unset($got[6]);
+    $t->check("WIM list '$query': the Partclone rows are the same as without the parameter", $plain === $got);
+}
+$before = count($rows());
+$r = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/6?engines=partclone,wim');
+$wimGrant = json_decode($r['body'], true);
+$t->check('WIM grant with wim: 201 and one token row, got ' . $r['status'], 201 === $r['status'] && $before + 1 === count($rows()));
+$t->check(
+    'WIM grant with wim: the image holds the engine, compression, index and applied size, got ' . json_encode($wimGrant['image'] ?? null),
+    'wim' === ($wimGrant['image']['engine'] ?? null) && 'fast' === ($wimGrant['image']['wimCompress'] ?? null)
+    && '6' === (string)($wimGrant['image']['wimIndex'] ?? '')
+    && '20000000000' === (string)($wimGrant['image']['wimAppliedBytes'] ?? '')
+);
+$t->check(
+    'WIM grant with wim: the image holds the deploy options that the pick copies (#3578, #3790, #3989)',
+    1 === (int)($wimGrant['image']['wimRecovery'] ?? 0) && 1 === (int)($wimGrant['image']['wimFastStartupOff'] ?? 0)
+    && 2 === (int)($wimGrant['image']['cleanBootEntries'] ?? 0)
+);
+$same = static function ($grant) {
+    unset($grant['token'], $grant['expires']);
+    return $grant;
+};
+$without = json_decode($as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/1')['body'], true);
+$with = json_decode($as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/1?engines=partclone,wim')['body'], true);
+$t->check(
+    'Partclone grant: the same with and without the parameter',
+    'verified-img' === ($with['image']['name'] ?? null) && $same($without) === $same($with)
+);
+$t->check('transferAllowed: a ticked WIM image, as any ticked image', true === $allowed($pullID, 6));
+
+// The denials are the same for a WIM image, with the parameter present.
+$before = count($rows());
+$r = $as('fog_it_hostview', 'POST', '/fog/api/v1/imagetransfer/6?engines=partclone,wim');
+$list = $as('fog_it_hostview', 'GET', '/fog/api/v1/imagetransfer?engines=partclone,wim');
+$t->check('WIM: a token without imagetransfer.pull is 403 on both routes', 403 === $r['status'] && 403 === $list['status']);
+foreach (['', '?engines=partclone,wim'] as $query) {
+    $missing = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/99' . $query);
+    $deny = wsafeRequest(
+        __FILE__,
+        $db,
+        'POST',
+        '/fog/api/v1/imagetransfer/6' . $query,
+        '',
+        ['HTTP_AUTHORIZATION' => 'Bearer fog_it_pull', 'IT_DENY_IMAGE' => '6'],
+        false
+    );
+    $t->check(
+        "WIM out of scope '$query': the 404 of a missing image, got " . $deny['status'],
+        404 === $deny['status'] && $missing['body'] === $deny['body']
+    );
+}
+$put = static function ($box) use ($db, $pdo) {
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/api/v1/image/6', json_encode(['allowRemotePull' => $box]));
+    return [$r['status'], (int)$pdo->query('SELECT `imageAllowRemotePull` FROM `images` WHERE `imageID` = 6')->fetchColumn()];
+};
+$t->check('WIM: the API turns the box off', [200, 0] === ($got = $put(0)));
+foreach (['', '?engines=partclone,wim'] as $query) {
+    $missing = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/99' . $query);
+    $r = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/6' . $query);
+    $t->check(
+        "WIM box off '$query': the 404 of a missing image, got " . $r['status'],
+        404 === $r['status'] && $missing['body'] === $r['body']
+    );
+}
+list(, $got) = $listed('?engines=partclone,wim');
+$t->check('WIM box off: not listed', !isset($got[6]));
+$t->check('WIM: no refusal stored a token row', $before === count($rows()));
+$t->check('WIM: the API saves the image with the box on, got ' . json_encode($got = $put(1)), [200, 1] === $got);
+
+// Image 7 is an edition of image 6 (#3571). Its row has all that an offered
+// image has, which no code of FOG writes: it is still never offered.
+$image->execute([7, 'wim-edition-img', 'wim-edition-00000000000000a7', 3, 1]);
+$pdo->exec(
+    "UPDATE `images` SET `imageEngine` = 'wim', `imageWimIndex` = 1, `imageWimAppliedBytes` = 1000, `imageOSID` = 1 WHERE `imageID` = 7"
+);
+$assoc->execute([7]);
+$verified->execute([7, 5, 3, 'verified']);
+$manifest->execute([7, 3, 'image.wim', 6000, str_repeat('9', 64)]);
+list(, $got) = $listed('?engines=partclone,wim');
+$t->check('WIM edition: the same row is offered when it has no owner', isset($got[7]) && true === $got[7]['transferable']);
+$pdo->exec('UPDATE `images` SET `imageWimSourceID` = 6 WHERE `imageID` = 7');
+list($status, $got) = $listed('?engines=partclone,wim');
+$t->check(
+    'WIM edition: the list has the owner and not its edition, got ' . json_encode(array_keys((array)$got)),
+    200 === $status && [1, 2, 3, 5, 6] === array_keys((array)$got) && true === $got[6]['transferable']
+);
+$before = count($rows());
+$missing = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/99?engines=partclone,wim');
+$r = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/7?engines=partclone,wim');
+$t->check(
+    'WIM edition: the grant is the 404 of a missing image and stores no token row, got ' . $r['status'],
+    404 === $r['status'] && $missing['body'] === $r['body'] && $before === count($rows())
 );
 
 $t->finish();
