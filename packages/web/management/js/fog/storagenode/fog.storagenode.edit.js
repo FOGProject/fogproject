@@ -35,8 +35,8 @@
         });
     });
 
-    // Shows the confirm modal for one action ('set', 'remove' or
-    // 'regenerate'): only the title, body and button of that action are
+    // Shows the confirm modal for one action ('set', 'remove', 'regenerate'
+    // or 'hostkey'): only the title, body and button of that action are
     // shown. onYes runs once on confirm, with keyConfirmed set for the
     // click it sends.
     function askKeyConfirm(action, onYes) {
@@ -170,7 +170,8 @@
             if (err || !data || !data.pin) {
                 return;
             }
-            $('#tlsPin').val(data.pin);
+            // change: the rule of Accept captures over HTTPS reads the pin.
+            $('#tlsPin').val(data.pin).trigger('change');
             clearSeenPin();
         });
     });
@@ -196,34 +197,539 @@
     });
 
     // ----------------------------------------------------
-    // ADDRESSES TAB (#2152)
-    // One form, two actions: the hidden addressaction field says which.
-    // The page reloads on success so the list shows the stored rows.
-    var addressForm = $('#storagenode-addresses-form'),
-        addressAdd = $('#storagenode-addresses-add'),
-        addressRemove = $('#storagenode-addresses-remove'),
-        addressAction = $('#addressaction');
+    // SSH HOST KEY (ADR 0070)
+    // Accept is there when FOG refused the key of a server, or held back the
+    // first report of the node. Remove is there for each saved key beside
+    // the reported ones. Each button posts the key that the page shows, and
+    // the server takes only that one.
+    var hostKeyButtons = $('.accept-ssh-host-key, .remove-ssh-host-key');
 
-    function sendAddresses(action) {
-        addressAction.val(action);
-        addressAdd.prop('disabled', true);
-        addressRemove.prop('disabled', true);
-        addressForm.processForm(function(err) {
-            addressAdd.prop('disabled', false);
-            addressRemove.prop('disabled', false);
+    function sendHostKey(sub, data) {
+        hostKeyButtons.prop('disabled', true);
+        $.apiCall('POST', pinBase + sub + '&id=' + Common.id, data, function(err) {
+            hostKeyButtons.prop('disabled', false);
             if (err) {
                 return;
             }
-            window.location.reload();
+            $.reloadKeepingToasts();
         });
     }
-    addressForm.on('submit', function(e) {
-        e.preventDefault();
+    $('.accept-ssh-host-key').on('click', function() {
+        sendHostKey('accepthostkey', {key: $(this).data('key')});
     });
-    addressAdd.on('click', function() {
-        sendAddresses('add');
+    $('.remove-ssh-host-key').on('click', function() {
+        var data = {row: $(this).data('row'), key: $(this).data('key')};
+        askKeyConfirm('hostkey', function() {
+            sendHostKey('removehostkey', data);
+        });
     });
-    addressRemove.on('click', function() {
-        sendAddresses('remove');
+
+    // ----------------------------------------------------
+    // ADDRESSES TAB (#2152)
+    // Add and Remove post to the same tab of the page, and the table then loads
+    // its rows again. The form is there only for a user with full access.
+    function setupAddresses() {
+        var form = $('#storagenode-addresses-form'),
+            modal = $('#storagenode-address-add-modal'),
+            send = $('#storagenode-address-add-send'),
+            removeSelected = $('#storagenode-addresses-remove'),
+            removeModal = '#storagenode-address-remove-modal',
+            table = $('#storagenode-addresses-table').registerTable(function(selected) {
+                removeSelected.prop('disabled', !selected.count());
+            }, {
+                columns: [
+                    $.escapedColumn('address'),
+                    $.escapedColumn('family'),
+                    $.escapedColumn('interface')
+                ],
+                rowId: 'id',
+                select: form.length ? undefined : false,
+                processing: true,
+                serverSide: false,
+                ajax: {
+                    url: pinBase + 'getAddressList&id=' + Common.id,
+                    type: 'get'
+                }
+            });
+
+        // Enter in a field clicks Add, which is the submit button of the form.
+        form.on('submit', function(e) {
+            e.preventDefault();
+        });
+        $('#storagenode-addresses-add').on('click', function() {
+            form.find('input[type="text"]').val('');
+            modal.modal('show');
+        });
+        send.on('click', function() {
+            send.prop('disabled', true);
+            form.processForm(function(err) {
+                send.prop('disabled', false);
+                // A refusal keeps the dialog and the typed text.
+                if (err) {
+                    return;
+                }
+                $.hideModal(modal);
+                table.ajax.reload(null, false);
+            });
+        });
+        removeSelected.on('click', function() {
+            var ids = $.getSelectedIds(table);
+            if (!ids.length) {
+                return;
+            }
+            $.confirmDelete(ids.length, function(closed) {
+                // Null is the click on Remove. It also calls when the dialog closes.
+                if (closed) {
+                    return;
+                }
+                $.apiCall('POST', form.attr('action'), {
+                    addressaction: 'remove',
+                    removeaddresses: ids
+                }, function(err) {
+                    $.finishConfirmDelete(removeModal);
+                    if (!err) {
+                        table.ajax.reload(null, false);
+                    }
+                });
+            }, {
+                modal: removeModal,
+                confirmSel: '#storagenode-address-remove-confirm'
+            });
+        });
+    }
+
+    if ($('#storagenode-addresses-table').length) {
+        setupAddresses();
+    }
+
+    // ----------------------------------------------------
+    // SHARES TAB (#3818)
+    // Each button posts the rev that the page shows, and the server records
+    // the wish only while the share still has that rev. The page reloads so
+    // the table shows the stored rows. The hash brings it back to this tab,
+    // and the link on another record of the same machine has it too.
+    var shareButtons = $('.node-share-switch'),
+        sharesHash = '#storagenode-shares',
+        poolsHash = '#storagenode-pools';
+
+    shareButtons.on('click', function() {
+        var button = $(this);
+        shareButtons.prop('disabled', true);
+        $.apiCall('POST', pinBase + 'switchshare&id=' + Common.id, {
+            share: button.attr('data-share'),
+            rev: button.attr('data-rev'),
+            want: button.attr('data-want')
+        }, function(err) {
+            shareButtons.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            reloadOnTab(sharesHash);
+        });
     });
+
+    function reloadOnTab(hash) {
+        history.replaceState(history.state, '', hash);
+        $.reloadKeepingToasts();
+    }
+
+    // ----------------------------------------------------
+    // STORAGE POOLS TAB (#3995)
+    // The page has the rows with the state that was read last. For a user who
+    // may edit the node, opening the tab asks for the state of now.
+    var poolsCard = $('#storagenode-pools-card');
+
+    // A click on a link ends every open request. The page stays when the next
+    // one does not load, so the state must be right then too.
+    function isAborted(jqXHR) {
+        return !!jqXHR && jqXHR.statusText === 'abort';
+    }
+
+    // As $.apiCall, but with a toast for an error only: the tab and the modal
+    // show the answer.
+    function poolAsk(sub, data, cb) {
+        $.ajax({
+            type: 'POST',
+            url: pinBase + sub + '&id=' + Common.id,
+            cache: false,
+            dataType: 'json',
+            data: data,
+            success: function(answer) {
+                cb(null, answer);
+            },
+            error: function(jqXHR) {
+                if (!isAborted(jqXHR)) {
+                    $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+                }
+                cb(jqXHR);
+            }
+        });
+    }
+
+    function setupPools() {
+        var mayEdit = poolsCard.data('mayEdit') === 1,
+            mayAll = poolsCard.data('mayAll') === 1,
+            view = JSON.parse($('#storagenode-pools-view').text()),
+            refresh = $('#storagenode-pools-refresh'),
+            removeSelected = $('#storagenode-pools-remove'),
+            editSelected = $('#storagenode-pools-edit'),
+            columns = [
+                {data: 'path'},
+                {data: 'state'},
+                numberColumn('space', 'freeBytes'),
+                numberColumn('images', 'imageCount'),
+                numberColumn('minFree', 'minFreeBytes'),
+                {data: 'default'}
+            ],
+            reading = false,
+            // True when a change asks for the rows while a request is open.
+            readAgain = false,
+            table;
+
+        // A cell with HTML that sorts by a plain number of the row.
+        function numberColumn(name, number) {
+            return {
+                data: name,
+                // Without it DataTables sees the HTML, and sorts as text.
+                type: 'html-num',
+                render: function(html, type, row) {
+                    return type === 'sort' ? row[number] : html;
+                }
+            };
+        }
+
+        if (mayEdit) {
+            columns.unshift({
+                data: null,
+                defaultContent: '',
+                orderable: false,
+                searchable: false,
+                className: 'noVis',
+                // The own folder of the node with no record gets no checkbox.
+                createdCell: function(td, value, row) {
+                    if (row.id !== null) {
+                        $(td).addClass('select-checkbox');
+                    }
+                }
+            });
+        }
+        table = $('#storagenode-pools-table').registerTable(function(selected) {
+            var count = selected.count();
+            removeSelected.prop('disabled', !count);
+            editSelected.prop('disabled', count !== 1);
+        }, {
+            data: [],
+            columns: columns,
+            // The server gives the first order: the default pool first.
+            order: [],
+            responsive: false,
+            // A cell has more than one line, and infinite scroll cuts it to one.
+            scroller: false,
+            select: mayEdit ? {style: 'multi', selector: 'td.select-checkbox'} : false
+        });
+        // Select All ticks each row, also the one with no checkbox.
+        table.on('select.dt', function() {
+            table.rows(function(index, row) {
+                return row.id === null;
+            }, {selected: true}).deselect();
+        });
+
+        function draw(next) {
+            var ticked;
+            view = next;
+            // The saved layout is on its way: init.dt draws the last view.
+            if (!table.settings()[0].bInitialised) {
+                return;
+            }
+            ticked = table.rows({selected: true}).data().pluck('id').toArray();
+            table.clear().rows.add(view.rows);
+            if (ticked.length) {
+                table.rows(function(index, row) {
+                    return ticked.indexOf(row.id) !== -1;
+                }).select();
+            }
+            $('#storagenode-pools-at').text(view.at);
+            $('#storagenode-pools-commands').html(view.commands);
+            table.draw(false);
+        }
+        table.on('init.dt', function() {
+            draw(view);
+        });
+
+        // The server reads the node at most once a minute.
+        function readStates() {
+            if (!mayEdit || reading) {
+                return;
+            }
+            reading = true;
+            refresh.prop('disabled', true);
+            poolAsk('poolstate', {}, function(err, answer) {
+                reading = false;
+                refresh.prop('disabled', false);
+                if (readAgain) {
+                    readAgain = false;
+                    if (!isAborted(err)) {
+                        readStates();
+                    }
+                }
+                if (err || !answer || !answer.rows) {
+                    // The rows stay. "Disabled" is from the database.
+                    draw($.extend({}, view, {
+                        at: '',
+                        rows: $.map(view.rows, function(row) {
+                            return row.key === 'disabled' ? row : $.extend({}, row, {state: view.unknown, space: '', freeBytes: null});
+                        })
+                    }));
+                    return;
+                }
+                draw(answer);
+            });
+        }
+
+        function reloadRows() {
+            readAgain = reading;
+            readStates();
+        }
+
+        draw(view);
+        refresh.on('click', readStates);
+        $('a[data-bs-toggle="tab"][href="' + poolsHash + '"]').on('shown.bs.tab', readStates);
+        if (mayEdit) {
+            setupPoolEdit(table, editSelected, reloadRows);
+        }
+        if (mayAll) {
+            setupPoolAdd();
+            setupPoolRemove(table, removeSelected, reloadRows);
+        }
+    }
+
+    function setupPoolAdd() {
+        var modal = $('#storagenode-pool-add-modal'),
+            path = $('#poolpath'),
+            minFree = $('#pooladdminfree'),
+            unit = $('#pooladdunit'),
+            shared = $('#poolshared'),
+            check = $('#storagenode-pool-check'),
+            add = $('#storagenode-pool-add'),
+            facts = $('#storagenode-pool-facts'),
+            passed = $('#storagenode-pool-passed'),
+            problems = $('#storagenode-pool-problems'),
+            command = $('#storagenode-pool-command'),
+            sharedBox = $('#storagenode-pool-shared'),
+            // What the last check of the text in the field said, null for none.
+            checked = null,
+            adding = false;
+
+        function syncAdd() {
+            add.prop('disabled', adding || !checked || !checked.passed
+                || (checked.needsShared && !shared.prop('checked')));
+        }
+
+        function clearCheck() {
+            checked = null;
+            facts.addClass('d-none').find('[data-fact]').text('');
+            passed.addClass('d-none');
+            problems.empty();
+            command.addClass('d-none').find('pre').text('');
+            sharedBox.addClass('d-none');
+            shared.prop('checked', false);
+            syncAdd();
+        }
+
+        $('#storagenode-pools-add').on('click', function() {
+            path.val('');
+            minFree.val('');
+            unit.prop('selectedIndex', 0);
+            clearCheck();
+            modal.modal('show');
+        });
+        path.on('input', clearCheck);
+        shared.on('change', syncAdd);
+
+        check.on('click', function() {
+            var text = path.val();
+            clearCheck();
+            check.prop('disabled', true);
+            poolAsk('poolcheck', {poolpath: text}, function(err, answer) {
+                check.prop('disabled', false);
+                // The text changed while the node was read.
+                if (err || !answer || path.val() !== text) {
+                    return;
+                }
+                checked = answer;
+                facts.toggleClass('d-none', !answer.type && !answer.mount && !answer.size)
+                    .find('[data-fact]').each(function() {
+                        $(this).text(answer[$(this).data('fact')]);
+                    });
+                problems.append($.map(answer.problems, function(problem) {
+                    return $('<li></li>').text(problem);
+                }));
+                command.toggleClass('d-none', !answer.command)
+                    .find('pre').text(answer.command || '');
+                passed.toggleClass('d-none', !answer.passed || answer.needsShared);
+                sharedBox.toggleClass('d-none', !answer.passed || !answer.needsShared);
+                syncAdd();
+            });
+        });
+
+        add.on('click', function() {
+            adding = true;
+            syncAdd();
+            $.apiCall('POST', pinBase + 'pooladd&id=' + Common.id, {
+                poolpath: path.val(),
+                minfree: minFree.val(),
+                unit: unit.val(),
+                poolshared: shared.prop('checked') ? 1 : 0
+            }, function(err) {
+                adding = false;
+                syncAdd();
+                if (!err) {
+                    reloadOnTab(poolsHash);
+                }
+            });
+        });
+    }
+
+    function setupPoolEdit(table, editSelected, reloadRows) {
+        var modal = $('#storagenode-pool-edit-modal'),
+            minFree = $('#pooleditminfree'),
+            unit = $('#pooleditunit'),
+            enabled = $('#poolenabled'),
+            isDefault = $('#pooldefault'),
+            save = $('#storagenode-pool-save'),
+            pool = null;
+
+        editSelected.on('click', function() {
+            var pools = table.rows({selected: true}).data();
+            if (pools.length !== 1) {
+                return;
+            }
+            pool = pools[0];
+            $('#storagenode-pool-path').text(pool.edit.path);
+            minFree.val(pool.edit.minFree);
+            unit.val(pool.edit.unit);
+            // The default moves when another pool gets it.
+            isDefault.prop({checked: pool.edit['default'], disabled: pool.edit['default']});
+            $('#storagenode-pool-export-note').toggleClass('d-none', pool.edit.own);
+            // change: the rule of the note reads the box.
+            enabled.prop('checked', pool.edit.enabled).trigger('change');
+            modal.modal('show');
+        });
+
+        save.on('click', function() {
+            var changes = {},
+                number = $.trim(minFree.val());
+            if (number !== pool.edit.minFree || (number !== '' && unit.val() !== pool.edit.unit)) {
+                changes.minfree = number;
+                changes.unit = unit.val();
+            }
+            if (enabled.prop('checked') !== pool.edit.enabled) {
+                changes.enabled = enabled.prop('checked') ? 1 : 0;
+            }
+            if (isDefault.prop('checked') !== pool.edit['default']) {
+                changes['default'] = 1;
+            }
+            if ($.isEmptyObject(changes)) {
+                modal.modal('hide');
+                return;
+            }
+            save.prop('disabled', true);
+            $.apiCall('POST', pinBase + 'pooledit&id=' + Common.id, $.extend({pool: pool.id}, changes), function(err) {
+                save.prop('disabled', false);
+                if (!err) {
+                    reloadOnTab(poolsHash);
+                    return;
+                }
+                // Another user removed the pool: show the pools of now.
+                if (err.status === 404) {
+                    $.hideModal(modal);
+                    reloadRows();
+                }
+            });
+        });
+    }
+
+    function setupPoolRemove(table, removeSelected, reloadRows) {
+        var modal = $('#storagenode-pool-remove-modal'),
+            list = $('#storagenode-pool-remove-list'),
+            confirm = $('#storagenode-pool-remove'),
+            pools = [],
+            refused = [],
+            removing = false,
+            isClosed = true;
+
+        removeSelected.on('click', function() {
+            // The last request of a run that was canceled is still open.
+            if (removing) {
+                return;
+            }
+            pools = table.rows({selected: true}).data().toArray();
+            refused = [];
+            list.empty().append($.map(pools, function(pool) {
+                return $('<li></li>').attr('data-pool', pool.id).text(pool.edit.path);
+            }));
+            confirm.prop('disabled', !pools.length);
+            isClosed = false;
+            modal.modal('show');
+        });
+
+        // Cancel stops the removal of the pools that are not asked for yet.
+        modal.on('hide.bs.modal', function() {
+            pools = [];
+            isClosed = true;
+            confirm.prop('disabled', true);
+        });
+
+        // One at a time. A refusal does not stop the others.
+        function removeNext() {
+            var pool = pools.shift();
+            if (!pool) {
+                removing = false;
+                // After Cancel the user can be in another modal.
+                if (refused.length || isClosed) {
+                    // Remove asks again for what was refused.
+                    pools = isClosed ? [] : refused;
+                    refused = [];
+                    confirm.prop('disabled', !pools.length);
+                    reloadRows();
+                } else {
+                    reloadOnTab(poolsHash);
+                }
+                return;
+            }
+            $.apiCall('POST', pinBase + 'poolremove&id=' + Common.id, {pool: pool.id}, function(err, answer) {
+                var item = list.children('[data-pool="' + pool.id + '"]');
+                if (err) {
+                    refused.push(pool);
+                    item.addClass('text-danger').text(
+                        pool.edit.path + ': ' + (answer && answer.error || poolsCard.data('noAnswer'))
+                    );
+                } else {
+                    item.remove();
+                }
+                if (isAborted(err)) {
+                    pools = [];
+                    removing = false;
+                    return;
+                }
+                removeNext();
+            });
+        }
+
+        confirm.on('click', function() {
+            confirm.prop('disabled', true);
+            removing = true;
+            removeNext();
+        });
+    }
+
+    if (poolsCard.length) {
+        setupPools();
+    }
+
+    // Last: the tab asks for its data when it opens.
+    if (location.hash === sharesHash || location.hash === poolsHash) {
+        $('a[data-bs-toggle="tab"][href="' + location.hash + '"]').tab('show');
+        history.replaceState(history.state, '', location.pathname + location.search);
+    }
 })(jQuery);

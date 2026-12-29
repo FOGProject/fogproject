@@ -142,6 +142,10 @@ class FOGCore extends FOGBase
             'fogchannel' => FOG_CHANNEL,
             'fogcommit' => FOG_COMMIT,
             'fogcommittime' => FOG_COMMIT_TIME,
+            // The sizes above as whole bytes, for the bars of Server Information.
+            'totmembytes' => (int)$totmem,
+            'usedmembytes' => (int)$usedmem,
+            'freemembytes' => (int)$freemem,
         ];
         $hdtotal = 0;
         $hdused = 0;
@@ -163,7 +167,10 @@ class FOGCore extends FOGBase
         $data['filesys'] = [
             'totalspace' => self::formatByteSize($hdtotal),
             'usedspace' => self::formatByteSize($hdused),
-            'freespace' => self::formatByteSize($hdfree)
+            'freespace' => self::formatByteSize($hdfree),
+            'totalbytes' => (int)$hdtotal,
+            'usedbytes' => (int)$hdused,
+            'freebytes' => (int)$hdfree
         ];
         $netfaces = explode(
             "\n",

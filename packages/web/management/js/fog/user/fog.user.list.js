@@ -7,7 +7,8 @@
             {data: 'mainlink'},
             {data: 'display'},
             {data: 'api'},
-            {data: 'apionly'}
+            {data: 'apionly'},
+            {data: 'disabled'}
         ],
         rowId: 'id',
         columnDefs: [
@@ -54,6 +55,20 @@
                     return interactive;
                 },
                 targets: 3
+            },
+            {
+                // Enabled? (#3158 U5a). The field is "disabled", so a check
+                // means 0 and a cross means a disabled account: the same
+                // pair as API?, because a disabled account is switched off.
+                render: function(data, type, row) {
+                    var accountEnabled = '<span class="badge text-bg-success"><i class="fas fa-circle-check"></i></span>';
+                    var accountDisabled = '<span class="badge text-bg-danger"><i class="fas fa-circle-xmark"></i></span>';
+                    if (parseInt(data, 10) > 0) {
+                        return accountDisabled;
+                    }
+                    return accountEnabled;
+                },
+                targets: 4
             }
         ]
     });

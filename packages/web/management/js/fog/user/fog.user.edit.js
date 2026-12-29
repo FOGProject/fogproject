@@ -66,6 +66,8 @@
             if (err) {
                 return;
             }
+            // It says who turned the access off before this change.
+            $('#api-off-note').remove();
         });
     });
 
@@ -98,6 +100,13 @@
         tokenDeleteBtn.prop('disabled', disable);
         tokenEnableBtn.prop('disabled', disable);
         tokenDisableBtn.prop('disabled', disable);
+        if (tokenTable) {
+            fogSyncActionBox(tokenTable);
+        }
+    }
+    // After a refusal: on only for the rows that are still ticked.
+    function resetTokenButtons() {
+        tokenButtons(!tokenTable.rows({selected: true}).count());
     }
 
     if ($('#user-apitoken-table').length) {
@@ -197,7 +206,7 @@
                 // back through the select handler rather than being forced on.
                 tokenTable.ajax.reload(null, false);
                 if (err) {
-                    tokenButtons(false);
+                    resetTokenButtons();
                 }
             }
         );
@@ -214,7 +223,7 @@
             // still holds the revoked tokens.
             tokenTable.ajax.reload(null, false);
             if (err) {
-                tokenButtons(false);
+                resetTokenButtons();
             }
         }, {
             node: 'user',
@@ -228,22 +237,12 @@
         });
     });
 
-    // The Custom permission list shows only for the Custom access mode.
-    function syncScopeRow() {
-        $('#newtokenscopes-row').toggleClass(
-            'd-none',
-            $('input[name="newtokenmode"]:checked').val() !== 'custom'
-        );
-    }
-    $('input[name="newtokenmode"]').on('change', syncScopeRow);
-
     issueTokenBtn.on('click', function(e) {
         e.preventDefault();
         $('#newtokenname').val('');
-        $('#newtokenmode-full').prop('checked', true);
+        $('#newtokenmode-full').prop('checked', true).trigger('change');
         $.resetScopeMatrix($('#newtokenscopes'));
         $('#newtokenexpires').val('');
-        syncScopeRow();
         issueModal.modal('show');
     });
 
@@ -345,6 +344,9 @@
         oauthDisableBtn.prop('disabled', n === 0);
         // A rotation names one client, so it needs exactly one row.
         oauthRotateBtn.prop('disabled', n !== 1);
+        if (oauthTable) {
+            fogSyncActionBox(oauthTable);
+        }
     }
 
     function oauthSelectedIds() {
@@ -410,7 +412,7 @@
             function(err) {
                 oauthTable.ajax.reload(null, false);
                 if (err) {
-                    oauthButtons(ids.length);
+                    oauthButtons(oauthSelectedIds().length);
                 }
             }
         );
@@ -434,21 +436,11 @@
         });
     });
 
-    // The Custom permission grid shows only for the Custom access mode.
-    function syncClientScopeRow() {
-        $('#newclientscopes-row').toggleClass(
-            'd-none',
-            $('input[name="newclientmode"]:checked').val() !== 'custom'
-        );
-    }
-    $('input[name="newclientmode"]').on('change', syncClientScopeRow);
-
     oauthCreateBtn.on('click', function(e) {
         e.preventDefault();
         $('#newclientname').val('');
-        $('#newclientmode-full').prop('checked', true);
+        $('#newclientmode-full').prop('checked', true).trigger('change');
         $.resetScopeMatrix($('#newclientscopes'));
-        syncClientScopeRow();
         oauthCreateModal.modal('show');
     });
 

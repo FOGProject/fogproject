@@ -94,7 +94,8 @@ function connect($root)
 }
 
 /**
- * The table names commons/schema.php declares a CREATE TABLE for.
+ * The table names that the schema steps make. A step has its own CREATE TABLE, or
+ * takes the statement from the manifest: ['nodeShares']['create'].
  *
  * @param string $root The web root of the FOG install.
  *
@@ -123,7 +124,8 @@ function declaredTables($root)
         $src,
         $m
     );
-    return array_values(array_unique($m[1]));
+    preg_match_all('/\[\'(\w+)\'\]\[\'create\'\]/', $src, $taken);
+    return array_values(array_unique(array_merge($m[1], $taken[1])));
 }
 
 /**
