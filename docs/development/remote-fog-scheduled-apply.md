@@ -30,6 +30,27 @@ The shared Apply rules preserve local conflicts, ownership, and membership links
 
 A pause writes one audit row, `remote.schedule.pause`, with the reason. A run that changes data writes one `remote.schedule.apply` row, and the changed fields of each record attach to it. The message of each failed run is in `fogsyncreplicator.log`.
 
+## Host deployment settings
+
+Select **Apply host deployment settings** for a manual run or in a schedule that includes hosts. It is off by default. A source must advertise `hostSettings` support. The source can change what these computers boot.
+
+Apply takes these settings of each host that the source owns: `kernel`, `kernelArgs`, `kernelDevice` (primary disk), `init`, `biosExit`, `efiExit`, `adDomain`, and `adOu`. It never takes the Active Directory join switch, user, or password, or the product key. The source does not send them, and the receiver does not read them.
+
+Each field is compared on its own:
+
+| Case | Result |
+|---|---|
+| The local value is the value that Apply last set | The source value applies |
+| Apply never set the field, and the local value is empty | The source value applies |
+| The local value equals the source value | Apply takes it over, and a later source value applies |
+| The local value was set or changed here | It stays, and the run reports a conflict that names the field |
+| `kernelArgs` or `kernelDevice` has a word that is `&&`, `\|\|` or `;`, or that starts with `#` or ends in `\`. The characters that the boot menu removes (`&`, `\|`, `$`, `{`, `}`) do not hide such a word | It stays, with a conflict for that field only. iPXE would read a new command or a comment, or join the next line |
+| The host joins an AD domain here, and `adDomain` would change, also to or from an empty value | It stays, with a reason. The join account of this server would go to another domain. Change the domain by hand. `adOu` still applies. Letter case does not count. With the join off here, the domain applies: check it before you turn the join on |
+| A kernel or init name that is not in this server's kernel folder | It stays, with a reason. A folder that cannot be read refuses every name. An empty value is valid and means the default |
+| A control character, a value too long for the column, an unknown exit type, or a missing field | It stays, with a conflict for that field only |
+
+A pending host and a firmware maintenance host get no settings. A host with a task in the queue or in progress keeps its settings until that task ends. The current operator or schedule user needs permission to edit the host in its site. A conflict in one field does not stop the other fields, the name, or the MAC addresses.
+
 ## Host image assignments
 
 Select **Apply host image assignments** for a manual run or in a schedule that includes hosts. A source must advertise image assignment support. Its Bearer token needs host visibility, including the host's site, and permission to pull the source image. When the source does not share the image of a host, Apply changes nothing for it. It counts these hosts, and does not list them or mark the run for review. Manual Apply shows the count in one line, and a schedule shows it with its other counts.

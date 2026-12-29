@@ -232,6 +232,8 @@ class RemoteServerManagement extends FOGPage
                     'schedule-snapinWithheld' => _('Hosts with Snapin assignments not shared'),
                     'schedule-snapins-unsupported' => _('The source does not offer host Snapin assignments.'),
                     'apply-image-assignments' => _('Apply host image assignments'),
+                    'apply-host-settings' => _('Apply host deployment settings'),
+                    'apply-host-settings-help' => _('Kernel, kernel arguments, primary disk, init, exit types, AD domain and OU. The source can change what these computers boot.'),
                     'may-apply-host-snapins' => self::mayPost('remoteserver', 'applyhostsnapins')
                         && Authorization::can('host.edit') && Authorization::can('snapin.view') ? '1' : '',
                     'apply-host-snapins' => _('Apply host Snapin assignments'),
@@ -259,6 +261,7 @@ class RemoteServerManagement extends FOGPage
                     'schedule-missing' => _('No longer visible'),
                     'schedule-unshared' => _('Image assignments not shared'),
                     'schedule-images-unsupported' => self::_imagesUnsupported(),
+                    'schedule-settings-unsupported' => self::_settingsUnsupported(),
                     'schedule-state-off' => _('Off'),
                     'schedule-state-waiting' => _('Waiting'),
                     'schedule-state-due' => _('Due'),
@@ -3000,7 +3003,8 @@ class RemoteServerManagement extends FOGPage
             $id = (int)self::requestParam('id', 0);
             $site = (int)self::requestParam('site', 0);
             $assignments = '1' === (string)self::requestParam('imageAssignments', '');
-            [$row, $snapshot, $result] = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $site, $assignments): array {
+            $settings = '1' === (string)self::requestParam('hostSettings', '');
+            [$row, $snapshot, $result] = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $site, $assignments, $settings): array {
                 $row = self::_serverRow($id);
                 if (1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
                     throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
@@ -3010,7 +3014,8 @@ class RemoteServerManagement extends FOGPage
                     self::_applyReader($row, $token),
                     RemoteApply::expected($id),
                     RemoteApply::FETCH_SECONDS,
-                    $assignments
+                    $assignments,
+                    $settings
                 );
                 $lockPair = self::_applyPairLock($id, $row);
                 $result = RemoteApply::apply(
@@ -3047,6 +3052,9 @@ class RemoteServerManagement extends FOGPage
             $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
             if (!empty($result['imageAssignmentsUnsupported'])) {
                 $lines[] = self::_imagesUnsupported();
+            }
+            if (!empty($result['hostSettingsUnsupported'])) {
+                $lines[] = self::_settingsUnsupported();
             }
             if ($result['unshared'] > 0) {
                 $lines[] = sprintf(
@@ -3098,6 +3106,12 @@ class RemoteServerManagement extends FOGPage
         return _('The source server does not support image assignments. Update it to use this option.');
     }
 
+    /** @return string The line of the report and of the schedule card. */
+    private static function _settingsUnsupported(): string
+    {
+        return _('The source server does not support host deployment settings. Update it to use this option.');
+    }
+
     /** @return never Schedule configuration is POST only. */
     public function saveapplyschedule()
     {
@@ -3125,6 +3139,7 @@ class RemoteServerManagement extends FOGPage
                     'hosts' => '1' === (string)self::requestParam('hosts', ''),
                     'imageAssignments' => '1' === (string)self::requestParam('imageAssignments', ''),
                     'snapinAssignments' => '1' === (string)self::requestParam('snapinAssignments', ''),
+                    'hostSettings' => '1' === (string)self::requestParam('hostSettings', ''),
                     'groups' => '1' === (string)self::requestParam('groups', ''),
                     'groupIds' => array_map(static fn (string $id) => filter_var($id, FILTER_VALIDATE_INT), $groups),
                 ]
@@ -3871,7 +3886,7 @@ class RemoteServerManagement extends FOGPage
     private static function _list(array $row, string $token): array
     {
         $doc = json_decode(
-            self::_request($row, $token, '/api/v1/imagetransfer' . RemotePull::ENGINES_QUERY, 'GET', 200, RemotePull::LIST_MAX),
+            self::_request($row, $token, '/api/v1/imagetransfer' . RemotePull::ENGINES_QUERY, 'GET', 200, RemotePull::LIST_MAX, 'imagetransfer.pull'),
             true
         );
         if (!is_array($doc) || !is_array($doc['data'] ?? null)) {
@@ -3916,7 +3931,8 @@ class RemoteServerManagement extends FOGPage
             '/api/v1/imagetransfer/' . $remoteID . RemotePull::ENGINES_QUERY,
             'POST',
             201,
-            RemotePull::GRANT_MAX
+            RemotePull::GRANT_MAX,
+            'imagetransfer.pull'
         );
         $doc = json_decode($body, true);
         if (null === RemotePull::grantFromBody($body) || !is_array($doc['image'] ?? null)) {
