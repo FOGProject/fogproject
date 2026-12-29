@@ -804,8 +804,8 @@ class StorageGroup extends FOGController
     public function setMasterNode(string $nodeID): void
     {
         self::$DB->retryTransaction(function () use ($nodeID): void {
-            $members = array_keys($this->_lockNodes([]), true, true);
-            if ($nodeID && !in_array($nodeID, array_map('strval', $members), true)) {
+            $members = array_keys($this->_lockNodes([(int)$nodeID]), true, true);
+            if ('' !== $nodeID && !in_array($nodeID, array_map('strval', $members), true)) {
                 throw new \InvalidArgumentException(
                     _('This storage node is not in this storage group. Nothing was changed.'),
                     HTTPResponseCodes::HTTP_BAD_REQUEST
@@ -817,7 +817,7 @@ class StorageGroup extends FOGController
                 '',
                 ['isMaster' => '0']
             );
-            if ($nodeID) {
+            if ('' !== $nodeID) {
                 $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
             }
         });

@@ -167,7 +167,7 @@ foreach (['one master' => [1, 0], 'no master' => [0, 0], 'two masters' => [1, 1]
         && [1 => [1, 0], 2 => [1, 1], 3 => [1, 0], 9 => [2, 1]] === $nodes());
 }
 $before = [1 => [1, 1], 2 => [1, 0], 9 => [2, 1], 10 => [2, 0]];
-foreach (['the master of another group' => '9', 'a member of another group' => '10', 'a node that does not exist' => '99', 'a text' => '2x'] as $name => $id) {
+foreach (['the master of another group' => '9', 'a member of another group' => '10', 'a node that does not exist' => '99', 'a text' => '2x', 'zero' => '0'] as $name => $id) {
     $reset($before);
     $got = $post($make($id));
     $t->check("$name is refused, and nothing changes" . $say([$got, $nodes()]), $isRefused($got) && $before === $nodes());
@@ -227,18 +227,23 @@ unlink($log);
 // How often a race looks for the posts that wait. After one that never came, the
 // next ones look only a few times.
 $looks = 250;
-$race = static function (array $before, string $change, array ...$posts) use ($reset, $pdo, $start, $finish, &$looks): array {
+/** Do so many posts wait for a row of this table? */
+$wait = static function (string $table, int $posts) use ($pdo, &$looks): bool {
+    $waits = false;
+    for ($i = 0; $i < $looks && !$waits; $i++) {
+        usleep(20000);
+        $waits = $posts === (int)$pdo->query("SELECT COUNT(*) FROM information_schema.PROCESSLIST
+            WHERE INFO LIKE 'SELECT%FROM `$table`%FOR UPDATE' AND ID <> CONNECTION_ID() AND DB = DATABASE()")->fetchColumn();
+    }
+    $looks = $waits ? $looks : 15;
+    return $waits;
+};
+$race = static function (array $before, string $change, array ...$posts) use ($reset, $pdo, $start, $finish, $wait): array {
     $reset($before);
     $pdo->beginTransaction();
     $pdo->query('SELECT 1 FROM nfsGroups WHERE ngID = 1 FOR UPDATE')->fetchAll();
     $children = array_map($start, $posts);
-    $waits = false;
-    for ($i = 0; $i < $looks && !$waits; $i++) {
-        usleep(20000);
-        $waits = count($posts) === (int)$pdo->query("SELECT COUNT(*) FROM information_schema.PROCESSLIST
-            WHERE INFO LIKE 'SELECT%FROM `nfsGroups`%FOR UPDATE' AND ID <> CONNECTION_ID() AND DB = DATABASE()")->fetchColumn();
-    }
-    $looks = $waits ? $looks : 15;
+    $waits = $wait('nfsGroups', count($posts));
     if ('' !== $change) {
         $pdo->exec($change);
     }
@@ -272,6 +277,19 @@ foreach ([
     $t->check("$name: the post waited", $waited);
     $t->check($name . $say([$got, $nodes()]), $status === $got[0] && $want === $nodes() && (400 !== $status || $isRefused($got)));
 }
+// The tab of group 2 takes the node: it locks group 2 and the node, not group 1.
+$reset($group);
+$pdo->beginTransaction();
+$pdo->query('SELECT 1 FROM nfsGroups WHERE ngID = 2 FOR UPDATE')->fetchAll();
+$pdo->exec("UPDATE nfsGroupMembers SET ngmGroupID = 2, ngmIsMasterNode = '0' WHERE ngmID = 2");
+$child = $start($make('2'));
+$waited = $wait('nfsGroupMembers', 1);
+$pdo->commit();
+$got = $finish($child);
+$t->check('another group takes the node: the post waited for the node', $waited);
+$t->check('...and is refused, and the old master stays' . $say([$got, $nodes()]), $isRefused($got)
+    && [1 => [1, 1], 2 => [2, 0], 3 => [1, 0], 9 => [2, 1]] === $nodes());
+
 list($waited, $got) = $race($group, '', $make('2'), $make('3'));
 $masters = array_keys(array_filter($nodes(), static function (array $node): bool {
     return [1, 1] === $node;
