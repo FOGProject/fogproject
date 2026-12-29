@@ -255,7 +255,7 @@ async function start(button, ids, rows, more) {
     [p.dialog(), p.sent.length, p.$('#userAccessTitle').text(), p.$('#confirmUserAccess').text()]);
   same('it names the users, and a tag in a name is text', [['anna', 'ben', 'carl', '<b>dora</b>'], 0],
     [p.names(), p.$('#userAccessModal b').length]);
-  same('it says what happens', 'These users are signed out at their next request. Their API tokens stop until you enable the account again.',
+  same('it says what happens', 'These users are signed out at their next request. Their API tokens stop until you enable the accounts again.',
     p.$('#userAccessQuestion').text());
   same('the list of names scrolls', 'auto', p.$('#userAccessList')[0].style.overflow);
   p.click('#confirmUserAccess');
@@ -313,7 +313,7 @@ async function start(button, ids, rows, more) {
   p.click('#userApiOff');
   await settle();
   same('Turn off API access asks', [0, 'Turn off API access', true],
-    [p.sent.length, p.$('#confirmUserAccess').text(), p.$('#userAccessQuestion').text().indexOf('It stays off when a directory user signs in again.') !== -1]);
+    [p.sent.length, p.$('#confirmUserAccess').text(), p.$('#userAccessQuestion').text().indexOf('API access stays off when a directory user signs in again.') !== -1]);
   p.click('#confirmUserAccess');
   same('and posts the setting', 'field=api&value=0', p.last().body);
   p.no(403, 'no');

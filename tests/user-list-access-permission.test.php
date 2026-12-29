@@ -224,11 +224,11 @@ $t->check(
     [
         'Enable selected' => ['enabled', '1', true, ''],
         'Disable selected' => ['enabled', '0', true, 'These users are signed out at their next request.'
-            . ' Their API tokens stop until you enable the account again.'],
+            . ' Their API tokens stop until you enable the accounts again.'],
         'Turn on API access' => ['api', '1', true, ''],
         'Turn off API access' => ['api', '0', true, 'The User API Token and Basic sign-in of these users stop.'
-            . ' Bearer tokens that start with fog_ keep working. To stop those, disable the account or the token.'
-            . ' It stays off when a directory user signs in again.']
+            . ' Bearer tokens that start with fog_ keep working. To stop those, disable the accounts or the tokens.'
+            . ' API access stays off when a directory user signs in again.']
     ] === $found
 );
 

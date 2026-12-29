@@ -2271,7 +2271,7 @@ class UserManagement extends FOGPage
                 _('Disable selected'),
                 'enabled',
                 0,
-                _('These users are signed out at their next request. Their API tokens stop until you enable the account again.')
+                _('These users are signed out at their next request. Their API tokens stop until you enable the accounts again.')
             ],
             ['userApiOn', _('Turn on API access'), 'api', 1, ''],
             [
@@ -2279,7 +2279,7 @@ class UserManagement extends FOGPage
                 _('Turn off API access'),
                 'api',
                 0,
-                _('The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the account or the token. It stays off when a directory user signs in again.')
+                _('The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the accounts or the tokens. API access stays off when a directory user signs in again.')
             ]
         ] as list($id, $text, $field, $value, $question)) {
             $items[] = [

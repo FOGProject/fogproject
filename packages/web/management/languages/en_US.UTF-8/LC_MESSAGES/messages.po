@@ -23919,7 +23919,7 @@ msgstr "There are no groups on this server."
 msgid "The USB script shows this value."
 msgstr "Donations are disabled"
 
-msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the account or the token. It stays off when a directory user signs in again."
+msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the accounts or the tokens. API access stays off when a directory user signs in again."
 msgstr ""
 
 #, php-format
@@ -28499,7 +28499,7 @@ msgstr "Could not read temp file"
 msgid "These storage nodes wait for the copy now: %s."
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
-msgid "These users are signed out at their next request. Their API tokens stop until you enable the account again."
+msgid "These users are signed out at their next request. Their API tokens stop until you enable the accounts again."
 msgstr ""
 
 #, fuzzy
