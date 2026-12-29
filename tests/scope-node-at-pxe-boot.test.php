@@ -24,7 +24,9 @@
  *   - falseTasking() takes the choice for a unicast deploy, not for a
  *     multicast join;
  *   - a node that only an extra address puts in the scope counts for a unicast
- *     deploy and a capture, not for multicast, WIM or HTTPS (#4182).
+ *     deploy and a capture, not for multicast or WIM (#4182), and not when it
+ *     can serve HTTPS: serveHttps with a pin, or an address of this machine, or
+ *     a menu that a storage node renders (#4193).
  *
  * The eligibility rule and the set rule are
  * tests/network-scope-storage-node.test.php's. The harness StorageGroup says
@@ -249,7 +251,8 @@ $results[] = [
 ];
 
 // An explicit list is the set as it stands: no node hostname is read, so none
-// is resolved. The automatic set reads them once.
+// is resolved. The automatic set reads the nodes twice, with and without the
+// extra addresses, and NetworkScopes::addressesByNode() keeps each name.
 $out = renderScope(
     ['scopes' => [['storageNodeIDs' => [3]] + $scope[0]]] + $base + ['host' => scopeTask($deploy)]
 );
@@ -259,8 +262,8 @@ $results[] = [
 ];
 $out = renderScope($base + ['host' => scopeTask($deploy)]);
 $results[] = [
-    $has($out, '#harness-node-reads 1'),
-    'a scope with no explicit list resolves the hostnames once'
+    $has($out, '#harness-node-reads 2'),
+    'a scope with no explicit list reads the node addresses, with and without the extra ones'
 ];
 
 // A scope that names a storage group (#2960) takes the group's enabled nodes,
@@ -615,14 +618,29 @@ $results[] = [
     'control: the primary address in the scope asks for a site child'
 ];
 
-// HTTPS and WIM use the primary address, so the NAS is not chosen for them.
+// HTTPS uses the primary address, so a node that can serve HTTPS is not chosen.
+// serveHttps is 1 by default, and a NAS has no pin, so it is chosen (#4193).
+$pin = str_repeat('A', 43) . '=';
+$pinned = ['serveHttps' => 1, 'tlsPin' => $pin];
+$here = ['serveHttps' => 1, 'ip' => '127.0.0.1'];
+$hereNodes = ['siteNodes' => [5 => '127.0.0.1'] + $extra['siteNodes']];
+$onNode = ['storageNodeInstall' => true];
 foreach ([
-    ['a deploy and serveHttps', scopeTask($deploy), ['serveHttps' => 1], '', false],
+    ['a deploy, serveHttps and no pin', scopeTask($deploy), ['serveHttps' => 1], '', true],
+    ['a deploy, serveHttps and a pin', scopeTask($deploy), $pinned, '', false],
     ['a deploy and acceptUpload', scopeTask($deploy), ['acceptUpload' => 1], '', true],
-    ['a capture and serveHttps', $captureHost, ['serveHttps' => 1], 'dev/', false],
-    ['a capture and acceptUpload', $captureHost, ['acceptUpload' => 1], 'dev/', false],
-] as list($what, $host, $fields, $dir, $chosen)) {
-    $out = renderScope(['extraStorageNodes' => [$nas($fields)]] + $extra + ['host' => $host]);
+    ['a capture, serveHttps and no pin', $captureHost, ['serveHttps' => 1], 'dev/', true],
+    ['a capture, serveHttps, acceptUpload and no pin', $captureHost, ['serveHttps' => 1, 'acceptUpload' => 1], 'dev/', true],
+    ['a capture, serveHttps and a pin', $captureHost, $pinned, 'dev/', false],
+    ['a capture and acceptUpload', $captureHost, ['acceptUpload' => 1], 'dev/', true],
+    ['a deploy and the node of this server', scopeTask($deploy), $here, '', false, $hereNodes],
+    ['a capture and the node of this server', $captureHost, $here, 'dev/', false, $hereNodes],
+    ['a deploy from a storage node menu', scopeTask($deploy), ['serveHttps' => 1], '', false, $onNode],
+    ['a capture from a storage node menu', $captureHost, ['serveHttps' => 1], 'dev/', false, $onNode],
+    ['a storage node menu and no serveHttps', scopeTask($deploy), [], '', true, $onNode],
+] as $case) {
+    list($what, $host, $fields, $dir, $chosen, $scenario) = $case + [5 => []];
+    $out = renderScope(['extraStorageNodes' => [$nas($fields)]] + $scenario + $extra + ['host' => $host]);
     $results[] = [
         $chosen ? $onNas($out, $dir) : $onMain($out, $dir),
         "$what: the node with the extra address is " . ($chosen ? 'chosen' : 'not chosen')
@@ -630,7 +648,7 @@ foreach ([
 }
 $out = renderScope(
     [
-        'extraStorageNodes' => [$nas(['serveHttps' => 1, 'ip' => '172.16.2.5'])],
+        'extraStorageNodes' => [$nas(['ip' => '172.16.2.5'] + $pinned)],
         'siteNodes' => [1 => '10.0.0.1', 5 => '172.16.2.5'],
     ] + $extra + ['host' => scopeTask($deploy)]
 );
@@ -640,7 +658,7 @@ $results[] = [
 ];
 $out = renderScope(
     [
-        'extraStorageNodes' => [$nas(['serveHttps' => 1]), $node(2)],
+        'extraStorageNodes' => [$nas($pinned), $node(2)],
         'siteNodes' => [2 => '172.16.2.2'] + $extra['siteNodes'],
         'scopeEligible' => [1 => [2, 5]],
         'nodeLoads' => [2 => 0.9, 5 => 0.0],
@@ -650,6 +668,21 @@ $results[] = [
     $has($out, '#harness-task-node 2'),
     'a dropped node leaves the other site node of the scope'
 ];
+// A scope that names its nodes has no node by an extra address alone: no node
+// address is read, so no name is looked up, and the pin drops no node.
+foreach ([
+    'chosen nodes' => ['storageNodeIDs' => [5]],
+    'a storage group' => ['storageGroupID' => 7, 'storageGroupNodeIDs' => [5]],
+] as $what => $source) {
+    $out = renderScope(
+        ['scopes' => [$source + $scope[0]], 'extraStorageNodes' => [$nas($pinned)]]
+        + $extra + ['host' => scopeTask($deploy)]
+    );
+    $results[] = [
+        $has($out, '#harness-task-node 5') && $has($out, '#harness-node-reads 0'),
+        "a scope with $what keeps a node that can serve HTTPS, and reads no node address"
+    ];
+}
 // A WIM task boots WinPE from a node that serves HTTPS. Node 1 does and the
 // NAS does not, so choosing the NAS would refuse the boot.
 $wim = [

@@ -426,15 +426,30 @@ $t->check(
 );
 // #4182: an extra address puts a node in the network for images only.
 $extraNodes = $siteNodes;
-$extraNodes[4]['extra'] = ['172.16.2.55'];
-$extraNodes[6] += ['extra' => ['10.8.8.8', '172.16.2.9'], 'serveHttps' => false];
+$extraNodes[4] += ['extra' => ['172.16.2.55'], 'serveHttps' => false, 'tlsPin' => ''];
+$extraNodes[6] += ['extra' => ['10.8.8.8', '172.16.2.9'], 'serveHttps' => false, 'tlsPin' => ''];
 $t->check(
     'a node that only an extra address puts in the network is named "(images only)", escaped; one inside by its primary address is not',
     'Automatic: siteb-1, siteb-2, &lt;i&gt;far&lt;/i&gt; (images only)' === $cell->invoke($page, $scopeB, $extraNodes, $addr)
 );
+// #4193: serveHttps is on by default, and a NAS has no pin.
+$boxOn = [6 => ['serveHttps' => true] + $extraNodes[6]] + $extraNodes;
+$t->check(
+    'a node with serveHttps and no pin is named "(images only)": the scope can choose it',
+    'Automatic: siteb-1, siteb-2, &lt;i&gt;far&lt;/i&gt; (images only)' === $cell->invoke($page, $scopeB, $boxOn, $addr)
+);
 $t->check(
     'a node that serves HTTPS and is inside only by an extra address is not named',
-    'Automatic: siteb-1, siteb-2' === $cell->invoke($page, $scopeB, [6 => ['serveHttps' => true] + $extraNodes[6]] + $extraNodes, $addr)
+    'Automatic: siteb-1, siteb-2' === $cell->invoke(
+        $page,
+        $scopeB,
+        [6 => ['tlsPin' => str_repeat('A', 43) . '='] + $boxOn[6]] + $boxOn,
+        $addr
+    )
+);
+$t->check(
+    'the node of this server with serveHttps and no pin is not named: its resolved address is on this machine',
+    'Automatic: siteb-1, siteb-2' === $cell->invoke($page, $scopeB, $boxOn, [6 => ['127.0.0.1']] + $addr)
 );
 $t->check(
     'an extra address changes nothing for a scope with an explicit list',

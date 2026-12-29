@@ -427,6 +427,8 @@ foreach ((array)($scenario['extraStorageNodes'] ?? []) as $node) {
     Route::$rows['storagenode'][] = (object)$node;
 }
 \FOG\StorageGroup::$overflowTo = $scenario['overflowTo'] ?? null;
+// 'storageNodeInstall': a storage node renders the menu (#4193).
+\FOG\StorageNode::$onNodeInstall = !empty($scenario['storageNodeInstall']);
 // 'groupRefusal' makes the group's deploy pick refuse, as Require Verified
 // does with no verified node (#3323); 'groupDeployNodes' are its nodes.
 \FOG\StorageGroup::$optimalRefusal = $scenario['groupRefusal'] ?? null;
