@@ -218,7 +218,16 @@ jobs:
           fi
           files=$(printf '%s\n' "$files" | sed '/^$/d' | sort -u)
           n=$(printf '%s\n' "$files" | sed '/^$/d' | wc -l)
-          if [ "$n" -eq 0 ] || [ "$n" -ge 300 ]; then
+          # No change at all: the sync of a stable release into dev-branch
+          # (#4312). An empty list alone is no proof, so the two trees must be
+          # the same. The merge is then a tree that is already tested.
+          unchanged=false
+          if [ "$n" -eq 0 ]; then
+            basetree=$(printf '%s' "$resp" | jq -r '.merge_base_commit.commit.tree.sha // empty')
+            headtree=$(gh api "repos/$REPO/commits/$head" --jq '.commit.tree.sha // empty') || headtree=
+            if [ -n "$basetree" ] && [ "$basetree" = "$headtree" ]; then unchanged=true; fi
+          fi
+          if { [ "$n" -eq 0 ] && [ "$unchanged" = false ]; } || [ "$n" -ge 300 ]; then
             echo "::warning::$n changed files (none, or the API cap). Everything runs."
             exit 0
           fi
@@ -235,6 +244,9 @@ jobs:
           if printf '%s\n' "$nondocs" | grep -E -- "$ALL" >/dev/null; then
             # Everything runs. Write `true` for every output.
             docs_only=false all=true
+          elif [ "$unchanged" = true ]; then
+            # The required checks must report, so the documentation tests run.
+            docs_only=true all=false
           elif [ -z "$nondocs" ] && [ -z "$vendordocs" ]; then
             docs_only=true all=false
           else
@@ -320,7 +332,7 @@ jobs:
             echo "| vendor matches composer.lock | $vendor |"
             echo "| release pins resolve | $pins |"
             echo ''
-            echo "Classes: everything=$all, docs-only=$docs_only, workflow-only=$workflow_only, pin-only=$pin_only"
+            echo "Classes: everything=$all, docs-only=$docs_only, workflow-only=$workflow_only, pin-only=$pin_only, unchanged=$unchanged"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Regenerates the derived files -- PSR2 formatting and the gettext catalogue
