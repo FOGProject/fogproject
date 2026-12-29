@@ -15366,6 +15366,10 @@ msgstr "报告"
 msgid "No WinPE boot media is selected."
 msgstr "添加管理单元失败！"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "会话超时"
+
 msgid "No access is allowed"
 msgstr ""
 

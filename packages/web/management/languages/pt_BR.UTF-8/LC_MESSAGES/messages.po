@@ -15366,6 +15366,10 @@ msgstr "Relatório"
 msgid "No WinPE boot media is selected."
 msgstr "Adicionar snap-in falhou!"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Sessão expirada"
+
 msgid "No access is allowed"
 msgstr ""
 

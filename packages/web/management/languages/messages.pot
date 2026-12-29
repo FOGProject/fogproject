@@ -13455,6 +13455,10 @@ msgstr ""
 msgid "No WinPE boot media is selected."
 msgstr ""
 
+#, php-format
+msgid "No SSH session is open to %s"
+msgstr ""
+
 msgid "No access is allowed"
 msgstr ""
 

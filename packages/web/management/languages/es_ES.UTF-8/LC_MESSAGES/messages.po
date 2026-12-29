@@ -15426,6 +15426,10 @@ msgstr "Reiniciar"
 msgid "No WinPE boot media is selected."
 msgstr "Añadir fallidos SNAPin!"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Nombre de sesión"
+
 msgid "No access is allowed"
 msgstr ""
 

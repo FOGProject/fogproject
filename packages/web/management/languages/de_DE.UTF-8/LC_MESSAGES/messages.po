@@ -14983,6 +14983,10 @@ msgstr "Bericht"
 msgid "No WinPE boot media is selected."
 msgstr "WinPE-Bootmedium konnte nicht hinzugefügt werden!"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Session-Timeout"
+
 msgid "No access is allowed"
 msgstr "Kein Zugriff erlaubt"
 

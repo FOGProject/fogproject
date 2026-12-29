@@ -14551,6 +14551,10 @@ msgstr "Brak raportu"
 msgid "No WinPE boot media is selected."
 msgstr "Nie udało się dodać: lokalizacja!"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Limit czasu sesji"
+
 msgid "No access is allowed"
 msgstr "Dostęp jest zabroniony"
 

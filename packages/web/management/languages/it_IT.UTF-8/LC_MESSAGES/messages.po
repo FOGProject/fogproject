@@ -15227,6 +15227,10 @@ msgstr "rapporto"
 msgid "No WinPE boot media is selected."
 msgstr "Aggiunta host non riuscita!"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Timeout della sessione"
+
 msgid "No access is allowed"
 msgstr "Nessun accesso è consentito"
 

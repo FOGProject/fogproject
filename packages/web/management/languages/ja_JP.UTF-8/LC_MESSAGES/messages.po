@@ -14266,6 +14266,10 @@ msgstr "報告なし"
 msgid "No WinPE boot media is selected."
 msgstr "サイトの追加に失敗しました！"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "セッションのクライアント"
+
 msgid "No access is allowed"
 msgstr "アクセスは許可されていません"
 

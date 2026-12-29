@@ -14545,6 +14545,10 @@ msgstr "Rapport"
 msgid "No WinPE boot media is selected."
 msgstr "L'ajout du site a échoué !"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Expiration de la session"
+
 msgid "No access is allowed"
 msgstr "L'accès est interdit."
 

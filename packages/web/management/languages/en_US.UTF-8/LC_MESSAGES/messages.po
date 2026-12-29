@@ -15377,6 +15377,10 @@ msgstr "Report"
 msgid "No WinPE boot media is selected."
 msgstr "Add snapin failed!"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Session timeout"
+
 msgid "No access is allowed"
 msgstr ""
 
