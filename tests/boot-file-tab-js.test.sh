@@ -498,6 +498,16 @@ async function open(html, opts) {
   p.last().reply(200, {msg: 'ok'});
   await settle(300);
   same('so Cancel stops all of it', [1, false], [p.sent.length, p.shows('delete')]);
+  p = await open(pages.kernel, {fade: true});
+  await p.tick(...threeNames);
+  p.click('#bootfile-delete');
+  p.click('#bootfile-delete-confirm');
+  p.click('#bootfile-delete-cancel');
+  await settle(300);
+  p.last().reply(200, {msg: 'ok'});
+  await settle(300);
+  same('Cancel while the dialog still opens stops the run too, and the dialog closes', [1, false, ['init.xz', 'memtest.bin']],
+    [p.sent.length, p.shows('delete'), p.ticked()]);
 
   // ------------------------------------------------- loads that fail or come late
   p = await open(pages.kernel);
@@ -507,6 +517,24 @@ async function open(html, opts) {
   p.last().reply(200, {msg: 'ok'});
   await settle();
   same('a load that was open when the run ended does not tick the file again', [[], 7], [p.ticked(), p.trs().length]);
+  // A search draws the table while a load is open.
+  p = await open(pages.kernel);
+  await p.tick('init.xz');
+  p.click('#bootfile-keep');
+  p.last().reply(400, {error: 'no'});
+  p.click('#bootfile-keep');
+  p.last().reply(200, {msg: 'ok'});
+  p.search('init');
+  await settle();
+  same('a search during the load after a second try does not tick the file again', [], p.ticked());
+  p.search('');
+  await p.tick('init.xz');
+  p.api().ajax.reload(null, false);
+  p.tr('init.xz').children().first().trigger('click');
+  p.search('init');
+  await settle();
+  same('nor a file that the user cleared during the load', [], p.ticked());
+  p.search('');
   p.list = LIST.concat([file('odd (1.bin')]);
   p.api().ajax.reload();
   await settle();

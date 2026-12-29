@@ -9366,9 +9366,10 @@ function setupBootFiles() {
       return;
     }
     // The ticks stay. Select does that by '#' + ID, and a file name can be no
-    // selector. It also ticks what was ticked when the load started.
+    // selector. It also ticks what was ticked when the load started, at the
+    // next draw. So it must not do that for this table.
     names = namesOf(api.rows({selected: true}).data().toArray());
-    api.off('draw.dt.dtSelect').one('draw.dt', function() {
+    api.off('preXhr.dt.dtSelect').off('draw.dt.dtSelect').one('draw.dt', function() {
       api.rows(function(i, row) {
         return names.indexOf(row.name) !== -1;
       }).select();
@@ -9511,11 +9512,15 @@ function setupBootFiles() {
   });
   // On the wrapper, so that it runs after the handler of $.confirmDelete().
   wrap.on('shown.bs.modal', deleteModal, syncButtons);
-  $(deleteModal).on('hide.bs.modal', function() {
+  function stopRun() {
     if (run) {
       run.stop();
     }
-  });
+  }
+  $(deleteModal).on('hide.bs.modal', stopRun);
+  // Bootstrap does not hide a dialog that still fades in. Cancel stops the run
+  // then too, and the dialog closes when the open request has its answer.
+  $('#bootfile-delete-cancel').on('click', stopRun);
 
   function syncDefault() {
     defaultConfirm.prop('disabled', busy || !defaultKey.val());
