@@ -288,6 +288,9 @@ const TABLE = [
     // The job that deletes the files of an image and then changes its engine
     // (#3643). All static, as ImageEngineChange.
     'ImageEngineJob' => 'Util',
+    // The Current Move coordinator and its file operations are static helpers.
+    'ImageMoveJob' => 'Util',
+    'ImageMoveFiles' => 'Util',
     // The readiness checks of WIM imaging (#3670). All static, a pure read.
     'WimReadiness' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
