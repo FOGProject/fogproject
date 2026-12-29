@@ -148,7 +148,7 @@
 
   // Humanize a byte count using binary units.
   function humanBytes(v) {
-    var units = [' iB', ' KiB', ' MiB', ' GiB', ' TiB', ' PiB', ' EiB', ' ZiB', ' YiB'];
+    var units = [' B', ' KiB', ' MiB', ' GiB', ' TiB', ' PiB', ' EiB', ' ZiB', ' YiB'];
     var i = 0;
     v = parseFloat(v) || 0;
     while (v >= 1024 && i < units.length - 1) {

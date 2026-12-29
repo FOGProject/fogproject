@@ -78,7 +78,9 @@ class LogViewerManagement extends FOGPage
         // Declared up front. It is filled per storage node in the loop below
         // and read by node name when the <option> list is built, so a server
         // with no enabled node reached that read with $ip never defined.
+        // $files is the same: the closure below made it null.
         $ip = [];
+        $files = [];
 
         // Log selector.
         $logtype = _('error');

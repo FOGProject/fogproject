@@ -1,7 +1,7 @@
 group	hostcount	1
 host	THREW	Error: Call to a member function get() on string
 image	THREW	Error: Call to a member function get() on string
-inventory	memory	'0.00 iB'
+inventory	memory	'0.00 B'
 multicastsession	image	list
 multicastsession	imageID	''
 multicastsession	state	list

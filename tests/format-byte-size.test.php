@@ -61,8 +61,13 @@ $checks = [
     [pow(1024, 9), '1024.00 YiB', 'beyond YiB keeps the largest unit'],
 
     // Degenerate input must not warn or divide by a negative power.
-    [0, '0.00 iB', 'zero'],
-    ['', '0.00 iB', 'an empty string, as an unset column gives'],
+    [0, '0.00 B', 'zero'],
+    ['', '0.00 B', 'an empty string, as an unset column gives'],
+
+    // Under 1 KiB the unit is B. It was "iB", which is no unit (#4386).
+    [512, '512.00 B', 'half a KiB'],
+    [1023, '1023.00 B', 'one byte below a KiB stays in B'],
+    [1024, '1.00 KiB', 'exactly a KiB steps up'],
 ];
 
 $failed = 0;
@@ -76,5 +81,30 @@ foreach ($checks as list($in, $want, $why)) {
     printf("  FAIL  %s: got '%s', want '%s'\n", $why, $got, $want);
 }
 
-printf("\n%d passed, %d failed\n", count($checks) - $failed, $failed);
+// The dashboard has a formatter of its own, humanBytes(). It must agree.
+$total = count($checks);
+$dashboard = (string)file_get_contents(
+    dirname(__DIR__) . '/packages/web/management/js/fog/dashboard/fog.dashboard.js'
+);
+$node = trim((string)shell_exec('command -v node'));
+if ('' === $node) {
+    echo "  SKIP  node is not installed, humanBytes() was not run\n";
+} elseif (!preg_match('/^  function humanBytes\(v\) \{.*?^  \}/ms', $dashboard, $m)) {
+    ++$total;
+    ++$failed;
+    echo "  FAIL  humanBytes() was not found in fog.dashboard.js\n";
+} else {
+    foreach ([[0, '0.00 B'], [512, '512.00 B'], [1024, '1.00 KiB']] as list($in, $want)) {
+        ++$total;
+        $got = trim((string)shell_exec(
+            escapeshellarg($node) . ' -e '
+            . escapeshellarg($m[0] . "\nconsole.log(humanBytes($in));")
+        ));
+        $ok = $got === $want;
+        $failed += $ok ? 0 : 1;
+        printf("  %s  humanBytes(%d): got '%s', want '%s'\n", $ok ? 'ok  ' : 'FAIL', $in, $got, $want);
+    }
+}
+
+printf("\n%d passed, %d failed\n", $total - $failed, $failed);
 FogTestHarness::verdict($failed ? 1 : 0);
