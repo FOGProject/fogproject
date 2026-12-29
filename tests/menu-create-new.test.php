@@ -144,7 +144,7 @@ foreach ($listed as $node) {
             && (
                 [] === $entries
                 ? mcnDirect($html, $node)
-                : false !== strpos($html, '<li class="nav-item menu-open"><a class="nav-link active"')
+                : false !== strpos($html, '<li class="nav-item menu-open"><a class="fog-menu-name nav-link active"')
             )
         );
         if ('full access' === $who && mcnDirect($html, $node)) {

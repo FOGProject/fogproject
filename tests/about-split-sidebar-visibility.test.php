@@ -35,6 +35,9 @@ $GLOBALS['node'] = 'home';
 /**
  * Builds the sidebar for a user holding these permissions.
  *
+ * The name of an area has the address of its first entry (#4238). It is taken
+ * out, so that each check below finds the entry itself.
+ *
  * @param array $perms the permission names
  *
  * @return array [main markup, resources markup]
@@ -46,7 +49,11 @@ function asvSidebar(array $perms)
     $main = [];
     $hook = [];
     $resources = '';
-    $html = (string)FOGPage::buildMainMenuItems($main, $hook, $resources);
+    $html = (string)preg_replace(
+        '#<a class="fog-menu-name\b.*?</a>#s',
+        '',
+        (string)FOGPage::buildMainMenuItems($main, $hook, $resources)
+    );
     return [$html, $resources];
 }
 

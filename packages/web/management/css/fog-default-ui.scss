@@ -954,6 +954,170 @@ dd {
   text-overflow: ellipsis;
 }
 
+// ---------------------------------------------------------------------------
+// Sidebar levels (#4238)
+//
+// Section, area, entry: each level starts 0.75rem more to the right. The list
+// of a section is level 1, the entries of an area level 2, and the entries of
+// an area in a group (Boot) level 3.
+//
+// A section is closed by aria-expanded="false" on its heading alone. An area
+// is open by AL4's .menu-open.
+// ---------------------------------------------------------------------------
+.app-sidebar .sidebar-menu {
+  .nav-link,
+  .nav-header {
+    padding-left: calc(0.75rem + var(--fog-menu-level, 0) * 0.75rem);
+  }
+  .fog-menu-section > ul {
+    --fog-menu-level: 1;
+  }
+  .nav-treeview {
+    --fog-menu-level: 2;
+
+    .nav-treeview {
+      --fog-menu-level: 3;
+    }
+  }
+  // The indent takes width from the labels. These give it back: a row without
+  // an arrow needs no arrow gutter, and the gutter ends just before the arrow.
+  .nav-link {
+    padding-right: 0.5rem;
+
+    > p {
+      padding-right: 0;
+    }
+    &.fog-menu-name > p,
+    > p:has(> .nav-arrow) {
+      padding-right: 1.25rem;
+    }
+  }
+  // AL4 hides a list 0.3s after its arrow was clicked. The area can be open
+  // again by then, by a click on its name.
+  .menu-open > .nav-treeview {
+    display: block !important;
+  }
+}
+
+.fog-menu-section {
+  // The plugin page fills this list when the first plugin comes on.
+  &:has(> .plugin-options:empty) {
+    display: none;
+  }
+  > .fog-menu-heading[aria-expanded="false"] + ul {
+    display: none;
+  }
+  > ul {
+    list-style: none;
+  }
+}
+
+// Reads as AL4's .nav-header, which it replaces.
+.fog-menu-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.5rem 1rem 0.5rem 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--lte-sidebar-header-color);
+  font-size: 0.9rem;
+  text-align: left;
+
+  &:hover {
+    color: var(--lte-sidebar-hover-color);
+  }
+}
+
+.fog-menu-heading,
+.fog-menu-arrow {
+  .nav-arrow {
+    transition: transform 0.3s ease-in-out;
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+}
+.fog-menu-heading[aria-expanded="true"] .nav-arrow,
+.menu-open > .fog-menu-arrow .nav-arrow {
+  transform: rotate(90deg);
+}
+
+// AL4's colors of .sidebar-menu > .nav-item, for the areas of a section.
+.sidebar-wrapper .fog-menu-section > ul > .nav-item {
+  > .nav-link {
+    color: var(--lte-sidebar-color);
+  }
+  > .nav-link:hover,
+  > .nav-link:focus,
+  &.menu-open > .nav-link {
+    color: var(--lte-sidebar-hover-color);
+    background-color: var(--lte-sidebar-hover-bg);
+  }
+  > .nav-link.active,
+  &.menu-open > .nav-link.active {
+    color: var(--lte-sidebar-menu-active-color);
+    background-color: var(--lte-sidebar-menu-active-bg);
+  }
+  > .nav-treeview {
+    background-color: var(--lte-sidebar-submenu-bg);
+  }
+}
+
+// An area with a button. The grid gives the one button of a group (Boot) the
+// whole row, and lays the arrow of any other area on the right end of its name,
+// so the two look the same.
+.sidebar-wrapper .nav-item:has(> button) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+
+  > .nav-link {
+    grid-area: 1 / 1;
+    text-align: left;
+  }
+  > .fog-menu-arrow {
+    grid-area: 1 / 1;
+    justify-self: end;
+    position: relative; // above the name, which AL4 positions
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: 2.25rem;
+    padding: 0 1rem 0 0;
+    border: 0;
+    background: none;
+    color: var(--lte-sidebar-color);
+    font-size: 0.875rem;
+  }
+  &:has(> .fog-menu-arrow:hover) > .fog-menu-name {
+    color: var(--lte-sidebar-hover-color);
+    background-color: var(--lte-sidebar-hover-bg);
+  }
+  &.menu-open > .fog-menu-arrow,
+  > .fog-menu-name:hover + .fog-menu-arrow,
+  > .fog-menu-name.active + .fog-menu-arrow,
+  > .fog-menu-arrow:hover {
+    color: var(--lte-sidebar-hover-color);
+  }
+}
+
+// Icons only: one column, no headings, and also the icons of the closed
+// sections. AL4 opens this sidebar on hover, and the levels come back.
+.sidebar-mini.sidebar-collapse .app-sidebar:not(:hover) {
+  .fog-menu-heading,
+  .fog-menu-arrow {
+    display: none;
+  }
+  .fog-menu-section > ul {
+    display: flex;
+  }
+  .sidebar-menu .nav-link {
+    padding-left: 0.8rem;
+  }
+}
+
 .fog-web-logo {
   border-radius: var(--bs-border-radius);
   object-fit: contain;
