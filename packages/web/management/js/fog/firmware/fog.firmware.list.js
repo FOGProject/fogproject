@@ -118,6 +118,9 @@
       select: false,
       processing: true,
       serverSide: true,
+      // Both lists of this card keep their start height. The releases card
+      // above them takes the window, so they would get the smallest box.
+      scrollFixed: true,
       ajax: readFrom('getHostDeviceList')
     }),
     byHostTable;
@@ -204,6 +207,7 @@
     serverSide: true,
     // A narrow screen scrolls the table sideways, and no row opens below itself.
     responsive: false,
+    scrollFixed: true,
     ajax: readFrom('getHostFirmwareList')
   });
 
