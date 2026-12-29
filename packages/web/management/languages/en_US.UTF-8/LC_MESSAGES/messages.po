@@ -14387,6 +14387,10 @@ msgid "MAC Update Fail"
 msgstr "Group create failed"
 
 #, fuzzy
+msgid "MAC address"
+msgstr "MAC Address List"
+
+#, fuzzy
 msgid "MAC addresses"
 msgstr "MAC Address List"
 
@@ -30956,6 +30960,10 @@ msgstr "Not Available"
 msgid "Unregistered"
 msgstr "Registered"
 
+#, fuzzy
+msgid "Unregistered hosts"
+msgstr "Registered Hosts"
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr ""
@@ -32805,6 +32813,10 @@ msgstr "Management Password"
 msgid "a rule matches"
 msgstr "Host Location"
 
+#, fuzzy
+msgid "a saved link"
+msgstr "Removed"
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -33613,6 +33625,10 @@ msgstr ""
 msgid "must be specified"
 msgstr "No image specified"
 
+#, fuzzy
+msgid "name"
+msgstr "Username"
+
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr ""
 
@@ -33812,6 +33828,10 @@ msgstr "%s is required"
 
 msgid "owner may no longer receive this event"
 msgstr ""
+
+#, fuzzy
+msgid "path"
+msgstr "FTP Path"
 
 #, fuzzy
 msgid "per host"
@@ -34306,6 +34326,10 @@ msgstr "user failed to login"
 
 msgid "user successfully logged in"
 msgstr "user successfully logged in"
+
+#, fuzzy
+msgid "value"
+msgstr "Value"
 
 msgid "value is not in the required range"
 msgstr ""
@@ -35675,10 +35699,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove this alias?"
 #~ msgstr "Removed"
-
-#, fuzzy
-#~ msgid "Rename"
-#~ msgstr "Username"
 
 #, fuzzy
 #~ msgid "Rename the manufacturer"

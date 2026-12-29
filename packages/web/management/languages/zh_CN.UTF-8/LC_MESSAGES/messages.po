@@ -14376,6 +14376,10 @@ msgid "MAC Update Fail"
 msgstr "集团创建失败"
 
 #, fuzzy
+msgid "MAC address"
+msgstr "MAC地址列表"
+
+#, fuzzy
 msgid "MAC addresses"
 msgstr "MAC地址列表"
 
@@ -30946,6 +30950,10 @@ msgstr "不可用"
 msgid "Unregistered"
 msgstr "注册"
 
+#, fuzzy
+msgid "Unregistered hosts"
+msgstr "注册主机"
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr ""
@@ -32795,6 +32803,10 @@ msgstr "管理密码"
 msgid "a rule matches"
 msgstr "主机位置"
 
+#, fuzzy
+msgid "a saved link"
+msgstr "去除"
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -33603,6 +33615,10 @@ msgstr ""
 msgid "must be specified"
 msgstr "没有指定的图像"
 
+#, fuzzy
+msgid "name"
+msgstr "用户名"
+
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr ""
 
@@ -33802,6 +33818,10 @@ msgstr "%s是必需的"
 
 msgid "owner may no longer receive this event"
 msgstr ""
+
+#, fuzzy
+msgid "path"
+msgstr "FTP路径"
 
 #, fuzzy
 msgid "per host"
@@ -34296,6 +34316,10 @@ msgstr "用户登录失败"
 
 msgid "user successfully logged in"
 msgstr "用户成功登录"
+
+#, fuzzy
+msgid "value"
+msgstr "值"
 
 msgid "value is not in the required range"
 msgstr ""
@@ -35667,10 +35691,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove this alias?"
 #~ msgstr "去除"
-
-#, fuzzy
-#~ msgid "Rename"
-#~ msgstr "用户名"
 
 #, fuzzy
 #~ msgid "Rename the manufacturer"
