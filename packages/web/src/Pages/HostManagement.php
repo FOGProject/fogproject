@@ -55,6 +55,7 @@ use FOG\Managers\ArchitectureManager;
 use FOG\Managers\HostAutoLogoutManager;
 use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\HostManager;
+use FOG\Managers\HostNetworkNeighborManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
@@ -11980,6 +11981,8 @@ class HostManagement extends FOGPage
             [
                 'db' => 'swState',
                 'dt' => 'desired',
+                // The text comes from every rule that touches the host.
+                'nogroup' => true,
                 'formatter' => function ($state, $row) use ($effective) {
                     $state = $effective[(int)($row['sstSoftwareID'] ?? 0)]
                         ?? $state;
@@ -12313,20 +12316,31 @@ class HostManagement extends FOGPage
         );
         $hostID = (int)$this->obj->get('id');
         // The dt names are the model's common names, so a row can go to
-        // HostNetworkNeighbor::hasNeighbor() as it is. vlan sorts by the
-        // PVID. protocol, pvid, vlans and autoneg are not grid columns:
-        // they decide the Switch and VLAN text.
+        // HostNetworkNeighbor::hasNeighbor() as it is. protocol,
+        // pvid, vlans and autoneg are not grid columns: they decide the Switch
+        // and VLAN text.
         $columns = [
             ['db' => 'hnnID', 'dt' => 'id'],
             ['db' => 'hnnInterface', 'dt' => 'interface'],
             ['db' => 'hnnMAC', 'dt' => 'mac'],
             ['db' => 'hnnSpeed', 'dt' => 'speed'],
             ['db' => 'hnnDuplex', 'dt' => 'duplex'],
-            ['db' => 'hnnSysName', 'dt' => 'sysName'],
+            [
+                'db' => 'hnnSysName',
+                'dt' => 'sysName',
+                'order' => HostNetworkNeighborManager::switchSortSql(
+                    HostNetworkNeighborManager::notHeardSql('`hostNetworkNeighbor`'),
+                    'hnn'
+                )
+            ],
             ['db' => 'hnnChassisID', 'dt' => 'chassisID'],
             ['db' => 'hnnPortID', 'dt' => 'portID'],
             ['db' => 'hnnPortDescr', 'dt' => 'portDescr'],
-            ['db' => 'hnnPVID', 'dt' => 'vlan'],
+            [
+                'db' => 'hnnPVID',
+                'dt' => 'vlan',
+                'order' => HostNetworkNeighborManager::vlanSortSql('hnn')
+            ],
             ['db' => 'hnnMgmtIP', 'dt' => 'mgmtIP'],
             ['db' => 'hnnDate', 'dt' => 'date'],
             ['db' => 'hnnProtocol', 'dt' => 'protocol'],
@@ -12389,17 +12403,27 @@ class HostManagement extends FOGPage
             $request
         );
         $hostID = (int)$this->obj->get('id');
-        // speed sorts by Mbps and vlan by the PVID. sysName, chassisID,
-        // heard, pvid and vlans are not grid columns: they decide the
-        // Switch and VLAN text.
+        // speed sorts by Mbps. sysName, chassisID, heard, pvid and vlans are
+        // not grid columns: they decide the Switch and VLAN text.
         $columns = [
             ['db' => 'hncID', 'dt' => 'id'],
             ['db' => 'hncInterface', 'dt' => 'interface'],
             ['db' => 'hncMAC', 'dt' => 'mac'],
-            ['db' => 'hncSysName', 'dt' => 'switch'],
+            [
+                'db' => 'hncSysName',
+                'dt' => 'switch',
+                'order' => HostNetworkNeighborManager::switchSortSql(
+                    '`hncHeard` = 0',
+                    'hnc'
+                )
+            ],
             ['db' => 'hncPortID', 'dt' => 'portID'],
             ['db' => 'hncPortDescr', 'dt' => 'portDescr'],
-            ['db' => 'hncPVID', 'dt' => 'vlan'],
+            [
+                'db' => 'hncPVID',
+                'dt' => 'vlan',
+                'order' => HostNetworkNeighborManager::vlanSortSql('hnc')
+            ],
             ['db' => 'hncSpeed', 'dt' => 'speed'],
             ['db' => 'hncFirstSeen', 'dt' => 'firstSeen'],
             ['db' => 'hncLastSeen', 'dt' => 'lastSeen'],

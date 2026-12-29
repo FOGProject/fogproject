@@ -660,8 +660,12 @@ abstract class FOGManagerController extends FOGBase
             // Group's tri-state association is the one that needs it: its
             // labels are all/some/none, which alphabetically come out
             // all/none/some, so it sorts on a numeric rank alias instead.
-            if (isset($column['order'])) {
-                return $column['order'];
+            // Some names are listed twice, as the plain field and as the
+            // column that is shown, so any of them may carry it (#4303).
+            foreach ((array)$columns as $named) {
+                if (($named['dt'] ?? null) === $orderby && isset($named['order'])) {
+                    return $named['order'];
+                }
             }
             if (isset($column['shown'])) {
                 return $column['shown'];
@@ -1213,6 +1217,31 @@ abstract class FOGManagerController extends FOGBase
             );
         }
         return $types;
+    }
+    /**
+     * The columns a grid can group its rows by, as output name => bool.
+     *
+     * Sent with every grid payload as '_groupable'. A page of a group is
+     * whole only when the rows with the same text are next to each other. So
+     * a column that order() skips is false, and so is a column with
+     * 'nogroup': its text does not follow its sort key.
+     *
+     * @param array $columns Column information array
+     *
+     * @return array
+     */
+    public static function groupable($columns)
+    {
+        $groupable = [];
+        foreach ((array)$columns as $column) {
+            if (!isset($column['dt'])) {
+                continue;
+            }
+            $groupable[$column['dt']] = empty($column['noorder'])
+                && empty($column['nogroup'])
+                && null !== self::orderColumn($columns, $column['dt']);
+        }
+        return $groupable;
     }
     /**
      * A column's relationship filter, validated, or null if it has none.
@@ -2046,6 +2075,12 @@ abstract class FOGManagerController extends FOGBase
             //'columns' => $columns,
             //'order' => $order
         ];
+        // Only a FOG list can group its rows, so an API answer has no use for it.
+        if (!class_exists('\\FOG\\Router\\Route')
+            || !\FOG\Router\Route::$apiRequest
+        ) {
+            $output['_groupable'] = self::groupable($columns);
+        }
         if (is_array($keyset)) {
             $output['_cursorKeys'] = $cursorKeys;
         }

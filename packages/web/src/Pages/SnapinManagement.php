@@ -2144,6 +2144,7 @@ class SnapinManagement extends FOGPage
             // The stored flag is not the answer: with no flag, the lowest
             // associated group is the primary one.
             'nosearch' => true,
+            'nogroup' => true,
             'formatter' => static function ($flag, $row) use ($primary) {
                 return $primary > 0 && (int)$row['ngID'] === $primary;
             }

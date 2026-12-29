@@ -1863,7 +1863,7 @@ class SoftwareManagement extends FOGPage
                 'id' => '`hostID`',
                 'name' => '`hostName`',
                 'status' => $status,
-                'statusOrder' => "CONCAT($rank, ' ', `hostName`)",
+                'statusOrder' => "CONCAT($rank, ' ', COALESCE(`sstStatus`, ''), ' ', `hostName`)",
                 'tone' => $tone,
                 'version' => "COALESCE(`sstInstalledVersion`, '')",
                 'code' => '`sstReturnCode`',

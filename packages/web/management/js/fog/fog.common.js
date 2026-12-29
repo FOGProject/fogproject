@@ -1152,6 +1152,15 @@ var deleteConfirmModal,
       }
     }
   },
+  // Groups the list by a column (#4303): the choices of the header menu, for
+  // a touch screen. registerTable() drops it from a list that cannot group.
+  groupByButton = {
+    name: 'fogGroup',
+    text: '<i class="fas fa-layer-group"></i> Group by',
+    action: function(e, dt, node) {
+      fogGroupToolbarMenu(dt, node[0]);
+    }
+  },
   exportButtons = [
     {
       extend: 'copy',
@@ -1198,6 +1207,7 @@ var deleteConfirmModal,
       columns: ':not(.noVis)',
       text: '<i class="fas fa-table-columns"></i> Column Visibility'
     },
+    groupByButton,
     {
       text: '<i class="fas fa-arrows-rotate"></i> Refresh',
       action: function(e, dt, node, config) {
@@ -1239,6 +1249,7 @@ var deleteConfirmModal,
       columns: ':not(.noVis)',
       text: '<i class="fas fa-table-columns"></i> Column Visibility'
     },
+    groupByButton,
     {
       text: '<i class="fas fa-arrows-rotate"></i> Refresh',
       action: function(e, dt, node, config) {
@@ -5361,6 +5372,10 @@ $.fn.makeColumnsResizable = function(api) {
       }
       var handle = $('<span class="fog-col-resizer"></span>').appendTo(th);
       handle.on('mousedown', function(ev) {
+        // The right button opens the menu of the header.
+        if (ev.which !== 1) {
+          return;
+        }
         // Both stops matter: the header is a sort control, so without them a
         // drag would also re-sort the table, and the browser would try to
         // text-select the heading while dragging.
@@ -6566,6 +6581,9 @@ $.fn.processForm = function(cb, input) {
   }
   $.apiCall(method, action, opts, function(err, data) {
     form.setContainerDisable(false);
+    if (!err) {
+      form.removeData('fogUnsaved');
+    }
     if (cb && typeof cb === 'function') {
       cb(err, data);
     }
@@ -8039,6 +8057,644 @@ function fogHostAssetColumns(table, opts) {
     });
 }
 
+// Group a list by a column (#4303).
+//
+// The person picks the column in the menu of a column header or with the
+// "Group by" button. The choice is a preference, and the page loads again: a
+// grouped list has pages, and page scripts keep the object that
+// registerTable() returned.
+
+/**
+ * The preference that holds the column a list is grouped by.
+ *
+ * @param {string} tableId the id of the table
+ *
+ * @return {string} the key, or '' for a table with no id
+ */
+function fogGroupPrefKey(tableId) {
+  var key = fogStateKey({sTableId: tableId});
+  // ?node=host and ?node=host&sub=list are one list.
+  return key && key.replace(/^(dt\.[^.]*)\.\.dataTable$/, '$1.list.dataTable') + '.group';
+}
+
+/**
+ * The value of a column option, as DataTables reads it: `columns` first, then
+ * the first entry of `columnDefs` that names the column by its index.
+ *
+ * @param {object} opts  the options of registerTable()
+ * @param {number} index the index of the column
+ * @param {string} name  the option
+ *
+ * @return {*} the value, or undefined
+ */
+function fogColumnOption(opts, index, name) {
+  var column = (opts.columns || [])[index],
+    defs = [column || {}].concat((opts.columnDefs || []).filter(function(def) {
+      var targets = [].concat(def.targets);
+      return targets.indexOf(index) !== -1 || targets.indexOf('_all') !== -1;
+    }));
+  return defs.map(function(def) {
+    return def[name];
+  }).filter(function(value) {
+    return value !== undefined;
+  })[0];
+}
+
+/**
+ * The keys of the columns that a person can sort a list by, by index. A column
+ * that does not sort, has no key or sorts by another column gives ''.
+ *
+ * @param {jQuery} node the table
+ * @param {object} opts the options of registerTable()
+ *
+ * @return {Array}
+ */
+function fogGroupKeys(node, opts) {
+  var columns = opts.columns || node.find('thead tr').first().children().get();
+  return columns.map(function(column, i) {
+    var key = fogColName({
+      data: fogColumnOption(opts, i, 'data'),
+      name: fogColumnOption(opts, i, 'name')
+    });
+    return typeof key === 'string'
+      && fogColumnOption(opts, i, 'orderable') !== false
+      && fogColumnOption(opts, i, 'orderData') === undefined ? key : '';
+  });
+}
+
+/**
+ * Whether a person can group a list: it sorts freely and it can have pages.
+ *
+ * @param {jQuery} node the table
+ * @param {object} opts the options of registerTable()
+ *
+ * @return {boolean}
+ */
+function fogCanGroup(node, opts) {
+  return !!node.attr('id')
+    && opts.ordering !== false
+    && opts.paging !== false
+    && !opts.rowGroup
+    && !opts.orderFixed
+    && fogGroupKeys(node, opts).some(Boolean);
+}
+
+/**
+ * Whether the server sorts a list by a column, so its groups stay whole. A
+ * list with its rows in the browser sorts by each column.
+ *
+ * @param {object} settings the DataTables settings object
+ * @param {string} key      the key of the column
+ *
+ * @return {boolean}
+ */
+function fogServerGroups(settings, key) {
+  return !settings.oFeatures.bServerSide
+    || (settings._fogGroupable || {})[key] !== false;
+}
+
+/**
+ * Where the grouped column is now. By its key: a person can move a column.
+ *
+ * @param {object} settings the DataTables settings object
+ *
+ * @return {number} the index, or -1
+ */
+function fogGroupIndex(settings) {
+  return settings.aoColumns.map(fogColName).indexOf(settings._fogGroup.key);
+}
+
+/**
+ * A text for a comparison with no regard to case and accents, as the sort of
+ * the database does. It ignores spaces at the end too.
+ *
+ * @param {string} text the text
+ *
+ * @return {string}
+ */
+function fogFold(text) {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+$/, '');
+}
+
+/**
+ * The day of a date cell, as the cell shows it.
+ *
+ * Not from the raw value: some lists send it in the time zone of the server.
+ *
+ * @param {object} settings the DataTables settings object
+ * @param {object} row      the row data
+ *
+ * @return {string} the day, or '' when the cell is no date
+ */
+function fogGroupDay(settings, row) {
+  var column = settings.aoColumns[fogGroupIndex(settings)],
+    get = $.fn.dataTable.util.get,
+    shown = row[settings._fogGroup.key + FOG_DISPLAY_SUFFIX],
+    format = document.documentElement.getAttribute('data-fog-date-format'),
+    value,
+    parts,
+    day;
+  if (shown) {
+    // The time after the date is left over, and moment ignores it.
+    day = moment(shown, format);
+    return day.isValid() ? day.format(format) : '';
+  }
+  // A report sends the text that it shows: a date and a time.
+  value = get(column.mData)(row);
+  parts = /^(\d\S*(?: \S+){0,2}?) \d{1,2}:\d\d(?::\d\d)?(?: ?[AP]M)?$/i.exec(value);
+  if (!parts || !moment(parts[1], [format, 'YYYY-MM-DD'], true).isValid()
+    // A renderer can show another time than the value holds.
+    || column.mRender && get(column.mRender)(value, 'display', row) !== value
+  ) {
+    return '';
+  }
+  return parts[1];
+}
+
+/**
+ * What the rows of one group have in common.
+ *
+ * @param {object} settings the DataTables settings object
+ * @param {object} row      the row data
+ *
+ * @return {string} the day or the folded text, '' for an empty cell
+ */
+function fogGroupValue(settings, row) {
+  var column = settings.aoColumns[fogGroupIndex(settings)],
+    value = $.fn.dataTable.util.get(column.mData)(row),
+    text = value === null || value === undefined ? '' : String(value);
+  // Route::EMPTY_CELL, as the server sends it or as the page holds it.
+  if (text.replace('&mdash;', '\u2014') === '<span class="text-muted">\u2014</span>') {
+    return '';
+  }
+  // With no renderer the value is the HTML of the cell. A DOMParser runs
+  // nothing in it.
+  if (!column.mRender && /[<&]/.test(text)) {
+    text = new DOMParser().parseFromString(text, 'text/html').body.textContent;
+  }
+  return fogGroupDay(settings, row) || fogFold(text);
+}
+
+// The sort of the grouped column of a list with its rows in the browser. The
+// sort of DataTables tells accents and kinds of empty cells apart, and a group
+// must stay whole.
+if ($.fn.dataTable) {
+  $.fn.dataTable.ext.order['fog-group'] = function(settings, index) {
+    return settings.aoData.map(function(row, i) {
+      // DataTables leaves a hole for a row that a script removed.
+      if (!row) {
+        return '';
+      }
+      var value = fogGroupValue(settings, row._aData) === ''
+        ? '' : settings.fastData(i, index, 'sort');
+      return typeof value === 'string' ? fogFold(value) : value;
+    });
+  };
+}
+
+/**
+ * The heading of a group from the HTML of a cell.
+ *
+ * A checkbox or a text field stays to look at. It loses its class, name and
+ * ID, or the script of the page takes it for the one in the row.
+ *
+ * @param {string} html what the cell shows
+ *
+ * @return {string}
+ */
+function fogGroupHeading(html) {
+  if (!/<(input|select|textarea|button)\b/i.test(html)) {
+    return html;
+  }
+  var body = new DOMParser().parseFromString(html, 'text/html').body;
+  $(body).find('input, select, textarea, button').each(function() {
+    var field = this;
+    Array.from(field.attributes).forEach(function(attribute) {
+      if (['type', 'checked', 'value'].indexOf(attribute.name) < 0) {
+        field.removeAttribute(attribute.name);
+      }
+    });
+    field.setAttribute('disabled', '');
+  });
+  return body.innerHTML;
+}
+
+/**
+ * Puts the rows of each group together, in the order of the first one.
+ *
+ * The sort key of a column can be coarser than its text: "120 (24 %)" and
+ * "120 (30 %)" both sort by 120.
+ *
+ * @param {object} settings the DataTables settings object, after a sort
+ *
+ * @return {void}
+ */
+function fogGroupRows(settings) {
+  var groups = new Map();
+  settings.aiDisplayMaster.forEach(function(row) {
+    var value = fogGroupValue(settings, settings.aoData[row]._aData);
+    if (!groups.has(value)) {
+      groups.set(value, []);
+    }
+    groups.get(value).push(row);
+  });
+  settings.aiDisplayMaster = [].concat.apply([], Array.from(groups.values()));
+}
+
+/**
+ * Sets the options that group a list, when the person grouped it by a column
+ * that it still has.
+ *
+ * @param {jQuery} node the table
+ * @param {object} opts the options of registerTable()
+ *
+ * @return {boolean} whether the list has a group
+ */
+function fogGroupList(node, opts) {
+  var saved = document.getElementById('fog-table-groups'),
+    key,
+    index,
+    group,
+    settings;
+  try {
+    key = JSON.parse(saved.textContent)[fogGroupPrefKey(node.attr('id'))];
+  } catch (e) {
+    // No groups on this page.
+  }
+  index = key ? fogGroupKeys(node, opts).indexOf(key) : -1;
+  if (index < 0) {
+    return false;
+  }
+  group = {key: key, dir: 'asc'};
+  // The column always sorts first (orderFixed). A click on its header would
+  // add it to the order of the person as well, so DataTables does not sort by
+  // that header: fogGroupTable() turns the groups around instead.
+  opts.orderFixed = {pre: [[index, group.dir]]};
+  if (opts.columns) {
+    opts.columns = opts.columns.slice();
+    opts.columns[index] = $.extend({}, opts.columns[index], {
+      orderable: false,
+      orderDataType: 'fog-group'
+    });
+  } else {
+    opts.columnDefs = [
+      {targets: index, orderable: false, orderDataType: 'fog-group'}
+    ].concat(opts.columnDefs || []);
+  }
+  opts.rowGroup = {
+    emptyDataGroup: '(empty)',
+    dataSrc: function(row) {
+      return fogGroupValue(settings, row);
+    },
+    // Not the second argument: RowGroup writes it as HTML, and it is the raw
+    // value. The heading shows what the cell shows.
+    startRender: function(rows) {
+      var first = rows.indexes()[0],
+        api = new $.fn.dataTable.Api(settings),
+        row = api.row(first).data();
+      if (fogGroupValue(settings, row) === '') {
+        return '(empty)';
+      }
+      return $.escapeHtml(fogGroupDay(settings, row))
+        || fogGroupHeading(String(api.cell(first, fogGroupIndex(settings)).render('display')));
+    }
+  };
+  // The first moment the settings exist, before the first draw.
+  // Not in the namespace that fogGroupTable() clears.
+  node.off('.foggroupinit').on('preInit.dt.foggroupinit', function(e, dtSettings) {
+    var loaded = dtSettings.oLoadedState;
+    settings = dtSettings;
+    settings._fogGroup = group;
+    // The direction belongs to one column: a new group starts ascending.
+    if (loaded && loaded.fogGroup === group.key && loaded.fogGroupDir === 'desc') {
+      group.dir = 'desc';
+    }
+    fogGroupSort(new $.fn.dataTable.Api(settings));
+  }).on('order.dt.foggroupinit', function(e, dtSettings) {
+    if (dtSettings === settings && !settings.oFeatures.bServerSide) {
+      fogGroupRows(settings);
+    }
+  });
+  return true;
+}
+
+/**
+ * Sorts a grouped list by its column first, and takes that column out of the
+ * order of the person. The next draw shows it.
+ *
+ * @param {object} table the DataTables API for the table
+ *
+ * @return {void}
+ */
+function fogGroupSort(table) {
+  var settings = table.settings()[0],
+    index = fogGroupIndex(settings);
+  table.order.fixed({pre: [[index, settings._fogGroup.dir]]});
+  settings.aaSorting = settings.aaSorting.filter(function(entry) {
+    return entry[0] !== index;
+  });
+}
+
+/**
+ * Wires the menus of a list that can be grouped, and the sort of its group.
+ *
+ * @param {object}  table   the DataTables API for the table
+ * @param {boolean} grouped whether the list has a group
+ *
+ * @return {void}
+ */
+function fogGroupTable(table, grouped) {
+  var settings = table.settings()[0];
+
+  // By DataTables' own attribute, not by column().header(): see the note on
+  // assocHeading(). A cell of the column search row has no such attribute.
+  function columnOf(th) {
+    return settings.aoColumns[Number(th.getAttribute('data-dt-column'))];
+  }
+  function openMenu(e, th, at) {
+    var column = fogGroupColumns(table).filter(function(entry) {
+      return entry.column === columnOf(th);
+    })[0];
+    if (!column) {
+      return;
+    }
+    e.preventDefault();
+    fogGroupMenu([{
+      text: 'Group by ' + column.title,
+      run: function() {
+        fogGroupChoose(table, column.key);
+      }
+    }].concat(settings._fogGroup ? [{
+      text: 'Remove grouping',
+      run: function() {
+        fogGroupChoose(table, '');
+      }
+    }] : []), th, at);
+  }
+
+  table.off('.foggroup');
+  table.on('init.dt.foggroup', function() {
+    if (grouped) {
+      fogGroupSort(table);
+    }
+    // Bound here: the wrapper does not exist before.
+    $(table.table().container())
+      .off('.foggroup')
+      .on('contextmenu.foggroup', 'thead th[data-dt-column]', function(e) {
+        openMenu(e, this, {left: e.clientX, top: e.clientY});
+      })
+      .on('keydown.foggroup', 'thead th[data-dt-column]', function(e) {
+        if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+          openMenu(e, this);
+        }
+      })
+      .on('click.foggroup keydown.foggroup', 'thead th[data-dt-column]', function(e) {
+        var group = settings._fogGroup;
+        if (!group || columnOf(this) !== settings.aoColumns[fogGroupIndex(settings)]
+          || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')
+        ) {
+          return;
+        }
+        e.preventDefault();
+        group.dir = group.dir === 'asc' ? 'desc' : 'asc';
+        fogGroupSort(table);
+        table.draw(false);
+      });
+  });
+  if (!grouped) {
+    return;
+  }
+  // ColReorder 2.0.3 moves the fixed order itself. This does not rely on it.
+  table.on('columns-reordered.dt.foggroup', function() {
+    fogGroupSort(table);
+  });
+  // FOGManagerController::order() skips a column that the request marks as
+  // not orderable.
+  table.on('preXhr.dt.foggroup', function(e, dtSettings, data) {
+    var column = (data.columns || [])[fogGroupIndex(settings)];
+    if (column) {
+      column.orderable = true;
+    }
+  });
+  table.on('stateSaveParams.dt.foggroup', function(e, dtSettings, data) {
+    data.fogGroup = settings._fogGroup.key;
+    data.fogGroupDir = settings._fogGroup.dir;
+  });
+  // DataTables gives a header that does not sort no tab stop.
+  table.on('draw.dt.foggroup', function() {
+    $(table.table().header())
+      .find('th[data-dt-column="' + fogGroupIndex(settings) + '"]')
+      .attr('tabindex', 0);
+  });
+}
+
+/**
+ * The columns that a person can group a list by now, and the column of the
+ * group. That one stays when it is hidden or folded.
+ *
+ * @param {object} table the DataTables API for the table
+ *
+ * @return {Array} column (of settings.aoColumns), key and title
+ */
+function fogGroupColumns(table) {
+  var settings = table.settings()[0],
+    group = settings._fogGroup;
+  return settings.aoColumns.map(function(column, i) {
+    var title = $('<div>').html(column.sTitle).text().trim();
+    return {
+      column: column,
+      key: fogColName(column),
+      title: title || fogColName(column),
+      sorts: column.bVisible && column.bSortable
+        && column.aDataSort.length === 1 && column.aDataSort[0] === i
+    };
+  }).filter(function(entry) {
+    return typeof entry.key === 'string' && entry.key !== ''
+      && (group && entry.key === group.key
+        || entry.sorts && fogServerGroups(settings, entry.key));
+  });
+}
+
+/**
+ * Opens the choices of the "Group by" button.
+ *
+ * @param {object}  table  the DataTables API for the table
+ * @param {Element} button the button
+ *
+ * @return {void}
+ */
+function fogGroupToolbarMenu(table, button) {
+  var group = table.settings()[0]._fogGroup,
+    now = group ? group.key : '';
+  fogGroupMenu(fogGroupColumns(table).concat([{key: '', title: 'None'}]).map(function(entry) {
+    return {
+      text: entry.title,
+      checked: entry.key === now,
+      run: function() {
+        fogGroupChoose(table, entry.key);
+      }
+    };
+  }), button);
+}
+
+/**
+ * Opens a small menu. The arrow keys move in it, and Escape closes it and
+ * gives the focus back.
+ *
+ * Not a `.dropdown-menu`: Bootstrap takes the arrow keys and Escape in one,
+ * and throws when it has no toggle.
+ *
+ * @param {Array}   items  text, run and, in a list of choices, checked
+ * @param {Element} opener what opened the menu
+ * @param {object}  at     left and top in the window, under the opener without
+ *
+ * @return {void}
+ */
+function fogGroupMenu(items, opener, at) {
+  var box = opener.getBoundingClientRect(),
+    menu = $('<div class="fog-group-menu" role="menu"></div>'),
+    buttons;
+
+  function close() {
+    menu.remove();
+    $(document).off('.foggroupmenu');
+    window.removeEventListener('scroll', closeOnScroll, true);
+  }
+  function closeOnScroll(e) {
+    if (e.target !== menu[0]) {
+      close();
+    }
+  }
+
+  // An open menu closes itself on this.
+  $(document).trigger('mousedown.foggroupmenu');
+  items.forEach(function(item) {
+    $('<button type="button" tabindex="-1"></button>')
+      .attr(item.checked === undefined
+        ? {role: 'menuitem'}
+        : {role: 'menuitemradio', 'aria-checked': String(item.checked)})
+      .text(item.text)
+      .on('click', function() {
+        close();
+        opener.focus();
+        item.run();
+      })
+      .appendTo(menu);
+  });
+  // Inside an open modal: Bootstrap keeps the focus in there.
+  menu.appendTo($(opener).closest('.modal')[0] || document.body);
+  at = at || {left: box.left, top: box.bottom};
+  menu.css({
+    left: Math.max(0, Math.min(at.left, window.innerWidth - menu.outerWidth())),
+    top: Math.max(0, Math.min(at.top, window.innerHeight - menu.outerHeight()))
+  });
+  buttons = menu.children();
+  menu.on('contextmenu', false).on('keydown', function(e) {
+    var step = {ArrowDown: 1, ArrowUp: -1}[e.key];
+    if (step) {
+      buttons.eq((buttons.index(document.activeElement) + step) % buttons.length).focus();
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      // Tab goes on from here to what comes next.
+      close();
+      opener.focus();
+    }
+    if (step || e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  });
+  $(document).on('mousedown.foggroupmenu', function(e) {
+    if (!menu[0].contains(e.target)) {
+      close();
+    }
+  });
+  window.addEventListener('scroll', closeOnScroll, true);
+  (buttons.filter('[aria-checked="true"]')[0] || buttons[0]).focus();
+}
+
+/**
+ * Saves the group of a list and loads the page again, on the same tab.
+ *
+ * @param {object} table the DataTables API for the table
+ * @param {string} key   the key of the column, '' for no group
+ *
+ * @return {void}
+ */
+function fogGroupChoose(table, key) {
+  var node = table.table().node(),
+    group = table.settings()[0]._fogGroup,
+    prefKey = fogGroupPrefKey(node.id);
+
+  function saved(err) {
+    var pane = $(node).closest('.tab-pane').attr('id');
+    if (err) {
+      $.notifyFromAPI(err.responseJSON, err);
+      return;
+    }
+    if (pane) {
+      history.replaceState(history.state, '', '#' + pane);
+    }
+    $.reloadKeepingToasts();
+  }
+  function save() {
+    if (key) {
+      fogPrefStore(prefKey, key, saved);
+    } else {
+      fogPrefDelete(prefKey, saved);
+    }
+  }
+
+  if (key === (group ? group.key : '')) {
+    return;
+  }
+  if (!fogHasUnsavedForm()) {
+    save();
+    return;
+  }
+  bootbox.confirm('This page has unsaved changes. Discard them?', function(ok) {
+    if (ok) {
+      save();
+    }
+  });
+}
+
+/**
+ * Whether a person changed a form of the page and did not save it.
+ *
+ * @return {boolean}
+ */
+function fogHasUnsavedForm() {
+  return $('#ajaxPageWrapper form').is(function() {
+    return $(this).data('fogUnsaved');
+  });
+}
+// The note is on the form, so it goes with the page. processForm() clears it,
+// and so does closing the dialog that holds the form.
+// Only a person's change has an originalEvent, or comes from Select2. A field
+// in a list is a filter or the state of a row.
+$(document).on('input change select2:select', '#ajaxPageWrapper form :input', function(e) {
+  if ((e.originalEvent || e.type === 'select2:select') && !$(this).closest('.dt-container').length) {
+    $(this).closest('form').data('fogUnsaved', true);
+  }
+}).on('hidden.bs.modal', function(e) {
+  $(e.target).find('form').removeData('fogUnsaved');
+});
+
+// A reload keeps the tab that the address names (fogGroupChoose()). Outer tabs
+// first. A page script that opens its own tab from the address did it before.
+$(window).on('load', function() {
+  var pane = document.getElementById(window.location.hash.slice(1));
+  if (!pane) {
+    return;
+  }
+  $(pane).filter('.tab-pane').parents('.tab-pane').addBack('.tab-pane').not('.active').each(function() {
+    var hash = '#' + this.id;
+    $('[data-bs-toggle="tab"]').filter(function() {
+      return hash === (this.getAttribute('data-bs-target') || this.getAttribute('href'));
+    }).tab('show');
+  });
+});
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
   fogHostAssetColumns($(this), opts);
@@ -8046,6 +8702,10 @@ $.fn.registerTable = function(onSelect, opts) {
   // Idempotent; every grid calls this and only the first does any work.
   fogMemoizeResponsiveMeasure();
   fogGuardScroller();
+
+  // Before the mode is chosen below: a grouped list has pages (#4303).
+  var canGroup = fogCanGroup($(this), opts),
+    grouped = canGroup && fogGroupList($(this), opts);
 
   // Resolved on the first rowCallback; see the note there.
   var unadjustedTable = null;
@@ -8309,6 +8969,7 @@ $.fn.registerTable = function(onSelect, opts) {
         columns: ':not(.noVis)',
         text: '<i class="fas fa-table-columns"></i> Column Visibility'
       },
+      groupByButton,
       {
         // Named so the merge below can drop it from a client-side grid.
         name: 'fogRefresh',
@@ -8430,6 +9091,11 @@ $.fn.registerTable = function(onSelect, opts) {
       return !b || b.name !== 'fogRefresh';
     });
   }
+  if (!canGroup && Array.isArray(opts.buttons)) {
+    opts.buttons = opts.buttons.filter(function(b) {
+      return b !== groupByButton;
+    });
+  }
 
   // Description becomes the row tooltip on every grid, not a column on any of
   // them. Applied after the merge so it covers the columns the caller passed.
@@ -8475,6 +9141,14 @@ $.fn.registerTable = function(onSelect, opts) {
     // carry unadjusted dates whether or not the server typed its columns.
     if (json && typeof json._unadjustednote === 'string') {
       settings.fogUnadjustedNote = json._unadjustednote;
+    }
+    if (json && json._groupable) {
+      settings._fogGroupable = json._groupable;
+      // The server does not sort by this column, so a heading would come back
+      // again and again.
+      if (settings._fogGroup && !fogServerGroups(settings, settings._fogGroup.key)) {
+        new $.fn.dataTable.Api(settings).rowGroup().disable();
+      }
     }
     if (!json || !json._searchtypes) {
       return;
@@ -8614,6 +9288,9 @@ $.fn.registerTable = function(onSelect, opts) {
   table.on('init.dt', function() {
     fogApplyOrder(table);
   });
+  if (canGroup) {
+    fogGroupTable(table, grouped);
+  }
   table.on(
     'column-visibility.dt column-sizing.dt column-reorder.dt init.dt draw.dt',
     function() {
