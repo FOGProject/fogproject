@@ -111,8 +111,8 @@ $t->check(
     1 === preg_match("/NetworkScopes::label\(\\\$values\) \. ' boot files '\s*\. \(\\\$values\['bootFiles'\] \? 'on' : 'off'\)/", $post)
 );
 $t->check(
-    'the list row carries data-bootfiles and the script reads it back into the checkbox',
-    false !== strpos(bootMethodBody($pageSrc, 'netscopes'), "' data-bootfiles=\"' . (\$r['bootFiles'] ? 1 : 0)")
+    'the edit values of a row carry bootFiles as 1 or 0 and the script reads it back into the checkbox',
+    false !== strpos(bootMethodBody($pageSrc, '_scopeRows'), "'bootFiles' => \$r['bootFiles'] ? '1' : '0'")
     && false !== strpos($src('management/js/fog/network/fog.network.netscopes.js'), "'storageNodeIDs', 'bootFiles',\n      'storageGroupID']")
     && false !== strpos($src('management/js/fog/network/fog.network.netscopes.js'), "\$('#scope-bootFiles').prop('checked', row.bootFiles === '1')")
 );
@@ -399,7 +399,7 @@ $pdo->exec('UPDATE `nfsGroupMembers` SET `ngmServeHttps` = 0 WHERE `ngmID` = 8')
 $pdo->exec('UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = 0 WHERE `ngmID` = 1');
 $t->check('a node without serveHttps or a disabled node does not count', [9] === $ready(range(1, 9), 10800));
 // The page reads this, not a second rule of its own.
-$netscopes = bootMethodBody($pageSrc, 'netscopes');
+$netscopes = bootMethodBody($pageSrc, '_scopeRows');
 $t->check(
     'the page asks SiteBootFiles::readyNodeIDs() and has no window of its own',
     false !== strpos($netscopes, 'SiteBootFiles::readyNodeIDs(')
