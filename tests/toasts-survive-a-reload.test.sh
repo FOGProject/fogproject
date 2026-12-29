@@ -235,20 +235,21 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
     3 === seen.length && seen.every(function(t) { return null === t.href; }), JSON.stringify(seen));
 
   // ------------------------------------------- a real save, click to next page
-  page = await load({body: '<div id="dnsrecords"></div><table id="dnsRecordsTable"><tbody>'
-    + '<tr data-id="3" data-enabled="1"><td><a href="#" class="dnsrecord-toggle">x</a></td></tr>'
-    + '</tbody></table>'});
+  // The reservation form of the DHCP Leases page: there is no Reservations
+  // table, so the page loads again.
+  page = await load({body: '<div id="reservations"><div class="modal" id="reservationModal">'
+    + '<form id="reservation-form"></form><button type="button" id="reservationSave">x</button></div></div>'});
   await page.run('jQuery.ajaxTransport("+*", function() { return {send: function(h, done) {'
-    + ' setTimeout(function() { done(200, "OK", {text: JSON.stringify({msg: "Record disabled.", title: "DNS"})},'
+    + ' setTimeout(function() { done(200, "OK", {text: JSON.stringify({msg: "The address is reserved.", title: "Reservation"})},'
     + ' "Content-Type: application/json"); }, 1); }, abort: function() {}}; });');
-  await page.run(src('fog/network/fog.network.netdnsrecords.js'));
-  await page.run('jQuery(".dnsrecord-toggle").trigger("click");');
+  await page.run(src('fog/network/fog.network.netreservations.js'));
+  await page.run('jQuery("#reservationSave").trigger("click");');
   await until(function() { return page.reloads; }, 5000);
   check('the save reloads the page', 1 === page.reloads, page.reloads);
   next = await load({entry: await page.entry()});
   seen = await next.toasts();
   check('and its message is on the next page',
-    1 === seen.length && 'DNS' === seen[0].title && 'Record disabled.' === seen[0].text, JSON.stringify(seen));
+    1 === seen.length && 'Reservation' === seen[0].title && 'The address is reserved.' === seen[0].text, JSON.stringify(seen));
 
   // ------------------------------- a message, then another page (#3973)
   // Every request is answered with opts.reply and opts.status.

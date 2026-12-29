@@ -189,7 +189,22 @@ $t->check(
     strpos($all, '>Administration</li>') < strpos($all, 'node=user')
     && strpos($all, 'node=role') < strpos($all, '>Plugins</li>')
 );
+// The nodes of the core that have both. No entry of one of the two is left.
+preg_match_all('#\?node=(\w+)&sub=export"><i [^>]*></i><p>Import & Export</p>#', $all, $m);
+$joined = $m[1];
+sort($joined);
+$t->check(
+    'full access: Export and Import are one entry on each node with both (#4220)',
+    ['group', 'host', 'image', 'ipxe', 'printer', 'snapin', 'software',
+        'storagegroup', 'storagenode', 'user'] === $joined
+    && 0 === preg_match('#<p>(Export|Import) |&sub=import"#', str_replace('<p>Import & Export</p>', '', $all))
+);
 $hostOnly = sectionedSidebarFor(['host.view']);
+$t->check(
+    'host.view alone: Export Host keeps its own words',
+    false !== strpos($hostOnly, '&sub=export"><i class="nav-icon far fa-circle"></i><p>Export Host</p>')
+    && false === strpos($hostOnly, 'Import')
+);
 $shown = headingsOf($hostOnly);
 $t->check(
     'a heading whose nodes were all filtered out is not rendered',
