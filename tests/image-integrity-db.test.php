@@ -1035,7 +1035,18 @@ $t->check(
     'record() with a guard: a mark in the same second as the pass start is withheld too',
     'pending' === $repairRow(2, 7)['ivState']
 );
-$pdo->exec("UPDATE `imageVerifications` SET `ivRepairAt` = '2026-12-04 09:00:00' WHERE `ivImageID` = 2 AND `ivNodeID` = 7");
+// A second mark in one window moves ivRequestedAt and keeps ivRepairAt (#4321).
+$pdo->exec("UPDATE `imageVerifications` SET `ivRepairAt` = '2026-12-04 09:00:00', `ivRequestedAt` = '2026-12-04 10:03:00' WHERE `ivImageID` = 2 AND `ivNodeID` = 7");
+$iv->record(2, 7, $verifiedValues, $passStart);
+$row = $repairRow(2, 7);
+$t->check(
+    'record() with a guard: a second mark after the pass began, in a window opened before it, is withheld (every column stays)',
+    'pending' === $row['ivState'] && '2026-12-04 09:00:00' === $row['ivRepairAt']
+        && 2 === (int)$row['ivRepairAttempts'] && null === $row['ivLastAttempt']
+        && true === $iv->repairedAfter(2, 7, $passStart)
+);
+// A mark sets both times, so the last mark before the pass is 09:00 in both.
+$pdo->exec("UPDATE `imageVerifications` SET `ivRequestedAt` = '2026-12-04 09:00:00' WHERE `ivImageID` = 2 AND `ivNodeID` = 7");
 $iv->record(2, 7, $verifiedValues, $passStart);
 $row = $repairRow(2, 7);
 $t->check(
@@ -1049,6 +1060,92 @@ $iv->record(2, 7, $verifiedValues, $passStart);
 $t->check(
     'record() with a guard: a row that was never marked is written',
     'verified' === $repairRow(2, 7)['ivState']
+);
+$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'pending', `ivRepairAt` = NULL, `ivRequestedAt` = '2026-12-04 10:03:00' WHERE `ivImageID` = 2 AND `ivNodeID` = 7");
+$iv->record(2, 7, $verifiedValues, $passStart);
+$t->check(
+    'record() with a guard: a request during the pass, with no window open, does not withhold the result',
+    'verified' === $repairRow(2, 7)['ivState'] && false === $iv->repairedAfter(2, 7, $passStart)
+);
+$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'pending', `ivRepairAt` = '2026-12-04 09:00:00', `ivRequestedAt` = NULL WHERE `ivImageID` = 2 AND `ivNodeID` = 7");
+$iv->record(2, 7, $verifiedValues, $passStart);
+$t->check(
+    'record() with a guard: a row with a window and no request time is tested by the window alone',
+    'verified' === $repairRow(2, 7)['ivState']
+);
+
+// markRepairing(..., false): the mark with IMAGEVERIFYREPAIR off (#4321).
+$offReset = function ($set) use ($pdo) {
+    $pdo->exec('UPDATE `imageVerifications` SET ' . $set . ' WHERE `ivImageID` = 2 AND `ivNodeID` = 7');
+};
+$offReset("`ivState` = 'verified', `ivGeneration` = 3, `ivRequested` = 0, `ivRequestedAt` = NULL,"
+    . ' `ivRepairAt` = NULL, `ivRepairAttempts` = 3, `ivLastSuccess` = NOW(), `ivLastSuccessGeneration` = 3');
+$t->check(
+    'premise: nodeStates() says verified before the uncounted mark',
+    true === \FOG\Util\DeployPolicy::nodeStates(2, [7])[7]['verified']
+);
+$kind = $iv->markRepairing(2, 7, 3, false);
+$row = $repairRow(2, 7);
+$t->check(
+    'markRepairing(..., false) on a Verified copy: false, Pending, DUE, a window, and the attempts go from 3 to 0',
+    false === $kind && 'pending' === $row['ivState']
+        && ImageIntegrity::DUE === (int)$row['ivRequested'] && null !== $row['ivRequestedAt']
+        && $iv->repairWindowOpen(2, 7, 3600) && 0 === (int)$row['ivRepairAttempts']
+        && 3 === (int)$row['ivGeneration']
+);
+$state = \FOG\Util\DeployPolicy::nodeStates(2, [7])[7];
+$t->check(
+    'nodeStates() says verified false after the uncounted mark',
+    false === $state['verified'] && 'pending' === $state['state']
+);
+$offReset('`ivRepairAt` = NOW() - INTERVAL 30 MINUTE, `ivRequestedAt` = NOW() - INTERVAL 30 MINUTE');
+$first = $repairRow(2, 7);
+$kind = $iv->markRepairing(2, 7, 3, false);
+$row = $repairRow(2, 7);
+$t->check(
+    'a second uncounted mark at the generation keeps the window, moves ivRequestedAt and counts nothing',
+    false === $kind && $first['ivRepairAt'] === $row['ivRepairAt']
+        && $row['ivRequestedAt'] > $first['ivRequestedAt'] && 0 === (int)$row['ivRepairAttempts']
+);
+foreach ([ImageIntegrity::REQUESTED, ImageIntegrity::SCHEDULED] as $flag) {
+    $offReset('`ivRequested` = ' . $flag);
+    $iv->markRepairing(2, 7, 3, false);
+    $t->check("an uncounted mark keeps an ivRequested of $flag", $flag === $iv->requestedFlag(2, 7));
+}
+// After the window: serveImage() records Failed and clears it, and the next
+// mark opens a new one.
+$iv->record(2, 7, ['state' => 'failed', 'generation' => 3, 'repairAt' => null]);
+$kind = $iv->markRepairing(2, 7, 3, false);
+$row = $repairRow(2, 7);
+$t->check(
+    'an uncounted mark on a Failed copy opens a new window and is no repair',
+    false === $kind && 'pending' === $row['ivState'] && 0 === (int)$row['ivRepairAttempts']
+        && $iv->repairWindowOpen(2, 7, 60)
+);
+$offReset('`ivRepairAt` = NOW() - INTERVAL 30 MINUTE');
+$iv->markRepairing(2, 7, 4, false);
+$row = $repairRow(2, 7);
+$t->check(
+    'an uncounted mark at a new generation stores it and opens a new window',
+    4 === (int)$row['ivGeneration'] && $iv->repairWindowOpen(2, 7, 60)
+        && 0 === (int)$row['ivRepairAttempts']
+);
+$offReset('`ivRepairAt` = NOW() - INTERVAL 30 MINUTE, `ivRepairAttempts` = 3');
+$kind = $iv->markRepairing(2, 7, null, false);
+$row = $repairRow(2, 7);
+$t->check(
+    'an uncounted mark with no generation keeps the generation and the window, with no attempt',
+    false === $kind && 4 === (int)$row['ivGeneration'] && 0 === (int)$row['ivRepairAttempts']
+        && !$iv->repairWindowOpen(2, 7, 60) && $iv->repairWindowOpen(2, 7, 3600)
+);
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 7');
+$kind = $iv->markRepairing(2, 7, 3, false);
+$row = $repairRow(2, 7);
+$t->check(
+    'an uncounted mark makes the row a node lacks: Pending, DUE, a window, no attempt',
+    false === $kind && 'pending' === $row['ivState'] && 3 === (int)$row['ivGeneration']
+        && ImageIntegrity::DUE === (int)$row['ivRequested'] && null !== $row['ivRepairAt']
+        && 0 === (int)$row['ivRepairAttempts']
 );
 $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 7');
 $iv->record(2, 7, $verifiedValues, $passStart);

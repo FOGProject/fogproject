@@ -2351,9 +2351,9 @@ abstract class FOGService extends FOGBase
             }
             $testavail = array_shift($testavail);
             $allsynced = true;
-            // Set once the target is marked as repairing in this cycle
-            // (IMAGEVERIFYREPAIR), so a copy that deletes three files adds
-            // one attempt, not three.
+            // Set once the target is marked as Pending in this cycle, so a
+            // copy that deletes three files adds one attempt, not three
+            // (IMAGEVERIFYREPAIR), and is marked once with the setting off.
             $repairMarkedThisCycle = false;
             // True when a file is missing on the target or differs, so lftp
             // must run. An unconfirmed file clears $allsynced but needs no
@@ -2396,14 +2396,22 @@ abstract class FOGService extends FOGBase
                     );
                     // The copy on the target is incomplete: Pending is the
                     // true state until the transfer is verified, so it is
-                    // marked before the transfer starts (IMAGEVERIFYREPAIR,
-                    // #2429). Once for the target in a cycle. Off: as before.
+                    // marked before the transfer starts (#2429, #4321). Once
+                    // for the target in a cycle.
                     if ($repairOn) {
                         self::_markImageRepairing(
                             $Obj,
                             $StorageNode->id,
                             $repairMarkedThisCycle,
                             $StorageNode->name
+                        );
+                    } else {
+                        self::_markImageDue(
+                            $objType,
+                            $Obj,
+                            $StorageNode->id,
+                            $repairMarkedThisCycle,
+                            false
                         );
                     }
                     continue;
@@ -2440,7 +2448,7 @@ abstract class FOGService extends FOGBase
                         . ' on '
                         . $nodename
                     );
-                    // Mark before the delete (IMAGEVERIFYREPAIR): between the
+                    // Mark before the delete (#2429, #4321): between the
                     // delete and a later mark the row would still say
                     // Verified while the file is gone.
                     // The source or a pending capture may have changed since
@@ -2456,7 +2464,12 @@ abstract class FOGService extends FOGBase
                             $StorageNode->name
                         );
                     } else {
-                        self::_markImageDue($objType, $Obj, $StorageNode->id);
+                        self::_markImageDue(
+                            $objType,
+                            $Obj,
+                            $StorageNode->id,
+                            $repairMarkedThisCycle
+                        );
                     }
                     self::$FOGFTP->delete($remotefilename);
                     // The cached hash described the file just deleted.
@@ -2702,7 +2715,7 @@ abstract class FOGService extends FOGBase
                 // next full pass. A snapin or a sync file has no
                 // verification row: its row is only forgotten, and the next
                 // full pass hashes it again. That wait is accepted. The mark
-                // comes before the delete (IMAGEVERIFYREPAIR): the row must
+                // comes before the delete (#2429, #4321): the row must
                 // not say Verified while the file is gone.
                 // The source or a pending capture may have changed since the
                 // compare began (#2961): stop before the delete.
@@ -2717,7 +2730,12 @@ abstract class FOGService extends FOGBase
                         $StorageNode->name
                     );
                 } else {
-                    self::_markImageDue($objType, $Obj, $StorageNode->id);
+                    self::_markImageDue(
+                        $objType,
+                        $Obj,
+                        $StorageNode->id,
+                        $repairMarkedThisCycle
+                    );
                 }
                 self::$FOGFTP->delete($remotefilename);
                 // The recopy brings a new file. A row of the old one would
@@ -3359,22 +3377,41 @@ abstract class FOGService extends FOGBase
             . '.transfer.' . basename($nodename) . '.log';
     }
     /**
-     * Marks an image due for a check on a target node after a file of it was
-     * deleted there (#2429).
+     * Marks an image due for a check on a target node before a file of it is
+     * deleted or sent there, with IMAGEVERIFYREPAIR off (#2429, #4321).
      *
      * The node's ImageVerify serves the mark on its next 60 second look, so
      * the recopied file is hashed and compared without waiting for the full
-     * pass. A snapin or a sync item has no verification row, so it is left.
+     * pass. While Image Verify is on, the copy is also Pending, so Require
+     * Verified refuses it until that check. No attempt is counted. While it
+     * is off no check would end Pending, so the row keeps its state. A snapin
+     * or a sync item has no verification row, so it is left.
      *
-     * @param string $objType The short class name of the item.
-     * @param object $Obj     The item the replicator handles.
-     * @param int    $nodeID  The target storage node.
+     * @param string $objType         The short class name of the item.
+     * @param object $Obj             The item the replicator handles.
+     * @param int    $nodeID          The target storage node.
+     * @param bool   $markedThisCycle See _markImageRepairing().
+     * @param bool   $deletes         False for a file that is only missing on
+     *                                the target: with Image Verify off, that
+     *                                marks nothing.
      *
      * @return void
      */
-    protected static function _markImageDue($objType, $Obj, $nodeID)
-    {
+    protected static function _markImageDue(
+        $objType,
+        $Obj,
+        $nodeID,
+        &$markedThisCycle = false,
+        $deletes = true
+    ) {
         if ('Image' !== $objType) {
+            return;
+        }
+        if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') > 0) {
+            self::_markImageRepairing($Obj, $nodeID, $markedThisCycle, '', false);
+            return;
+        }
+        if (!$deletes) {
             return;
         }
         (new ImageVerificationManager())->markDue(
@@ -3383,7 +3420,7 @@ abstract class FOGService extends FOGBase
         );
     }
     /**
-     * Marks a target copy as being repaired (IMAGEVERIFYREPAIR, #2429).
+     * Marks a target copy as being replaced (#2429, #4321).
      *
      * The copy is Pending (so Require Verified refuses it while a file is
      * gone) and its repair window opens. The caller marks before it deletes
@@ -3394,12 +3431,14 @@ abstract class FOGService extends FOGBase
      * counts an attempt and writes image.repair.started. A row at an older
      * generation (or none) is the distribution of a new capture, which every
      * replica goes through: no attempt, no row (markRepairing() says which).
+     * With IMAGEVERIFYREPAIR off, $count is false: never an attempt or a row.
      *
      * @param object $Obj             The image the replicator handles.
      * @param int    $nodeID          The target storage node.
      * @param bool   $markedThisCycle Set true once the target is marked;
      *                                a later call then does nothing.
      * @param string $nodeName        The target's name, for the audit row.
+     * @param bool   $count           See markRepairing().
      *
      * @return void
      */
@@ -3407,7 +3446,8 @@ abstract class FOGService extends FOGBase
         $Obj,
         $nodeID,
         &$markedThisCycle,
-        $nodeName
+        $nodeName,
+        $count = true
     ) {
         if ($markedThisCycle) {
             return;
@@ -3416,7 +3456,8 @@ abstract class FOGService extends FOGBase
         $repair = (new ImageVerificationManager())->markRepairing(
             (int)$Obj->get('id'),
             (int)$nodeID,
-            (int)$Obj->get('generation')
+            (int)$Obj->get('generation'),
+            $count
         );
         if (!$repair) {
             return;
@@ -3634,8 +3675,8 @@ abstract class FOGService extends FOGBase
      * Has Image Verify confirmed a copy of an image at its generation?
      *
      * A row that is due says no: a file of the copy was replaced or deleted
-     * after the check (markDue() keeps the state). Its age does not count: an
-     * Expired copy was right at this generation.
+     * after the check (with Image Verify off the state stays). Its age does
+     * not count: an Expired copy was right at this generation.
      *
      * An administrator's request sets every copy of the image to Pending
      * (ImageIntegrity::request()). That says nothing about the files, so a

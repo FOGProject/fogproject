@@ -55,7 +55,9 @@ use FOG\Util\ImageIntegrity;
  * part is the group pass of the replicator.
  *
  *  - verify{due,repairing}: the mark of an image on a node T whose files the
- *    replicator changes (target rule, the item is the image).
+ *    replicator changes (target rule, the item is the image). repairing
+ *    takes a boolean count: false counts no attempt (IMAGEVERIFYREPAIR off).
+ *    Without it the mark counts.
  *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
  *    own files, so nodes of N only.
  *  - hashStore(rows): fileHashes rows of a node T (target rule with no item).
@@ -952,12 +954,14 @@ class NodeReportOps extends FOGBase
             case 'repairing':
                 $generation = $op['generation'] ?? null;
                 $generation = null === $generation ? null : self::int($generation);
-                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'generation'])
+                $count = array_key_exists('count', $op) ? $op['count'] : true;
+                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'generation', 'count'])
                     || (null === $generation && null !== ($op['generation'] ?? null))
+                    || !is_bool($count)
                 ) {
                     return self::no();
                 }
-                $repair = (bool)$manager->markRepairing($image, $node, $generation);
+                $repair = (bool)$manager->markRepairing($image, $node, $generation, $count);
                 if ($repair) {
                     // As for a record: the main server writes the row (#3443).
                     FOGService::auditRepairStarted(

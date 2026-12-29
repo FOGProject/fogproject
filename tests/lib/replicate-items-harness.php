@@ -173,7 +173,9 @@ final class ReplicateItemsHarness
             // mark is the distribution of a capture, not a repair (the real
             // answer comes from the SQL, tested in image-integrity-db).
             . "    public static \$distribute = [];\n"
-            . "    public function markRepairing(\$imageID, \$nodeID, \$generation = null) { self::\$repairing[] = [\$imageID, \$nodeID, \$generation]; self::\$events[] = 'mark'; return empty(self::\$distribute[\$imageID . '|' . \$nodeID]); }\n"
+            // $counted: the $count argument of each $repairing entry (#4321).
+            . "    public static \$counted = [];\n"
+            . "    public function markRepairing(\$imageID, \$nodeID, \$generation = null, \$count = true) { self::\$counted[] = \$count; self::\$repairing[] = [\$imageID, \$nodeID, \$generation]; self::\$events[] = 'mark'; return \$count && empty(self::\$distribute[\$imageID . '|' . \$nodeID]); }\n"
             . "    public function repairAttempts(\$i, \$n, \$g) { return self::\$attempts[\$i . '|' . \$n] ?? 0; }\n"
             // The recorded state of a copy, 'imageID|nodeID' => state. By
             // default a copy is Failed at generation 3 (the test item's).

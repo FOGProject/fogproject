@@ -51,6 +51,17 @@ class ImageVerificationManager extends FOGManagerController
      */
     const REPAIR_MAX_ATTEMPTS = 3;
     /**
+     * The time of the last mark on a row whose ivRepairAt is set (#4321).
+     *
+     * A mark inside an open window can leave ivRepairAt where it is, but
+     * every mark moves ivRequestedAt. A verify request moves it too: a pass
+     * that began before the request then writes nothing in the window, and
+     * the next look serves the request.
+     *
+     * @var string
+     */
+    const LAST_MARK_SQL = 'GREATEST(`ivRepairAt`, IFNULL(`ivRequestedAt`, `ivRepairAt`))';
+    /**
      * The friendly names record() accepts, and their columns.
      *
      * @var array
@@ -169,13 +180,13 @@ class ImageVerificationManager extends FOGManagerController
      * Only the keys in $values are written. A null value writes SQL NULL
      * (ivLastAttempt, ivLastSuccess and ivFailures take it).
      *
-     * With $unlessRepairedAfter, an existing row is changed only if its
-     * ivRepairAt is NULL or before that time (IMAGEVERIFYREPAIR, #2429). A
-     * pass that began reading at that time has read a file the replicator has
-     * since deleted, so its Verified result must not overwrite the Pending
-     * state markRepairing() set. The test is part of the one upsert, so a
-     * mark that lands between the read of the row and the write cannot be
-     * missed. A row that does not exist is created. The repair columns are
+     * With $unlessRepairedAfter, an existing row is changed only if no repair
+     * mark is open on it, or the last mark (LAST_MARK_SQL) was before that
+     * time (#2429, #4321). A pass that began reading at that time has read a
+     * file the replicator has since deleted, so its Verified result must not
+     * overwrite the Pending state markRepairing() set. The test is part of
+     * the one upsert, so a mark that lands between the read of the row and
+     * the write cannot be missed. A row that does not exist is created. The repair columns are
      * written last, so every other column is tested against the old
      * ivRepairAt.
      *
@@ -218,7 +229,7 @@ class ImageVerificationManager extends FOGManagerController
         // Strict <: a mark in the same second as the pass start cannot be
         // told from one made before the read, so the result is withheld and
         // the next look reads again (as clearRequested() does).
-        $guard = '(`ivRepairAt` IS NULL OR `ivRepairAt` < ?)';
+        $guard = '(`ivRepairAt` IS NULL OR ' . self::LAST_MARK_SQL . ' < ?)';
         // A new generation starts the repair count and the repair window over
         // (IMAGEVERIFYREPAIR, #2429): they describe the old capture. This
         // must come before the ivGeneration assignment below. MySQL and
@@ -288,7 +299,7 @@ class ImageVerificationManager extends FOGManagerController
         $st = self::$DB->link()->prepare(
             'SELECT 1 FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
-            . ' AND `ivRepairAt` IS NOT NULL AND `ivRepairAt` >= ?'
+            . ' AND `ivRepairAt` IS NOT NULL AND ' . self::LAST_MARK_SQL . ' >= ?'
         );
         $st->execute([(int)$imageID, (int)$nodeID, (string)$time]);
         return false !== $st->fetchColumn();
@@ -367,8 +378,9 @@ class ImageVerificationManager extends FOGManagerController
         return array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
     }
     /**
-     * Marks an image due for a check on a node, after the replicator
-     * recopied a file of it there (#2429).
+     * Marks an image due for a check on a node: a capture landed there, or
+     * the replicator recopied a file of it there while Image Verify is off
+     * (#2429). While Image Verify is on, the replicator uses markRepairing().
      *
      * ivRequested is 0 for nothing, ImageIntegrity::REQUESTED for an
      * administrator's request (a pass hashes every file again, and the row
@@ -410,13 +422,12 @@ class ImageVerificationManager extends FOGManagerController
         return $st->execute([(int)$imageID, (int)$nodeID]) ? $st->rowCount() : false;
     }
     /**
-     * Marks a target copy as being repaired, after the replicator deleted or
-     * recopied a file of it there (IMAGEVERIFYREPAIR, #2429).
+     * Marks a target copy as Pending, before the replicator deletes or
+     * recopies a file of it there (#2429, #4321).
      *
      * markDue() keeps the row's state, so a Verified copy stayed eligible
-     * under Require Verified while a file of it was gone. With repair on the
-     * file really is gone, so the state is Pending, which Require Verified
-     * refuses. One statement:
+     * under Require Verified while a file of it was gone. This state is
+     * Pending, which Require Verified refuses. One statement:
      *  - ivState is Pending;
      *  - ivRequested rises to DUE, and never lowers a REQUESTED or a
      *    SCHEDULED (the same IF as markDue());
@@ -435,6 +446,12 @@ class ImageVerificationManager extends FOGManagerController
      *    it, so the window closes and a Failed result can be recorded;
      *    after that the next mark is a repair, and the cap bounds them.
      *
+     * With $count false (IMAGEVERIFYREPAIR off) no limit of attempts applies.
+     * The mark is never a repair: ivRepairAttempts is 0, and a window at the
+     * image's generation always stays. A window that moved on each cycle
+     * would never close, and a transfer that always stops would show Pending
+     * for good and never Failed.
+     *
      * The count is decided inside the one upsert, so it is atomic. The kind
      * of mark that is returned comes from a read just before it. A race
      * between the two can only change which audit row the caller writes,
@@ -447,12 +464,17 @@ class ImageVerificationManager extends FOGManagerController
      *                             row's generation as it is and counts an
      *                             attempt on an existing row (a new row
      *                             starts at 0).
+     * @param bool     $count      False counts no attempt.
      *
      * @return bool True for a repair (an attempt was counted), false for the
-     *              distribution of a new capture
+     *              distribution of a new capture and for $count false
      */
-    public function markRepairing($imageID, $nodeID, $generation = null)
-    {
+    public function markRepairing(
+        $imageID,
+        $nodeID,
+        $generation = null,
+        $count = true
+    ) {
         // The main server decides the kind of mark and answers it.
         if (!NodeWrites::route(
             [
@@ -461,10 +483,11 @@ class ImageVerificationManager extends FOGManagerController
                 'image' => (int)$imageID,
                 'node' => (int)$nodeID,
                 'generation' => null === $generation ? null : (int)$generation,
+                'count' => (bool)$count,
             ],
             $result
         )) {
-            return NodeWrites::accepted($result) && !empty($result['repair']);
+            return $count && NodeWrites::accepted($result) && !empty($result['repair']);
         }
         $link = self::$DB->link();
         $req = ImageIntegrity::REQUESTED;
@@ -532,6 +555,11 @@ class ImageVerificationManager extends FOGManagerController
                 . ', `ivRepairAttempts` + 1,'
                 . ' IF(`ivGeneration` = ?, `ivRepairAttempts`, 0)),'
                 . ' `ivGeneration` = ?,';
+            if (!$count) {
+                $window = ' `ivRepairAt` = IF(`ivRepairAt` IS NOT NULL'
+                    . ' AND `ivGeneration` = ?, `ivRepairAt`, NOW()),';
+                $attempts = ' `ivRepairAttempts` = 0, `ivGeneration` = ?,';
+            }
             // Every placeholder after id and node is the generation: one in
             // VALUES, then each one in the UPDATE. Counted from the SQL, so
             // an edit to a fragment cannot leave the list out of step.
@@ -543,6 +571,9 @@ class ImageVerificationManager extends FOGManagerController
                     (int)$generation
                 )
             );
+        } elseif (!$count) {
+            $window = ' `ivRepairAt` = IFNULL(`ivRepairAt`, NOW()),';
+            $attempts = ' `ivRepairAttempts` = 0,';
         }
         $link->prepare(
             'INSERT INTO `imageVerifications`'
@@ -559,7 +590,7 @@ class ImageVerificationManager extends FOGManagerController
             . ' `ivRequested` = IF(`ivRequested` IN (' . $req . ', ' . $sched
             . '), `ivRequested`, ' . $due . ')'
         )->execute($args);
-        return $repair;
+        return $count && $repair;
     }
     /**
      * The repair attempts of one copy at one generation.
