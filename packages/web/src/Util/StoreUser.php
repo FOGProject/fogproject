@@ -190,6 +190,10 @@ final class StoreUser extends FOGBase
      *                              nothing and must not read the folder of
      *                              each image: it leaves out an image whose
      *                              own folder is the whole store
+     * @param array|null $movedPlacement for the old folder of an image that FOG
+     *                              moved: `imageID` and `nodeID`. That image
+     *                              does not count on that node, and a doubt is
+     *                              an exception. Null for a delete
      *
      * @throws StoreUnread when nobody can tell. Its code is the node ID
      * @throws \Exception  when a read of the database fails. Each time the

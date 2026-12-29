@@ -2816,7 +2816,8 @@ class StoragePaths extends FOGBase
     /**
      * Pin the source and fence Current in the transaction that creates a move
      * job. The caller holds lockImageFiles() and records the job before
-     * the transaction commits. The worker checks the mounts before copying.
+     * the transaction commits. It checked the pools and the mounts on the node
+     * before, and each step of the job checks them again.
      *
      * @return array{source: int, target: int, generation: int, path: string}
      */
@@ -2902,7 +2903,16 @@ class StoragePaths extends FOGBase
         $pools = array_column(self::poolRows($nodeID, false), null, 'id');
         $from = $row ? ($pools[self::currentMoveSource($row)] ?? null) : null;
         $to = $pools[$poolID] ?? null;
-        if (null === $from || null === $to || $from['id'] === $to['id'] || (int)$row['isExternal']) {
+        if ($row && (int)$row['isExternal']) {
+            throw new \RuntimeException(_('This is an external storage node. FOG does not move images on it.'), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        if (null === $to) {
+            throw new \RuntimeException(
+                _('This storage node does not have the storage pool that you chose. Load the page again and choose another pool.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        if (null === $from || $from['id'] === $to['id']) {
             throw new \RuntimeException(_('Choose a pool other than the current pool.'), HTTPResponseCodes::HTTP_CONFLICT);
         }
         foreach ([$from, $to] as $pool) {

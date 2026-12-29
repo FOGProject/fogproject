@@ -479,8 +479,9 @@ class StoragePools extends FOGBase
 
     /**
      * What a user reads about the older generations that this server left in a
-     * pool, and about the folders of moves. FOG does not delete them. The text names the folder of this server
-     * only: other FOG servers can use the rest of .chunks.
+     * pool, and about the folders of moves. FOG does not delete them. The text
+     * names the folder of this server only: other FOG servers can use the rest
+     * of .chunks.
      *
      * @param \FOG\Net\FOGSSH|null $ssh  From _poolSession().
      * @param array<string, mixed> $pool A row of StoragePaths::poolRows().

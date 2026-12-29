@@ -326,7 +326,33 @@ class FileDeleter extends FOGService
     public static function movedFolderUser(string $path, int $storagegroupID, $StorageNode, array $move): ?array
     {
         $binNeeds = [];
-        return self::_folderUser($path, $storagegroupID, $StorageNode, 0, $binNeeds, $move);
+        $ip = (string)$StorageNode->ip;
+        $store = (string)$StorageNode->ftppath;
+        $node = (object)[
+            'id' => (int)$StorageNode->id, 'name' => $StorageNode->name, 'ip' => $ip,
+            'storagegroupID' => $storagegroupID, 'ftppath' => $store
+        ];
+        $names = array_values(array_filter([$store, (string)$StorageNode->poolRoot], static fn (string $name): bool => $name !== ''));
+        $check = static function () use ($node, $names, $move, $path, $store, &$binNeeds): ?array {
+            if (!StoragePaths::moveCleanupMatches((int)$node->id, $names, $move)
+                || StoragePaths::currentMovePool((int)$node->id, $move['poolID']) !== $move['destination']
+            ) {
+                throw new \RuntimeException(_('The recorded storage pool of this image changed after the move, so FOG does not delete the old files. To end the move, click Keep the old files.'));
+            }
+            return StoragePaths::poolFolderUser($node, $path, $names, 0, $move)
+                ?? StoragePaths::folderNeededBy($node, $store, $path, 0, $binNeeds)
+                ?? RecycleBin::itemNeedingAt('image', $path, (int)$node->storagegroupID, $node->ip, $store, $binNeeds)
+                ?? RecycleBin::itemOverlapping('image', $path, $binNeeds)
+                ?? Image::pathOverlap($path, 0, static function (int $id, string $found) use ($move, $path): bool {
+                    // This last lookup has no node information. The actual
+                    // node references of this image are checked by StoreUser.
+                    return $id !== $move['imageID'] || $found !== StorageNode::plainPath($path);
+                });
+        };
+        $other = $check()
+            ?? StoreUser::folderUser($node->id, $ip, (int)($StorageNode->sshport ?? 0), $store, $path, 0, $binNeeds, false, $move)
+            ?? $check();
+        return null === $other ? null : ['retry' => true] + $other;
     }
     /**
      * Who needs an image folder on a node: an image that exists, one in
@@ -342,7 +368,6 @@ class FileDeleter extends FOGService
      * @param object $StorageNode    the node
      * @param int    $exceptImageID  an image that does not count, 0 for none
      * @param array  $binNeeds       as deleteOnNode()
-     * @param array|null $move       as movedFolderUser(), null for a delete
      *
      * @throws \Exception when a read fails, so the caller keeps the folder
      *
@@ -354,8 +379,7 @@ class FileDeleter extends FOGService
         int $storagegroupID,
         $StorageNode,
         int $exceptImageID,
-        array &$binNeeds,
-        ?array $move = null
+        array &$binNeeds
     ): ?array {
         $ip = (string)$StorageNode->ip;
         $store = (string)$StorageNode->ftppath;
@@ -364,29 +388,6 @@ class FileDeleter extends FOGService
             'storagegroupID' => $storagegroupID, 'ftppath' => $store
         ];
         $poolRoot = (string)($StorageNode->poolRoot ?? '');
-        if (null !== $move) {
-            $names = array_values(array_filter([$store, $poolRoot], static fn (string $name): bool => $name !== ''));
-            $check = static function () use ($node, $names, $move, $path, $store, &$binNeeds): ?array {
-                if (!StoragePaths::moveCleanupMatches((int)$node->id, $names, $move)
-                    || StoragePaths::currentMovePool((int)$node->id, $move['poolID']) !== $move['destination']
-                ) {
-                    throw new \RuntimeException(_('The moved image no longer has the verified destination placement.'));
-                }
-                return StoragePaths::poolFolderUser($node, $path, $names, 0, $move)
-                    ?? StoragePaths::folderNeededBy($node, $store, $path, 0, $binNeeds)
-                    ?? RecycleBin::itemNeedingAt('image', $path, (int)$node->storagegroupID, $node->ip, $store, $binNeeds)
-                    ?? RecycleBin::itemOverlapping('image', $path, $binNeeds)
-                    ?? Image::pathOverlap($path, 0, static function (int $id, string $found) use ($move, $path): bool {
-                        // This last lookup has no node information. The actual
-                        // node references of this image are checked by StoreUser.
-                        return $id !== $move['imageID'] || $found !== StorageNode::plainPath($path);
-                    });
-            };
-            $other = $check()
-                ?? StoreUser::folderUser($node->id, $ip, (int)($StorageNode->sshport ?? 0), $store, $path, 0, $binNeeds, false, $move)
-                ?? $check();
-            return null === $other ? null : ['retry' => true] + $other;
-        }
         $look = static function () use ($path, $storagegroupID, $node, $exceptImageID, $ip, $store, $poolRoot, &$binNeeds): ?array {
             // A queued delete that names a pool (#3128).
             $named = '' === $poolRoot ? null : StoragePaths::poolFolderUser($node, $path, [$store, $poolRoot], $exceptImageID);

@@ -669,6 +669,9 @@ class Image extends FOGController
      *
      * @param string $folder        the folder, relative to the image store
      * @param int    $exceptImageID an image that does not count, 0 for none
+     * @param callable|null $counts gets the ID and the plain path of an image
+     *                              that overlaps, and says whether it counts.
+     *                              Null when each one counts
      *
      * @throws \PDOException when the read fails, so the caller keeps the folder
      *
