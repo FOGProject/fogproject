@@ -955,7 +955,8 @@
     function moveUpdate() {
         moveStart.prop('disabled', moveActive || !moveTarget.val());
     }
-    function moveCall(sub, values) {
+    // quiet: no message. The card shows the answer.
+    function moveCall(sub, values, quiet) {
         $.apiCall('post', '../management/index.php?node=image&sub=' + sub,
             $.extend({imageid: Common.id}, values), function(err, answer) {
                 if (!move[0] || !document.body.contains(move[0])) {
@@ -967,15 +968,18 @@
                     moveActive = answer.active;
                     moveCancel.text(answer.cancel).toggleClass('d-none', !answer.cancel);
                     moveRetry.toggleClass('d-none', !answer.retry);
+                } else {
+                    // The server refuses a second move, so another try is safe.
+                    moveActive = false;
                 }
                 moveCancel.add(moveRetry).prop('disabled', false);
                 moveUpdate();
-            });
+            }, undefined, quiet);
     }
     if (move.length) {
         moveTarget.on('change', moveUpdate);
         $('#image-move-refresh').on('click', function() {
-            moveCall('currentmovestatus', {});
+            moveCall('currentmovestatus', {}, true);
         });
         moveStart.on('click', function() {
             var pair = moveTarget.val().split(':');
@@ -987,7 +991,7 @@
             moveCancel.add(moveRetry).prop('disabled', true);
             moveCall(this === moveRetry[0] ? 'retrymove' : 'cancelmove', {});
         });
-        moveCall('currentmovestatus', {});
+        moveCall('currentmovestatus', {}, true);
     }
 
     // ---------------------------------------------------------------

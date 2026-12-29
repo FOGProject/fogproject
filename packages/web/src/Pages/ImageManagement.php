@@ -3466,6 +3466,13 @@ class ImageManagement extends FOGPage
         );
     }
 
+    /**
+     * Prints the card that moves the current copy of the image to another pool
+     * of the same storage node (#3128). It offers only the nodes and the pools
+     * that the user can see.
+     *
+     * @return void
+     */
     private function _imageCurrentMove(): void
     {
         $id = (int)$this->obj->get('id');
@@ -3544,13 +3551,22 @@ class ImageManagement extends FOGPage
         $this->_postOnly(_('Move Image Status Failed'));
     }
 
+    /**
+     * Starts a move of the current copy to another pool of its storage node
+     * (#3128). FOGFileDeleter does the work.
+     *
+     * @return void
+     */
     public function movecurrentPost()
     {
         $this->_generationSub(_('Move Image Failed'), static function ($image, $id): array {
             $node = (int)filter_input(INPUT_POST, 'nodeid', FILTER_VALIDATE_INT);
             $pool = (int)filter_input(INPUT_POST, 'poolid', FILTER_VALIDATE_INT);
             ImageMoveJob::request($id, $node, $pool);
-            return [HTTPResponseCodes::HTTP_ACCEPTED, ImageMoveJob::status($id)];
+            return [HTTPResponseCodes::HTTP_ACCEPTED, ImageMoveJob::status($id) + [
+                'title' => _('Move Image'),
+                'msg' => _('FOG moves the image in the background. This page shows how far the move is.')
+            ]];
         });
     }
 
@@ -3559,7 +3575,10 @@ class ImageManagement extends FOGPage
     {
         $this->_generationSub(_('Cancel Move Failed'), static function ($image, $id): array {
             $left = ImageMoveJob::cancel($id);
-            return [HTTPResponseCodes::HTTP_OK, ['reason' => $left] + ImageMoveJob::status($id)];
+            return [HTTPResponseCodes::HTTP_OK, ['reason' => $left] + ImageMoveJob::status($id) + [
+                'title' => _('Move Image'),
+                'msg' => _('FOG ended the move.')
+            ]];
         });
     }
 
@@ -3568,10 +3587,19 @@ class ImageManagement extends FOGPage
     {
         $this->_generationSub(_('Move Image Failed'), static function ($image, $id): array {
             ImageMoveJob::retry($id);
-            return [HTTPResponseCodes::HTTP_ACCEPTED, ImageMoveJob::status($id)];
+            return [HTTPResponseCodes::HTTP_ACCEPTED, ImageMoveJob::status($id) + [
+                'title' => _('Move Image'),
+                'msg' => _('FOG starts the move again.')
+            ]];
         });
     }
 
+    /**
+     * What the card of the move shows (#3128). The page asks for it with no
+     * message, so the answer has no title and msg.
+     *
+     * @return void
+     */
     public function currentmovestatusPost()
     {
         $this->_generationSub(_('Move Image Status Failed'), static function ($image, $id): array {
