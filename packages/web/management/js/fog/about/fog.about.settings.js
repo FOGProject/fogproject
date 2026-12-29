@@ -192,6 +192,8 @@
     opts[$(el).attr('name')] = val;
     $.apiCall(method, saveAction, opts, function(err) {
       if (err) {
+        // As in $.checkItemUpdate(): the server changed nothing.
+        el.checked = !el.checked;
         return;
       }
       maybeNudgeRefresh(el);

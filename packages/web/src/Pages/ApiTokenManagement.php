@@ -147,7 +147,7 @@ class ApiTokenManagement extends FOGPage
             [],
             [],
             [],
-            ['width' => 22]
+            []
         ];
 
         // Destructive left, commit right, one primary and it is the

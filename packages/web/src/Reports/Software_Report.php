@@ -231,7 +231,12 @@ class Software_Report extends ReportManagement
                 'status' => $statusLabels[(string)($row['status'] ?? '')]
                     ?? (string)($row['status'] ?? ''),
                 'code' => (string)($row['code'] ?? ''),
-                'checked' => (string)($row['checked'] ?? '')
+                'checked' => self::storedStamp($row['checked'] ?? '', true),
+                'checked__display' => self::storedStamp(
+                    $row['checked'] ?? '',
+                    true,
+                    true
+                )
             ];
         }
 

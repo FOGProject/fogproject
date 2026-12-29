@@ -291,6 +291,33 @@ $t->check(
 );
 $t->check('report: not truncated', false === $payload['truncated']);
 
+// The date is in the zone and the format of the person (#4401). hdhDate is a
+// DATETIME, so one from before the move to UTC is in the old zone of the
+// server. This boundary is after the stored value for that reason.
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_displayTimeZone',
+    new \DateTimeZone('America/Chicago')
+);
+FogTestHarness::setStatic('FOGBase', '_displayTimeFormat', 'mdy12');
+FogTestHarness::setStatic('FOG\Base\StorageEpoch', '_row', [
+    'seBoundary' => '2027-01-01 00:00:00',
+    'seZone' => 'Asia/Tokyo',
+    'seDbZone' => 'SYSTEM',
+    'seSchema' => '1'
+]);
+$dates = [];
+foreach ($ref->invoke($report)['data'] as $r) {
+    if (false !== strpos($r['hostLink'], 'two')) {
+        $dates = [$r['date'] ?? null, $r['date__display'] ?? null];
+    }
+}
+$t->check(
+    'report: the date is in the zone and format of the person: '
+    . json_encode($dates),
+    ['2026-12-01 17:00:00', '12/01/2026 5:00:00 PM CST'] === $dates
+);
+
 // The same query path, scoped. A plugin boundary answers API_SCOPE_WHERE with
 // a fragment on the id expression the report passes, as host-overview.test.php
 // injects its fragment. Host 9 is failing and out of scope, so it must be
