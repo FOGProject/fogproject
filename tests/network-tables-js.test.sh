@@ -6,7 +6,7 @@
 # DataTables and Bootstrap on a DOM (jsdom), on the HTML and the rows that
 # NetworkManagement makes. Only the server is a stand-in. It checks that:
 #  - no row has a button, and the buttons below follow the ticked rows;
-#  - Select All never ticks a Primary row;
+#  - Select All never ticks a Primary row, and the page says why (#4298);
 #  - addresses and numbers sort by value;
 #  - Delete posts one row at a time, a refusal does not stop the next one, and
 #    Cancel and a server that does not answer stop the rest;
@@ -68,6 +68,9 @@ foreach (['FOGBase', 'Authorization'] as $class) {
 }
 FogTestHarness::setStatic('Authorization', '_registry', null);
 
+// This computer has one interface.
+eval('namespace FOG\Net; function net_get_interfaces() { return ["eth0" => ["up" => true, "unicast" => ['
+    . '["address" => "192.0.2.10", "netmask" => "255.255.255.0"]]]]; }');
 /** A row of networkScopes. */
 $scope = static function (int $id, string $name, array $more): array {
     return $more + [
@@ -169,6 +172,11 @@ $scopeModals = $call('_scopeModals', ['NET_interface' => 'no-such-if'], [7 => ['
     5 => ['name' => 'n5', 'group' => 'g', 'address' => '10.0.0.5'],
     6 => ['name' => 'n6', 'group' => 'g', 'address' => '10.0.0.6']
 ], false, [3 => 'g']);
+$out['hints'] = [
+    'form' => $call('_primaryRowHint', ['DHCP_enabled' => 'yes', 'DHCP_engine' => 'kea'], true),
+    'no form' => $call('_primaryRowHint', ['DHCP_enabled' => 'no'], true),
+    'no form plain' => $call('_primaryRowHint', ['DHCP_enabled' => 'no'], false)
+];
 $modals = $call('_reservationModals', true, true);
 $out['edit'] = [
     'scopes' => $wrap(
@@ -190,6 +198,21 @@ $out['rows'] = [
     'reservations' => $call('_reservationRows'),
     'dnsRecords' => $call('_dnsRecordRows')
 ];
+// The whole page on a master node, for a user who may edit: the one storage
+// node has the address of this computer.
+$rowsOnly = $db->responder;
+$db->responder = static function ($sql) use ($rowsOnly) {
+    if (0 === strpos($sql, 'SELECT `ngmID` FROM `nfsGroupMembers`')) {
+        return [['ngmID' => 4]];
+    }
+    return 0 === strpos($sql, 'SELECT `ngmHostname` FROM `nfsGroupMembers`')
+        ? [['ngmHostname' => '192.0.2.10']] : $rowsOnly($sql);
+};
+$out['master'] = $call('netscopes');
+file_put_contents(FOG_BASE_DIR . '/.fognetwork', "DHCP_enabled='no'\n");
+$out['master no form'] = $call('netscopes');
+$all('settings.view');
+$out['master view'] = $call('netscopes');
 while (ob_get_level()) {
     ob_end_clean();
 }
@@ -371,6 +394,35 @@ async function open(kind, opts) {
     await settle(10);
     same(kind + ': and a click ticks nothing', 0, p.$('tr.selected').length);
   }
+
+  // ------------------------------------------------ why Primary has no tick
+  const FORM = 'The Primary row is the network of this server. You change it on the Settings page, so you cannot select it here.';
+  const NO_FORM = 'The Primary row is the network of this server. The installer sets it, so you cannot select it here.';
+  p = await open('scopes');
+  same('the sentence links the Settings page',
+    FORM.replace('Settings page', '<a href="?node=network&amp;sub=netsettings">Settings page</a>'), pages.hints.form);
+  same('with no form on that page it names the installer, and has no link', [NO_FORM, NO_FORM], [pages.hints['no form'], pages.hints['no form plain']]);
+  same('each Primary row has it as its title, and an added scope has none', [FORM, FORM, undefined, undefined],
+    ['scopePrimary', 'scopePrimary6', '1', '4'].map(function(id) { return p.tr(id).attr('title'); }));
+  // The page itself.
+  const sentences = function(name) {
+    return (pages[name].match(/<p>The Primary row.*?<\/p>/g) || []).map(function(text) { return text.slice(3, -4); });
+  };
+  same('who may edit reads the right one of them, above the table, and once',
+    [[pages.hints.form], [NO_FORM], [], true],
+    [sentences('master'), sentences('master no form'), sentences('master view'),
+      pages.master.indexOf('<p>The Primary row') < pages.master.indexOf('id="scopesTable"')]);
+  p = await open('scopes', {html: pages.master});
+  same('and the titles are there', FORM, p.tr('scopePrimary').attr('title'));
+  await p.tick('scopePrimary', 1);
+  same('an added scope can be selected', [1], p.ticked());
+  p.click('.buttons-select-none');
+  p.api().ajax.reload(null, false);
+  await settle();
+  same('the title is there after a new load too', FORM, p.tr('scopePrimary').attr('title'));
+  p = await open('scopes', {html: pages.view.scopes});
+  same('a user who may only view gets no sentence and no title', [0, undefined],
+    [/The Primary row/.test(p.$('#scopes').text()) ? 1 : 0, p.tr('scopePrimary').attr('title')]);
 
   // ------------------------------------------------------- sorting by value
   p = await open('reservations');

@@ -891,6 +891,28 @@ Three consequences worth remembering:
   (primary)]`, where green marks a genuinely different operation. The rule is
   "clearly different", not "always secondary".
 
+### Lists are standard tables
+
+A list of rows on a page is a `registerTable()` table, so that each list has the
+same search, sort, column menu, header and scroll box.
+
+A list that the server prints uses `self::listTable()` (`FOGPageRender`), and
+`FOGPage::listTable()` from outside a page. `fogStartLists()` starts it on each
+page load, so the page needs no script for it. A script that replaces a part of a
+page destroys the old table first, and then calls `fogStartLists(root)`.
+
+- The caller escapes `$rows`. `listTable()` escapes the headings.
+- A column whose text does not sort by itself (a date, a speed, an address) has
+  `data-order` in **every** cell, also an empty one: DataTables reads the first
+  row only. When its cells hold markup, every cell also has `data-search` with
+  the plain text.
+
+These can be plain: a table with a fixed few label and value rows, a form, a
+matrix of checkboxes, a small table in a dialog or in an Overview pane, and a
+child row.
+
+Code of several lines on a page is `<pre><code>`.
+
 ### Create-and-associate on association tabs
 
 Any tab that associates a thing should also let you *create* that thing without
