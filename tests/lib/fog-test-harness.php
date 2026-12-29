@@ -194,6 +194,7 @@ class FogFakePdo
             'legacyFtpPath' => '/images',
             'isExternal' => 0,
             'imageID' => null,
+            'moving' => null,
             'defaultPath' => null,
         ]], $this->bindLog, $sql);
     }

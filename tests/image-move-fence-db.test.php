@@ -8,7 +8,7 @@
  *  1. Each delete of the image is refused, and so is a mass delete with it.
  *  2. A new path is refused. A save of another field works.
  *  3. The pool that holds the image cannot be turned off.
- *  4. A restore from Recently Deleted has no fence.
+ *  4. A restored image has no fence, and a restored storage node has none.
  *
  * tests/deploy-pool-admission-db.test.php has the deploys.
  *
@@ -267,5 +267,28 @@ $got = wedAsk(static function () use ($id) {
 });
 $places = $one("SELECT CONCAT_WS(':', `ionImageID`, `ionPathID`, `ionMoving`) FROM `imageOnNode` ORDER BY 1");
 $t->check('4 a restored image is in its pool, with no fence: ' . $short([$isKept, $got, $places]), $isKept && true === $got && '3:7:0,4:7:0' === $places);
+
+// A storage node can be deleted during a move, so its saved copy has the fence.
+foreach (['storageNodePaths' => 'snpNodeID', 'imageOnNode' => 'ionNodeID'] as $table => $column) {
+    $pdo->exec(
+        "ALTER TABLE `$table` ADD CONSTRAINT `fk_{$table}_$column` FOREIGN KEY (`$column`)"
+        . ' REFERENCES `nfsGroupMembers` (`ngmID`) ON DELETE CASCADE'
+    );
+}
+$seed();
+$pdo->exec('UPDATE `imageOnNode` SET `ionMoving` = 1');
+$got = $http('DELETE', '/fog/storagenode/1');
+$copy = json_decode($one('SELECT `doSnapshot` FROM `deletedObjects`'), true);
+$isKept = [1, 1] === array_map('intval', array_column($copy['tables']['imageOnNode'] ?? [], 'ionMoving'));
+$t->check(
+    '4 a storage node is deleted during a move, and the copy has the fence: ' . $short($got),
+    $got[0] < 300 && $isKept && '' === $one('SELECT `ionImageID` FROM `imageOnNode`')
+);
+$id = (int)$one('SELECT `doID` FROM `deletedObjects`');
+$got = wedAsk(static function () use ($id) {
+    return 'storagenode' === RecycleBin::changeGeneric($id, true, 'storagenode')['type'];
+});
+$places = $one("SELECT CONCAT_WS(':', `ionImageID`, `ionPathID`, `ionMoving`) FROM `imageOnNode` ORDER BY 1");
+$t->check('4 a restored storage node has its images, with no fence: ' . $short([$got, $places]), true === $got && '3:7:0,4:7:0' === $places);
 
 $t->finish();

@@ -893,6 +893,9 @@ class RecycleBin extends FOGBase
                 if ('image' === $type) {
                     // No move can run for an image that was deleted (#3128).
                     self::$DB->query('UPDATE `imageOnNode` SET `ionMoving` = 0 WHERE `ionImageID` = :id', [], [':id' => $objectID]);
+                } elseif ('storagenode' === $type) {
+                    // Nor on a storage node that was deleted.
+                    self::$DB->query('UPDATE `imageOnNode` SET `ionMoving` = 0 WHERE `ionNodeID` = :id', [], [':id' => $objectID]);
                 }
                 // The type, for the notes that only one type has (D6, D8).
                 $report['type'] = $type;
