@@ -135,9 +135,9 @@ class HostFirmware extends FOGController
      * FogSha256. When at least one kept device has a `Releases` key, $offers
      * is set to the offer rows, keyed by common name, which may be an empty
      * list: the caller then replaces the host's offer rows. Otherwise $offers
-     * is null and the caller leaves them alone. An entry whose FogCab fails
-     * FirmwareCache::CAB_NAME or whose FogSha256 fails FirmwareCache::SHA256
-     * is dropped.
+     * is null and the caller drops only the installed ones. An entry whose
+     * FogCab fails FirmwareCache::CAB_NAME or whose FogSha256 fails
+     * FirmwareCache::SHA256 is dropped.
      *
      * @param string     $json   the fwupdtool output
      * @param array|null $offers the offer rows, or null with no Releases key

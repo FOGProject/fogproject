@@ -42,7 +42,8 @@ use FOG\Util\FirmwareObservation;
  *
  * A Firmware Update post may carry a `Releases` list for each device, the
  * releases FOS was offered. They replace the host's firmwareOffer rows in the
- * same transaction as the device rows (#2457, phase 3).
+ * same transaction as the device rows (#2457, phase 3). A post without one
+ * drops only the offers that are now installed (#4335).
  *
  * A temporary maintenance host (#3146) posts its boot proof instead of a
  * report token, and `maintenance_status` for an availability task.

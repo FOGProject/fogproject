@@ -267,6 +267,10 @@ msgid "%1$s AND %2$s"
 msgstr "%2$s 上の %1$s"
 
 #, php-format
+msgid "%1$s becomes the master of this group. FOG then copies the images and snapins of %1$s to the other nodes of the group. Files that differ there are replaced, and files that %1$s does not have can be deleted there. Captures also go to %1$s. Make sure that %1$s has all images and snapins of this group."
+msgstr ""
+
+#, php-format
 msgid "%1$s becomes the primary group. FOG copies this snapin from %1$s to the other groups and replaces their file. Make sure that %1$s has the right file."
 msgstr ""
 
@@ -386,6 +390,11 @@ msgstr "%2$s 上の %1$s: %3$s"
 #, fuzzy, php-format
 msgid "%1$s via %2$s"
 msgstr "%2$s 上の %1$s"
+
+#. translators: 1: the name of a line in a graph, 2: a day
+#, fuzzy, php-format
+msgid "%1$s, %2$s"
+msgstr "%1$s: %2$s"
 
 #, php-format
 msgid "%1$s/min (multicast: shared by every host in the session), link %2$d Mb/s, %3$s"
@@ -1920,7 +1929,7 @@ msgstr ""
 msgid "A newer version of FOG saved this item. This version cannot restore it."
 msgstr ""
 
-msgid "A node checks its images on a schedule. Verify Image asks every node to check this image again now."
+msgid "A node checks its images on a schedule. Verify Image asks each enabled node to check this image again now. Click Refresh to see the result."
 msgstr ""
 
 msgid "A page of results."
@@ -2035,6 +2044,10 @@ msgid "A registration profile manages the networks of this menu entry."
 msgstr "ストレージノードの追加に失敗しました！"
 
 msgid "A relay scope is a routed network. A DHCP relay forwards the requests of its clients to this server. A direct scope is a network on a local interface of this server."
+msgstr ""
+
+#, php-format
+msgid "A request can add at most %d ids to this list."
 msgstr ""
 
 #, php-format
@@ -2299,6 +2312,9 @@ msgstr "この名前のストレージノードは既に存在します！"
 
 msgid "A storage node always belongs to exactly one storage group. Adding a node here MOVES it into this group from wherever it is now; a group with no nodes left is fine. To take a node out of this group, add it to the group it should be in instead."
 msgstr "ストレージノードは必ず 1 つのストレージグループに所属します。ここでノードを追加すると、現在所属しているグループからこのグループへ移動します。移動元のグループにノードがなくなっても問題ありません。このグループからノードを外すには、移動先のグループにそのノードを追加してください。"
+
+msgid "A storage node did not answer in time, so FOG could not check whether two storage groups use one image store, and it did not refuse the change. The Storage Pools tab of a storage node shows the state of its image stores."
+msgstr ""
 
 #, fuzzy
 msgid "A storage node is required"
@@ -3607,6 +3623,9 @@ msgstr "論理セクターサイズが異なるディスクにイメージを展
 msgid "An image cannot be moved to another pool."
 msgstr "ファイルを読み取れません"
 
+msgid "An image folder that is also the image store of a node in another storage group answers `request.conflict`. Put both nodes in one storage group, or use another folder."
+msgstr ""
+
 #, fuzzy
 msgid "An image has no newest copy in a storage pool"
 msgstr "ファイルまたはパスにアクセスできません"
@@ -3629,11 +3648,19 @@ msgstr "この名前のイメージは既に存在します！"
 msgid "An image operating system is required"
 msgstr "イメージのオペレーティングシステムは必須です"
 
+#, php-format
+msgid "An image or a storage node that can need %1$s on the storage node %2$s changed during the check, so FOG checks the folder again later."
+msgstr ""
+
 msgid "An image partition type is required"
 msgstr "イメージのパーティション形式は必須です"
 
 msgid "An image path is required"
 msgstr "イメージのパスは必須です"
+
+#, fuzzy
+msgid "An image store in another storage group has the same ID."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
 msgid "An image type is required"
 msgstr "イメージの種類は必須です"
@@ -3665,6 +3692,10 @@ msgstr ""
 
 msgid "An image with this name already exists!"
 msgstr "この名前のイメージは既に存在します！"
+
+#, fuzzy, php-format
+msgid "An import takes at most %d rows."
+msgstr "最初のデバイスから起動します"
 
 msgid "An independent FOG server that holds an image transfer token can pull this image."
 msgstr ""
@@ -3734,6 +3765,10 @@ msgstr "有効な %s 名を入力してください"
 
 msgid "Another FOG server whose token has the snapin transfer permission can download this file."
 msgstr ""
+
+#, fuzzy
+msgid "Another ID"
+msgstr "有効な %s 名を入力してください"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
@@ -4395,6 +4430,10 @@ msgstr "関連付け"
 msgid "Assuming this is the intended host to resolve the MAC conflict"
 msgstr "MAC アドレスの競合を解決する対象として、このホストが意図されたものとみなします"
 
+#, php-format
+msgid "At most %d rows, without the header row."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "At most the first %d problems."
 msgstr "最初のデバイスから起動します"
@@ -4747,6 +4786,9 @@ msgstr "ブートメニューの表示順を保存しました！"
 #, fuzzy
 msgid "Boot options"
 msgstr "ブートオプション"
+
+msgid "Both groups use one folder, and a delete in one removes the images of the other."
+msgstr ""
 
 #, fuzzy
 msgid "Bound to Remote FOG host"
@@ -7699,6 +7741,9 @@ msgstr "メニューに表示しない"
 msgid "Do not use the files in %s. Their iPXE cannot trust a private CA. It stops at the boot menu with \"Permission denied\"."
 msgstr ""
 
+msgid "Do this only when the disk of this folder is new, or when it was replaced. If the share is only not mounted now, FOG would take the empty folder for the image store, and a delete could remove images that another storage node still needs. Is the right disk mounted now?"
+msgstr ""
+
 msgid "Documentation"
 msgstr "ドキュメント"
 
@@ -8579,6 +8624,10 @@ msgstr ""
 msgid "FOG cannot check a storage node that you cannot see. Ask an administrator."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "FOG cannot check the ID of the image store %1$s on the storage node %2$s: %3$s"
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
 msgid "FOG cannot confirm the capture pool over SSH. Check that the pool is mounted, that its SFTP alias names the same folder, and that the storage account of the node can run commands."
 msgstr ""
 
@@ -8598,6 +8647,9 @@ msgstr ""
 msgid "FOG cannot open %1$s on the storage node %2$s. Give the FOG user of that node read access to it."
 msgstr ""
 
+msgid "FOG cannot prove that this is still the same image store, so it does not write the ID again. Check that the disk is mounted, also on the other storage nodes that use this store."
+msgstr ""
+
 #, php-format
 msgid "FOG cannot read %1$s on the storage node %2$s. Check its permissions."
 msgstr ""
@@ -8605,9 +8657,25 @@ msgstr ""
 msgid "FOG cannot read a filesystem UUID for this folder. Check the filesystem of its disk on the node."
 msgstr ""
 
+#, php-format
+msgid "FOG cannot read or write the .fog-store-id file of the image store %1$s on the storage node %2$s, so the store has no ID. Check that the user of the storage node can write in that folder, and that .fog-store-id is no folder."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot read the .fog-store-id.copy file of the image store %1$s on the storage node %2$s. It can have the ID of this store, so FOG gives the store no new ID now. Check that the user of the storage node can read that file."
+msgstr ""
+
 #, fuzzy
 msgid "FOG cannot read the list of editions in image.wim."
 msgstr "イメージが有効ではないためタスクを作成できません"
+
+#, fuzzy
+msgid "FOG cannot read this folder. Check that the user of the storage node can read it."
+msgstr "この名前のロールは既に存在します！"
+
+#, php-format
+msgid "FOG cannot read which image store is at %1$s on the storage node %2$s, so an image can still need this folder. Check that the node is on, that its disk is mounted and that FOG can read that folder."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "FOG cannot record the file name %s"
@@ -8631,6 +8699,22 @@ msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine
 msgstr ""
 
 #, php-format
+msgid "FOG cannot tell whether %1$s on the storage node %2$s and %3$s on the storage node %4$s are one folder: FOG knows both by the same image store ID. FOG checks this before a delete. Check that both disks are mounted. If they are two folders, delete the .fog-store-id file and the .fog-store-id.copy file in the one that is no image store."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot tell whether another image still needs %1$s on the storage node %2$s. The FOG log has the reason. FOG checks again before it deletes the files."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot tell whether another image still needs %1$s on the storage node %2$s: it cannot read the image folder of a storage node that you cannot see. Ask an administrator."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot tell whether another image still needs %1$s on the storage node %2$s: it cannot read the image folder of the storage node %3$s. Check that this node is on and that its disk is mounted."
+msgstr ""
+
+#, php-format
 msgid "FOG cannot tell whether another storage node is the same machine as %2$s and still needs %1$s. The FOG log names that storage node. Correct its address first."
 msgstr ""
 
@@ -8638,10 +8722,35 @@ msgid "FOG cannot tell whether another storage node is the same machine as the o
 msgstr ""
 
 #, php-format
+msgid "FOG cannot tell whether another storage node uses %1$s on the storage node %2$s: too many folders have the files of an image store. The FOG log names one. In each folder that is no image store, delete the .fog-store-id file and the .mntcheck file."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot tell whether another storage node uses %1$s on the storage node %2$s: two folders have the same image store ID in their .fog-store-id file. The FOG log names both. If they are not the same folder, delete the .fog-store-id file and the .fog-store-id.copy file in the one that is no image store."
+msgstr ""
+
+#, php-format
 msgid "FOG cannot tell whether the storage node %1$s is on the same machine. Correct the address of storage node %1$s first."
 msgstr ""
 
+msgid "FOG cannot tell whether this is one folder or a copy. Check that both disks are mounted."
+msgstr ""
+
 msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
+msgstr ""
+
+msgid "FOG cannot write .fog-store-id. Check the rights, and that it is no folder."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot write a file in %1$s on the storage node %2$s or in %3$s on the storage node %4$s, so it cannot tell whether they are one folder. Both have the same image store ID."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot write the .fog-store-id.copy file in the image store %1$s on the storage node %2$s. Without it, FOG cannot write the ID again when the .fog-store-id file is lost. Check that the user of the storage node can write in that folder, and that .fog-store-id.copy is no folder."
+msgstr ""
+
+msgid "FOG cannot write the second copy of the ID. Without it, FOG cannot write the ID again when the .fog-store-id file is lost. Check that the user of the storage node can write in this folder, and that .fog-store-id.copy is no folder."
 msgstr ""
 
 #, fuzzy
@@ -8668,6 +8777,10 @@ msgid "FOG could not check whether an image in Recently Deleted has its files in
 msgstr ""
 
 #, php-format
+msgid "FOG could not check whether two storage groups use one image store: %s"
+msgstr ""
+
+#, php-format
 msgid "FOG could not delete %1$s on %2$s. The log of the file delete queue says why. FOG tries again each minute."
 msgstr ""
 
@@ -8686,6 +8799,10 @@ msgstr ""
 msgid "FOG could not read the folder %1$s of the storage node %2$s, so it cannot tell whether the new folder overlaps it."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "FOG could not read the state of an image store: %s"
+msgstr "グループのマッピングを読み取れませんでした"
+
 #, fuzzy
 msgid "FOG could not read the state of this pool."
 msgstr "グループのマッピングを読み取れませんでした"
@@ -8694,6 +8811,9 @@ msgid "FOG could not record who the accounts belong to, so it did not remove the
 msgstr ""
 
 msgid "FOG could not set the domain of every LDAP server now."
+msgstr ""
+
+msgid "FOG could not write a new ID in this folder, so it keeps the old record. Check that the right disk is mounted, and that the user of the storage node can write in this folder. Then refresh the list."
 msgstr ""
 
 msgid "FOG deletes archived generations on a disabled storage node when that node is enabled again."
@@ -8804,6 +8924,12 @@ msgstr " | これはマスターノードではありません"
 msgid "FOG found no link to remove. Load the page again."
 msgstr "%s を削除できませんでした。"
 
+msgid "FOG gives each folder that holds images an ID. By this ID it sees that two storage nodes use one folder, and that a disk is not mounted."
+msgstr ""
+
+msgid "FOG gives it an ID in the next pass."
+msgstr ""
+
 #, php-format
 msgid "FOG got a new SSH host key for %s. FOG does not sign in to a server with the new key before a user accepts it."
 msgstr ""
@@ -8868,6 +8994,13 @@ msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
 msgstr ""
 
 msgid "FOG needs {name} for the boot menu."
+msgstr ""
+
+#, fuzzy
+msgid "FOG reads the folders now."
+msgstr "FOG サーバーは次のフォルダーを既定で使用します"
+
+msgid "FOG records its ID in the next pass."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -8958,6 +9091,10 @@ msgstr "FOG は、Web サーバー、暗号化された FOG クライアント�
 
 msgid "FOG uses the address in the network of the client for image deploys and captures over NFS. Add the network under Network Management."
 msgstr ""
+
+#, fuzzy
+msgid "FOG uses this folder as a new image store now."
+msgstr "イメージが有効ではないためタスクを作成できません"
 
 #, php-format
 msgid "FOG waits until the storage nodes delete these archived generations: %s. FOGImageVerify does this in its next pass, which can take an hour or more."
@@ -9428,6 +9565,11 @@ msgstr "フィルター"
 #, php-format
 msgid "Filter operators on %s are not supported on this route. Use the list or count route."
 msgstr ""
+
+#. translators: 1: the title of a graph, 2: the name of a part of it
+#, fuzzy, php-format
+msgid "Filter: %1$s: %2$s."
+msgstr "%1$s: %2$s"
 
 #, fuzzy
 msgid "Filters"
@@ -10621,6 +10763,10 @@ msgid "Host names that people also open this server with, one per line, as the b
 msgstr ""
 
 #, fuzzy
+msgid "Host not allowed"
+msgstr "パスは許可されていません"
+
+#, fuzzy
 msgid "Host released."
 msgstr "割り当て済みホスト"
 
@@ -10791,6 +10937,9 @@ msgstr "ID"
 msgid "ID %d"
 msgstr ""
 
+msgid "ID lost"
+msgstr ""
+
 msgid "IP"
 msgstr "IP"
 
@@ -10923,6 +11072,9 @@ msgid "If the disk uses BitLocker, save the recovery key first. New Secure Boot 
 msgstr ""
 
 msgid "If the new subnet contains the address you connect from, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
+msgstr ""
+
+msgid "If the node was the master there, choose a new master for the group that it leaves."
 msgstr ""
 
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
@@ -11181,6 +11333,18 @@ msgstr "イメージのストレージグループ"
 msgid "Image Storage Group Associations"
 msgstr "イメージとストレージグループの関連付け"
 
+#, fuzzy
+msgid "Image Store Change Fail"
+msgstr "シャットダウン"
+
+#, fuzzy
+msgid "Image Store Change Success"
+msgstr "ソフトウェアを作成しました"
+
+#, fuzzy
+msgid "Image Store Read Fail"
+msgstr "イメージの作成に失敗しました"
+
 msgid "Image Task Completed"
 msgstr "イメージタスクが完了しました"
 
@@ -11312,6 +11476,10 @@ msgstr "スナップインレプリケーション"
 
 msgid "Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file."
 msgstr ""
+
+#, fuzzy
+msgid "Image stores"
+msgstr "イメージ履歴"
 
 msgid "Image to deploy"
 msgstr "展開するイメージ"
@@ -12112,6 +12280,9 @@ msgstr "ファイルまたはパスにアクセスできません"
 msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
+msgid "It is a copy. To make it a store of its own, delete .fog-store-id and .fog-store-id.copy in this folder, then click the button."
+msgstr ""
+
 msgid "It is in no site. You cannot see it until an administrator puts it in a site that you are in."
 msgstr ""
 
@@ -12227,7 +12398,7 @@ msgstr ""
 msgid "Keep one session"
 msgstr "新しいセッションタスクを作成"
 
-msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
+msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1). More than 100 names answer 400 `validation.invalid` (422 on /api/v1)."
 msgstr ""
 
 #, fuzzy
@@ -13251,6 +13422,10 @@ msgstr ""
 msgid "Make default"
 msgstr "既定に設定"
 
+#, fuzzy
+msgid "Make master"
+msgstr "マスター"
+
 msgid "Make primary"
 msgstr "プライマリに設定"
 
@@ -13653,6 +13828,10 @@ msgid "More install examples"
 msgstr "その他のインストール例"
 
 #, php-format
+msgid "More than %1$d folders have the files of an image store, so FOG cannot check them all. One is %2$s on the storage node %3$s. In each folder that is no image store, delete the .fog-store-id file and the .mntcheck file."
+msgstr ""
+
+#, php-format
 msgid "More than %s rows match this range. Everything below covers the first %s only -- narrow the dates for exact figures."
 msgstr "この期間に一致する行は %s 件を超えています。以下の集計は先頭の %s 件のみを対象としています。正確な数値を確認するには、日付の範囲を絞り込んでください。"
 
@@ -14031,6 +14210,10 @@ msgstr "ID %2$s の %1$s は存在しません"
 msgid "No %1$s on %2$s (is the image disk mounted?), so FOG cannot tell whether %3$s is gone. Will retry on the next cycle."
 msgstr ""
 
+#, fuzzy
+msgid "No .mntcheck file"
+msgstr "該当するフィルターがありません"
+
 msgid "No Action"
 msgstr "操作なし"
 
@@ -14047,6 +14230,9 @@ msgid "No FOG Client has checked in with a key yet."
 msgstr ""
 
 msgid "No FOS release is published for this selection."
+msgstr ""
+
+msgid "No ID"
 msgstr ""
 
 msgid "No Image specified"
@@ -14607,6 +14793,10 @@ msgstr "見つかりません"
 msgid "No scope has this name."
 msgstr "個人設定を保存しました。"
 
+#, fuzzy
+msgid "No second copy"
+msgstr "秒前"
+
 msgid "No secret has this name. Use Add secret."
 msgstr "指定した名前のシークレットは登録されていません。新規登録する場合は「シークレットを追加」ボタンを選択してください。"
 
@@ -14746,9 +14936,6 @@ msgstr "指定した ID のプラグインは存在しません。"
 #, fuzzy
 msgid "No storage nodes"
 msgstr "ストレージノード"
-
-msgid "No storage nodes assigned to this storage group"
-msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
 msgid "No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool."
 msgstr ""
@@ -15070,6 +15257,10 @@ msgstr "未確認です。この証明書の登録用に MokManager が開かれ
 msgid "Not converted:"
 msgstr "未記録"
 
+#, fuzzy, php-format
+msgid "Not copied to this storage node since %1$s: %2$s"
+msgstr "権限を付与した対象を記録できませんでした"
+
 #, php-format
 msgid "Not deleted: %1$s. %2$s"
 msgstr ""
@@ -15104,6 +15295,10 @@ msgstr ""
 
 #, php-format
 msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it."
+msgstr ""
+
+#, php-format
+msgid "Not deleting image folder %1$s on %2$s: it has too many folders or folder levels in it, so FOG cannot check that it holds no image store. Before you delete the folder by hand, check that no storage node uses a folder in it."
 msgstr ""
 
 #, php-format
@@ -15541,6 +15736,9 @@ msgstr "OAuth クライアントを更新しました"
 msgid "OAuth client created!"
 msgstr "OAuth クライアントを作成しました！"
 
+msgid "OK"
+msgstr ""
+
 msgid "OS"
 msgstr "OS"
 
@@ -15816,6 +16014,9 @@ msgstr ""
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr "キャンセルできるのは、キュー待ちまたは実行中のタスクだけです。既に完了・キャンセル・失敗したタスクを指定した場合、実行していない操作を成功と報告する代わりに 409 を返します。"
 
+msgid "Only a user who can edit this storage node sees the state of its image stores."
+msgstr ""
+
 #, fuzzy
 msgid "Only a user with full access can accept the SSH host key of a storage node."
 msgstr "キャッチオールサイトを作成できませんでした"
@@ -15867,6 +16068,10 @@ msgstr ""
 
 msgid "Only a user with full access can upload a plugin."
 msgstr ""
+
+#, fuzzy
+msgid "Only a user with full access can use a folder as a new image store."
+msgstr "キャッチオールサイトを作成できませんでした"
 
 msgid "Only administrators may use it until the plugin declares a permission for the route."
 msgstr "プラグインがこのルートの権限を宣言するまでは、管理者のみ使用できます。"
@@ -19034,10 +19239,6 @@ msgstr "検索範囲"
 msgid "Search boot media"
 msgstr "該当するユーザーが存在しません。"
 
-#, fuzzy
-msgid "Search by image, source or destination"
-msgstr "ストレージグループ"
-
 msgid "Search every class at once"
 msgstr "すべてのクラスを一括検索"
 
@@ -19218,6 +19419,10 @@ msgstr "実行するスナップインを選択"
 msgid "Select a boot media to see its summary."
 msgstr "有効なイメージを選択してください"
 
+#, fuzzy
+msgid "Select a certificate first"
+msgstr "証明書の有効期限"
+
 msgid "Select a cron type"
 msgstr "cron の種類を選択してください"
 
@@ -19351,6 +19556,10 @@ msgstr "イメージが有効ではありません"
 msgid "Select one name"
 msgstr "イメージを選択"
 
+#, fuzzy
+msgid "Select one node of this group that is not the master."
+msgstr "イメージが有効ではありません"
+
 msgid "Select one or more compared settings."
 msgstr ""
 
@@ -19456,6 +19665,10 @@ msgstr ""
 #, fuzzy
 msgid "Send at least one of minFree, enabled and default."
 msgstr "選択したタスクをキャンセルしました！"
+
+#, php-format
+msgid "Send at most %d files in one request. No file was stored."
+msgstr ""
 
 msgid "Send one of these fields: imageId, multicastSessionId."
 msgstr ""
@@ -19905,6 +20118,10 @@ msgstr "ソフトウェアを作成しました"
 #, fuzzy
 msgid "Shareable settings."
 msgstr "設定を検索"
+
+#, fuzzy
+msgid "Shared by two groups"
+msgstr "ストレージグループを検索"
 
 msgid "Shares"
 msgstr ""
@@ -20871,9 +21088,6 @@ msgstr "ストレージグループとイメージの関連付け"
 
 msgid "Storage Group Management"
 msgstr "ストレージグループ管理"
-
-msgid "Storage Group Master Storage Node"
-msgstr "ストレージグループのマスターストレージノード"
 
 msgid "Storage Group Name"
 msgstr "ストレージグループ名"
@@ -22129,6 +22343,13 @@ msgstr "この PIN は、有効期限が切れるか失効させるまで、何�
 msgid "The PIN."
 msgstr ""
 
+msgid "The Primary row is the network of this server. The installer sets it, so you cannot select it here."
+msgstr ""
+
+#, php-format
+msgid "The Primary row is the network of this server. You change it on the %1$sSettings page%2$s, so you cannot select it here."
+msgstr ""
+
 msgid "The SHA-256 of the manifest body the node serves for this generation."
 msgstr ""
 
@@ -22891,8 +23112,9 @@ msgstr "アーカイブを読み取れませんでした。"
 msgid "The database refused a read. Nothing was restored."
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
-msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
-msgstr ""
+#, fuzzy
+msgid "The database refused a write. A part of the report may be stored; the agent sends all of it again on its next poll."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
 #, fuzzy
 msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
@@ -22989,6 +23211,10 @@ msgstr "グループに有効なマスターノードがありません"
 #, fuzzy
 msgid "The disk of the storage pool of the image is not mounted, or another disk is mounted there."
 msgstr "ID プロバイダーに接続できませんでした"
+
+#, fuzzy
+msgid "The disk of this folder changed. Nothing was changed. Refresh the list."
+msgstr "このサーバーには %s がありません"
 
 msgid "The disk of this pool is not mounted. FOG does not write here. Mount it. If a computer still cannot open it then, restart the NFS server of the node."
 msgstr ""
@@ -23301,7 +23527,23 @@ msgid "The fog.ini values service/winpe/config.php serves, without ip."
 msgstr ""
 
 #, php-format
+msgid "The folder %1$s on the storage node %2$s does not answer, so FOG cannot tell whether an image still needs this folder. FOG asks for it again later. Check that its disk or its network share answers."
+msgstr ""
+
+#, php-format
+msgid "The folder %1$s on the storage node %2$s does not answer. FOG asks for it again later, and until then a delete that needs it waits. Check that its disk or its network share answers."
+msgstr ""
+
+#, php-format
+msgid "The folder %1$s on the storage node %2$s has a .mntcheck or .fog-store-id file and no image store ID, and the image store %3$s of the storage node %4$s does not show its ID now. So FOG cannot tell whether they are one folder. Check that the disk of that store is mounted. If the first folder is no image store, delete both files in it."
+msgstr ""
+
+#, php-format
 msgid "The folder %1$s on the storage node %2$s has no .mntcheck file. Mount the disk. If it is mounted, create that empty file."
+msgstr ""
+
+#, php-format
+msgid "The folder %1$s on the storage node %2$s has the ID of an image store in its .fog-store-id file, but FOG knows no such store there. The ID does not stop a delete."
 msgstr ""
 
 #, fuzzy, php-format
@@ -23326,6 +23568,10 @@ msgstr ""
 
 msgid "The folder can hold old and new files while the copy runs."
 msgstr ""
+
+#, fuzzy
+msgid "The folder changed since the page loaded. Refresh the list."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
 #, php-format
 msgid "The folder has a name that a WIM deploy cannot read: %s. Move it out of the folder."
@@ -23894,6 +24140,34 @@ msgid "The image storage pool has no recorded filesystem identity."
 msgstr "グループに有効なマスターノードがありません"
 
 #, fuzzy, php-format
+msgid "The image store %1$s of the storage node %2$s in the storage group %3$s has the same ID."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
+#, php-format
+msgid "The image store %1$s on the storage node %2$s does not show the ID that it had, and FOG cannot write a file there, so it cannot write the ID again. FOG keeps the old ID, and a delete can wait for this store. Check that the disk is mounted and not full, and that the user of the storage node can write in that folder."
+msgstr ""
+
+#, php-format
+msgid "The image store %1$s on the storage node %2$s does not show the ID that it had, and FOG does not write it again now: the image store %3$s on the storage node %4$s had the same ID, and FOG cannot tell which store is there now. FOG keeps the old ID, and a delete can wait for this store. Check that both disks are mounted. If the storage node %4$s is off, switch it on. If it is gone, delete it in FOG."
+msgstr ""
+
+#, php-format
+msgid "The image store %1$s on the storage node %2$s does not show the ID that it had, and FOG does not write it again now: the image store %3$s on the storage node %4$s had the same ID, and it shows another image store now. FOG keeps the old ID, and a delete can wait for this store. Check that both disks are mounted."
+msgstr ""
+
+#, php-format
+msgid "The image store %1$s on the storage node %2$s does not show the ID that it had, so its disk is possibly not mounted. FOG keeps the old ID, and a delete can wait for this store. Check that the disk is mounted. If this is a new disk, open the storage node in the web UI and click \"Use as a new image store\" for this folder."
+msgstr ""
+
+#, php-format
+msgid "The image store %1$s on the storage node %2$s has no .mntcheck file, or a link or a folder has that name, so FOG gives the store no ID. Check that its disk is mounted."
+msgstr ""
+
+#, php-format
+msgid "The image store %1$s on the storage node %2$s has no ID, and its .fog-store-id.copy file has the ID of a store on record. FOG cannot tell that the two are one store, so it writes no ID there now. Check that the disk is mounted."
+msgstr ""
+
+#, fuzzy, php-format
 msgid "The image that holds the WIM file of %s has no imported file."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
@@ -24130,6 +24404,10 @@ msgstr "空です"
 #, fuzzy
 msgid "The link no longer exists. Load the page again."
 msgstr "ホストは既に存在しません"
+
+#, fuzzy
+msgid "The list could not be read. Click Refresh to try again."
+msgstr "ID プロバイダーに接続できませんでした"
 
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
@@ -24693,6 +24971,9 @@ msgstr ""
 msgid "The other fields were saved. The next number was not."
 msgstr ""
 
+msgid "The other folders took too long, so FOG did not read this one. Refresh the list to read it."
+msgstr ""
+
 msgid "The other spellings in x-fog-deprecated-aliases still answer, with a Deprecation header and a Link rel=\"successor-version\" to this path. A {filter} segment is the same field=value string as ?filter=, sent in the path."
 msgstr ""
 
@@ -25114,9 +25395,6 @@ msgstr "現在のユーザーが無効です。"
 
 msgid "The report token of the host's task: 64 lowercase hex characters."
 msgstr ""
-
-msgid "The reported software list is larger than the server accepts."
-msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
 msgid "The reporting agent seat does not have a supported release for this backend."
 msgstr ""
@@ -26158,6 +26436,18 @@ msgid "The storage master changed during the download."
 msgstr "ファイルを読み取れません"
 
 #, php-format
+msgid "The storage node %1$s does not say which image store is at %2$s. The delete in the image store %3$s on the storage node %4$s runs all the same. If an image at %2$s has that whole store as its folder, the image can lose its files. Check that the storage node %1$s is on and that FOG can read the folder."
+msgstr ""
+
+#, php-format
+msgid "The storage node %2$s does not answer, or FOG cannot sign in to it, so FOG cannot read the ID of its image stores."
+msgstr ""
+
+#, php-format
+msgid "The storage node %2$s does not answer. FOG asks it again later, and until then a delete that needs it waits. Check that the node works and that its SSH server answers."
+msgstr ""
+
+#, php-format
 msgid "The storage node %s cannot keep older generations on an additional pool yet. Update the node and try again."
 msgstr ""
 
@@ -26168,6 +26458,14 @@ msgstr "レコードを書き込めませんでした。"
 #, fuzzy, php-format
 msgid "The storage node %s does not answer over SSH."
 msgstr "ファイルが存在しません"
+
+#, php-format
+msgid "The storage node %s does not answer, so FOG cannot tell whether an image still needs this folder. FOG asks it again later. Check that the node works and that its SSH server answers."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The storage node %s has another address or SSH port now, so FOG checks the folder again later."
+msgstr "ファイルを配信できるストレージノードがありません。"
 
 #, php-format
 msgid "The storage node %s has no FTP path, so FOG cannot check it for data. Set its FTP path first."
@@ -26190,11 +26488,19 @@ msgid "The storage node did not give a list of its log files."
 msgstr "ファイルが存在しません"
 
 #, fuzzy
+msgid "The storage node did not send this log"
+msgstr "ファイルが存在しません"
+
+#, fuzzy
 msgid "The storage node does not answer"
 msgstr "ファイルが存在しません"
 
 #, fuzzy
 msgid "The storage node does not answer over SSH."
+msgstr "ファイルが存在しません"
+
+#, fuzzy
+msgid "The storage node does not answer, or FOG cannot sign in to it."
 msgstr "ファイルが存在しません"
 
 msgid "The storage node does not confirm support for captures on additional pools. Update the node and try again."
@@ -26443,7 +26749,7 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 msgid "The upload is kept in the capture folder for at least 7 days after the upload. Nothing was moved or deleted."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
 
-msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgid "The upload is larger than post_max_size in php.ini, or it has more files than max_file_uploads. Nothing is written."
 msgstr ""
 
 #, php-format
@@ -27020,6 +27326,16 @@ msgstr "このファイルは有効な JSON ではありません。"
 msgid "This folder does not answer. Check its disk on the node."
 msgstr "ファイルが存在しません"
 
+#, fuzzy
+msgid "This folder had another ID. The share may not be mounted."
+msgstr "ファイルが存在しません"
+
+msgid "This folder has no .mntcheck file. Check that its disk is mounted. If this is a new disk, make an empty file .mntcheck in this folder. Then refresh."
+msgstr ""
+
+msgid "This folder has no .mntcheck file. Check that its disk is mounted. If this is a new disk, run the FOG installer on the node, or make an empty file .mntcheck in this folder. Then refresh."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "This folder has no dev folder that the storage account %s owns and can write to. Correct it as root on the node."
 msgstr "グループに有効なマスターノードがありません"
@@ -27045,9 +27361,23 @@ msgstr ""
 msgid "This folder is on the disk of the folder %s. Mount the disk first, or confirm that you want a folder on this disk."
 msgstr ""
 
+msgid "This folder is the image store of another storage node, in another storage group. Two storage groups must not use one image store: a delete in one group removes the images of the other. Put both nodes in one storage group, or use another folder. To move both nodes, open the page of the storage group and add both at one time. If the other storage node is gone, delete it first."
+msgstr ""
+
+#, php-format
+msgid "This folder is the image store of the storage node %1$s, in the storage group %2$s. Two storage groups must not use one image store: a delete in one group removes the images of the other. Put both nodes in one storage group, or use another folder. To move both nodes, open the page of the storage group and add both at one time. If the storage node %1$s is gone, delete it first."
+msgstr ""
+
+msgid "This folder lost its ID. The share may not be mounted."
+msgstr ""
+
 #, fuzzy
 msgid "This folder name is reserved for the NFSv4 exports of FOG."
 msgstr "これは FOG 用に予約されています"
+
+#, fuzzy
+msgid "This folder or its storage node does not answer in time. Check its disk, its network share and the SSH server of the node."
+msgstr "ファイルが存在しません"
 
 msgid "This generation is being archived or deleted."
 msgstr "この世代はアーカイブ処理中または削除中です。"
@@ -27381,6 +27711,9 @@ msgstr "ブロードキャストアドレスは必須です"
 msgid "This is the catch-all site. Its members are in scope for everything, including hosts registered after they joined."
 msgstr "これはキャッチオールサイトです。このサイトのメンバーは、参加後に登録されたホストも含め、すべての対象にアクセスできます。"
 
+msgid "This is the dev folder of another image store, so it has no ID of its own."
+msgstr ""
+
 #, fuzzy
 msgid "This is the interface of the primary network."
 msgstr "このノードはこのグループのマスターではありません"
@@ -27423,6 +27756,18 @@ msgstr "これはホストがインストール済みとして報告したソフ
 #, fuzzy
 msgid "This key is not saved any more, or the keys that this node reported do not count at this address. Nothing was changed. Load the page again."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
+
+#, fuzzy, php-format
+msgid "This list takes at most %d ids."
+msgstr "月の値が無効です"
+
+#, fuzzy, php-format
+msgid "This list takes at most %d items."
+msgstr "月の値が無効です"
+
+#, fuzzy
+msgid "This looks like a copy of another image store."
+msgstr "アーカイブを展開できませんでした。"
 
 #, php-format
 msgid "This machine already registered as %s"
@@ -27825,6 +28170,18 @@ msgstr ""
 
 msgid "This storage node has more than one storage pool, so it cannot become external. Remove the additional pools first."
 msgstr ""
+
+#, fuzzy
+msgid "This storage node has no node key. Set one on the page of the storage node."
+msgstr "グループに有効なマスターノードがありません"
+
+#, fuzzy
+msgid "This storage node is disabled. FOG does not check its image stores."
+msgstr "ファイルが存在しません"
+
+#, fuzzy
+msgid "This storage node is not in this storage group. Nothing was changed."
+msgstr "レコードを書き込めませんでした。"
 
 msgid "This storage node is on the same machine as another one. The shares of the machine are on the page of that one."
 msgstr ""
@@ -28999,6 +29356,10 @@ msgstr ""
 
 msgid "Use a valid file name with a PNG, JPG, or JPEG extension."
 msgstr ""
+
+#, fuzzy
+msgid "Use as a new image store"
+msgstr "イメージが有効ではありません"
 
 #, fuzzy
 msgid "Use for WIM imaging"
@@ -30447,7 +30808,7 @@ msgstr ""
 msgid "`stable`: the version changes only by additions. `preview`: it can still change. Other values can be added."
 msgstr ""
 
-msgid "`storage_pool.conflict`: the node does not answer, the folder is not ready, it overlaps another folder of FOG, or it is on a shared disk and `sharedFilesystem` is not true. Nothing changed."
+msgid "`storage_pool.conflict`: the node does not answer, the folder is not ready, it overlaps another folder of FOG, it is the image store of a node in another storage group, or it is on a shared disk and `sharedFilesystem` is not true. Nothing changed."
 msgstr ""
 
 msgid "`storage_pool.conflict`: the pool is the default or is in use, so it cannot be turned off, or it cannot be the default. Nothing changed."
@@ -30837,6 +31198,10 @@ msgstr "開始に失敗しました"
 #, fuzzy
 msgid "failing disk"
 msgstr "失敗しました"
+
+#, fuzzy, php-format
+msgid "fields takes at most %d names"
+msgstr "月の値が無効です"
 
 msgid "file to"
 msgstr "ファイルを次の場所へ"
@@ -33841,6 +34206,9 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #~ msgid "No results found"
 #~ msgstr "結果が見つかりません"
 
+#~ msgid "No storage nodes assigned to this storage group"
+#~ msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
 #~ msgid "No storagegroups assigned to this image"
 #~ msgstr "このイメージに割り当てられたストレージグループがありません"
 
@@ -33908,10 +34276,6 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 
 #~ msgid "Only Assigned Printers"
 #~ msgstr "割り当てられたプリンターのみ"
-
-#, fuzzy
-#~ msgid "Only a user with full access can change these addresses."
-#~ msgstr "キャッチオールサイトを作成できませんでした"
 
 #~ msgid "Only allowed to have"
 #~ msgstr "使用できるのは次のみです"
@@ -34287,6 +34651,10 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #~ msgid "Search Key"
 #~ msgstr "検索キー"
 
+#, fuzzy
+#~ msgid "Search by image, source or destination"
+#~ msgstr "ストレージグループ"
+
 #~ msgid "Search pattern"
 #~ msgstr "検索パターン"
 
@@ -34468,6 +34836,9 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #~ msgid "Storage Group General"
 #~ msgstr "ストレージグループ全般"
 
+#~ msgid "Storage Group Master Storage Node"
+#~ msgstr "ストレージグループのマスターストレージノード"
+
 #~ msgid "Storage Group Updated"
 #~ msgstr "ストレージグループを更新しました"
 
@@ -34647,6 +35018,9 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "以下の項目は旧クライアントでのみ使用されます。"
+
+#~ msgid "The reported software list is larger than the server accepts."
+#~ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
 #, fuzzy
 #~ msgid "The request is dismissed."
@@ -35345,9 +35719,6 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 
 #~ msgid "scheduled task(s) to run"
 #~ msgstr "実行予定のスケジュールタスク"
-
-#~ msgid "seconds ago"
-#~ msgstr "秒前"
 
 #~ msgid "see fit"
 #~ msgstr "必要に応じて"

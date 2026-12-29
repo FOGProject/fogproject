@@ -65,4 +65,59 @@ class FirmwareOfferManager extends FOGManagerController
             }
         }
     }
+    /**
+     * Drop the offers that a report shows as installed (#4335).
+     *
+     * FOS sends the offers before an update, and only the devices after it.
+     * When the installed version of a device is one of its offers, that offer
+     * and the older ones are out of date. A newer one stays: it can wait for
+     * approval. A version that was never offered says nothing about the order,
+     * so it changes nothing.
+     *
+     * Leading zeros do not count: LVFS names a release 0.2.01, and the computer
+     * reports 0.2.1.
+     *
+     * @param int   $hostID the host id
+     * @param array $rows   the device rows of the report, keyed by common name
+     *
+     * @return void
+     */
+    public static function dropInstalled($hostID, array $rows)
+    {
+        $plain = static function ($version) {
+            return (string)preg_replace('/(^|\.)0+(?=\d)/', '$1', (string)$version);
+        };
+        $installed = array_column($rows, 'version', 'deviceID');
+        $offers = self::$DB->query(
+            'SELECT `foID`, `foDeviceID`, `foVersion` FROM `firmwareOffer` '
+            . 'WHERE `foHostID` = :host',
+            [],
+            [':host' => (int)$hostID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $offered = [];
+        foreach ((array)$offers as $offer) {
+            // get() gives false after a failed read outside a transaction.
+            if (is_array($offer)) {
+                $offered[$offer['foDeviceID']][(int)$offer['foID']] = $plain($offer['foVersion']);
+            }
+        }
+        $drop = [];
+        foreach ($offered as $deviceID => $versions) {
+            $version = $plain($installed[$deviceID] ?? '');
+            if ('' === $version || !in_array($version, $versions, true)) {
+                continue;
+            }
+            foreach ($versions as $id => $candidate) {
+                // Natural order: 1.10 is newer than 1.9.
+                if ($candidate === $version || strnatcmp($candidate, $version) < 0) {
+                    $drop[] = $id;
+                }
+            }
+        }
+        if ($drop) {
+            self::$DB->query(
+                'DELETE FROM `firmwareOffer` WHERE `foID` IN (' . implode(',', $drop) . ')'
+            );
+        }
+    }
 }
