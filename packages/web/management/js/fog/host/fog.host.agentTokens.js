@@ -95,12 +95,10 @@
         });
     });
     copyToken.on('click', function() {
-        mintedToken.trigger('select');
-        if (navigator.clipboard) {
-            navigator.clipboard.writeText(mintedToken.val());
-        } else {
-            document.execCommand('copy');
-        }
+        // The token stays selected, also when the browser does not copy.
+        $.copyText(mintedToken.val()).catch($.noop).then(function() {
+            mintedToken.trigger('select');
+        });
     });
     showTokenModal.on('hidden.bs.modal', function() {
         mintedToken.val('');

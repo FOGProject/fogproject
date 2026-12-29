@@ -54,15 +54,9 @@
     // Shows a regenerated key once. Cleared on hide so it is not kept in
     // the page.
     function showNewKey(key) {
-        $('#node-key-reveal').text(key);
-        $('#node-key-copy').off('click').on('click', function() {
-            if (navigator.clipboard) {
-                navigator.clipboard.writeText(key);
-            }
-        });
+        $('#node-key-reveal code').text(key);
         revealModal.off('hidden.bs.modal').on('hidden.bs.modal', function() {
-            $('#node-key-reveal').text('');
-            $('#node-key-copy').off('click');
+            $('#node-key-reveal code').text('');
         });
         revealModal.modal('show');
     }

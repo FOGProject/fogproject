@@ -3043,7 +3043,7 @@ class StorageNodeManagement extends FOGPage
     {
         return '<span class="badge text-bg-' . $color . '">' . $label . '</span>'
             . ('' === $text ? '' : '<br><small>' . \Initiator::e($text) . '</small>')
-            . (null === $command ? '' : '<br><code class="user-select-all" style="white-space: pre-wrap">' . \Initiator::e($command) . '</code>');
+            . (null === $command ? '' : self::codeBlock($command, true));
     }
     /**
      * The command that makes the folders of a pool, for root on the node.
@@ -3073,8 +3073,7 @@ class StorageNodeManagement extends FOGPage
     private static function _poolCommandHtml(string $command): string
     {
         // It wraps on the screen, and a copy stays one line.
-        return '<pre class="user-select-all" style="white-space:pre-wrap;overflow-wrap:anywhere;"><code>'
-            . \Initiator::e($command) . '</code></pre>';
+        return self::codeBlock($command, true);
     }
     /**
      * When the states were read. The day is there too when it is not today.
@@ -4163,14 +4162,7 @@ class StorageNodeManagement extends FOGPage
             '<h5 class="modal-title">' . _('New node key') . '</h5>',
             '<p>'
             . _('Copy the key now. It is shown once and never again.')
-            . '</p><code class="d-block user-select-all text-break" '
-            . 'id="node-key-reveal"></code>'
-            . self::makeButton(
-                'node-key-copy',
-                _('Copy'),
-                'btn btn-outline-secondary mt-2',
-                'type="button"'
-            ),
+            . '</p><div id="node-key-reveal">' . self::codeBlock('', true) . '</div>',
             self::makeButton(
                 'node-key-reveal-close',
                 _('Close'),

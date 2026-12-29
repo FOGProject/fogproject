@@ -6149,6 +6149,58 @@ $.cachedScript = function(url, options) {
   // Return the jqXHR object so we can chain callbacks
   return $.ajax(options);
 };
+/**
+ * Copy a text to the clipboard.
+ *
+ * @param {string} text the text
+ *
+ * @return {Promise} rejected when the browser does not copy
+ */
+$.copyText = function(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text);
+  }
+  // A FOG page is often on plain HTTP, and has no Clipboard API there. Inside
+  // an open dialog: Bootstrap keeps the focus in there.
+  var before = document.activeElement,
+    field = $('<textarea class="visually-hidden" readonly></textarea>')
+      .val(text)
+      .appendTo($(before).closest('.modal')[0] || document.body),
+    copied = false;
+  field[0].select();
+  try {
+    copied = document.execCommand('copy');
+  } catch (e) {
+    copied = false;
+  }
+  field.remove();
+  before.focus();
+  return copied ? Promise.resolve() : Promise.reject(new Error('copy'));
+};
+// The Copy button of a block of code (FOGPageRender::codeBlock()). On the
+// document, so that a block that comes later has it too.
+$(document).on('click', '.fog-code-copy', function() {
+  var button = $(this),
+    label = button.find('span'),
+    code = button.siblings('pre').find('code')[0];
+  if (!button.data('label')) {
+    button.data('label', label.text());
+  }
+  function say(what) {
+    label.text(button.attr(what));
+    clearTimeout(button.data('back'));
+    button.data('back', setTimeout(function() {
+      label.text(button.data('label'));
+    }, 2000));
+  }
+  $.copyText(code.textContent).then(function() {
+    say('data-copied');
+  }, function() {
+    // The person copies the marked code by hand.
+    window.getSelection().selectAllChildren(code);
+    say('data-copy-failed');
+  });
+});
 $.finishConfirmDelete = function(modal) {
   $.hideModal(modal);
 };
@@ -7740,7 +7792,8 @@ function fogOnDetailsControl(dt, cell, event) {
 function fogDetailsControl() {
   // Every table asks before a click selects.
   $(document).on('user-select.dt', function(e, dt, type, cell, click) {
-    if (fogOnDetailsControl(dt, cell.node(), click)) {
+    // The Copy button of a command in a row copies, and only that.
+    if ($(click.target).closest('.fog-code-copy').length || fogOnDetailsControl(dt, cell.node(), click)) {
       e.preventDefault();
     }
   });

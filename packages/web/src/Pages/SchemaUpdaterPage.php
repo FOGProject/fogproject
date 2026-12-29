@@ -398,9 +398,7 @@ class SchemaUpdaterPage extends FOGPage
             '/home/fogDBbackups'
         );
         echo '</p>';
-        echo '<pre><code>';
-        echo 'mysqldump --allow-keywords -x -v fog > fogbackup.sql';
-        echo '</code></pre>';
+        echo self::codeBlock('mysqldump --allow-keywords -x -v fog > fogbackup.sql');
         echo '</div>';
 
         // Completed Update.
