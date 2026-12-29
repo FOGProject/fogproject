@@ -304,6 +304,7 @@ class Authorization extends FOGBase
             'picksnapin' => 'remoteserver.edit',
             'getremoteprinters' => 'remoteserver.edit',
             'mapremoteprinter' => 'remoteserver.edit',
+            'unlinkremoteprinter' => 'remoteserver.edit',
             'getremotegroups' => 'remoteserver.view',
             // Test reads only, as the lists do: same node.
             'testserver' => 'remoteserver.view',

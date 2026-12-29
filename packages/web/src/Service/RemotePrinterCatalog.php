@@ -2,6 +2,7 @@
 
 namespace FOG\Service;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
@@ -15,6 +16,8 @@ final class RemotePrinterCatalog extends FOGBase
     const PERMISSION = 'printercatalog.export';
     const PATH = '/api/v1/printercatalog';
     const MAX_BYTES = 262144;
+    /** The key of one link: the pairing, the source server and the source printer. */
+    private const LINK = ' WHERE rprPeerID=? AND rprSourceServer=? AND rprSourceID=?';
 
     public static function mayExport(APIToken $token): bool
     {
@@ -86,7 +89,8 @@ final class RemotePrinterCatalog extends FOGBase
             if (!is_int($row['id'] ?? null) || $row['id'] <= $last || $row['id'] > 2147483647
                 || ($source && $row['id'] !== $source)
                 || !is_string($row['name'] ?? null) || mb_strlen($row['name']) > 250
-                || !in_array($row['type'] ?? null, Printer::TYPES, true)
+                // A newer source can know a type that this server does not.
+                || !is_string($row['type'] ?? null) || '' === trim($row['type']) || mb_strlen($row['type']) > 64
                 || !is_bool($row['hasDriver'] ?? null) || !is_bool($row['hasConfig'] ?? null)) {
                 throw self::invalid();
             }
@@ -103,6 +107,41 @@ final class RemotePrinterCatalog extends FOGBase
     private static function invalid(): \RuntimeException
     {
         return new \RuntimeException(_('The source sent an invalid printer catalog.'), 502);
+    }
+
+    /**
+     * Refuses a printer that is not the one the administrator saw in the list.
+     *
+     * @param array  $page   The fresh answer of the source, for one printer.
+     * @param string $server The server ID that the list showed.
+     * @param string $name   The name that the list showed.
+     * @param string $type   The type that the list showed.
+     *
+     * @throws \RuntimeException 409
+     *
+     * @return void
+     */
+    public static function checkReviewed(array $page, string $server, string $name, string $type): void
+    {
+        $now = $page['data'][0] ?? null;
+        // The request boot trims every posted value, so both sides are trimmed.
+        $same = static function (string $source, string $posted): bool {
+            return trim(str_replace("\0", '', $source)) === trim($posted);
+        };
+        if (null === $now || $server !== $page['serverId'] || !$same($now['name'], $name) || !$same($now['type'], $type)) {
+            throw new \RuntimeException(_('This printer changed on the source server. Nothing was saved. Reload the list and choose the printer again.'), 409);
+        }
+        if (null === Printer::knownType($now['type'])) {
+            throw new \RuntimeException(_('This server does not know the type of this printer. Update this FOG server, then try again.'), 409);
+        }
+    }
+
+    /** The links are written on the main server only. */
+    public static function mainServer(): void
+    {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Printer links are changed on the main server. Open this page there.'), 403);
+        }
     }
 
     public static function localPrinters(): array
@@ -142,24 +181,12 @@ final class RemotePrinterCatalog extends FOGBase
         ?array $local,
         callable $pairLock
     ): array {
+        self::mainServer();
         return self::$DB->retryTransaction(static function () use ($peer, $server, $source, $expected, $target, $local, $pairLock): array {
-            $pairLock();
-            Authorization::resetCache();
-            SiteScope::forgetCaches();
-            Authorization::assertPermission('remoteserver.edit');
-            Authorization::assertPermission('printer.view');
+            $key = [$peer, $server, $source];
+            $current = self::lockLink($key, $expected, $pairLock);
             if (!self::validServer($server) || $source < 1 || $expected < 0 || ($local === null && $target < 1)) {
                 throw new \InvalidArgumentException(_('Choose a source printer and a local target.'), 400);
-            }
-            $key = [$peer, $server, $source];
-            $where = ' WHERE rprPeerID=? AND rprSourceServer=? AND rprSourceID=?';
-            $row = RemotePull::rows('SELECT rprLocalID FROM remotePrinters' . $where . ' FOR UPDATE', $key)[0] ?? [];
-            $current = (int)($row['rprLocalID'] ?? 0);
-            if ($current !== $expected) {
-                throw new \RuntimeException(_('The printer mapping changed. Reload the catalog and review it again.'), 409);
-            }
-            if ($current) {
-                self::checkLocal($current);
             }
             if ($local !== null) {
                 Authorization::assertPermission('printer.create');
@@ -172,17 +199,99 @@ final class RemotePrinterCatalog extends FOGBase
                     array_merge($key, [$target])
                 );
             } elseif ($current !== $target) {
-                RemotePull::write('UPDATE remotePrinters SET rprLocalID=?' . $where, array_merge([$target], $key));
+                RemotePull::write('UPDATE remotePrinters SET rprLocalID=?' . self::LINK, array_merge([$target], $key));
+            }
+            if ($current !== $target) {
+                self::audit($peer, 'map', sprintf(
+                    'source printer %d of server %s: local printer %d, before %d%s',
+                    $source,
+                    $server,
+                    $target,
+                    $current,
+                    $local === null ? '' : ', created here'
+                ));
             }
             return ['localId' => $target, 'previousId' => $current];
         });
+    }
+
+    /** Removes a link. The local printer stays as it is. */
+    public static function unlink(int $peer, string $server, int $source, int $expected, callable $pairLock): void
+    {
+        self::mainServer();
+        self::$DB->retryTransaction(static function () use ($peer, $server, $source, $expected, $pairLock): void {
+            $key = [$peer, $server, $source];
+            if (!self::lockLink($key, $expected, $pairLock)) {
+                throw new \InvalidArgumentException(_('This printer has no local printer. Reload the list.'), 400);
+            }
+            RemotePull::write('DELETE FROM remotePrinters' . self::LINK, $key);
+            self::audit($peer, 'unlink', sprintf('source printer %d of server %s: no local printer, before %d', $source, $server, $expected));
+        });
+    }
+
+    /**
+     * Removes every link of a pairing, for a new address: an ID of the old
+     * source means nothing on another one. Runs in the caller's transaction.
+     *
+     * @return bool whether there was a link
+     */
+    public static function forget(int $peer): bool
+    {
+        $rows = RemotePull::rows('SELECT rprSourceID FROM remotePrinters WHERE rprPeerID=? FOR UPDATE', [$peer]);
+        if (!$rows) {
+            return false;
+        }
+        RemotePull::write('DELETE FROM remotePrinters WHERE rprPeerID=?', [$peer]);
+        self::audit($peer, 'unlink', sprintf('new address: %d printer links removed', count($rows)));
+        return true;
+    }
+
+    /**
+     * The checks that a map and an unlink share, inside the transaction: the
+     * pairing, the permissions, and the link that the administrator saw.
+     *
+     * @param array    $key      The pairing, the source server and the source printer.
+     * @param int      $expected The local printer that the list showed, or 0.
+     * @param callable $pairLock Locks the pairing, and refuses a changed one.
+     *
+     * @return int The linked local printer, or 0.
+     */
+    private static function lockLink(array $key, int $expected, callable $pairLock): int
+    {
+        $pairLock();
+        Authorization::resetCache();
+        SiteScope::forgetCaches();
+        Authorization::assertPermission('remoteserver.edit');
+        Authorization::assertPermission('printer.view');
+        $row = RemotePull::rows('SELECT rprLocalID FROM remotePrinters' . self::LINK . ' FOR UPDATE', $key)[0] ?? [];
+        $current = (int)($row['rprLocalID'] ?? 0);
+        if ($current !== $expected) {
+            throw new \RuntimeException(_('The local printer of this row changed. Nothing was saved. Reload the list and try again.'), 409);
+        }
+        if ($current) {
+            self::checkLocal($current);
+        }
+        return $current;
+    }
+
+    /** One audit row, in the transaction of the change. No path and no address goes in the text. */
+    private static function audit(int $peer, string $action, string $text): void
+    {
+        $name = (string)(RemotePull::rows('SELECT rsName FROM remoteServers WHERE rsID=?', [$peer])[0]['rsName'] ?? '');
+        if (!Audit::recordAside([
+            'type' => 'remote.printer.' . $action, 'subjectType' => 'remoteserver', 'subjectID' => $peer,
+            'subjectLabel' => $name, 'permission' => 'remoteserver.edit', 'outcome' => Audit::ALLOWED,
+            'affectedCount' => 1, 'renderable' => 1, 'text' => $text,
+        ])) {
+            throw new \RuntimeException(_('The change could not be written to the audit log. Nothing was saved. Try again.'), 500);
+        }
     }
 
     private static function checkLocal(int $id): void
     {
         if (!Authorization::objectInScope('printer', $id)
             || !RemotePull::rows('SELECT pID FROM printers WHERE pID=? LOCK IN SHARE MODE', [$id])) {
-            throw new \RuntimeException(_('The local printer is unavailable.'), 404);
+            throw new \RuntimeException(_('The local printer does not exist, or you may not see it. Reload the list and choose another one.'), 404);
         }
     }
 
@@ -213,7 +322,7 @@ final class RemotePrinterCatalog extends FOGBase
                 throw new \RuntimeException(_('The local printer could not be saved.'), 500);
             }
         } catch (DuplicateKey $error) {
-            throw new \RuntimeException(_('A local printer already exists with this name. Select it explicitly or use another name.'), 409, $error);
+            throw new \RuntimeException(_('A local printer with this name exists already. Map to it, or enter another name.'), 409, $error);
         }
         return (int)$printer->get('id');
     }

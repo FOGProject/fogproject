@@ -21,6 +21,7 @@ use FOG\Boot\FosTlsPin;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\APIToken;
 use FOG\Items\AuditLog;
+use FOG\Items\Printer;
 use FOG\Items\RemoteImage;
 use FOG\Items\RemoteServer;
 use FOG\Items\Setting;
@@ -1109,65 +1110,150 @@ class RemoteServerManagement extends FOGPage
         header('Cache-Control: no-store');
         try {
             Authorization::assertPermission('remoteserver.edit');
+            RemotePrinterCatalog::mainServer();
             $local = RemotePrinterCatalog::localPrinters();
             $id = (int)self::requestParam('id', 0);
             $after = max(0, (int)self::requestParam('after', 0));
             $row = self::_serverRow($id);
             $page = self::_printerCatalog($row, $after);
-            self::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode($page + [
-                'local' => $local,
-                'links' => RemotePrinterCatalog::links($id, $page['serverId'], $page['data']),
-            ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+            $links = RemotePrinterCatalog::links($id, $page['serverId'], $page['data']);
+            $names = array_column($local, 'name', 'id');
+            $types = Printer::typeNames();
+            foreach ($page['data'] as &$printer) {
+                $type = Printer::knownType($printer['type']);
+                $localID = (int)($links[$printer['id']] ?? 0);
+                $printer += [
+                    'serverId' => $page['serverId'],
+                    // '' for a type that this server does not know.
+                    'knownType' => (string)$type,
+                    'typeName' => null === $type ? $printer['type'] : $types[$type],
+                    // A link to a printer that this user may not see has the
+                    // localID 0. links() gives null for it.
+                    'linked' => array_key_exists($printer['id'], $links),
+                    'localID' => $localID,
+                    'localName' => (string)($names[$localID] ?? ''),
+                ];
+            }
+            unset($printer);
+            static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode(
+                ['data' => $page['data'], 'next' => $page['next'], 'local' => $local],
+                JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE
+            ));
         } catch (\Exception $error) {
-            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The printer catalog is unavailable.')) : $error, _('Remote printers'));
+            self::sendFail($error, _('Remote printers'));
         }
     }
 
     public function mapRemotePrinter()
     {
-        $this->_postOnlyRefusal();
+        self::methodNotAllowed();
     }
 
     public function mapRemotePrinterPost()
     {
-        self::checkAuthAndCSRF();
+        static::checkAuthAndCSRF();
         header('Content-Type: application/json');
         try {
             Authorization::assertPermission('remoteserver.edit');
             Authorization::assertPermission('printer.view');
+            RemotePrinterCatalog::mainServer();
             $id = (int)self::requestParam('id', 0);
             $source = (int)self::requestParam('source', 0);
             $server = (string)self::requestParam('serverId', '');
             $expected = (int)self::requestParam('expected', -1);
             $target = (int)self::requestParam('target', 0);
+            $name = (string)self::requestParam('sourceName', '');
+            $type = (string)self::requestParam('sourceType', '');
             $local = null;
             if ('1' === (string)self::requestParam('create', '')) {
                 Authorization::assertPermission('printer.create');
+                self::$HookManager->processEvent('PRINTER_ADD_POST');
+                // The form is the one of the printer page, with its field names.
                 $local = [];
-                foreach (['name','config','ip','port','model','file','configFile','uri'] as $field) {
-                    $local[$field] = self::requestParam($field, '');
+                foreach (['printer' => 'name', 'description' => 'description', 'printertype' => 'config', 'ip' => 'ip', 'port' => 'port',
+                    'model' => 'model', 'inf' => 'file', 'configFile' => 'configFile', 'uri' => 'uri'] as $posted => $field) {
+                    $local[$field] = self::requestParam($posted, '');
                 }
             }
             if ($source < 1 || $source > 2147483647 || $expected < 0 || ($local === null && $target < 1)) {
                 throw new \InvalidArgumentException(_('Choose a source printer and a local target.'), 400);
             }
-            $result = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $source, $server, $expected, $target, $local): array {
+            $result = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $source, $server, $name, $type, $expected, $target, $local): array {
                 $row = self::_serverRow($id);
-                $page = self::_printerCatalog($row, 0, $source);
-                if ($server !== $page['serverId'] || !$page['data']) {
-                    throw new \RuntimeException(_('The source or printer changed. Reload the catalog and review it again.'), 409);
-                }
+                RemotePrinterCatalog::checkReviewed(self::_printerCatalog($row, 0, $source), $server, $name, $type);
                 $lock = self::_applyPairLock($id, $row);
                 return RemotePrinterCatalog::map($id, $server, $source, $expected, $target, $local, static function () use ($held, $lock): void {
                     $held();
                     $lock();
-                });
-            });
-            Audit::identify('remoteserver', $id, '');
-            self::_sendDone(_('Printer mapping saved.'), _('Remote printers'), $result);
+                }) + ['server' => (string)$row['rsName']];
+            }, self::_printerBusy());
         } catch (\Exception $error) {
-            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The printer mapping could not be saved.')) : $error, _('Remote printers'));
+            self::sendFail($error, _('Remote printers'));
+            return;
         }
+        Audit::identify('remoteserver', $id, $result['server']);
+        unset($result['server']);
+        $code = HTTPResponseCodes::HTTP_ACCEPTED;
+        $msg = (string)json_encode(['msg' => _('The local printer is saved for this source printer.'), 'title' => _('Remote printers')] + $result);
+        if (null !== $local) {
+            $Printer = new Printer($result['localId']);
+            $hook = 'PRINTER_ADD_SUCCESS';
+            $serverFault = false;
+            self::$HookManager->processEvent(
+                $hook,
+                ['Printer' => &$Printer, 'hook' => &$hook, 'code' => &$code, 'msg' => &$msg, 'serverFault' => &$serverFault]
+            );
+        }
+        static::jsonSend($code, $msg);
+    }
+
+    public function unlinkRemotePrinter()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Removes the link of one source printer. The local printer stays, and the
+     * source gets no request, so an unreachable source does not stop it.
+     *
+     * @return void
+     */
+    public function unlinkRemotePrinterPost()
+    {
+        static::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        try {
+            Authorization::assertPermission('remoteserver.edit');
+            Authorization::assertPermission('printer.view');
+            RemotePrinterCatalog::mainServer();
+            $id = (int)self::requestParam('id', 0);
+            $source = (int)self::requestParam('source', 0);
+            $server = (string)self::requestParam('serverId', '');
+            $expected = (int)self::requestParam('expected', -1);
+            $row = self::_serverRow($id);
+            RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $row, $source, $server, $expected): array {
+                $lock = self::_applyPairLock($id, $row);
+                RemotePrinterCatalog::unlink($id, $server, $source, $expected, static function () use ($held, $lock): void {
+                    $held();
+                    $lock();
+                });
+                return [];
+            }, self::_printerBusy());
+            Audit::identify('remoteserver', $id, (string)$row['rsName']);
+            self::_sendDone(_('Printer unlinked. The local printer stays.'), _('Remote printers'));
+        } catch (\Exception $error) {
+            self::sendFail($error, _('Remote printers'));
+        }
+    }
+
+    /**
+     * The refusal of a printer change while another change holds the pairing.
+     *
+     * @return string
+     */
+    private static function _printerBusy(): string
+    {
+        return _('Another change of this source server is running. Wait until it ends, then try again.');
     }
 
     private static function _printerCatalog(array $row, int $after, int $source = 0): array
@@ -1176,15 +1262,27 @@ class RemoteServerManagement extends FOGPage
             throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
         }
         $path = RemotePrinterCatalog::PATH . ($source ? '?printer=' . $source : ($after ? '?after=' . $after : ''));
-        return RemotePrinterCatalog::decode(self::_request(
+        // A * scope opens every other list of a source, but not this one.
+        $refused = _('The source server refused the token (HTTP %d). On the source server, the scope list of the token must name printercatalog.export: the scope * does not include it. The user of the token needs printercatalog.export and printer.view.');
+        $page = RemotePrinterCatalog::decode(self::_request(
             $row,
             self::_readyToken($row),
             $path,
             'GET',
             200,
             RemotePrinterCatalog::MAX_BYTES,
-            RemotePrinterCatalog::PERMISSION
+            '',
+            [
+                401 => sprintf($refused, 401),
+                403 => sprintf($refused, 403),
+                404 => _('The source server has no printer list. Update FOG on the source server, then try again.')
+            ]
         ), $after, $source);
+        $expected = RemoteApply::expected((int)$row['rsID']);
+        if ('' !== $expected && $expected !== $page['serverId']) {
+            throw new \RuntimeException(_('Another FOG server answers at this address now. Check the address of the source server. If the server was replaced, delete this one and add it again.'), 409);
+        }
+        return $page;
     }
     /**
      * Dispatch anchor for sub=addserver. A GET never does the work.
@@ -1385,7 +1483,8 @@ class RemoteServerManagement extends FOGPage
      *
      * A new address drops the confirmed pin and the saved token, and keeps
      * the new address's key as the pending pin: a pin and a token belong to
-     * one server. It turns "Pull all images" off too. The group is fixed once
+     * one server. It turns "Pull all images" off too, and removes the printer
+     * links. The group is fixed once
      * an image is linked.
      *
      * @return void
@@ -1470,6 +1569,9 @@ class RemoteServerManagement extends FOGPage
                         ->set('tokenCipher', null);
                     self::_clearPeerApproval($Server, $now);
                     $note = self::_dropPullAll($Server, $now);
+                    if (RemotePrinterCatalog::forget((int)$now['rsID'])) {
+                        $note = trim($note . ' ' . _('The printer links of this server were removed. The local printers stay. Map the printers again.'));
+                    }
                 } else {
                     self::_editPeerApproval($Server, $now);
                     $isWanted = 1 === (int)self::requestParam('pullall', $now['rsPullAll']);
@@ -3977,6 +4079,7 @@ class RemoteServerManagement extends FOGPage
      * @param int    $okCode Expected HTTP status
      * @param int    $max    Maximum response bytes
      * @param string $needs  The permissions that a refusal names, or ''
+     * @param array  $texts  status => the refusal text of this path
      *
      * @return string
      */
@@ -3987,7 +4090,8 @@ class RemoteServerManagement extends FOGPage
         string $method,
         int $okCode,
         int $max,
-        string $needs = ''
+        string $needs = '',
+        array $texts = []
     ): string {
         $answer = self::_pinnedResponse($row, $token, $path, $method, $okCode, $max, self::REQUEST_TIMEOUT);
         $status = (int)($answer['status'] ?? 0);
@@ -3998,6 +4102,9 @@ class RemoteServerManagement extends FOGPage
                 _('The key of the source server does not match the confirmed pin.'),
                 HTTPResponseCodes::HTTP_BAD_GATEWAY
             );
+        }
+        if (isset($texts[$status])) {
+            throw new \Exception($texts[$status], HTTPResponseCodes::HTTP_CONFLICT);
         }
         if (401 === $status || 403 === $status) {
             throw new \Exception(
