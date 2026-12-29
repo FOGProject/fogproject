@@ -5771,6 +5771,8 @@ function fogStayInList(table) {
       place.forceReposition = true;
       place.lastScrollTop = -1;
       $(box).trigger('scroll');
+      // Scroller wants the rows that are here, so the place is right. If not,
+      // it has asked for others, and their draw is looked at again.
       if (place.targetTop === start) {
         settled = count;
       }

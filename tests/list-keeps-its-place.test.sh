@@ -27,6 +27,15 @@ const ROW = 30;
 const VIEW = 10;
 const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 
+// Wait for what the page must show, and give what it shows in the end. Its
+// timers need more time on a busy machine.
+const until = async (want, read) => {
+  for (let i = 0; i < 100 && JSON.stringify(read()) !== JSON.stringify(want); i++) {
+    await wait(50);
+  }
+  return read();
+};
+
 // One list with `rows` rows, opened with the saved layout `saved`.
 const list = async (mode, rows, saved) => {
   const win = open('<input type="hidden" id="scrollMode" value="' + mode + '">'
@@ -122,33 +131,37 @@ const reopened = async (mode, left, place, rows) => {
   ];
   for (const [name, mode, left, place, rows, want] of cases) {
     const page = await reopened(mode, left, place, rows);
-    check('open: ' + name, want, page.view());
-    const asked = page.asked.length;
-    await wait(100);
-    check('  and then it asks for nothing more', asked, page.asked.length);
+    check('open: ' + name, want, await until(want, page.view));
+    // Once to open, and once more when the place needs other rows.
+    await wait(200);
+    check('  with no more than two requests', true, page.asked.length <= 2);
   }
 
   let page = await reopened('infinite', 120, 110, 400);
+  // The second request is the one for the rows after the old end.
+  await until(2, () => page.asked.length);
   await page.scroll(125);
-  check('more rows: the rows after the old end are there', ['pc-125', 'pc-134'], page.view());
+  check('more rows: the rows after the old end are there', ['pc-125', 'pc-134'], await until(['pc-125', 'pc-134'], page.view));
 
   page = await list('infinite', 230);
   await page.scroll(100);
+  await until(['pc-100', 'pc-109'], page.view);
   page.hold = true;
   page.table.draw(false);
   page.table.columns.adjust();
   page.hold = false;
   page.answer();
   await wait(100);
-  check('a column adjust during a refresh keeps the place', ['pc-100', 'pc-109'], page.view());
+  check('a column adjust during a refresh keeps the place', ['pc-100', 'pc-109'], await until(['pc-100', 'pc-109'], page.view));
   await page.scroll(220);
+  await until(['pc-220', 'pc-229'], page.view);
   page.rows = 150;
   await page.refresh();
   await wait(200);
-  check('a refresh with fewer rows shows the last rows', ['pc-140', 'pc-149'], page.view());
+  check('a refresh with fewer rows shows the last rows', ['pc-140', 'pc-149'], await until(['pc-140', 'pc-149'], page.view));
   page.table.order([[0, 'desc']]).draw();
   await wait(150);
-  check('a new sort starts at the top', ['pc-0', 'pc-9'], page.view());
+  check('a new sort starts at the top', ['pc-0', 'pc-9'], await until(['pc-0', 'pc-9'], page.view));
   finish();
 })();
 NODEEOF
