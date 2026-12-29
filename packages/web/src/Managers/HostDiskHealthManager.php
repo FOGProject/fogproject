@@ -47,6 +47,12 @@ class HostDiskHealthManager extends FOGManagerController
         'failing' => 3
     ];
     /**
+     * The results that need attention.
+     *
+     * @var string[]
+     */
+    const ISSUES = ['failing', 'hot'];
+    /**
      * Whether a result needs attention: failing or hot.
      *
      * @param string $result the worst result of a host
@@ -55,7 +61,7 @@ class HostDiskHealthManager extends FOGManagerController
      */
     public static function isIssue($result)
     {
-        return 'failing' === $result || 'hot' === $result;
+        return in_array($result, self::ISSUES, true);
     }
     /**
      * The current disk health of the given hosts, one answer per host.
@@ -93,13 +99,7 @@ class HostDiskHealthManager extends FOGManagerController
             'SELECT `h`.`hdhHostID` AS `hostID`, `h`.`hdhResult` AS `result`, '
             . '`h`.`hdhDisk` AS `disk`, `h`.`hdhModel` AS `model`, '
             . '`h`.`hdhSerial` AS `serial`, `h`.`hdhDate` AS `date` '
-            . 'FROM `hostDiskHealth` AS `h` '
-            . 'JOIN (SELECT `hdhHostID`, MAX(`hdhTaskID`) AS `task` '
-            . 'FROM `hostDiskHealth` '
-            . 'WHERE `hdhHostID` IN (' . implode(',', $ids) . ') '
-            . 'GROUP BY `hdhHostID`) AS `m` '
-            . 'ON `m`.`hdhHostID` = `h`.`hdhHostID` '
-            . 'AND `m`.`task` = `h`.`hdhTaskID`'
+            . self::_currentRows('WHERE `hdhHostID` IN (' . implode(',', $ids) . ') ')
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         // PDODB answers no rows with false, and (array)false is [false].
         if (!is_array($rows)) {
@@ -178,6 +178,49 @@ class HostDiskHealthManager extends FOGManagerController
                 return self::isIssue($health['result']);
             }
         );
+    }
+    /**
+     * How many non-pending hosts issues() would list, counted in SQL (#4370).
+     *
+     * currentWorst() brings back a row for each disk, which is too much for a
+     * count that the Dashboard reads each minute. One row that is failing or
+     * hot in the current report makes the host's worst result an issue.
+     *
+     * @param string|null $where the Authorization::scopedObjectWhere('host',
+     *                           '`hosts`.`hostID`') fragment, or null
+     *
+     * @return int|null null when the query failed
+     */
+    public static function issueHostCount($where)
+    {
+        $total = self::$DB->query(
+            'SELECT COUNT(DISTINCT `h`.`hdhHostID`) AS `total` '
+            . self::_currentRows()
+            . ' JOIN `hosts` ON `hosts`.`hostID` = `h`.`hdhHostID` '
+            . 'WHERE `hosts`.`hostPending` = 0 '
+            . "AND `h`.`hdhResult` IN ('" . implode("','", self::ISSUES) . "')"
+            . (null === $where ? '' : ' AND (' . $where . ')')
+        )->fetch()->get('total');
+
+        return self::$DB->error ? null : (int)$total;
+    }
+    /**
+     * The FROM of the current rows, as `h`: those of each host's highest
+     * hdhTaskID. See currentWorst().
+     *
+     * @param string $where a WHERE that limits the hosts, or ''
+     *
+     * @return string
+     */
+    private static function _currentRows($where = '')
+    {
+        return 'FROM `hostDiskHealth` AS `h` '
+            . 'JOIN (SELECT `hdhHostID`, MAX(`hdhTaskID`) AS `task` '
+            . 'FROM `hostDiskHealth` '
+            . $where
+            . 'GROUP BY `hdhHostID`) AS `m` '
+            . 'ON `m`.`hdhHostID` = `h`.`hdhHostID` '
+            . 'AND `m`.`task` = `h`.`hdhTaskID`';
     }
     /**
      * The ids of the non-pending hosts that have any disk report.

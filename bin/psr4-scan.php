@@ -169,6 +169,7 @@ const TABLE = [
     'RemoteApply' => 'Service',
     'RemoteApplySchedule' => 'Service',
     'RemoteHostSnapinApply' => 'Service',
+    'RemoteImagePick' => 'Service',
     'RemotePull' => 'Service',
     'RemoteSnapinPick' => 'Service',
     'RemoteSnapinSource' => 'Service',
@@ -311,6 +312,9 @@ const TABLE = [
     // What the Preferences dialog lists (#3975). Placed as Notices is: it
     // extends FOGBase only for the dates of the viewer.
     'SavedPrefs' => 'Util',
+    // The lines of the Dashboard card "Needs attention" (#4370). Placed as
+    // Notices is.
+    'Attention' => 'Util',
     // What a capture stored for each partition (#4025). It extends FOGBase
     // only for the database. Util: it holds no entity and no page.
     'CaptureFacts' => 'Util',
