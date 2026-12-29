@@ -912,6 +912,22 @@ $t->check(
     $untouched($rep, $ftp) && logHas('/is not confirmed: a file on this node/') && ['source'] === $waited()
 );
 touch("$work/n51/img1/d1.mbr", $old);
+\FOGTest\Svc::$accountUnreadable = ['d1.mbr'];
+\FOGTest\ImageVerificationManager::$rows['7|11'] = \FOGTest\ImageVerificationManager::$rows['7|51'] = 'verified';
+[$rep, $ftp] = $pass();
+$t->check(
+    'a changed file that the storage account cannot read stops the others too, and the wait has a row: ' . json_encode($waited()),
+    $untouched($rep, $ftp) && ['source'] === $waited()
+        && logHas('/is not confirmed: the storage account cannot read d1\.mbr on this node$/')
+);
+unset(\FOGTest\ImageVerificationManager::$rows['7|11'], \FOGTest\ImageVerificationManager::$rows['7|51']);
+\FOGTest\Svc::$accountUnreadable = ['d1.fixed_size_partitions'];
+[$rep, $ftp] = $pass();
+$t->check(
+    'an equal file that the storage account cannot read stops nothing',
+    [11] === groupPass($rep) && [null] === $waited() && !logHas($unconfirmed)
+);
+\FOGTest\Svc::$accountUnreadable = [];
 [$rep, $ftp] = $pass();
 $replaced = array_values(preg_grep('#/n11/#', $ftp->deleted));
 sort($replaced);

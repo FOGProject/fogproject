@@ -1366,15 +1366,14 @@ abstract class FOGService extends FOGBase
         // for a node, and why (#4190). $code is a code of
         // ImageCopyWaitManager::reasonText(), and null removes the row. A
         // confirmed copy is the newest one, so it waits for nothing, unless
-        // $differs: then a file of it has another size than the source now. No
+        // $differs: then a file of it is not the one of the source now. No
         // failure here ends the pass.
         $keepWait = function (int $nodeID, ?string $code, bool $differs = false) use ($Obj, $shownName): void {
             try {
                 $imageID = (int)$Obj->get('id');
                 $waits = new ImageCopyWaitManager();
-                $newest = !$differs
-                    && self::copyConfirmed($imageID, $nodeID, (int)$Obj->get('generation'), true);
-                $wrote = null === $code || $newest
+                $wrote = null === $code
+                    || (!$differs && self::copyConfirmed($imageID, $nodeID, (int)$Obj->get('generation'), true))
                     ? $waits->clear($imageID, $nodeID)
                     : $waits->store($imageID, $nodeID, $code);
                 $error = false === $wrote ? _('the write failed') : null;
@@ -3054,12 +3053,28 @@ abstract class FOGService extends FOGBase
                     $recordState($StorageNode->id, 'failed', $reason);
                     continue;
                 }
+                // lftp could not send a file that the storage account cannot
+                // read, so the old one would stay beside the new files.
+                $differs = false;
+                foreach ($managedComparisons + $hashed as $filename => $pair) {
+                    if ($pair['local'] === $pair['remote']) {
+                        continue;
+                    }
+                    $differs = true;
+                    if ($within((string)$filename, $accountUnreadable ?? [])) {
+                        $managedWaits[sprintf(
+                            _('the storage account cannot read %s on this node'),
+                            addcslashes((string)$filename, "\0..\37\177")
+                        )] = 'source';
+                        break;
+                    }
+                }
                 // Before the copy: it can stop for another reason, such as no
                 // space, and the answer about the files stays true.
                 $keepWait(
                     (int)$StorageNode->id,
                     [] === $managedWaits ? null : reset($managedWaits),
-                    [] !== $managedComparisons
+                    $differs
                 );
                 if ([] !== $managedWaits) {
                     $reason = sprintf(
