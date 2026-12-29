@@ -2780,6 +2780,7 @@ class StorageNodeManagement extends FOGPage
         );
         $html = '<div class="card" id="storagenode-pools-card" data-may-edit="' . (int)$mayEdit
             . '" data-may-all="' . (int)$mayAll
+            . '" data-no-record-hint="' . \Initiator::e(_('This folder is the image path of the node. Change it on the General tab.'))
             . '" data-no-answer="' . \Initiator::e(_('The server gave no answer.')) . '">'
             . '<div class="card-header"><h4 class="card-title">' . _('Storage pools') . '</h4></div>'
             . '<div class="card-body">'
@@ -2796,7 +2797,6 @@ class StorageNodeManagement extends FOGPage
             . '<span class="text-muted" id="storagenode-pools-at" aria-live="polite"></span>'
             . '</div>'
             . '<table class="table table-bordered table-striped" id="storagenode-pools-table"><thead><tr>'
-            . ($mayEdit ? '<th></th>' : '')
             . '<th>' . _('Path') . '</th>'
             . '<th>' . _('State') . '</th>'
             . '<th>' . _('Space') . '</th>'

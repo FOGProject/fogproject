@@ -401,6 +401,7 @@ class WebhookManagement extends FOGPage
             'errorcol' => _('Error'),
             'responsecol' => _('Response'),
             'noattempts' => _('No attempts were made yet.'),
+            'showattempts' => _('Show the attempts'),
             'copied' => _('Secret copied.'),
             'copyfailed' => _('Select the secret and copy it by hand.'),
             'urlrequired' => _('Give the endpoint a URL.')
@@ -410,7 +411,7 @@ class WebhookManagement extends FOGPage
      * The delivery log table of one endpoint.
      *
      * One copy for the read-only modal on the list and the Deliveries tab of
-     * the edit page. With edit, a leading select column and a Last Response
+     * the edit page. With edit, a leading arrow column and a Last Response
      * column are drawn, matching the columns fog.webhooks.edit.js builds.
      *
      * @param bool $withEdit True for a viewer who holds webhook.edit.
@@ -421,8 +422,8 @@ class WebhookManagement extends FOGPage
     {
         return '<table class="table table-bordered table-striped" '
             . 'id="webhookDeliveriesTable"><thead><tr>'
-            // The select checkbox of "Redeliver selected": a row click opens
-            // the attempts, so a row is picked at its first cell.
+            // The arrow that opens the attempts. A click on the rest of the
+            // row selects it for "Redeliver selected".
             . ($withEdit ? '<th></th>' : '')
             . '<th>' . _('Event') . '</th>'
             . '<th>' . _('Type') . '</th>'

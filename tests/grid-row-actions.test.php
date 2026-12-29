@@ -310,8 +310,8 @@ $t->check(
     && false !== strpos($whList, "viewBtn.prop('disabled', selected.count() !== 1)")
 );
 $t->check(
-    'the read-only log has no select column, no response column and no Redeliver',
-    false === strpos($whList, 'select-checkbox')
+    'the read-only log has no arrow column, no response column and no Redeliver',
+    false === strpos($whList, 'webhook-attempts')
     && false === strpos($whList, 'lastResponse')
     && false === strpos($whList, 'webhookredeliver')
 );
@@ -322,10 +322,10 @@ $t->check(
     && false === strpos($whPhp, "'redeliver' =>")
 );
 $t->check(
-    'the delivery log selects at a checkbox cell, so a row click still opens the attempts',
-    false !== strpos($whEditJs, "selector: 'td:first-child'")
-    && false !== strpos($whEditJs, "className: 'select-checkbox'")
-    && false !== strpos($whEditJs, "closest('td.select-checkbox')")
+    'the delivery log selects at a click on the row, and its arrow opens the attempts',
+    false !== strpos($whEditJs, "selector: 'td:not(.webhook-attempts)'")
+    && false !== strpos($whEditJs, "on('click', 'td.webhook-attempts'")
+    && false === strpos($whEditJs, 'select-checkbox')
 );
 $t->check(
     'Redeliver selected is below the rows, gray on the left, and posts remitems with the open webhookid',

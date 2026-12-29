@@ -129,7 +129,7 @@ $t->check('the secret modal says it is the only time, once', false !== strpos($p
 // URL column is the highest, so it folds first. No Actions column is left.
 $t->check('the endpoint grid folds the URL first and has no Actions column', 1 === preg_match('/responsivePriority:\s*10,\s*targets:\s*1\}/', $listJs) && false === strpos($listJs, 'webhook-act'));
 $t->check('the delivery log grids keep Responsive and Scroller off (the attempts use the child-row slot)', 2 === substr_count($js, 'responsive: false,') && 2 === substr_count($js, 'scroller: false,'));
-$t->check('the delivery log has no per-row Redeliver button', false === strpos($js, 'webhook-redeliver') && false !== strpos($editJs, 'select-checkbox') && false !== strpos($page, 'webhookRedeliverSelected'));
+$t->check('the delivery log has no per-row Redeliver button', false === strpos($js, 'webhook-redeliver') && false !== strpos($page, 'webhookRedeliverSelected'));
 $t->check('the attempt error column is drawn with the response column only', false !== strpos($editJs, "(withResponse ? '<th>' + \$.escapeHtml(String(texts.errorcol"));
 $t->check('the delivery log shows the response snippet column only with edit', false !== strpos($page, "(\$withEdit ? '<th>' . _('Last Response')"));
 
@@ -139,7 +139,7 @@ $t->check('the delivery log shows the response snippet column only with edit', f
 // file; the webhook page holds the Delete one.
 $t->check('the delete confirm label is one msgid', 1 <= substr_count($page, "_('Delete {0} {node}')") && !preg_match("/_\('(?:Delete|Revoke)'\) \. ' \{0\} '/", $page));
 $t->check('the deleted count uses ngettext', false !== strpos($page, "'%d webhook deleted.'") && false !== strpos($page, "'%d webhooks deleted.'") && false === strpos($page, 'webhook(s)'));
-$t->check('the server still sends canRedeliver, and the checkbox column shows only when the page holds the button', false !== strpos($page, "'canRedeliver'") && false !== strpos($editJs, '#webhookRedeliverSelected'));
+$t->check('the server still sends canRedeliver, and the arrow column shows only when the page holds the button', false !== strpos($page, "'canRedeliver'") && false !== strpos($editJs, '#webhookRedeliverSelected'));
 $t->check('no toast title is English in the script', !preg_match("/title:\s*'/", $js));
 foreach (['webhook', 'webhookfailed', 'timecol', 'statuscol', 'durationcol', 'errorcol', 'responsecol', 'noattempts'] as $text) {
     $t->check("the texts block carries $text, and the script reads it", false !== strpos($page, "'$text' => _(") && false !== strpos($js, "texts.$text"));
