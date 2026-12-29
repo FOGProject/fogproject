@@ -281,6 +281,14 @@ msgstr ""
 msgid "%1$s AND %2$s"
 msgstr "%1$s sur %2$s"
 
+#, php-format
+msgid "%1$s becomes the primary group. FOG copies this snapin from %1$s to the other groups and replaces their file. Make sure that %1$s has the right file."
+msgstr ""
+
+#, php-format
+msgid "%1$s becomes the primary group. When no group has a newer copy, FOG copies this image from %1$s to the other groups and replaces their files. Make sure that %1$s has the right copy."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s cannot be set here. Use the %2$s route."
 msgstr "%s ne peut pas être utilisé comme %s."
@@ -11391,9 +11399,6 @@ msgstr "Partition d'image"
 msgid "Image Path"
 msgstr "Chemin de l'image"
 
-msgid "Image Primary Storage Group"
-msgstr "Groupe de stockage principal de l'image"
-
 msgid "Image Protected"
 msgstr "Image protégée"
 
@@ -13500,6 +13505,9 @@ msgstr ""
 msgid "Make and model"
 msgstr "Marque et modèle"
 
+msgid "Make another group primary first, or use Remove selected."
+msgstr ""
+
 msgid "Make another image from a WIM file"
 msgstr ""
 
@@ -15028,12 +15036,6 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 msgid "No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool."
 msgstr ""
-
-msgid "No storagegroups assigned to this image"
-msgstr "Aucun groupe de stockage n'est associé à cette image."
-
-msgid "No storagegroups assigned to this snapin"
-msgstr "Aucun groupe de stockage n'est attribué à ce snapin."
 
 #, fuzzy, php-format
 msgid "No such %s."
@@ -18317,7 +18319,10 @@ msgstr "Bande passante de réplication"
 msgid "Replication already running with PID"
 msgstr "La réplication est déjà en cours avec le PID"
 
-msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgid "Replication copies from the group with the newest copy."
+msgstr ""
+
+msgid "Replication copies the snapin from the primary group to the other groups."
 msgstr ""
 
 msgid "Replication token created. Copy it now: it is shown only once."
@@ -19709,6 +19714,10 @@ msgid "Select one archived generation"
 msgstr "Enregistrement de l'hôte"
 
 #, fuzzy
+msgid "Select one associated group that is not the primary group."
+msgstr "L'image n'est pas activée."
+
+#, fuzzy
 msgid "Select one client to rotate."
 msgstr "Sélectionner le snapin à exécuter"
 
@@ -20773,9 +20782,6 @@ msgstr "Exécuter le pack de snapins avec"
 
 msgid "Snapin Pack Template"
 msgstr "Modèle de pack de snapins"
-
-msgid "Snapin Primary Storage Group"
-msgstr "Groupe de stockage principal du snapin"
 
 msgid "Snapin Protected"
 msgstr "Snapin protégé"
@@ -25390,6 +25396,9 @@ msgstr "La préférence a été enregistrée."
 msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
 msgstr ""
 
+msgid "The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgstr ""
+
 #, php-format
 msgid "The primary group's copy becomes the newest copy again. The copy in %s will be replaced by it."
 msgstr ""
@@ -28280,6 +28289,10 @@ msgid "This software package is unavailable or disabled."
 msgstr "Le signataire est indisponible ; rien n'a changé."
 
 #, fuzzy
+msgid "This storage group is not associated. Nothing was changed."
+msgstr "Le compte rendu n'a pas pu être établi."
+
+#, fuzzy
 msgid "This storage group was not found."
 msgstr "Groupe de stockage introuvable"
 
@@ -30498,6 +30511,10 @@ msgstr ""
 
 msgid "With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table."
 msgstr ""
+
+#, fuzzy
+msgid "With no newer copy, that is the primary group."
+msgstr "Il ne s'agit pas du groupe principal"
 
 msgid "Within 30 days"
 msgstr "Dans un délai de 30 jours"
@@ -33365,6 +33382,9 @@ msgstr "%s est marqué pour conservation. Désactivez d’abord cette protection
 #~ msgid "Image Association"
 #~ msgstr "Association d'image"
 
+#~ msgid "Image Primary Storage Group"
+#~ msgstr "Groupe de stockage principal de l'image"
+
 #~ msgid "Image Replicator"
 #~ msgstr "Service de réplication des images"
 
@@ -33697,6 +33717,12 @@ msgstr "%s est marqué pour conservation. Désactivez d’abord cette protection
 #~ msgid "No results found"
 #~ msgstr "Aucun résultat trouvé"
 
+#~ msgid "No storagegroups assigned to this image"
+#~ msgstr "Aucun groupe de stockage n'est associé à cette image."
+
+#~ msgid "No storagegroups assigned to this snapin"
+#~ msgstr "Aucun groupe de stockage n'est attribué à ce snapin."
+
 #~ msgid "No valid class sent"
 #~ msgstr "Aucune classe valide envoyé"
 
@@ -33972,6 +33998,9 @@ msgstr "%s est marqué pour conservation. Désactivez d’abord cette protection
 
 #~ msgid "Snapin Path"
 #~ msgstr "Chemin du snapin"
+
+#~ msgid "Snapin Primary Storage Group"
+#~ msgstr "Groupe de stockage principal du snapin"
 
 #~ msgid "Snapin Replicator"
 #~ msgstr "Service de réplication des snapins"
