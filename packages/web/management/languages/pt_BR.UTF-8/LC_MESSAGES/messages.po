@@ -15464,6 +15464,10 @@ msgstr ""
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
 
+#, fuzzy
+msgid "Request refused"
+msgstr "Nenhum arquivo foi transferido"
+
 msgid "Requested"
 msgstr ""
 

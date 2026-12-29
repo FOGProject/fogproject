@@ -13447,6 +13447,9 @@ msgstr ""
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
 
+msgid "Request refused"
+msgstr ""
+
 msgid "Requested"
 msgstr ""
 

@@ -15280,6 +15280,10 @@ msgstr ""
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
 
+#, fuzzy
+msgid "Request refused"
+msgstr "Nessun file è stato caricato"
+
 msgid "Requested"
 msgstr ""
 

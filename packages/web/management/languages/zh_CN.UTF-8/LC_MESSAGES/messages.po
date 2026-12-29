@@ -15464,6 +15464,10 @@ msgstr ""
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
 
+#, fuzzy
+msgid "Request refused"
+msgstr "没有文件被上传"
+
 msgid "Requested"
 msgstr ""
 
