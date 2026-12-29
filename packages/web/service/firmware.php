@@ -40,7 +40,8 @@ use FOG\Net\ReportToken;
  *
  * A Firmware Update post may carry a `Releases` list for each device, the
  * releases FOS was offered. They replace the host's firmwareOffer rows in the
- * same transaction as the device rows (#2457, phase 3).
+ * same transaction as the device rows (#2457, phase 3). A post without one
+ * drops only the offers that are now installed (#4335).
  *
  * The answer is exactly `##` on every path. The status is 200 on every path
  * but one: stored, refused, an exception, an unknown MAC. A post with no

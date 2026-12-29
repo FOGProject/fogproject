@@ -43,8 +43,8 @@ class HostFirmwareManager extends FOGManagerController
      * @param int    $hostID the host id
      * @param array  $rows   the rows, keyed by common name
      * @param string $date   the report date, Y-m-d H:i:s
-     * @param array|null $offers the offer rows, or null to leave the offer
-     *                           rows of the host alone
+     * @param array|null $offers the offer rows, or null when the report has
+     *                           none: only the installed ones go then
      *
      * @return void
      */
@@ -59,6 +59,8 @@ class HostFirmwareManager extends FOGManagerController
                 // Same transaction as the device rows (#2457, phase 3).
                 if (null !== $offers) {
                     FirmwareOfferManager::replaceForHost($hostID, $offers, $date);
+                } else {
+                    FirmwareOfferManager::dropInstalled($hostID, $rows);
                 }
                 self::$DB->query(
                     'DELETE FROM `hostFirmware` WHERE `hfHostID` = :host',
