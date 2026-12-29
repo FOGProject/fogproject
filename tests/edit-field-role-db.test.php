@@ -520,7 +520,10 @@ foreach (
         'also when no box is ticked' => [
             ['host.view', 'location.*'], ['permission[]' => []], 'location.edit,location.view'
         ],
-        'a forged user.* adds nothing' => [
+        'a forged user.* adds nothing without a baseline' => [
+            ['host.view'], ['nobox[]' => ['user.*'], 'fog_base' => ''], 'host.view'
+        ],
+        'nor with a forged baseline' => [
             ['host.view'],
             [
                 'nobox[]' => ['user.*'],
@@ -538,6 +541,45 @@ foreach (
 ) {
     $got = $pluginOn($held, $change);
     $t->check("no box, and the plugin comes on: $what [$got]", '202  ' . $want === $got);
+}
+// Two saves of pages drawn while the plugin was off. The first turns
+// location.* into its names. The same page then posts the baseline that the
+// first response moved, and a second page still posts the old one.
+$revoke = "DELETE FROM `rolePermissions` WHERE `rpRoleID` = 1 AND `rpName` LIKE 'location.%'";
+foreach (
+    [
+        'the same page' => [true, '', 'host.view,location.edit,location.view'],
+        'a second page' => [false, '', 'host.view,location.edit,location.view'],
+        'the same page, after another admin revoked location' => [true, $revoke, 'host.view'],
+        'a second page, after another admin revoked location' => [false, $revoke, 'host.view'],
+    ] as $what => list($moved, $between, $want)
+) {
+    efoSeed($pdo, ['host.view', 'location.*']);
+    $fields = efdDefaults(efdElements(efdGeneralForm(efoTab('role-permission'))));
+    $base = efdBaseline(EfoPage::class, 'role');
+    $fields['fog_base'] = json_encode($base);
+    $registry = \FOG\Auth\Authorization::registry();
+    $registry['location'] = ['view', 'edit'];
+    FogTestHarness::setStatic('Authorization', '_registry', $registry);
+    list($first) = efoPost('role-permission', $fields);
+    $mid = implode(',', efoPerms($pdo));
+    if ($moved) {
+        $body = (array)json_decode($GLOBALS['efd_last_body'], true);
+        $base['lists'] = $body['base']['lists'] ?? [];
+        $fields['fog_base'] = json_encode($base);
+    }
+    if ('' !== $between) {
+        $pdo->exec($between);
+    }
+    // The first save dropped the cached registry: the plugin is still on.
+    FogTestHarness::setStatic('Authorization', '_registry', $registry);
+    list($second, $error) = efoPost('role-permission', $fields);
+    $got = implode(',', efoPerms($pdo));
+    $t->check(
+        "no box, two saves: $what [$first $mid, $second $error $got]",
+        202 === $first && 'host.view,location.edit,location.view' === $mid
+        && 202 === $second && $want === $got
+    );
 }
 
 // The save inserts before it deletes: a failed insert keeps the old rows.

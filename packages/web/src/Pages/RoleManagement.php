@@ -17,7 +17,6 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
 use FOG\Items\Role;
-use FOG\Items\RolePermission;
 use FOG\Items\UserGroup;
 use FOG\Managers\RoleManager;
 use FOG\Router\HTTPResponseCodes;
@@ -696,15 +695,16 @@ class RoleManagement extends FOGPage
             // since gives such a permission a box that nobody saw. Only a
             // held name counts, so a forged one adds nothing.
             $noBox = [];
-            $stored = RolePermission::storedNames($this->obj->get('id'));
-            $undrawn = array_intersect(
-                array_diff($held, ['*'], self::_taskTypeOf($held)),
-                array_map('strval', (array)($posted['nobox'] ?? []))
-            );
-            foreach ($undrawn as $perm) {
+            foreach ((array)($posted['nobox'] ?? []) as $perm) {
+                $perm = (string)$perm;
                 list($area, $action) = Authorization::splitPermission($perm) ?? ['', ''];
+                if ('*' === $perm || 'tasktype' === $area) {
+                    continue;
+                }
                 if ('*' !== $action || !isset($registry[$area])) {
-                    $noBox[] = $perm;
+                    if (in_array($perm, $held, true)) {
+                        $noBox[] = $perm;
+                    }
                     continue;
                 }
                 $names = [];
@@ -716,11 +716,15 @@ class RoleManagement extends FOGPage
                 if (array_intersect($names, array_keys($valid))) {
                     continue;
                 }
-                // '<area>.*' stays as the names that it stands for (#4215),
-                // when the role still holds it.
-                if (in_array($perm, $stored, true)) {
-                    $noBox = array_merge($noBox, $names);
-                }
+                // '<area>.*' stays as the names that it stands for (#4215).
+                // After a first save of this page the baseline holds those
+                // names instead.
+                $noBox = array_merge(
+                    $noBox,
+                    in_array($perm, $held, true)
+                        ? $names
+                        : array_intersect($names, $held)
+                );
             }
             $perms = array_unique(
                 array_merge(
