@@ -81,7 +81,7 @@ async function role(name) {
   w.Pace = {track: fn => fn(), ignore: fn => fn()};
   w.bootbox = {confirm: (text, cb) => { p.asked.push(text); cb(p.yes); }};
   $.notify = () => {};
-  $.reloadKeepingToasts = ()=> { p.reloads++; };
+  $.reloadKeepingToasts = () => { p.reloads++; };
   const other = {search: () => other, draw: () => other};
   $.registerGeneralTab = $.registerSiteGrantTab = () => {};
   $.registerAssociationTab = () => other;

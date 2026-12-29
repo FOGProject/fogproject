@@ -708,8 +708,8 @@ class RoleManagement extends FOGPage
                     continue;
                 }
                 $names = [];
-                foreach ((array)$registry[$area] as $action) {
-                    $names[] = "{$area}.{$action}";
+                foreach ((array)$registry[$area] as $areaAction) {
+                    $names[] = "{$area}.{$areaAction}";
                 }
                 // A posted box of the area shows that the page drew them, so
                 // the boxes decide.
