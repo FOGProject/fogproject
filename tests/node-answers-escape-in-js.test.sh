@@ -67,6 +67,7 @@ win.Pace.ignore = (work) => work();
 win.Chart = function() {};
 win.Chart.defaults = { animation: {} };
 win.$.fogOverview = { IMAGING_KIND_COLORS: {} };
+win.$.fogLoadNotices = function() {};
 win.$.fn.select2 = function() { return this; };
 win.$.fn.setLoading = function() { return this; };
 win.$.ajax = (options) => {

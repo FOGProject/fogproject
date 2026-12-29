@@ -20,6 +20,7 @@
  */
 
 use FOG\Items\StorageNode;
+use FOG\Items\User;
 use FOG\Net\FOGURLRequests;
 use FOG\Pages\FOGConfigurationPage;
 use FOG\Pages\LogViewerManagement;
@@ -30,6 +31,11 @@ require __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('node-info-escapes');
 $db = FogTestHarness::fakeDb();
 FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
+// A user who may see every node.
+foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', (new User())->set('id', 1)->set('name', 'fog'));
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 $t = new FogChecks();
 
 const NIE_RAW = '<script>alert(1)</script>';
@@ -108,7 +114,9 @@ function nieDraw(callable $draw): array
         static function ($no, $message, $file, $line) use (&$messages): bool {
             $messages[] = $message . ' (' . basename($file) . ':' . $line . ')';
             return true;
-        }
+        },
+        // A deprecation of the PHP that runs the test says nothing of the page.
+        E_ALL & ~E_DEPRECATED
     );
     ob_start();
     try {
@@ -321,7 +329,9 @@ $nodeRow = static function (array $columns) use ($allColumns): array {
         'ngmID' => 7,
         'ngmMemberName' => 'node name' . NIE_RAW,
         'ngmHostname' => '192.0.2.1',
-        'ngmWebroot' => '/fog">' . NIE_RAW . '/'
+        'ngmWebroot' => '/fog">' . NIE_RAW . '/',
+        // Not a NAS: that keeps no logs. dev-branch has no such column.
+        'ngmIsExternal' => '0'
     ];
     return $row + array_fill_keys(array_merge($allColumns, $columns), '1');
 };
