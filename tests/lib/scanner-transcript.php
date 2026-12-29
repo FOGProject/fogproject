@@ -371,6 +371,10 @@ $tmp = sys_get_temp_dir() . '/fog-scanner-' . getmypid();
 @mkdir($tmp, 0700, true);
 file_put_contents($tmp . '/present.img', 'fog');
 Scenario::$dir = $tmp;
+// A file in a subfolder, and another size under its last name alone (#4366).
+@mkdir($tmp . '/win', 0700);
+file_put_contents($tmp . '/win/11', 'nested file');
+file_put_contents($tmp . '/11', 'x');
 
 $scenarios = [
     'globally disabled' => [
@@ -385,6 +389,16 @@ $scenarios = [
     'one file present, one missing' => [
         'itemIDs' => [11, 22],
         'files' => [11 => 'present.img', 22 => 'gone.img']
+    ],
+    'paths below the node folder' => [
+        'itemIDs' => [31, 32, 33, 34, 35],
+        'files' => [
+            31 => 'win/11',
+            32 => '/win/11',
+            33 => '/images/win/11',
+            34 => 'win/../11',
+            35 => ''
+        ]
     ]
 ];
 
@@ -415,4 +429,7 @@ foreach ($scenarios as $name => $state) {
 }
 
 @unlink($tmp . '/present.img');
+@unlink($tmp . '/win/11');
+@unlink($tmp . '/11');
+@rmdir($tmp . '/win');
 @rmdir($tmp);

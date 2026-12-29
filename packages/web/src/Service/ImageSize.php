@@ -86,6 +86,28 @@ class ImageSize extends FOGItemScanner
         return ImageSource::sourceImageIDs($groupID);
     }
     /**
+     * The file of an image on a node.
+     *
+     * A row can hold `/images/<folder>`. This service always found such a
+     * folder, so it still does when the whole path is not there.
+     *
+     * @param string $root   The node's image folder.
+     * @param string $stored The path the image row holds.
+     *
+     * @return string|null
+     */
+    protected function itemFile(string $root, string $stored): ?string
+    {
+        $file = parent::itemFile($root, $stored);
+        if (null !== $file
+            && !file_exists($file)
+            && 0 === strpos($stored, '/images/')
+        ) {
+            return parent::itemFile($root, substr($stored, strlen('/images/')));
+        }
+        return $file;
+    }
+    /**
      * Records the size of the image file.
      *
      * @param object $item     The image row.
