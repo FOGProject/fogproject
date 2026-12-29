@@ -284,6 +284,14 @@ msgid "%1$s AND %2$s"
 msgstr "Questo host esiste già"
 
 #, php-format
+msgid "%1$s becomes the primary group. FOG copies this snapin from %1$s to the other groups and replaces their file. Make sure that %1$s has the right file."
+msgstr ""
+
+#, php-format
+msgid "%1$s becomes the primary group. When no group has a newer copy, FOG copies this image from %1$s to the other groups and replaces their files. Make sure that %1$s has the right copy."
+msgstr ""
+
+#, php-format
 msgid "%1$s cannot be set here. Use the %2$s route."
 msgstr ""
 
@@ -11880,10 +11888,6 @@ msgid "Image Path"
 msgstr "Percorso immagini"
 
 #, fuzzy
-msgid "Image Primary Storage Group"
-msgstr "gruppo di archiviazione"
-
-#, fuzzy
 msgid "Image Protected"
 msgstr "Protetta"
 
@@ -14126,6 +14130,9 @@ msgstr ""
 msgid "Make and model"
 msgstr "Aggiorna la stampante predefinita"
 
+msgid "Make another group primary first, or use Remove selected."
+msgstr ""
+
 msgid "Make another image from a WIM file"
 msgstr ""
 
@@ -15732,14 +15739,6 @@ msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 
 msgid "No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool."
 msgstr ""
-
-#, fuzzy
-msgid "No storagegroups assigned to this image"
-msgstr "Un host già esiste con questo nome!"
-
-#, fuzzy
-msgid "No storagegroups assigned to this snapin"
-msgstr "Il gruppo di archiviazione immagine assegnato non è valido"
 
 #, fuzzy, php-format
 msgid "No such %s."
@@ -19170,7 +19169,10 @@ msgstr "Larghezza di banda replica"
 msgid "Replication already running with PID"
 msgstr "Replica già in esecuzione con PID"
 
-msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgid "Replication copies from the group with the newest copy."
+msgstr ""
+
+msgid "Replication copies the snapin from the primary group to the other groups."
 msgstr ""
 
 msgid "Replication token created. Copy it now: it is shown only once."
@@ -20602,6 +20604,10 @@ msgid "Select one archived generation"
 msgstr "registrazione Host"
 
 #, fuzzy
+msgid "Select one associated group that is not the primary group."
+msgstr "L'immagine non è abilitato"
+
+#, fuzzy
 msgid "Select one client to rotate."
 msgstr "Storia Snapin Host"
 
@@ -21724,10 +21730,6 @@ msgstr "Snapin Avvia con"
 
 msgid "Snapin Pack Template"
 msgstr "Snapin Pack Modello"
-
-#, fuzzy
-msgid "Snapin Primary Storage Group"
-msgstr "Snap in un gruppo di archiviazione"
 
 msgid "Snapin Protected"
 msgstr "Snapin Protetto"
@@ -26440,6 +26442,9 @@ msgstr "Nessun file è stato caricato"
 msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
 msgstr ""
 
+msgid "The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgstr ""
+
 #, php-format
 msgid "The primary group's copy becomes the newest copy again. The copy in %s will be replaced by it."
 msgstr ""
@@ -29319,6 +29324,10 @@ msgid "This software package is unavailable or disabled."
 msgstr ""
 
 #, fuzzy
+msgid "This storage group is not associated. Nothing was changed."
+msgstr "Impossibile leggere il file temporaneo"
+
+#, fuzzy
 msgid "This storage group was not found."
 msgstr "Nome gruppo di archiviazione"
 
@@ -31624,6 +31633,10 @@ msgstr ""
 
 msgid "With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table."
 msgstr ""
+
+#, fuzzy
+msgid "With no newer copy, that is the primary group."
+msgstr "Questo non è il gruppo primario"
 
 msgid "Within 30 days"
 msgstr ""
@@ -34535,6 +34548,10 @@ msgstr ""
 #~ msgid "Image Association"
 #~ msgstr "Associazione immagine"
 
+#, fuzzy
+#~ msgid "Image Primary Storage Group"
+#~ msgstr "gruppo di archiviazione"
+
 #~ msgid "Image Replicator"
 #~ msgstr "immagine Replicator"
 
@@ -34875,6 +34892,14 @@ msgstr ""
 #~ msgid "No results found"
 #~ msgstr "nessun risultato trovato"
 
+#, fuzzy
+#~ msgid "No storagegroups assigned to this image"
+#~ msgstr "Un host già esiste con questo nome!"
+
+#, fuzzy
+#~ msgid "No storagegroups assigned to this snapin"
+#~ msgstr "Il gruppo di archiviazione immagine assegnato non è valido"
+
 #~ msgid "No valid class sent"
 #~ msgstr "Nessun classe valido inviato"
 
@@ -35120,6 +35145,10 @@ msgstr ""
 
 #~ msgid "Snapin Path"
 #~ msgstr "Percorso Snapin"
+
+#, fuzzy
+#~ msgid "Snapin Primary Storage Group"
+#~ msgstr "Snap in un gruppo di archiviazione"
 
 #~ msgid "Snapin Replicator"
 #~ msgstr "Snapin Replicator"

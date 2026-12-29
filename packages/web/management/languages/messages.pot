@@ -278,6 +278,14 @@ msgid "%1$s AND %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s becomes the primary group. FOG copies this snapin from %1$s to the other groups and replaces their file. Make sure that %1$s has the right file."
+msgstr ""
+
+#, php-format
+msgid "%1$s becomes the primary group. When no group has a newer copy, FOG copies this image from %1$s to the other groups and replaces their files. Make sure that %1$s has the right copy."
+msgstr ""
+
+#, php-format
 msgid "%1$s cannot be set here. Use the %2$s route."
 msgstr ""
 
@@ -10548,9 +10556,6 @@ msgstr ""
 msgid "Image Path"
 msgstr ""
 
-msgid "Image Primary Storage Group"
-msgstr ""
-
 msgid "Image Protected"
 msgstr ""
 
@@ -12492,6 +12497,9 @@ msgstr ""
 msgid "Make and model"
 msgstr ""
 
+msgid "Make another group primary first, or use Remove selected."
+msgstr ""
+
 msgid "Make another image from a WIM file"
 msgstr ""
 
@@ -13857,12 +13865,6 @@ msgid "No storage nodes assigned to this storage group"
 msgstr ""
 
 msgid "No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool."
-msgstr ""
-
-msgid "No storagegroups assigned to this image"
-msgstr ""
-
-msgid "No storagegroups assigned to this snapin"
 msgstr ""
 
 #, php-format
@@ -16873,7 +16875,10 @@ msgstr ""
 msgid "Replication already running with PID"
 msgstr ""
 
-msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgid "Replication copies from the group with the newest copy."
+msgstr ""
+
+msgid "Replication copies the snapin from the primary group to the other groups."
 msgstr ""
 
 msgid "Replication token created. Copy it now: it is shown only once."
@@ -18114,6 +18119,9 @@ msgstr ""
 msgid "Select one archived generation"
 msgstr ""
 
+msgid "Select one associated group that is not the primary group."
+msgstr ""
+
 msgid "Select one client to rotate."
 msgstr ""
 
@@ -19082,9 +19090,6 @@ msgid "Snapin Pack Run With"
 msgstr ""
 
 msgid "Snapin Pack Template"
-msgstr ""
-
-msgid "Snapin Primary Storage Group"
 msgstr ""
 
 msgid "Snapin Protected"
@@ -23231,6 +23236,9 @@ msgstr ""
 msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
 msgstr ""
 
+msgid "The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgstr ""
+
 #, php-format
 msgid "The primary group's copy becomes the newest copy again. The copy in %s will be replaced by it."
 msgstr ""
@@ -25784,6 +25792,9 @@ msgstr ""
 msgid "This software package is unavailable or disabled."
 msgstr ""
 
+msgid "This storage group is not associated. Nothing was changed."
+msgstr ""
+
 msgid "This storage group was not found."
 msgstr ""
 
@@ -27810,6 +27821,9 @@ msgid "With dnsmasq and router advertisements on, FOG advertises on the interfac
 msgstr ""
 
 msgid "With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table."
+msgstr ""
+
+msgid "With no newer copy, that is the primary group."
 msgstr ""
 
 msgid "Within 30 days"

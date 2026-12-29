@@ -284,6 +284,14 @@ msgid "%1$s AND %2$s"
 msgstr "打印机已经存在"
 
 #, php-format
+msgid "%1$s becomes the primary group. FOG copies this snapin from %1$s to the other groups and replaces their file. Make sure that %1$s has the right file."
+msgstr ""
+
+#, php-format
+msgid "%1$s becomes the primary group. When no group has a newer copy, FOG copies this image from %1$s to the other groups and replaces their files. Make sure that %1$s has the right copy."
+msgstr ""
+
+#, php-format
 msgid "%1$s cannot be set here. Use the %2$s route."
 msgstr ""
 
@@ -11967,10 +11975,6 @@ msgid "Image Path"
 msgstr "图像路径"
 
 #, fuzzy
-msgid "Image Primary Storage Group"
-msgstr "存储组"
-
-#, fuzzy
 msgid "Image Protected"
 msgstr "受保护"
 
@@ -14260,6 +14264,9 @@ msgstr ""
 msgid "Make and model"
 msgstr "更新打印机"
 
+msgid "Make another group primary first, or use Remove selected."
+msgstr ""
+
 msgid "Make another image from a WIM file"
 msgstr ""
 
@@ -15878,14 +15885,6 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 msgid "No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool."
 msgstr ""
-
-#, fuzzy
-msgid "No storagegroups assigned to this image"
-msgstr "图像已经存在具有此名称！"
-
-#, fuzzy
-msgid "No storagegroups assigned to this snapin"
-msgstr "分配图像存储组无效"
 
 #, fuzzy, php-format
 msgid "No such %s."
@@ -19340,7 +19339,10 @@ msgstr "复制带宽"
 msgid "Replication already running with PID"
 msgstr "复制带宽"
 
-msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgid "Replication copies from the group with the newest copy."
+msgstr ""
+
+msgid "Replication copies the snapin from the primary group to the other groups."
 msgstr ""
 
 msgid "Replication token created. Copy it now: it is shown only once."
@@ -20783,6 +20785,10 @@ msgid "Select one archived generation"
 msgstr "主机注册"
 
 #, fuzzy
+msgid "Select one associated group that is not the primary group."
+msgstr "图片未启用"
+
+#, fuzzy
 msgid "Select one client to rotate."
 msgstr "历史管理单元"
 
@@ -21922,10 +21928,6 @@ msgstr "管理单元运行方式"
 #, fuzzy
 msgid "Snapin Pack Template"
 msgstr "模板管理单元"
-
-#, fuzzy
-msgid "Snapin Primary Storage Group"
-msgstr "管理单元存储组"
 
 #, fuzzy
 msgid "Snapin Protected"
@@ -26674,6 +26676,9 @@ msgstr "没有文件被上传"
 msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
 msgstr ""
 
+msgid "The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgstr ""
+
 #, php-format
 msgid "The primary group's copy becomes the newest copy again. The copy in %s will be replaced by it."
 msgstr ""
@@ -29559,6 +29564,10 @@ msgid "This software package is unavailable or disabled."
 msgstr ""
 
 #, fuzzy
+msgid "This storage group is not associated. Nothing was changed."
+msgstr "无法读取临时文件"
+
+#, fuzzy
 msgid "This storage group was not found."
 msgstr "存储组名称"
 
@@ -31889,6 +31898,10 @@ msgstr ""
 
 msgid "With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table."
 msgstr ""
+
+#, fuzzy
+msgid "With no newer copy, that is the primary group."
+msgstr "|这不是主要组"
 
 msgid "Within 30 days"
 msgstr ""
@@ -34818,6 +34831,10 @@ msgstr ""
 #~ msgid "Image Association"
 #~ msgstr "图像协会"
 
+#, fuzzy
+#~ msgid "Image Primary Storage Group"
+#~ msgstr "存储组"
+
 #~ msgid "Image Replicator"
 #~ msgstr "图像复制"
 
@@ -35143,6 +35160,14 @@ msgstr ""
 #~ msgid "No results found"
 #~ msgstr "未找到结果"
 
+#, fuzzy
+#~ msgid "No storagegroups assigned to this image"
+#~ msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
+#~ msgid "No storagegroups assigned to this snapin"
+#~ msgstr "分配图像存储组无效"
+
 #~ msgid "No valid class sent"
 #~ msgstr "发送无有效类"
 
@@ -35375,6 +35400,10 @@ msgstr ""
 
 #~ msgid "Snapin Path"
 #~ msgstr "管理单元路径"
+
+#, fuzzy
+#~ msgid "Snapin Primary Storage Group"
+#~ msgstr "管理单元存储组"
 
 #~ msgid "Snapin Replicator"
 #~ msgstr "管理单元复制"
