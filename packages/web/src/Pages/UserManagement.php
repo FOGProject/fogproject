@@ -1030,8 +1030,9 @@ class UserManagement extends FOGPage
     private function _apiOffNote()
     {
         $bySignIn = User::API_OFF_BY_SIGN_IN === $this->obj->get('apiOffBy');
+        $source = trim((string)$this->obj->get('authsource'));
         if ($this->obj->get('api')
-            || (!$bySignIn && '' === trim((string)$this->obj->get('authsource')))
+            || (!$bySignIn && '' === $source)
             || !self::$HookManager->hasListeners('USER_API_LIMIT')
         ) {
             return '';
