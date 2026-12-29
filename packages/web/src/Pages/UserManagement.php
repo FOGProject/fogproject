@@ -2376,6 +2376,9 @@ class UserManagement extends FOGPage
             function (&$serverFault) use ($field, $value) {
                 $on = (int)$value;
                 if ('api' === $field) {
+                    // Also when the value is the same: an off is a decision,
+                    // and no sign-in turns it on again.
+                    Authorization::assertCanChangeSignIn((int)$this->obj->get('id'));
                     $this->_setApiAccess($on);
                 } else {
                     $this->obj->set('disabled', 1 - $on);

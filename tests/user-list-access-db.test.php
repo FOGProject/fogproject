@@ -336,6 +336,13 @@ $signIn(6);
 $before = $users();
 $got = $post(4, 'api', '1');
 $t->check('a user with less access gives an administrator API access: 403: ' . json_encode($got), 403 === $got[0] && $before === $users());
+$pdo->exec("UPDATE `users` SET `uAPIOffBy` = 'signin' WHERE `uId` = 4");
+$before = $users();
+$got = $post(4, 'api', '0');
+$t->check(
+    'nor decides that an API access that a sign-in turned off stays off: 403: ' . json_encode($got),
+    403 === $got[0] && ULA_MORE === ($got[1]['error'] ?? '') && $before === $users()
+);
 $got = $post(2, 'enabled', '0');
 $t->check('and changes a user whose access they hold: ' . json_encode($got), 202 === $got[0] && '2' === $off());
 
