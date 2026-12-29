@@ -1513,12 +1513,12 @@ $seen->reset();
 list($status, $body) = $call('pickPost', ['name' => 'picked ' . $emoji] + $picked);
 $t->check('pick: a name with an emoji is refused with the next step: ' . json_encode($body), 409 === $status
     && false !== strpos((string)$body['error'], 'Use another name') && $images === $count('images') && ['GET'] === array_column($seen->all(), 'method'));
-$world->name = 'win11 ' . $emoji;
+$world->name = 'win11 ' . $emoji . str_repeat('x', 300);
 $pdo->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES'");
 list($status) = $call('pickPost', $picked);
 $pdo->exec("SET SESSION sql_mode = ''");
-$t->check('pick: a source name with an emoji can be picked under another name', 202 === $status
-    && "win11 \u{FFFD}" === $pdo->query('SELECT riRemoteName FROM remoteImages')->fetchColumn());
+$t->check('pick: a source name with an emoji and 307 characters can be picked under another name', 202 === $status
+    && "win11 \u{FFFD}" . str_repeat('x', 248) === $pdo->query('SELECT riRemoteName FROM remoteImages')->fetchColumn());
 $pdo->exec("DELETE FROM images WHERE imageName = 'picked again'");
 $world->name = 'win11';
 $ready(1, 2);

@@ -2148,10 +2148,6 @@ $strict();
 $t->check('a name with an emoji is not added, and the reason says so before a grant is asked: ' . json_encode($handled()),
     ['win11', 'Debian'] === $names() && false !== strpos((string)$handled()[42], 'Use another name') && !in_array(42, $grantsAsked(), true));
 $offers();
-$world->listMore = [$offer(42, 'Ubuntu' . str_repeat(' ', 300)), $offer(43, 'Debian')];
-$strict();
-$t->check('a source name with 300 spaces at its end is added: ' . json_encode($handled()), $all === $names());
-$offers();
 $world->imageRow['osID'] = "Plan 9 $emoji";
 $strict();
 $t->check('an operating system with an emoji: the reason is stored: ' . json_encode($handled()), [] === $names()

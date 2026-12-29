@@ -1298,7 +1298,7 @@ class RemotePull extends FOGBase
         // (#3490).
         if ('' === $reason || $error instanceof \PDOException || !$error instanceof \Exception || $isNotSaved) {
             self::logFault('Remote image not added: ' . $error->getMessage());
-            $cause = self::stripQueryDebug($error->getMessage());
+            $cause = $error->getMessage();
             if ($isNotSaved) {
                 // save() keeps the text of the database to itself.
                 $cause .= ' ' . _('The database error is in faults-service.log.');
