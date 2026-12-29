@@ -3,7 +3,6 @@
 namespace FOG\Router;
 
 use FOG\Auth\Authorization;
-use FOG\Base\FOGBase;
 use FOG\Items\APIToken;
 use FOG\Net\ContentToken;
 use FOG\Net\SnapinTransfer;
@@ -13,21 +12,13 @@ final class RouteSnapinTransfer
 {
     private static function authorize(): int
     {
-        if (!Problem::$strict) {
-            throw new RouteProblem(404, Problem::notFound('snapintransfer'));
-        }
-        // FOG_API_ALLOW_HTTP does not open this route: the grant is a credential.
-        if (!HttpsOnly::requestIsHttps($_SERVER, (string)FOGBase::getSetting('FOG_API_TRUSTED_PROXIES'))) {
-            throw RouteProblem::coded(403, 'auth.tls_required', _('This route needs HTTPS.'));
-        }
-        $id = RouteAuth::bearerTokenID();
-        if ($id < 1) {
-            throw RouteProblem::coded(401, 'auth.bearer_required', _('This route needs a Bearer API token.'), ['WWW-Authenticate: Bearer']);
-        }
-        if (!Authorization::can(SnapinTransfer::PERMISSION) || !SnapinTransfer::explicitScope(new APIToken($id))) {
-            throw RouteProblem::coded(403, 'auth.forbidden', _('This token does not allow remote snapin pull.'));
-        }
-        return $id;
+        return RouteAuth::peerToken(
+            'snapintransfer',
+            static function (APIToken $token): bool {
+                return Authorization::can(SnapinTransfer::PERMISSION) && SnapinTransfer::explicitScope($token);
+            },
+            _('This token does not allow remote snapin pull.')
+        );
     }
 
     /**

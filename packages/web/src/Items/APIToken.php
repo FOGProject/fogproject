@@ -918,6 +918,19 @@ class APIToken extends FOGController
     }
 
     /**
+     * Whether the scope list holds this permission by its own name. A token
+     * with no list, or with a wildcard, does not name it.
+     *
+     * @param string $permission The permission.
+     *
+     * @return bool
+     */
+    public function namesScope(string $permission): bool
+    {
+        return in_array($permission, $this->scopes() ?? [], true);
+    }
+
+    /**
      * Decodes a stored atScopes value. scopes() reads through this, and so
      * does the token grid, which holds raw rows and not models.
      *

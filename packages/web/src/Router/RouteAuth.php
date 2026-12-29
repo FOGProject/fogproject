@@ -113,6 +113,35 @@ final class RouteAuth extends FOGBase
         return self::$_bearerTokenID;
     }
     /**
+     * The checks of a route that only another FOG server calls (ADR 0055):
+     * /api/v1, HTTPS, a Bearer token, then the permission by name.
+     *
+     * @param string   $route   The name of the route, for its 404.
+     * @param callable $allowed fn(APIToken): bool. The permission check of the route.
+     * @param string   $refusal The text when that check says no.
+     *
+     * @throws RouteProblem 404, 403 or 401.
+     * @return int The apiTokens row id.
+     */
+    public static function peerToken(string $route, callable $allowed, string $refusal): int
+    {
+        if (!Problem::$strict) {
+            throw new RouteProblem(404, Problem::notFound($route));
+        }
+        // FOG_API_ALLOW_HTTP does not open these routes.
+        if (!HttpsOnly::requestIsHttps($_SERVER, (string)self::getSetting('FOG_API_TRUSTED_PROXIES'))) {
+            throw RouteProblem::coded(403, 'auth.tls_required', _('This route needs HTTPS.'));
+        }
+        $id = self::bearerTokenID();
+        if ($id < 1) {
+            throw RouteProblem::coded(401, 'auth.bearer_required', _('This route needs a Bearer API token.'), ['WWW-Authenticate: Bearer']);
+        }
+        if (!$allowed(new APIToken($id))) {
+            throw RouteProblem::coded(403, 'auth.forbidden', $refusal);
+        }
+        return $id;
+    }
+    /**
      * The name of the credential that signed this request in, or ''. For the
      * audit log only: see $_authSource.
      *

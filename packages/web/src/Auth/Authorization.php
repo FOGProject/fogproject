@@ -1338,6 +1338,7 @@ class Authorization extends FOGBase
             'remoteserver' => _('pull image bytes from another FOG server'),
             'imagetransfer' => _('pull image bytes to an independent FOG server'),
             'snapintransfer' => _('pull snapin bytes to an independent FOG server'),
+            'printercatalog' => _('list printer names and types for an independent FOG server'),
             'firmware' => _('one approval flashes the whole fleet'),
             'bootpin' => _('read an issued PIN again'),
             'plugin' => _('uploading a plugin needs full access'),

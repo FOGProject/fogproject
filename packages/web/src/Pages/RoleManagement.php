@@ -52,8 +52,8 @@ class RoleManagement extends FOGPage
         ['image', 'postdownload', 'fossecret', 'ipxe', 'winpe', 'bootpin'],
         [
             'storagegroup', 'storagenode', 'nodeshare', 'syncpath',
-            'remoteserver', 'imagetransfer', 'snapintransfer', 'agentpeer',
-            'network'
+            'remoteserver', 'imagetransfer', 'snapintransfer', 'printercatalog',
+            'agentpeer', 'network'
         ],
         ['service', 'module', 'bundle', 'software', 'snapin', 'printer', 'agent'],
         [

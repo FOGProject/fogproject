@@ -34,14 +34,46 @@ class Printer extends FOGController
      */
     const TYPES = ['Local', 'iPrint', 'Network', 'Cups'];
 
-    public static function normalizeType(string $value): string
+    /**
+     * The entry of TYPES that a stored or typed value means, or null. The
+     * column can hold a space at the end, or another case.
+     *
+     * @param string $value The value.
+     *
+     * @return string|null
+     */
+    public static function knownType(string $value): ?string
     {
         foreach (self::TYPES as $type) {
-            if (strcasecmp($type, $value) === 0) {
+            if (strcasecmp($type, trim($value)) === 0) {
                 return $type;
             }
         }
-        throw new \InvalidArgumentException(_('Please select a valid printer type.'), 400);
+        return null;
+    }
+
+    public static function normalizeType(string $value): string
+    {
+        $type = self::knownType($value);
+        if (null === $type) {
+            throw new \InvalidArgumentException(_('Please select a valid printer type.'), 400);
+        }
+        return $type;
+    }
+
+    /**
+     * The name of each type, as the printer page shows it.
+     *
+     * @return array type => name
+     */
+    public static function typeNames(): array
+    {
+        return [
+            'Local' => _('TCP/IP Port Printer'),
+            'iPrint' => _('iPrint Printer'),
+            'Network' => _('Network Printer'),
+            'Cups' => _('CUPS Printer'),
+        ];
     }
 
     public static function defaultPort(string $type, string $port): string
@@ -187,8 +219,7 @@ class Printer extends FOGController
      */
     public function hasKnownType()
     {
-        $type = strtolower(trim((string)$this->get('config')));
-        return in_array($type, array_map('strtolower', self::TYPES), true);
+        return null !== self::knownType((string)$this->get('config'));
     }
     /**
      * Returns if the printer is valid
@@ -284,12 +315,7 @@ class Printer extends FOGController
      */
     public static function buildPrinterTypeSelector()
     {
-        $printerTypes = [
-            'Local' => _('TCP/IP Port Printer'),
-            'iPrint' => _('iPrint Printer'),
-            'Network' => _('Network Printer'),
-            'Cups' => _('CUPS Printer'),
-        ];
+        $printerTypes = self::typeNames();
         ob_start();
         foreach ((array)$printerTypes as $short => &$long) {
             printf(

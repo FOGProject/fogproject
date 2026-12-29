@@ -135,15 +135,9 @@ class PrinterManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        $printerTypes = [
-            'Local' => _('TCP/IP Port Printer'),
-            'iPrint' => _('iPrint Printer'),
-            'Network' => _('Network Printer'),
-            'Cups' => _('CUPS Printer'),
-        ];
         $printerSel = self::selectForm(
             'printertype',
-            $printerTypes,
+            Printer::typeNames(),
             $config,
             true,
             '',

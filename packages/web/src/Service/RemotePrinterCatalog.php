@@ -20,17 +20,20 @@ final class RemotePrinterCatalog extends FOGBase
     {
         // The extra scope is explicit even on an administrator's wildcard
         // token. The token need not carry the broader local printer API scope.
-        return in_array(self::PERMISSION, $token->scopes() ?? [], true)
+        return $token->namesScope(self::PERMISSION)
             && Authorization::can(self::PERMISSION)
-            && (bool)array_intersect(['*', 'printer.*', 'printer.view'], Authorization::ownerPermissions((int)$token->get('userID')));
+            && Authorization::covers(Authorization::ownerPermissions((int)$token->get('userID')), 'printer.view');
     }
 
-    public static function export(int $after, int $limit, int $source = 0): array
+    /** The export identity of this server, or '' when it has none. */
+    public static function serverId(): string
     {
         $server = (string)(RemotePull::rows('SELECT peiServerID FROM peerExportIdentity WHERE peiSlot=1')[0]['peiServerID'] ?? '');
-        if (!self::validServer($server)) {
-            throw new \RuntimeException(_('The source has no valid export identity.'), 503);
-        }
+        return self::validServer($server) ? $server : '';
+    }
+
+    public static function export(string $server, int $after, int $limit, int $source = 0): array
+    {
         $scope = Authorization::scopedObjectWhere('printer', 'pID') ?: '1=1';
         $field = $source ? 'pID=?' : 'pID>?';
         $data = [];
@@ -39,13 +42,14 @@ final class RemotePrinterCatalog extends FOGBase
             $rows = RemotePull::rows(
                 "SELECT pID,pAlias,pConfig,TRIM(COALESCE(pDefFile,''))<>'' AS hasDriver,
                     TRIM(COALESCE(pConfigFile,''))<>'' AS hasConfig
-                 FROM printers WHERE $field AND ($scope)
-                 AND LOWER(pConfig) IN ('local','network','cups','iprint') ORDER BY pID LIMIT 100",
+                 FROM printers WHERE $field AND ($scope) ORDER BY pID LIMIT 100",
                 [$source ?: $after]
             );
             foreach ($rows as $row) {
                 $after = (int)$row['pID'];
-                if (!Authorization::objectInScope('printer', $after)) {
+                $type = Printer::knownType((string)$row['pConfig']);
+                // A row of an unknown type does not load as a printer here.
+                if (null === $type || !Authorization::objectInScope('printer', $after)) {
                     continue;
                 }
                 if (count($data) === $limit) {
@@ -54,7 +58,7 @@ final class RemotePrinterCatalog extends FOGBase
                 }
                 $data[] = [
                     'id' => $after, 'name' => (string)$row['pAlias'],
-                    'type' => Printer::normalizeType((string)$row['pConfig']),
+                    'type' => $type,
                     'hasDriver' => (bool)$row['hasDriver'], 'hasConfig' => (bool)$row['hasConfig'],
                 ];
             }
@@ -163,8 +167,10 @@ final class RemotePrinterCatalog extends FOGBase
             }
             self::checkLocal($target);
             if (!$current) {
-                RemotePull::write('INSERT INTO remotePrinters (rprPeerID,rprSourceServer,rprSourceID,rprLocalID) VALUES (?,?,?,?)',
-                    array_merge($key, [$target]));
+                RemotePull::write(
+                    'INSERT INTO remotePrinters (rprPeerID,rprSourceServer,rprSourceID,rprLocalID) VALUES (?,?,?,?)',
+                    array_merge($key, [$target])
+                );
             } elseif ($current !== $target) {
                 RemotePull::write('UPDATE remotePrinters SET rprLocalID=?' . $where, array_merge([$target], $key));
             }

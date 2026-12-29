@@ -10298,8 +10298,10 @@ class OpenAPI extends FOGBase
         }
         return [
             '/printercatalog' => ['get' => self::_op(
-                '', 'printercataloglist', _('List printers for remote mapping'),
-                _('Requires HTTPS and an explicit printercatalog.export bearer scope. File paths and local connection settings are omitted.'),
+                '',
+                'printercataloglist',
+                _('List printers for remote mapping'),
+                _('Requires HTTPS and an API token with the explicit printercatalog.export scope. The scope * does not include it. The user of the token also needs printer.view. The answer has no driver path, no settings path and no address.'),
                 ['200' => [
                     'description' => _('The source identity, visible printers and the next cursor.'),
                     'content' => ['application/json' => ['schema' => [
@@ -10323,9 +10325,9 @@ class OpenAPI extends FOGBase
                         ],
                     ]]],
                 ]] + self::_errorResponse('400', _('Invalid printer, cursor or limit.'))
-                    + self::_errorResponse('401', _('A Bearer API token is required.'))
-                    + self::_errorResponse('403', _('HTTPS and explicit printer catalog permission are required.'))
-                    + self::_errorResponse('503', _('The catalog is temporarily unavailable.')),
+                    + self::_errorResponse('401', _('`auth.bearer_required`: this route needs a Bearer API token.'))
+                    + self::_errorResponse('403', _('`auth.tls_required`: the request did not use HTTPS. `auth.forbidden`: the token does not name printercatalog.export, or its user does not have printercatalog.export and printer.view.'))
+                    + self::_errorResponse('503', _('`server.unavailable`: this server has no export identity yet.')),
                 [
                     ['name' => 'printer', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1]],
                     ['name' => 'after', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1]],

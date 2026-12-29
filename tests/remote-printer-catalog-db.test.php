@@ -53,6 +53,9 @@ $t->check('explicit scope authorizes the catalog without the full printer API sc
 $db->exec("UPDATE rolePermissions SET rpName='printercatalog.export' WHERE rpRoleID=1");
 Authorization::resetCache();
 $t->check('the token owner must also be allowed to view printers', !RemotePrinterCatalog::mayExport(new APIToken(3)));
+$db->exec("UPDATE rolePermissions SET rpName='printer.view' WHERE rpRoleID=1");
+Authorization::resetCache();
+$t->check('the token owner must hold the catalog permission', !RemotePrinterCatalog::mayExport(new APIToken(3)));
 $db->exec("UPDATE rolePermissions SET rpName='*' WHERE rpRoleID=1");
 Authorization::resetCache();
 TokenScope::clear();
@@ -60,7 +63,7 @@ TokenScope::clear();
 $db->exec("INSERT INTO printers (pID,pAlias,pConfig,pDefFile,pConfigFile,pIP,pURI,pPort)
     VALUES (5,'Shared name','Network','DRIVER_CANARY','CONFIG_CANARY','ADDRESS_CANARY','URI_CANARY','PORT_CANARY'),
            (9,'Other','Cups','','','','','')");
-$page = RemotePrinterCatalog::export(0, 1);
+$page = RemotePrinterCatalog::export(RemotePrinterCatalog::serverId(), 0, 1);
 $data = $page['data'][0];
 $t->check('the export has only data and presence flags', $page['serverId'] === $server
     && $data === ['id'=>5,'name'=>'Shared name','type'=>'Network','hasDriver'=>true,'hasConfig'=>true]
@@ -70,9 +73,9 @@ $withExtraFields['data'][0]['driverFile'] = 'DRIVER_CANARY';
 $t->check('the receiver projects only the public fields of a peer response',
     RemotePrinterCatalog::decode((string)json_encode($withExtraFields)) === $page);
 $t->check('pagination and exact selection use immutable IDs', $page['next'] === 5
-    && RemotePrinterCatalog::export(5, 1)['data'][0]['id'] === 9
-    && RemotePrinterCatalog::export(0, 100, 9)['data'][0]['hasDriver'] === false
-    && RemotePrinterCatalog::export(0, 100, 6)['data'] === []);
+    && RemotePrinterCatalog::export($server, 5, 1)['data'][0]['id'] === 9
+    && RemotePrinterCatalog::export($server, 0, 100, 9)['data'][0]['hasDriver'] === false
+    && RemotePrinterCatalog::export($server, 0, 100, 6)['data'] === []);
 $t->check('a shared name creates no implicit mapping', RemotePrinterCatalog::links(1, $server, $page['data']) === []);
 $lock = static function (): void {};
 $mapped = RemotePrinterCatalog::map(1, $server, 5, 0, 9, null, $lock);
