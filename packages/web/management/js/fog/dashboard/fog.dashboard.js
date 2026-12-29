@@ -404,7 +404,7 @@
     var $list = $(el);
     var texts = $list.data();
     var $card = $list.closest('.card');
-    var drawn = '';         // what is on the page, as JSON
+    var drawn = '[]';       // what is on the page, as JSON
     var chains = [];
 
     // The merged state: draw it only when it differs from the page, so an
@@ -429,13 +429,15 @@
         lines.push({ text: texts.empty });
       }
       var next = JSON.stringify(lines);
-      if (!lines.length || next === drawn) {
+      if (next === drawn) {
         return;
       }
-      if (!drawn) {
-        $card.setLoading(false);
-      }
       drawn = next;
+      // No line at all: a chain has no answer yet, so the card still loads.
+      $card.setLoading(false);
+      if (!lines.length) {
+        $card.setLoading(true);
+      }
       $list.empty().append(lines.map(function (line) {
         var $line = $('<li>', { 'class': line.muted ? 'text-muted' : null });
         if (!line.url) {

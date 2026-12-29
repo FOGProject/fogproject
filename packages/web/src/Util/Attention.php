@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\Util;
 
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 use FOG\Items\StorageNode;
@@ -73,13 +74,15 @@ class Attention extends FOGBase
     /**
      * Every line but the storage nodes. SQL only: it asks no other machine.
      *
+     * @throws \RuntimeException when the permissions cannot be read
+     *
      * @return array ['items' => list of _item()]
      */
     public static function counts(): array
     {
         $items = [];
         foreach (self::LINES as $key => [$permission, $url]) {
-            if (!Authorization::can($permission)) {
+            if (!self::_may($permission)) {
                 continue;
             }
             $count = self::_read(
@@ -99,12 +102,14 @@ class Attention extends FOGBase
      * The storage node line. It asks each enabled node, up to two seconds a
      * node, so the caller closes the session first.
      *
+     * @throws \RuntimeException when the permissions cannot be read
+     *
      * @return array ['items' => list of _item()], and 'partial' => true when
      *               the time was over before every node was asked
      */
     public static function nodes(): array
     {
-        if (!Authorization::can('storagenode.view')) {
+        if (!self::_may('storagenode.view')) {
             return ['items' => []];
         }
         $down = [];
@@ -151,11 +156,35 @@ class Attention extends FOGBase
         return $answer;
     }
     /**
-     * Runs one count. Null when any query of it failed.
+     * Whether the user holds the permission of a line.
+     *
+     * A failed read of the permissions looks like "holds none", and an answer
+     * with no line would then say that all is well.
+     *
+     * @param string $permission the permission
+     *
+     * @throws \RuntimeException when the permissions cannot be read
+     *
+     * @return bool
+     */
+    private static function _may(string $permission): bool
+    {
+        if (Authorization::can($permission)) {
+            return true;
+        }
+        if (Authorization::permissionsUnreadable((int)self::$FOGUser->get('id'))) {
+            throw new \RuntimeException('the permissions of the user cannot be read');
+        }
+
+        return false;
+    }
+    /**
+     * Runs one count. Null when any read of it failed.
      *
      * The site rules and the custom task types are queries too, and some of
      * them turn a failed read into "no rows". So this compares the number of
-     * failed queries, beside the error that each count reads itself.
+     * failed queries and asks SiteScope, beside the error that each count
+     * reads itself.
      *
      * @param string   $key  the line, for the log
      * @param callable $work returns the count, or null
@@ -176,7 +205,15 @@ class Attention extends FOGBase
             Route::$_rethrowDepth--;
         }
 
-        return PDODB::$failedQueries === $failed ? $count : null;
+        $userID = (int)self::$FOGUser->get('id');
+        if (PDODB::$failedQueries !== $failed
+            || SiteScope::sitesUnreadable($userID)
+            || SiteScope::boundaryUnreadable($userID)
+        ) {
+            return null;
+        }
+
+        return $count;
     }
     /**
      * One count, of the rows that the signed-in user may see.
@@ -315,9 +352,11 @@ class Attention extends FOGBase
                 return ngettext('%d pending host', '%d pending hosts', $count);
             case 'macs':
                 return ngettext('%d pending MAC', '%d pending MACs', $count);
+            case 'agents':
+                return ngettext('%d pending agent', '%d pending agents', $count);
         }
 
-        return ngettext('%d pending agent', '%d pending agents', $count);
+        return '%d';
     }
     /**
      * The time now, in seconds.

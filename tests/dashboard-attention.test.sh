@@ -198,6 +198,14 @@ const FAULT = 'Some checks gave no answer.';
   await p.answer('attentionnodes', {items: []});
   check('two do', [0, NONE], [p.loading(), p.lines()]);
 
+  p = await open();
+  await p.answer('attention', {items: [item('disks', 2)]});
+  await p.tick();
+  await p.answer('attention', {items: []});
+  check('a line that is gone does not wait for the nodes', [1, []], [p.loading(), p.lines()]);
+  await p.answer('attentionnodes', {items: []});
+  check('and then nothing needs attention', [0, NONE], [p.loading(), p.lines()]);
+
   // ------------------------------------------------------------------ the fault
   p = await open();
   await p.answer('attention', {items: [item('tasks', 1), item('images', 4)]});

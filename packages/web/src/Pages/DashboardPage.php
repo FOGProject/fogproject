@@ -516,7 +516,7 @@ class DashboardPage extends FOGPage
      */
     public function attention()
     {
-        $this->_sendAttention(Attention::counts());
+        $this->_sendAttention([Attention::class, 'counts']);
     }
     /**
      * The storage node line of the "Needs attention" card, as JSON (#4370).
@@ -529,23 +529,29 @@ class DashboardPage extends FOGPage
     public function attentionnodes()
     {
         session_write_close();
-        $this->_sendAttention(Attention::nodes());
+        $this->_sendAttention([Attention::class, 'nodes']);
     }
     /**
-     * Sends an answer of Attention.
+     * Sends an answer of Attention. A 500 makes the card keep its lines and
+     * say that a check gave no answer.
      *
-     * @param array $answer the answer
+     * @param callable $read returns the answer
      *
      * @return void
      */
-    private function _sendAttention(array $answer)
+    private function _sendAttention(callable $read)
     {
         header('Content-type: application/json');
+        try {
+            $code = HTTPResponseCodes::HTTP_SUCCESS;
+            $answer = $read();
+        } catch (\Throwable $e) {
+            self::logFault('Needs attention: ' . $e->getMessage());
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $answer = ['error' => _('Some checks gave no answer.')];
+        }
         // One bad byte in a translation must not hide the rest.
-        $this->jsonSend(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode($answer, JSON_INVALID_UTF8_SUBSTITUTE)
-        );
+        $this->jsonSend($code, json_encode($answer, JSON_INVALID_UTF8_SUBSTITUTE));
     }
     /**
      * The "Active tasks" card markup, or '' for a user who may not list

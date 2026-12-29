@@ -30,6 +30,7 @@ use FOG\Pages\DashboardPage;
 use FOG\Pages\TaskManagement;
 use FOG\Reports\Disk_Health;
 use FOG\Util\Attention;
+use FOG\Util\ImageIntegrity;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP dashboard attention: FOG_TEST_DSN not set\n";
@@ -56,6 +57,8 @@ class AttentionDb extends PDODB
     private static $_queries = 0;
     /** @var int */
     private static $_mostRows = 0;
+    /** @var string a statement that starts so fails while its rows are fetched */
+    public static $broken = '';
 
     /**
      * What the work cost.
@@ -75,6 +78,16 @@ class AttentionDb extends PDODB
         $result = parent::query($sql, $data, $paramvals);
         self::$_queries++;
         self::$_mostRows = max(self::$_mostRows, (int)$this->affectedRows());
+
+        return $result;
+    }
+
+    public function fetch($type = \PDO::FETCH_ASSOC, $fetchType = 'fetch_assoc', $params = false)
+    {
+        $result = parent::fetch($type, $fetchType, $params);
+        if ('' !== self::$broken && 0 === strpos((string)$this->lastSql, self::$broken)) {
+            $this->error = 'the rows were lost';
+        }
 
         return $result;
     }
@@ -116,10 +129,17 @@ $pdo->exec("SET sql_mode = ''");
  */
 $everything = ['task.view', 'host.view', 'image.view', 'storagenode.view'];
 $as = static function ($id, ?array $permissions = null) use ($everything) {
-    foreach (['_sitesInUse' => null, '_userSites' => [], '_unreadableSites' => [], '_catchAll' => []] as $prop => $value) {
+    foreach ([
+        '_sitesInUse' => null,
+        '_userSites' => [],
+        '_unreadableSites' => [],
+        '_unreadableBoundary' => [],
+        '_catchAll' => []
+    ] as $prop => $value) {
         FogTestHarness::setStatic('SiteScope', $prop, $value);
     }
     FogTestHarness::setStatic('Authorization', '_registry', null);
+    FogTestHarness::setStatic('Authorization', '_unreadablePerms', []);
     FogTestHarness::setStatic(
         'Authorization',
         '_permCache',
@@ -311,6 +331,12 @@ foreach ([
 ] as $label => list($want, $copies)) {
     $got = $damaged($copies);
     $t->check("$label, got $got", $want === $got);
+    // The report derives each state in PHP (ImageIntegrity::derive()).
+    $shown = array_filter(ImageIntegrity::reportRows(100)['rows'], static function ($row) {
+        return $row['enabled']
+            && in_array($row['state'], [ImageIntegrity::FAILED, ImageIntegrity::UNAVAILABLE], true);
+    });
+    $t->check("$label: as the Image Integrity report", $got === count(array_unique(array_column($shown, 'imageID'))));
 }
 $damaged([[1, 'failed', 5]]);
 
@@ -426,6 +452,35 @@ $t->check(
     'the sites cannot be read: null, got ' . json_encode($got),
     ['tasks' => null, 'disks' => null, 'images' => 1, 'hosts' => null, 'macs' => null, 'agents' => null] === $got
 );
+
+// query() works here and fetch() fails: PDODB counts no failed query.
+$as(2);
+AttentionDb::$broken = 'SELECT `sumSiteID` AS `siteID`';
+$got = $counts();
+AttentionDb::$broken = '';
+$t->check(
+    'the sites of the user are lost at the fetch: null, got ' . json_encode($got),
+    array_key_exists('hosts', $got) && null === $got['hosts'] && array_key_exists('disks', $got) && null === $got['disks']
+);
+// Nobody knows what the user may see: no key, and no "all is well".
+$pdo->exec('RENAME TABLE `rolePermissions` TO `gone`');
+FogTestHarness::errorLogOf(static function () use ($as, $t) {
+    foreach (['attention', 'attentionnodes'] as $sub) {
+        $as(2);
+        FogTestHarness::setStatic('Authorization', '_permCache', []);
+        $sent = null;
+        try {
+            (new \ReflectionClass(AttentionPage::class))->newInstanceWithoutConstructor()->$sub();
+        } catch (EfdSent $e) {
+            $sent = $e;
+        }
+        $t->check(
+            "sub=$sub: the permissions cannot be read: a 500 with no item",
+            null !== $sent && 500 === (int)$sent->status && ['error'] === array_keys($sent->body)
+        );
+    }
+});
+$pdo->exec('RENAME TABLE `gone` TO `rolePermissions`');
 
 // ----------------------------------------------------------- the storage nodes
 
