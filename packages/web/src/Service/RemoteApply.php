@@ -1273,6 +1273,26 @@ final class RemoteApply extends FOGBase
     }
 
     /**
+     * The names that the host page gives these settings, for a report line.
+     *
+     * @param string[] $fields The export fields.
+     */
+    private static function settingNames(array $fields): string
+    {
+        $names = [
+            'kernel' => _('Host Kernel'),
+            'kernelArgs' => _('Host Kernel Arguments'),
+            'kernelDevice' => _('Host Primary Disk'),
+            'init' => _('Host Init'),
+            'biosExit' => _('Host BIOS Exit Type'),
+            'efiExit' => _('Host EFI Exit Type'),
+            'adDomain' => _('Active Directory Domain Name'),
+            'adOu' => _('Active Directory Organizational Unit'),
+        ];
+        return implode(', ', array_map(static fn (string $field): string => $names[$field] ?? $field, $fields));
+    }
+
+    /**
      * Give a host the deployment settings of its source, field by field. A
      * local edit stays and is a conflict. The last applied values are kept
      * under `settings`, so a run with the option off does not lose them.
@@ -1315,7 +1335,10 @@ final class RemoteApply extends FOGBase
         if (isset($remote['adDomain']) && 0 === strcasecmp($remote['adDomain'], $current['adDomain'])) {
             $remote['adDomain'] = $current['adDomain'];
         }
-        self::conflict($summary, $server, 'host', $id, $row, $named($offer['bad']));
+        self::conflict($summary, $server, 'host', $id, $row, $named($offer['bad']), [], sprintf(
+            _('The source sent no value that this server can use for: %s. The local value stays.'),
+            self::settingNames($offer['bad'])
+        ));
         // A boot file must exist here. A folder that cannot be read lists nothing, so it refuses too.
         foreach (['kernel', 'init'] as $field) {
             if (!isset($remote[$field]) || '' === $remote[$field] || $remote[$field] === $current[$field]) {
@@ -1326,8 +1349,9 @@ final class RemoteApply extends FOGBase
             }
             if (!in_array($remote[$field], $bootFiles[$field], true)) {
                 self::conflict($summary, $server, 'host', $id, $row, $named([$field]), [], sprintf(
-                    _('This server has no boot file for %s. The local value stays.'),
-                    "settings.$field"
+                    _('%1$s: this server has no boot file "%2$s". The local value stays.'),
+                    self::settingNames([$field]),
+                    $remote[$field]
                 ));
                 unset($remote[$field]);
             }
@@ -1345,7 +1369,10 @@ final class RemoteApply extends FOGBase
             $current,
             ['raoApplied' => json_encode($old, JSON_THROW_ON_ERROR)]
         );
-        self::conflict($summary, $server, 'host', $id, $row, $named($conflicts));
+        self::conflict($summary, $server, 'host', $id, $row, $named($conflicts), [], sprintf(
+            _('This server has another value for: %s. The local value stays.'),
+            self::settingNames($conflicts)
+        ));
         $changes = array_diff_assoc($next, $current);
         // The join account of this server is used against the domain, so a
         // source cannot move a joining host to another domain.
@@ -1353,8 +1380,7 @@ final class RemoteApply extends FOGBase
             unset($changes['adDomain'], $tracked['adDomain']);
             $tracked += array_intersect_key($baseline, ['adDomain' => true]);
             self::conflict($summary, $server, 'host', $id, $row, $named(['adDomain']), [], sprintf(
-                _('This host joins the domain with an account of this server, so %1$s stays. To change it, set it by hand. The source has "%2$s".'),
-                'settings.adDomain',
+                _('This host joins the domain with an account of this server, so its domain stays. To change it, set it by hand. The source has "%s".'),
                 $remote['adDomain']
             ));
         }
@@ -1363,10 +1389,10 @@ final class RemoteApply extends FOGBase
                 unset($tracked[$field]);
             }
             $tracked += $baseline;
-            $names = $named(array_keys($changes));
-            self::conflict($summary, $server, 'host', $id, $row, $names, [], sprintf(
+            $waiting = array_keys($changes);
+            self::conflict($summary, $server, 'host', $id, $row, $named($waiting), [], sprintf(
                 _('The host has an active task. Review these settings after it finishes: %s'),
-                implode(', ', $names)
+                self::settingNames($waiting)
             ));
             $changes = [];
         }

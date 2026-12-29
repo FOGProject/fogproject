@@ -686,7 +686,8 @@ $set('kernelArgs', 'local-argument');
 [$status, $body] = $apply();
 $t->check('an empty local value takes the source value, and a different one stays and is named: ' . json_encode($body),
     202 === $status && ['kernelArgs' => 'local-argument'] + $offered == $settingsOf() && ['kernelArgs'] === $held($body)
-    && 1 === count(preg_grep('/^Conflict: host 31 source-host \(settings\.kernelArgs\)$/', $body['details'] ?? []))
+    && 1 === count(array_keys($body['details'] ?? [], 'Conflict: host 31 source-host'
+        . ' (This server has another value for: Host Kernel Arguments. The local value stays.)', true))
     && !isset($body['hostSettingsUnsupported']));
 $memory = (string)json_encode($pdo->query("SELECT raoSeen,raoApplied FROM remoteApplyObjects WHERE raoType='host'
     AND raoLocalID=11")->fetch(\PDO::FETCH_ASSOC));
@@ -771,7 +772,7 @@ $joins = static function (string $value) use ($pdo): void {
     $pdo->prepare('UPDATE hosts SET hostUseAD=? WHERE hostID=11')->execute([$value]);
 };
 $domain = 'Conflict: host 31 source-host (This host joins the domain with an account of this server, so'
-    . ' settings.adDomain stays. To change it, set it by hand. The source has "%s".)';
+    . ' its domain stays. To change it, set it by hand. The source has "%s".)';
 $joins('1');
 [$status, $body] = $apply();
 $t->check('a joining host with an equal domain is no conflict', 202 === $status && [] === $held($body));
@@ -824,6 +825,9 @@ $before = $settingsOf();
 [$status, $body] = $apply();
 $sorted = array_keys($columns);
 sort($sorted);
+$t->check('and one line names all of them, with no code name: ' . json_encode($body['details'] ?? []),
+    1 === count(preg_grep('/The source sent no value that this server can use for: Host Kernel, .*Host Primary Disk/', $body['details'] ?? []))
+    && [] === preg_grep('/settings\./', $body['details'] ?? []));
 $t->check('settings that are no object are a conflict for each field, and nothing is written: ' . json_encode($body),
     202 === $status && $before === $settingsOf() && $sorted === $held($body));
 $wire['host'][0]['settings'] = $full;
@@ -835,7 +839,8 @@ foreach (['kernel' => ['../bzImage', 'absent', 'init.xz'], 'init' => ['../init.x
         [$status, $body] = $apply();
         $t->check("$field $name is not a boot file here, so the local value stays: " . json_encode($body),
             202 === $status && $before === $settingsOf() && [$field] === $held($body)
-            && 1 === count(preg_grep("/This server has no boot file for settings\\.$field\\./", $body['details'] ?? [])));
+            && 1 === count(array_keys($body['details'] ?? [], 'Conflict: host 31 source-host (Host ' . ucfirst($field)
+                . ": this server has no boot file \"$name\". The local value stays.)", true)));
         $offer($field, $good);
     }
 }
@@ -870,7 +875,7 @@ $pdo->exec("INSERT INTO tasks (taskName,taskHostID,taskStateID,taskTypeID) VALUE
 [$status, $body] = $apply();
 $t->check('a host with a task keeps its settings, with a reason that names them: ' . json_encode($body), 202 === $status
     && 'quiet' === $settingsOf()['kernelArgs'] && ['kernelArgs'] === $held($body)
-    && 1 === count(preg_grep('/active task.*settings\.kernelArgs/', $body['details'] ?? []))
+    && 1 === count(preg_grep('/active task.*Host Kernel Arguments/', $body['details'] ?? []))
     && 'quiet' === $baseline()['kernelArgs']);
 $pdo->exec("DELETE FROM tasks WHERE taskName='settings guard'");
 [$status, $body] = $apply();

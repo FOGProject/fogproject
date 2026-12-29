@@ -3886,7 +3886,7 @@ class RemoteServerManagement extends FOGPage
     private static function _list(array $row, string $token): array
     {
         $doc = json_decode(
-            self::_request($row, $token, '/api/v1/imagetransfer' . RemotePull::ENGINES_QUERY, 'GET', 200, RemotePull::LIST_MAX),
+            self::_request($row, $token, '/api/v1/imagetransfer' . RemotePull::ENGINES_QUERY, 'GET', 200, RemotePull::LIST_MAX, 'imagetransfer.pull'),
             true
         );
         if (!is_array($doc) || !is_array($doc['data'] ?? null)) {
@@ -3931,7 +3931,8 @@ class RemoteServerManagement extends FOGPage
             '/api/v1/imagetransfer/' . $remoteID . RemotePull::ENGINES_QUERY,
             'POST',
             201,
-            RemotePull::GRANT_MAX
+            RemotePull::GRANT_MAX,
+            'imagetransfer.pull'
         );
         $doc = json_decode($body, true);
         if (null === RemotePull::grantFromBody($body) || !is_array($doc['image'] ?? null)) {
