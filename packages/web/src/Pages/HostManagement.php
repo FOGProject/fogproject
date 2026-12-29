@@ -441,7 +441,8 @@ class HostManagement extends FOGPage
     }
     /**
      * The temporary firmware maintenance hosts, with their read-only report
-     * and a button to release each one (#3146). For administrators only.
+     * and a button that releases the selected ones (#3146). For administrators
+     * only.
      *
      * @return void
      */
@@ -479,32 +480,31 @@ class HostManagement extends FOGPage
         foreach ($rows as $row) {
             $report = $firmware[(int)$row['hostID']] ?? [];
             array_unshift($report, $statusLabels[$row['reportStatus'] ?? ''] ?? _('Waiting for a firmware report'));
-            $list .= sprintf('<tr><td data-order="%1$d">%1$d</td><td>', $row['hostID'])
+            $list .= '<tr' . self::dataAttributes(['id' => (int)$row['hostID'], 'mac' => (string)$row['hmMAC']]) . '>'
+                . sprintf('<td data-order="%1$d">%1$d</td><td>', $row['hostID'])
                 . \Initiator::e((string)$row['hmMAC'])
                 . '</td><td data-order="' . (int)($row['hostMaintenanceSiteID'] ?? -1) . '">'
                 . \Initiator::e((string)($row['hostMaintenanceSiteID'] ?? ''))
                 . '</td><td>' . implode('<br>', array_map([\Initiator::class, 'e'], $report))
-                . '</td><td>'
-                . self::makeButton(
-                    '',
-                    \Initiator::e(_('Release Reservation')),
-                    'btn btn-danger float-start maintenance-release',
-                    'type="button" data-id="' . (int)$row['hostID'] . '" data-mac="'
-                    . \Initiator::e((string)$row['hmMAC']) . '"'
-                )
                 . '</td></tr>';
         }
         echo self::listTable(
             'maintenanceHostsTable',
-            [_('Host ID'), _('Boot MAC'), _('Site ID'), _('Firmware Report'), ''],
-            $list
+            [_('Host ID'), _('Boot MAC'), _('Site ID'), _('Firmware Report')],
+            $list,
+            true
         );
+        echo self::actionBox(self::makeActionGroup([[
+            'id' => 'maintenanceRelease',
+            'text' => \Initiator::e(_('Release Reservation')),
+            'props' => 'disabled="disabled"'
+        ]], 'left', 'danger'));
         echo '</div>';
         echo self::makeModal(
             'maintenanceReleaseModal',
             _('Release Reservation'),
-            '<p>' . \Initiator::e(_('FOG removes this temporary host, its report and its MAC reservation.'))
-            . '</p><p><strong id="maintenanceReleaseMac"></strong></p>',
+            '<p>' . \Initiator::e(_('FOG removes these temporary hosts, their reports and their MAC reservations.'))
+            . '</p><ul class="mb-0" id="maintenanceReleaseMacs"></ul>',
             self::makeButton(
                 'closeMaintenanceReleaseModal',
                 _('Cancel'),
@@ -515,16 +515,17 @@ class HostManagement extends FOGPage
                 'confirmMaintenanceRelease',
                 _('Release Reservation'),
                 'btn btn-outline-secondary float-end',
-                'type="button"'
+                'type="button"' . self::runTexts(_('Release Reservation'), _('%d released'))
             ),
             '',
-            'danger'
+            'danger',
+            'modal-dialog-scrollable'
         );
     }
     /**
-     * Releases one temporary host, as the button of firmwareMaintenance()
-     * asks. A missing CSRF token, a live task and a host in another site are
-     * refused. The answer is JSON, for $.apiCall() in the page's script.
+     * Releases one temporary host. The dialog of firmwareMaintenance() posts
+     * once for each host. A missing CSRF token, a live task and a host in
+     * another site are refused. The answer is JSON, for the page's script.
      *
      * @return void
      */
@@ -7451,8 +7452,8 @@ class HostManagement extends FOGPage
     /**
      * Display the software the agent currently reports as installed.
      *
-     * The grid shows open inventory observations. Remove schedules an
-     * Absent assignment without changing the observation.
+     * The grid shows open inventory observations. Remove schedules an Absent
+     * assignment for the selected rows, without changing the observation.
      *
      * @return void
      */
@@ -7470,44 +7471,62 @@ class HostManagement extends FOGPage
             _('Last Seen')
         ];
         $canRemove = Authorization::can('host.edit') && Authorization::can('software.view');
-        if ($canRemove) {
-            $columns[] = _('Actions');
-        }
         $this->renderHistoryTab(
             $columns,
             array_fill(0, count($columns), []),
             _('Installed Software'),
-            'host-installed-software-table'
+            'host-installed-software-table',
+            false,
+            $canRemove ? self::makeActionGroup([[
+                'id' => 'installed-software-remove',
+                'text' => _('Remove'),
+                'props' => 'disabled="disabled"'
+            ]], 'left', 'danger') : ''
         );
         if (!$canRemove) {
             return;
         }
-        $body = '<p id="installed-software-removal-item"></p>'
-            . '<p>' . \Initiator::e(_('Set this package to Absent for the host. The agent reports the result in Software Status.')) . '</p>'
-            . '<label for="installed-software-removal-package">'
-            . \Initiator::e(_('Software package')) . '</label>'
-            . '<select id="installed-software-removal-package" class="form-select" disabled'
-            . self::fogNoField() . '>'
+        $body = '<p>'
+            . \Initiator::e(_('FOG sets each package to Absent for the host. The agent reports the result in Software Status.'))
+            . '</p><div id="installed-software-removal-lines"' . self::dataAttributes([
+                'suggested' => _('Previously selected for this inventory name.'),
+                'empty' => _('No eligible software package is available.')
+            ]) . '></div>'
+            // fog.host.edit.js makes one line of it for each selected row, and
+            // gives the picker its ID.
+            . '<template id="installed-software-removal-line"><div class="mb-3">'
+            . '<p class="mb-1 text-break"><strong></strong></p>'
+            . '<label>' . \Initiator::e(_('Software package')) . '</label>'
+            . '<select class="form-select" disabled' . self::fogNoField() . '>'
             . '<option value="">' . \Initiator::e(_('Select a software package')) . '</option></select>'
-            . '<p class="form-text" id="installed-software-removal-hint" role="status"'
-            . ' data-suggested="' . \Initiator::e(_('Previously selected for this inventory name.')) . '"'
-            . ' data-empty="' . \Initiator::e(_('No eligible software package is available.')) . '"></p>';
-        $buttons = self::makeButton(
-            'installed-software-removal-confirm',
-            _('Remove'),
-            'btn btn-danger float-end',
-            'type="button" disabled'
-        ) . self::makeButton(
-            'installed-software-removal-cancel',
-            _('Cancel'),
-            'btn btn-outline-secondary float-start',
-            'type="button" data-bs-dismiss="modal"'
-        );
+            . '<p class="form-text mb-0" role="status"></p>'
+            . '</div></template>';
+        // The text is in the footer, because the lines scroll.
+        $buttons = '<p class="w-100 order-first" id="installed-software-removal-count" role="status"'
+            . self::dataAttributes([
+                'reading' => _('FOG looks for the packages now.'),
+                'all' => _('%1$d of %2$d selected programs have a package.'),
+                'some' => _('%1$d of %2$d selected programs have a package. The others stay.')
+            ]) . '></p>' . self::makeButton(
+                'installed-software-removal-confirm',
+                _('Remove'),
+                'btn btn-danger float-end',
+                'type="button" disabled'
+                . self::runTexts(_('Remove Installed Software'), _('Software removals scheduled: %d'))
+            ) . self::makeButton(
+                'installed-software-removal-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            );
         echo self::makeModal(
             'installed-software-removal',
             \Initiator::e(_('Remove Installed Software')),
             $body,
-            $buttons
+            $buttons,
+            '',
+            'danger',
+            'modal-dialog-scrollable'
         );
     }
 

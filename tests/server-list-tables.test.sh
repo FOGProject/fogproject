@@ -15,12 +15,14 @@
 #    same column;
 #  - two lists in two cards both keep the start height;
 #  - each list of the Network pages has its ID and all its columns;
-#  - so has each list of #4328, and a column with no heading has no sort and no
-#    entry in the column menu;
+#  - so has each list of #4328;
 #  - an answer of a paired server fills its row, also when a search or the
 #    column menu hides it, and when the saved layout still loads;
-#  - the maintenance hosts are a list again after a release, and their buttons
-#    work;
+#  - in the four lists of #4362 a click on a cell selects the row, and the
+#    buttons are below the list: when they are off, with which hint, and which
+#    requests they send, one after another. The list is the maintenance hosts,
+#    the shares and the image stores of a node, or the installed software;
+#  - the maintenance hosts are a list again after a release;
 #  - the boot files of each storage node are lists of their own.
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
@@ -157,17 +159,17 @@ $out = [
 ];
 
 // ------------------------------------------------ the lists of #4328
-$db->responder = $answer = static function ($sql) {
+$shareRows = [['nshName' => 'late', 'reportedAt' => 1798365601], ['nshName' => 'early', 'reportedAt' => 999999999]];
+$db->responder = $answer = static function ($sql) use (&$shareRows) {
     if (false !== strpos($sql, 'AS `reportedAt`')) {
         $share = [
             'nshKind' => 'nfs', 'nshAccess' => 'writable', 'nshPath' => '/srv/<b>p</b>', 'nshState' => 'on',
             'nshRev' => 'r', 'nshWanted' => null, 'nshWantedBy' => '', 'nshMessage' => '<b>m</b>', 'late' => 0,
-            'wantedAt' => 0, 'age' => 1, 'nshWho' => '{"users":["<b>jane<\/b>"]}'
+            'wantedAt' => 0, 'age' => 1, 'nshWho' => '{"users":["<b>jane<\/b>"]}', 'reportedAt' => 1798365601
         ];
-        return [
-            ['nshName' => 'late', 'reportedAt' => 1798365601] + $share,
-            ['nshName' => 'early', 'reportedAt' => 999999999] + $share
-        ];
+        return array_map(static function (array $row) use ($share): array {
+            return $row + $share;
+        }, $shareRows);
     }
     if (false !== strpos($sql, 'DISTINCT `nshMachine`')) {
         return [['nshMachine' => '1']];
@@ -241,7 +243,32 @@ $out['shares'] = $draw($shares, '_sharesTab', [1], ['obj' => $node]);
 $signIn(['storagenode.view']);
 $out['shares viewer'] = $draw($shares, '_sharesTab', [1], ['obj' => $node]);
 $signIn(['*']);
+$shareRows = [
+    ['nshName' => 'on<b>', 'nshRev' => 'r1'], ['nshName' => 'off', 'nshRev' => 'r2', 'nshState' => 'off'],
+    ['nshName' => 'waits', 'nshRev' => 'r3', 'nshWanted' => 'off', 'nshWantedBy' => 'x'],
+    ['nshName' => 'broken', 'nshRev' => 'r4', 'nshState' => 'not active']
+];
+$out['shares states'] = $draw($shares, '_sharesTab', [1], ['obj' => $node]);
 $db->rawConnection = null;
+$store = static function (string $folder, string $label, string $record, string $live, bool $canRenew): array {
+    return [
+        'folder' => $folder, 'record' => $record, 'live' => $live, 'color' => 'warning', 'label' => $label,
+        'texts' => ['One <b>sentence</b>.'], 'canRenew' => $canRenew
+    ];
+};
+$storePage = \FOG\Pages\StorageNodeManagement::class;
+$storeList = [[
+    $store('/images', 'OK', str_repeat('a', 32), str_repeat('a', 32), false),
+    // Both read as a number, and a number loses them.
+    $store('/data/<b>two</b>', 'Another ID', '00000000000000000000000000000012', '12345678901234567890123456789012', true),
+    $store('/data/three', 'ID lost', str_repeat('b', 32), '', true)
+]];
+$out['stores'] = $draw($storePage, '_storesCard');
+$out['store rows'] = $draw($storePage, '_storeRows', $storeList);
+$signIn(['storagenode.view', 'storagenode.edit']);
+$out['stores editor'] = $draw($storePage, '_storesCard');
+$out['store rows editor'] = $draw($storePage, '_storeRows', $storeList);
+$signIn(['*']);
 $out['mismatch'] = $draw(\FOG\Pages\ImageManagement::class, 'architectures');
 $peer = static function (int $id, string $name): array {
     return ['rsID' => $id, 'rsName' => $name];
@@ -254,6 +281,10 @@ $out['peers'] = $draw(
 $hosts = $obj(\FOG\Pages\HostManagement::class, 'SltHostPage');
 $out['grants'] = $draw($hosts, 'hostBundleModelGrants', [], ['obj' => $host]);
 $out['maintenance'] = $draw(\FOG\Pages\HostManagement::class, 'firmwareMaintenance');
+$out['software'] = $draw($hosts, 'hostInstalledSoftware', [], ['obj' => $host]);
+$signIn(['host.view', 'host.edit']);
+$out['software viewer'] = $draw($hosts, 'hostInstalledSoftware', [], ['obj' => $host]);
+$signIn(['*']);
 $out['bundle'] = $draw(\FOG\Pages\BundleManagement::class, '_grantCard', ['bundle-granted-models', 'T', 'none', 'hardwaremodel', [3]]);
 $medians = static function (string $label, int $computers, array $disk): array {
     return ['label' => $label, 'computers' => $computers, 'slow' => 0, 'medians' => [
@@ -281,42 +312,82 @@ grep -q '"relay none":' "$WORK/pages.json" || {
 
 cd "$ROOT" || exit 1
 node - "$WORK/pages.json" <<'NODEEOF'
-const { open, check, settle, finish } = require('./tests/lib/fog-page.js');
+const { open, check, settle: settleOnly, ready, finish } = require('./tests/lib/fog-page.js');
 const fs = require('fs');
 const pages = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+
+// With a held layout, no table gets ready.
+const settle = (win) => (win.isHeld ? settleOnly(win) : ready(win));
 
 /** A page that arrives as doPageLoad() brings it. store holds the layouts. */
 const load = async (html, options = {}) => {
   const win = open('<input type="hidden" id="pageLength" value="2">'
-    + '<input type="hidden" id="scrollMode" value="' + (options.mode || '') + '"><div id="ajaxPageWrapper"></div>', { tables: true });
-  const p = { win, $: win.$, store: options.store || {}, errors: [], requests: [], posts: [] };
-  // The dialogs are stand-ins, and so is the server: answer() ends a request.
+    + '<input type="hidden" id="scrollMode" value="' + (options.mode || '') + '"><div id="ajaxPageWrapper"></div>',
+  { tables: true, address: options.address });
+  const p = { win, $: win.$, store: options.store || {}, errors: [], requests: [], sent: [], notes: [], reloads: 0 };
+  // The dialogs are stand-ins, and so is the server: answer() and refuse() end
+  // a request.
   win.bootstrap = { Modal: { getInstance: () => null } };
-  win.$.fn.modal = function() { return this; };
+  win.$.fn.modal = function(what) {
+    if (what === 'hide' && this.hasClass('show')) {
+      this.trigger('hide.bs.modal');
+    }
+    return this.toggleClass('show', what === 'show');
+  };
+  win.Pace.track = win.Pace.ignore = (work) => work();
   // jsdom has no layout, and the menu of a button asks for this.
   Object.defineProperty(win.HTMLElement.prototype, 'offsetParent', { get: () => win.document.body });
-  win.$.hideModal = () => {};
-  win.$.apiCall = (method, url, data, done) => { p.posts.push(data); done(null); };
+  win.$.notify = (...note) => { p.notes.push(note); };
+  win.$.reloadKeepingToasts = () => { p.reloads++; };
   win.$.getJSON = (url) => win.$.ajax(url);
   win.$.ajax = (url, settings) => {
     const request = win.$.Deferred();
-    p.requests.push({ url: settings ? url : url.url || url, options: settings || url, request });
+    const options = settings || url;
+    p.requests.push({ url: options.url || url, options, request });
+    p.sent.push([options.url || url, options.data]);
     return request.promise();
   };
-  p.answer = (part, data) => {
+  const take = (part) => {
     const at = p.requests.findIndex((sent) => JSON.stringify([sent.url, sent.options.data]).includes(part));
-    const sent = p.requests.splice(at, 1)[0];
+    if (at < 0) {
+      throw new Error('no open request has ' + part);
+    }
+    return p.requests.splice(at, 1)[0];
+  };
+  p.answer = (part, data) => {
+    const sent = take(part);
     sent.request.resolve(data);
     if (sent.options.success) {
-      sent.options.success.call(sent.options.context, data);
+      sent.options.success.call(sent.options.context, data, 'success', { status: 200 });
     }
   };
+  p.refuse = (part, status, error) => {
+    const sent = take(part);
+    const answer = { status, statusText: status ? 'error' : 'abort', responseJSON: error && { error } };
+    sent.request.reject(answer);
+    sent.options.error.call(sent.options.context, answer, 'error');
+  };
+  // The fields of each request to a sub, and how many of them are open.
+  p.to = (sub) => p.sent.filter((sent) => sent[0].includes('sub=' + sub + '&') || sent[0].endsWith('sub=' + sub))
+    .map((sent) => sent[1]);
+  p.open = (sub) => p.requests.filter((sent) => sent.url.includes('sub=' + sub)).length;
+  // Is it off, and its hint.
+  p.button = (sel) => [p.$(sel).prop('disabled'), p.$(sel).attr('title') || ''];
+  p.click = (sel) => { p.$(sel)[0].click(); };
+  // A click on the row that has this text in a cell.
+  p.pick = (id, ...names) => names.forEach((name) => {
+    p.api(id).rows().nodes().toArray().find((tr) => p.$(tr).children().toArray().some((td) => p.$(td).text() === name))
+      .children[0].click();
+  });
+  p.items = (sel) => p.$(sel).children().toArray().map((item) => p.$(item).text());
+  p.isShown = (sel) => p.$(sel).hasClass('show');
   p.script = (file) => { win.eval(fs.readFileSync('packages/web/management/js/fog/' + file, 'utf8')); };
   win.addEventListener('error', (e) => { p.errors.push(e.message); });
   win.fogPrefStore = (key, value) => { p.store[key] = value; };
   // Later, as a request answers: a table is built only then.
   // With options.hold, the layouts wait for release().
   const held = [];
+  win.isHeld = !!options.hold;
   win.fogPrefFetch = (key, done) => {
     const send = () => done(null, p.store[key] || '');
     if (options.hold) {
@@ -325,7 +396,7 @@ const load = async (html, options = {}) => {
       win.setTimeout(send, 1);
     }
   };
-  p.release = () => { options.hold = false; held.splice(0).forEach((send) => send()); return settle(win); };
+  p.release = () => { options.hold = win.isHeld = false; held.splice(0).forEach((send) => send()); return settle(win); };
   p.$('#ajaxPageWrapper').html(html);
   win.reinitialize();
   await settle(win);
@@ -487,7 +558,7 @@ const load = async (html, options = {}) => {
   const shareHeads = ['Name', 'Kind', 'Access', 'Folder', 'Who', 'State', 'Last report'];
   const others = {
     bootfiles: { storagenodeBootFilesTable: bootHeads },
-    shares: { storagenodeSharesTable: shareHeads.concat('') },
+    shares: { storagenodeSharesTable: shareHeads },
     'shares viewer': { storagenodeSharesTable: shareHeads },
     mismatch: { imageArchMismatchTable: ['Host', 'Architecture', 'Assigned image', 'Image architecture'] },
     peers: {
@@ -495,7 +566,8 @@ const load = async (html, options = {}) => {
         'Status', 'Last successful version check'],
     },
     grants: { 'host-bundle-model-grants-table': ['Bundle', 'Hardware model'] },
-    maintenance: { maintenanceHostsTable: ['Host ID', 'Boot MAC', 'Site ID', 'Firmware Report', ''] },
+    maintenance: { maintenanceHostsTable: ['Host ID', 'Boot MAC', 'Site ID', 'Firmware Report'] },
+    stores: { 'storagenode-stores-table': ['Folder', 'State'] },
     bundle: { 'bundle-granted-models-table': ['Name'] },
     models: {
       performanceModelsTable: ['Model', 'Computers', 'Median disk', 'Median network (on the wire)', 'Median decompression',
@@ -515,7 +587,6 @@ const load = async (html, options = {}) => {
   for (const [name, tables] of Object.entries(others)) {
     p = await load(pages[name] || '');
     for (const [id, heads] of Object.entries(tables)) {
-      const named = heads.filter(Boolean);
       if (!p.isList(id)) {
         check(name + ': ' + id + ' is a list', true, false);
         continue;
@@ -523,8 +594,8 @@ const load = async (html, options = {}) => {
       check(name + ': ' + id + ' is a list with all its columns', [true, heads], [/data-fog-list/.test(pages[name]), p.heads(id)]);
       check(name + ': a search and the column menu, and no "entries per page"', [1, 1, 0],
         ['.dt-search input', '.buttons-colvis', '.dt-length'].map((sel) => p.box(id).find(sel).length));
-      check(name + ': each column with a name sorts and is in the menu', [named, named], [sortable(id), menu(id)]);
-      check(name + ': a tag in a cell is text', [0, 0], raw(id));
+      check(name + ': each column sorts and is in the menu', [heads, heads], [sortable(id), menu(id)]);
+      check(name + ': a tag in a cell is text, and no row has a button', [0, 0, 0], raw(id).concat(p.$('#' + id + ' tbody button').length));
       if (name === 'bootfiles') {
         check('boot files: the oldest first after those with no date', ['none', 'text', 'old<b>', 'arm64'],
           (p.sort(id, 4), p.column(id, 0)));
@@ -533,10 +604,13 @@ const load = async (html, options = {}) => {
       }
       if (name === 'shares') {
         check('shares: by the last report', ['early', 'late'], (p.sort(id, 6), p.column(id, 0)));
-        check('shares: the buttons', 2, p.$('#' + id + ' .node-share-switch').length);
+        check('shares: Turn off, amber, and then Turn on, gray, on the left', [['Turn off', true], ['Turn on', true]],
+          p.$('.btn-actionbox button').toArray().map((b, i) =>
+            [p.$(b).text(), p.$(b).is('.float-start.btn-' + ['warning', 'secondary'][i])]));
       }
       if (name === 'shares viewer') {
-        check('shares: a viewer has no buttons', 0, p.$('.node-share-switch').length);
+        check('shares: a viewer has no button and the reason, and cannot select a row', [0, 1, false],
+          [p.$('.btn-actionbox').length, p.$('p.text-muted').length, p.api(id).init().select]);
       }
       if (name === 'mismatch') {
         check('architectures: the row keeps its color', 1, p.$('#' + id + ' tbody tr.table-danger').length);
@@ -605,45 +679,326 @@ const load = async (html, options = {}) => {
   // ---------------------------------------------------- the maintenance hosts
   const hosts = 'maintenanceHostsTable';
   // The page that the server sends after the release of host 10.
-  const less = pages.maintenance.replace(/<tr><td data-order="10">.*?<\/tr>/, '');
-  const ask = (id) => {
-    p.$(p.api(hosts).rows().nodes().toArray()).find('[data-id="' + id + '"]').trigger('click');
-    p.$('#confirmMaintenanceRelease').trigger('click');
-    return p.posts.length ? p.posts[p.posts.length - 1].maintenanceHostID : null;
-  };
+  const less = pages.maintenance.replace(/<tr[^>]*><td data-order="10">.*?<\/tr>/, '');
+  const first = 'Select one or more rows first';
+  const noAnswer = 'The server gave no answer.';
+  const release = '#maintenanceRelease';
+  const confirmRelease = '#confirmMaintenanceRelease';
+  const releaseUrl = 'firmwareMaintenance';
+  const macs = { 8: '02:00:00:00:00:08', 9: '02:00:00:00:00:09', 10: '02:00:00:00:00:010' };
+  // Each cell of the first row selects it, and the next click takes that back.
+  const eachCell = (id) => p.$(p.trs(id)[0]).children().toArray().map((cell) => {
+    cell.click();
+    const count = p.api(id).rows({ selected: true }).count();
+    cell.click();
+    return [count, p.api(id).rows({ selected: true }).count()];
+  });
+  const works = (id) => p.heads(id).map(() => [1, 0]);
+  // The posts of the release, without the reads of the list.
+  const released = () => p.to(releaseUrl).filter((data) => data.maintenanceHostID).map((data) => Number(data.maintenanceHostID));
+
   p = await load(pages.maintenance);
   p.script('host/fog.host.firmwareMaintenance.js');
-  p.sort(hosts, 0, 'desc');
-  p.api(hosts).search('00:010').draw();
-  check('the button works after a sort and a search', [1, 10], [p.trs(hosts).length, ask(10)]);
-  p.answer('firmwareMaintenance', less);
+  check('maintenance: with no selection the button is off, with its hint', [true, first], p.button(release));
+  check('maintenance: one red button on the left, directly below the list', [1, true],
+    [p.box(hosts).next('.btn-actionbox').find('button').length, p.$(release).is('.btn-danger.float-start')]);
+  check('maintenance: a click on any cell selects the row', works(hosts), eachCell(hosts));
+  p.pick(hosts, macs[8], macs[9], macs[10]);
+  p.sort(hosts, 0);
+  check('maintenance: the rows stay selected after a sort, and the button is on', [3, false, ''],
+    [p.api(hosts).rows({ selected: true }).count()].concat(p.button(release)));
+  p.click(release);
+  check('the dialog lists the MAC of each host, and nothing is sent', [true, [macs[8], macs[9], macs[10]], []],
+    [p.isShown('#maintenanceReleaseModal'), p.items('#maintenanceReleaseMacs'), p.sent]);
+  p.click(confirmRelease);
+  check('one request goes out, and both buttons are off', [[8], 1, true, true],
+    [released(), p.open(releaseUrl), p.button(release)[0], p.button(confirmRelease)[0]]);
+  p.pick(hosts, macs[8]);
+  check('a new selection leaves the button off', true, p.button(release)[0]);
+  p.answer(releaseUrl, { msg: 'x', title: 'y' });
+  check('the second one goes out after the first answer', [[8, 9], 1], [released(), p.open(releaseUrl)]);
+  p.refuse(releaseUrl, 409, 'Finish or cancel the live firmware task before releasing the host.');
+  check('a refusal does not stop the third, and the row that is not selected any more still counts', [[8, 9, 10], 1, []],
+    [released(), p.open(releaseUrl), p.notes]);
+  p.answer(releaseUrl, { msg: 'x', title: 'y' });
+  check('one message: how many, and the refused MAC with the reason',
+    [['Release Reservation', '2 released\n' + macs[9] + ': Finish or cancel the live firmware task before releasing the host.', 'warning']],
+    p.notes);
+  check('the dialog closes, and the list is read once', [false, 4, 1], [p.isShown('#maintenanceReleaseModal'), p.sent.length, p.open(releaseUrl)]);
+  p.answer(releaseUrl, less);
   await settle(p.win);
-  check('after a release the hosts are a list again', [true, 1, 1, ['9', '8'], ''],
-    [p.isList(hosts), p.$('.dt-container').length, p.$('#maintenanceHosts > p').length, p.column(hosts, 0), p.api(hosts).search()]);
-  check('and the buttons work', 8, ask(8));
-  p.answer('firmwareMaintenance', '<p>an error page</p>');
+  check('after a release the hosts are a list again, with the saved sort', [true, 1, 1, 1, ['8', '9']],
+    [p.isList(hosts), p.$('.dt-container').length, p.$('.btn-actionbox').length, p.$('#maintenanceHosts > p').length, p.column(hosts, 0)]);
+  check('and the new button is off, with its hint', [true, first], p.button(release));
+
+  p.pick(hosts, macs[8], macs[9]);
+  p.api(hosts).search(macs[8]).draw();
+  p.click(release);
+  check('a row that a search hides is not in the dialog', [macs[8]], p.items('#maintenanceReleaseMacs'));
+  p.$('#maintenanceReleaseModal').modal('hide');
+  p.api(hosts).search('nothing').draw();
+  check('with each selected row hidden the button is off, with its hint', [2, true, first],
+    [p.api(hosts).rows({ selected: true }).count()].concat(p.button(release)));
+  p.api(hosts).search('').draw();
+  check('and on again without the search', [false, ''], p.button(release));
+
+  p.sent.length = 0;
+  p.click(release);
+  p.click(confirmRelease);
+  p.$('#maintenanceReleaseModal').modal('hide');
+  check('Cancel during the run leaves the button off until the last answer', true, p.button(release)[0]);
+  p.answer(releaseUrl, {});
+  check('and stops the host that is not sent', [[8], 'Release Reservation', '1 released'], [released()].concat(p.notes[1].slice(0, 2)));
+  p.answer(releaseUrl, '<p>an error page</p>');
   await settle(p.win);
-  check('an answer without the list changes nothing', [true, 2], [p.isList(hosts), p.trs(hosts).length]);
-  ask(9);
-  p.answer('firmwareMaintenance', '<div id="maintenanceHosts"><p>none</p></div>');
+  check('an answer without the list changes nothing, and the button is on', [true, 2, false],
+    [p.isList(hosts), p.trs(hosts).length, p.button(release)[0]]);
+
+  p.sent.length = 0;
+  p.click(release);
+  p.click(confirmRelease);
+  p.refuse(releaseUrl, 0);
+  check('no answer: nothing more is sent, and the message names each host', [[8], '0 released\n' + macs[8] + ': ' + noAnswer + '\n' + macs[9] + ': ' + noAnswer, 'error'],
+    [released()].concat(p.notes[2].slice(1)));
+  p.answer(releaseUrl, less);
+  await settle(p.win);
+  p.pick(hosts, macs[8]);
+  p.click(release);
+  p.click(confirmRelease);
+  p.win.$.pageLoading = () => true;
+  p.refuse(releaseUrl, 0);
+  check('a person who leaves the page gets no message', 3, p.notes.length);
+  p.answer(releaseUrl, '<div id="maintenanceHosts"><p>none</p></div>');
   await settle(p.win);
   check('the last release leaves the text', ['none', 0], [p.$('#maintenanceHosts').text(), p.$('.dt-container').length]);
   check('no error', [], p.errors);
 
-  p = await load(pages.maintenance, { hold: true });
-  p.script('host/fog.host.firmwareMaintenance.js');
-  for (const [id, page] of [[10, less], [9, less.replace(/<tr><td data-order="9">.*?<\/tr>/, '')]]) {
-    p.$('.maintenance-release[data-id="' + id + '"]').trigger('click');
-    p.$('#confirmMaintenanceRelease').trigger('click');
-    p.answer('firmwareMaintenance', page);
-  }
-  // A third answer is an error page: it does not take the good one away.
-  p.$('#confirmMaintenanceRelease').trigger('click');
-  p.answer('firmwareMaintenance', '<p>an error page</p>');
+  // ------------------------------------------------------ the shares of a node
+  const nodePage = { address: '?node=storagenode&sub=edit&id=7' };
+  const nodeScript = 'storagenode/fog.storagenode.edit.js';
+  const shares = 'storagenodeSharesTable';
+  const [off, on] = ['#storagenode-shares-off', '#storagenode-shares-on'];
+  const setAlready = 'The selected shares are set to that already.';
+  const sharesPage = () => '<div id="storagenode-shares">' + pages['shares states'] + '</div>';
+  p = await load(sharesPage(), nodePage);
+  p.script(nodeScript);
+  check('shares: with no selection both buttons are off, with the hint', [[true, first], [true, first]], [off, on].map(p.button));
+  check('shares: a click on any cell selects the row', works(shares), eachCell(shares));
+  p.pick(shares, 'off');
+  check('shares: one that is off can only be turned on', [[true, setAlready], [false, '']], [off, on].map(p.button));
+  p.pick(shares, 'on<b>');
+  check('shares: with one of each both are on', [[false, ''], [false, '']], [off, on].map(p.button));
+  p.click(off);
+  check('Turn off sends the one that is on, with its rev', [{ share: 'on<b>', rev: 'r1', want: 'off' }], p.to('switchshare'));
+  check('to this node, and both buttons are off meanwhile', [true, true, true],
+    [p.sent[0][0].endsWith('&id=7'), p.button(off)[0], p.button(on)[0]]);
+  p.answer('switchshare', {});
+  check('one message, and the page is read again on this tab', [[['Turn off', 'Shares that the node is asked to turn off: 1', 'success']], 1, '#storagenode-shares'],
+    [p.notes, p.reloads, p.win.location.hash]);
+
+  p = await load(sharesPage(), nodePage);
+  p.script(nodeScript);
+  p.pick(shares, 'waits');
+  check('shares: a wish for off counts as off', [[true, setAlready], [false, '']], [off, on].map(p.button));
+  p.click(on);
+  check('so the person can take it back', [{ share: 'waits', rev: 'r3', want: 'on' }], p.to('switchshare'));
+  p.refuse('switchshare', 409, 'changed');
+  check('a refusal has its reason, and the page is read again', [[['Turn on', 'Shares that the node is asked to turn on: 0\nwaits: changed', 'error']], 1],
+    [p.notes, p.reloads]);
+
+  p = await load(sharesPage(), nodePage);
+  p.script(nodeScript);
+  p.pick(shares, 'broken');
+  check('shares: one that is not on or off has both buttons', [[false, ''], [false, '']], [off, on].map(p.button));
+  p.pick(shares, 'on<b>');
+  p.api(shares).search('broken').draw();
+  p.click(off);
+  check('shares: a hidden row is not sent', ['broken', 1], [p.to('switchshare')[0].share, p.open('switchshare')]);
+  p.refuse('switchshare', 0);
+  check('no answer: a message, no reload, and the buttons work', [[['Turn off', 'Shares that the node is asked to turn off: 0\nbroken: ' + noAnswer, 'error']], 0, [false, '']],
+    [p.notes, p.reloads, p.button(off)]);
+  p.api(shares).search('nothing').draw();
+  check('shares: with each selected row hidden both are off, with the hint', [[true, first], [true, first]], [off, on].map(p.button));
+  p.api(shares).search('').draw();
+  p.click(off);
+  p.answer('switchshare', {});
+  p.win.$.pageLoading = () => true;
+  p.refuse('switchshare', 0);
+  check('a person who leaves gets no message and no reload', [1, 0], [p.notes.length, p.reloads]);
+  p.click(off);
+  check('and the share that worked is not sent again', ['broken', 'on<b>', 'broken', 'broken'], p.to('switchshare').map((data) => data.share));
+  check('no error', [], p.errors);
+
+  // ------------------------------------------------ the image stores of a node
+  const stores = 'storagenode-stores-table';
+  const renewOpen = '#storagenode-stores-new';
+  const renew = '#storagenode-store-renew';
+  const two = '/data/<b>two</b>';
+  const storesPage = async (rows, options) => {
+    p = await load(pages.stores, Object.assign({}, nodePage, options));
+    p.script(nodeScript);
+    p.click('#storagenode-stores-refresh');
+    p.answer('storestate', { rows });
+    await settle(p.win);
+  };
+  await storesPage(pages['store rows']);
+  check('stores: the rows of the answer are in the list, and no row has a button', [true, ['/images', two, '/data/three'], 0],
+    [p.isList(stores), p.column(stores, 0), p.$('#' + stores + ' tbody button').length]);
+  check('stores: one amber button directly below the list, off with the hint', [1, true, true, first],
+    [p.box(stores).next('.btn-actionbox').find('button').length, p.$(renewOpen).is('.btn-warning.float-start')].concat(p.button(renewOpen)));
+  check('stores: a click on any cell selects the row', works(stores), eachCell(stores));
+  p.pick(stores, '/images');
+  check('stores: a folder that cannot be renewed leaves it off, with the reason', [true, 'The selected stores need no new ID.'], p.button(renewOpen));
+  p.pick(stores, two, '/data/three');
+  check('stores: one that can turns it on', [false, ''], p.button(renewOpen));
+  p.click(renewOpen);
+  check('the dialog names the two that it changes, and the one that it does not',
+    [true, [two + ' (Another ID)', '/data/three (ID lost)'], false, ['/images (OK)'], []],
+    [p.isShown('#storagenode-store-modal'), p.items('#storagenode-store-folders'), p.$('#storagenode-store-same').hasClass('d-none'),
+      p.items('#storagenode-store-same ul'), p.to('storenew')]);
+  p.click(renew);
+  check('one request at a time, with what the page showed',
+    [[{ folder: two, record: '00000000000000000000000000000012', live: '12345678901234567890123456789012' }], true, true, true],
+    [p.to('storenew'), p.button(renew)[0], p.button(renewOpen)[0], p.button('#storagenode-stores-refresh')[0]]);
+  p.refuse('storenew', 409, 'The folder changed.');
+  check('then the other one', [2, { folder: '/data/three', record: 'b'.repeat(32), live: '' }], [p.to('storenew').length, p.to('storenew')[1]]);
+  p.answer('storenew', {});
+  check('one message, the dialog closes, and the rows are read again',
+    [[['Use as a new image store', 'New image stores: 1\n' + two + ': The folder changed.', 'warning']], false, 2],
+    [p.notes, p.isShown('#storagenode-store-modal'), p.to('storestate').length]);
+  p.answer('storestate', { rows: pages['store rows'] });
+  await settle(p.win);
+  check('stores: a read takes the selection away', [3, 0, [true, first]],
+    [p.trs(stores).length, p.api(stores).rows({ selected: true }).count(), p.button(renewOpen)]);
+  p.pick(stores, two, '/data/three');
+  p.api(stores).search('three').draw();
+  p.click(renewOpen);
+  check('stores: a hidden row is not in the dialog', [['/data/three (ID lost)'], true],
+    [p.items('#storagenode-store-folders'), p.$('#storagenode-store-same').hasClass('d-none')]);
+  p.click(renew);
+  p.win.$.pageLoading = () => true;
+  p.refuse('storenew', 0);
+  check('a person who leaves gets no message and no read', [1, 2], [p.notes.length, p.to('storestate').length]);
+  check('no error', [], p.errors);
+
+  await storesPage(pages['store rows'], { hold: true });
   await p.release();
   await settle(p.win);
-  check('two releases before the saved layout: the list of the last one', [true, ['8'], 1, []],
-    [p.isList(hosts), p.column(hosts, 0), p.$('.dt-container').length, p.errors]);
+  check('stores: an answer before the saved layout is in the list', [true, 3, []], [p.isList(stores), p.trs(stores).length, p.errors]);
+  p = await load(pages['stores editor'], nodePage);
+  p.script(nodeScript);
+  p.click('#storagenode-stores-refresh');
+  p.answer('storestate', { rows: pages['store rows editor'] });
+  check('stores: without full access there is no button, no data and no selection', [3, 0, 0, false],
+    [p.trs(stores).length, p.$('.btn-actionbox').length, p.$('#' + stores + ' tr[data-folder]').length, p.api(stores).init().select]);
+
+  // ---------------------------------------------------- the installed software
+  const software = 'host-installed-software-table';
+  const remove = '#installed-software-remove';
+  const confirmRemove = '#installed-software-removal-confirm';
+  const removeModal = '#installed-software-removal';
+  const picker = (id) => p.$('#installed-software-removal-package-' + id);
+  const hint = (id) => picker(id).siblings('[role="status"]').text();
+  const countText = () => p.$('#installed-software-removal-count').text();
+  const pickersOf = 'getInstalledSoftwareRemoval';
+  const programs = [[11, '7-Zip'], [12, 'VLC <b>'], [13, 'Driver']].map(([id, name]) => ({
+    id, name, os: 'windows', version: '1', publisher: '', source: 'x', arch: '', installed: '', firstSeen: '', lastSeen: '',
+  }));
+  const choices = (suggested) => ({ choices: [
+    { id: 5, name: 'Pack <i>', reason: null, suggested },
+    { id: 6, name: 'Other', reason: 'It is disabled.', suggested: false },
+    { id: 7, name: 'Third', reason: null, suggested: false },
+  ] });
+  const softwarePage = async (html) => {
+    p = await load(html, { address: '?node=host&sub=edit&id=7' });
+    // Only the Installed Software tab of the page is here.
+    p.$.fn.inputmask = p.$.fn.select2 = p.$.fn.cron = function() { return this; };
+    p.script('host/fog.host.edit.js');
+    await settle(p.win);
+    p.answer('getInstalledSoftware&', { draw: 1, recordsTotal: 3, recordsFiltered: 3, data: programs });
+    await settle(p.win);
+  };
+  // Opens the dialog for the three rows and answers their pickers.
+  const openAll = async (answers) => {
+    await softwarePage(pages.software);
+    p.pick(software, '7-Zip', 'VLC <b>', 'Driver');
+    p.click(remove);
+    answers.forEach((answer) => p.answer(pickersOf, answer));
+  };
+  await softwarePage(pages.software);
+  check('software: no column and no button in a row', [9, 0], [p.heads(software).length, p.$('#' + software + ' tbody button').length]);
+  check('software: one red button below the list, off with the hint', [['Remove'], true, true, first],
+    [p.box(software).nextAll('.btn-actionbox').find('button').toArray().map((b) => p.$(b).text()), p.$(remove).is('.btn-danger.float-start')]
+      .concat(p.button(remove)));
+  check('software: a click on any cell selects the row', works(software), eachCell(software));
+  p.pick(software, '7-Zip', 'VLC <b>', 'Driver');
+  check('software: a selection turns the button on', [false, ''], p.button(remove));
+  p.click(remove);
+  check('the dialog has a line and a picker for each row', [true, ['7-Zip (windows)', 'VLC <b> (windows)', 'Driver (windows)'], [1, 1, 1], ['Software package']],
+    [p.isShown(removeModal), p.$('#installed-software-removal-lines strong').toArray().map((b) => p.$(b).text()),
+      [11, 12, 13].map((id) => picker(id).length), [p.$('label[for="installed-software-removal-package-11"]').text()]]);
+  check('the first picker is asked for alone', [[{ row: 11 }], 1, true, 'FOG looks for the packages now.'],
+    [p.to(pickersOf), p.open(pickersOf), p.button(confirmRemove)[0], countText()]);
+  p.answer(pickersOf, choices(true));
+  check('then the next one, and Remove stays off', [[{ row: 11 }, { row: 12 }], 1, true],
+    [p.to(pickersOf), p.open(pickersOf), p.button(confirmRemove)[0]]);
+  check('a picker: the suggested choice, and a refused one is off with its reason',
+    ['5', 'Previously selected for this inventory name.', ['Select a software package', 'Pack <i>', 'Other — It is disabled.', 'Third'], [false, false, true, false]],
+    [picker(11).val(), hint(11), p.items(picker(11)), picker(11).children().toArray().map((option) => option.disabled)]);
+  p.answer(pickersOf, choices(true));
+  p.answer(pickersOf, choices(false));
+  check('two of three have a package', ['2 of 3 selected programs have a package. The others stay.', false], [countText(), p.button(confirmRemove)[0]]);
+  p.pick(software, '7-Zip');
+  p.click(confirmRemove);
+  check('one request at a time, and the button of the list is off', [[{ row: 11, software: '5' }], true, true, true],
+    [p.to('removeInstalledSoftware'), p.button(confirmRemove)[0], p.button(remove)[0], picker(11).prop('disabled')]);
+  p.answer('removeInstalledSoftware', { msg: 'x' });
+  p.answer('removeInstalledSoftware', { msg: 'x' });
+  check('two requests, one message, the dialog closes and the list stays',
+    [[{ row: 11, software: '5' }, { row: 12, software: '5' }], [['Remove Installed Software', 'Software removals scheduled: 2', 'success']], false, 1, 3],
+    [p.to('removeInstalledSoftware'), p.notes, p.isShown(removeModal), p.to('getInstalledSoftware').length, p.trs(software).length]);
+
+  await openAll([choices(true), choices(true), choices(false)]);
+  picker(13).val('7').trigger('change');
+  check('a choice made by hand counts', ['3 of 3 selected programs have a package.', ''], [countText(), hint(13)]);
+  p.click(confirmRemove);
+  p.answer('removeInstalledSoftware', {});
+  p.refuse('removeInstalledSoftware', 409, 'Another entry wins.');
+  p.answer('removeInstalledSoftware', {});
+  check('and goes out too, after a refusal', [{ row: 11, software: '5' }, { row: 12, software: '5' }, { row: 13, software: '7' }],
+    p.to('removeInstalledSoftware'));
+  check('the refused line stays with the reason, and the others go',
+    [true, ['VLC <b> (windows)'], 'Another entry wins.', '1 of 1 selected programs have a package.', false, false, 'Software removals scheduled: 2\nVLC <b> (windows): Another entry wins.'],
+    [p.isShown(removeModal), p.$('#installed-software-removal-lines strong').toArray().map((b) => p.$(b).text()), hint(12), countText(),
+      p.button(confirmRemove)[0], picker(12).prop('disabled'), p.notes[0][1]]);
+  p.click(confirmRemove);
+  check('and can be sent again', [4, { row: 12, software: '5' }], [p.to('removeInstalledSoftware').length, p.to('removeInstalledSoftware')[3]]);
+  p.$(removeModal).modal('hide');
+  p.answer('removeInstalledSoftware', {});
+  check('no error', [], p.errors);
+
+  await openAll([{ choices: [] }]);
+  check('a line with no eligible package says so', ['No eligible software package is available.', true], [hint(11), picker(11).prop('disabled')]);
+  p.refuse(pickersOf, 404, 'This record is closed.');
+  check('a failed request shows the reason in its line, and the next one goes out', ['This record is closed.', 3, []],
+    [hint(12), p.to(pickersOf).length, p.notes]);
+  p.answer(pickersOf, choices(false));
+  check('with no choice Remove is off', ['0 of 3 selected programs have a package. The others stay.', true], [countText(), p.button(confirmRemove)[0]]);
+
+  await openAll([choices(true)]);
+  p.$(removeModal).modal('hide');
+  p.answer(pickersOf, choices(true));
+  check('closing the dialog stops the other pickers', [2, 0], [p.to(pickersOf).length, p.open(pickersOf)]);
+  p.pick(software, '7-Zip', 'VLC <b>');
+  p.click(remove);
+  check('and the next dialog starts again', [{ row: 13 }, 1], [p.to(pickersOf)[2], p.items('#installed-software-removal-lines').length]);
+  p.refuse(pickersOf, 0);
+  check('a picker with no answer says so', [noAnswer, true], [hint(13), p.button(confirmRemove)[0]]);
+
+  await softwarePage(pages['software viewer']);
+  check('software: without the dialog there is no button and no selection', [0, 0, false],
+    [p.$(removeModal).length, p.$('.btn-actionbox').length, p.api(software).init().select]);
+  check('no error', [], p.errors);
 
   // -------------------------------------------- the boot files in the browser
   // Bootstrap gives a panel this class while it opens or closes.

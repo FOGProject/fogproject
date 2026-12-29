@@ -64,6 +64,7 @@ class ImageReplicationOverview extends FOGBase implements BackgroundOperationPro
             . '`target`.`ngmMemberName` AS destination, `targetGroup`.`ngName` AS targetGroup, '
             . '`sender`.`ngmMemberName` AS configuredSource, '
             . '`pool`.`snpID` AS poolID, `pool`.`snpEnabled` AS poolEnabled, '
+            . '`pool`.`snpPath` AS poolPath, `target`.`ngmIsExternal` AS isExternal, `assignment`.`ionMoving` AS moving, '
             . '`v`.`ivGeneration` AS gen, `v`.`ivState` AS state, `v`.`ivReadAt` AS readat, '
             . '`v`.`ivLastAttempt` AS attempt, `v`.`ivMessage` AS reason, '
             . '`v`.`ivFailures` = :refused AS isRefusal, '
@@ -110,12 +111,20 @@ class ImageReplicationOverview extends FOGBase implements BackgroundOperationPro
             $state = 'unknown';
             $reason = null;
             $attempt = $row['attempt'];
-            if (null !== $row['refusal']) {
+            $native = ImageIntegrity::deriveRow($row, $generation, $cutoff);
+            $offPath = in_array($native, [ImageIntegrity::VERIFIED, ImageIntegrity::EXPIRED], true)
+                ? null
+                : StoragePaths::offPool($row['isExternal'], $row['moving'], $row['poolPath'], $row['poolEnabled']);
+            if (null !== $offPath) {
+                // Read from the settings of now, so there is no attempt and no
+                // generation to show (#4353).
+                $state = 'refused';
+                $reason = sprintf(_('The storage pool %s is turned off.'), $offPath);
+            } elseif (null !== $row['refusal']) {
                 $state = 'refused';
                 $reason = Image::refusalText($row['refusal'], (string)$row['imagePath']);
                 $attempt = $row['refusedAt'];
             } elseif (null !== $row['gen'] && (int)$row['gen'] === $generation) {
-                $native = ImageIntegrity::deriveRow($row, $generation, $cutoff);
                 if (ImageIntegrity::FAILED === $native && (int)$row['isRefusal'] === 1) {
                     $state = 'refused';
                     $reason = $row['reason'];
@@ -123,6 +132,7 @@ class ImageReplicationOverview extends FOGBase implements BackgroundOperationPro
                     $state = $native;
                 }
             }
+            $isStored = 'refused' === $state && null === $offPath;
             $out[] = [
                 'image' => $row['image'],
                 'destination' => $row['destination'],
@@ -132,12 +142,12 @@ class ImageReplicationOverview extends FOGBase implements BackgroundOperationPro
                     (int)$row['poolEnabled'] === 1 ? _('Pool #%d') : _('Pool #%d (disabled)'),
                     $row['poolID']
                 ),
-                'sourceGeneration' => 'unknown' === $state ? null : (int)$row['gen'],
+                'sourceGeneration' => 'unknown' === $state || null !== $offPath ? null : (int)$row['gen'],
                 'targetGeneration' => $generation,
                 'status' => $state,
                 'message' => $reason,
-                'lastAttempt' => 'refused' === $state ? ImageIntegrity::_time($attempt) : null,
-                'lastAttempt__display' => 'refused' === $state ? ImageIntegrity::timeDisplay($attempt) : null,
+                'lastAttempt' => $isStored ? ImageIntegrity::_time($attempt) : null,
+                'lastAttempt__display' => $isStored ? ImageIntegrity::timeDisplay($attempt) : null,
             ];
         }
         return ['rows' => $out, 'truncated' => count($rows) > $limit];
