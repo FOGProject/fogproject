@@ -312,9 +312,12 @@ grep -q '"relay none":' "$WORK/pages.json" || {
 
 cd "$ROOT" || exit 1
 node - "$WORK/pages.json" <<'NODEEOF'
-const { open, check, settle, finish } = require('./tests/lib/fog-page.js');
+const { open, check, settle: settleOnly, ready, finish } = require('./tests/lib/fog-page.js');
 const fs = require('fs');
 const pages = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+
+// With a held layout, no table gets ready.
+const settle = (win) => (win.isHeld ? settleOnly(win) : ready(win));
 
 /** A page that arrives as doPageLoad() brings it. store holds the layouts. */
 const load = async (html, options = {}) => {
@@ -384,6 +387,7 @@ const load = async (html, options = {}) => {
   // Later, as a request answers: a table is built only then.
   // With options.hold, the layouts wait for release().
   const held = [];
+  win.isHeld = !!options.hold;
   win.fogPrefFetch = (key, done) => {
     const send = () => done(null, p.store[key] || '');
     if (options.hold) {
@@ -392,7 +396,7 @@ const load = async (html, options = {}) => {
       win.setTimeout(send, 1);
     }
   };
-  p.release = () => { options.hold = false; held.splice(0).forEach((send) => send()); return settle(win); };
+  p.release = () => { options.hold = win.isHeld = false; held.splice(0).forEach((send) => send()); return settle(win); };
   p.$('#ajaxPageWrapper').html(html);
   win.reinitialize();
   await settle(win);

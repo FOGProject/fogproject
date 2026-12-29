@@ -115,7 +115,7 @@ function same(name, want, got) {
 }
 // The page that open() made last.
 let current;
-const settle = function() { return fogPage.settle(current.win); };
+const settle = function() { return fogPage.ready(current.win); };
 
 /** The page for one user, with every request that it sends. There is no table
  *  of pools on it, as for a NAS node. */

@@ -16,6 +16,13 @@ if (!jsdom) {
 // Until finish(): a test that waits for something that never comes just ends.
 process.exitCode = 1;
 
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const until = async isDone => {
+    for (let i = 0; i < 500 && !isDone(); i++) {
+        await wait(10);
+    }
+};
+
 module.exports = {
     base,
     // options.address: what follows index.php. options.tables: load DataTables
@@ -40,15 +47,19 @@ module.exports = {
     // Waits a moment, and then until no dialog of the page opens or closes:
     // Bootstrap drops a hide() before that.
     settle: async win => {
-        const wait = ms => new Promise(done => setTimeout(done, ms));
-        const fades = () => win.$('.modal').toArray().some(el => {
+        await wait(30);
+        await until(() => !win.$('.modal').toArray().some(el => {
             const modal = win.bootstrap.Modal.getInstance(el);
             return modal && modal._isTransitioning;
-        });
-        await wait(30);
-        for (let i = 0; i < 500 && fades(); i++) {
-            await wait(10);
-        }
+        }));
+    },
+    // settle(), and then until each table has its saved layout. Before that, a
+    // table has no rows, and a click on one selects nothing.
+    ready: async win => {
+        await module.exports.settle(win);
+        await until(() => win.$.fn.dataTable.tables().every(table => win.$(table).DataTable().ready()));
+        // The page can fill a table one step later.
+        await wait(10);
     },
     check: (name, want, got) => {
         const ok = JSON.stringify(want) === JSON.stringify(got);
