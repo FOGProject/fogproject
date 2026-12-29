@@ -10852,6 +10852,10 @@ msgstr "プリンター管理なし"
 msgid "No Report"
 msgstr "報告なし"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "セッションのクライアント"
+
 msgid "No access is allowed"
 msgstr "アクセスは許可されていません"
 
