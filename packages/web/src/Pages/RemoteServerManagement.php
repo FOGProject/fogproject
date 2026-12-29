@@ -215,6 +215,9 @@ class RemoteServerManagement extends FOGPage
         $mayPullGroup = self::mayPost('remoteserver', 'pullgroup')
             && Authorization::can('group.create')
             && Authorization::can('host.create');
+        // What the list, the map and the unlink of a printer check.
+        $mayMapPrinter = self::mayPost('remoteserver', 'mapremoteprinter')
+            && Authorization::can('printer.view');
         echo '<div id="remoteserver-cards"'
             . self::dataAttributes(
                 [
@@ -311,25 +314,27 @@ class RemoteServerManagement extends FOGPage
                     'may-pick-snapin' => self::mayPost('remoteserver', 'picksnapin')
                         && Authorization::can('snapin.create') ? '1' : '',
                     'show-snapins' => _('Show source snapins'),
-                    'may-map-printer' => self::mayPost('remoteserver', 'mapremoteprinter')
-                        && Authorization::can('printer.view') ? '1' : '',
+                    'may-map-printer' => $mayMapPrinter ? '1' : '',
                     'may-create-printer' => Authorization::can('printer.create') ? '1' : '',
                     'show-printers' => _('Show source printers'),
+                    'hide-printers' => _('Hide source printers'),
                     'map-printer' => _('Map printer'),
-                    'local-printer' => _('Local printer'),
-                    'create-local-printer' => _('Create a local printer'),
-                    'no-source-printers' => _('The source has no visible printers.'),
-                    'source-driver-set' => _('Source driver path is set'),
-                    'source-config-set' => _('Source configuration path is set'),
-                    'printer-mapping-hidden' => _('Mapped to an unavailable local printer'),
-                    'printer-name' => _('Local name'),
-                    'printer-type' => _('Printer type'),
-                    'printer-address' => _('Local IP address or hostname'),
-                    'printer-port' => _('Local port'),
-                    'printer-model' => _('Local model'),
-                    'printer-driver' => _('Local driver file path'),
-                    'printer-config' => _('Local configuration file path'),
-                    'printer-uri' => _('Local printer URI'),
+                    'create-printer' => _('Create a local printer'),
+                    'col-printer-type' => _('Printer Type'),
+                    'col-printer-driver' => _('Driver file on the source'),
+                    'col-printer-config' => _('Settings file on the source'),
+                    'col-printer-local' => _('Local printer'),
+                    'printer-type-unknown' => _('not known on this server'),
+                    'printer-hidden' => _('A printer that you may not see'),
+                    'printers-too-many' => _('The source sent too many printers to list.'),
+                    'printer-form-failed' => _('The printer form could not be loaded. Close this dialog and try again.'),
+                    'confirm-unlink-printer' => _('Unlink each source printer below? The local printer stays on this server.'),
+                    // Why a button of the printer list is off.
+                    'hint-one-printer' => _('Select one printer'),
+                    'hint-printer-linked' => _('Select one or more printers that have a local printer'),
+                    'hint-printer-hidden' => _('You may not see the local printer of this row. Ask an administrator to change it.'),
+                    'hint-printer-type' => _('This server does not know this printer type. Update this FOG server.'),
+                    'hint-printer-none' => _('There is no local printer to map to. Create one.'),
                     'pick-snapin' => _('Pick snapin'),
                     'snapin-file' => _('Local file name'),
                     'snapin-kind' => _('Snapin type'),
@@ -555,6 +560,45 @@ class RemoteServerManagement extends FOGPage
                 . self::fogNoField() . '></select></div>'
             );
         }
+        if ($mayMapPrinter) {
+            echo self::_rowsModal('unlink-printer', _('Unlink printers'), _('Unlink'), 'danger');
+            echo self::_printerModal(
+                'map-printer',
+                _('Map printer'),
+                '<div class="form-group"><label for="remoteserver-map-printer-local">' . _('Local printer') . '</label>'
+                . '<select class="form-select" id="remoteserver-map-printer-local"' . self::fogNoField() . '></select></div>',
+                _('Map')
+            );
+            // The script fetches the form of the printer page into it.
+            echo self::_printerModal('create-printer', _('Create a local printer'), '<div id="remoteserver-create-printer-form"></div>', _('Create'));
+        }
+    }
+    /**
+     * A dialog for one printer of a source. The script writes its name.
+     *
+     * @param string $name   The action, for the IDs.
+     * @param string $title  The title.
+     * @param string $body   The fields below the name.
+     * @param string $commit The text of the button that saves.
+     *
+     * @return string
+     */
+    private static function _printerModal(string $name, string $title, string $body, string $commit): string
+    {
+        return self::makeModal(
+            'remoteserver-' . $name . '-modal',
+            '<h4 class="modal-title">' . $title . '</h4>',
+            '<p>' . _('Source printer') . ': <span class="remoteserver-printer-name"></span></p>' . $body,
+            self::makeButton(
+                'remoteserver-' . $name . '-close',
+                _('Close'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton('remoteserver-' . $name . '-commit', $commit, 'btn btn-primary float-end', 'type="button"'),
+            '',
+            'default'
+        );
     }
     /**
      * A dialog that names the ticked rows of a source list and asks about

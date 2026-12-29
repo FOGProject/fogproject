@@ -4,9 +4,9 @@
  * One card per server, drawn from one JSON list. The card shows the next
  * step for the server's state: confirm the pin, save a token, then list the
  * source's images and pull them. A token is write-only: the box is cleared
- * after every save and the list never holds a token. The images, groups and
- * snapins of a source are asked live when the administrator opens their list,
- * a table in the card. Nothing here polls.
+ * after every save and the list never holds a token. The images, groups,
+ * snapins and printers of a source are asked live when the administrator opens
+ * their list, a table in the card. Nothing here polls.
  * Every value from the server is escaped before it goes into markup.
  */
 (function($) {
@@ -17,13 +17,15 @@
     base = '../management/index.php?node=' + Common.node + '&sub=',
     // The image that the pull dialog is open for.
     pulling = null,
+    // The printer that the map or the create dialog is open for.
+    mapping = null,
     editing = null,
     // The source lists that are open or load, by the key of openList().
     lists = {},
     // The keys of the lists whose posts still go out. Not on the list itself:
     // it can close, and open again, before the last answer.
     running = {},
-    // The most requests for one load of a list: 100 snapins in each.
+    // The most requests for one load of a list: 100 snapins or printers in each.
     maxPages = 1000,
     // The Fix buttons of Test: action of a check => sub that makes the write.
     fixSubs = {replication: 'fixreplication', servehttps: 'fixservehttps', chunkindex: 'fixchunkindex'},
@@ -556,6 +558,15 @@
     ]);
   }
 
+  function printerButtons() {
+    var may = t('may-map-printer');
+    return actionGroup('start', 'danger', [{may: may, handler: 'remoteserver-unlink-printer', text: t('unlink')}])
+      + actionGroup('end', 'primary', [
+        {may: may, handler: 'remoteserver-map-printer', text: t('map-printer')},
+        {may: may && t('may-create-printer'), handler: 'remoteserver-create-printer', text: t('create-printer')}
+      ]);
+  }
+
   // Turns one button of a list off or on. hint says why it is off.
   function setButton(list, handler, off, hint) {
     list.box.find('.remoteserver-' + handler).prop('disabled', !!off).attr('data-hint', hint);
@@ -595,7 +606,24 @@
     setButton(list, 'pick-snapin', why, t(why));
   }
 
-  // The three lists of a card. rows() makes the rows of the table from the
+  function syncPrinters(list, rows, off) {
+    var one = rows.length === 1 ? rows[0] : null, why = '',
+      hidden = rows.some(function(row) { return row.linked && !row.localID; }),
+      linked = rows.length > 0 && rows.every(function(row) { return row.linked; });
+    if (!one) {
+      why = 'hint-one-printer';
+    } else if (hidden) {
+      why = 'hint-printer-hidden';
+    } else if (!one.knownType) {
+      why = 'hint-printer-type';
+    }
+    setButton(list, 'create-printer', off || why, off ? '' : t(why));
+    why = why || (list.answer.local.length ? '' : 'hint-printer-none');
+    setButton(list, 'map-printer', off || why, off ? '' : t(why));
+    setButton(list, 'unlink-printer', off || !linked || hidden, off ? '' : t(hidden ? 'hint-printer-hidden' : 'hint-printer-linked'));
+  }
+
+  // The four lists of a card. rows() makes the rows of the table from the
   // items of the source and the last answer. Each row has an id.
   var kinds = {
     images: {
@@ -648,6 +676,38 @@
           })
         ];
       }
+    },
+    printers: {
+      sub: 'getRemotePrinters',
+      buttons: printerButtons,
+      sync: syncPrinters,
+      rows: function(data) {
+        return data.map(function(printer) {
+          return $.extend({}, printer, {
+            typeText: printer.typeName + (printer.knownType ? '' : ' (' + t('printer-type-unknown') + ')'),
+            driver: t(printer.hasDriver ? 'yes' : 'no'),
+            config: t(printer.hasConfig ? 'yes' : 'no'),
+            // The server gives no ID and no name for a local printer that the
+            // user may not see.
+            local: printer.linked ? (printer.localID ? printer.localName : t('printer-hidden')) : ''
+          });
+        });
+      },
+      columns: function() {
+        return [
+          textColumn('name', t('col-name')),
+          textColumn('typeText', t('col-printer-type')),
+          textColumn('driver', t('col-printer-driver')),
+          textColumn('config', t('col-printer-config')),
+          textColumn('local', t('col-printer-local'), {
+            render: function(d, type, row) {
+              return type !== 'display' ? d : row.localID
+                ? '<a href="../management/index.php?node=printer&sub=edit&id=' + encodeURIComponent(row.localID) + '">' + e(d) + '</a>'
+                : e(d);
+            }
+          })
+        ];
+      }
     }
   };
 
@@ -676,7 +736,7 @@
           return;
         }
         if (answer.next) {
-          $.notify(t('show-' + list.kind), t('snapins-too-many'), 'error');
+          $.notify(t('show-' + list.kind), t(list.kind + '-too-many'), 'error');
           done(false);
           return;
         }
@@ -997,109 +1057,6 @@
     dialog.one('hidden.bs.modal', function() { dialog.remove(); });
     dialog.modal('show');
   }
-
-  function printerEditor(card, response, entry, create) {
-    var dialog = $('<div class="modal fade" tabindex="-1" aria-labelledby="remoteserver-printer-title">').appendTo('body');
-    var frame = $('<div class="modal-dialog modal-dialog-scrollable">').appendTo(dialog);
-    var form = $('<form class="modal-content remoteserver-printer-editor">').appendTo(frame);
-    var header = $('<div class="modal-header">').appendTo(form);
-    $('<h5 class="modal-title" id="remoteserver-printer-title">').text(entry.name).appendTo(header);
-    var body = $('<div class="modal-body">').appendTo(form);
-    var footer = $('<div class="modal-footer">').appendTo(form);
-    function field(key, label, input) {
-      input.attr('name', key);
-      $('<label class="form-label d-block">').text(t(label)).append(input).appendTo(body);
-    }
-    if (create) {
-      var type = $('<select class="form-select" required>');
-      $.each(['Local', 'iPrint', 'Network', 'Cups'], function(_, choice) {
-        $('<option>').val(choice).text(choice).appendTo(type);
-      });
-      field('name', 'printer-name', $('<input class="form-control" maxlength="250" required>').val(entry.name));
-      field('config', 'printer-type', type.val(entry.type));
-      $.each({ip: 'printer-address', port: 'printer-port', model: 'printer-model', file: 'printer-driver',
-        configFile: 'printer-config', uri: 'printer-uri'}, function(key, label) {
-        field(key, label, $('<input class="form-control" type="text">'));
-      });
-    } else {
-      var target = $('<select class="form-select" required>').append($('<option>').val('').text(t('snapin-choose')));
-      $.each(response.local, function(_, printer) {
-        $('<option>').val(printer.id).text(printer.name).appendTo(target);
-      });
-      field('target', 'local-printer', target);
-    }
-    $('<button type="button" class="btn btn-secondary">').text(t('snapin-close'))
-      .on('click', function() { dialog.modal('hide'); }).appendTo(footer);
-    var save = $('<button type="submit" class="btn btn-primary">').text(t(create ? 'create-local-printer' : 'map-printer')).appendTo(footer);
-    form.on('submit', function(event) {
-      event.preventDefault();
-      var data = {id: card.data('id'), serverId: response.serverId, source: entry.id,
-        expected: response.links[entry.id] || 0, create: create ? 1 : 0};
-      $.each(form.serializeArray(), function(_, item) { data[item.name] = item.value; });
-      save.prop('disabled', true);
-      post('mapRemotePrinter', data, function(err) {
-        save.prop('disabled', false);
-        if (!err) {
-          dialog.modal('hide');
-          showPrinters(card, 0);
-        }
-      });
-    });
-    dialog.one('shown.bs.modal', function() { body.find('input, select').first().trigger('focus'); });
-    dialog.one('hidden.bs.modal', function() { dialog.remove(); });
-    dialog.modal('show');
-  }
-
-  function showPrinters(card, after) {
-    var box = card.find('.remoteserver-printers');
-    get('getRemotePrinters&id=' + encodeURIComponent(card.data('id')) + '&after=' + after, function(err, response) {
-      if (err) {
-        return;
-      }
-      box.empty();
-      if (!response.data.length) {
-        $('<p class="mt-2">').text(t('no-source-printers')).appendTo(box);
-        return;
-      }
-      var list = $('<ul class="list-group mt-2">').appendTo(box), localNames = {};
-      $.each(response.local, function(_, printer) { localNames[printer.id] = printer.name; });
-      $.each(response.data, function(_, entry) {
-        var link = response.links[entry.id], unavailable = link === null;
-        var row = $('<li class="list-group-item">').appendTo(list);
-        $('<strong>').text(entry.name).appendTo(row);
-        $('<span class="ms-2">').text(entry.type).appendTo(row);
-        if (entry.hasDriver) {
-          $('<div>').text(t('source-driver-set')).appendTo(row);
-        }
-        if (entry.hasConfig) {
-          $('<div>').text(t('source-config-set')).appendTo(row);
-        }
-        if (link || unavailable) {
-          $('<div>').text(unavailable ? t('printer-mapping-hidden') : t('local-printer') + ' ' + localNames[link]).appendTo(row);
-        }
-        var actions = $('<div>');
-        if (!unavailable && response.local.length) {
-          $('<button type="button" class="btn btn-secondary btn-sm mt-2 me-2">').text(t('map-printer'))
-            .on('click', function() { printerEditor(card, response, entry, false); }).appendTo(actions);
-        }
-        if (!unavailable && t('may-create-printer')) {
-          $('<button type="button" class="btn btn-secondary btn-sm mt-2">').text(t('create-local-printer'))
-            .on('click', function() { printerEditor(card, response, entry, true); }).appendTo(actions);
-        }
-        if (actions.children().length) {
-          row.append(actions);
-        }
-      });
-      if (response.next) {
-        $('<button type="button" class="btn btn-secondary mt-2">').text(t('snapin-next'))
-          .on('click', function() { showPrinters(card, response.next); }).appendTo(box);
-      }
-    });
-  }
-
-  root.on('click', '.remoteserver-show-printers', function() {
-    showPrinters($(this).closest('.remoteserver-card'), 0);
-  });
 
   addBtn.on('click', function() {
     addBtn.prop('disabled', true);
@@ -1632,6 +1589,119 @@
   root.on('click', '.remoteserver-pick-snapin', function() {
     var list = listOf(this);
     snapinDialog(list, tickedRows(list)[0], list.answer.groups);
+  });
+
+  // What the list showed for a printer. The server refuses one that changed.
+  function printerFields(list, row) {
+    return {
+      id: list.id, source: row.id, serverId: row.serverId, sourceName: row.name, sourceType: row.type, expected: row.localID
+    };
+  }
+
+  function openPrinter(list, name) {
+    var row = tickedRows(list)[0];
+    mapping = {
+      key: list.key, row: row, fields: printerFields(list, row), dialog: $('#remoteserver-' + name + '-modal'),
+      commit: $('#remoteserver-' + name + '-commit').prop('disabled', true)
+    };
+    mapping.dialog.find('.remoteserver-printer-name').text(row.name);
+    mapping.dialog.modal('show');
+    return mapping;
+  }
+
+  function printerSaved(asked, err) {
+    // The dialog can be open for another printer by now.
+    if (mapping === asked) {
+      asked.commit.prop('disabled', false);
+      if (!err) {
+        asked.dialog.modal('hide');
+      }
+    }
+    if (!err) {
+      reloadList(asked.key);
+    }
+  }
+
+  root.on('click', '.remoteserver-map-printer', function() {
+    var list = listOf(this), choice = $('#remoteserver-map-printer-local').empty();
+    openPrinter(list, 'map-printer');
+    $('<option>').val('').text(t('snapin-choose')).appendTo(choice);
+    $.each(list.answer.local, function(i, printer) {
+      $('<option>').val(printer.id).text(printer.name).appendTo(choice);
+    });
+    choice.val(mapping.row.localID || '').trigger('change');
+  });
+
+  $('#remoteserver-map-printer-local').on('change', function() {
+    $('#remoteserver-map-printer-commit').prop('disabled', !$(this).val());
+  });
+
+  $('#remoteserver-map-printer-commit').on('click', function() {
+    var asked = mapping;
+    asked.commit.prop('disabled', true);
+    post('mapRemotePrinter', $.extend({target: $('#remoteserver-map-printer-local').val()}, asked.fields), function(err) {
+      printerSaved(asked, err);
+    });
+  });
+
+  // The form is the one of the printer page, so it has the same fields and
+  // labels, and the fields of a plugin. It posts to mapRemotePrinter.
+  root.on('click', '.remoteserver-create-printer', function() {
+    var asked = openPrinter(listOf(this), 'create-printer'), holder = $('#remoteserver-create-printer-form').empty();
+    function failed() {
+      if (mapping === asked) {
+        holder.setLoading(false);
+        holder.text(t('printer-form-failed'));
+      }
+    }
+    holder.setLoading(true);
+    $.get('../management/index.php?node=printer&sub=addModal', function(html) {
+      var form = $('<div>').html(html).find('#create-form');
+      if (mapping !== asked) {
+        return;
+      }
+      if (!form.length) {
+        failed();
+        return;
+      }
+      holder.setLoading(false);
+      prefixFormIds(form, 'remoteserver-printer-');
+      form.attr('action', base + 'mapRemotePrinter');
+      $.each($.extend({create: 1}, asked.fields), function(name, value) {
+        $('<input type="hidden">').attr('name', name).val(value).appendTo(form);
+      });
+      holder.html(form);
+      form.find('[name="printer"]').val(asked.row.name);
+      form.find('[name="printertype"]').val(asked.row.knownType).trigger('change');
+      form.initPrinterFormUI({node: 'printer'});
+      form.on('submit', function(event) {
+        event.preventDefault();
+        asked.commit.trigger('click');
+      });
+      asked.commit.prop('disabled', false);
+    }).fail(failed);
+  });
+
+  $('#remoteserver-create-printer-commit').on('click', function() {
+    var asked = mapping;
+    asked.commit.prop('disabled', true);
+    $('#remoteserver-create-printer-form form').processForm(function(err) {
+      printerSaved(asked, err);
+    }, ':input:visible');
+  });
+
+  root.on('click', '.remoteserver-unlink-printer', function() {
+    var list = listOf(this);
+    askRows({
+      list: list,
+      rows: tickedRows(list),
+      title: t('unlink'),
+      modal: 'remoteserver-unlink-printer-modal',
+      question: t('confirm-unlink-printer'),
+      name: function(row) { return row.name + ' (' + row.localName + ')'; },
+      sub: 'unlinkRemotePrinter',
+      body: function(row) { return printerFields(list, row); }
+    });
   });
 
   // The Create replication token card (#3043). The token is in the answer

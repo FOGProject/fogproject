@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# The lists of source images, groups and snapins on a Remote FOG card (#4207).
+# The lists of source images, groups, snapins and printers on a Remote FOG card (#4207).
 #
 # This EXECUTES the whole page script with the real fog.common.js, jQuery,
 # DataTables and Bootstrap on a DOM (jsdom), on the HTML that
@@ -11,10 +11,12 @@
 #    not stop the next one, and Cancel and a server that does not answer do;
 #  - a list opens, closes and opens again, also while an answer is on its way;
 #  - a refused load keeps a list closed, or keeps the rows it has;
-#  - the snapin list asks for each page of the source;
+#  - the snapin list and the printer list ask for each page of the source;
 #  - a value of the source with a tag is text;
 #  - the reason that "Pull all images" did not add an image is text, and the
-#    edit form shows and sends that option (#3089).
+#    edit form shows and sends that option (#3089);
+#  - a source printer is mapped, unlinked, or made here with the form of the
+#    printer page, for the name and the type that the list showed (#3089).
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
 # global npm root. With node, php or jsdom missing the test FAILS if CI is
@@ -47,7 +49,7 @@ if (!jsdom) {
   process.exit(process.env.CI ? 1 : 0);
 }
 const lib = require(root + '/tests/lib/remote-server-page.js');
-const html = lib.render(root, {all: ['*'], view: ['remoteserver.view']});
+const html = lib.render(root, {all: ['*'], view: ['remoteserver.view'], printerForm: ['*']});
 
 let failures = 0, count = 0;
 function same(name, want, got) {
@@ -74,13 +76,26 @@ const images = () => ({data: [
 ]});
 const groups = () => ({data: [{name: 'Lab, north'}, {name: '<b>Office</b>'}, {name: 'Annex'}], sites: [{id: 4, name: '<i>Site</i>'}]});
 const snapins = () => ({data: [snapin(1)], next: null, picks: [], groups: [{id: 1, name: 'default'}]});
-const lists = {getRemoteImages: images, getRemoteGroups: groups, getRemoteSnapins: snapins};
-const KINDS = ['images', 'groups', 'snapins'];
-const SUBS = {images: 'getRemoteImages', groups: 'getRemoteGroups', snapins: 'getRemoteSnapins'};
+const printer = (id, name, more) => Object.assign({
+  id, name, type: 'Local', knownType: 'Local', typeName: 'TCP/IP Port Printer', hasDriver: false, hasConfig: false,
+  serverId: 'ab'.repeat(16), linked: false, localID: 0, localName: ''
+}, more);
+// Lab has a local printer, Hall has one that the user may not see, Plot is of a
+// type that this server does not know, and Desk and Room are not linked.
+const printers = () => ({data: [
+  printer(1, 'Lab', {hasDriver: true, linked: true, localID: 9, localName: 'Lab here'}),
+  printer(2, 'Hall', {hasConfig: true, linked: true}),
+  printer(3, 'Plot', {type: '<b>Plotter</b>', knownType: '', typeName: '<b>Plotter</b>'}),
+  printer(4, 'Desk', {type: 'cups', knownType: 'Cups', typeName: 'CUPS Printer'}),
+  printer(5, 'Room', {linked: true, localID: 8, localName: '<b>Room</b> here'})
+], next: null, local: [{id: 8, name: '<b>Room</b> here'}, {id: 9, name: 'Lab here'}]});
+const lists = {getRemoteImages: images, getRemoteGroups: groups, getRemoteSnapins: snapins, getRemotePrinters: printers};
+const KINDS = ['images', 'groups', 'snapins', 'printers'];
+const SUBS = {images: 'getRemoteImages', groups: 'getRemoteGroups', snapins: 'getRemoteSnapins', printers: 'getRemotePrinters'};
 const NO_ANSWER = 'The server gave no answer.';
 const TOO_MANY = 'The source sent too many snapins to list.';
 // The page with each may-* flag of the list off, but for the given ones.
-const only = (...flags) => html.all.replace(/data-may-(edit|pull|pull-group|pick-snapin)="1"/g,
+const only = (...flags) => html.all.replace(/data-may-(edit|pull|pull-group|pick-snapin|map-printer|create-printer)="1"/g,
   (all, flag) => flags.includes(flag) ? all : 'data-may-' + flag + '=""');
 const pages = [];
 async function open(answers, servers, page) {
@@ -115,6 +130,7 @@ const texts = p => p.toasts.map(toast => toast[1]);
   same('images: columns', ['Name', 'Generation', 'Size', 'Ready to pull', 'Local copy', 'Auto'], heads('images'));
   same('groups: columns', ['Host group'], heads('groups'));
   same('snapins: columns', ['Name', 'Size', 'SHA-512', 'Local copy'], heads('snapins'));
+  same('printers: columns', ['Name', 'Printer Type', 'Driver file on the source', 'Settings file on the source', 'Local printer'], heads('printers'));
   same('snapins: SHA-512 can break in its cell', true, p.$(p.rows(7, 'snapins')[0]).children().eq(2).hasClass('text-break'));
   same('images: Auto is Yes or No for a linked image and empty for another', ['Yes', 'No', '', '', ''], p.cells(7, 'images', 5));
   same('images: Generation sorts by number', ['A', 'B', 'C'], sort(p, 'images', 1, 'desc').slice(0, 3));
@@ -131,6 +147,8 @@ const texts = p => p.toasts.map(toast => toast[1]);
     'Turn on Auto menu left', 'Turn off Auto menu left', 'Pull primary right'], classes('images'));
   same('groups: the button', ['Pull group primary right'], classes('groups'));
   same('snapins: the button', ['Pick snapin primary right'], classes('snapins'));
+  same('printers: the buttons', ['Unlink selected danger left', 'Map printer primary right', 'Create a local printer menu right'],
+    classes('printers'));
 
   p = await open({
     getRemoteImages: {data: [
@@ -183,7 +201,7 @@ const texts = p => p.toasts.map(toast => toast[1]);
   p = await open({}, null, html.view);
   await p.click(7, 'show-images');
   await p.click(7, 'show-groups');
-  same('a user who may only view has no snapin list', 0, p.btn(7, 'show-snapins').length);
+  same('a user who may only view has no snapin list and no printer list', 0, p.btn(7, 'show-snapins').add(p.btn(7, 'show-printers')).length);
   for (const kind of ['images', 'groups']) {
     await p.tick(7, kind, p.cells(7, kind, 0)[0]);
     same(kind + ': a user who may only view gets the rows, no tick and no button',
@@ -192,10 +210,12 @@ const texts = p => p.toasts.map(toast => toast[1]);
   }
   same('groups: and the names', ['<b>Office</b>', 'Annex', 'Lab, north'], p.cells(7, 'groups', 0));
   same('and no dialog to unlink, accept or pull a group', 0, p.$('.remoteserver-rows-modal').length);
+  same('and none to map or create a printer', 0, p.$('[id^=remoteserver-map-printer], [id^=remoteserver-create-printer]').length);
   for (const [flag, kind, want] of [
     ['edit', 'images', ['unlink', 'accept', 'pull-now', 'auto-on', 'auto-off']], ['pull', 'images', ['pull-open']],
     ['pull-group', 'images', null], ['edit', 'groups', null], ['pull', 'groups', null], ['pull-group', 'groups', ['pull-group']],
-    ['pick-snapin', 'snapins', ['pick-snapin']], ['pick-snapin', 'images', null]
+    ['pick-snapin', 'snapins', ['pick-snapin']], ['pick-snapin', 'images', null],
+    ['map-printer', 'printers', ['unlink-printer', 'map-printer']]
   ]) {
     p = await open({}, null, only(flag));
     await p.click(7, 'show-' + kind);
@@ -468,6 +488,141 @@ const texts = p => p.toasts.map(toast => toast[1]);
     same('snapins: and it opens again', 2, p.rows(7, 'snapins').length);
   }
 
+  // ---------------------------------------------------------------- the printers (#3089)
+  p = await open();
+  p.printerForm = html.printerForm;
+  await p.click(7, 'show-printers');
+  const row = name => p.rows(7, 'printers').find(tr => p.$(tr).children().first().text() === name);
+  const texted = name => p.$(row(name)).children().get().map(td => p.$(td).text());
+  same('printers: the cells of a mapped printer', ['Lab', 'TCP/IP Port Printer', 'Yes', 'No', 'Lab here'], texted('Lab'));
+  same('printers: and its link', '../management/index.php?node=printer&sub=edit&id=9', p.$(row('Lab')).find('a').attr('href'));
+  same('printers: a local printer that the user may not see has no link', ['A printer that you may not see', 0],
+    [texted('Hall')[4], p.$(row('Hall')).find('a').length]);
+  same('printers: an unknown type shows as text', '<b>Plotter</b> (not known on this server)', texted('Plot')[1]);
+  same('printers: a name with a tag shows', '<b>Room</b> here', texted('Room')[4]);
+  p.table(7, 'printers').search('Lab here').draw();
+  same('printers: a search finds the local name', ['Lab'], p.cells(7, 'printers', 0));
+  p.table(7, 'printers').search('').draw();
+  const why = () => ['unlink-printer', 'map-printer', 'create-printer'].map(name => p.btn(7, name).attr('data-hint') || '');
+  const NOT_LINKED = 'Select one or more printers that have a local printer', ONE = 'Select one printer',
+    HIDDEN = 'You may not see the local printer of this row. Ask an administrator to change it.',
+    UPDATE = 'This server does not know this printer type. Update this FOG server.';
+  same('printers: with no row every button is off', [[], [NOT_LINKED, ONE, ONE]], [p.on(7, 'printers'), why()]);
+  for (const [ticked, on, hints] of [
+    [['Lab'], ['unlink-printer', 'map-printer', 'create-printer'], [NOT_LINKED, '', '']],
+    [['Desk'], ['map-printer', 'create-printer'], [NOT_LINKED, '', '']],
+    [['Lab', 'Room'], ['unlink-printer'], [NOT_LINKED, ONE, ONE]],
+    [['Lab', 'Desk'], [], [NOT_LINKED, ONE, ONE]],
+    [['Hall'], [], [HIDDEN, HIDDEN, HIDDEN]],
+    [['Lab', 'Hall'], [], [HIDDEN, ONE, ONE]],
+    [['Plot'], [], [NOT_LINKED, UPDATE, UPDATE]]
+  ]) {
+    await p.tick(7, 'printers', ...ticked);
+    same('printers: the buttons for ' + ticked, [on, hints], [p.on(7, 'printers'), why()]);
+    await p.tick(7, 'printers', ...ticked);
+  }
+
+  // Map: the post names what the list showed.
+  const fields = (id, name, type, expected) => ({id: '7', source: String(id), serverId: 'ab'.repeat(16), sourceName: name, sourceType: type,
+    expected: String(expected)});
+  await p.tick(7, 'printers', 'Desk');
+  await p.click(7, 'map-printer');
+  const choice = p.$('#remoteserver-map-printer-local');
+  same('Map printer: the dialog names the printer and offers the local ones as text', [true, 'Desk', ['Choose', '<b>Room</b> here', 'Lab here'], 0],
+    [p.shows('map-printer'), p.$('#remoteserver-map-printer-modal .remoteserver-printer-name').text(),
+      choice.find('option').get().map(o => p.$(o).text()), choice.find('b').length]);
+  same('Map printer: Map is off with no choice', true, p.$('#remoteserver-map-printer-commit').prop('disabled'));
+  choice.val('9').trigger('change');
+  await p.press('#remoteserver-map-printer-commit');
+  same('Map printer: the post', ['mapRemotePrinter', Object.assign({target: '9'}, fields(4, 'Desk', 'cups', 0))], p.posts().pop());
+  same('Map printer: Map is off while the post goes out', true, p.$('#remoteserver-map-printer-commit').prop('disabled'));
+  asked = p.reads.length;
+  p.last().reply(409, {error: 'Changed.'});
+  await lib.settle();
+  same('Map printer: a refusal keeps the dialog, for another try', [true, false, 'Changed.', asked],
+    [p.shows('map-printer'), p.$('#remoteserver-map-printer-commit').prop('disabled'), texts(p).pop(), p.reads.length]);
+  await p.press('#remoteserver-map-printer-commit');
+  p.last().reply(200, {msg: 'ok'});
+  await lib.settle();
+  same('Map printer: then the dialog closes and the list loads again', [false, asked + 1], [p.shows('map-printer'), p.reads.length]);
+  await p.tick(7, 'printers', ...p.ticked(7, 'printers'), 'Lab');
+  await p.click(7, 'map-printer');
+  same('Map printer: a mapped printer shows its local printer', '9', choice.val());
+  await p.press('#remoteserver-map-printer-close');
+
+  // Create: the form of the printer page, in the dialog.
+  await p.tick(7, 'printers', 'Lab', 'Desk');
+  await p.click(7, 'create-printer');
+  const made = p.$('#remoteserver-create-printer-form form');
+  const visible = () => made.find('.printer-type-section').not('.d-none').find('[name]').get().map(input => input.name);
+  same('Create a local printer: name and type of the source are filled in', [true, 'Desk', 'Cups'],
+    [p.shows('create-printer'), made.find('[name=printer]').val(), made.find('[name=printertype]').val()]);
+  same('Create a local printer: only the fields of the type show', ['inf', 'ip', 'configFile'], visible());
+  made.find('[name=printertype]').val('iPrint').trigger('change');
+  await lib.settle();
+  same('Create a local printer: and they follow the type', ['port', 'configFile'], visible());
+  same('Create a local printer: no ID is there twice', [],
+    p.$('[id]').get().map(el => el.id).filter((id, i, ids) => id && ids.indexOf(id) !== i));
+  // jsdom has no layout, so jQuery finds no field visible without this.
+  p.w.Element.prototype.getClientRects = function() { return this.closest('.d-none') ? [] : [1]; };
+  made.find('[name=printer]').val('');
+  asked = p.sent.length;
+  await p.press('#remoteserver-create-printer-commit');
+  same('Create a local printer: a name is needed', [asked, false], [p.sent.length, p.$('#remoteserver-create-printer-commit').prop('disabled')]);
+  made.find('[name=printer]').val('Desk 2');
+  made.find('.iprint [name=port]').val('9100');
+  made.trigger('submit');
+  await lib.settle();
+  same('Create a local printer: the post', ['mapRemotePrinter', Object.assign({printercopy: '', printertype: 'iPrint', printer: 'Desk 2',
+    description: '', uri: '', port: '9100', configFile: '', create: '1'}, fields(4, 'Desk', 'cups', 0))], p.posts().pop());
+  asked = p.reads.length;
+  p.last().reply(200, {msg: 'ok'});
+  await lib.settle();
+  same('Create a local printer: then the dialog closes and the list loads again', [false, asked + 1], [p.shows('create-printer'), p.reads.length]);
+
+  // The form comes late, or does not come.
+  p.printerForm = null;
+  await p.click(7, 'create-printer');
+  const lateForm = p.forms.pop();
+  await p.press('#remoteserver-create-printer-close');
+  await p.tick(7, 'printers', 'Desk', 'Room');
+  await p.click(7, 'create-printer');
+  lateForm.html(html.printerForm);
+  await lib.settle();
+  same('Create a local printer: a late form of another printer is not used', [0, true],
+    [p.$('#remoteserver-create-printer-form form').length, p.$('#remoteserver-create-printer-commit').prop('disabled')]);
+  p.forms.pop().html('');
+  await lib.settle();
+  same('Create a local printer: with no form the dialog says what to do',
+    ['The printer form could not be loaded. Close this dialog and try again.', true],
+    [p.$('#remoteserver-create-printer-form').text(), p.$('#remoteserver-create-printer-commit').prop('disabled')]);
+  await p.press('#remoteserver-create-printer-close');
+
+  // Unlink: one post for each ticked printer.
+  await p.tick(7, 'printers', 'Lab');
+  await p.click(7, 'unlink-printer');
+  same('Unlink printers: the dialog names both printers', ['Lab (Lab here)', 'Room (<b>Room</b> here)'], p.names('unlink-printer'));
+  asked = p.posts().length;
+  await p.press('#remoteserver-unlink-printer-commit');
+  p.last().reply(409, {error: 'Changed.'});
+  p.last().reply(200, {msg: 'ok'});
+  await lib.settle();
+  same('Unlink printers: a post for each', [['unlinkRemotePrinter', fields(1, 'Lab', 'Local', 9)], ['unlinkRemotePrinter', fields(5, 'Room', 'Local', 8)]],
+    p.posts().slice(asked));
+  same('Unlink printers: the refused one stays', [['Lab (Lab here): Changed.'], ['Lab']], [p.names('unlink-printer'), p.ticked(7, 'printers')]);
+
+  p = await open({getRemotePrinters: Object.assign(printers(), {local: []})});
+  await p.click(7, 'show-printers');
+  await p.tick(7, 'printers', 'Desk');
+  same('printers: with no local printer only Create is on', [['create-printer'], 'There is no local printer to map to. Create one.'],
+    [p.on(7, 'printers'), p.btn(7, 'map-printer').attr('data-hint')]);
+  p = await open({getRemotePrinters: request => ({data: [printer(request.after + 1, 'P' + request.after)],
+    next: request.after < 2 ? request.after + 1 : null, local: []})});
+  await p.click(7, 'show-printers');
+  await lib.settle(60);
+  same('printers: the requests follow the cursor', [[0, 1, 2], 3], [p.reads.filter(r => r.sub === SUBS.printers).map(r => r.after),
+    p.table(7, 'printers').rows().count()]);
+
   // ------------------------------------- open, close, open again, and refused loads
   for (const kind of KINDS) {
     p = await open();
@@ -606,7 +761,7 @@ const texts = p => p.toasts.map(toast => toast[1]);
       await p.click(id, 'show-' + kind);
     }
   }
-  same('two cards: six lists are open', 6, p.$.fn.dataTable.tables().length);
+  same('two cards: eight lists are open', 8, p.$.fn.dataTable.tables().length);
   await p.tick(9, 'groups', 'Annex');
   same('two cards: a tick turns on the button of its own card', [[], ['pull-group']], [p.on(7, 'groups'), p.on(9, 'groups')]);
   await p.click(9, 'pull-group');
@@ -635,7 +790,7 @@ const texts = p => p.toasts.map(toast => toast[1]);
   same('two cards: a late answer of Pull leaves the dialog of the other card open', [true, false, 'E here', asked + 1],
     [p.shows('pull'), p.$('#remoteserver-pull-commit').prop('disabled'), p.$('#remoteserver-pull-name').val(), p.reads.length]);
   await p.click(7, 'show-groups');
-  same('two cards: Hide closes one list only', 5, p.$.fn.dataTable.tables().length);
+  same('two cards: Hide closes one list only', 7, p.$.fn.dataTable.tables().length);
 
   same('no script error on any page', [], [].concat(...pages.map(page => page.errors)));
   console.log(failures ? failures + ' of ' + count + ' checks failed' : 'ok  ' + count + ' checks passed');

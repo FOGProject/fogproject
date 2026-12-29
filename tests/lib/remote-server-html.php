@@ -3,6 +3,9 @@
  * Prints the HTML of the Remote FOG Servers page as JSON, one page for each set
  * of permissions, for the tests that run its script in jsdom.
  *
+ * The page "printerForm" is the create form of the printer page, which the
+ * script fetches for a new local printer (#3089).
+ *
  * Usage: php tests/lib/remote-server-html.php '{"name": ["remoteserver.view"]}'
  */
 require_once __DIR__ . '/fog-test-harness.php';
@@ -18,10 +21,11 @@ $pages = [];
 foreach ((array)json_decode($argv[1], true) as $name => $permissions) {
     FogTestHarness::setStatic('Authorization', '_registry', null);
     FogTestHarness::setStatic('Authorization', '_permCache', [3 => $permissions]);
-    $page = (new \ReflectionClass(\FOG\Pages\RemoteServerManagement::class))
+    $form = $name === 'printerForm';
+    $page = (new \ReflectionClass($form ? \FOG\Pages\PrinterManagement::class : \FOG\Pages\RemoteServerManagement::class))
         ->newInstanceWithoutConstructor();
     ob_start();
-    $page->index();
+    $form ? $page->addModal() : $page->index();
     $pages[$name] = ob_get_clean();
 }
 while (ob_get_level()) {
