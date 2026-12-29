@@ -666,8 +666,8 @@ final class RouteFieldPolicy extends FOGBase
         'snapin' => ['hosts' => 'host', 'storagegroups' => 'storagegroup'],
     ];
     /**
-     * Whether a list of ids in a request body is over the limit, which is the
-     * largest page that a list can answer. So a client can send back every id
+     * Whether a list in a request body is over the limit. For ids that is the
+     * largest page that a list can answer, so a client can send back every id
      * of a page. The writers take a JSON object as a list too.
      *
      * A write replaces the whole list. So an edit of the members of an object
@@ -706,7 +706,8 @@ final class RouteFieldPolicy extends FOGBase
      * The refusal of a list that is too long.
      *
      * @param bool     $members Whether only the added ids count.
-     * @param int|null $max     The limit of a list that holds no ids.
+     * @param int|null $max     The limit of a list that holds no ids. The text
+     *                          then says items, and $members is not used.
      *
      * @return string
      */

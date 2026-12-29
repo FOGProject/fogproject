@@ -11555,7 +11555,9 @@ class OpenAPI extends FOGBase
                     . 'names joined with commas. The id is always included. '
                     . 'The keys of a requested expand token are kept. A field '
                     . 'the class does not declare answers 400 '
-                    . '`validation.unknown_field` (422 on /api/v1).'
+                    . '`validation.unknown_field` (422 on /api/v1). More than '
+                    . '100 names answer 400 `validation.invalid` (422 on '
+                    . '/api/v1).'
                 )
             ],
             'cursor' => [

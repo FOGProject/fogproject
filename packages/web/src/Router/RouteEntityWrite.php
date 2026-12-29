@@ -3789,19 +3789,19 @@ final class RouteEntityWrite extends FOGBase
      */
     private static function _areStoredMacs($macs, $host)
     {
-        $lists = [array_values((array)$macs), array_values((array)$host->getMyMacs())];
-        foreach ($lists as &$list) {
+        $sorted = static function ($list) {
             $list = array_map(
                 static function ($mac) {
                     return is_string($mac) ? strtolower($mac) : '';
                 },
-                $list
+                array_values((array)$list)
             );
             sort($list, SORT_STRING);
-            unset($list);
-        }
 
-        return $lists[0] === $lists[1];
+            return $list;
+        };
+
+        return $sorted($macs) === $sorted($host->getMyMacs());
     }
     /**
      * Refuses a body with too many ids or MAC addresses in one list

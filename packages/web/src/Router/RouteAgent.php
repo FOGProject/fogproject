@@ -42,7 +42,7 @@ final class RouteAgent extends FOGBase
      * and the warnings are stored in one text column of the enrollment.
      */
     const MAX_FEATURES = 256;
-    const MAX_MACS = 1024;
+    const MAX_MACS = 3000;
     const MAX_WARNINGS = 256;
 
     /**

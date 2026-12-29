@@ -214,24 +214,24 @@ foreach (['/fog' => [400, $old], '/fog/api/v1' => [422, $old], '/fog/api/v2' => 
 // ---- a host with more MAC addresses than that.
 $reset();
 $pdo->exec('DELETE FROM `hostMAC`');
-foreach (array_chunk($macs(Route::MACS_MAX_ITEMS + 1), 500) as $i => $chunk) {
+foreach (array_chunk($macs(Route::MACS_MAX_ITEMS + 1), 500) as $chunk) {
     $pdo->exec('INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES ' . implode(',', array_map(static function ($mac) {
         return "(1, '$mac', '" . ('02:00:00:00:00:01' === $mac ? 1 : 0) . "')";
     }, $chunk)));
 }
 foreach (['/fog/host/1' => 'PUT', '/fog/api/v1/host/1' => 'PUT', '/fog/api/v2/hosts/1' => 'PATCH'] as $path => $method) {
-    $v2 = false !== strpos($path, 'v2');
+    $target = '/fog/host/1' === $path ? $path . '/edit' : $path;
     $list = $req('GET', $path)['json']['macs'] ?? [];
     $t->check("$path: the answer has every MAC address: " . count($list), Route::MACS_MAX_ITEMS + 1 === count($list));
     $edit = $method . ' ' . $path;
-    $r = $req($method, $v2 ? $path : $path . ('/fog/host/1' === $path ? '/edit' : ''), ['description' => $edit, 'macs' => $list]);
+    $r = $req($method, $target, ['description' => $edit, 'macs' => $list]);
     $t->check(
         "$edit: the stored list can be sent back: {$r['status']} " . substr($r['body'], 0, 200),
         200 === $r['status'] && Route::MACS_MAX_ITEMS + 1 === $count('`hostMAC`')
         && 1 === $count('`hosts` WHERE `hostDesc` = ' . $pdo->quote($edit))
     );
     $list[0] = '02:ee:00:00:00:01';
-    $r = $req($method, $v2 ? $path : $path . ('/fog/host/1' === $path ? '/edit' : ''), ['macs' => $list]);
+    $r = $req($method, $target, ['macs' => $list]);
     $refused("$edit with another MAC address", $r, '/fog/host/1' === $path ? 400 : 422, 'macs', 'at most ' . Route::MACS_MAX_ITEMS . ' items');
     $t->check("$edit: and nothing is written", 0 === $count("`hostMAC` WHERE `hmMAC` LIKE '02:ee:%'"));
 }
