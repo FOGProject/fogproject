@@ -454,6 +454,12 @@ try {
         list($name, $value) = explode('=', $token, 2);
         $repFields[$name] = $value;
     }
+    // The kernel line can hold the account in a coded form, which only the
+    // loop of FOS over /proc/cmdline decodes. This reply sends the name.
+    $account = (string)$Task->get('passreset');
+    if ('' !== $account && BootMenuBase::kernelWord($account) === ($repFields['winuser'] ?? '')) {
+        $repFields['winuser'] = $account;
+    }
     // The SSH public keys FOS installs for root on a debug task (#2193).
     // Last, after the hook and the kernel line's variables, and always sent,
     // empty when the task is not a debug task: FOS lets a reply value override
@@ -536,11 +542,13 @@ try {
         $repFields[$key] = $val;
     }
     foreach ((array)$repFields as $key => $val) {
+        // Not escapeshellarg(): with the C locale it drops every letter that
+        // is not ASCII, and an account name is then another account.
         printf(
-            "[[ -z $%s ]] && export %s=%s\n",
+            "[[ -z $%s ]] && export %s='%s'\n",
             $key,
             $key,
-            escapeshellarg($val)
+            str_replace("'", "'\\''", (string)$val)
         );
     }
 } catch (\Exception $e) {

@@ -91,6 +91,8 @@ $scenarios = [
         ['isDebug' => 1, 'shutdown' => 1, 'bypassbitlocker' => 1]
     ),
     'winuser' => parityScenario(PARITY_WINPASS, [], ['passreset' => 'Administrator']),
+    // #4360: a name with a space or with syntax is one coded word on the line.
+    'winuser-coded' => parityScenario(PARITY_WINPASS, [], ['passreset' => "Jo O'B && chain http://a/x"]),
     // #2419: a Deploy task that chose its disk carries diskselect=1; a task
     // that is not a deploy never does, whatever its row holds.
     'disk-select' => parityScenario(PARITY_DEPLOY, [], ['diskselect' => 1]),
@@ -148,6 +150,7 @@ $differs = [
     // shutdownforced follows the same source: the extraargs the reply lacks.
     // FOS keeps the kernel line's shutdownforced=1 when the reply omits it.
     'extraargs-shutdown' => ['shutdown', 'shutdownforced'],
+    'winuser-coded' => ['winuser'],
     'node-registration' => ['storage', 'storageip', 'ftp'],
 ];
 
@@ -259,6 +262,36 @@ $t->check(
 );
 $f = $results['winuser'][1];
 $t->check('winuser is sent for task type 11', 'Administrator' === ($f['winuser'] ?? ''));
+list($v, $f) = $results['winuser-coded'];
+$account = "Jo O'B && chain http://a/x";
+$t->check('winuser: the reply sends the name as it is', $account === ($f['winuser'] ?? ''));
+$t->check(
+    'winuser: the kernel line has one word with no iPXE syntax',
+    1 === preg_match('/^\$\'[A-Za-z0-9\\\\._@-]+\'$/', $v['winuser'] ?? '')
+);
+// The eval that FOS does with each word of /proc/cmdline.
+$t->check(
+    'winuser: bash gives the name back',
+    $account === shell_exec('bash -c ' . escapeshellarg('eval "export winuser=$1"; printf %s "$winuser"') . ' _ ' . escapeshellarg($v['winuser'] ?? ''))
+);
+// The loop of hostinfo.php that prints the reply, with the locale that
+// php-fpm often has.
+$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/hostinfo.php');
+$found = preg_match('/^    foreach \(\(array\)\$repFields as \$key => \$val\) \{\n.*?^    \}\n/ms', $source, $loop);
+$t->check('hostinfo.php has the loop that prints the reply', 1 === $found);
+$locale = setlocale(LC_CTYPE, '0');
+setlocale(LC_CTYPE, 'C');
+$repFields = ['winuser' => "J\u{fc}rgen O'B \$(id)"];
+ob_start();
+eval($loop[0] ?? '');
+$reply = (string)ob_get_clean();
+setlocale(LC_CTYPE, $locale);
+file_put_contents($script = (string)tempnam(sys_get_temp_dir(), 'fog'), $reply . 'printf %s "$winuser"');
+$t->check(
+    'the reply keeps every letter of a name in the C locale: ' . trim($reply),
+    $repFields['winuser'] === shell_exec('env -u winuser bash ' . escapeshellarg($script))
+);
+unlink($script);
 $f = $results['chkdsk-precedence'][1];
 $t->check('precedence: FOG_KERNEL_ARGS chkdsk=0 beats the host chkdsk=1 after de-duplication', '0' === ($f['chkdsk'] ?? ''));
 $f = $results['host-args'][1];

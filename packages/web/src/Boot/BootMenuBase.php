@@ -864,11 +864,12 @@ abstract class BootMenuBase extends FOGBase
                 );
                 $imgFormat = (int)$Image
                     ->get('format');
-                $imgType = $Image
-                    ->getImageType()
-                    ->get('type');
-                $imgPartitionType = $Image
-                    ->getPartitionType();
+                $imgType = self::typeCode(
+                    $Image->getImageType()->get('type')
+                );
+                $imgPartitionType = self::typeCode(
+                    $Image->getPartitionType()
+                );
                 $imgid = $Image
                     ->get('id');
                 $image_PIGZ = $Image->get('compress');
@@ -1068,7 +1069,7 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => sprintf(
                     'winuser=%s',
-                    $Task->get('passreset')
+                    self::kernelWord($Task->get('passreset'))
                 ),
                 'active' => $TaskType->get('id') == '11',
             ],
@@ -1121,6 +1122,48 @@ abstract class BootMenuBase extends FOGBase
             isset($kargs) ? $kargs : '',
             self::$Host->get('kernelArgs'),
         ];
+    }
+
+    /**
+     * A free text as one word of the kernel line.
+     *
+     * iPXE splits its line on spaces, and FOS evals each word of
+     * /proc/cmdline in bash. So a value with a character outside the plain
+     * ones becomes $'...' with \xNN codes: one word, with no syntax of either,
+     * and bash gives the original value back. Nothing is removed, because a
+     * shorter account name can be the name of another account.
+     *
+     * @param mixed $value the text
+     *
+     * @return string
+     */
+    public static function kernelWord($value)
+    {
+        $value = (string)$value;
+        $special = '/[^A-Za-z0-9._@\x80-\xFF-]/';
+        if (!preg_match($special, $value)) {
+            return $value;
+        }
+        return "$'" . preg_replace_callback(
+            $special,
+            static function ($match) {
+                return sprintf('\\x%02x', ord($match[0]));
+            },
+            $value
+        ) . "'";
+    }
+
+    /**
+     * The code of an image type or a partition type, for the kernel line. The
+     * API can write any text in these columns.
+     *
+     * @param mixed $value the code, such as mps
+     *
+     * @return string
+     */
+    protected static function typeCode($value)
+    {
+        return (string)preg_replace('/[^A-Za-z0-9_-]/', '', (string)$value);
     }
 
     /**
