@@ -48,7 +48,7 @@ const THIRD = 'cccccccccccccccccccccccccccccccc';
 const CHANGED = 'The folder changed since the page loaded. Refresh the list.';
 const DISK = 'The disk of this folder changed. Nothing was changed. Refresh the list.';
 const NOT_WRITTEN = 'FOG could not write a new ID in this folder, so it keeps the old record. Check that the right disk is mounted, and that the user of the storage node can write in this folder. Then refresh the list.';
-const BUTTON = 'storagenode-store-new';
+const BUTTON = 'id="storagenode-stores-new"';
 
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class {
     // The web server of a node: none answers here, and nothing waits for it.
@@ -271,7 +271,7 @@ FogTestHarness::setStatic(StoreStates::class, '_seconds', 30);
 // ---- the same ID in another storage group ------------------------------------------------
 $same = 'The image store mount/images of the storage node node2 in the storage group g2 has the same ID.';
 $one = 'Both groups use one folder, and a delete in one removes the images of the other.';
-$two = 'It is a copy. To make it a store of its own, delete .fog-store-id and .fog-store-id.copy in this folder, then click the button.';
+$two = 'It is a copy. To make it a store of its own, delete .fog-store-id and .fog-store-id.copy in this folder. Then refresh the list, select this folder, and click "Use as a new image store".';
 $unknown = 'FOG cannot tell whether this is one folder or a copy. Check that both disks are mounted.';
 $pair = static function (string $folder) use ($start, $mark, $copy, $record, $setNode, $disk): void {
     $start();
@@ -343,25 +343,31 @@ $mark('apart', OTHER . "\n");
 $record(3, 'apart', OLD);
 $parts = ['id="storagenode-stores-card"', 'id="storagenode-stores-refresh"', 'id="storagenode-store-modal"', 'Only a user who can edit this storage node sees the state of its image stores.'];
 $is('full access: the card, Refresh and the dialog', [true, true, true, false], $hasIn($render(), ...$parts));
+$is('and one button for the rows that a click selects', [true, true], $hasIn($render(), BUTTON, 'data-fog-list data-fog-select'));
 $is('the page itself asks no node', [], StoreIdSsh::$greetings);
 $setNode(3, 'ngmIsExternal', '1');
 $is('a NAS node has the card too', [true, true, true, false, true], $hasIn($render(), ...array_merge($parts, ['A NAS node keeps one image folder.'])));
 $setNode(3, 'ngmIsExternal', '0');
 $signIn(['storagenode.view', 'storagenode.edit']);
-$is('storagenode.edit: no dialog', [true, true, false, false], $hasIn($render(), ...$parts));
+$is('storagenode.edit: no dialog, no button and no selection', [true, true, false, false, false, false], $hasIn($render(), ...array_merge($parts, [BUTTON, 'data-fog-select'])));
 $signIn(['storagenode.view']);
 $is('view only: one sentence', [true, false, false, true], $hasIn($render(), ...$parts));
 
 $request();
 [$status, $body] = $post('storestate');
 $rows = (string)($body['rows'] ?? '');
-$is('storestate: the row, and its button with what the page shows', [200, [true, true, true, true, true]], [
-    $status, $hasIn($rows, 'text-bg-warning">Another ID<', 'btn btn-warning btn-sm ' . BUTTON, "data-folder=\"$disk/apart\"", 'data-record="' . OLD . '"', 'data-live="' . OTHER . '"')
+$is('storestate: the row, with what the page shows, and no button', [200, [true, true, false]], [
+    $status, $hasIn(
+        $rows,
+        'text-bg-warning">Another ID<',
+        "<tr data-folder=\"$disk/apart\" data-record=\"" . OLD . '" data-live="' . OTHER . '" data-state="Another ID" data-can-renew="1">',
+        '<button'
+    )
 ]);
 $request();
 $signIn(['storagenode.edit']);
 [$status, $body] = $post('storestate');
-$is('storagenode.edit: the row and no button', [200, [true, false]], [$status, $hasIn((string)$body['rows'], 'Another ID', BUTTON)]);
+$is('storagenode.edit: the row, and no data for the button', [200, [true, false]], [$status, $hasIn((string)$body['rows'], 'Another ID', 'data-folder')]);
 $request();
 $signIn(['storagenode.edit']);
 $is('storagenode.edit: the click is refused, and FOG asks nothing', [403, [], ['3 apart' => OLD]], [$click(OLD, OTHER)[0], StoreIdSsh::$greetings, $records()]);
