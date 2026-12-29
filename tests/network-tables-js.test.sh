@@ -257,9 +257,11 @@ async function open(kind, opts) {
     'fog/fog.conditional.fields.js', 'fog/fog.common.js'].forEach(run);
   const $ = win.$;
   // rows is what the server has: a test changes it between two requests.
-  const page = {win: win, $: $, rows: copy(opts.rows || pages.rows[kind]), sent: [], toasts: [], loads: 0, reloads: 0};
+  const page = {win: win, $: $, rows: copy(opts.rows || pages.rows[kind]), sent: [], toasts: [], loads: 0, reloads: 0, measured: 0};
   $.fx.off = true;
   $.reloadKeepingToasts = function() { page.reloads++; };
+  const release = win.fogReleaseColWidths;
+  win.fogReleaseColWidths = function(node) { page.measured++; release(node); };
   $.notifyFromAPI = function(answer, jqXHR) { page.toasts.push([jqXHR.status, answer && (answer.msg || answer.error)]); };
   $.notify = function(title, text, type) { page.toasts.push([title, text, type]); };
   $.ajaxTransport('+*', function(request) {
@@ -554,6 +556,7 @@ async function open(kind, opts) {
   await settle();
   same('a new reservation closes the dialog and loads the rows, not the page', [false, 2, 0],
     [p.shows('#reservationModal'), p.loads, p.reloads]);
+  same('Reservations: the columns are measured again', 1, p.measured);
   same('the search text and the page stay', ['10.0.0.', 1, '11'], [p.api().search(), p.api().page(), p.trs()[0].id]);
 
   p = await open('reservations');
@@ -580,6 +583,7 @@ async function open(kind, opts) {
   p.last().reply(200, {msg: 'ok'});
   await settle();
   same('Scopes: and loads the rows, not the page', [false, 2, 0], [p.shows('#scopeModal'), p.loads, p.reloads]);
+  same('Scopes: the columns are measured again', 1, p.measured);
   p.click('.buttons-select-none');
   await p.tick(3);
   p.click('#scopeEdit');
@@ -598,6 +602,7 @@ async function open(kind, opts) {
   p.last().reply(200, {msg: 'ok'});
   await settle();
   same('DNS Records: and loads the rows, not the page', [false, 2, 0], [p.shows('#dnsRecordModal'), p.loads, p.reloads]);
+  same('DNS Records: the columns are measured again', 1, p.measured);
 
   // --------------------------------------------------------- Reserve a group
   p = await open('reservations');

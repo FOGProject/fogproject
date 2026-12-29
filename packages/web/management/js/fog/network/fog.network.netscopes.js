@@ -146,7 +146,12 @@
   }
   // The page number, the search text and the ticks stay.
   function reloadRows() {
-    table.ajax.reload(null, false);
+    table.ajax.reload(function() {
+      // The widths are fixed after the first draw. Measure again, so that a
+      // new value does not break inside a word.
+      fogReleaseColWidths(table.table().node());
+      table.columns.adjust();
+    }, false);
   }
 
   table = $('#scopesTable').registerTable(syncButtons, {

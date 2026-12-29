@@ -88,7 +88,12 @@
   // has no reservations to load, so it loads again as a whole.
   function reloadRows() {
     if (table) {
-      table.ajax.reload(null, false);
+      table.ajax.reload(function() {
+        // The widths are fixed after the first draw. Measure again, so that a
+        // new value does not break inside a word.
+        fogReleaseColWidths(table.table().node());
+        table.columns.adjust();
+      }, false);
       return;
     }
     $.reloadKeepingToasts();
