@@ -900,6 +900,9 @@ class StorageNodeManagement extends FOGPage
             filter_input(INPUT_POST, 'sslpath') ?:
             $this->obj->get('sslpath')
         );
+        // A node can have no web root, snapin path or SSL path: the model does
+        // not require them (#4237). Each input below is required only when a
+        // value is stored, so nobody empties one by accident.
         $bitrate = (
             filter_input(INPUT_POST, 'bitrate') ?:
             $this->obj->get('bitrate')
@@ -1061,7 +1064,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'webroot',
                 $webroot,
-                true,
+                '' !== (string)$this->obj->get('webroot'),
                 false,
                 -1,
                 -1,
@@ -1467,7 +1470,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'snapinpath',
                 $snapinpath,
-                true,
+                '' !== (string)$this->obj->get('snapinpath'),
                 false,
                 -1,
                 -1,
@@ -1484,7 +1487,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'sslpath',
                 $sslpath,
-                true,
+                '' !== (string)$this->obj->get('sslpath'),
                 false,
                 -1,
                 -1,
