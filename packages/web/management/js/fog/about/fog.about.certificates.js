@@ -1,16 +1,12 @@
 /**
- * The Certificates page: import a root CA, remove one, bring your own web
- * server certificate (adopt, sign a request, or upload), set the install
- * preferences.
+ * The Certificates page: list the certificates and download one, import a root
+ * CA, remove one, bring your own web server certificate (adopt, sign a request,
+ * or upload), set the install preferences.
  *
  * Everything here posts to ?node=about&sub=certificates, which Authorization
  * gates on system.pki for POST and settings.view for GET. A viewer without the
  * grant is served the same page with the controls absent, so nothing below
  * needs to reason about permissions -- the elements simply are not there.
- *
- * The downloads are plain links and deliberately have no JavaScript: they are
- * ordinary GETs that stream a file, so a middle-click or a right-click-save
- * behaves the way an administrator expects.
  */
 (function($) {
   var rootForm = $('#pki-root-form'),
@@ -21,7 +17,100 @@
     leafBtn = $('#pki-import-leaf'),
     csrForm = $('#pki-csr-form'),
     csrBtn = $('#pki-make-csr'),
-    csrInstallBtn = $('#pki-install-csr');
+    csrInstallBtn = $('#pki-install-csr'),
+    certificates = $('#certificate-table'),
+    downloadBtn = $('#certificate-download');
+
+  // A column of the certificate list. html(row) is what the cell shows and
+  // text(row) the same as plain text, for the search. key(row) is the value to
+  // sort by, when that is not the text.
+  function certificateColumn(name, cell) {
+    return {
+      data: name,
+      className: cell.className,
+      // By its own type, a subject with a tag in it loses the tag.
+      type: cell.key ? 'num' : 'string',
+      searchBuilderType: 'string',
+      // The Filter button compares with the plain text. The search of the table
+      // decodes its text as HTML, so that text is escaped.
+      searchBuilder: {orthogonal: {display: 'filter', search: 'plain'}},
+      render: function(value, type, row) {
+        if (type === 'display') {
+          return cell.html(row);
+        }
+        if (type === 'filter') {
+          return $.escapeHtml(cell.text(row));
+        }
+        return type !== 'plain' && cell.key ? cell.key(row) : cell.text(row);
+      }
+    };
+  }
+
+  function smallLine(text) {
+    return '<br><small class="text-muted">' + $.escapeHtml(text) + '</small>';
+  }
+
+  function setupCertificates() {
+    var table = certificates.registerTable(syncDownload, {
+      data: certificates.data('rows'),
+      columns: [
+        certificateColumn('name', {
+          html: function(row) {
+            return '<strong>' + $.escapeHtml(row.name) + '</strong>' + smallLine(row.about);
+          },
+          text: function(row) { return row.name + ' ' + row.about; }
+        }),
+        certificateColumn('subject', {
+          html: function(row) {
+            return '<code>' + $.escapeHtml(row.subject) + '</code>' + row.notes.map(smallLine).join('');
+          },
+          text: function(row) { return [row.subject].concat(row.notes).join(' '); }
+        }),
+        certificateColumn('expires', {
+          html: function(row) { return row.expires; },
+          text: function(row) { return $('<div>').html(row.expires.replace('<br>', ' ')).text(); },
+          // A date that FOG cannot read comes after all the others.
+          key: function(row) { return row.expiresAt === null ? Infinity : row.expiresAt; }
+        }),
+        certificateColumn('sha256', {
+          className: 'certificate-fingerprint',
+          // One click marks all of it. break-all, because the text-break utility
+          // does not break a run of hex with colons.
+          html: function(row) {
+            return '<small class="font-monospace user-select-all" style="word-break:break-all">'
+              + $.escapeHtml(row.sha256) + '</small>';
+          },
+          text: function(row) { return row.sha256; }
+        })
+      ],
+      rowId: 'slot',
+      order: [],
+      serverSide: false,
+      // A click on a selected row clears it. So the click that marks a
+      // fingerprint does not select: the next click in the row does.
+      select: {style: 'single', selector: 'td:not(.certificate-fingerprint)'},
+      responsive: false,
+      // A cell has more than one line. Infinite scroll cuts each cell to one.
+      scroller: false
+    });
+
+    // The selected row, unless a search hides it.
+    function picked() {
+      return table.rows({selected: true, search: 'applied'}).data()[0];
+    }
+    function syncDownload() {
+      downloadBtn.prop('disabled', !picked());
+    }
+    table.on('draw', syncDownload);
+
+    // The answer is an attachment, so the page stays open.
+    downloadBtn.on('click', function() {
+      window.location.assign('?node=about&sub=certificatedownload&slot=' + encodeURIComponent(picked().slot));
+    });
+  }
+  if (certificates.length) {
+    setupCertificates();
+  }
 
   $('#pki-copy-web-spki').on('click', async function() {
     var field = document.getElementById('pki-web-spki'),
