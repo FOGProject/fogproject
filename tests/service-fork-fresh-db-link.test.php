@@ -51,7 +51,7 @@ namespace FOG\Base {
                 "SERVICESLEEPTIME" => 1,
             ][$key] ?? "";
         }
-        public static function formatTime($t, $f = false) { return $t; }
+        public static function niceDate() { return new \DateTime(); }
     }
 }
 namespace FOG\Db {
