@@ -193,32 +193,36 @@ $t->check('1,100 closed: no line, because nothing is left out', [] === $lines);
 $t->check('1,100 closed: one legacy logout each', 1100 === $count("userTracking WHERE utAction='0'"));
 
 // ---------------------------------------------------------------------------
-// 4. The last transaction fails, and the agent sends the report again.
+// 4. A later transaction fails, and the agent sends the report again. The
+//    number of stored rows shows the size of a transaction: MAX_SESSIONS when
+//    the second one is refused, twice that when the third one is.
 // ---------------------------------------------------------------------------
-$reset();
-$pdo->exec(
-    "CREATE TRIGGER usRefuse BEFORE INSERT ON hostUserSession FOR EACH ROW "
-    . "BEGIN IF NEW.husSessionKey='done1099' THEN "
-    . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refused by the test'; END IF; END"
-);
 $block = ['open' => usSessions('live', 1), 'closed' => $closed];
-$threw = false;
-FogTestHarness::errorLogOf(function () use ($block, &$threw) {
-    try {
-        UserSessions::report(new Host(7), $block);
-    } catch (\PDOException $e) {
-        $threw = true;
-    }
-});
-$t->check('a refused write still fails the report', $threw);
-$t->check(
-    'a transaction holds at most MAX_SESSIONS closed sessions: the two before the refused one are stored',
-    2 * $max === count($ends()) && [] === $openKeys()
-);
-$t->check('no legacy row before the last transaction', 0 === $count('userTracking'));
-$t->check('no audit row before the last transaction', 0 === $count($audits));
+foreach (['done600' => $max, 'done1099' => 2 * $max] as $refused => $stored) {
+    $reset();
+    $pdo->exec(
+        "CREATE TRIGGER usRefuse BEFORE INSERT ON hostUserSession FOR EACH ROW "
+        . "BEGIN IF NEW.husSessionKey='$refused' THEN "
+        . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refused by the test'; END IF; END"
+    );
+    $threw = false;
+    FogTestHarness::errorLogOf(function () use ($block, &$threw) {
+        try {
+            UserSessions::report(new Host(7), $block);
+        } catch (\PDOException $e) {
+            $threw = true;
+        }
+    });
+    $pdo->exec('DROP TRIGGER usRefuse');
+    $t->check("$refused refused: the report fails", $threw);
+    $t->check(
+        "$refused refused: the transactions before it are stored: " . count($ends()),
+        $stored === count($ends()) && [] === $openKeys()
+    );
+    $t->check("$refused refused: no legacy row yet", 0 === $count('userTracking'));
+    $t->check("$refused refused: no audit row yet", 0 === $count($audits));
+}
 
-$pdo->exec('DROP TRIGGER usRefuse');
 $report($block);
 $t->check('sent again: all are closed with their reported times', usEnds($closed) === $ends());
 $t->check('sent again: the open session is open', ['live0'] === $openKeys());

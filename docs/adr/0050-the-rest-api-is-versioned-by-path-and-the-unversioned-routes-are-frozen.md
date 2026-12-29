@@ -7,7 +7,8 @@ Amended 2026-12-29 (#4216): a write of a task type needs `tasktype.*` beside the
 Amended 2026-12-29 (#4323): both documents drop the 413 answer of
 `POST /agent/v1/poll`. A report with too many entries no longer fails the poll,
 so the route has no such answer, and a frozen document that kept it would be
-false. The fixture was captured again with `--capture`.
+false. The fixture was captured again with `--capture`. It also takes in the
+keys that were added since the last capture; the 413 is the only key removed.
 
 ## Status
 
