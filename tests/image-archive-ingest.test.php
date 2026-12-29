@@ -1931,6 +1931,7 @@ eval(
     . "class NodeWrites { public static function active() { return false; } }\n"
     . "class Task {\n"
     . "    public function isCapture() { return true; }\n"
+    . "    public function capturedSize() { return null; }\n"
     . "    public function get(\$k) { return ''; }\n"
     . "}\n"
     // The model's INSERT, straight to the test database.
