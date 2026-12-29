@@ -278,7 +278,7 @@ foreach ([
     $t->check(
         "$label: the badge, the sentence, and the command if there is one: $state",
         0 === strpos($state, '<span class="badge text-bg-' . $color . '">' . $badge . '</span>')
-        && $has($text, $sentence) && ('' === $command ? !$has($state, '<code') : $has($text, '">' . $command . '</code>'))
+        && $has($text, $sentence) && ('' === $command ? !$has($state, '<code') : $has($text, '<div class="fog-code">', '<code>' . $command . '</code>'))
     );
     $commands = html_entity_decode((string)($answer['commands'] ?? ''), ENT_QUOTES);
     $is("$label: has the second card the command of this folder", 0 !== strpos($label, 'disabled'), $has($commands, $make));

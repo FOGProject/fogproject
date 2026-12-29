@@ -809,7 +809,7 @@ $t->check('regenerate: the button is drawn, type=button', null !== $btn && 'butt
 $t->check('regenerate: the confirm modal names the standalone step and the 5 minutes', null !== $doc->getElementById('node-key-confirm-modal')
     && false !== strpos($doc->getElementById('node-key-confirm-modal')->textContent, 'fog-node-key.php --set')
     && false !== strpos($doc->getElementById('node-key-confirm-modal')->textContent, 'within 5 minutes'));
-$t->check('regenerate: the reveal modal holds no key on load', null !== $doc->getElementById('node-key-reveal') && '' === trim($doc->getElementById('node-key-reveal')->textContent));
+$t->check('regenerate: the reveal modal holds no key on load', null !== $doc->getElementById('node-key-reveal') && '' === trim($doc->getElementById('node-key-reveal')->getElementsByTagName('code')->item(0)->textContent));
 
 // One confirm, a title, a body and a button for each action. Remove says the
 // server-wide key, not "the new key".
