@@ -14,7 +14,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-BY_HAND="$(grep -rnE '<pre[^>]*>[[:space:]]*<code|user-select-all.*<code' \
+BY_HAND="$(grep -rnE '<pre[^>]*>[[:space:]]*<code|<(pre|code)[^>]*user-select-all' \
     packages/web/src packages/web/management/js/fog \
     | grep -v 'src/Base/FOGPageRender.php')"
 if [ -n "$BY_HAND" ]; then
@@ -40,9 +40,8 @@ echo "\n@@", \FOG\Base\FOGPage::codeBlock("line <one>\n  line \"two\" & three");
 export BLOCK="${BLOCK##*@@}"
 
 node <<'NODEEOF'
-const { open, check, finish } = require('./tests/lib/fog-page.js');
+const { open, check, finish, settle } = require('./tests/lib/fog-page.js');
 const code = 'line <one>\n  line "two" & three';
-const settle = () => new Promise((done) => { setTimeout(done, 20); });
 
 // A page with one block. `clip` is the Clipboard API, null on plain HTTP.
 const page = (clip, works = true) => {
@@ -70,19 +69,19 @@ const page = (clip, works = true) => {
   check('the block shows the code as text', code, p.win.document.querySelector('pre > code').textContent);
   check('the button says Copy', 'Copy', p.label());
   p.button.click();
-  await settle();
+  await settle(p.win);
   check('a click copies the code, unchanged', [code], p.seen);
   check('and says so', 'Copied', p.label());
 
   p = page(null);
   p.button.click();
-  await settle();
+  await settle(p.win);
   check('on plain HTTP it copies the same', [[code], 'Copied'], [p.seen, p.label()]);
   check('and leaves no field behind', 0, p.win.document.querySelectorAll('textarea').length);
 
   p = page('api', false);
   p.button.click();
-  await settle();
+  await settle(p.win);
   check('when the browser refuses, the code is marked for Ctrl+C', [code, 'Press Ctrl+C'],
     [p.win.getSelection().toString(), p.label()]);
   finish();

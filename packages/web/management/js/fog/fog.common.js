@@ -7783,7 +7783,8 @@ function fogOnDetailsControl(dt, cell, event) {
 function fogDetailsControl() {
   // Every table asks before a click selects.
   $(document).on('user-select.dt', function(e, dt, type, cell, click) {
-    if (fogOnDetailsControl(dt, cell.node(), click)) {
+    // The Copy button of a command in a row copies, and only that.
+    if ($(click.target).closest('.fog-code-copy').length || fogOnDetailsControl(dt, cell.node(), click)) {
       e.preventDefault();
     }
   });

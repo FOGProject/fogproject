@@ -140,16 +140,12 @@
         false
       );
     }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(value).then(function() {
-        $.notifyFromAPI(
-          {msg: String(texts.copied || ''), title: String(texts.webhook || '')},
-          false
-        );
-      }, byHand);
-      return;
-    }
-    byHand();
+    $.copyText(value).then(function() {
+      $.notifyFromAPI(
+        {msg: String(texts.copied || ''), title: String(texts.webhook || '')},
+        false
+      );
+    }, byHand);
   });
   // Dismissing the secret clears the field.
   secretModal.on('hidden.bs.modal', function() {
