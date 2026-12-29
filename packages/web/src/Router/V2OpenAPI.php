@@ -280,7 +280,7 @@ final class V2OpenAPI extends FOGBase
     /**
      * Gives each schema of a document its OpenAPI 3.0 form.
      *
-     * The generator writes 3.0, but for `const`, `type: [x, 'null']` and the
+     * The generator writes 3.0, `nullable` included, but for `const` and the
      * keywords beside a $ref, which 3.0 ignores.
      *
      * @param array $node  The document, or a part of it.
@@ -317,10 +317,6 @@ final class V2OpenAPI extends FOGBase
         if (array_key_exists('const', $node)) {
             $node['enum'] = [$node['const']];
             unset($node['const']);
-        }
-        if (is_array($node['type'] ?? null) && 'null' === ($node['type'][1] ?? null)) {
-            $node['type'] = $node['type'][0];
-            $node['nullable'] = true;
         }
         if (isset($node['$ref']) && 1 < count($node)) {
             $node['allOf'] = [['$ref' => $node['$ref']]];
@@ -1763,7 +1759,7 @@ final class V2OpenAPI extends FOGBase
             ),
             'FirmwareMinimumChange' => self::_object([
                 'guid' => ['type' => 'string', 'format' => 'uuid'],
-                'version' => ['type' => ['string', 'null']],
+                'version' => ['type' => 'string', 'nullable' => true],
                 'versionFormat' => ['type' => 'string', 'description' => 'The fwupd VersionFormat. Required when setting a version.'],
             ], ['guid', 'version']),
             'FirmwareMinimumList' => self::_object([
