@@ -12,6 +12,7 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Items\TaskState;
 use FOG\TaskHandling\BootToken;
 use FOG\TaskHandling\MaintenanceInventory;
 use FOG\TaskHandling\TaskQueue;
@@ -43,7 +44,7 @@ if ($proof !== '' && ($status = MaintenanceInventory::checkoutUnwritten($mac, $p
     http_response_code($status);
     exit($status === 200 ? '##' : 'Firmware checkout was refused');
 }
-if ($proof !== '' && MaintenanceInventory::requestTask($mac, $proof, true)) {
+if ($proof !== '' && MaintenanceInventory::requestTask($mac, $proof, (int)TaskState::getCompleteState())) {
     exit('##');
 }
 (new TaskQueue())

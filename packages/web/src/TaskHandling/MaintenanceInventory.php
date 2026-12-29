@@ -304,7 +304,7 @@ final class MaintenanceInventory extends FOGBase
         $task = self::requestTask($mac, $proof);
         if (!$task && $refused) {
             // A repeated request: the first one failed the task.
-            $task = self::requestTask($mac, $proof, false, true);
+            $task = self::requestTask($mac, $proof, (int)TaskState::getFailedState());
         }
         if (!$task || self::mode($task) !== self::UPDATE) {
             return null;
@@ -320,10 +320,12 @@ final class MaintenanceInventory extends FOGBase
                 [':task' => (int)$task->get('id')]
             )->fetch(\PDO::FETCH_ASSOC)->get();
             if (!$row || !BootToken::taskForMaintenance($host, $mac, $proof, true)) {
-                if ($row && $refused && BootToken::taskForMaintenance($host, $mac, $proof, true, false, true)) {
+                $failed = (int)TaskState::getFailedState();
+                if ($row && $refused && BootToken::taskForMaintenance($host, $mac, $proof, true, $failed)) {
                     return $row['taskMaintenanceGrants'] === null ? 200 : 409;
                 }
-                return BootToken::taskForMaintenance($host, $mac, $proof, true, true) ? 200 : 403;
+                $complete = (int)TaskState::getCompleteState();
+                return BootToken::taskForMaintenance($host, $mac, $proof, true, $complete) ? 200 : 403;
             }
             if ($row['taskMaintenanceGrants'] !== null) {
                 return 409;
@@ -551,18 +553,14 @@ final class MaintenanceInventory extends FOGBase
     }
 
     /** Resolve authenticated metadata and report requests on the main server. */
-    public static function requestTask(
-        string $mac,
-        string $proof,
-        bool $completed = false,
-        bool $failed = false
-    ): ?Task {
+    public static function requestTask(string $mac, string $proof, ?int $ended = null): ?Task
+    {
         $address = new MACAddress($mac);
         if (!$address->isValid() || '' === $proof || NodeWrites::active()) {
             return null;
         }
         self::getHostItem(false, false, true, false, false, (string)$address);
-        return BootToken::taskForMaintenance(self::$Host, (string)$address, $proof, true, $completed, $failed);
+        return BootToken::taskForMaintenance(self::$Host, (string)$address, $proof, true, $ended);
     }
 
     /**

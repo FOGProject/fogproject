@@ -388,20 +388,7 @@ class TaskError extends FOGBase
         echo '##';
         exit;
     }
-    /**
-     * Writes the report against the task.
-     *
-     * taskStateID is the state the task was in when the report arrived, not
-     * a new state: nothing here changes the task. It is the useful half of
-     * "when did this happen" -- a failure during In-Progress and a failure
-     * while still Queued are different problems.
-     *
-     * @param Task   $Task the task being reported against
-     * @param string $type the TaskLog type constant
-     * @param string $text the report body
-     *
-     * @return void
-     */
+
     /**
      * Moves the task to the Failed state.
      *
@@ -440,6 +427,21 @@ class TaskError extends FOGBase
         UbootTftpSync::remove($Task->getHost());
         return true;
     }
+
+    /**
+     * Writes the report against the task.
+     *
+     * taskStateID is the state the task was in when the report arrived, not
+     * a new state: nothing here changes the task. It is the useful half of
+     * "when did this happen" -- a failure during In-Progress and a failure
+     * while still Queued are different problems.
+     *
+     * @param Task   $Task the task being reported against
+     * @param string $type the TaskLog type constant
+     * @param string $text the report body
+     *
+     * @return void
+     */
     public static function _logRow($Task, $type, $text)
     {
         // Host and task type are copied onto the row, not left to the join.
@@ -463,6 +465,7 @@ class TaskError extends FOGBase
             ->set('taskTypeID', (int)$Task->get('typeID'))
             ->save();
     }
+
     /**
      * Reads the report type, as a TaskLog type constant.
      *
