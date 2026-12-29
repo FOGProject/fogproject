@@ -222,13 +222,17 @@ $rows = $view($tab)['rows'] ?? [];
 $is('a node with no pool record has one row: its own folder', [[null, '/images']], array_map(static function (array $row): array {
     return [$row['id'], $row['path']];
 }, $rows));
-$is('that row has no Edit button', '', $rows[0]['action'] ?? null);
+$is('no space is known yet, and the numbers to sort by are there', [null, 0, 0], [
+    $rows[0]['freeBytes'] ?? null, $rows[0]['imageCount'] ?? null, $rows[0]['minFreeBytes'] ?? null
+]);
+$t->check('no row has a button', !$has((string)json_encode($rows), '<button'));
 $t->check('nothing was read yet, and it says so', $has($rows[0]['state'] ?? '', 'Unknown', 'Not read yet.') && '' === $view($tab)['at']);
 $is('the page itself starts no ssh', [], $asked());
 $t->check('full access has all the buttons', $has(
     $tab,
     'id="storagenode-pools-add"',
     'id="storagenode-pools-remove"',
+    'id="storagenode-pools-edit"',
     'id="storagenode-pools-refresh"',
     'id="storagenode-pool-add-modal"',
     'id="storagenode-pool-edit-modal"',
@@ -238,8 +242,9 @@ list($status, $answer) = $post('poolstate');
 $t->check(
     'then the node is read: Ready, the space and the time',
     200 === $status && $has($answer['rows'][0]['state'], 'text-bg-success', 'Ready') && $has($answer['rows'][0]['space'], 'used', 'free', 'total')
-    && 1 === preg_match('/^Read at \d/', $answer['at']) && false === $answer['rows'][0]['needsNode']
+    && 1 === preg_match('/^Read at \d/', $answer['at'])
 );
+$t->check('the free space is a number too', is_int($answer['rows'][0]['freeBytes'] ?? null) && $answer['rows'][0]['freeBytes'] > 0);
 $is('it asked for the folder of the node', ['/images'], $asked());
 $t->check('the page has that state the next time', $has($view($render())['rows'][0]['state'], 'Ready'));
 $post('poolstate');
@@ -253,18 +258,18 @@ $mount = static function (string $uuid): array {
 };
 $make = "mkdir -p '/data/images/dev' && chown fogproject: '/data/images' '/data/images/dev'";
 foreach ([
-    'ready' => [[], $data, 'success', 'Ready', '', '', false],
-    'notmounted' => [$mount('9999-0000'), $data, 'danger', 'Not mounted', 'The disk of this pool is not mounted. FOG does not write here. Mount it. If a computer still cannot open it then, restart the NFS server of the node.', '', false],
-    'notready, a link' => [['realpath' => '/data/other'], $data, 'danger', 'Not ready', 'is a symbolic link', "readlink -f '/data/images'", true],
-    'notready, no UUID' => [[], [3 => null] + $data, 'danger', 'Not ready', 'FOG has no filesystem UUID for this pool.', '', true],
-    'notready, the owner' => [['owned' => 'no'], $data, 'danger', 'Not ready', 'The storage account fogproject does not own this folder', $make, true],
-    'notready, not writable' => [['writable' => 'no'], $data, 'danger', 'Not ready', 'The storage account fogproject cannot write to this folder', "chmod u+rwx '/data/images'", true],
-    'notready, no dev' => [['dev' => 'no'], $data, 'danger', 'Not ready', 'has no dev folder that the storage account fogproject owns', $make, true],
-    'notexported' => [['etab' => ''], $data, 'warning', 'Not exported', 'FOG did not find the NFS export of this pool, or a .mntcheck file in it. A capture to it, or a deploy from it over NFS, can fail. Run the FOG installer again on this node, as root.', '', true],
-    'belowminimum' => [[], [4 => 1024 ** 5] + $data, 'warning', 'Below the minimum', 'Deploys work. FOG refuses new captures and copies until there is more space.', '', false],
-    'disabled' => [[], [2 => 0] + $data, 'secondary', 'Disabled', 'No capture and no deploy uses this pool. The files stay.', '', false],
-    'unknown, no UUID on the node' => [['mount' => 'UUID="" TARGET="/data" FSTYPE="ext4"'], $data, 'secondary', 'Unknown', 'FOG cannot read a filesystem UUID for this folder.', '', false]
-] as $label => list($facts, $pool, $color, $badge, $sentence, $command, $needsNode)) {
+    'ready' => [[], $data, 'success', 'Ready', '', ''],
+    'notmounted' => [$mount('9999-0000'), $data, 'danger', 'Not mounted', 'The disk of this pool is not mounted. FOG does not write here. Mount it. If a computer still cannot open it then, restart the NFS server of the node.', ''],
+    'notready, a link' => [['realpath' => '/data/other'], $data, 'danger', 'Not ready', 'is a symbolic link', "readlink -f '/data/images'"],
+    'notready, no UUID' => [[], [3 => null] + $data, 'danger', 'Not ready', 'FOG has no filesystem UUID for this pool.', ''],
+    'notready, the owner' => [['owned' => 'no'], $data, 'danger', 'Not ready', 'The storage account fogproject does not own this folder', $make],
+    'notready, not writable' => [['writable' => 'no'], $data, 'danger', 'Not ready', 'The storage account fogproject cannot write to this folder', "chmod u+rwx '/data/images'"],
+    'notready, no dev' => [['dev' => 'no'], $data, 'danger', 'Not ready', 'has no dev folder that the storage account fogproject owns', $make],
+    'notexported' => [['etab' => ''], $data, 'warning', 'Not exported', 'FOG did not find the NFS export of this pool, or a .mntcheck file in it. A capture to it, or a deploy from it over NFS, can fail. Run the FOG installer again on this node, as root.', ''],
+    'belowminimum' => [[], [4 => 1024 ** 5] + $data, 'warning', 'Below the minimum', 'Deploys work. FOG refuses new captures and copies until there is more space.', ''],
+    'disabled' => [[], [2 => 0] + $data, 'secondary', 'Disabled', 'No capture and no deploy uses this pool. The files stay.', ''],
+    'unknown, no UUID on the node' => [['mount' => 'UUID="" TARGET="/data" FSTYPE="ext4"'], $data, 'secondary', 'Unknown', 'FOG cannot read a filesystem UUID for this folder.', '']
+] as $label => list($facts, $pool, $color, $badge, $sentence, $command)) {
     $pools([1 => $own, 2 => $pool]);
     $world(['/data/images' => $facts]);
     $answer = $post('poolstate')[1];
@@ -275,9 +280,8 @@ foreach ([
         0 === strpos($state, '<span class="badge text-bg-' . $color . '">' . $badge . '</span>')
         && $has($text, $sentence) && ('' === $command ? !$has($state, '<code') : $has($text, '">' . $command . '</code>'))
     );
-    $is("$label: does the part On the node open", $needsNode, $answer['rows'][1]['needsNode'] ?? null);
     $commands = html_entity_decode((string)($answer['commands'] ?? ''), ENT_QUOTES);
-    $is("$label: has the part the command of this folder", 0 !== strpos($label, 'disabled'), $has($commands, $make));
+    $is("$label: has the second card the command of this folder", 0 !== strpos($label, 'disabled'), $has($commands, $make));
 }
 
 $inside = ['/images/pool', null, 1, '1111-2222', 0];
@@ -303,6 +307,7 @@ $pools([1 => [1 => null] + $own, 2 => ['/data/images', 1, 1, 'abcd-1234', 536870
 $row = $view($render())['rows'][0];
 $is('the default is the first row, with a badge', [2, true], [$row['id'], $has($row['default'], 'badge', 'Default')]);
 $t->check("the minimum has its unit: {$row['minFree']}", 1 === preg_match('/^50(\.0+)? GiB$|^50(\.0+)? GB$/', $row['minFree']));
+$is('and its number to sort by', 53687091200, $row['minFreeBytes']);
 $is('no minimum reads None', 'None', $view($render())['rows'][1]['minFree']);
 $is('the modal gets the minimum as a number and a unit', ['50', 'GB'], [$row['edit']['minFree'], $row['edit']['unit']]);
 
@@ -311,7 +316,8 @@ foreach ([1 => 0, 2 => 2] as $id => $generation) {
     $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageGeneration`) VALUES ($id, 'i$id', 'i$id', $generation)");
     $pdo->exec("INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES ($id, 1, 2)");
 }
-$is('the images of a pool', '2', strtok($view($render())['rows'][1]['images'], '<'));
+$row = $view($render())['rows'][1];
+$is('the images of a pool', ['2', 2], [strtok($row['images'], '<'), $row['imageCount']]);
 
 // ---- who asks -----------------------------------------------------------------
 foreach (SPP_SUBS as $name) {
@@ -341,7 +347,7 @@ $t->check('view only: the rows, the last state and its time', 2 === count($shown
 $t->check(
     'view only: no button, no modal, and the script knows it',
     !$has($tab, '<button') && !$has($tab, 'modal') && $has($tab, 'data-may-edit="0"', 'data-may-all="0"')
-    && !isset($shown['rows'][1]['action']) && !isset($shown['rows'][1]['edit'])
+    && !isset($shown['rows'][1]['edit'])
 );
 $is('view only: each forged POST is refused', [array_fill_keys(SPP_SUBS, 403), true], $refused(SPP_SUBS));
 $is('view only: nothing started ssh', [], $asked());
@@ -349,9 +355,9 @@ $is('view only: nothing started ssh', [], $asked());
 $signIn(['storagenode.view', 'storagenode.edit']);
 $tab = $render();
 $t->check(
-    'storagenode.edit: Refresh and Edit, and no Add or Remove',
-    $has($tab, 'id="storagenode-pools-refresh"', 'id="storagenode-pool-edit-modal"', 'data-may-edit="1"', 'data-may-all="0"')
-    && $has($view($tab)['rows'][1]['action'], 'storagenode-pool-edit') && !$has($tab, 'id="storagenode-pools-add"')
+    'storagenode.edit: Refresh and Edit selected, and no Add or Remove',
+    $has($tab, 'id="storagenode-pools-refresh"', 'id="storagenode-pools-edit"', 'id="storagenode-pool-edit-modal"', 'data-may-edit="1"', 'data-may-all="0"')
+    && isset($view($tab)['rows'][1]['edit']) && !$has($tab, 'id="storagenode-pools-add"')
     && !$has($tab, 'id="storagenode-pools-remove"') && !$has($tab, 'id="storagenode-pool-add-modal"')
 );
 $full = ['poolcheck', 'pooladd', 'poolremove'];
@@ -468,7 +474,7 @@ $pdo->exec("UPDATE nfsGroupMembers SET ngmUser = 'a;id' WHERE ngmID = 1");
 $world(['/data/new' => ['owned' => 'no']]);
 $is('no command with an account that is no plain name', '', $post('poolcheck', ['poolpath' => '/data/new'])[1]['command'] ?? null);
 $pdo->exec("UPDATE nfsGroupMembers SET ngmUser = 'fogproject' WHERE ngmID = 1");
-$t->check('the part On the node names the storage account', $has($render(), 'give them to the storage account <strong>fogproject</strong>:'));
+$t->check('the card Commands to run on the node names the storage account', $has($render(), 'give them to the storage account <strong>fogproject</strong>:'));
 $world(['/data/new' => ['mount' => 'UUID="abcd-1234" TARGET="/data" FSTYPE="ext4"']]);
 $asked();
 $answer = $post('poolcheck', ['poolpath' => '/data/"quote'])[1];
