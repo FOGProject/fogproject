@@ -10,6 +10,7 @@
   var url = '../management/index.php?node=network&sub=netvlans',
     GRID = '#vlansTable',
     POLL_SECONDS = 3,
+    POLL_TIMEOUT = 10000,
     modal = $('#vlanModal'),
     removeModal = $('#vlanRemoveModal'),
     removeBtn = $('#vlanRemove'),
@@ -157,7 +158,11 @@
           if (t === 'sort' || t === 'type') {
             return d;
           }
-          return d === null ? '—' : '<span class="vlan-left">' + secondsLeft(row) + '</span>';
+          if (d === null) {
+            return '—';
+          }
+          // A search looks at the number and not at the markup.
+          return t === 'display' ? '<span class="vlan-left">' + secondsLeft(row) + '</span>' : secondsLeft(row);
         }
       }
     ]
@@ -174,6 +179,9 @@
       type: 'GET',
       dataType: 'json',
       cache: false,
+      // A change can cut the server off with no error. Without a limit the
+      // open poll would then hold up the next ones, and the note.
+      timeout: POLL_TIMEOUT,
       // No toast for a poll: the server may be unreachable on purpose.
       global: false,
       success: function(answer) {

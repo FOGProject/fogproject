@@ -233,7 +233,7 @@ async function open(kind, opts) {
   // What the server has: a test changes it between two requests. With status
   // set the list fails, and with hold set its answer waits in held.
   const page = {win: win, $: $, rows: opts.rows || [], pending: !!opts.pending, requests: names.requests, status: opts.status,
-    hold: !!opts.hold, held: [], globals: 0, loads: 0, sent: [], toasts: [], reloads: 0, now: 1000000, timers: []};
+    hold: !!opts.hold, held: [], globals: 0, loads: 0, sent: [], toasts: [], reloads: 0, now: 1000000, timers: [], limits: []};
   $.fx.off = true;
   $.reloadKeepingToasts = function() { page.reloads++; };
   $.notifyFromAPI = function(answer, jqXHR) { page.toasts.push([jqXHR.status, answer && (answer.msg || answer.error)]); };
@@ -289,6 +289,15 @@ async function open(kind, opts) {
     return -1;
   };
   win.Date.now = function() { return page.now; };
+  // The limit of a poll runs when a test says so.
+  const timeout = win.setTimeout;
+  win.setTimeout = function(fn, ms) {
+    if (ms !== 10000) {
+      return timeout.apply(win, arguments);
+    }
+    page.limits.push(fn);
+    return -1;
+  };
   run('fog/network/fog.network.' + PAGES[kind].script + '.js');
 
   const table = PAGES[kind].table;
@@ -404,6 +413,8 @@ async function vlans() {
   p.api().search('nothing').draw();
   await p.wait(2);
   same('a search that hides the row keeps the line', [[], [NEW, left(111), true]], [p.ids(), p.line()]);
+  p.api().search('span').draw();
+  same('a search does not find the markup of the seconds', [], p.ids());
   p.api().search('').draw();
   same('and the count of the row went on', '111', p.cell(4, 6));
   await p.wait(200);
@@ -507,6 +518,14 @@ async function vlans() {
   p.status = undefined;
   await p.wait(3);
   same('a good answer takes the note away', [4, ''], [p.loads, p.note()]);
+  p.hold = true;
+  await p.wait(6);
+  same('a poll that hangs is the only one', [5, ''], [p.loads, p.note()]);
+  p.limits.pop()();
+  same('after its time limit the note shows, and the rows and the line stay', [POLL_ERROR, ['1', '4'], [NEW, left(112), true]],
+    [p.note(), p.ids(), p.line()]);
+  await p.wait(3);
+  same('and the list is asked for again', 6, p.loads);
 
   p = await open('vlans', {rows: rowsOf('add'), pending: true, status: 500});
   same('a first load that fails', [[], null, POLL_ERROR], [p.ids(), p.line(), p.note()]);

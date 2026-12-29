@@ -5415,8 +5415,9 @@ class NetworkManagement extends FOGPage
     }
     /**
      * The VLANs page: the table, its buttons and the two modals. With the
-     * query ?list=1 it answers the rows as JSON, for the table and its poll:
-     * a sub of its own that starts with "get" would take settings.view only.
+     * query ?list=1 it answers the rows as JSON, for the table and its poll.
+     * The list is no sub of its own, so it has the permission of the page: by
+     * default a sub that starts with "get" takes settings.view only.
      *
      * Both need network.vlan, and the permission is checked again here. The
      * page only reads. A change is a request that netvlansPost() stores and
