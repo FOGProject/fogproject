@@ -273,19 +273,9 @@ class FOGConfigurationPage extends FOGPage
             return '<p class="text-body-secondary mb-0">' . _('No paired FOG servers.') . '</p>';
         }
         $unavailable = _('Unavailable');
-        $html = '<div id="fog-peer-versions" class="table-responsive" data-unavailable="'
-            . \Initiator::e($unavailable) . '" data-no-update="'
-            . \Initiator::e(_('No newer comparable version')) . '">'
-            . '<table class="table table-striped"><thead><tr>'
-            . '<th scope="col">' . _('Server') . '</th>'
-            . '<th scope="col">' . _('Installed FOG version') . '</th>'
-            . '<th scope="col">' . _('Installed FOS boot files') . '</th>'
-            . '<th scope="col">' . _('Available FOG updates') . '</th>'
-            . '<th scope="col">' . _('Status') . '</th>'
-            . '<th scope="col">' . _('Last successful version check') . '</th>'
-            . '</tr></thead><tbody>';
+        $rows = '';
         foreach ($peers as $peer) {
-            $html .= '<tr data-peer-id="' . (int)$peer['rsID'] . '">'
+            $rows .= '<tr data-peer-id="' . (int)$peer['rsID'] . '">'
                 . '<th scope="row" class="text-break">' . \Initiator::e($peer['rsName']) . '</th>'
                 . '<td class="peer-version text-break">' . $unavailable . '</td>'
                 . '<td class="peer-fos text-break">' . $unavailable . '</td>'
@@ -293,7 +283,21 @@ class FOGConfigurationPage extends FOGPage
                 . '<td class="peer-status" aria-live="polite">' . _('Checking…') . '</td>'
                 . '<td class="peer-time">' . $unavailable . '</td></tr>';
         }
-        return $html . '</tbody></table></div>';
+        return '<div id="fog-peer-versions" data-unavailable="'
+            . \Initiator::e($unavailable) . '" data-no-update="'
+            . \Initiator::e(_('No newer comparable version')) . '">'
+            . self::listTable(
+                'fogPeerVersionsTable',
+                [
+                    _('Server'),
+                    _('Installed FOG version'),
+                    _('Installed FOS boot files'),
+                    _('Available FOG updates'),
+                    _('Status'),
+                    _('Last successful version check')
+                ],
+                $rows
+            ) . '</div>';
     }
 
     /**

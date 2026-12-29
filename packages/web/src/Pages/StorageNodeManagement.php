@@ -2048,18 +2048,14 @@ class StorageNodeManagement extends FOGPage
                 . _('No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR.')
                 . '</div></div></div>';
         }
-        $html .= '<table class="table table-striped"><tbody><tr>'
-            . '<th>' . _('File') . '</th>'
-            . '<th>' . _('Role') . '</th>'
-            . '<th>' . _('Version') . '</th>'
-            . '<th>' . _('FOS Release') . '</th>'
-            . '<th>' . _('Installed Date') . '</th>'
-            . '</tr>';
+        $rows = '';
         foreach ($data['rows'] as $row) {
+            // An older node sends no mtime.
+            $mtime = is_int($row['mtime'] ?? null) ? $row['mtime'] : null;
             $cell = static function (string $key) use ($row, $text): string {
                 return \Initiator::e($text($row[$key] ?? ''));
             };
-            $html .= '<tr>'
+            $rows .= '<tr>'
                 . '<td>' . $cell('name') . '</td>'
                 // The name in the user's language: the node does not know it.
                 . '<td>' . (
@@ -2074,15 +2070,19 @@ class StorageNodeManagement extends FOGPage
                     $cell('release') ?:
                     '<span class="text-muted">' . $cell('note') . '</span>'
                 ) . '</td>'
-                . '<td>' . (
-                    // In the time zone of the user. An older node sends no mtime.
-                    is_int($row['mtime'] ?? null) ?
-                    \Initiator::e(self::formatTime('@' . $row['mtime'], 'Y-m-d H:i:s')) :
+                . '<td data-order="' . ($mtime ?? -1) . '">' . (
+                    // In the time zone of the user.
+                    null !== $mtime ?
+                    \Initiator::e(self::formatTime('@' . $mtime, 'Y-m-d H:i:s')) :
                     $cell('installed')
                 ) . '</td>'
                 . '</tr>';
         }
-        return $html . '</tbody></table></div></div>';
+        return $html . self::listTable(
+            'storagenodeBootFilesTable',
+            [_('File'), _('Role'), _('Version'), _('FOS Release'), _('Installed Date')],
+            $rows
+        ) . '</div></div>';
     }
     /**
      * The node's extra addresses (#2152).
@@ -2430,7 +2430,7 @@ class StorageNodeManagement extends FOGPage
                 . '</div></div>';
             return;
         }
-        $rows = NodeShares::rows($home);
+        $shares = NodeShares::rows($home);
         if (!Authorization::can('nodeshare.switch')) {
             $refusal = _('You do not have permission to turn these shares on or off.');
         } else {
@@ -2444,36 +2444,31 @@ class StorageNodeManagement extends FOGPage
         echo '<p class="form-text">'
             . _('The shares that were marked for this page on the node, with fog-share and --web. The node does what you ask here at its next report, in about a minute.')
             . '</p>';
-        if (count($rows) > 0 && max(array_column($rows, 'age')) >= NodeShares::STALE_SECONDS) {
+        if (count($shares) > 0 && max(array_column($shares, 'age')) >= NodeShares::STALE_SECONDS) {
             echo '<div class="alert alert-warning" role="alert">'
                 . _('This node has sent no report for 10 minutes or more. This list can be out of date. Look at FOGScheduler and its log on the node.')
                 . '</div>';
         }
-        echo '<div class="table-responsive"><table class="table table-striped"><thead><tr>'
-            . '<th>' . _('Name') . '</th>'
-            . '<th>' . _('Kind') . '</th>'
-            . '<th>' . _('Access') . '</th>'
-            . '<th>' . _('Folder') . '</th>'
-            . '<th>' . _('Who') . '</th>'
-            . '<th>' . _('State') . '</th>'
-            . '<th>' . _('Last report') . '</th>'
-            . ($maySwitch ? '<th></th>' : '')
-            . '</tr></thead><tbody>';
-        foreach ($rows as $row) {
-            echo '<tr>'
+        $headers = [_('Name'), _('Kind'), _('Access'), _('Folder'), _('Who'), _('State'), _('Last report')];
+        if ($maySwitch) {
+            $headers[] = '';
+        }
+        $rows = '';
+        foreach ($shares as $row) {
+            $rows .= '<tr>'
                 . '<td>' . \Initiator::e($row['name']) . '</td>'
                 . '<td>' . \Initiator::e(strtoupper($row['kind'])) . '</td>'
                 . '<td>' . ('writable' === $row['access'] ? _('Writable') : _('Read-only')) . '</td>'
                 . '<td>' . \Initiator::e($row['path']) . '</td>'
                 . '<td>' . self::_shareWho($row['who']) . '</td>'
                 . '<td>' . self::_shareState($row) . '</td>'
-                . '<td>' . \Initiator::e(
+                . '<td data-order="' . $row['reportedAt'] . '">' . \Initiator::e(
                     self::formatTime('@' . $row['reportedAt'], self::displayFormat('datetime'))
                 ) . '</td>'
                 . ($maySwitch ? '<td>' . self::_shareButtons($row) . '</td>' : '')
                 . '</tr>';
         }
-        echo '</tbody></table></div>';
+        echo self::listTable('storagenodeSharesTable', $headers, $rows);
         if (!$maySwitch) {
             echo '<p class="text-muted">' . $refusal . '</p>';
         }

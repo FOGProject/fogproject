@@ -99,8 +99,10 @@ const open = (html, address, script, saved) => {
   win.$.apiCall = (method, url, data, done) => { page.posts.push([url, data]); done(null); };
   // The date filter needs the first two.
   ['../moment.min.js', '../dataTables.dateTime.min.js', script].forEach((file) => win.eval(fs.readFileSync(scripts + file, 'utf8')));
-  page.buttons = () => win.$('.dt-buttons button').toArray().map((b) => win.$(b).text().trim());
-  page.button = (name) => win.$('.dt-buttons button').toArray().find((b) => win.$(b).text().trim() === name);
+  // The buttons of page.table: another list on the page has its own.
+  const buttons = () => win.$(page.table.table().container()).find('.dt-buttons button').toArray();
+  page.buttons = () => buttons().map((b) => win.$(b).text().trim());
+  page.button = (name) => buttons().find((b) => win.$(b).text().trim() === name);
   // Makes one rule, as a user does it.
   page.filter = async (column, condition, value) => {
     page.button('Filter').click();
@@ -159,7 +161,7 @@ const openFiles = (role, saved) => {
   const table = doc.getElementById('architectures-images');
   check('the Images table has the classes of the other tables', 'display table table-bordered table-striped', table.className);
   check('no box cuts off the menus of its toolbar', null, table.closest('.table-responsive'));
-  check('the two other tables keep their scroll box', 2, doc.querySelectorAll('.card-body.table-responsive > table').length);
+  check('the table in the form keeps its scroll box', 1, doc.querySelectorAll('.card-body.table-responsive > table').length);
   const links = [...table.querySelectorAll('tbody td:first-child a')];
   check('each name is a link with the ID of the image',
     [7, 8, 9].map((id) => '../management/index.php?node=image&sub=edit&id=' + id), links.map((a) => a.getAttribute('href')));
