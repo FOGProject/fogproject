@@ -596,18 +596,40 @@ class StorageNode extends FOGController
             ->query('SELECT `ngmID`, `ngmHostname` FROM `nfsGroupMembers`')
             ->fetch('', 'fetch_all')
             ->get();
+        $shown = static function (array $node): bool {
+            return Authorization::objectInScope('storagenode', (int)$node['ngmID']);
+        };
         $visible = null;
+        $others = [];
         foreach ($nodes as $node) {
-            $host = (string)$node['ngmHostname'];
-            if (strtolower(self::canonicalIP($host)) !== $want
-                && !($here && true === self::sameMachine($host, $address))
-            ) {
+            if (strtolower(self::canonicalIP((string)$node['ngmHostname'])) !== $want) {
+                $others[] = $node;
+            } elseif ($shown($node)) {
+                return true;
+            } else {
+                $visible = false;
+            }
+        }
+        if (!$here || false === $visible) {
+            return $visible;
+        }
+        // The slow part: a name in a row needs a DNS lookup. Only a hidden node
+        // changes the answer, so a user who sees every node waits for none.
+        $hidden = array_filter($others, static function (array $node) use ($shown): bool {
+            return !$shown($node);
+        });
+        foreach ($hidden as $node) {
+            // null: nobody can tell. This node may be this server.
+            if (false === self::sameMachine((string)$node['ngmHostname'], $address)) {
                 continue;
             }
-            if (Authorization::objectInScope('storagenode', (int)$node['ngmID'])) {
-                return true;
+            foreach (array_diff_key($others, $hidden) as $seen) {
+                if (true === self::sameMachine((string)$seen['ngmHostname'], $address)) {
+                    return true;
+                }
             }
-            $visible = false;
+
+            return false;
         }
 
         return $visible;

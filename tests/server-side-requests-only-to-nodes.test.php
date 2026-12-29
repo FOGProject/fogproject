@@ -4,7 +4,9 @@
  * storage node only (GHSA-84gg-3hfm-x6c5).
  *
  * THE RISK. The sign-in check let every request in whose SCRIPT_NAME ended in
- * getversion.php, and with nginx a caller can add that to any script. So the
+ * getversion.php, and with nginx a caller can add that to any script. In the
+ * same way service/hostname.php/jobs.php gave a host's domain join in plain
+ * text. So the
  * routes below needed no account there, and service/getversion.php?url= needed
  * none on any web server. status/logtoview.php took an IP address, status/kernelvers.php
  * and the dashboard's bandwidth and testUrls took whole URLs. Each sent the
@@ -57,7 +59,7 @@ namespace {
         public static $server = self::SERVER;
 
         /** @var array rows of nfsGroupMembers */
-        const NODES = [
+        public static $nodes = [
             ['ngmID' => '1', 'ngmHostname' => '10.0.0.1', 'ngmWebroot' => '/fog/', 'ngmInterface' => 'eth0'],
             ['ngmID' => '2', 'ngmHostname' => '10.0.0.2', 'ngmWebroot' => '/fog/', 'ngmInterface' => 'eth0'],
             ['ngmID' => '3', 'ngmHostname' => '10.0.0.3', 'ngmWebroot' => '/fog/', 'ngmInterface' => 'eth0'],
@@ -131,7 +133,7 @@ namespace {
         // No node has an extra address (nodeAddresses).
         $db->pdo->rowCount = 0;
         $db->responder = static function ($sql) {
-            return false === strpos($sql, 'FROM `nfsGroupMembers`') ? null : FogProxyWorld::NODES;
+            return false === strpos($sql, 'FROM `nfsGroupMembers`') ? null : FogProxyWorld::$nodes;
         };
         $user = new User();
         if (null !== $perms) {
@@ -157,6 +159,9 @@ namespace {
         FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $FOGURLRequests);
         $_SERVER['REQUEST_METHOD'] = $post ? 'POST' : 'GET';
         $_GET = $get;
+        if (isset($get['first'])) {
+            FogProxyWorld::$nodes[0]['ngmHostname'] = $get['first'];
+        }
         // nginx gives a script this name for /status/x.php/getversion.php.
         FogTestHarness::setStatic('FOGBase', 'scriptname', "/fog/$what/getversion.php");
         FogTestHarness::setStatic('FOGBase', 'newService', isset($get['newService']));
@@ -258,6 +263,33 @@ namespace {
             403 === $got['status'] && [] === $got['urls'] && false === strpos($got['body'], 'Invalid Folder')
         );
     }
+
+    // The same, but node 1 is this server too, and the user sees it.
+    $got = $ask('status/logtoview.php', $log('127.0.0.1'), ['settings.view'], '127.0.0.1', ['first' => '127.0.0.2']);
+    $t->check(
+        'log: this server is served when one of its two node rows is shown' . $show($got),
+        [] === $got['urls'] && '"Invalid Folder"' === $got['body']
+    );
+
+    // ------------------------------------------------- the name of the script
+
+    foreach ([
+        '/fog/service/hostname.php/jobs.php' => '/fog/service/hostname.php',
+        '/fog/status/a.PHP//b.php/c.php' => '/fog/status/a.PHP',
+        "/fog/status/a.php/\nb.php" => '/fog/status/a.php',
+        '/fog/service/jobs.php' => '/fog/service/jobs.php',
+        '/fog/host/1/edit' => '/fog/host/1/edit',
+        '' => '',
+    ] as $given => $script) {
+        $t->check('the script of ' . json_encode($given), $script === \FOG\Base\FOGBase::runningScript($given));
+    }
+    $t->check(
+        'FOG keeps only the name of the script',
+        false !== strpos(
+            (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Base/FOGBase.php'),
+            "self::\$scriptname = self::runningScript("
+        )
+    );
 
     // --------------------------------------------------- status/kernelvers.php
 
