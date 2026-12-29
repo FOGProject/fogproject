@@ -136,18 +136,26 @@ class Client_Authentication extends ReportManagement
                     (string)($row['hostName'] ?? '')
                 ),
                 'problem' => self::problem($code),
-                'since' => self::stamp($row['hostAuthFailSince'] ?? ''),
-                'count' => (int)($row['hostAuthFailCount'] ?? 0),
-                'ip' => (string)($row['hostAuthFailIP'] ?? ''),
-                'checkin' => self::stamp($row['hostLastCheckin'] ?? ''),
-                // The viewer's date and time format (#3154); the two above
-                // stay the sortable machine strings.
-                'since__display' => self::stamp(
+                'since' => self::storedStamp(
                     $row['hostAuthFailSince'] ?? '',
                     true
                 ),
-                'checkin__display' => self::stamp(
+                'count' => (int)($row['hostAuthFailCount'] ?? 0),
+                'ip' => (string)($row['hostAuthFailIP'] ?? ''),
+                'checkin' => self::storedStamp(
                     $row['hostLastCheckin'] ?? '',
+                    true
+                ),
+                // The viewer's date and time format (#3154); the two above
+                // stay the sortable machine strings.
+                'since__display' => self::storedStamp(
+                    $row['hostAuthFailSince'] ?? '',
+                    true,
+                    true
+                ),
+                'checkin__display' => self::storedStamp(
+                    $row['hostLastCheckin'] ?? '',
+                    true,
                     true
                 ),
                 'action' => self::action($code)
@@ -222,25 +230,6 @@ class Client_Authentication extends ReportManagement
         return _(
             'Reset Encryption Data on the host, then check fog.log '
             . 'on the client.'
-        );
-    }
-    /**
-     * A stored datetime in display time, or '' for none.
-     *
-     * @param string $value   the stored value
-     * @param bool   $display true for the viewer's date and time format
-     *
-     * @return string
-     */
-    protected static function stamp($value, $display = false)
-    {
-        if (!self::validDate($value)) {
-            return '';
-        }
-        // toDisplayStored(), not niceDate(): the value is stored in the
-        // storage zone and this is shown in the viewer's.
-        return self::toDisplayStored($value)->format(
-            $display ? self::displayFormat('datetime') : 'Y-m-d H:i:s'
         );
     }
 }

@@ -156,7 +156,9 @@ class User_Sessions extends ReportManagement
                 'user' => '' === $domain ? $user : $domain . '\\' . $user,
                 'type' => (string)($row['husType'] ?? ''),
                 'state' => (string)($row['husState'] ?? ''),
-                'startedAt' => $started,
+                'startedAt' => self::storedStamp($started, true),
+                'startedAt__display' => self::storedStamp($started, true, true),
+                // elapsed() needs the stored value.
                 'duration' => self::elapsed($started, $now),
                 'remoteHost' => (string)($row['husRemoteHost'] ?? '')
             ];

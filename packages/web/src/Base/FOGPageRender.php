@@ -123,7 +123,7 @@ trait FOGPageRender
         ];
         $this->attributes = [
             [],
-            ['width' => 16]
+            []
         ];
         $props = ' method="post" action="'
             . self::makeTabUpdateURL(

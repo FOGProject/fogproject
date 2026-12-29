@@ -206,15 +206,25 @@ class Fleet_Report extends ReportManagement
         $data = [];
         foreach ($rows as $row) {
             $age = $row['ageDays'];
+            $deployed = $row['lastDeploy'] ?? '';
+            $checkin = $row['lastCheckin'] ?? '';
             $data[] = [
                 'hostName' => (string)($row['hostName'] ?? ''),
                 'imageName' => (string)($row['imageName'] ?? ''),
                 // Both forms of "no date" become the same word. A blank
                 // cell reads as missing data; "Never" is the answer.
-                'lastDeploy' => self::_orNever($row['lastDeploy'] ?? null, $never),
+                'lastDeploy' => self::storedStamp($deployed, true) ?: $never,
+                'lastDeploy__display' => self::storedStamp($deployed, true, true),
                 'ageDays' => null === $age ? $never : (string)(int)$age,
-                'lastCheckin' => self::_orNever($row['lastCheckin'] ?? null, $never),
-                'created' => (string)($row['created'] ?? ''),
+                'lastCheckin' => self::storedStamp($checkin, true) ?: $never,
+                'lastCheckin__display' => self::storedStamp($checkin, true, true),
+                // false: `hosts`.`hostCreateDate` is a TIMESTAMP.
+                'created' => self::storedStamp($row['created'] ?? '', false),
+                'created__display' => self::storedStamp(
+                    $row['created'] ?? '',
+                    false,
+                    true
+                ),
                 'hasInventory' => ((int)($row['hasInventory'] ?? 0)) > 0
                     ? _('Yes')
                     : _('No')
@@ -231,28 +241,5 @@ class Fleet_Report extends ReportManagement
             'data' => $data,
             'truncated' => count($rows) >= FleetStats::MAX_ROWS
         ];
-    }
-    /**
-     * A stored date, or the word for not having one.
-     *
-     * The zero date is the trap: it is not NULL, so it survives every ??
-     * and reaches the page as "0000-00-00 00:00:00" -- which sorts and
-     * reads as a real date from the year zero. An upgraded server carries
-     * both spellings until schema step 344 has run, so both have to be
-     * recognized.
-     *
-     * Asked of FOGBase::validDate() rather than pattern-matched here.
-     * There is one definition of what an empty date means and it is that
-     * one -- tests/date-columns-nullable.test.php fails a literal written
-     * anywhere else, which is how this method came to be wrong once.
-     *
-     * @param mixed  $value the stored value
-     * @param string $never the translated word for absence
-     *
-     * @return string
-     */
-    private static function _orNever($value, $never)
-    {
-        return self::validDate($value) ? (string)$value : $never;
     }
 }
