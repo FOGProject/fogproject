@@ -313,12 +313,12 @@ $t->check(
 );
 $t->check(
     'an entry that a hook puts before export is still before it',
-    ['list', 'add', 'hooked', 'export']
+    ['list', 'hooked', 'export']
     === array_column(mieMenu(['*'], 'printer'), 0)
 );
 $t->check(
     'the entries after the pair keep their place',
-    ['list', 'add', 'export', 'order', 'recentlydeleted']
+    ['list', 'export', 'order', 'recentlydeleted']
     === array_column(mieMenu(['*'], 'ipxe'), 0)
 );
 

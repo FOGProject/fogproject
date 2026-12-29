@@ -403,17 +403,17 @@ foreach ([[['storagenode.view', 'storagenode.edit'], true], [['*'], false]] as l
     }
 }
 
-// The sidebar offers no new storage node without full access, and the built
-// menu keeps Import, so the import post answers with the real reason. With
-// full access Import is a part of the joined entry (#4220).
+// The sidebar offers nobody a new storage node: Add on the list does (#4219).
+// The built menu keeps Import, so the import post answers with the real
+// reason. With full access Import is a part of the joined entry (#4220).
 foreach ([[['storagenode.view', 'storagenode.create'], false], [['*'], true]] as list($perms, $want)) {
     $as('storagenode', 'list', $perms);
     ob_start();
     FogTestHarness::callStatic('FOGPage', '_renderMenuNode', ['storagenode', ['Storage Nodes', 'fa']]);
     $html = ob_get_clean();
     $t->check(
-        implode(' ', $perms) . ': storage node menu add',
-        $want === (false !== strpos($html, 'node=storagenode&sub=add"'))
+        implode(' ', $perms) . ': no storage node menu add',
+        false === strpos($html, 'node=storagenode&sub=add"')
     );
     $t->check(
         implode(' ', $perms) . ': storage node menu import, in the joined entry',
