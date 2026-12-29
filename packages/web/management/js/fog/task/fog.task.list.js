@@ -86,6 +86,29 @@
     }
   }
 
+  // Names the group of the machines that are not registered, when a person
+  // groups a list by Host. They have no host name, so their heading is
+  // "(empty)". Only the lists with a hostLabel call this.
+  //
+  // Bound to the pane and not to the table: the draw event bubbles, so
+  // RowGroup, which binds to the table later than this, has its headings by now.
+  function nameUnregisteredGroup(pane) {
+    $('#' + pane.id).on('draw.dt', function(e, settings) {
+      if (!settings._fogGroup || settings._fogGroup.key !== 'hostname') {
+        return;
+      }
+      var table = new $.fn.dataTable.Api(settings);
+      $(table.table().body()).children('tr.dtrg-start').each(function() {
+        var rows = table.rows($(this).nextUntil('tr.dtrg-group')).data().toArray();
+        if (rows.length && rows.every(function(row) {
+          return !row.hostid && row.hostLabel;
+        })) {
+          $(this).children().text(initialTabEl.getAttribute('data-unregistered-heading'));
+        }
+      });
+    });
+  }
+
   // ---------------------------------------------------------------
   // TABLE BUILDERS (ported unchanged from the former per-sub task files)
 
@@ -137,6 +160,7 @@
   }
 
   function buildActive(pane) {
+    nameUnregisteredGroup(pane);
     return $('#active-tasks-table').registerTable(paneOnSelect(pane), {
       // Infinite-scroll (Scroller) for UI consistency with the other lists, but
       // with deferRender explicitly OFF for this table only. It polls every 5s and
@@ -681,6 +705,7 @@
   }
 
   function buildRecent(pane) {
+    nameUnregisteredGroup(pane);
     // Read-only history: rows link out to the host/image/user. The one
     // action, Run this task again, sits below the rows and acts on the single
     // selected row (rule R2). No polling.
@@ -770,6 +795,7 @@
   }
 
   function buildLogs(pane) {
+    nameUnregisteredGroup(pane);
     // Read-only history of taskLog, which nothing has ever displayed. Message
     // is the wide column, so it is the one that survives a narrow viewport;
     // the icons come from the same taskStates/taskTypes rows the other panes

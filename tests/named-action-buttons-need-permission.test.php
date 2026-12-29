@@ -20,6 +20,23 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('named-action-buttons-need-permission');
 $db = FogTestHarness::fakeDb();
+// These queries go to the PDO handle, so the responder does not see them, and
+// the default row has the wrong shape for them. The SSH key queries use
+// aliases, so the fake keeps each alias in the name of its column.
+$db->pdo->rowFactory = static function (array $columns, $n) {
+    return preg_match('/\biaGeneration\b|\bniSshHostKeys\b|\bnskNewTime\b/', implode(' ', $columns))
+        ? null
+        : FogFakePdo::defaultRow($columns, $n);
+};
+// A PHP warning fails the test. PHP 7.4 calls some of them notices, and
+// init.php hides notices, so this looks at E_WARNING to see an "@".
+$warnings = [];
+set_error_handler(static function ($level, $message, $file, $line) use (&$warnings) {
+    if (error_reporting() & E_WARNING) {
+        $warnings["$message in $file:$line"] = true;
+    }
+    return false;
+}, E_WARNING | E_NOTICE);
 // The kernel page picks its default FOS channel from the version.
 if (!defined('FOG_VERSION')) {
     define('FOG_VERSION', '1.9.0-test');
@@ -427,5 +444,10 @@ foreach ([[['storagenode.view', 'storagenode.create'], false], [['*'], true]] as
         isset(FogTestHarness::callStatic('FOGPage', '_buildSubMenuItems', ['storagenode'])['import'])
     );
 }
+
+$t->check(
+    "no PHP warning:\n    " . implode("\n    ", array_keys($warnings)),
+    [] === $warnings
+);
 
 $t->finish();
