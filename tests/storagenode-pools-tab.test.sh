@@ -401,9 +401,14 @@ function open(html, hash, holdLayout) {
     p.$('#storagenode-pool-problems li').toArray().map(function(li) { return p.$(li).text(); }));
   check('and Add is off', p.isOff('#storagenode-pool-add') && !p.shows('#storagenode-pool-facts'));
   check('the command shows', p.shows('#storagenode-pool-command'));
-  same('as text', "mkdir -p '/data/<b>'", p.$('#storagenode-pool-command pre').text());
+  // The texts of all matches, so a <pre> that lost its <code> gives [].
+  const command = function() {
+    return p.$('#storagenode-pool-command pre > code').toArray().map(function(code) { return p.$(code).text(); });
+  };
+  same('as text, in the <code> of the block', ["mkdir -p '/data/<b>'"], command());
   p.type('#poolpath', '/data/new4');
-  check('another text hides the command', !p.shows('#storagenode-pool-command') && '' === p.$('#storagenode-pool-command pre').text());
+  check('another text hides the command', !p.shows('#storagenode-pool-command'));
+  same('and empties the <code>, which stays', [''], command());
   p.type('#poolpath', '/data/new3');
   p.click('#storagenode-pool-check');
   p.last().reply(500, {error: 'x'});

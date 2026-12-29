@@ -530,7 +530,7 @@
             facts.addClass('d-none').find('[data-fact]').text('');
             passed.addClass('d-none');
             problems.empty();
-            command.addClass('d-none').find('pre').text('');
+            command.addClass('d-none').find('pre > code').text('');
             sharedBox.addClass('d-none');
             shared.prop('checked', false);
             syncAdd();
@@ -565,7 +565,7 @@
                     return $('<li></li>').text(problem);
                 }));
                 command.toggleClass('d-none', !answer.command)
-                    .find('pre').text(answer.command || '');
+                    .find('pre > code').text(answer.command || '');
                 passed.toggleClass('d-none', !answer.passed || answer.needsShared);
                 sharedBox.toggleClass('d-none', !answer.passed || !answer.needsShared);
                 syncAdd();
