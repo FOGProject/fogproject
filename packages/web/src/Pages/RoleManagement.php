@@ -414,7 +414,11 @@ class RoleManagement extends FOGPage
                 }
             }
             if (count($names)) {
-                $out[$section['label']] = array_values($names);
+                // Two sections can have the same name in a translation.
+                $out[$section['label']] = array_merge(
+                    $out[$section['label']] ?? [],
+                    array_values($names)
+                );
                 $left = array_diff($left, $names);
             }
         }
@@ -469,8 +473,11 @@ class RoleManagement extends FOGPage
                         + ('task' === $action ? ['perm-task' => '1'] : [])
                     )
                     . ' aria-label="' . \Initiator::e(
-                        ($areaLabels[$area] ?? ucfirst($area)) . ': '
-                        . ($actionLabels[$action] ?? ucfirst($action))
+                        sprintf(
+                            _('%1$s: %2$s'),
+                            $areaLabels[$area] ?? ucfirst($area),
+                            $actionLabels[$action] ?? ucfirst($action)
+                        )
                     ) . '"'
                     . self::fogNoField()
             );
@@ -612,6 +619,22 @@ class RoleManagement extends FOGPage
                     )
                 )
                 . '</p>';
+            // Posted whatever the administrator box says; allperm wins.
+            foreach (array_values($noBox) as $i => $perm) {
+                echo self::makeInput(
+                    '',
+                    'nobox[]',
+                    '',
+                    'hidden',
+                    'role-perm-nobox-' . $i,
+                    $perm,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
+                );
+            }
         }
         echo '</div>';
         echo '<div class="card-footer">';
@@ -641,7 +664,10 @@ class RoleManagement extends FOGPage
         } else {
             $posted = filter_input_array(
                 INPUT_POST,
-                ['permission' => ['flags' => FILTER_REQUIRE_ARRAY]]
+                [
+                    'permission' => ['flags' => FILTER_REQUIRE_ARRAY],
+                    'nobox' => ['flags' => FILTER_REQUIRE_ARRAY]
+                ]
             );
             $valid = [];
             foreach ((array)($posted['permission'] ?? []) as $perm) {
@@ -665,10 +691,28 @@ class RoleManagement extends FOGPage
             // since, which this tab never displayed. The same holds for a
             // permission that has no box here.
             $held = $this->_heldPermissions();
-            $perms = array_merge(
-                array_keys($valid),
-                self::_withoutBox($held, $registry),
-                self::_taskTypeOf($held)
+            // The page names what it drew no box for: a plugin that came on
+            // since gives such a permission a box that nobody saw. Only a
+            // held name counts, so a forged one adds nothing.
+            $noBox = array_filter(
+                array_intersect(
+                    $held,
+                    array_map('strval', (array)($posted['nobox'] ?? []))
+                ),
+                static function ($perm) use ($registry) {
+                    list($area, $action) = Authorization::splitPermission($perm) ?? ['', ''];
+                    return '*' !== $perm
+                        && 'tasktype' !== $area
+                        && !('*' === $action && isset($registry[$area]));
+                }
+            );
+            $perms = array_unique(
+                array_merge(
+                    array_keys($valid),
+                    self::_withoutBox($held, $registry),
+                    $noBox,
+                    self::_taskTypeOf($held)
+                )
             );
         }
         $this->_setPermissionsGuarded($perms);

@@ -79,9 +79,9 @@ async function role(name) {
     abort: () => {}
   }));
   w.Pace = {track: fn => fn(), ignore: fn => fn()};
-  w.bootbox ={confirm: (text, cb) => { p.asked.push(text); cb(p.yes); }};
+  w.bootbox = {confirm: (text, cb) => { p.asked.push(text); cb(p.yes); }};
   $.notify = () => {};
-  $.reloadKeepingToasts =() => { p.reloads++; };
+  $.reloadKeepingToasts = ()=> { p.reloads++; };
   const other = {search: () => other, draw: () => other};
   $.registerGeneralTab = $.registerSiteGrantTab = () => {};
   $.registerAssociationTab = () => other;
@@ -144,8 +144,8 @@ async function role(name) {
   const ticks = p.ticked();
   p.answer = [400, {error: 'You do not hold this.', title: 'no'}];
   await p.click('permission-send');
-  check('Update posts the ticked boxes and nothing else',
-    [1, true, {'permission[]': ticks}], [p.posts.length, /sub=edit/.test(p.last().url), p.last().body]);
+  check('Update posts the ticked boxes and the names that have no box',
+    [1, true, {'permission[]': ticks, 'nobox[]': ['location.view']}], [p.posts.length, /sub=edit/.test(p.last().url), p.last().body]);
   check('a refusal keeps the ticks and the number', [ticks, 'Boxes changed, not saved yet: 36'], [p.ticked(), p.unsaved()]);
   p.answer = [200, {msg: 'Saved', title: 'ok'}];
   await p.click('permission-send');
@@ -170,7 +170,7 @@ async function role(name) {
   check('and nothing was posted', 0, p.posts.length);
   await p.click('role-perm-all');
   await p.click('permission-send');
-  check('Administrator posts itself alone', {allperm: ['1']}, p.last().body);
+  check('Administrator posts no box', {allperm: ['1'], 'nobox[]': ['location.view']}, p.last().body);
   check('and the page loads again, because the task types changed too', 1, p.reloads);
 
   p = await role('full');

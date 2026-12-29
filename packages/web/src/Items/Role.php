@@ -824,7 +824,7 @@ class Role extends FOGController
         $add = $delta['add'];
         // Rows are written with insertBatch rather than through
         // RolePermission::save(), so the guard there does not see them --
-        // this is the path PUT /fog/role/<id> takes. Only newly added
+        // this is the path the role page takes. Only newly added
         // strings are checked: a role may legitimately still hold a
         // permission whose plugin has since been uninstalled, and re-saving
         // it should not fail. Every add is checked BEFORE any row is
@@ -832,15 +832,8 @@ class Role extends FOGController
         // the deletes, and a refused '*' left the role with its removals
         // applied and nothing added.
         $this->_assertCanGrant($add);
-        if (count($rem ?: [])) {
-            Route::deletemass(
-                'rolepermission',
-                [
-                    'name' => array_values($rem),
-                    'roleID' => $this->get('id')
-                ]
-            );
-        }
+        // The insert runs first and throws when it fails, so a failure keeps
+        // the old rows, and nobody is refused between the two statements.
         if (count($add ?: [])) {
             $insert_values = [];
             foreach ($add as $permission) {
@@ -852,6 +845,18 @@ class Role extends FOGController
             (new RolePermissionManager())->insertBatch(
                 ['roleID', 'name'],
                 $insert_values
+            );
+        }
+        // The unique key ignores case: a name that differs only in case from
+        // an added one is the row that the insert just updated.
+        $rem = array_udiff($rem, $add, 'strcasecmp');
+        if (count($rem)) {
+            Route::deletemass(
+                'rolepermission',
+                [
+                    'name' => array_values($rem),
+                    'roleID' => $this->get('id')
+                ]
             );
         }
         // Only now is the list what the table holds for this object's own

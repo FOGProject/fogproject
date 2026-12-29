@@ -290,8 +290,8 @@ function ratchetExtraStates()
         ],
         'Role' => [
             'permissions' => [
-                ['permissions' => ['host.view', 'host.edit', '*']],
-                'the permission matrix with granted permissions'
+                ['permissions' => ['host.view', 'host.edit', 'location.view', '*']],
+                'the permission matrix with granted permissions, and one with no box'
             ],
             // The fake database holds no task types, so tasktype[] was never
             // drawn (#2748 slice 4c). A statement that holds the table name
@@ -2137,7 +2137,7 @@ foreach ($classes as $class => $model) {
         'Group' => ['andHosts', 'action', 'pmaddod', 'pmadd'],
         'RegProfile' => ['nextnumber', 'nextnumbershown'],
         // Slice 4c. tasktype[] is drawn only by the 'tasktypes' state.
-        'Role' => ['allperm', 'permission[]', 'tasktypeall', 'tasktype[]'],
+        'Role' => ['allperm', 'permission[]', 'nobox[]', 'tasktypeall', 'tasktype[]'],
         'User' => ['password', 'password_name', 'enabled']
     ][$class] ?? [] as $name) {
         $t->check(

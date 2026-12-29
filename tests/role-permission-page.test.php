@@ -332,12 +332,38 @@ $t->check(
 );
 $stay = 'This role also holds permissions that FOG does not know now, for example of a plugin that is off: ';
 $t->check('no sentence about unknown permissions for a role without one', false === strpos($page, $stay));
+$noBoxPage = $draw('rolePermission', ['host.view', 'host.gone', 'location.view', 'a<b.view', 'tasktype.1']);
 $t->check(
     'a held name with no box is named, and escaped',
-    false !== strpos(
-        $draw('rolePermission', ['host.view', 'host.gone', 'location.view', 'a<b.view']),
-        $stay . 'host.gone, location.view, a&lt;b.view. They stay.'
-    )
+    false !== strpos($noBoxPage, $stay . 'host.gone, location.view, a&lt;b.view. They stay.')
+);
+$posted = [];
+foreach (rolePageFind($xpath($noBoxPage), "//form[@id='role-permission-form']//input[@name='nobox[]']") as $input) {
+    $posted[] = $input->getAttribute('type') . ' ' . $input->getAttribute('value')
+        . ($input->hasAttribute('data-fog-no-field') ? '' : ' no opt-out');
+}
+$t->check(
+    'and the form posts it [' . implode(', ', $posted) . ']',
+    ['hidden host.gone', 'hidden location.view', 'hidden a<b.view'] === $posted
+);
+
+// A translation can give two sections one name. Both keep their areas.
+eval(
+    'class RolePageGroups {'
+    . ' const AREA_GROUPS = [["host"], ["image"]];'
+    . ' static function _menuSections() { return ['
+    . '["label" => "Same", "nodes" => ["host"]],'
+    . '["label" => "Same", "nodes" => ["image"]],'
+    . '["label" => "Same", "nodes" => null]]; }'
+    . FogTestHarness::liftMethod(
+        dirname(__DIR__) . '/packages/web/src/Pages/RoleManagement.php',
+        '_areaGroups'
+    ) . '}'
+);
+$got = \call_user_func(['RolePageGroups', '_areaGroups'], ['host', 'image', 'madeup']);
+$t->check(
+    'two sections with one name keep the areas of both: ' . json_encode($got),
+    ['Same' => ['host', 'image', 'madeup']] === $got
 );
 
 // ---------------------------------------------------------------------------

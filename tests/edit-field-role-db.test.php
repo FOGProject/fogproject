@@ -481,6 +481,76 @@ foreach (
     $got = $post($held, $ticked);
     $t->check("no box: $what [$got]", '202  ' . $want === $got);
 }
+// The plugin comes on while the page is open: location.view has a box now,
+// but this page never drew it. The form as rendered keeps it.
+$pluginOn = static function (array $held, array $change = []) use ($pdo) {
+    efoSeed($pdo, $held);
+    $fields = efdDefaults(efdElements(efdGeneralForm(efoTab('role-permission'))));
+    $fields['fog_base'] = json_encode(efdBaseline(EfoPage::class, 'role'));
+    $registry = \FOG\Auth\Authorization::registry();
+    $registry['location'] = ['view', 'edit'];
+    FogTestHarness::setStatic('Authorization', '_registry', $registry);
+    list($status, $error) = efoPost('role-permission', array_filter($change + $fields));
+
+    return $status . ' ' . $error . ' ' . implode(',', efoPerms($pdo));
+};
+foreach (
+    [
+        'an Update with no click keeps it' => [['host.view', 'location.view'], [], 'host.view,location.view'],
+        'so does an Update of another area' => [
+            ['host.view', 'location.view'], ['permission[]' => ['image.view']], 'image.view,location.view'
+        ],
+        'a forged nobox[] adds nothing' => [
+            ['host.view'], ['nobox[]' => ['*', 'user.*', 'user.edit', 'location.view', 'tasktype.*', 'tasktype.1']], 'host.view'
+        ],
+        'also when the posted baseline claims that the role holds them' => [
+            ['host.view'],
+            [
+                'nobox[]' => ['*', 'user.*', 'user.edit', 'location.view'],
+                'fog_base' => json_encode([
+                    'node' => 'role', 'id' => 1,
+                    'lists' => ['permissions' => ['*', 'user.*', 'user.edit', 'location.view', 'host.view']]
+                ])
+            ],
+            'host.view'
+        ],
+        'nobox[] does not keep host.* as such' => [
+            ['host.*'], ['nobox[]' => ['host.*']], $hostList
+        ],
+        'Administrator wins over nobox[]' => [['host.view', 'location.view'], ['allperm' => '1'], '*'],
+    ] as $what => list($held, $change, $want)
+) {
+    $got = $pluginOn($held, $change);
+    $t->check("no box, and the plugin comes on: $what [$got]", '202  ' . $want === $got);
+}
+
+// The save inserts before it deletes: a failed insert keeps the old rows.
+efoSeed($pdo, ['host.view']);
+$pdo->exec(
+    "CREATE TRIGGER `efo_no_insert` BEFORE INSERT ON `rolePermissions` FOR EACH ROW SIGNAL SQLSTATE '45000'"
+);
+$threw = false;
+try {
+    $role = new \FOG\Items\Role(1);
+    $role->get('permissions');
+    $role->set('permissions', ['image.view'])->save();
+} catch (\Exception $e) {
+    $threw = true;
+}
+$pdo->exec('DROP TRIGGER `efo_no_insert`');
+$t->check(
+    'a failed insert is reported, and leaves the old rows [' . implode(',', efoPerms($pdo)) . ']',
+    $threw && ['host.view'] === efoPerms($pdo)
+);
+// The unique key ignores case, so this insert updates the row it replaces.
+efoSeed($pdo, ['Host.View']);
+$role = new \FOG\Items\Role(1);
+$role->get('permissions');
+$role->set('permissions', ['host.view'])->save();
+$t->check(
+    'a name that changes only its case stays [' . implode(',', efoPerms($pdo)) . ']',
+    ['host.view'] === efoPerms($pdo)
+);
 // The boxes that the Maintainer button ticks, posted as the browser does.
 // role-permission-page.test.php pins the list itself.
 efoSeed($pdo, []);
