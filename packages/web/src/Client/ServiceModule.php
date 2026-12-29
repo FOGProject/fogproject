@@ -27,6 +27,26 @@ use FOG\Router\Route;
 class ServiceModule extends FOGClient
 {
     /**
+     * The answer that FOGClient asks every module for.
+     *
+     * It is one word, so it goes out as an exception: FOGClient prints that in
+     * the form of the request, as it does for its own `#!ng` and `#!nh`.
+     *
+     * @throws \Exception always, with the answer
+     *
+     * @return void
+     */
+    public function json()
+    {
+        try {
+            $this->send();
+        } catch (\Exception $e) {
+            $this->send = $e->getMessage();
+        }
+        $this->send = trim($this->send);
+        throw new \Exception($this->send);
+    }
+    /**
      * Creates the send string and stores to send variable
      *
      * @return void
