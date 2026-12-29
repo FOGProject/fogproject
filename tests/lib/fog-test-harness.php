@@ -174,9 +174,13 @@ class FogFakePdo
         return $this->prepare($sql);
     }
 
-    /** The tasking fixtures put every image on a legacy storage node. */
+    /** The tasking fixtures put every image on a legacy storage node, and none moves. */
     public function legacyPlacementStatement($sql): ?FogFakeStatement
     {
+        // Image::assertNoneMoving() and the path check of Image::save() (#3128).
+        if (false !== strpos($sql, 'FROM `imageOnNode` WHERE `ionMoving` = 1')) {
+            return new FogFakeStatement([], $this->bindLog, $sql);
+        }
         if (false === strpos($sql, 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ?')) {
             return null;
         }
@@ -190,6 +194,7 @@ class FogFakePdo
             'legacyFtpPath' => '/images',
             'isExternal' => 0,
             'imageID' => null,
+            'moving' => null,
             'defaultPath' => null,
         ]], $this->bindLog, $sql);
     }

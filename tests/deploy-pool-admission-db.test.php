@@ -170,6 +170,12 @@ $offText = 'The image img1 cannot be deployed. Its storage pool /pool on the sto
 $recordedText = 'The image img1 cannot be deployed. The disk of its storage pool /pool on the storage node n1 was not mounted at the last check, '
     . 'and no other storage node can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.';
 $goneText = 'The image img1 cannot be deployed. The disk of its storage pool ' . $work . '/pool on the storage node n1 is not mounted, and no other storage node can serve it.';
+// The fence of image 1 on one node (#3128).
+$move = static function (int $node = 1) use ($pdo): void {
+    $pdo->exec("UPDATE `imageOnNode` SET `ionMoving` = 1 WHERE `ionImageID` = 1 AND `ionNodeID` = $node");
+};
+$movingText = 'The image img1 cannot be deployed now. FOG moves its files to another storage pool on the storage node n1, and no other storage node can serve it. '
+    . 'Try again when the move is done.';
 
 // ------------------------------------------------------- 1. The question
 
@@ -231,9 +237,21 @@ $cases = [
         $record(1, '/images', 'ffff-0000');
         $record(2, '/images', 'ffff-0000');
     }],
-    'the image moves' => [null, static function () use ($pdo, $off) {
+    'the image moves' => [$movingText, static function () use ($pdo, $off) {
         $off();
         $pdo->exec('UPDATE `imageOnNode` SET `ionMoving` = 1');
+    }],
+    'the image moves on one node' => [null, static function () use ($move) {
+        $move();
+    }],
+    'the image moves on one node, and the other node is off' => [$movingText, static function () use ($move, $pdo) {
+        $move();
+        $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 2");
+    }],
+    'the image moves out of the folder of the node itself' => [$movingText, static function () use ($move, $off, $pdo) {
+        $move();
+        $off('20');
+        $pdo->exec("UPDATE `storageNodePaths` SET `snpPath` = '/images', `snpFtpPath` = '/images', `snpDefault` = 1 WHERE `snpID` = 10");
     }]
 ];
 foreach ($cases as $what => list($text, $change)) {
@@ -284,6 +302,20 @@ $got = $ask();
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 $shortText = 'The image img1 cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.';
 $t->check('no name for a user who cannot see the node: ' . json_encode($got), $refused($shortText) === $got);
+$move();
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.task']]);
+$got = [$ask(), $thrown(static function () {
+    StoragePaths::assertDeployableFrom(new Image(1), new StorageNode(1), null);
+}), $thrown(static function () {
+    StoragePaths::assertMulticast(new Image(1), 1);
+})];
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+$t->check('an image that moves, and no name for that user: ' . json_encode($got), [
+    $refused('The image img1 cannot be deployed now. FOG moves its files to another storage pool, and no other storage node can serve it. Try again when the move is done.'),
+    $refused('The image img1 cannot be deployed now. FOG moves its files to another storage pool, and no other storage node for this host can serve it. Try again when the move is done.'),
+    $refused('The image img1 cannot be deployed now. FOG moves its files to another storage pool on the storage node that sends the multicast. Try again when the move is done.')
+] === $got);
+$pdo->exec('UPDATE `imageOnNode` SET `ionMoving` = 0');
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User());
 $service = $ask();
 // logFault() never creates its directory; the installer does.
@@ -423,6 +455,44 @@ foreach (['a multicast of one host', 'a multicast of a group', 'a session of the
         $t->check("$what, only the pool $ids off: " . json_encode($got), $want === ($got[2] ?? null) && (null === $want) === ($before !== $written()));
     }
 }
+// The same for an image that moves (#3128).
+$moveSendText = 'The image img1 cannot be deployed now. Multicast sends from the storage node n1, and FOG moves the files of the image to another storage pool there. '
+    . 'Try again when the move is done.';
+foreach ($sends as $what) {
+    foreach ([1 => $moveSendText, 2 => null] as $node => $want) {
+        $seed();
+        $move($node);
+        $before = $written();
+        $got = $thrown($writers[$what]);
+        $t->check("$what, the image moves on node $node: " . json_encode($got), $want === ($got[2] ?? null) && (null === $want) === ($before !== $written()));
+    }
+}
+foreach (['a host', 'a schedule that comes due', 'a task record', 'a group'] as $what) {
+    $seed();
+    $busy();
+    $move();
+    $got = $thrown($writers[$what]);
+    // The boot chooses the node of a group task and of a task record.
+    $t->check("$what, the image moves on node 1: node 2 can serve: " . json_encode([$got, $nodeOf()]), null === $got
+        && (in_array($what, ['a group', 'a task record'], true) || 2 === $nodeOf()));
+    $seed();
+    $move();
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 2");
+    $before = $written();
+    $got = $thrown($writers[$what]);
+    $t->check("$what, the image moves on node 1, and node 2 is off: " . json_encode($got), $movingText === ($got[2] ?? '') && $before === $written());
+}
+$seed();
+$move();
+$got = $thrown(static function () {
+    StoragePaths::assertDeployableFrom(new Image(1), new StorageNode(1), null);
+});
+$t->check('a location that names the node where the image moves: ' . json_encode($got), $refused(
+    'The image img1 cannot be deployed now. FOG moves its files to another storage pool on the storage node n1, and no other storage node for this host can serve it. '
+    . 'Try again when the move is done.'
+) === $got);
+$t->check('servableNodes leaves out the node where the image moves', [2] === StoragePaths::servableNodes(1, [2, 1]));
+$t->check('isPartlyServed sees that the image moves', StoragePaths::isPartlyServed(new Image(1)) && !StoragePaths::isPartlyServed(new Image(2)));
 $seed();
 $off('10');
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '1' WHERE `ngmID` = 2");
@@ -480,8 +550,12 @@ $off('10');
 FogTestHarness::callStatic('FOGBase', 'setSetting', [DeployPolicy::SETTING, DeployPolicy::REQUIRE]);
 $isRequired = DeployPolicy::isRequired();
 $got = $ask();
+$seed();
+$move();
+$gotMoving = $ask();
 FogTestHarness::callStatic('FOGBase', 'setSetting', [DeployPolicy::SETTING, DeployPolicy::OFF]);
 $t->check('Require Verified, and the node that can serve has no verified copy: ' . json_encode([$isRequired, $got]), $isRequired && $refused($offText) === $got);
+$t->check('Require Verified, the image moves, and the other copy is not verified: ' . json_encode($gotMoving), $isRequired && $refused($movingText) === $gotMoving);
 
 // ------------------------------------------------------------ 3. The API
 
@@ -510,6 +584,29 @@ foreach ([
             $isOff
                 ? $status === $r['status'] && false !== strpos(stripslashes($r['body']), $wantText) && $before === $after
                 : $r['status'] < 300 && $before !== $after
+        );
+    }
+}
+
+// An image that moves on node 1 (#3128): node 2 serves it, or the answer says why.
+foreach ([
+    ['/fog/host/1/task', ['taskTypeID' => 1], 400], ['/fog/api/v1/host/1/task', ['taskTypeID' => 1], 400],
+    ['/fog/api/v2/hosts/1/tasks', ['taskTypeId' => 1], 422]
+] as list($uri, $body, $status)) {
+    $isV2 = false !== strpos($uri, '/v2/');
+    foreach (['on' => false, 'off' => true] as $switch => $isOff) {
+        $seed();
+        $busy();
+        $move();
+        $isOff && $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 2");
+        $before = $written();
+        $r = wsafeRequest(__FILE__, $db, 'POST', $uri, (string)json_encode($body), $isV2 ? $v2 : [], !$isV2);
+        $after = $written();
+        $t->check(
+            "POST $uri, the image moves on node 1, node 2 $switch: " . $r['status'] . ' ' . json_encode([$after, $nodeOf()]) . ' ' . substr($r['body'], 0, 500),
+            $isOff
+                ? $status === $r['status'] && false !== strpos(stripslashes($r['body']), $movingText) && $before === $after
+                : $r['status'] < 300 && $before !== $after && 2 === $nodeOf()
         );
     }
 }

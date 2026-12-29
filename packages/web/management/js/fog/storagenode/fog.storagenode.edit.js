@@ -298,30 +298,68 @@
 
     // ----------------------------------------------------
     // SHARES TAB (#3818)
-    // Each button posts the rev that the page shows, and the server records
-    // the wish only while the share still has that rev. The page reloads so
-    // the table shows the stored rows. The hash brings it back to this tab,
-    // and the link on another record of the same machine has it too.
+    // A button posts the rev that the page shows for each selected share, and
+    // the server records the wish only while the share still has that rev. The
+    // page reloads so the table shows the stored rows. The hash brings it back
+    // to this tab, and the link on another record of the same machine has it
+    // too.
     var sharesHash = '#storagenode-shares',
         poolsHash = '#storagenode-pools';
 
-    // Delegated: the list can take a row out of the page.
-    $(sharesHash).on('click', '.node-share-switch', function() {
-        var button = $(this),
-            shareButtons = $(sharesHash).find('.node-share-switch');
-        shareButtons.prop('disabled', true);
-        $.apiCall('POST', pinBase + 'switchshare&id=' + Common.id, {
-            share: button.attr('data-share'),
-            rev: button.attr('data-rev'),
-            want: button.attr('data-want')
-        }, function(err) {
-            shareButtons.prop('disabled', false);
-            if (err) {
-                return;
-            }
-            reloadOnTab(sharesHash);
+    function setupShares(buttons) {
+        var busy = false,
+            actions = $.registerRowActions($('#storagenodeSharesTable'), buttons.map(function() {
+                var button = $(this);
+                return {button: button, takes: isOther(button.attr('data-want')), hint: button.attr('data-none')};
+            }).get(), function() {
+                return busy;
+            });
+
+        // A share that has the wanted value already is not sent.
+        function isOther(want) {
+            return function(tr) {
+                return $(tr).attr('data-now') !== want;
+            };
+        }
+
+        buttons.on('click', function() {
+            var button = $(this),
+                want = button.attr('data-want'),
+                shares = actions.rows(isOther(want)).nodes().toArray();
+            busy = true;
+            actions.sync();
+            $.postForRows({
+                url: pinBase + 'switchshare&id=' + Common.id,
+                rows: shares,
+                body: function(tr) {
+                    return {share: $(tr).attr('data-share'), rev: $(tr).attr('data-rev'), want: want};
+                },
+                texts: button,
+                name: function(tr) {
+                    return $(tr).attr('data-share');
+                },
+                each: function(tr, reason) {
+                    // For a page that stays.
+                    if (reason === '') {
+                        $(tr).attr('data-now', want);
+                    }
+                },
+                done: function(refused, cut) {
+                    busy = false;
+                    actions.sync();
+                    // With no answer from the server, a reload can lose the page.
+                    if (!cut) {
+                        reloadOnTab(sharesHash);
+                    }
+                }
+            });
         });
-    });
+    }
+
+    // Only a user who may turn the shares on or off has the buttons.
+    if ($('#storagenode-shares-off').length) {
+        setupShares($('#storagenode-shares-off, #storagenode-shares-on'));
+    }
 
     function reloadOnTab(hash) {
         history.replaceState(history.state, '', hash);
@@ -719,51 +757,124 @@
     // rows are only true for the moment that FOG reads the folders, so the page
     // has none at first, and an old one never stays after a failed request.
     function setupStores(card) {
-        var body = $('#storagenode-stores-table tbody'),
+        var node = $('#storagenode-stores-table'),
             refresh = $('#storagenode-stores-refresh'),
             status = $('#storagenode-stores-status'),
             modal = $('#storagenode-store-modal'),
             renew = $('#storagenode-store-renew'),
+            same = $('#storagenode-store-same'),
             reading = false,
-            store = null;
+            // True from the click in the dialog until the last answer.
+            renewing = false,
+            run = null,
+            // The folders in the dialog that need a new ID.
+            stores = [],
+            actions = $.registerRowActions(node, [{
+                button: $('#storagenode-stores-new'),
+                takes: canRenew,
+                hint: $('#storagenode-stores-new').attr('data-none')
+            }], isBusy);
+
+        function isBusy() {
+            return reading || renewing;
+        }
+        function canRenew(tr) {
+            return $(tr).attr('data-can-renew') === '1';
+        }
+        function syncStores() {
+            refresh.prop('disabled', isBusy());
+            actions.sync();
+        }
+        // Puts these rows in the list. The sort and the search stay.
+        function showRows(html) {
+            fogStartLists(card);
+            var table = node.DataTable();
+            // The table takes its first rows when its saved layout is here.
+            if (!table.ready()) {
+                node.one('init.dt', function() {
+                    setTimeout(function() {
+                        showRows(html);
+                    }, 0);
+                });
+                return;
+            }
+            table.clear().rows.add($('<tbody>').html(html).children().toArray()).draw();
+        }
 
         function readStores() {
-            if (reading) {
+            if (isBusy()) {
                 return;
             }
             reading = true;
-            refresh.prop('disabled', true);
-            body.find('button').prop('disabled', true);
+            syncStores();
             status.text(card.data('reading'));
             poolAsk('storestate', {}, function(err, answer) {
                 var isRead = !err && !!answer && typeof answer.rows === 'string';
                 reading = false;
-                refresh.prop('disabled', false);
-                body.html(isRead ? answer.rows : '');
+                showRows(isRead ? answer.rows : '');
+                syncStores();
                 status.text(isRead ? '' : card.data('noAnswer'));
             });
         }
 
-        body.on('click', '.storagenode-store-new', function() {
-            // attr() and not data(), which reads some IDs as a number.
-            store = {
-                folder: $(this).attr('data-folder'),
-                record: $(this).attr('data-record'),
-                live: $(this).attr('data-live')
-            };
-            $('#storagenode-store-folder').text(store.folder);
+        // Shows each folder of these rows, with its state.
+        function fillFolders(target, trs) {
+            target.empty().append(trs.map(function(tr) {
+                return $('<li></li>').text($(tr).attr('data-folder') + ' (' + $(tr).attr('data-state') + ')');
+            }));
+        }
+
+        $('#storagenode-stores-new').on('click', function() {
+            var trs = actions.rows().nodes().toArray(),
+                others = trs.filter(function(tr) {
+                    return !canRenew(tr);
+                });
+            trs = trs.filter(canRenew);
+            stores = trs.map(function(tr) {
+                // attr() and not data(), which reads some IDs as a number.
+                return {
+                    folder: $(tr).attr('data-folder'),
+                    record: $(tr).attr('data-record'),
+                    live: $(tr).attr('data-live')
+                };
+            });
+            fillFolders($('#storagenode-store-folders'), trs);
+            fillFolders(same.find('ul'), others);
+            same.toggleClass('d-none', !others.length);
+            renew.prop('disabled', false);
             modal.modal('show');
         });
         renew.on('click', function() {
+            renewing = true;
             renew.prop('disabled', true);
-            // A refusal says that the list is old, so it is read again too.
-            $.apiCall('POST', pinBase + 'storenew&id=' + Common.id, store, function(err) {
-                renew.prop('disabled', false);
-                $.hideModal(modal);
-                if (!isAborted(err)) {
-                    readStores();
+            syncStores();
+            run = $.postForRows({
+                url: pinBase + 'storenew&id=' + Common.id,
+                rows: stores,
+                body: function(store) {
+                    return store;
+                },
+                texts: renew,
+                name: function(store) {
+                    return store.folder;
+                },
+                done: function() {
+                    renewing = false;
+                    syncStores();
+                    $.hideModal(modal);
+                    // A refusal says that the list is old, so it is read again
+                    // too. Not for a person who leaves the page.
+                    if (!$.pageLoading()) {
+                        readStores();
+                    }
                 }
             });
+        });
+        // Cancel: the folders that are not asked for yet stay as they are.
+        modal.on('hide.bs.modal', function() {
+            if (run) {
+                run.stop();
+            }
         });
         refresh.on('click', readStores);
         $('a[data-bs-toggle="tab"][href="' + poolsHash + '"]').on('shown.bs.tab', readStores);

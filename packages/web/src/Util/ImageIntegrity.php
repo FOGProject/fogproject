@@ -165,6 +165,23 @@ class ImageIntegrity extends FOGBase
         self::EXPIRED => 'warning'
     ];
     /**
+     * The FROM of every copy an image has: each storage node of each storage
+     * group of the image, with its verification row, if any.
+     *
+     * @var string
+     */
+    const COPIES = 'FROM `imageGroupAssoc` '
+        . 'JOIN `images` ON `images`.`imageID` = '
+        . '`imageGroupAssoc`.`igaImageID` '
+        . 'JOIN `nfsGroups` ON `nfsGroups`.`ngID` = '
+        . '`imageGroupAssoc`.`igaStorageGroupID` '
+        . 'JOIN `nfsGroupMembers` ON '
+        . '`nfsGroupMembers`.`ngmGroupID` = `nfsGroups`.`ngID` '
+        . 'LEFT OUTER JOIN `imageVerifications` ON '
+        . '`imageVerifications`.`ivImageID` = `images`.`imageID` '
+        . 'AND `imageVerifications`.`ivNodeID` = '
+        . '`nfsGroupMembers`.`ngmID` ';
+    /**
      * The name a state shows, translated.
      *
      * @param string $state One of the keys of STATES.
@@ -466,6 +483,32 @@ class ImageIntegrity extends FOGBase
     }
 
     /**
+     * How many images have a copy that derive() calls Failed or Unavailable,
+     * on an enabled storage node, counted in SQL (#4370).
+     *
+     * A failed copy of an older generation is Stale, so it does not count.
+     *
+     * @param string $and The Route::visibleSql('image') fragment, or ''.
+     *
+     * @return int|null null when the query failed
+     */
+    public static function damagedCount(string $and): ?int
+    {
+        $total = self::$DB->query(
+            'SELECT COUNT(DISTINCT `images`.`imageID`) AS `total` '
+            . self::COPIES
+            . "WHERE `nfsGroupMembers`.`ngmIsEnabled` = '1' "
+            . 'AND (`imageVerifications`.`ivState` = :unavailable '
+            . 'OR (`imageVerifications`.`ivState` = :failed '
+            . 'AND `imageVerifications`.`ivGeneration` = `images`.`imageGeneration`))'
+            . $and,
+            [],
+            [':unavailable' => self::UNAVAILABLE, ':failed' => self::FAILED]
+        )->fetch()->get('total');
+
+        return self::$DB->error ? null : (int)$total;
+    }
+    /**
      * The verification of each storage node of each matching image.
      *
      * Named columns only: `nfsGroupMembers` carries the node's credentials
@@ -507,17 +550,7 @@ class ImageIntegrity extends FOGBase
                 ? ', `imageVerifications`.`ivFailures` AS `failures`, '
                     . '`imageVerifications`.`ivMessage` AS `message` '
                 : '')
-            . 'FROM `imageGroupAssoc` '
-            . 'JOIN `images` ON `images`.`imageID` = '
-            . '`imageGroupAssoc`.`igaImageID` '
-            . 'JOIN `nfsGroups` ON `nfsGroups`.`ngID` = '
-            . '`imageGroupAssoc`.`igaStorageGroupID` '
-            . 'JOIN `nfsGroupMembers` ON '
-            . '`nfsGroupMembers`.`ngmGroupID` = `nfsGroups`.`ngID` '
-            . 'LEFT OUTER JOIN `imageVerifications` ON '
-            . '`imageVerifications`.`ivImageID` = `images`.`imageID` '
-            . 'AND `imageVerifications`.`ivNodeID` = '
-            . '`nfsGroupMembers`.`ngmID` '
+            . self::COPIES
             . 'WHERE ' . $where . ' '
             . 'ORDER BY ' . $order
             . '`nfsGroups`.`ngName` ASC, `nfsGroupMembers`.`ngmIsMasterNode` DESC, '

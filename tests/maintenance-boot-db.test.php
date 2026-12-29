@@ -414,9 +414,9 @@ $view = static function () use ($send): string {
     return $send('view', [], ['REQUEST_METHOD' => 'GET'])['body'];
 };
 $page = $view();
-$t->check('the page has one release button for the host, with its ID and MAC, and a dialog: ' . $page,
-    1 === preg_match_all('/<button class="btn btn-danger float-start maintenance-release" type="button"'
-        . ' data-id="' . $host . '" data-mac="[0-9a-f:]{17}">/', $page)
+$t->check('the row of the host has its ID and MAC, and the page has one release button and a dialog: ' . $page,
+    1 === preg_match_all('/<tr data-id="' . $host . '" data-mac="[0-9a-f:]{17}">/', $page)
+    && 1 === substr_count($page, '<button id="maintenanceRelease" class="btn btn-danger float-start"')
     && false !== strpos($page, 'id="maintenanceHosts"') && false !== strpos($page, 'id="maintenanceReleaseModal"')
     && false !== strpos($page, 'id="confirmMaintenanceRelease"'));
 // disableFormDefaults() stops the submit of every form, so a form sends nothing.
@@ -470,7 +470,7 @@ $pdo->exec("UPDATE hosts SET hostMaintenanceOnly = 0 WHERE hostID IN ($others)")
 $page = $view();
 $pdo->exec("UPDATE hosts SET hostMaintenanceOnly = 1 WHERE hostID IN ($others)");
 $t->check('an empty list keeps the element that the script replaces: ' . $page,
-    false !== strpos($page, 'id="maintenanceHosts"') && false === strpos($page, 'maintenance-release'));
+    false !== strpos($page, 'id="maintenanceHosts"') && false === strpos($page, 'id="maintenanceRelease"'));
 
 /*
  * 7. A reservation that lands after the owner check of a new host and before
