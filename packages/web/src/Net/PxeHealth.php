@@ -236,13 +236,8 @@ final class PxeHealth
             && 1 === preg_match('/[A-Za-z]/', (string)end($labels));
     }
     /**
-     * The curl options of the menu request. The request must look like an
-     * iPXE client: no session cookie. FOGURLRequests sends the session
-     * cookie to this server's own host, and boot.php would then wait on the
-     * session lock that the page request holds, so a healthy server would
-     * time out. An empty CURLOPT_COOKIE stops it, because the class sets the
-     * cookie only when none is given. The TLS rule is not set here: it is
-     * FOGURLRequests'.
+     * The curl options of the menu request. The TLS rule is not set here: it is
+     * FOGURLRequests', which also sends no session cookie, as an iPXE client.
      *
      * CURLOPT_RETURNTRANSFER is false, and listed before the write function.
      * The class defaults it to true, and in curl's return mode the write
@@ -261,7 +256,6 @@ final class PxeHealth
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 5,
             CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_COOKIE => '',
             CURLOPT_RETURNTRANSFER => false,
             CURLOPT_WRITEFUNCTION => $write,
         ];

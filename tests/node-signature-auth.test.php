@@ -670,9 +670,8 @@ foreach (['freespace.php', 'hw.php'] as $statusFile) {
 /*
  * 5. The sending side signs FOG's own hosts and nobody else's.
  *
- * Same reasoning as the session cookie and the CSRF token beside it: this is
- * a credential, and a credential handed to api.github.com is a credential
- * given away. isFogHost() is the one answer all three key off.
+ * The signature is a credential, and a credential handed to api.github.com is
+ * a credential given away. isFogHost() decides it, as it does the TLS rule.
  */
 $requests = (string)file_get_contents(
     'packages/web/src/Net/FOGURLRequests.php'

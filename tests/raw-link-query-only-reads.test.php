@@ -39,6 +39,8 @@ $known = [
     'Items/Image.php' => 1,
     // sprintf('SELECT ...').
     'Router/V2Entity.php' => 1,
+    // _rows(): each caller gives it a SELECT text.
+    'Util/StoreUser.php' => 1,
 ];
 
 $t->check('the rule finds a write', 1 === preg_match($call, '$pdo->query("DELETE FROM `x`")'));

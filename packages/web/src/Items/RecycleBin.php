@@ -450,6 +450,23 @@ class RecycleBin extends FOGBase
     }
 
     /**
+     * Each image in Recently Deleted, with the place of its files (#4177).
+     *
+     * @param array $read as for itemNeedingAt()
+     *
+     * @throws \Exception as itemNeedingAt() does without $skipLost
+     *
+     * @return array[] each 'id', 'name', 'path' (as plainPath()), 'stored' and
+     *                 'groups' (IDs, also of groups that are gone)
+     */
+    public static function images(array &$read): array
+    {
+        $read += ['image' => []];
+        self::_readNeeds('image', $read['image'], false);
+        return array_values($read['image']);
+    }
+
+    /**
      * The objects of a type that came back from Recently Deleted since a time
      * (#3781). The audit log says so: a restore that cannot write its row there
      * restores nothing (_auditGeneric()).

@@ -1661,13 +1661,20 @@ class Image extends FOGController
      * with no ID counts only beside the folder of another image. While a
      * capture lands, it can be the only old copy of that image.
      *
+     * The two ID files of an image store that is in the folder (StoreId) are
+     * FOG's: a copy would name another folder, and the store needs its own.
+     *
      * @param array $folders see insideFolder()
      *
      * @return string[] without anchors, for a regex between two slashes
      */
     public static function foreignPatterns(array $folders): array
     {
-        $patterns = ['([^\/]+\/)*?[^\/]+' . self::keptPattern(true)];
+        $patterns = [
+            '([^\/]+\/)*?[^\/]+' . self::keptPattern(true),
+            '([^\/]+\/)*?' . preg_quote(\FOG\Util\StoreId::FILE, '/'),
+            '([^\/]+\/)*?' . preg_quote(\FOG\Util\StoreId::COPY, '/')
+        ];
         foreach ($folders as $folder) {
             $patterns[] = preg_quote(StorageNode::plainPath((string)$folder), '/') . '(' . self::keptPattern() . ')?';
         }

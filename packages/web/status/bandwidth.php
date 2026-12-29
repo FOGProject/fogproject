@@ -96,7 +96,10 @@ if (count($interface) < 1) {
     include '../commons/base.inc.php';
     ignore_user_abort(true);
     set_time_limit(0);
-    FOGCore::checkAuthAndCSRF();
+    // The dashboard asks through the server, which signs the request (#4294).
+    if (!FOGCore::validNodeSignature()) {
+        FOGCore::checkAuthAndCSRF();
+    }
     // Find our server address
     $srvAddr = $_SERVER['SERVER_ADDR'];
     // If accessed by hostname resolve to ip

@@ -734,6 +734,11 @@ return [
     // first report as an offer, and a user who accepts it. The table is new, so
     // there is nothing to sweep.
     ['child' => 'nodeSshKnownKeys', 'column' => 'nskNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 41],
+    // The store ID that FOG read in a folder of a node (gh4177-image-stores,
+    // #4177). CASCADE: a place means nothing without its node. `work`, so
+    // Recently Deleted does not keep them: FOG reads the folder again. The
+    // table is new, so there is nothing to sweep.
+    ['child' => 'imageStorePlaces', 'column' => 'ispNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 42],
     // The last Sync now of a sync item on a storage node (gh3848-sync-now,
     // #3848). `work`, so Recently Deleted does not keep them: a restored item
     // or node must not start an old copy. A row with no source node does

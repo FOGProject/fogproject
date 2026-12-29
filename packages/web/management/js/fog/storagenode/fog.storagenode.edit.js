@@ -727,6 +727,67 @@
         setupPools();
     }
 
+    // ----------------------------------------------------
+    // IMAGE STORES CARD (#4177)
+    // On the same tab, also for a NAS node, which has no table of pools. The
+    // rows are only true for the moment that FOG reads the folders, so the page
+    // has none at first, and an old one never stays after a failed request.
+    function setupStores(card) {
+        var body = $('#storagenode-stores-table tbody'),
+            refresh = $('#storagenode-stores-refresh'),
+            status = $('#storagenode-stores-status'),
+            modal = $('#storagenode-store-modal'),
+            renew = $('#storagenode-store-renew'),
+            reading = false,
+            store = null;
+
+        function readStores() {
+            if (reading) {
+                return;
+            }
+            reading = true;
+            refresh.prop('disabled', true);
+            body.find('button').prop('disabled', true);
+            status.text(card.data('reading'));
+            poolAsk('storestate', {}, function(err, answer) {
+                var isRead = !err && !!answer && typeof answer.rows === 'string';
+                reading = false;
+                refresh.prop('disabled', false);
+                body.html(isRead ? answer.rows : '');
+                status.text(isRead ? '' : card.data('noAnswer'));
+            });
+        }
+
+        body.on('click', '.storagenode-store-new', function() {
+            // attr() and not data(), which reads some IDs as a number.
+            store = {
+                folder: $(this).attr('data-folder'),
+                record: $(this).attr('data-record'),
+                live: $(this).attr('data-live')
+            };
+            $('#storagenode-store-folder').text(store.folder);
+            modal.modal('show');
+        });
+        renew.on('click', function() {
+            renew.prop('disabled', true);
+            // A refusal says that the list is old, so it is read again too.
+            $.apiCall('POST', pinBase + 'storenew&id=' + Common.id, store, function(err) {
+                renew.prop('disabled', false);
+                $.hideModal(modal);
+                if (!isAborted(err)) {
+                    readStores();
+                }
+            });
+        });
+        refresh.on('click', readStores);
+        $('a[data-bs-toggle="tab"][href="' + poolsHash + '"]').on('shown.bs.tab', readStores);
+    }
+
+    // Only a user who may edit the node has the table.
+    if ($('#storagenode-stores-table').length) {
+        setupStores($('#storagenode-stores-card'));
+    }
+
     // Last: the tab asks for its data when it opens.
     if (location.hash === sharesHash || location.hash === poolsHash) {
         $('a[data-bs-toggle="tab"][href="' + location.hash + '"]').tab('show');

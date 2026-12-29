@@ -162,6 +162,10 @@ class Audit extends FOGBase
     const STORAGENODE_POOL_ADDED = 'storagenode.pool.added';
     const STORAGENODE_POOL_CHANGED = 'storagenode.pool.changed';
     const STORAGENODE_POOL_REMOVED = 'storagenode.pool.removed';
+    // An administrator took the folder of a node as a new image store (#4177).
+    // The subject is the node. The text names the folder, the old ID and the
+    // new one.
+    const STORAGENODE_STORE_RENEWED = 'storagenode.store.renewed';
     /*
      * Deploy by hardware model (#3584). A machine with no login started the
      * image of its model, or was refused one. The strings the machine

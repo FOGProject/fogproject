@@ -279,7 +279,7 @@ $t->check(
         && false !== strpos(
             $started[0],
             'mirror -c --parallel=20 -R -i "^(\\\\./)?setup\\\\.exe$" --ignore-time -vvv --exclude ".srvprivate" '
-                . '--exclude "(^|/)[.]fog-pools-[^/]*(/|$)" --no-symlinks "'
+                . '--exclude "(^|/)[.]fog-pools-[^/]*(/|$)" --exclude "(^|/)([.]fog-store-id|[.]fog-store-id[.]copy)/?$" --no-symlinks "'
         )
         && false !== strpos($started[0], '"' . $rmsn . '" "/opt/fog/snapins";exit')
 );

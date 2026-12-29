@@ -36,6 +36,7 @@ use FOG\Service\RemotePull;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
+use FOG\Util\StoreStates;
 use FOG\Util\VersionLabel;
 
 /**
@@ -2060,7 +2061,11 @@ class StorageNodeManagement extends FOGPage
             };
             $html .= '<tr>'
                 . '<td>' . $cell('name') . '</td>'
-                . '<td>' . ($cell('role_label') ?: $cell('role')) . '</td>'
+                // The name in the user's language: the node does not know it.
+                . '<td>' . (
+                    \Initiator::e(self::bootRoleLabels()[$text($row['role'] ?? '')] ?? '') ?:
+                    ($cell('role_label') ?: $cell('role'))
+                ) . '</td>'
                 . '<td>' . (
                     $cell('version') ?:
                     '<span class="text-muted">' . _('not readable') . '</span>'
@@ -2069,7 +2074,12 @@ class StorageNodeManagement extends FOGPage
                     $cell('release') ?:
                     '<span class="text-muted">' . $cell('note') . '</span>'
                 ) . '</td>'
-                . '<td>' . $cell('installed') . '</td>'
+                . '<td>' . (
+                    // In the time zone of the user. An older node sends no mtime.
+                    is_int($row['mtime'] ?? null) ?
+                    \Initiator::e(self::formatTime('@' . $row['mtime'], 'Y-m-d H:i:s')) :
+                    $cell('installed')
+                ) . '</td>'
                 . '</tr>';
         }
         return $html . '</tbody></table></div></div>';
@@ -2663,13 +2673,92 @@ class StorageNodeManagement extends FOGPage
         if ((int)$this->obj->get('isExternal')) {
             echo '<div class="card"><div class="card-body"><p class="mb-0">'
                 . _('A NAS node keeps one image folder.')
-                . '</p></div></div>';
+                . '</p></div></div>'
+                . self::_storesCard();
             return;
         }
         echo self::_poolsCard(
             StoragePools::listing((int)$this->obj->get('id')),
             (string)$this->obj->get('user')
-        );
+        ) . self::_storesCard();
+    }
+    /**
+     * The "Image stores" card and its modal (#4177). The script asks
+     * storestatePost() for the rows when the tab opens: they are only true for
+     * the moment that FOG reads the folders.
+     *
+     * @return string
+     */
+    private static function _storesCard(): string
+    {
+        $mayEdit = Authorization::can('storagenode.edit');
+        $html = '<div class="card" id="storagenode-stores-card" data-no-answer="' . \Initiator::e(_('The server gave no answer.'))
+            . '" data-reading="' . \Initiator::e(_('FOG reads the folders now.')) . '">'
+            . '<div class="card-header"><h4 class="card-title">' . _('Image stores') . '</h4></div>'
+            . '<div class="card-body">';
+        if (!$mayEdit) {
+            return $html . '<p class="mb-0">'
+                . _('Only a user who can edit this storage node sees the state of its image stores.')
+                . '</p></div></div>';
+        }
+        return $html . '<p class="form-text">'
+            . _('FOG gives each folder that holds images an ID. By this ID it sees that two storage nodes use one folder, and that a disk is not mounted.')
+            . '</p>'
+            . '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">'
+            . self::makeButton('storagenode-stores-refresh', _('Refresh'), 'btn btn-secondary btn-sm', 'type="button"')
+            . '<span class="text-muted" id="storagenode-stores-status" aria-live="polite"></span>'
+            . '</div>'
+            . '<div class="table-responsive"><table class="table table-bordered table-striped mb-0" id="storagenode-stores-table"><thead><tr>'
+            . '<th>' . _('Folder') . '</th>'
+            . '<th>' . _('State') . '</th>'
+            . (Authorization::can('*') ? '<th>' . _('Action') . '</th>' : '')
+            . '</tr></thead><tbody></tbody></table></div>'
+            . '</div></div>'
+            . (Authorization::can('*') ? self::_tabModal(
+                'storagenode-store-modal',
+                _('Use as a new image store'),
+                '<p class="text-break"><strong id="storagenode-store-folder"></strong></p><p class="mb-0">'
+                . _('Do this only when the disk of this folder is new, or when it was replaced. If the share is only not mounted now, FOG would take the empty folder for the image store, and a delete could remove images that another storage node still needs. Is the right disk mounted now?')
+                . '</p>',
+                self::makeButton('storagenode-store-renew', _('Use as a new image store'), 'btn btn-warning float-end', 'type="button"'),
+                'warning'
+            ) : '');
+    }
+    /**
+     * The rows of the "Image stores" card: HTML, and each value in it is
+     * escaped. The button has the state that the user sees, and storenewPost()
+     * refuses when it is another one by then.
+     *
+     * @param array[] $stores As StoreStates::listing() gives them.
+     *
+     * @return string
+     */
+    private static function _storeRows(array $stores): string
+    {
+        $mayAll = Authorization::can('*');
+        $rows = '';
+        foreach ($stores as $store) {
+            $rows .= '<tr><td class="text-break">' . \Initiator::e($store['folder']) . '</td><td>'
+                . '<span class="badge text-bg-' . $store['color'] . '">' . $store['label'] . '</span>';
+            foreach ($store['texts'] as $text) {
+                $rows .= '<br><small class="text-break">' . \Initiator::e($text) . '</small>';
+            }
+            $rows .= '</td>';
+            if ($mayAll) {
+                $rows .= '<td>' . ($store['canRenew'] ? self::makeButton(
+                    '',
+                    _('Use as a new image store'),
+                    'btn btn-warning btn-sm storagenode-store-new',
+                    'type="button"' . self::dataAttributes([
+                        'folder' => $store['folder'],
+                        'record' => $store['record'],
+                        'live' => $store['live']
+                    ])
+                ) : '') . '</td>';
+            }
+            $rows .= '</tr>';
+        }
+        return $rows;
     }
     /**
      * The two cards of the Storage Pools tab and its modals.
@@ -3320,14 +3409,67 @@ class StorageNodeManagement extends FOGPage
         });
     }
     /**
-     * Runs one of the pool subs and answers with JSON.
+     * Dispatch anchor for sub=storestate. A GET never does the work.
      *
-     * The sub takes storagenode.edit. StoragePools asks for the permission of
-     * the call itself, and for the scope of the node.
+     * @return void
+     */
+    public function storestate()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Reads the image stores of the node, and answers with the rows of the
+     * "Image stores" card (#4177). It takes the ID of the node only.
+     *
+     * @return void
+     */
+    public function storestatePost()
+    {
+        $this->_poolSub(_('Image Store Read Fail'), true, static function (int $id): array {
+            return ['rows' => self::_storeRows(StoreStates::listing($id))];
+        });
+    }
+    /**
+     * Dispatch anchor for sub=storenew. A GET never does the work.
+     *
+     * @return void
+     */
+    public function storenew()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Takes a folder of the node as a new image store (#4177).
+     *
+     * The sub takes storagenode.edit, and StoreStates::renew() takes full
+     * access, like a change of the address: it can end the protection of files.
+     * It is no API action, like accepthostkey: the safety is a person who knows
+     * which disk is mounted.
+     *
+     * @return void
+     */
+    public function storenewPost()
+    {
+        // True: it waits before it reads the folder again.
+        $this->_poolSub(_('Image Store Change Fail'), true, static function (int $id): array {
+            StoreStates::renew(
+                $id,
+                (string)self::rawRequestParam('folder', ''),
+                (string)self::rawRequestParam('record', ''),
+                (string)self::rawRequestParam('live', '')
+            );
+            return ['title' => _('Image Store Change Success'), 'msg' => _('FOG uses this folder as a new image store now.')];
+        });
+    }
+    /**
+     * Runs one of the pool or store subs and answers with JSON.
+     *
+     * The sub takes storagenode.edit. StoragePools or StoreStates asks for the
+     * permission of the call itself, and for the scope of the node.
      *
      * @param string   $failTitle The title of a refusal.
      * @param bool     $isRead    True for a call that waits for the node and
-     *                            changes nothing.
+     *                            uses no session.
      * @param callable $work      Gets the ID of the node. Returns the answer.
      *
      * @return void

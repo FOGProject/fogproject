@@ -298,6 +298,13 @@ $storageRequired = [
         'nskaddress' => true, 'nsktype' => true, 'nskalgo' => true,
         'nskfingerprint' => true, 'nsktime' => true
     ],
+    // Another raw-SQL store, not a model: StorePlaces::store() writes it with one
+    // INSERT that always names these columns (#4177). A place without its
+    // path or its ID would match no folder. So they stay bare on purpose.
+    'imagestoreplaces' => [
+        'isppath' => true, 'isppathdigest' => true, 'ispstoreid' => true,
+        'ispcheckedtime' => true
+    ],
     // Another raw-SQL store, not a model: ImageCopyWaitManager::store() writes
     // it with one INSERT that always names these columns (#4190). A wait
     // without its times has no age, and one without its reason says nothing.

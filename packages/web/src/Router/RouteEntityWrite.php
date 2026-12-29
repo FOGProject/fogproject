@@ -53,6 +53,7 @@ use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
+use FOG\Util\StoreClash;
 use FOG\Util\StoredSecret;
 use FOG\Util\UploadLimit;
 use FOG\Util\WimEdition;
@@ -2991,6 +2992,9 @@ final class RouteEntityWrite extends FOGBase
         try {
             $classname = strtolower($class);
             $classVars = RouteRead::_classVars($class);
+            if ('storagenode' === $classname) {
+                self::askStoreClash((int)$id);
+            }
             // If-Match: hold the object lock from before the load until the
             // save is done, so the compare below and the write are one step
             // (see ETag). No If-Match: no lock, the behavior of old.
@@ -3368,6 +3372,44 @@ final class RouteEntityWrite extends FOGBase
                 self::_fieldProblem('pass', 'validation.invalid', $error)
             );
         }
+    }
+    /**
+     * Asks the nodes whether this create or edit gives one image store to two
+     * storage groups (#4177). Call it before the transaction: it signs in to
+     * nodes. StoreClash keeps the answer, and StorageNode::save() refuses with
+     * it, so each other refusal of the request keeps its place.
+     *
+     * @param int   $id     the storage node, 0 for a new one
+     * @param int[] $allIDs each storage node that this request edits, in a bulk
+     *                      edit. A storage group in the body is that of all
+     *
+     * @return void
+     */
+    public static function askStoreClash(int $id, array $allIDs = []): void
+    {
+        $body = RouteRequest::_requestBody();
+        if (!is_object($body)) {
+            return;
+        }
+        $settings = array_filter(array_intersect_key((array)$body, array_flip(StoreClash::FIELDS)), 'is_scalar');
+        if ($id > 0) {
+            $text = static function (string $field) use ($settings): string {
+                return trim((string)($settings[$field] ?? ''));
+            };
+            $node = new StorageNode($id);
+            // The stored password never goes to a new target. The edit itself
+            // refuses this body too (_assertStorageNodePassword()).
+            if (!$node->isValid() || null !== $node->targetChangeRefusal(
+                '' === $text('pass'),
+                isset($settings['ip']) ? $text('ip') : $node->get('ip'),
+                isset($settings['user']) ? $text('user') : $node->get('user'),
+                $settings['sshport'] ?? $node->get('sshport'),
+                $node->get('ftpport')
+            )) {
+                return;
+            }
+        }
+        StoreClash::refusal($id, $settings, isset($settings['storagegroupID']) ? $allIDs : []);
     }
     /**
      * Refuses a storage node create or edit that sets another node's address.
@@ -4310,6 +4352,9 @@ final class RouteEntityWrite extends FOGBase
         try {
             $classname = strtolower($class);
             $classVars = RouteRead::_classVars($class);
+            if ('storagenode' === $classname) {
+                self::askStoreClash(0);
+            }
             // One transaction for every write: a refusal at any step leaves
             // nothing stored (#3392).
             $id = self::$DB->retryTransaction(

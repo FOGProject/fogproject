@@ -312,7 +312,7 @@ foreach (['XMLHttpRequest', 'AjaxPageLink', '0'] as $with) {
     );
 }
 $t->check('failed read: the local login page gives the page too', $isPage($ask('node=home', [], '', 'management/login.php')));
-// FOGURLRequests reads status/*.php with the user's cookie and no header.
+// A script that calls these with the user's cookie, and without the header.
 foreach (['status/freespace.php', 'service/getversion.php'] as $file) {
     $r = $ask('', [], '', $file);
     $t->check(

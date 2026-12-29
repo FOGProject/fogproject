@@ -459,11 +459,23 @@ $t->check(
     'unavailable' === $r['state'] && 0 === $mf->replaced
         && 'The image folder resolves outside the storage path.' === $r['message']
 );
+// An image store can be in the folder of an image. Its ID is in no manifest, so
+// no pull copies it to another node (#4177).
+put($storage . '/real/imgA/.fog-store-id', str_repeat('a', 32), $old);
+put($storage . '/real/imgA/.fog-store-id.copy', str_repeat('a', 32), $old);
 $r = ImageVerify::verifyFolder(1, 17, 1, $storage . '/imgA', $storage, false, true, $mf);
 $t->check(
     'a symlinked folder that stays inside the storage path is verified',
     'verified' === $r['state'] && 1 === $mf->replaced
 );
+$t->check(
+    'the two ID files of an image store are not read as files of the image',
+    isset(FileHashFakes::$rows[FileHashFakes::key(1, $storage . '/imgA/d.img')])
+        && !isset(FileHashFakes::$rows[FileHashFakes::key(1, $storage . '/imgA/.fog-store-id')])
+        && !isset(FileHashFakes::$rows[FileHashFakes::key(1, $storage . '/imgA/.fog-store-id.copy')])
+);
+unlink($storage . '/real/imgA/.fog-store-id');
+unlink($storage . '/real/imgA/.fog-store-id.copy');
 $r = ImageVerify::verifyFolder(1, 17, 1, $storage, $storage, false, true, new FakeManifests());
 $t->check(
     'the storage path itself is not an image folder (R4)',

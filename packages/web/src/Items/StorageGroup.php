@@ -23,6 +23,7 @@ use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FosScriptStore;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoreClash;
 use FOG\Util\WimEdition;
 
 /**
@@ -762,11 +763,19 @@ class StorageGroup extends FOGController
      * @param array $addArray the nodes to add
      *
      * @throws \PDOException
+     * @throws \RuntimeException code 409 when a node uses the image store of a
+     *                           node of another storage group (#4177). A caller
+     *                           that opens a transaction asks
+     *                           StoreClash::moveRefusal() before it
      *
      * @return object
      */
     public function addNode($addArray)
     {
+        $refusal = StoreClash::moveRefusal((int)$this->get('id'), (array)$addArray);
+        if (null !== $refusal) {
+            throw new \RuntimeException($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+        }
         self::$DB->retryTransaction(function () use ($addArray): void {
             $nodes = $this->_lockNodes((array)$addArray);
             $moved = array_keys($nodes, false, true);

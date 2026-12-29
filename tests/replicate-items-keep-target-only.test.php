@@ -60,6 +60,9 @@ FileHashFakes::install();
 require_once $root . '/Service/FileHashCache.php';
 require_once $root . '/Util/SyncPathRules.php';
 require_once $root . '/Util/ImageChunker.php';
+// Only for StoreId::FILE.
+eval('namespace FOG\Base; abstract class FOGBase {}');
+require_once $root . '/Util/StoreId.php';
 
 $harness = "namespace FOGTest;\n"
     . "use FOG\\Service\\FileHashCache;\n"
