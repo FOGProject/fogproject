@@ -30,7 +30,9 @@ use FOG\Util\ImageMoveJob;
 use FOG\Util\StoragePaths;
 use FOG\Util\StorePlaces;
 
-$r = new IejRig('currentmove');
+// Real mounts need root in a namespace of its own. This file runs again there.
+$isInside = 'inside' === ($argv[1] ?? '');
+$r = new IejRig($isInside ? 'currentmovebind' : 'currentmove');
 $m = new MoveRig($r);
 $t = new FogChecks();
 
@@ -118,6 +120,22 @@ class CurrentMoveTestSsh extends IejSsh
     public static $onRename;
     /** @var callable|null runs once at the look for mounts, the last one before a rename */
     public static $onMounts;
+    /** @var callable|null runs once before a rename */
+    public static $beforeRename;
+    /** @var callable|null runs once before a start of the program */
+    public static $beforeStart;
+    /** @var callable|null runs once before a sync */
+    public static $beforeSync;
+    /** @var string[]|null the mount points of the node besides /. Null: the real ones */
+    public static $mounts = [];
+    /** @var string[] an SFTP path that is a mount of its own, so no link leads to another one */
+    public static $ownPaths = [];
+    /** @var string same: two folders are one; silent: no answer */
+    public static $same = '';
+    /** @var string fails, or leaves: it also leaves its folder */
+    public static $probe = '';
+    /** @var int the writes that were tried on the new disk */
+    public static $probes = 0;
     /** @var bool */
     public static $isSyncLost = false;
     /** @var string[] the renames that were done */
@@ -129,11 +147,31 @@ class CurrentMoveTestSsh extends IejSsh
     {
         self::reset();
         self::$hasProgram = true;
-        self::$status = self::$onRename = self::$onMounts = null;
+        self::$status = self::$onRename = self::$onMounts = self::$beforeRename = self::$beforeStart = self::$beforeSync = null;
         self::$isSilent = self::$isStopped = self::$hasMount = self::$isSyncLost = false;
-        self::$otherDisk = self::$rename = '';
-        self::$renames = self::$calls = [];
+        self::$otherDisk = self::$rename = self::$same = self::$probe = '';
+        self::$renames = self::$calls = self::$mounts = self::$ownPaths = [];
+        self::$probes = 0;
         WidSsh::$fail = '';
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    public static function probes(): int
+    {
+        return self::$probes;
+    }
+
+    /**
+     * Runs a function of a test once.
+     *
+     * @param-out null $run
+     */
+    private static function _once(?callable &$run): void
+    {
+        [$now, $run] = [$run, null];
+        null === $now || $now();
     }
 
     /**
@@ -165,6 +203,7 @@ class CurrentMoveTestSsh extends IejSsh
 
     public function startMove(string $token): void
     {
+        self::_once(self::$beforeStart);
         if (!self::$isStopped) {
             $this->_run('run', $token);
         } else {
@@ -187,7 +226,7 @@ class CurrentMoveTestSsh extends IejSsh
         $this->_run('stop', $token);
     }
 
-    public function moveFile(string $path, int $maxBytes): ?string
+    public function readSmallFile(string $path, int $maxBytes): ?string
     {
         MoveWrites::look();
         return is_file($path) && filesize($path) <= $maxBytes ? (string)file_get_contents($path) : null;
@@ -200,18 +239,43 @@ class CurrentMoveTestSsh extends IejSsh
 
     public function assertCurrentMoveMounts(string $root, string $folder): void
     {
-        if (null !== self::$onMounts) {
-            [$run, self::$onMounts] = [self::$onMounts, null];
-            $run();
-        }
+        self::_once(self::$onMounts);
         if (self::$hasMount) {
             throw new \RuntimeException('a mount');
         }
+        parent::assertCurrentMoveMounts($root, $folder);
+    }
+
+    public function isSameFolder(string $one, string $other): bool
+    {
+        MoveWrites::look();
+        if ('silent' === self::$same) {
+            throw new \RuntimeException('no answer about the folders');
+        }
+        clearstatcache();
+        return 'same' === self::$same || fileinode($one) === fileinode($other);
+    }
+
+    public function assertCurrentMoveWrites(string $folder): void
+    {
+        MoveWrites::look();
+        ++self::$probes;
+        if ('' !== self::$probe) {
+            // A try that was killed can leave its folder.
+            'leaves' === self::$probe && mkdir($folder);
+            throw new \RuntimeException('no write');
+        }
+        if ((!is_dir($folder) && !mkdir($folder)) || !rmdir($folder)) {
+            throw new \RuntimeException("no probe at $folder");
+        }
+        MoveWrites::wrote('probe');
     }
 
     public function syncCurrentMove(string ...$folders): void
     {
         MoveWrites::look();
+        self::_once(self::$beforeSync);
+        clearstatcache();
         foreach ($folders as $folder) {
             if (!is_dir($folder)) {
                 throw new \RuntimeException("no folder to sync: $folder");
@@ -226,9 +290,11 @@ class CurrentMoveTestSsh extends IejSsh
     {
         MoveWrites::look();
         if ('sftp_realpath' === $func) {
-            return dirname(self::$home) . '/home';
+            return '.' === $args[0] ? dirname(self::$home) . '/home'
+                : (in_array($args[0], self::$ownPaths, true) ? $args[0] : realpath($args[0]));
         }
         if ('sftp_rename' === $func) {
+            self::_once(self::$beforeRename);
             if ('refused' === self::$rename) {
                 return false;
             }
@@ -240,10 +306,7 @@ class CurrentMoveTestSsh extends IejSsh
         $done = parent::__call($func, $args);
         if ('sftp_rename' === $func && $done) {
             self::$renames[] = basename($args[0]) . ' > ' . basename($args[1]);
-            if (null !== self::$onRename) {
-                [$run, self::$onRename] = [self::$onRename, null];
-                $run();
-            }
+            self::_once(self::$onRename);
         }
         if ($done && in_array($func, ['sftp_rename', 'sftp_mkdir', 'sftp_rmdir'], true)) {
             MoveWrites::wrote($func);
@@ -254,6 +317,14 @@ class CurrentMoveTestSsh extends IejSsh
     public function sftpUrl($path)
     {
         MoveWrites::look();
+        if ('/proc/self/mountinfo' === $path && null !== self::$mounts) {
+            $table = dirname(self::$home) . '/mountinfo';
+            $lines = array_map(static function (string $mount): string {
+                return '1 0 0:1 / ' . strtr($mount, [' ' => '\040']) . " rw - ext4 /dev/x rw\n";
+            }, array_merge(['/'], self::$mounts));
+            file_put_contents($table, implode('', $lines));
+            return $table;
+        }
         return parent::sftpUrl($path);
     }
 
@@ -323,6 +394,36 @@ $request = static function (): void {
 $old = $m->from . '/win11';
 $new = $m->to . '/win11';
 
+// ==== The only copy, seen twice through a mount.
+if ($isInside) {
+    foreach ([0, 1] as $isStarted) {
+        $at('retiring');
+        $r->sql("UPDATE imageMoveJobs SET imjDeleting = $isStarted");
+        CurrentMoveTestSsh::$mounts = null;
+        $aside = $m->aside('old');
+        widRemove($new);
+        mkdir($new);
+        exec('mount --bind ' . escapeshellarg($aside) . ' ' . escapeshellarg($new) . ' 2>&1', $lines, $code);
+        $isMade = 0 === $code && MoveRig::isWhole($new);
+        $m->pass();
+        $t->check("retiring, delete started $isStarted: a bind mount of the old files at the image path keeps them: " . $m->reason(), $isMade
+            && 'retiring' === $m->state() && MoveRig::isWhole($aside) && [] === CurrentMoveTestSsh::$deletes
+            && false !== strpos($m->reason(), $new) && false !== strpos($m->reason(), "$aside can be the only copy. Do not delete it."));
+        exec('umount ' . escapeshellarg($new));
+    }
+    $t->finish();
+    exit(0);
+}
+exec('unshare -rm true 2>&1', $lines, $code);
+if (0 === $code) {
+    $lines = [];
+    exec('unshare -rm ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' inside 2>&1', $lines, $code);
+    $t->check('with real mounts: ' . implode(' / ', $lines), 0 === $code);
+} else {
+    echo 'SKIP a real bind mount: no namespace here (', implode(' ', $lines), ")\n";
+    $t->check('CI allows unshare', 'true' !== getenv('CI'));
+}
+
 // ==== Who may ask, and what a request refuses.
 $at('');
 NodeWrites::useForTest(null, true);
@@ -339,6 +440,12 @@ $refusals = [
     }, 'Choose a pool other than', static function (): void {
         ImageMoveJob::request(1, 1, MoveRig::FROM);
     }],
+    'a pool that is not there' => [static function (): void {
+    }, 'does not have the storage pool', static function (): void {
+        ImageMoveJob::request(1, 1, 999);
+    }],
+    'an external node' => [$sql("UPDATE nfsGroupMembers SET ngmIsExternal = '1' WHERE ngmID = 1"), 'external storage node'],
+    'a sync item in the image folder' => [$sql("INSERT INTO syncPaths (spName, spPath) VALUES ('Drivers', 'win11/drivers')"), 'overlaps the sync item Drivers'],
     'a node of another group' => [static function (): void {
     }, 'does not use this storage node', static function (): void {
         ImageMoveJob::request(1, 5, MoveRig::TO);
@@ -614,7 +721,16 @@ $rows = [
     }, 'staged', 'a mount'],
     'a new pool that is not mounted' => [$make['unmounted'], 'staged', '.mntcheck'],
     'a node that says nothing' => [$make['silent'], 'staged', 'gives no answer'],
-    'a node with no session' => [$make['no session'], 'staged', 'could not be reached']
+    'a node with no session' => [$make['no session'], 'staged', 'could not be reached'],
+    'a copy that runs again' => [static function (): void {
+        CurrentMoveTestSsh::$status = 'running';
+    }, 'staged', 'still runs'],
+    'a node that does not say whether the copy runs' => [static function (): void {
+        CurrentMoveTestSsh::$isSilent = true;
+    }, 'staged', 'does not say whether it runs'],
+    'a job folder that is gone' => [static function () use ($r): void {
+        widRemove($r->root . '/home/.fog-image-move');
+    }, 'switched', '']
 ];
 foreach ($rows as $what => list($do, $state, $text)) {
     $at('staged');
@@ -675,13 +791,18 @@ foreach (['queued', 'copying', 'staged', 'failed', 'switched', 'retiring'] as $s
         $isDeleted = !$isOldKept();
         $t->check("$state, the new folder is $answer: the old files " . ($isDeleted ? 'went' : 'stay') . ', now ' . $m->state(), 'right' === $answer
             ? $isAside === $isDeleted
-            // Before the switch a missing folder is the usual thing.
-            : ('missing' === $answer && !in_array($state, ['switched', 'retiring'], true)) || (!$isDeleted && (in_array($state, ['switched', 'retiring'], true)
-                // Changed ends the job, all others wait.
-                ? ('changed' === $answer ? '' === $m->state() && 0 === strpos($m->audit(), 'image.move.kept') && false !== strpos($m->audit(), $isAside ? '-old' : $old)
-                    : $state === $m->state() && '' !== $m->reason())
-                : 52 !== $m->pool())));
-        $t->check("$state, the new folder is $answer: a whole copy is recorded", 'right' !== $answer || $m->isRecordedWhole());
+            // Before the switch a missing folder is the usual thing: the move goes on.
+            : ('missing' === $answer && !in_array($state, ['switched', 'retiring'], true) && (!$isDeleted || $m->isRecordedWhole()))
+                || (!$isDeleted && (in_array($state, ['switched', 'retiring'], true)
+                    // Changed ends the job, all others wait.
+                    ? ('changed' === $answer ? '' === $m->state() && 0 === strpos($m->audit(), 'image.move.kept') && false !== strpos($m->audit(), $isAside ? '-old' : $old)
+                        : $state === $m->state() && '' !== $m->reason())
+                    : 52 !== $m->pool())));
+        // Before the switch the old copy is the recorded one. After it, an old
+        // copy goes only when the new one is right, so then that one is whole.
+        $t->check("$state, the new folder is $answer: a whole copy is there", 52 !== $m->pool()
+            ? MoveRig::isWhole($old) && $m->isRecordedWhole()
+            : $isOldKept() || $m->isRecordedWhole());
         if (in_array($answer, ['unmounted', 'silent', 'no session'], true)) {
             $t->check("$state: no answer ($answer) never makes a job failed", $state === $m->state()
                 || ('copying' === $state && 'staged' === $m->state()));
@@ -736,8 +857,8 @@ $kept = [
         StorePlaces::store(2, $m->from, md5($m->from));
     }, false, ''],
     'a node with no store on record' => [$sql('DELETE FROM imageStorePlaces WHERE ispNodeID = 2'), false, ''],
-    'another image with this folder' => [$sql("UPDATE images SET imagePath = 'win11' WHERE imageID = 2"), false, 'secret-image'],
-    'the old pool on record again' => [$sql('UPDATE imageOnNode SET ionPathID = 51 WHERE ionImageID = 1 AND ionNodeID = 1'), false, 'no longer has the verified'],
+    'another image with this folder' => [$sql("UPDATE images SET imagePath = 'win11' WHERE imageID = 2"), false, "Another image uses the folder $old"],
+    'the old pool on record again' => [$sql('UPDATE imageOnNode SET ionPathID = 51 WHERE ionImageID = 1 AND ionNodeID = 1'), false, 'changed after the move'],
     'something at the private name' => [static function () use ($m): void {
         mkdir($m->aside('old'));
     }, false, 'Something is at'],
@@ -766,6 +887,12 @@ foreach ($kept as $what => list($do, $isEnd, $text)) {
             : (null === $text ? 'retiring' : 'switched') === $m->state() && '' !== $said)
         && false !== strpos($said, (string)$text));
 }
+$at('switched');
+$r->sql("UPDATE images SET imagePath = 'win11' WHERE imageID = 2");
+$m->pass();
+$m->pass();
+$t->check('switched: the reason names no other image, and the log of the service names it once', false === strpos($m->reason(), 'secret-image')
+    && 1 === substr_count((string)file_get_contents($r->log), 'secret-image'));
 $at('switched');
 widRemove($old);
 $t->check('switched: an old folder that is gone ends the job', '' === $m->pass() && 0 === strpos($m->audit(), 'image.move.completed') && MoveRig::isWhole($new));
@@ -812,21 +939,219 @@ $m->pass();
 $t->check('case 2: ...but not when the new folder is gone: ' . $m->reason(), 'retiring' === $m->state() && is_dir($m->aside('old'))
     && false !== strpos($m->reason(), 'This folder can be incomplete.'));
 
+// ==== The old files can be the only copy, and every look says that all is right.
+$only = 'can be the only copy. Do not delete it.';
+foreach ([0, 1] as $isStarted) {
+    foreach ([
+        'a mount at the image path' => static function () use ($new): string {
+            return CurrentMoveTestSsh::$mounts[] = $new;
+        },
+        'a mount in the image path' => static function () use ($new): string {
+            return CurrentMoveTestSsh::$mounts[] = "$new/metadata";
+        },
+        'a mount in the private old folder' => static function () use ($m): string {
+            return CurrentMoveTestSsh::$mounts[] = $m->aside('old') . '/metadata';
+        },
+        'a mount that only the SFTP path shows' => static function () use ($m, $r): string {
+            $alias = $r->root . '/alias';
+            symlink($m->from, $alias);
+            CurrentMoveTestSsh::$ownPaths = [$alias];
+            $r->db->prepare('UPDATE storageNodePaths SET snpFtpPath = ? WHERE snpID = 51')->execute([$alias]);
+            $plan = json_decode((string)$r->one('SELECT imjPlan FROM imageMoveJobs'), true);
+            $plan['from']['ftppath'] = $alias;
+            $r->db->prepare('UPDATE imageMoveJobs SET imjPlan = ?')->execute([json_encode($plan)]);
+            return CurrentMoveTestSsh::$mounts[] = str_replace($m->from, $alias, $m->aside('old')) . '/metadata';
+        },
+        'the same folder twice, with no mount' => static function (): string {
+            CurrentMoveTestSsh::$same = 'same';
+            return '';
+        },
+        'no answer about the two folders' => static function (): string {
+            CurrentMoveTestSsh::$same = 'silent';
+            return '';
+        },
+        'a new disk that takes no write' => static function (): string {
+            CurrentMoveTestSsh::$probe = 'fails';
+            return '';
+        }
+    ] as $what => $do) {
+        $at('retiring');
+        $r->sql("UPDATE imageMoveJobs SET imjDeleting = $isStarted");
+        $aside = $m->aside('old');
+        $mount = $do();
+        $m->pass();
+        $t->check("retiring, delete started $isStarted: $what keeps the old files, and says so: " . $m->reason(), 'retiring' === $m->state()
+            && MoveRig::isWhole($aside) && [] === CurrentMoveTestSsh::$deletes && (string)$isStarted === (string)$r->one('SELECT imjDeleting FROM imageMoveJobs')
+            && false !== strpos($m->reason(), $mount) && false !== strpos($m->reason(), "$aside $only"));
+    }
+}
+$alias = $r->root . '/alias';
+foreach ([['staged', 'the SFTP path', "$alias/win11"], ['switched', 'the SFTP path', "$alias/win11"], ['switched', 'the path on the disk', $new]] as [$state, $which, $mount]) {
+    $at($state);
+    symlink($m->to, $alias);
+    CurrentMoveTestSsh::$ownPaths = [$alias];
+    CurrentMoveTestSsh::$mounts = [$mount];
+    $r->db->prepare('UPDATE storageNodePaths SET snpFtpPath = ? WHERE snpID = 52')->execute([$alias]);
+    $plan = json_decode((string)$r->one('SELECT imjPlan FROM imageMoveJobs'), true);
+    $plan['to']['ftppath'] = $alias;
+    $r->db->prepare('UPDATE imageMoveJobs SET imjPlan = ?')->execute([json_encode($plan)]);
+    $m->pass();
+    $t->check("$state: a mount that only $which shows stops the rename: " . $m->reason(), $state === $m->state() && MoveRig::isWhole($old)
+        && [] === CurrentMoveTestSsh::$renames && false !== strpos($m->reason(), $mount)
+        && ('staged' === $state || false !== strpos($m->reason(), "$old $only")));
+}
+foreach (['fails', 'leaves'] as $probe) {
+    $at('switched');
+    CurrentMoveTestSsh::$probe = $probe;
+    $m->pass();
+    $t->check("switched: a new disk that takes no write ($probe) stops the rename: " . $m->reason(), 'switched' === $m->state() && MoveRig::isWhole($old)
+        && [] === CurrentMoveTestSsh::$renames && false !== strpos($m->reason(), "$old $only"));
+    CurrentMoveTestSsh::$probe = '';
+    CurrentMoveTestSsh::$probes = 0;
+    $t->check("...and when it takes one again, the move ends, with a write before the rename and before the delete ($probe)", 'retiring' === $m->pass()
+        && 1 === CurrentMoveTestSsh::probes() && '' === $m->pass() && 2 === CurrentMoveTestSsh::probes() &&MoveRig::isWhole($new)
+        && !file_exists($m->to . '/.chunks/fog-one-1/move'));
+}
+$at('switched');
+CurrentMoveTestSsh::$probe = 'leaves';
+$m->pass();
+widRemove($old);
+$t->check('switched: the old folder was deleted by hand, and the end removes the folder of the test write', '' === $m->pass()
+    && !file_exists($m->to . '/.chunks/fog-one-1/move'));
+$at('retiring');
+$aside = $m->aside('old');
+file_put_contents("$aside/late.img", 'only here');
+$m->pass();
+$t->check('retiring: a file that came into the private old folder after the last look keeps it: ' . $m->audit(), '' === $m->state() && is_file("$aside/late.img")
+    && MoveRig::FILES['d1p1.img'] === file_get_contents("$aside/d1p1.img") && [] === array_filter(CurrentMoveTestSsh::deleted(), static function (string $path) use ($aside): bool {
+        return $path === $aside;
+    }) && 0 === strpos($m->audit(), 'image.move.kept') && false !== strpos($m->audit(), $aside));
+$at('switched');
+CurrentMoveTestSsh::$rename = 'lost';
+$m->pass();
+$aside = $m->aside('old');
+CurrentMoveTestSsh::$rename = '';
+CurrentMoveTestSsh::$fault = [];
+$isBack = 'switched' === $m->pass();
+rename($old, $aside);
+$t->check('switched: a rename that lands late is retiring, not the end', $isBack && 'retiring' === $m->pass() && MoveRig::isWhole($aside));
+$t->check('...and then the old files go', '' === $m->pass() && !file_exists($aside) && MoveRig::isWhole($new));
+
+// ==== Two moves on one node: the end of one removes the empty folders of the moves.
+$secondFiles = ['d1p1.img' => 'Office bytes', 'metadata/x' => 'y'];
+$second = static function () use ($r, $m): void {
+    $r->sql('DELETE FROM imageManifestFiles WHERE imfImageID = 2');
+    mkdir($m->from . '/office/metadata', 0755, true);
+    file_put_contents($m->from . '/office/d1p1.img', 'Office bytes');
+    file_put_contents($m->from . '/office/metadata/x', 'y');
+    ImageMoveJob::request(2, 1, MoveRig::TO);
+};
+$other = static function () use ($r): string {
+    return (string)$r->one('SELECT imjState FROM imageMoveJobs WHERE imjImageID = 2');
+};
+/** Did the move of image 2 end right, and was it never stopped? */
+$isOtherDone = static function () use ($r, $m, $other, $secondFiles): bool {
+    for ($i = 0; $i < 12 && !in_array($other(), ['', 'failed'], true); ++$i) {
+        $m->pass();
+    }
+    return '' === $other() && $secondFiles === MoveRig::tree($m->to . '/office') && !file_exists($m->from . '/office')
+        && ['image.move.requested', 'image.move.completed'] === $r->db->query(
+            "SELECT alType FROM auditLog WHERE alType LIKE 'image.move.%' AND alSubjectID = 2 ORDER BY alID"
+        )->fetchAll(\PDO::FETCH_COLUMN);
+};
+foreach (['switched', 'retiring', 'failed'] as $first) {
+    $at($first);
+    $said = $ask($second);
+    $isDone = $isOtherDone();
+    $t->check("a second move that starts while the first is $first ends right: $said " . $r->one('SELECT imjReason FROM imageMoveJobs WHERE imjImageID = 2'), '' === $said && $isDone);
+}
+foreach (['retiring', 'failed'] as $first) {
+    foreach (['queued', 'copying', 'staged', 'switched', 'retiring'] as $state) {
+        $at($first);
+        // The delete of the first one waits until the second has its state.
+        CurrentMoveTestSsh::$fault['delete'] = [$m->aside('failed' === $first ? 'new' : 'old')];
+        $second();
+        for ($i = 0; $i < 12 && $other() !== $state; ++$i) {
+            $m->pass();
+        }
+        $isThere = $state === $other() && $first === $m->state();
+        CurrentMoveTestSsh::$fault = [];
+        $isDone = $isOtherDone();
+        $t->check("the $first move ends while the second is $state: " . $r->one('SELECT imjReason FROM imageMoveJobs WHERE imjImageID = 2'), $isThere && $isDone
+            && ('failed' === $first ? '1' === (string)$r->one('SELECT imjNewGone FROM imageMoveJobs WHERE imjImageID = 1') : '' === $m->state()));
+    }
+}
+$moves = ['from' => $m->from . '/.chunks/fog-one-1/move', 'to' => $m->to . '/.chunks/fog-one-1/move'];
+$at('copying');
+rmdir($moves['to']);
+CurrentMoveTestSsh::$isStopped = true;
+$m->pass();
+$t->check('copying: the folder of the moves is there again before the program starts: ' . $m->reason(), is_dir($moves['to']));
+$at('copying');
+rmdir($moves['to']);
+$make['unmounted']();
+$m->pass();
+$t->check('copying: ...but not on a pool that is not mounted: ' . $m->reason(), !file_exists($moves['to']) && 'copying' === $m->state() && '' !== $m->reason());
+foreach ([
+    'copying, at the start of the copy' => ['copying', 'beforeStart', 'to', 'copying'],
+    'staged, at the sync' => ['staged', 'beforeSync', 'to', 'staged'],
+    'switched, at the rename' => ['switched', 'beforeRename', 'from', 'retiring']
+] as $what => list($state, $hook, $side, $next)) {
+    $at($state);
+    $isRemoved = false;
+    CurrentMoveTestSsh::${$hook} = static function () use ($moves, $side, &$isRemoved): void {
+        $isRemoved = rmdir($moves[$side]);
+    };
+    $m->pass();
+    $now = $m->state();
+    $t->check("$what: the folder of the moves goes away, and the move waits: $now " . $m->reason(), $isRemoved && $next === $now && $m->until('')
+        && 0 === strpos($m->audit(), 'image.move.completed') && MoveRig::isWhole($new) && !file_exists($old));
+}
+// Another service process ends the first move just before the rename of the second.
+$at('retiring');
+CurrentMoveTestSsh::$fault['delete'] = [$m->aside('old')];
+$second();
+for ($i = 0; $i < 12 && 'switched' !== $other(); ++$i) {
+    $m->pass();
+}
+$process = efdConnect($r->database);
+$process->exec("SET SESSION sql_mode = ''");
+$firstState = '';
+CurrentMoveTestSsh::$beforeRename = static function () use ($r, $m, $process, &$firstState): void {
+    CurrentMoveTestSsh::$fault = [];
+    FogTestHarness::setStatic(\FOG\Db\PDODB::class, '_link', $process);
+    ImageMoveJob::runAll();
+    FogTestHarness::setStatic(\FOG\Db\PDODB::class, '_link', $r->link);
+    $firstState = 'now ' . $m->state();
+};
+$m->pass();
+$t->check('two service processes: one ends the first move while the other renames for the second: ' . $other(), 'now ' === $firstState && 'retiring' === $other()
+    && $secondFiles === MoveRig::tree($m->from . '/office') && $isOtherDone());
+$process = null;
+
 // ==== failed
 $at('failed');
 $copy = $m->aside('new');
 $make['unmounted']();
 $why = $m->reason();
 $m->pass();
-$t->check('failed: with the pool not mounted FOG deletes nothing, and the reason stays', is_dir($copy) && [] === CurrentMoveTestSsh::$deletes
-    && '0' === (string)$r->one('SELECT imjNewGone FROM imageMoveJobs') && $why === $m->reason());
+$t->check('failed: with the pool not mounted FOG deletes nothing, and the reason of the failure stays: ' . $m->reason(), is_dir($copy) && [] === CurrentMoveTestSsh::$deletes
+    && '0' === (string)$r->one('SELECT imjNewGone FROM imageMoveJobs') && 0 === strpos($m->reason(), $why) && false !== strpos($m->reason(), '.mntcheck'));
+$m->pass();
+$m->pass();
+$t->check('failed: ...and three looks write one line in the log', 1 === substr_count((string)file_get_contents($r->log), '.mntcheck'));
+$make['silent']();
+$m->pass();
+$t->check('failed: another reason takes the place of the first one: ' . $m->reason(), 0 === strpos($m->reason(), $why)
+    && false === strpos($m->reason(), '.mntcheck') && false !== strpos($m->reason(), 'gives no answer'));
 $m->mounted();
 CurrentMoveTestSsh::$status = 'running';
 $m->pass();
 $t->check('failed: ...nor while the copy runs', is_dir($copy));
 CurrentMoveTestSsh::$status = null;
 $m->pass();
-$t->check('failed: then it deletes the copy, once', !file_exists($copy) && '1' === (string)$r->one('SELECT imjNewGone FROM imageMoveJobs') && MoveRig::isWhole($old));
+$t->check('failed: then it deletes the copy, once', !file_exists($copy) && '1' === (string)$r->one('SELECT imjNewGone FROM imageMoveJobs') && MoveRig::isWhole($old)
+    && $why === $m->reason());
 CurrentMoveTestSsh::$deletes = [];
 $m->pass();
 $t->check('failed: ...and then it stops', [] === CurrentMoveTestSsh::deleted() &&'failed' === $m->state());
@@ -890,6 +1215,57 @@ $hold = $other = null;
 $at('switched');
 $status = ImageMoveJob::status(1);
 $t->check('the button says Keep the old files after the switch', 'Keep the old files' === $status['cancel'] && !$status['retry'] && $status['active']);
+
+// ==== Who sees the job.
+$at('');
+$none = ImageMoveJob::status(1);
+// As the plugin of a site does it.
+$hidden = '';
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'OBJECT_SCOPE_CHECK',
+    static function ($arguments) use (&$hidden) {
+        if ($hidden === $arguments['node']) {
+            $arguments['allowed'] = false;
+        }
+    }
+);
+foreach (['switched', 'failed'] as $state) {
+    $at($state);
+    $r->sql("UPDATE imageMoveJobs SET imjReason = 'Something is at $old'");
+    $r->may('image.view', 'storagegroup.view');
+    $t->check("$state: a user who cannot see the storage node gets no job: " . json_encode($status = ImageMoveJob::status(1)), $none === $status);
+    $r->may('image.view', 'storagenode.view', 'storagegroup.view');
+    foreach (['storagegroup' => 'a storage group of the image', 'storagenode' => 'its storage node'] as $hidden => $what) {
+        $t->check("$state: ...nor one from whom a site hides $what", $none === ImageMoveJob::status(1));
+    }
+    $hidden = '';
+    $t->check("$state: a user who sees both reads the reason", false !== strpos(ImageMoveJob::status(1)['reason'], $old));
+}
+$r->may('*');
+
+// ==== The page. $.apiCall() shows an answer with no title and msg as "Bad Response".
+/** The real image page. Only the answer is caught. */
+class MovePage extends \FOG\Pages\ImageManagement
+{
+    use EfdPageStub;
+
+    public function __construct()
+    {
+    }
+}
+$_SESSION['_csrf_token'] = $_SERVER['HTTP_X_CSRF_TOKEN'] = 'move-token';
+$_SERVER['REQUEST_METHOD'] = 'POST';
+foreach (['' => ['movecurrentPost', 202], 'copying' => ['cancelmovePost', 200], 'failed' => ['retrymovePost', 202]] as $state => [$method, $code]) {
+    $at($state);
+    $_POST = $GLOBALS['filter_input_fixture'][INPUT_POST] = ['imageid' => '1', 'nodeid' => '1', 'poolid' => (string)MoveRig::TO];
+    $sent = null;
+    try {
+        (new MovePage())->{$method}();
+    } catch (EfdSent $sent) {
+    }
+    $t->check("$method answers $code with a title and a message: " . json_encode($sent ? $sent->body : null), $sent && $code === $sent->status
+        && '' !== ($sent->body['title'] ?? '') && '' !== ($sent->body['msg'] ?? '') && isset($sent->body['text']));
+}
 
 // ==== Retry
 foreach (['queued', 'copying', 'staged', 'switched', 'retiring'] as $state) {

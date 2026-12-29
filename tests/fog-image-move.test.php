@@ -113,6 +113,16 @@ file_put_contents("$to/left", 'from an earlier start');
 $t->check('a new start removes what the last one left', 'copied none ' === $do($token) && moveUntil(static function () use ($same, $from, $to): bool {
     return $same($from, $to);
 }));
+// A start that comes late: the main server can have renamed the copy already.
+rename($to, "$to.renamed");
+$ssh->startMove($token);
+usleep(500000);
+$t->check('a start after the result changes nothing', moveUntil(static function () use (&$ssh, $token): bool {
+    return 'stopped' === $ssh->moveStatus($token);
+}) && 'copied none ' === implode(' ', $result($token) ?? []) && !file_exists($to) && $same($from, "$to.renamed"));
+[$token, $from, $to] = $plan();
+rmdir(dirname($to));
+$t->check('the end of another move removed the folder above the copy', 'copied none ' === $do($token) && $same($from, $to));
 
 // ==== The manifest word.
 $rows = static function (string $from): array {
@@ -137,10 +147,10 @@ foreach ([
 // ==== The session ends, a second start, the main side is killed.
 $hold(true);
 [$token, $from, $to] = $plan();
-$at = microtime(true);
 $ssh->startMove($token);
-$t->check('a start answers at once', microtime(true) - $at < 3);
 $pid = $child();
+// The hold file keeps the copy open, so an answer now is one before its end.
+$t->check('a start answers before the copy ends', $isAlive($pid) && null === $result($token));
 $ssh->disconnect();
 $ssh = $connect();
 usleep(300000);
@@ -230,6 +240,21 @@ foreach ([static function () use (&$ssh, $odd): void {
     }
 }
 $t->check('a folder that is not there is no answer', 2 === $isThrown);
+$t->check('a folder is the same as itself, and not as one beside it', $ssh->isSameFolder($odd, "$odd/in/..") && !$ssh->isSameFolder($odd, "$odd/in"));
+/** '' when the write to the disk works, else the text. */
+$writes = static function (string $folder) use (&$ssh): string {
+    try {
+        $ssh->assertCurrentMoveWrites($folder);
+        return '';
+    } catch (\RuntimeException $error) {
+        return $error->getMessage();
+    }
+};
+$t->check('a write to the disk leaves no folder', '' === $writes("$odd/in/probe") && !file_exists("$odd/in/probe"));
+mkdir("$odd/in/probe");
+$t->check('...also with a folder from a try that was cut off', '' === $writes("$odd/in/probe") && !file_exists("$odd/in/probe"));
+file_put_contents("$odd/file", '');
+$t->check('a write that fails is an error', '' !== $writes("$odd/file/probe"));
 setlocale(LC_ALL, $locale);
 
 // ==== An account whose .bashrc prints.

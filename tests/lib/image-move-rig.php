@@ -50,7 +50,7 @@ class MoveRig
     public function seed(string $path = 'win11'): void
     {
         $r = $this->r;
-        foreach (['imageMoveJobs', 'imageVerifications', 'nodeIdentities', 'imageStorePlaces', 'fileDeleteTargets', 'fileDeleteQueue'] as $table) {
+        foreach (['imageMoveJobs', 'imageVerifications', 'nodeIdentities', 'imageStorePlaces', 'fileDeleteTargets', 'fileDeleteQueue', 'syncPaths'] as $table) {
             $r->sql("DELETE FROM `$table`");
         }
         $r->seed();
@@ -111,7 +111,10 @@ class MoveRig
         PoolSshStub::world($this->_stub, $said, [$this->from => 'aaaa-1111', $this->to => 'bbbb-2222']);
     }
 
-    /** One look of the service. The times of a wait are over, unless told. */
+    /** One look of the service. The times of a wait are over, unless told.
+     *
+     * @phpstan-impure
+     */
     public function pass(bool $isSettled = true): string
     {
         if ($isSettled) {

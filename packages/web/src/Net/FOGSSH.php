@@ -957,14 +957,33 @@ class FOGSSH
             );
             return;
         }
+        $mount = self::_overlappingMount($mounts, $base, $dest);
+        if (null !== $mount) {
+            throw new \Exception(sprintf(_('The capture destination overlaps a mount point: %s'), $mount));
+        }
+    }
+
+    /**
+     * The first mount point below a storage root that is a folder, in it or
+     * above it.
+     *
+     * @param string[] $mounts From _readMountTable().
+     * @param string   $base   The storage root without a slash at its end.
+     * @param string   $folder The folder below it.
+     *
+     * @return string|null
+     */
+    private static function _overlappingMount(array $mounts, string $base, string $folder): ?string
+    {
         foreach ($mounts as $mount) {
             if (0 === strpos($mount, $base . '/')
-                && ($mount === $dest || 0 === strpos($dest, $mount . '/')
-                    || 0 === strpos($mount, $dest . '/'))
+                && ($mount === $folder || 0 === strpos($folder, $mount . '/')
+                    || 0 === strpos($mount, $folder . '/'))
             ) {
-                throw new \Exception(sprintf(_('The capture destination overlaps a mount point: %s'), $mount));
+                return $mount;
             }
         }
+        return null;
     }
 
     /**
@@ -1036,8 +1055,27 @@ class FOGSSH
      */
     public function currentMoveFilesystem(string $one, string $other): bool
     {
-        $answer = $this->_moveAnswer("printf '\\n' && stat -L -c 'fog-move %d' -- " . self::_quote($one) . ' ' . self::_quote($other));
-        if (2 !== preg_match_all('/^fog-move ([0-9]+)$/m', $answer, $match)) {
+        return $this->_hasSameFacts('%d', $one, $other);
+    }
+
+    /**
+     * Whether two folders of the node are one and the same: a bind mount shows
+     * a folder at a second path, and SFTP does not give the inode.
+     */
+    public function isSameFolder(string $one, string $other): bool
+    {
+        return $this->_hasSameFacts('%d:%i', $one, $other);
+    }
+
+    /**
+     * Compares what stat says about two folders.
+     *
+     * @throws \RuntimeException when the node does not answer about both
+     */
+    private function _hasSameFacts(string $format, string $one, string $other): bool
+    {
+        $answer = $this->_moveAnswer("printf '\\n' && stat -L -c 'fog-move $format' -- " . self::_quote($one) . ' ' . self::_quote($other));
+        if (2 !== preg_match_all('/^fog-move ([0-9:]+)$/m', $answer, $match)) {
             throw new \RuntimeException(_('The filesystem of a storage folder could not be read on the storage node.'));
         }
         return $match[1][0] === $match[1][1];
@@ -1050,12 +1088,33 @@ class FOGSSH
         if ($mounts === null) {
             throw new \RuntimeException(_('The storage node mount table could not be read for the move.'));
         }
-        foreach ($mounts as $mount) {
-            if (0 === strpos($mount, rtrim($root, '/') . '/')
-                && ($mount === $folder || 0 === strpos($folder, $mount . '/') || 0 === strpos($mount, $folder . '/'))
-            ) {
-                throw new \RuntimeException(_('The move folder overlaps another mount point.'));
-            }
+        $mount = self::_overlappingMount($mounts, rtrim($root, '/'), $folder);
+        if (null !== $mount) {
+            throw new \RuntimeException(sprintf(_('The mount point %1$s is at the folder %2$s, in it or above it. FOG does not move an image there.'), $mount, $folder));
+        }
+    }
+
+    /**
+     * Makes a folder, writes that to the disk, and removes it. A disk that is
+     * dead can still answer a read from memory, but not this.
+     *
+     * @param string $folder A folder of its own for this. It can be there from
+     *                       a try that was cut off.
+     *
+     * @throws \RuntimeException when the node does not say that it is written
+     */
+    public function assertCurrentMoveWrites(string $folder): void
+    {
+        $folder = self::_quote($folder);
+        // timeout kills the sync on the node, so that a dead disk does not
+        // collect processes.
+        $answer = $this->_moveAnswer(sprintf(
+            "mkdir -p -- %1\$s && timeout -s KILL %2\$d sync -- %1\$s && rmdir -- %1\$s && printf '\\nfog-move written\\n'",
+            $folder,
+            (int)$this->data['limit'] ?: 10
+        ));
+        if (1 !== preg_match('/^fog-move written$/m', $answer)) {
+            throw new \RuntimeException(_('The storage node could not write to the disk of the new storage pool, or it gave no answer.'));
         }
     }
 
@@ -1132,8 +1191,12 @@ class FOGSSH
     /**
      * A small file of the node, or null when it is not there, cannot be read or
      * is larger.
+     *
+     * Not readFile(): that one gives '' for a file it cannot read, cuts a large
+     * one, and has no time limit. Not readRange(): the caller must know the
+     * length first.
      */
-    public function moveFile(string $path, int $maxBytes): ?string
+    public function readSmallFile(string $path, int $maxBytes): ?string
     {
         $text = $this->within(function () use ($path, $maxBytes) {
             $stream = @fopen($this->sftpUrl($path), 'rb');
@@ -1153,7 +1216,7 @@ class FOGSSH
      */
     private function _moveCommand(string $verb, string $token = ''): string
     {
-        $conf = (string)$this->moveFile('/etc/fog/fog.conf', 8192);
+        $conf = (string)$this->readSmallFile('/etc/fog/fog.conf', 8192);
         // A ' in the path is '\'' there (writeBasePathConf()).
         if (1 !== preg_match("~^fogprogramdir='(/(?:[^'\n]|'\\\\'')*)'\s*$~m", $conf, $match)
             || ('' !== $token && 1 !== preg_match('/\A[0-9a-f]{32}\z/', $token))
@@ -1164,14 +1227,11 @@ class FOGSSH
         return rtrim(self::_quote($folder . '/bin/fog-image-move') . ' ' . $verb . ' ' . $token);
     }
 
-    /**
-     * What a command prints. The .bashrc of the account can print a text too, so
-     * a caller looks for a line of its own.
-     */
+    /** _captureProbe() under the time limit of the session. '' for no command. */
     private function _moveAnswer(string $command): string
     {
         return '' === $command ? '' : (string)$this->within(function () use ($command) {
-            return $this->_captureProbe($command, 65536);
+            return $this->_captureProbe($command);
         }, '');
     }
 

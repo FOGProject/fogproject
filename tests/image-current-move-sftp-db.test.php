@@ -94,9 +94,9 @@ $new = $m->to . '/' . $path;
 touch("$work/hold");
 ImageMoveJob::request(1, 1, MoveRig::TO);
 $m->until('copying');
-$at = microtime(true);
 $m->pass();
-$t->check('the service does not wait for the copy: ' . $m->reason(), 'copying' === $m->state() && microtime(true) - $at < 10);
+// The hold file keeps the copy open, so this pass ended before the copy.
+$t->check('the service does not wait for the copy: ' . $m->reason(), 'copying' === $m->state() && is_file("$work/hold"));
 $isRunning = moveUntil(static function () use ($work): bool {
     return is_file("$work/child");
 });

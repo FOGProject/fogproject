@@ -27,6 +27,15 @@ nine times, and FOGFileDeleter waited for the whole copy.
 - **FOG renames or deletes an old folder only when the new folder is right.** The look, the mark
   and the delete are one step under the lock of the image files. The old folder first gets a
   private name, so a late writer at the old path never loses a file to the delete.
+- **A right list is not enough.** A mount can show the old folder at the new place, and a dead
+  disk can answer from memory. So before the old folder gets its private name, and again before
+  each delete, FOG looks for mounts under both names of each pool and writes to the new pool.
+  Before a delete, the new and the old folder must also have different inodes. If a check fails,
+  the job waits, and the text says that the old files can be the only copy.
+- **The private folder must have the recorded files before the first delete.** If not, a writer
+  still used it, and FOG keeps it.
+- **A late answer changes nothing.** FOG finds a rename that was done after a lost session. The
+  program does nothing when its job has a result.
 - **A cause that goes away makes the job wait.** A node that does not answer never ends a job.
 - **A cause that stays ends the job, and the old files stay.** FOG names their folder in the log
   and in the audit.

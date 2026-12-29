@@ -200,7 +200,7 @@ final class ImageMoveFiles
         if (0100000 !== (($stat['mode'] ?? 0) & 0170000) || ($stat['size'] ?? 0) > self::RESULT_BYTES) {
             return $bad;
         }
-        $text = $this->ssh->moveFile($path, self::RESULT_BYTES);
+        $text = $this->ssh->readSmallFile($path, self::RESULT_BYTES);
         if (null === $text || strlen($text) !== (int)$stat['size']) {
             throw new \RuntimeException(_('The result of the copy cannot be read.'));
         }

@@ -12,7 +12,8 @@
  * plan.json and lock there. No path and no name is an argument.
  *
  * The program writes only in <pool>/.chunks/fog-<ID>/move/<token>-new, and it
- * deletes only that folder. It never changes the source.
+ * deletes only that folder. It makes `move` when that is not there. It never
+ * changes the source. With a result, `run` changes nothing.
  *
  * The installer writes the path of PHP before this file, so it works as a
  * program (lib/common/functions.sh, _installImageMove()).
@@ -119,10 +120,14 @@ function readPlan(string $dir, string $token): ?array
     if (!preg_match('~\A(/.+/\.chunks)/(fog-[A-Za-z0-9._-]+)/move/' . $token . '-new\z~sD', $paths['to'], $part)) {
         return null;
     }
-    foreach ([$part[1], "$part[1]/$part[2]", "$part[1]/$part[2]/move"] as $folder) {
+    foreach ([$part[1], "$part[1]/$part[2]"] as $folder) {
         if ('dir' !== typeOf($folder)) {
             return null;
         }
+    }
+    // The end of another move removes this one while it is empty (makeCopy()).
+    if (!in_array(typeOf(dirname($paths['to'])), ['dir', ''], true)) {
+        return null;
     }
     $manifest = [];
     foreach ($plan['manifest'] as $row) {
@@ -172,7 +177,23 @@ function readThrough(string $path, ?string $copy, callable $wanted): array
 }
 
 /**
- * Walks a folder. With a target it copies each file there.
+ * Makes the folder of the copy. The end of another move can remove the folder
+ * above it at any time while that one is empty, so it tries again.
+ */
+function makeCopy(string $to): bool
+{
+    for ($try = 0; $try < 10; ++$try) {
+        @mkdir(dirname($to), 0755);
+        if ('dir' === typeOf(dirname($to)) && @mkdir($to, 0700)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Walks a folder. With a target, which is there and empty, it copies each file
+ * there.
  *
  * @return array the name of each file => [size, SHA-256], and of each folder => null
  */
@@ -184,7 +205,7 @@ function walk(string $from, ?string $to, callable $wanted, string $below = ''): 
     if (false === $names || false === $stat) {
         throw new CopyEnds('read');
     }
-    if (null !== $to && !@mkdir($to . $below, 0700)) {
+    if (null !== $to && '' !== $below && !@mkdir($to . $below, 0700)) {
         throw new CopyEnds('write');
     }
     $found = [];
@@ -239,7 +260,7 @@ function compareManifest(array $files, array $manifest): string
 
 function copyImage(array $plan, callable $wanted): string
 {
-    if (!removeTree($plan['to'])) {
+    if (!removeTree($plan['to']) || !makeCopy($plan['to'])) {
         throw new CopyEnds('write');
     }
     $source = walk($plan['from'], $plan['to'], $wanted);
@@ -306,7 +327,11 @@ if ('status' === $verb) {
 if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
     exit(75);
 }
-@unlink("$dir/result.json");
+if ('' !== typeOf("$dir/result.json")) {
+    // The copy ended, and the FOG server can use its files now. A new try of the
+    // job has another token.
+    exit(0);
+}
 @unlink("$dir/result.tmp");
 removeOldJobs($home . JOBS, $token);
 $wanted = static function () use ($dir): void {

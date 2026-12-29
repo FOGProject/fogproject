@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
+use FOG\Items\SyncPath;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\FOGSSH;
@@ -142,15 +143,24 @@ final class ImageMoveJob extends FOGBase
         )->fetchColumn();
     }
 
-    public static function view(int $imageID): ?array
+    /**
+     * The job of an image, or null when there is none and when the user cannot
+     * see its storage node or a storage group of the image.
+     */
+    private static function _view(int $imageID): ?array
     {
-        $row = self::_query('SELECT imjState AS state, imjReason AS reason FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])
+        $row = self::_query('SELECT imjNodeID, imjState AS state, imjReason AS reason FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])
             ->fetch(\PDO::FETCH_ASSOC);
-        return $row ?: null;
+        if (!$row || !StoragePaths::canName((int)$row['imjNodeID'])) {
+            return null;
+        }
+        [$groups] = StoragePools::groupsAndMaster($imageID);
+        return null === StoragePools::hiddenGroup($groups) ? $row : null;
     }
 
     /**
-     * What the image page shows.
+     * What the image page shows. A job that the user must not see looks like no
+     * job.
      *
      * @return array{text: string, reason: string, active: bool, retry: bool, cancel: string}
      *         active: no other move can start; cancel: the text of the button
@@ -158,7 +168,7 @@ final class ImageMoveJob extends FOGBase
     public static function status(int $imageID): array
     {
         self::_assertMain();
-        $job = self::view($imageID);
+        $job = self::_view($imageID);
         $state = $job['state'] ?? '';
         $texts = [
             '' => _('Choose a pool to move the current copy.'),
@@ -265,10 +275,11 @@ final class ImageMoveJob extends FOGBase
         } catch (\Throwable $error) {
             $alive();
             $reason = $error instanceof \PDOException ? _('The database could not record the move.') : mb_substr($error->getMessage(), 0, 1000);
-            // The page of a failed move shows why it failed.
-            if (self::FAILED !== $state) {
-                self::_query('UPDATE imageMoveJobs SET imjReason = ?, imjUpdated = NOW() WHERE imjID = ?', [$reason, $id]);
+            if (self::FAILED === $state) {
+                // The page of a failed move still shows why it failed.
+                $reason = $plan['why'] . ' ' . sprintf(_('FOG cannot delete the copy yet: %s'), $reason);
             }
+            self::_query('UPDATE imageMoveJobs SET imjReason = ?, imjUpdated = NOW() WHERE imjID = ?', [$reason, $id]);
             if ($error instanceof \PDOException || $reason !== $job['imjReason']) {
                 self::_log($job, sprintf(_('The move waits: %s'), $error->getMessage()));
             }
@@ -336,7 +347,7 @@ final class ImageMoveJob extends FOGBase
     /** Looks at the copy, and starts it when it does not run. */
     private static function _copying(array $job, array $plan, StorageNode $node, callable $alive): void
     {
-        self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive): void {
+        self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $node, $alive): void {
             $files = new ImageMoveFiles($ssh, $alive);
             $status = $ssh->moveStatus($plan['token']);
             if (null === $status) {
@@ -359,6 +370,11 @@ final class ImageMoveJob extends FOGBase
                 self::_fail($job, $plan, _('The copy was stopped three times before it ended.'));
                 return;
             }
+            // The end of another move on this node removes this folder when it
+            // is empty. Without the check of the pools, it would be made on
+            // the system disk when the disk of the pool is not mounted.
+            self::_assertPoolsRight($node, $plan);
+            $files->moveFolder($plan['to']['ftppath'], $plan['server']);
             // Before the start: a kill here costs one start and nothing else.
             self::_store($job, self::COPYING, ['imjStarts' => (int)$job['imjStarts'] + 1]);
             $paths = self::_paths($plan);
@@ -393,6 +409,7 @@ final class ImageMoveJob extends FOGBase
             $files = new ImageMoveFiles($ssh, $alive);
             $paths = self::_paths($plan, 'ftppath');
             $root = $plan['to']['ftppath'];
+            self::_assertCopyEnded($ssh, $plan);
             // The target can be there from a rename that was done.
             $fail = static function (string $why) use ($job, $plan, $files, $paths): void {
                 if ($files->exists($paths['target'])) {
@@ -429,6 +446,8 @@ final class ImageMoveJob extends FOGBase
                 $fail(_('The copy is not there, or its files changed.'));
                 return;
             }
+            // The end of another move can have removed it since the rename.
+            $files->moveFolder($root, $plan['server']);
             // Each folder that has a new name in it, up to the pool.
             $folders = [dirname(self::_paths($plan)['new'])];
             for ($folder = dirname(self::_paths($plan)['target']); strlen($folder) >= strlen($plan['to']['path']); $folder = dirname($folder)) {
@@ -473,7 +492,12 @@ final class ImageMoveJob extends FOGBase
                 return;
             }
             if (!$files->exists($paths['old'])) {
-                self::_done($job, $plan, $ssh, $files);
+                if ($files->exists($paths['aside'])) {
+                    // A rename with no answer that was done later.
+                    self::_store($job, self::RETIRING);
+                } else {
+                    self::_done($job, $plan, $ssh, $files);
+                }
                 return;
             }
             if (ImageMoveFiles::RIGHT !== $files->look($plan['from']['ftppath'], $plan['path'], $plan['files'])) {
@@ -486,17 +510,20 @@ final class ImageMoveJob extends FOGBase
             }
             $user = self::_userOfOld($job, $plan, $node);
             if (null !== $user) {
-                throw new \RuntimeException(sprintf(
-                    _('The image %1$s (ID %2$d) can still need the old folder %3$s.'),
-                    $user['name'] ?? '',
-                    $user['id'] ?? 0,
-                    $shown['old']
-                ));
+                $why = sprintf(_('Another image uses the folder %s, or FOG cannot tell whether it does.'), $shown['old']);
+                // The page shows the reason also to a user who cannot see the
+                // other image, so only the log of the service names it.
+                if ($why !== $job['imjReason']) {
+                    self::_log($job, sprintf(_('The image %1$s (ID %2$d) can still need the old folder %3$s.'), $user['name'] ?? '', $user['id'] ?? 0, $shown['old']));
+                }
+                throw new \RuntimeException($why);
             }
             if ($files->exists($paths['aside'])) {
                 throw new \RuntimeException(sprintf(_('Something is at %s. Look at it, then move it away by hand.'), $shown['aside']));
             }
-            self::_assertNoMounts($ssh, $plan, $roots);
+            self::_assertNoMounts($ssh, $plan, $roots, $shown['old']);
+            self::_assertNewWrites($ssh, $files, $plan, $shown['old']);
+            $files->moveFolder($plan['from']['ftppath'], $plan['server']);
             // The look for a user can take minutes. The last checks before the
             // old folder gets another name are these.
             self::_assertPoolsRight($node, $plan);
@@ -508,6 +535,10 @@ final class ImageMoveJob extends FOGBase
             self::_store($job, self::RETIRING);
             $alive();
             if (!$ssh->publishCurrentMove($paths['old'], $paths['aside'])) {
+                // The end of another move can remove it until the rename.
+                if (!$files->exists(dirname($paths['aside']))) {
+                    throw new \RuntimeException(sprintf(_('The folder %s is gone. FOG makes it again.'), dirname($shown['aside'])));
+                }
                 self::_keep($job, $plan, $shown['old'], _('The storage node refused to put the old folder aside.'));
                 return;
             }
@@ -518,8 +549,8 @@ final class ImageMoveJob extends FOGBase
     /** Deletes the old folder. No other method deletes one. */
     private static function _retiring(array $job, array $plan, StorageNode $node, callable $alive): void
     {
-        self::_assertPoolsRight($node, $plan);
-        self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive): void {
+        $roots = self::_assertPoolsRight($node, $plan);
+        self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive, $roots): void {
             $files = new ImageMoveFiles($ssh, $alive);
             $paths = self::_paths($plan, 'ftppath');
             $shown = self::_paths($plan);
@@ -538,12 +569,26 @@ final class ImageMoveJob extends FOGBase
                 }
                 return;
             }
-            // The check before the delete. Nothing comes between the two but
-            // the mark.
+            self::_assertNewWrites($ssh, $files, $plan, $shown['aside']);
+            // The last checks before the delete. Nothing comes between them and
+            // the delete but the mark.
             if (!self::_isNewRight($files, $plan, $shown['aside'], $isStarted)) {
                 self::_keep($job, $plan, $shown['aside'], _('The files in the new storage pool changed, so FOG did not compare them.'));
                 return;
             }
+            // A delete that was cut off left a part of them.
+            if (!$isStarted && ImageMoveFiles::RIGHT !== $files->look($plan['from']['ftppath'], substr($paths['aside'], strlen($plan['from']['ftppath']) + 1), $plan['files'])) {
+                self::_keep($job, $plan, $shown['aside'], _('The old files changed after the copy.'));
+                return;
+            }
+            // A mount can show the old folder at the image path of the new
+            // pool. Then each look is right, and the delete takes both.
+            self::_assertNoMounts($ssh, $plan, $roots, $shown['aside']);
+            self::_orOnlyCopy($shown['aside'], static function () use ($ssh, $shown): void {
+                if ($ssh->isSameFolder($shown['target'], $shown['aside'])) {
+                    throw new \RuntimeException(sprintf(_('The folders %1$s and %2$s are one and the same.'), $shown['target'], $shown['aside']));
+                }
+            });
             self::_store($job, self::RETIRING, ['imjDeleting' => 1]);
             $alive();
             if (!$ssh->delete($paths['aside'])) {
@@ -559,18 +604,27 @@ final class ImageMoveJob extends FOGBase
         // Without this, a disk that is not mounted looks like a deleted folder.
         self::_assertPoolsRight($node, $plan);
         self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive): void {
-            if (!in_array($ssh->moveStatus($plan['token']), ['stopped', 'none'], true)) {
-                throw new \RuntimeException(_('The copy still runs, or the storage node does not say whether it runs.'));
-            }
+            self::_assertCopyEnded($ssh, $plan);
             $files = new ImageMoveFiles($ssh, $alive);
             $path = self::_paths($plan, 'ftppath')['new'];
             $alive();
             if ($files->exists($path) && !$ssh->delete($path)) {
                 throw new \RuntimeException(_('The storage node could not delete all of it.'));
             }
-            self::_query('UPDATE imageMoveJobs SET imjNewGone = 1, imjUpdated = NOW() WHERE imjID = ?', [$job['imjID']]);
+            self::_query(
+                'UPDATE imageMoveJobs SET imjNewGone = 1, imjReason = ?, imjUpdated = NOW() WHERE imjID = ?',
+                [$plan['why'], $job['imjID']]
+            );
             self::_tidy($ssh, $files, $plan);
         });
+    }
+
+    /** The program of the node must not write in the folders of a job any more. */
+    private static function _assertCopyEnded(FOGSSH $ssh, array $plan): void
+    {
+        if (!in_array($ssh->moveStatus($plan['token']), ['stopped', 'none'], true)) {
+            throw new \RuntimeException(_('The copy still runs, or the storage node does not say whether it runs.'));
+        }
     }
 
     /**
@@ -743,12 +797,51 @@ final class ImageMoveJob extends FOGBase
         return rtrim($facts['realpath'], '/');
     }
 
-    /** No mount point may be in the folders of a move, or above one in its pool. */
-    private static function _assertNoMounts(FOGSSH $ssh, array $plan, array $roots): void
+    /**
+     * No mount point may be in the folders of a move, or above one in its pool.
+     *
+     * A pool has two names, and a mount can show at one of them only: the path
+     * on the disk, and the path over SFTP that a rename and a delete use.
+     *
+     * @param array{from: string, to: string} $roots of _assertPoolsRight()
+     * @param string                          $old   The folder with the old
+     *                                               files, for the text. '' when
+     *                                               they are still in use.
+     */
+    private static function _assertNoMounts(FOGSSH $ssh, array $plan, array $roots, string $old = ''): void
     {
-        foreach ($roots as $root) {
-            $ssh->assertCurrentMoveMounts($root, $root . '/' . trim($plan['path'], '/'));
-            $ssh->assertCurrentMoveMounts($root, $root . '/.chunks/' . $plan['server'] . '/move');
+        self::_orOnlyCopy($old, static function () use ($ssh, $plan, $roots): void {
+            foreach (['from', 'to'] as $side) {
+                $alias = @$ssh->sftp_realpath($plan[$side]['ftppath']);
+                if (!is_string($alias) || '/' !== substr($alias, 0, 1)) {
+                    throw new \RuntimeException(sprintf(_('The storage node did not say which folder %s is.'), $plan[$side]['ftppath']));
+                }
+                foreach (array_unique([$roots[$side], rtrim($alias, '/')]) as $root) {
+                    $ssh->assertCurrentMoveMounts($root, $root . '/' . trim($plan['path'], '/'));
+                    $ssh->assertCurrentMoveMounts($root, $root . '/.chunks/' . $plan['server'] . '/move');
+                }
+            }
+        });
+    }
+
+    /** The disk of the new pool must take a write. A dead one can answer each look from memory. */
+    private static function _assertNewWrites(FOGSSH $ssh, ImageMoveFiles $files, array $plan, string $old): void
+    {
+        self::_orOnlyCopy($old, static function () use ($ssh, $files, $plan): void {
+            $files->moveFolder($plan['to']['ftppath'], $plan['server']);
+            $ssh->assertCurrentMoveWrites(self::_paths($plan)['probe']);
+        });
+    }
+
+    /** Runs a check. When it fails, the text also says that these files can be the only copy. */
+    private static function _orOnlyCopy(string $old, callable $check): void
+    {
+        try {
+            $check();
+        } catch (\RuntimeException $error) {
+            throw '' === $old ? $error : new \RuntimeException(
+                sprintf(_('%1$s The folder %2$s can be the only copy. Do not delete it.'), $error->getMessage(), $old)
+            );
         }
     }
 
@@ -878,7 +971,7 @@ final class ImageMoveJob extends FOGBase
     {
         self::$DB->retryTransaction(static function () use ($job, $plan, $why): void {
             StoragePaths::releaseCurrentMove((int)$job['imjImageID'], (int)$job['imjNodeID']);
-            self::_store($job, self::FAILED, ['imjReason' => mb_substr($why, 0, 1000)]);
+            self::_store($job, self::FAILED, ['imjReason' => $why, 'imjPlan' => self::_encode(['why' => $why] + $plan)]);
             self::_audit(Audit::IMAGE_MOVE_FAILED, (int)$job['imjImageID'], (int)$job['imjNodeID'], $plan, $why);
         });
         self::_log($job, $why);
@@ -913,11 +1006,15 @@ final class ImageMoveJob extends FOGBase
         }
     }
 
-    /** Removes the folder of the job, and the folders of the moves when they are empty. */
+    /**
+     * Removes the folder of the job, and the folders of the moves when they are
+     * empty. Another job of the node can need them, so it makes them again.
+     */
     private static function _tidy(FOGSSH $ssh, ImageMoveFiles $files, array $plan): void
     {
-        foreach (['new', 'aside'] as $name) {
-            @$ssh->sftp_rmdir(dirname(self::_paths($plan, 'ftppath')[$name]));
+        $paths = self::_paths($plan, 'ftppath');
+        foreach ([$paths['probe'], dirname($paths['new']), dirname($paths['aside'])] as $folder) {
+            @$ssh->sftp_rmdir($folder);
         }
         $files->removeJob($plan['token']);
     }
@@ -935,8 +1032,8 @@ final class ImageMoveJob extends FOGBase
 
     /**
      * The folders of a move: `new` the copy, `target` the image path in the new
-     * pool, `old` the image path in the old pool, `aside` the old folder with
-     * its private name.
+     * pool, `probe` the folder of a test write there, `old` the image path in the
+     * old pool, `aside` the old folder with its private name.
      *
      * @param string $of path: on the disk of the node; ftppath: over SFTP
      */
@@ -947,6 +1044,7 @@ final class ImageMoveJob extends FOGBase
         return [
             'new' => $plan['to'][$of] . $moves . '-new',
             'target' => $plan['to'][$of] . $relative,
+            'probe' => $plan['to'][$of] . $moves . '-probe',
             'old' => $plan['from'][$of] . $relative,
             'aside' => $plan['from'][$of] . $moves . '-old',
         ];
@@ -964,7 +1062,7 @@ final class ImageMoveJob extends FOGBase
             self::FAILED => (int)$job['imjNewGone'] ? ['target'] : ['new', 'target'],
             self::SWITCHED => ['old'],
             self::RETIRING => $isStarted ? ['aside'] : ['old', 'aside'],
-        ][$job['imjState']] ?? array_keys($paths);
+        ][$job['imjState']] ?? ['new', 'target', 'old', 'aside'];
         if ([] === $names) {
             return '';
         }
@@ -1073,6 +1171,12 @@ final class ImageMoveJob extends FOGBase
         $refusals = ImageEngineChange::databaseRefusals($image, false, 'move');
         if ($refusals) {
             throw self::_refusal(implode(' ', array_column($refusals, 'text')));
+        }
+        // An image path from before this rule can have the folder of a sync
+        // item in it. The move would take that folder away.
+        $why = SyncPathRules::overlapReason((string)$image->get('path'), SyncPath::itemEntries(SyncPath::others()));
+        if (null !== $why) {
+            throw self::_refusal($why);
         }
     }
 
