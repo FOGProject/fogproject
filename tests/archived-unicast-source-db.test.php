@@ -281,6 +281,15 @@ $checkRefusal('a missing source never falls back to Current', static function ()
 });
 $hostlessMac = '02:31:29:00:00:02';
 $db->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (1, 'Single disk', 'n')");
+// #4360: the API can write any text in the type columns, and an archived
+// generation reads its type by the recorded ID.
+$db->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (77, 'Bad', 'x ; reboot')");
+$imageValues = new \ReflectionMethod(\FOG\Boot\BootMenuBase::class, 'imageValues');
+$imageValues->setAccessible(true);
+$checks->check(
+    'the type of an archived generation is one plain word on the kernel line',
+    'xreboot' === $imageValues->invoke(null, new \FOG\Items\Image(10), ['imageTypeID' => 77], 6)[1]
+);
 nodeReportRigNode($db, 3, 1, false);
 $db->exec('UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 3');
 nodeReportRigImage($db, 30, 4);
