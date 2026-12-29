@@ -18,6 +18,9 @@
  *     pending with ivRequested = 1, in one statement.
  *  5. Both routes are registered and described in the OpenAPI document, and
  *     the tab's script has no setTimeout chain.
+ *  6. The list of the tab (getIntegrityList) needs image.view and the scope of
+ *     the image, and a failed read is not an image with no storage node. This
+ *     runs the real FOGPageManager::render() in a php-cgi child.
  *
  * Usage: php tests/image-integrity-routes.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -36,6 +39,74 @@ use FOG\Util\ImageIntegrity;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/route-source.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
+
+/**
+ * Child: one GET of getIntegrityList, `<permission>:<image>:<read>`. A plugin
+ * keeps image 8 from the user. The read is ok, empty or fail.
+ *
+ * @param string $case the case
+ *
+ * @return void
+ */
+function integrityListChild($case)
+{
+    list($permission, $image, $read) = explode(':', $case);
+    FogTestHarness::boot('image-integrity-routes-child');
+    $db = FogTestHarness::fakeDb();
+    $user = (new \FOG\Items\User())->set('id', 3)->set('name', 'probe');
+    foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
+        FogTestHarness::setStatic($class, 'FOGUser', $user);
+    }
+    FogTestHarness::setStatic('FOGBase', 'ajax', true);
+    FogTestHarness::setStatic('FOGBase', 'post', false);
+    FogTestHarness::setStatic('FOGBase', 'reqmethod', 'GET');
+    FogTestHarness::setStatic('Authorization', '_registry', null);
+    FogTestHarness::setStatic('Authorization', '_permCache', [3 => [$permission]]);
+    FogTestHarness::getStatic('FOGBase', 'HookManager')->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
+        if ('image' === $arguments['node'] && 8 === (int)$arguments['id']) {
+            $arguments['allowed'] = false;
+        }
+    });
+    $db->responder = static function ($sql, $params = []) use ($db, $read) {
+        if (false !== strpos($sql, 'imageVerifications')) {
+            header('X-Integrity-Read: ' . reset($params));
+            if ('fail' === $read) {
+                // As PDODB: it throws only when the caller asks for that.
+                $db->error = 'SELECT secret';
+                if (\FOG\Db\PDODB::$throwOnQueryError) {
+                    throw new \PDOException($db->error);
+                }
+                return [];
+            }
+            return 'empty' === $read ? [] : [[
+                'gid' => '1', 'gname' => 'A', 'isprimary' => '1', 'master' => '1',
+                'enabled' => '1', 'imggen' => '3', 'nid' => '10', 'nname' => 'a1',
+                'ivid' => '7', 'state' => 'failed', 'gen' => '3', 'requested' => '0',
+                'attempt' => null, 'success' => null, 'successgen' => '0', 'duration' => '12',
+                'readat' => null, 'message' => "bad \xff name",
+                'failures' => '{"count":1,"items":[{"path":"a/<b>","problem":"checksum"}]}'
+            ]];
+        }
+        return false !== strpos($sql, 'FROM `images`')
+            ? [
+                'imageID' => (int)$GLOBALS['id'], 'imageName' => 'img', 'imagePath' => 'img',
+                'imageTypeID' => 1, 'imageOSID' => 1
+            ]
+            : null;
+    };
+    // The waits of the image go through prepare(). There are none.
+    $db->pdo->rowCount = 0;
+    $GLOBALS['node'] = 'image';
+    $GLOBALS['sub'] = 'getIntegrityList';
+    $GLOBALS['id'] = (int)$image;
+    (new \FOG\Base\FOGPageManager())->render();
+}
+
+if ('cli' !== PHP_SAPI) {
+    integrityListChild((string)($_GET['case'] ?? ''));
+    exit(0);
+}
 
 FogTestHarness::boot('image-integrity-routes');
 $db = FogTestHarness::fakeDb();
@@ -61,6 +132,11 @@ $t->check(
 $t->check(
     'and on GET, so a viewer reaches nothing',
     'image.edit' === Authorization::resolvePagePermission('image', 'verifyimage', false)
+);
+$t->check(
+    'the list of the tab needs image.view, as the tab does',
+    'image.view' === Authorization::resolvePagePermission('image', 'getIntegrityList', false)
+        && 'image.view' === Authorization::resolvePagePermission('image', 'getIntegrityList', true)
 );
 
 // 2. The derived state.
@@ -348,7 +424,12 @@ eval(
     . 'class ImageIntegrity {'
     . '  public static $requested = [];'
     . '  public static function request($id) { self::$requested[] = (int)$id; \FOG\IntegrityStub\Authorization::$calls[] = "request:$id"; if (class_exists("FOG\\\\IntegrityStub\\\\PageStub", false)) { \FOG\IntegrityStub\PageStub::$order[] = "request"; } }'
-    . '  public static function rows($id) { return [["nodeID" => 1]]; }'
+    // As PDODB: a failed read throws only when the caller asks for that.
+    . '  public static $fail = false;'
+    . '  public static function rows($id) {'
+    . '    if (self::$fail && \FOG\Db\PDODB::$throwOnQueryError) { throw new \PDOException("rows gone"); }'
+    . '    return self::$fail ? [] : [["nodeID" => 1]];'
+    . '  }'
     . '  public static function timeDisplay($v) { return "<" . $v . ">"; }'
     // The REST routes map a Pulling row through the real apiRows() (its own
     // check is below); the stub passes the rows through.
@@ -483,6 +564,10 @@ $t->check(
         && false === strpos($tab, 'Verify Image</button>')
         && false === strpos($pane, 'Verify Image</button>')
 );
+$t->check(
+    'the tab holds the text and no rows, and it reads none',
+    false !== strpos($tab, ' data-i18n="') && false === strpos($tab, 'data-rows')
+);
 $grant(['image.edit']);
 $tab = $render('imageIntegrity');
 $pane = $render('overviewPane');
@@ -504,6 +589,7 @@ $t->check(
 // checkAuthAndCSRF, jsonSend and posted id stand in for the web request.
 eval(
     'namespace FOG\IntegrityStub;'
+    . 'use FOG\Db\PDODB;'
     . 'use FOG\Router\HTTPResponseCodes;'
     . 'use FOG\Util\ImagingEngine;'
     . 'class PageStub {'
@@ -552,6 +638,17 @@ $t->check(
     202 === $code && [['nodeID' => 1]] === $body['rows'] && ['Integrity tab: no table'] === \FOG\IntegrityStub\PageStub::$faults
 );
 \FOG\IntegrityStub\ImageCopyWaitManager::$waits = [];
+\FOG\IntegrityStub\PageStub::$faults = [];
+\FOG\IntegrityStub\ImageIntegrity::$fail = true;
+list($code, $body) = $post(5);
+\FOG\IntegrityStub\ImageIntegrity::$fail = false;
+$t->check(
+    'rows that cannot be read after the request: it is still accepted, with no list, not with an empty one',
+    202 === $code && [5] === \FOG\IntegrityStub\ImageIntegrity::$requested && !isset($body['rows'])
+        && 'Verification requested.' === $body['msg']
+        && ['Integrity tab: rows gone'] === \FOG\IntegrityStub\PageStub::$faults
+        && false === \FOG\Db\PDODB::$throwOnQueryError
+);
 \FOG\IntegrityStub\Audit::$rows = $auditRows;
 $t->check(
     'the verify POST writes one image.verify.requested row for the image, with image.edit and an allowed outcome',
@@ -609,6 +706,50 @@ $t->check(
     'a refused verify POST (scope, no image, no id, no data) writes no audit row',
     [] === \FOG\IntegrityStub\Audit::$rows
 );
+
+// 6. The list of the tab, through the real dispatcher.
+if ('' === problemCgiBinary()) {
+    FogTestHarness::failIfCiLacksCgi('the cases of getIntegrityList did not run');
+    $t->skip('no php-cgi binary; the cases of getIntegrityList cannot run');
+}
+$list = static function ($case) {
+    $answer = problemCgi(__FILE__, $case, ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+    return [
+        $answer['status'],
+        $answer['headers']['x-integrity-read'] ?? null,
+        json_decode($answer['body'], true),
+        $answer['raw'] ?? ''
+    ];
+};
+list($code, $read, $body, $raw) = $list('image.view:5:ok');
+$t->check(
+    'getIntegrityList answers a viewer with the rows of the image: ' . $raw,
+    200 === $code && '5' === $read && ['data'] === array_keys((array)$body) && 1 === count($body['data'])
+        && 10 === $body['data'][0]['nodeID'] && 'failed' === $body['data'][0]['state']
+        && [['path' => 'a/<b>', 'problem' => 'checksum']] === $body['data'][0]['failures']
+);
+$t->check(
+    'a message that is not UTF-8 does not empty the list',
+    "bad \u{FFFD} name" === ($body['data'][0]['message'] ?? null)
+);
+list($code, $read, $body, $raw) = $list('image.view:5:empty');
+$t->check('an image with no storage node has no rows: ' . $raw, 200 === $code && ['data' => []] === $body);
+list($code, $read, $body, $raw) = $list('image.view:5:fail');
+$t->check(
+    'a failed read is an error, not an image with no storage node, and it shows no SQL: ' . $raw,
+    500 === $code && '' !== ($body['error'] ?? '') && !isset($body['data']) && false === strpos($raw, 'secret')
+);
+list($code, $read, $body, $raw) = $list('image.view:8:ok');
+$t->check(
+    'an image out of the scope of the user is refused, and nothing is read: ' . $raw,
+    403 === $code && null === $read && isset($body['error']) && !isset($body['data'])
+);
+list($code, $read, $body, $raw) = $list('host.view:5:ok');
+$t->check(
+    'a user without image.view is refused, and nothing is read: ' . $raw,
+    403 === $code && null === $read && !isset($body['data'])
+);
+
 $js = $src('management/js/fog/image/fog.image.edit.js');
 $t->check(
     'the tab script posts imageid and starts no timer',

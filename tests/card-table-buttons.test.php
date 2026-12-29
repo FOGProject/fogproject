@@ -397,6 +397,18 @@ $t->check(
     'warning webhook-rotate=Rotate secret | ' === $got
 );
 
+// Nothing is ticked in this table, so its button is in the footer too (#4224).
+foreach ([
+    ' | primary image-verify=Verify Image' => ['image.view', 'image.edit'],
+    'no row' => ['image.view']
+] as $want => $perms) {
+    $got = $read($first($draw('image', 'edit', 'ImageManagement', 'imageIntegrity', $perms), 'card-footer'));
+    $t->check(
+        'ImageManagement::imageIntegrity(), ' . implode(' ', $perms) . ": want $want, got $got",
+        $want === $got
+    );
+}
+
 // The Software grid has its buttons in the card footer, beside its dialogs and
 // the "Unsaved changes" badge, which are not buttons of the row (#4218).
 $softwareRow = static function ($page, $slug) use ($first, $read) {

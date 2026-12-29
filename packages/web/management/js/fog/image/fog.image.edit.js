@@ -311,13 +311,244 @@
     });
 
     // ---------------------------------------------------------------
-    // INTEGRITY TAB (#2429). The rows and the text come from PHP in data
-    // attributes, so the first draw and the redraw after Verify Image share
-    // one renderer. There is no polling: the service answers on its own
-    // schedule, and a reload shows the result.
+    // INTEGRITY TAB (#2429, #4224). The rows come from getIntegrityList, and
+    // the text from PHP in a data attribute. There is no polling: the service
+    // answers on its own schedule, and Refresh shows the result.
     var integrityTable = $('#image-integrity-table'),
         integrityI18n = integrityTable.data('i18n') || {},
-        integritySeq = 0;
+        integrityVerify = $('#image-verify'),
+        integrityGrid = null,
+        // Does the post of Verify Image still run?
+        integrityPosting = false,
+        // Did the last answer say that the image has no storage node?
+        integrityNone = false,
+        // The rows of a post that ended after the last list request started.
+        // That request is older, so its answer does not replace them.
+        integrityPosted = null;
+
+    function integrityState(r) {
+        return (integrityI18n.states || {})[r.state] || r.state;
+    }
+
+    function integrityBadge(color, text) {
+        return '<span class="badge text-bg-' + $.escapeHtml(color) + '">'
+            + $.escapeHtml(text) + '</span>';
+    }
+
+    // What is wrong with one file.
+    function integrityProblem(f) {
+        return (integrityI18n.problems || {})[f.problem] || f.problem;
+    }
+
+    function integrityFailureCount(r) {
+        if (!r.failureCount) {
+            return integrityI18n.noFailures || '';
+        }
+        return String((r.failureCount === 1
+            ? integrityI18n.failureCountOne : integrityI18n.failureCount) || '')
+            .replace('{count}', r.failureCount);
+    }
+
+    function integrityFailures(r) {
+        var html = '';
+        if (!r.failureCount) {
+            return $.escapeHtml(integrityFailureCount(r));
+        }
+        $.each(r.failures || [], function(i, f) {
+            html += '<li><span class="text-muted">'
+                + $.escapeHtml(integrityProblem(f))
+                + '</span> <code>' + $.escapeHtml(f.path) + '</code></li>';
+        });
+        if (r.failureCount > (r.failures || []).length) {
+            html += '<li class="text-muted">'
+                + $.escapeHtml(String(integrityI18n.failureCapped || '')
+                    .replace('{shown}', r.failures.length)
+                    .replace('{count}', r.failureCount))
+                + '</li>';
+        }
+        return '<details><summary>' + $.escapeHtml(integrityFailureCount(r))
+            + '</summary><ul class="mb-0">' + html + '</ul></details>';
+    }
+
+    function integrityGeneration(r) {
+        return r.generation + (r.state === 'stale' ? ' / ' + r.imageGeneration : '');
+    }
+
+    // A column. text(r) is what the cell says, show(r) its markup, and sort(r)
+    // the sort value. The filter value is escaped too: DataTables decodes a
+    // value with a "&" as HTML before it searches.
+    function integrityColumn(field, opts) {
+        return {
+            data: field,
+            type: opts.type || 'string',
+            // The filter value is text, also where the cell sorts by a number.
+            searchBuilderType: 'string',
+            render: function(value, type, r) {
+                if (type === 'sort' || type === 'type') {
+                    return opts.sort ? opts.sort(r) : opts.text(r);
+                }
+                return type === 'display' && opts.show ? opts.show(r) : $.escapeHtml(opts.text(r));
+            }
+        };
+    }
+
+    // A date sorts by the stored value. "Never" is '', before each date.
+    function integrityDate(field) {
+        return integrityColumn(field, {
+            text: function(r) {
+                return r[field + '__display'] || r[field] || integrityI18n.never || '';
+            },
+            sort: function(r) {
+                return r[field] || '';
+            }
+        });
+    }
+
+    function integritySyncButton() {
+        integrityVerify.prop('disabled', integrityPosting || integrityNone);
+    }
+
+    // What the table says when it has no row: a key of the text. Only "none"
+    // is an answer, and only then there is nothing to verify.
+    function integritySays(settings, key) {
+        settings.oLanguage.sEmptyTable = $.escapeHtml(integrityI18n[key]);
+        integrityNone = key === 'none';
+        integritySyncButton();
+    }
+
+    // The same for the rows of an answer. With rows the text does not show, so
+    // it is already the one for the next load, which empties the table.
+    function integrityAnswered(settings, rows) {
+        integritySays(settings, rows.length ? 'loading' : 'none');
+    }
+
+    // The widths are fixed after the first draw. Measure again, so that a new
+    // value does not break inside a word. The opening of the tab does this for
+    // a table that is hidden now.
+    function integrityFit() {
+        if (integrityTable.is(':visible')) {
+            fogReleaseColWidths(integrityTable[0]);
+            new $.fn.dataTable.Api(integrityTable).columns.adjust();
+        }
+    }
+
+    if (integrityTable.length) {
+        // Bound first: an answer can come while DataTables starts.
+        integrityTable.on('preXhr.dt', function(e, settings) {
+            integrityPosted = null;
+            integritySays(settings, 'loading');
+            new $.fn.dataTable.Api(settings).draw(false);
+        }).on('xhr.dt', function(e, settings, answer, jqXHR) {
+            var api = new $.fn.dataTable.Api(settings);
+            // A newer load stopped this one.
+            if (jqXHR.statusText === 'abort') {
+                return;
+            }
+            if (!answer || !answer.data) {
+                // DataTables shows the reason.
+                if (!integrityPosted) {
+                    integritySays(settings, 'loadFail');
+                    api.clear().draw();
+                }
+                return;
+            }
+            answer.data = integrityPosted || answer.data;
+            integrityAnswered(settings, answer.data);
+            // The first load adds its rows to the rows of a post.
+            api.clear().one('draw.dt', integrityFit);
+        });
+        integrityGrid = integrityTable.registerTable(null, {
+            order: [],
+            rowId: 'nodeID',
+            select: false,
+            // State and Problems can have more than one line, and infinite
+            // scroll cuts each cell to one.
+            responsive: false,
+            scroller: false,
+            language: {loadingRecords: $.escapeHtml(integrityI18n.loading)},
+            processing: true,
+            serverSide: false,
+            ajax: {
+                url: '../management/index.php?node=' + Common.node
+                    + '&sub=getIntegrityList&id=' + Common.id,
+                type: 'get'
+            },
+            columns: [
+                integrityColumn('node', {
+                    text: function(r) {
+                        return r.node
+                            + (r.master ? '' : ' (' + integrityI18n.replica + ')')
+                            + (r.enabled ? '' : ' ' + integrityI18n.disabled);
+                    },
+                    show: function(r) {
+                        return $.escapeHtml(r.node)
+                            + (r.master ? '' : ' <span class="text-muted small">('
+                                + $.escapeHtml(integrityI18n.replica) + ')</span>')
+                            + (r.enabled ? '' : ' ' + integrityBadge('secondary', integrityI18n.disabled));
+                    },
+                    sort: function(r) { return r.node; }
+                }),
+                integrityColumn('group', {
+                    text: function(r) {
+                        return r.group + (r.primary ? ' ' + integrityI18n.primary : '');
+                    },
+                    show: function(r) {
+                        return $.escapeHtml(r.group)
+                            + (r.primary ? ' ' + integrityBadge('secondary', integrityI18n.primary) : '');
+                    },
+                    sort: function(r) { return r.group; }
+                }),
+                integrityColumn('state', {
+                    text: integrityState,
+                    show: function(r) {
+                        return integrityBadge((integrityI18n.colors || {})[r.state] || 'secondary', integrityState(r))
+                            + (r.message ? '<div class="small text-muted">'
+                                + $.escapeHtml(r.message) + '</div>' : '')
+                            + (r.wait ? '<div class="small text-muted">'
+                                + $.escapeHtml(r.wait) + '</div>' : '');
+                    }
+                }),
+                integrityColumn('generation', {
+                    type: 'num',
+                    text: integrityGeneration,
+                    show: function(r) {
+                        if (r.state !== 'stale') {
+                            return $.escapeHtml(integrityGeneration(r));
+                        }
+                        return '<span title="' + $.escapeHtml(
+                            String(integrityI18n.staleGeneration || '')
+                                .replace('{checked}', r.generation)
+                                .replace('{current}', r.imageGeneration)
+                        ) + '">' + $.escapeHtml(integrityGeneration(r)) + '</span>';
+                    },
+                    sort: function(r) { return r.generation; }
+                }),
+                integrityDate('lastAttempt'),
+                integrityDate('lastSuccess'),
+                // When the oldest file of the copy was last read in full.
+                integrityDate('readAt'),
+                integrityColumn('duration', {
+                    type: 'num',
+                    // A pass under one second records 0. Show it; only a node
+                    // never checked has no duration.
+                    text: function(r) {
+                        return r.lastAttempt ? String(r.duration || 0) + ' ' + integrityI18n.seconds : '';
+                    },
+                    sort: function(r) { return r.lastAttempt ? r.duration || 0 : -1; }
+                }),
+                integrityColumn('failureCount', {
+                    type: 'num',
+                    text: function(r) {
+                        return [integrityFailureCount(r)].concat($.map(r.failures || [], function(f) {
+                            return integrityProblem(f) + ' ' + f.path;
+                        })).join(' ');
+                    },
+                    show: integrityFailures,
+                    sort: function(r) { return r.failureCount; }
+                })
+            ]
+        });
+    }
 
     // The Storage Node Overview's Integrity badge links here with
     // #image-integrity, so open this tab when the page loads with that hash.
@@ -325,102 +556,31 @@
         $('a[data-bs-toggle="tab"][href="#image-integrity"]').tab('show');
     }
 
-    function integrityBadge(state) {
-        var states = integrityI18n.states || {},
-            colors = integrityI18n.colors || {};
-        return '<span class="badge text-bg-' + $.escapeHtml(colors[state] || 'secondary')
-            + '">' + $.escapeHtml(states[state] || state) + '</span>';
-    }
-
-    function integrityFailures(r) {
-        var i18n = integrityI18n, problems = i18n.problems || {}, html = '';
-        if (!r.failureCount) {
-            return $.escapeHtml(i18n.noFailures || '');
-        }
-        $.each(r.failures || [], function(i, f) {
-            html += '<li><span class="text-muted">'
-                + $.escapeHtml(problems[f.problem] || f.problem)
-                + '</span> <code>' + $.escapeHtml(f.path) + '</code></li>';
-        });
-        if (r.failureCount > (r.failures || []).length) {
-            html += '<li class="text-muted">'
-                + $.escapeHtml(String(i18n.failureCapped || '')
-                    .replace('{shown}', r.failures.length)
-                    .replace('{count}', r.failureCount))
-                + '</li>';
-        }
-        return '<details><summary>'
-            + $.escapeHtml(String((r.failureCount === 1 ? i18n.failureCountOne : i18n.failureCount) || '').replace('{count}', r.failureCount))
-            + '</summary><ul class="mb-0">' + html + '</ul></details>';
-    }
-
-    function integrityGeneration(r) {
-        if (r.state === 'stale') {
-            return '<span title="' + $.escapeHtml(
-                String(integrityI18n.staleGeneration || '')
-                    .replace('{checked}', r.generation)
-                    .replace('{current}', r.imageGeneration)
-            ) + '">' + String(r.generation) + ' / ' + String(r.imageGeneration) + '</span>';
-        }
-        // A number, never user text; escapeHtml answers '' for 0.
-        return String(r.generation);
-    }
-
-    function renderIntegrity(rows) {
-        var html = '', i18n = integrityI18n;
-        $.each(rows || [], function(i, r) {
-            var node = $.escapeHtml(r.node)
-                + (r.master ? '' : ' <span class="text-muted small">('
-                    + $.escapeHtml(i18n.replica || '') + ')</span>')
-                + (r.enabled ? '' : ' <span class="badge text-bg-secondary">'
-                    + $.escapeHtml(i18n.disabled || '') + '</span>'),
-                group = $.escapeHtml(r.group)
-                    + (r.primary ? ' <span class="badge text-bg-secondary">'
-                        + $.escapeHtml(i18n.primary || '') + '</span>' : '');
-            html += '<tr><td>' + node + '</td><td>' + group + '</td><td>'
-                + integrityBadge(r.state)
-                + (r.message ? '<div class="small text-muted">'
-                    + $.escapeHtml(r.message) + '</div>' : '')
-                + (r.wait ? '<div class="small text-muted">'
-                    + $.escapeHtml(r.wait) + '</div>' : '')
-                + '</td><td>' + integrityGeneration(r) + '</td><td>'
-                + $.escapeHtml(r.lastAttempt__display || r.lastAttempt || i18n.never || '') + '</td><td>'
-                + $.escapeHtml(r.lastSuccess__display || r.lastSuccess || i18n.never || '') + '</td><td>'
-                // When the oldest file of the copy was last read in full.
-                + $.escapeHtml(r.readAt__display || r.readAt || i18n.never || '') + '</td><td>'
-                // A pass under one second records 0. Show it; only a node
-                // never checked has no duration.
-                + (r.lastAttempt ? String(r.duration || 0) + ' ' + $.escapeHtml(i18n.seconds || '') : '')
-                + '</td><td>' + integrityFailures(r) + '</td></tr>';
-        });
-        if (html === '') {
-            html = '<tr><td colspan="9" class="text-muted">'
-                + $.escapeHtml(i18n.none || '') + '</td></tr>';
-        }
-        integrityTable.find('tbody').html(html);
-    }
-
-    if (integrityTable.length) {
-        renderIntegrity(integrityTable.data('rows'));
-    }
-
     // Verify Image asks the service; it hashes nothing here. The answer
-    // carries the rows, now Pending, and redraws the table.
-    $('#image-verify').on('click', function(e) {
+    // carries the rows, now Pending, for the table.
+    integrityVerify.on('click', function(e) {
         e.preventDefault();
-        var btn = $(this), mySeq = ++integritySeq;
-        btn.prop('disabled', true);
+        integrityPosting = true;
+        integritySyncButton();
         // NOT "id", for the reason the boot PIN request gives above.
         $.apiCall(
             'post',
             '../management/index.php?node=' + Common.node + '&sub=verifyimage',
             {imageid: Common.id},
             function(err, data) {
-                btn.prop('disabled', false);
-                if (mySeq !== integritySeq || err || !data || !data.rows) {
+                var settings = integrityGrid.settings()[0];
+                integrityPosting = false;
+                integritySyncButton();
+                // Before the saved layout is here, the list is not asked yet,
+                // and its answer will have these rows.
+                if (err || !data || !data.rows || !settings.bInitialised) {
                     return;
                 }
-                renderIntegrity(data.rows);
+                integrityPosted = data.rows;
+                integrityAnswered(settings, data.rows);
+                // The page, the search and the sort stay.
+                integrityGrid.clear().rows.add(data.rows).draw(false);
+                integrityFit();
             }
         );
     });

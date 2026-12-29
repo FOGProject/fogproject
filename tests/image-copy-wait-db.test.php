@@ -272,15 +272,10 @@ $t->check('the notice has a name for the list of hidden ones', isset(Notices::na
 // ---- the Integrity tab ---------------------------------------------------------
 $pdo->exec('DELETE FROM `imageCopyWaits`');
 $tab = static function (int $image): array {
-    $page = (new \ReflectionClass(\FOG\Pages\ImageManagement::class))->newInstanceWithoutConstructor();
-    $obj = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
-    $obj->setAccessible(true);
-    $obj->setValue($page, new \FOG\Items\Image($image));
-    ob_start();
-    $page->imageIntegrity();
-    $html = (string)ob_get_clean();
-    preg_match('/ data-rows="([^"]*)"/', $html, $m);
-    return (array)json_decode(html_entity_decode($m[1] ?? '', ENT_QUOTES), true);
+    // What getIntegrityList() sends. It ends the request itself.
+    $rows = new \ReflectionMethod(\FOG\Pages\ImageManagement::class, '_integrityRows');
+    $rows->setAccessible(true);
+    return $rows->invoke(null, $image);
 };
 $plain = $tab(10);
 $t->check('no wait: the rows of the tab are those of ImageIntegrity::rows()', 2 === count($plain) && $plain == ImageIntegrity::rows(10));
