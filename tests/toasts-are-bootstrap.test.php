@@ -230,8 +230,8 @@ $t->check(
         '~\$\.hideModal = function\(modal\)\s*\{.*?'
         . 'if\s*\(inst\s*&&\s*inst\._isShown\s*&&\s*inst\._isTransitioning\)\s*\{\s*'
         . 'inst\._fogClosing = true;\s*'
-        . '\$m\[0\]\.addEventListener\(\'shown\.bs\.modal\',\s*function\(\)\s*\{\s*inst\._fogClosing = false;\s*'
-        . '\$m\.modal\(\'hide\'\);\s*\},\s*\{once: true\}\);\s*'
+        . '\$m\[0\]\.addEventListener\(\'shown\.bs\.modal\',\s*function\(\)\s*\{\s*if\s*\(inst\._fogClosing\)\s*\{\s*inst\._fogClosing = false;\s*'
+        . '\$m\.modal\(\'hide\'\);\s*\}\s*\},\s*\{once: true\}\);\s*'
         . 'return;\s*\}\s*'
         . '\$m\.modal\(\'hide\'\);\s*\};~s',
         $stripped

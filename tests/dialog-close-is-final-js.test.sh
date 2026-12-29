@@ -116,6 +116,57 @@ parts.push(async () => {
   page.beside(page.ask);
   check('a click beside the open dialog closes it', true, await hidden);
 });
+// Escape before the dialog has the class show: only the backdrop fades then.
+parts.push(async () => {
+  const page = open();
+  page.$('#ask').modal('show');
+  const early = !page.isOpen();
+  const hidden = page.next(page.ask, 'hidden');
+  page.key(page.win.document.body, 'Escape');
+  page.id('go').click();
+  check('Escape while the backdrop fades in: the dialog closes, and nothing is sent', [true, true, 0], [early, await hidden, page.sent]);
+});
+parts.push(async () => {
+  const page = open();
+  page.$('#field').on('keydown', (e) => { page.sent += e.key === 'Enter' ? 1 : 10; });
+  await page.show();
+  page.key(page.id('field'), 'Enter');
+  check('Enter counts in an open dialog', 1, page.sent);
+  const hidden = page.next(page.ask, 'hidden');
+  page.id('cancel').click();
+  const kept = page.key(page.id('field'), 'Enter');
+  check('Enter in the fade-out does nothing', [1, false], [page.sent, kept]);
+  page.key(page.id('field'), 'Tab');
+  check('and another key still works', 11, page.sent);
+  await hidden;
+});
+// The page removes its handlers, or one of them fails: the next opening stays.
+parts.push(async () => {
+  const page = open();
+  await page.showing();
+  page.$('#ask').on('shown.bs.modal', () => {});
+  const hidden = page.next(page.ask, 'hidden');
+  page.id('cancel').click();
+  page.id('cancel').click();
+  page.$('#ask').off('shown.bs.modal');
+  check('the close does not need the jQuery handlers', true, await hidden);
+});
+for (const [name, close] of [['Cancel', (page) => page.id('cancel').click()], ['$.hideModal()', (page) => page.$.hideModal('#ask')]]) {
+  parts.push(async () => {
+    const page = open();
+    await page.showing();
+    close(page);
+    // As if the event shown.bs.modal never came.
+    const inst = page.win.bootstrap.Modal.getInstance(page.ask);
+    inst._isShown = false;
+    inst._isTransitioning = false;
+    const shown = page.next(page.ask, 'shown');
+    page.$('#ask').modal('show');
+    await shown;
+    page.id('go').click();
+    check(name + ': a close that was left over does not close the next opening', [true, 1], [inst._isShown, page.sent]);
+  });
+}
 parts.push(async () => {
   const page = open();
   let busy = true;

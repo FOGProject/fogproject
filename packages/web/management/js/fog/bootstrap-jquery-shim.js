@@ -44,11 +44,19 @@
   // buttons of a dialog still work during its fade-out. So Cancel and a fast
   // click on the other button still sent what the user had canceled. This
   // covers every dialog: core, plugins and bootbox.
-  var hide = bs.Modal.prototype.hide,
+  var show = bs.Modal.prototype.show,
+    hide = bs.Modal.prototype.hide,
     opens = function (inst) { return inst._isShown && inst._isTransitioning; },
     closes = function (inst) {
       return inst._isTransitioning && (inst._fogClosing || !inst._isShown);
     };
+  bs.Modal.prototype.show = function () {
+    // A close that waits belongs to the opening before this one.
+    if (!this._isShown && !this._isTransitioning) {
+      this._fogClosing = false;
+    }
+    return show.apply(this, arguments);
+  };
   bs.Modal.prototype.hide = function () {
     var inst = this, event = window.event;
     if (!opens(inst)) {
@@ -62,8 +70,10 @@
     inst._fogClosing = true;
     // Not through jQuery: a page can remove the jQuery handlers of a dialog.
     inst._element.addEventListener('shown.bs.modal', function () {
-      inst._fogClosing = false;
-      inst.hide();
+      if (inst._fogClosing) {
+        inst._fogClosing = false;
+        inst.hide();
+      }
     }, {once: true});
   };
   // On window, in the capture phase: before the handlers of the dialog, and
@@ -84,7 +94,8 @@
     if (e.key !== 'Escape') {
       return;
     }
-    document.querySelectorAll('.modal.show').forEach(function (modal) {
+    // Not .modal.show: the class comes after the fade of the backdrop.
+    document.querySelectorAll('.modal').forEach(function (modal) {
       var inst = bs.Modal.getInstance(modal);
       if (inst && opens(inst) && inst._config.keyboard) {
         inst.hide();

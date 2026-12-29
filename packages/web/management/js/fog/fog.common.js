@@ -1412,8 +1412,10 @@ $.hideModal = function(modal) {
     // The clicks in it do not count any more: see bootstrap-jquery-shim.js.
     inst._fogClosing = true;
     $m[0].addEventListener('shown.bs.modal', function() {
-      inst._fogClosing = false;
-      $m.modal('hide');
+      if (inst._fogClosing) {
+        inst._fogClosing = false;
+        $m.modal('hide');
+      }
     }, {once: true});
     return;
   }
