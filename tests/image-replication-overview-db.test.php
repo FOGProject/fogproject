@@ -204,6 +204,11 @@ $byNode = $rows();
 $t->check('An image with no assignment waits for the default pool of the node',
     'Pool #53 (disabled)' === $byNode['Replica B']['configuredPool'] && $isOff($byNode['Replica B'], '/default-b')
     && [13 => '/default-b'] === StoragePaths::offPools(1) && [13 => $off('/default-b')] === $waits());
+$db->exec("UPDATE storageNodePaths SET snpPath = '' WHERE snpID = 53");
+$row = $rows()['Replica B'];
+$t->check('A pool with no path is not the reason', 'unknown' === $row['status'] && null === $row['message']
+    && [] === StoragePaths::offPools(1));
+$db->exec("UPDATE storageNodePaths SET snpPath = '/default-b' WHERE snpID = 53");
 $pool(53, 1);
 $pool(51, 0);
 $t->check('A default pool that is off does not count for an image that is assigned to another pool',

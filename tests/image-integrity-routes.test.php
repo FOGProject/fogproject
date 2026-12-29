@@ -621,7 +621,8 @@ eval(
     . 'class StoragePaths {'
     . '  public static $off = []; public static $canName = true;'
     . '  public static function offPools($id) { if (self::$off instanceof \Throwable) { throw self::$off; } return self::$off; }'
-    . '  public static function canName(...$ids) { return self::$canName; }'
+    . '  public static $asked = [];'
+    . '  public static function canName(...$ids) { self::$asked[] = $ids; return self::$canName; }'
     . '}'
 );
 $post = function ($id) {
@@ -669,6 +670,7 @@ $t->check(
 $t->check(
     'and with no path for a user who may not see the storage node',
     [['nodeID' => 1, 'wait' => 'The storage pool of the image is turned off.']] === $post(5)[1]['rows']
+        && [[1], [1]] === \FOG\IntegrityStub\StoragePaths::$asked
 );
 \FOG\IntegrityStub\StoragePaths::$canName = true;
 foreach (['reading' => null, 'deleted' => 'why'] as $reason => $refusal) {
