@@ -492,9 +492,10 @@ class FOGConfigurationPage extends FOGPage
      * scrolling past 2400px of prose to do it.
      *
      * Inside the first tab every certificate is a ROW: subject, what signed
-     * it, expiry, fingerprint, download. The root's subject and fingerprint
-     * used to be prose in one card and the imported root's prose in another,
-     * while the six slots that were already tabulated carried neither.
+     * it, expiry, fingerprint. One Download button below the table gets the
+     * selected one. The root's subject and fingerprint used to be prose in one
+     * card and the imported root's prose in another, while the six slots that
+     * were already tabulated carried neither.
      *
      * The two ALARMS stay outside the tab card, above it. A condition an
      * administrator must act on cannot live behind a tab they have to know to
@@ -757,66 +758,63 @@ class FOGConfigurationPage extends FOGPage
                 _('A root CA uploaded on this page. Absent unless one was imported.')
             ]
         ];
-        $rows = '';
+        $rows = [];
         foreach ($labels as $slot => $meta) {
             $cert = self::_pkiCert($status, $slot);
             if (!$cert || empty($cert['present'])) {
                 continue;
             }
             $count = (int) ($cert['count'] ?? 1);
-            $sub = '<td><code>' . \Initiator::e($cert['subject']) . '</code>';
+            $notes = [];
             // Issuer, not as its own column: a second distinguished name that
             // wide would push the fingerprint off the table on any laptop, and
             // what the reader wants from it is which row above signed this one.
             if (!empty($cert['self_signed'])) {
-                $sub .= '<br><small class="text-muted">'
-                    . _('Self-signed') . '</small>';
+                $notes[] = _('Self-signed');
             } elseif (!empty($cert['issuer'])) {
-                $sub .= '<br><small class="text-muted">' . sprintf(
-                    _('Issued by %s'),
-                    \Initiator::e($cert['issuer'])
-                ) . '</small>';
+                $notes[] = sprintf(_('Issued by %s'), $cert['issuer']);
             }
             if ($count > 1) {
-                $sub .= '<br><small class="text-muted">' . sprintf(
-                    _('%d certificates in this file'),
-                    $count
-                ) . '</small>';
+                $notes[] = sprintf(_('%d certificates in this file'), $count);
             }
-            $sub .= '</td>';
-            $rows .= '<tr><td><strong>' . \Initiator::e($meta[0]) . '</strong>'
-                . '<br><small class="text-muted">' . \Initiator::e($meta[1])
-                . '</small></td>'
-                . $sub
-                . '<td>' . self::_certExpiry($cert) . '</td>'
-                // user-select-all so one click takes the whole fingerprint --
-                // it is 95 characters and it exists to be pasted somewhere
-                // else. break-all rather than the text-break utility, which is
-                // word-wrap and will not break a colon-separated hex run.
-                . '<td><small class="font-monospace user-select-all"'
-                . ' style="word-break:break-all">'
-                . \Initiator::e($cert['sha256'] ?? '') . '</small></td>'
-                . '<td class="text-end text-nowrap">'
-                . '<a class="btn btn-sm btn-secondary" href="'
-                . \Initiator::e(
-                    '?node=about&sub=certificatedownload&slot=' . $slot
-                ) . '">' . _('Download') . '</a></td></tr>';
+            $expiresAt = strtotime((string) ($cert['not_after'] ?? ''));
+            // Text, which the script escapes. Only `expires` is HTML.
+            $rows[] = [
+                'slot' => $slot,
+                'name' => $meta[0],
+                'about' => $meta[1],
+                'subject' => (string) ($cert['subject'] ?? ''),
+                'notes' => $notes,
+                'expires' => self::_certExpiry($cert),
+                'expiresAt' => false === $expiresAt ? null : $expiresAt,
+                'sha256' => (string) ($cert['sha256'] ?? '')
+            ];
         }
-        if ('' === $rows) {
+        if (!$rows) {
             return '';
         }
+        $head = '';
+        foreach ([_('Certificate'), _('Subject'), _('Expires'), _('SHA-256')] as $column) {
+            $head .= '<th scope="col">' . $column . '</th>';
+        }
+        // JSON_HEX_AMP: e() keeps an entity that is there already, so a
+        // subject with "&lt;" in it would change.
+        $json = json_encode($rows, JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE);
         $body = '<p class="form-text">' . _(
             'FOG uses certificates for three unrelated jobs: the web server, '
             . 'the encrypted fog-client check-in, and the signature on the FOS '
             . 'kernels. They are issued by separate CAs beneath one anchor, so '
             . 'replacing any one of them leaves the other two alone.'
         ) . '</p>';
-        $body .= '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle">';
-        $body .= '<thead><tr><th>' . _('Certificate') . '</th><th>' . _('Subject')
-            . '</th><th>' . _('Expires') . '</th><th>' . _('SHA-256')
-            . '</th><th></th></tr></thead>';
-        $body .= '<tbody>' . $rows . '</tbody></table></div>';
+        $body .= '<table id="certificate-table" class="display table table-bordered table-striped" data-rows="'
+            . \Initiator::e($json) . '"><thead><tr>' . $head . '</tr></thead><tbody></tbody></table>';
+        $body .= self::actionBox(self::makeButton(
+            'certificate-download',
+            _('Download'),
+            'btn btn-primary float-end',
+            'type="button" disabled="disabled" data-hint="'
+            . \Initiator::e(_('Select a certificate first')) . '"'
+        ));
         $body .= '<p class="form-text">' . _(
             'Each of these is a public certificate. Downloading one is how you '
             . 'add this server to another machine\'s trust store, hand an '
