@@ -498,7 +498,7 @@ async function open(html, opts) {
   p.last().reply(200, {msg: 'ok'});
   await settle(300);
   same('so Cancel stops all of it', [1, false], [p.sent.length, p.shows('delete')]);
-  for (const how of ['Cancel', 'Esc', 'A click beside the dialog', 'Another key']) {
+  for (const how of ['Cancel', 'Esc', 'A click beside the dialog', 'Another key', 'A drag out of the dialog']) {
     p = await open(pages.kernel, {fade: true});
     await p.tick(...threeNames);
     p.click('#bootfile-delete');
@@ -509,7 +509,10 @@ async function open(html, opts) {
     p.click('#bootfile-delete-confirm');
     if (how === 'Cancel') {
       p.click('#bootfile-delete-cancel');
-    } else if (how === 'A click beside the dialog') {
+    } else if (/^A (click|drag)/.test(how)) {
+      // A browser sends the click of a drag to the element around both ends.
+      p.$(/click/.test(how) ? '#bootfile-delete-modal' : '#bootfile-delete-list li')[0]
+        .dispatchEvent(new p.win.MouseEvent('mousedown', {bubbles: true}));
       p.click('#bootfile-delete-modal');
     } else {
       p.win.document.activeElement.dispatchEvent(new p.win.KeyboardEvent('keydown',
@@ -517,7 +520,7 @@ async function open(html, opts) {
     }
     await settle(300);
     p.last().reply(200, {msg: 'ok'});
-    if (how === 'Another key') {
+    if (/key|drag/.test(how)) {
       same(how + ' while the dialog still opens does not stop the run', 2, p.sent.length);
       continue;
     }

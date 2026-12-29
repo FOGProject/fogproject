@@ -9270,6 +9270,8 @@ function setupBootFiles() {
     // The last run of posts, and whether it still runs.
     run = null,
     busy = false,
+    // Where the mouse went down in the Delete dialog.
+    pressed = null,
     table;
 
   if (!node.length) {
@@ -9520,8 +9522,17 @@ function setupBootFiles() {
   // Bootstrap does not hide a dialog that still fades in. Cancel, Esc and a
   // click beside the dialog stop the run then too, and the dialog closes when
   // the open request has its answer.
-  $(deleteModal).on('hide.bs.modal', stopRun).on('click keydown', function(e) {
-    if (e.type === 'keydown' ? e.key === 'Escape' : e.target === this || e.target.id === 'bootfile-delete-cancel') {
+  $('#bootfile-delete-cancel').on('click', stopRun);
+  $(deleteModal).on('hide.bs.modal', stopRun).on('keydown', function(e) {
+    if (e.key === 'Escape') {
+      stopRun();
+    }
+  }).on('mousedown', function(e) {
+    pressed = e.target;
+  }).on('click', function(e) {
+    // As in Bootstrap, the press counts too: a drag that selects a file name
+    // and ends beside the dialog does not close it.
+    if (e.target === this && pressed === this) {
       stopRun();
     }
   });
