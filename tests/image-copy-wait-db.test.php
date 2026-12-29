@@ -1,0 +1,305 @@
+<?php
+/**
+ * The images whose newest copy waits for a storage node (#4190): the table
+ * imageCopyWaits, the notice above every page and the Integrity tab, on a
+ * scratch database.
+ *
+ * It checks:
+ *  - the named step makes the table and its two foreign keys, and a second run
+ *    changes nothing. A deleted image or storage node takes its rows with it;
+ *  - store() and clear(): one row for an image and a node. The time the wait
+ *    began stays while the row stays, and a report is written once an hour;
+ *  - the notice shows from 4 hours on, and not when the last report is 24
+ *    hours old. The time comes from the test;
+ *  - it counts images, names the one that waits longest, and covers only what
+ *    the user may see. The session keeps none of it;
+ *  - which answer deletes the choice to hide it, and what shows it again;
+ *  - the tab shows the wait from the first report on, and
+ *    ImageIntegrity::rows() does not change.
+ *
+ * Which pass of the replicator stores or removes a row is in
+ * tests/replicator-newest-copy.test.php. The writes of a storage node are in
+ * tests/node-report-writes-ownership.test.php and
+ * tests/node-writes-route-through-master.test.php.
+ *
+ * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
+ * fog_nodereport_copywait_<pid>.
+ *
+ * Usage: php tests/image-copy-wait-db.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+if (!is_file(dirname(__DIR__) . '/packages/web/src/Managers/ImageCopyWaitManager.php')) {
+    echo "FAIL src/Managers/ImageCopyWaitManager.php does not exist\n";
+    exit(1);
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP image copy waits: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require __DIR__ . '/lib/node-report-rig.php';
+
+use FOG\Items\User;
+use FOG\Managers\ImageCopyWaitManager;
+use FOG\Managers\UserPrefManager;
+use FOG\Service\NodeWrites;
+use FOG\Util\ImageIntegrity;
+use FOG\Util\Notices;
+
+$pdo = nodeReportRigOpen('copywait');
+$t = new FogChecks();
+ini_set('error_log', FOG_LOG_DIR . '/copywait.log');
+NodeWrites::useForTest(null, false);
+
+// ---- the table ---------------------------------------------------------------
+$pdo->exec('DROP TABLE `imageCopyWaits`');
+$step = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh4190-image-copy-waits.php';
+foreach ([1, 2] as $run) {
+    foreach (($step['run'])() as $part) {
+        $done = is_callable($part) ? $part() : false !== $pdo->exec($part);
+        $t->check("run $run of the step works", true === $done);
+    }
+}
+$keys = $pdo->query(
+    "SELECT CONCAT(k.COLUMN_NAME, '>', k.REFERENCED_TABLE_NAME, '.', k.REFERENCED_COLUMN_NAME, ' ', r.DELETE_RULE)"
+    . ' FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS r'
+    . ' ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME'
+    . " WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = 'imageCopyWaits' ORDER BY k.COLUMN_NAME"
+)->fetchAll(\PDO::FETCH_COLUMN);
+$t->check(
+    'the table has its two foreign keys: ' . implode(', ', $keys),
+    ['icwimageid>images.imageid cascade', 'icwnodeid>nfsgroupmembers.ngmid cascade'] === array_map('strtolower', $keys)
+);
+
+// ---- one row for an image and a node -----------------------------------------
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1'), (2, 'g2')");
+nodeReportRigNode($pdo, 1, 1, true);
+nodeReportRigNode($pdo, 2, 1, false);
+nodeReportRigNode($pdo, 3, 2, true);
+foreach ([10, 11, 12] as $id) {
+    nodeReportRigImage($pdo, $id);
+}
+$pdo->exec("UPDATE `images` SET `imageName` = '<b>Lab</b> & 100%' WHERE `imageID` = 10");
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmMemberName` = '<i>two</i>' WHERE `ngmID` = 2");
+$pdo->exec(
+    'INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`)'
+    . ' VALUES (10, 1, 1), (11, 1, 1), (12, 1, 1), (12, 2, 0)'
+);
+$now = 1800000000;
+$hour = 3600;
+$at = static function (int $time): string {
+    return gmdate('Y-m-d H:i:s', $time);
+};
+$rows = static function () use ($pdo): array {
+    return array_map('array_values', $pdo->query(
+        'SELECT `icwImageID`, `icwNodeID`, `icwReason`, `icwSince`, `icwLastReport` FROM `imageCopyWaits` ORDER BY `icwID`'
+    )->fetchAll(\PDO::FETCH_ASSOC));
+};
+$waits = new ImageCopyWaitManager();
+$t->check(
+    'the first report stores one row',
+    1 === $waits->store(10, 2, 'reading', $now) && [[10, 2, 'reading', $at($now), $at($now)]] === $rows()
+);
+$t->check(
+    'a report in the same hour writes nothing, also with another reason',
+    0 === $waits->store(10, 2, 'silent', $now + $hour - 1) && [[10, 2, 'reading', $at($now), $at($now)]] === $rows()
+);
+$t->check(
+    'an hour later the reason and the last report change, and the time it began stays',
+    0 < $waits->store(10, 2, 'silent', $now + $hour) && [[10, 2, 'silent', $at($now), $at($now + $hour)]] === $rows()
+);
+$waits->store(10, 2, 'silent', $now + 90 * 86400);
+$t->check('and stays after months', $at($now) === $rows()[0][3] && $at($now + 90 * 86400) === $rows()[0][4]);
+$waits->store(10, 2, 'silent', $now);
+$t->check('a last report in the future is replaced: the clock was set back', $at($now) === $rows()[0][4]);
+try {
+    $waits->store(10, 3, 'the target did not answer', $now);
+    $unknown = false;
+} catch (\InvalidArgumentException $e) {
+    $unknown = true;
+}
+$t->check('a reason that is no code is an error, and stores nothing', $unknown && 1 === count($rows()));
+$waits->store(10, 1, 'pin', $now);
+$t->check('a removal takes the row of that node only', 1 === $waits->clear(10, 2) && [[10, 1]] === array_map(static function (array $row): array {
+    return array_slice($row, 0, 2);
+}, $rows()));
+$t->check('a removal with no row changes nothing', 0 === $waits->clear(10, 2));
+$waits->store(11, 1, 'pin', $now);
+$waits->store(11, 3, 'pin', $now);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 10');
+$t->check('a deleted image takes its rows with it', [11, 11] === array_column($rows(), 0));
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 3');
+$t->check('a deleted storage node takes its rows with it', [1] === array_column($rows(), 1));
+$pdo->exec('DELETE FROM `imageCopyWaits`');
+nodeReportRigNode($pdo, 3, 2, true);
+nodeReportRigImage($pdo, 10);
+$pdo->exec("UPDATE `images` SET `imageName` = '<b>Lab</b> & 100%' WHERE `imageID` = 10");
+$t->check('each code has a text, and no text has an HTTP number', [] === array_filter(
+    ['pin', 'address', 'name', 'key', 'older', 'refused', 'unable', 'silent', 'reading', 'source'],
+    static function (string $code): bool {
+        $text = (string)ImageCopyWaitManager::reasonText($code);
+        return '' === $text || false !== strpos($text, 'HTTP') || false !== strpos($text, '%');
+    }
+));
+
+// ---- the notice --------------------------------------------------------------
+$pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'admin', 'x'), (2, 'viewer', 'x'), (3, 'other', 'x')");
+/** What each user may see: the ID of what is left out, for each class. */
+class CopyWaitScope
+{
+    /** @var array<string, string> class => the IDs that the user may see */
+    public static $only = [];
+
+    public function processEvent($event, $args = [])
+    {
+        if ('API_SCOPE_WHERE' === $event && isset(self::$only[$args['classname']])) {
+            $args['where'] = $args['idExpr'] . ' IN (' . self::$only[$args['classname']] . ')';
+        }
+    }
+}
+FogTestHarness::setStatic('FOGBase', 'HookManager', new CopyWaitScope());
+$as = static function (int $id, array $only = [], array $perms = ['image.view']): void {
+    CopyWaitScope::$only = $only;
+    $user = new User($id);
+    foreach (['FOGBase', 'Authorization'] as $class) {
+        FogTestHarness::setStatic($class, 'FOGUser', $user);
+    }
+    FogTestHarness::setStatic('Authorization', '_registry', null);
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], $id => $perms]);
+};
+// No check of this test opens a connection to read a certificate.
+$session = ['cert_expiry' => ['ts' => time(), 'validTo' => null]];
+$notice = static function (int $time, bool $fresh = false) use (&$session): ?array {
+    return array_column(Notices::visible($fresh, $time, $session), null, 'key')['pool-copy-wait'] ?? null;
+};
+// The replicator reported it again until $last.
+$wait = static function (int $image, int $node, int $since, int $last, string $reason = 'silent') use ($pdo, $at): void {
+    $pdo->prepare(
+        'REPLACE INTO `imageCopyWaits` (`icwImageID`, `icwNodeID`, `icwReason`, `icwSince`, `icwLastReport`) VALUES (?, ?, ?, ?, ?)'
+    )->execute([$image, $node, $reason, $at($since), $at($last)]);
+};
+$as(2);
+$t->check('no wait: no notice', null === $notice($now));
+$wait(10, 2, $now - 3 * $hour, $now, 'reading');
+$t->check('a wait of 3 hours shows no notice', null === $notice($now));
+$t->check('nor does one second less than 4 hours', null === $notice($now + $hour - 1));
+$seen = $notice($now + $hour);
+$t->check('a wait of 4 hours does, one page later', null !== $seen);
+$t->check(
+    'the notice has the image, the storage node and the reason as plain text, for the page to escape: ' . json_encode($seen),
+    [
+        'key' => 'pool-copy-wait',
+        'level' => 'warning',
+        'title' => '1 image has no newest copy in a storage pool',
+        'text' => '<b>Lab</b> & 100% on <i>two</i>: the target is still reading its files.'
+            . ' Computers can still get the older copy from there.'
+            . ' Check that the FOGImageVerify service runs on that storage node.',
+        'link' => ['url' => '?node=image&sub=edit&id=10', 'text' => 'Open the image']
+    ] === array_diff_key((array)$seen, ['stamp' => 1])
+);
+$t->check('a last report one second younger than 24 hours still shows', null !== $notice($now + 24 * $hour - 1));
+$t->check('one of 24 hours ago does not', null === $notice($now + 24 * $hour));
+
+$wait(12, 1, $now - 9 * $hour, $now, 'silent');
+$wait(12, 3, $now - 5 * $hour, $now, 'silent');
+$wait(10, 2, $now - 8 * $hour, $now, 'reading');
+$seen = (array)$notice($now);
+$t->check(
+    'it counts images and not copies, and names the one that waits longest: ' . json_encode($seen),
+    '2 images have no newest copy in a storage pool' === $seen['title']
+        && 'image12 on node1: the target did not answer. Computers can still get the older copy from there.' === $seen['text']
+        && '?node=image&sub=edit&id=12' === $seen['link']['url']
+);
+
+// ---- what the user may see -----------------------------------------------------
+$as(2, ['image' => '10,11']);
+$seen = (array)$notice($now);
+$t->check(
+    'a user who loses the right to an image sees no name of it on the next page, and it does not count',
+    '1 image has no newest copy in a storage pool' === $seen['title'] && false === strpos((string)json_encode($seen), 'image12')
+);
+$as(2, ['storagenode' => '3']);
+$seen = (array)$notice($now);
+$t->check(
+    'a storage node that the user may not see: not counted and not named',
+    '1 image has no newest copy in a storage pool' === $seen['title'] && 0 === strpos($seen['text'], 'image12 on node3: ')
+);
+$as(2, ['storagegroup' => '2']);
+$t->check('the same for a storage group', 0 === strpos((string)($notice($now)['text'] ?? ''), 'image12 on node3: '));
+$as(2, [], ['host.view']);
+$t->check('a user without image.view gets no notice', null === $notice($now));
+$as(2);
+$t->check(
+    'the session keeps nothing of it',
+    null !== $notice($now) && !isset($session[Notices::SESSION_KEY][2]['pool-copy-wait'])
+        && false === strpos((string)json_encode($session), 'image12') && false === strpos((string)json_encode($session), 'Lab')
+);
+
+// ---- the choice to hide it -----------------------------------------------------
+$prefs = new UserPrefManager();
+$hide = static function (int $user, array $seen) use ($prefs): void {
+    $prefs->store($user, 'notice.pool-copy-wait', (string)json_encode(['stamp' => $seen['stamp'], 'until' => null]));
+};
+$hidden = static function (int $user) use ($prefs): bool {
+    return '' !== $prefs->fetch($user, 'notice.pool-copy-wait');
+};
+$hide(2, (array)$notice($now));
+$t->check('a hidden notice stays hidden', null === $notice($now) && $hidden(2));
+$wait(12, 1, $now - 9 * $hour, $now, 'pin');
+$t->check('also when a reason changes', null === $notice($now));
+$wait(11, 1, $now - 5 * $hour, $now);
+$t->check('it comes back when another image waits', null !== $notice($now) && '3 images' === substr($notice($now)['title'], 0, 8));
+$hide(2, (array)$notice($now));
+$as(2, ['image' => '99']);
+$t->check('waits that the user may not see show nothing, and keep the choice', null === $notice($now, true) && $hidden(2));
+$as(2);
+$pdo->exec('RENAME TABLE `imageCopyWaits` TO `icwGone`');
+$t->check('a table that does not read shows nothing, and keeps the choice', null === $notice($now) && $hidden(2));
+$pdo->exec('RENAME TABLE `icwGone` TO `imageCopyWaits`');
+$pdo->exec('UPDATE `imageCopyWaits` SET `icwSince` = `icwLastReport`');
+$t->check('when no wait is due, the choice goes', null === $notice($now) && !$hidden(2));
+$t->check('the notice has a name for the list of hidden ones', isset(Notices::names()['pool-copy-wait']));
+
+// ---- the Integrity tab ---------------------------------------------------------
+$pdo->exec('DELETE FROM `imageCopyWaits`');
+$tab = static function (int $image): array {
+    $page = (new \ReflectionClass(\FOG\Pages\ImageManagement::class))->newInstanceWithoutConstructor();
+    $obj = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
+    $obj->setAccessible(true);
+    $obj->setValue($page, new \FOG\Items\Image($image));
+    ob_start();
+    $page->imageIntegrity();
+    $html = (string)ob_get_clean();
+    preg_match('/ data-rows="([^"]*)"/', $html, $m);
+    return (array)json_decode(html_entity_decode($m[1] ?? '', ENT_QUOTES), true);
+};
+$plain = $tab(10);
+$t->check('no wait: the rows of the tab are those of ImageIntegrity::rows()', 2 === count($plain) && $plain == ImageIntegrity::rows(10));
+$waits->store(10, 2, 'reading');
+$waits->store(11, 1, 'pin');
+$with = $tab(10);
+$since = (string)$pdo->query('SELECT `icwSince` FROM `imageCopyWaits` WHERE `icwImageID` = 10')->fetchColumn();
+$t->check(
+    'the row of the storage node shows the wait from the first report on: ' . json_encode(array_column($with, 'wait', 'nodeID')),
+    [2 => 'Waits for the newest copy since ' . ImageIntegrity::timeDisplay($since) . ': the target is still reading its files']
+        === array_column($with, 'wait', 'nodeID')
+        && '' !== ImageIntegrity::timeDisplay($since)
+);
+$t->check('and the rest of each row is as before', $plain == array_map(static function (array $row): array {
+    unset($row['wait']);
+    return $row;
+}, $with));
+$t->check('the rows that the API returns have no wait', $plain == ImageIntegrity::rows(10));
+$pdo->exec("UPDATE `imageCopyWaits` SET `icwLastReport` = '" . $at(time() - 24 * $hour) . "'");
+$t->check('a last report of 24 hours ago shows no wait', $plain == $tab(10));
+
+$t->finish();

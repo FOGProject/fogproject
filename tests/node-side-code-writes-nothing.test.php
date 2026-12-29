@@ -17,7 +17,8 @@
  *    src/Managers, the ORM of the main server) is out of reach of this test;
  *  - a file with fewer NodeWrites::route() calls than its entry requires;
  *  - a manager method that writes and does not ask NodeWrites first
- *    (ImageVerificationManager, FileHashManager, SyncStateManager);
+ *    (ImageVerificationManager, ImageCopyWaitManager, FileHashManager,
+ *    SyncStateManager);
  *  - the TaskScheduler without its storage-node gate.
  * The test reads the source, so it proves the shape and not the path: a
  * dynamic table name would pass it. The behavior is pinned by
@@ -235,6 +236,7 @@ foreach (array_merge(array_keys(ROUTED), array_keys(MASTER_ONLY), array_keys(WID
 // The managers a node calls: each method that writes asks NodeWrites first.
 foreach ([
     'web/src/Managers/ImageVerificationManager.php',
+    'web/src/Managers/ImageCopyWaitManager.php',
     'web/src/Managers/FileHashManager.php',
     'web/src/Managers/SyncStateManager.php',
 ] as $short) {

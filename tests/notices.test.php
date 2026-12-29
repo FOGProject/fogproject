@@ -55,6 +55,10 @@ $db->responder = static function ($sql, $params) use (&$prefs) {
     return $rows;
 };
 
+// No image waits for a storage pool: tests/image-copy-wait-db.test.php has the
+// waits.
+$db->pdo->rowCount = 0;
+
 /**
  * Signs in a user with these permissions.
  */
@@ -165,6 +169,21 @@ $t->check(
     'the session keeps no translated text',
     false === strpos((string)json_encode($session[Notices::SESSION_KEY]), 'database update')
 );
+
+// The notice that names an image runs its check on each load (#4190).
+$kept = $found(3, $now);
+$kept[Notices::SESSION_KEY][3]['pool-copy-wait'] = ['ts' => $now, 'fact' => [
+    'stamp' => 'x', 'level' => 'warning', 'count' => 1,
+    'longest' => ['image' => 5, 'node' => 1, 'reason' => 'pin', 'imageName' => 'secret', 'nodeName' => 'n']
+]];
+$t->check(
+    'a wait in the session is not read, and the waits are asked for',
+    $all === $keys($kept, $now) && [] !== preg_grep('/imageCopyWaits/', $db->pdo->log)
+);
+$as(3, ['host.view']);
+$keys($found(3, $now), $now);
+$t->check('a user without image.view asks for none', [] === preg_grep('/imageCopyWaits/', array_merge($db->log, $db->pdo->log)));
+$as(3, ['*']);
 
 // ------------------------------------------------------------------- hiding
 $hidden = static function ($value) use (&$prefs, $keys, $found, $now): bool {

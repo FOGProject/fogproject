@@ -10,7 +10,8 @@
  * executing. swagger-ui-bundle.js is 1.5MB, so it loses that race every time,
  * and the page then reported a missing file when the file was there all along.
  *
- * The definitions come from an attribute escaped by the page.
+ * The definitions, the addresses and the texts come from attributes escaped
+ * by the page.
  *
  * Deliberately does not pre-fill the signed-in user's API token. It would
  * save a paste, at the cost of writing a live credential into the page for
@@ -89,12 +90,172 @@
         }
         return {
             requestSnippetsEnabled: true,
-            requestSnippets: FogRequestSnippets.config(),
-            plugins: [FogRequestSnippets.plugin]
+            requestSnippets: FogRequestSnippets.config()
         };
     }
 
-    function fogStandalonePreset() {
+    /**
+     * Joins a line such as "9457) that also keeps" to the text line before it.
+     *
+     * Swagger UI's Markdown makes a numbered list of it. CommonMark does not:
+     * only a list that starts at 1 can follow a line of text directly. A line
+     * inside a list, a code block, a quote, a table or an HTML block stays.
+     */
+    function joinWrappedNumbers(source) {
+        var NUMBER = /^ {0,3}(\d{1,9})[.)](?:\s|$)/m;
+        if (typeof source !== 'string' || !NUMBER.test(source)) {
+            return source;
+        }
+        var out = [];
+        var fence = '';
+        // What the line before is: 'text' in a paragraph of its own, 'other'
+        // inside a list, a quote or such, or '' when no block is open.
+        var before = '';
+        // The indent of the content of the outermost open list, or -1.
+        var list = -1;
+        source.split(/\r?\n/).forEach(function (line) {
+            var indent = line.search(/\S/);
+            var mark = /^\s*(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line);
+            var item = /^(\s*(?:[-+*]|\d{1,9}[.)]))(\s+|$)/.exec(line);
+            var number = NUMBER.exec(line);
+            if (fence) {
+                if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && !mark[2].trim()) {
+                    fence = '';
+                }
+            } else if (indent < 0) {
+                before = '';
+            } else if (mark) {
+                fence = mark[1];
+                before = '';
+            } else if (before === 'text' && number && parseInt(number[1], 10) !== 1) {
+                out[out.length - 1] = out[out.length - 1].replace(/\s+$/, '') + ' ' + line.trim();
+                return;
+            } else if (/^ {0,3}(?:#{1,6}(?:\s|$)|=+\s*$|([-*_])(?:\s*\1){2,}\s*$)/.test(line)) {
+                // A heading or a rule ends what is before it.
+                before = '';
+                list = -1;
+            } else if (item && (indent < 4 || list >= 0)) {
+                var content = item[1].length + (item[2].length || 1);
+                list = list < 0 || indent < list ? content : list;
+                before = 'other';
+            } else if (!before) {
+                // The first line of a block.
+                if (indent < list) {
+                    list = -1;
+                }
+                before = list >= 0 || indent > 3 || /^[>|<]/.test(line.trim()) ? 'other' : 'text';
+            }
+            out.push(line);
+        });
+        return out.join('\n');
+    }
+
+    /**
+     * What the page adds to Swagger UI: the title of a document, with all the
+     * rest of its introduction in one closed section, and the Markdown fix.
+     *
+     * Whether the section is open is kept on the mount. Swagger UI draws the
+     * introduction again for each version, and the mount outlives a visit.
+     */
+    function fogIntroduction(texts, urls, mount) {
+        return function (system) {
+            var h = system.React.createElement;
+
+            function CopyButton() {
+                var state = system.React.useState('');
+                var address = system.React.useRef(null);
+                function done(copied) {
+                    state[1](copied ? texts.copied : texts.copyFailed);
+                }
+                function copy() {
+                    if (navigator.clipboard && window.isSecureContext) {
+                        navigator.clipboard.writeText(urls.v2).then(
+                            function () { done(true); },
+                            function () { done(false); }
+                        );
+                        return;
+                    }
+                    // A page over HTTP has no Clipboard API.
+                    var selection = window.getSelection();
+                    selection.selectAllChildren(address.current);
+                    var copied = false;
+                    try {
+                        copied = document.execCommand('copy');
+                    } catch (e) {
+                        copied = false;
+                    }
+                    done(copied);
+                }
+                return h('span', null,
+                    h('code', {ref: address}, urls.v2),
+                    ' ',
+                    h('button', {
+                        type: 'button',
+                        className: 'btn btn-sm btn-secondary',
+                        onClick: copy
+                    }, texts.copy),
+                    ' ',
+                    h('span', {role: 'status'}, state[0])
+                );
+            }
+
+            function Documents() {
+                return h('div', {className: 'fog-apidocs-documents'},
+                    h('p', null, texts.documents),
+                    h('ul', null,
+                        h('li', null, texts.v1, ' ',
+                            h('a', {href: urls.v1, target: '_blank', rel: 'noopener'}, urls.v1)),
+                        h('li', null, texts.v2, ' ', h(CopyButton), ' ', texts.needsToken)
+                    )
+                );
+            }
+
+            return {
+                wrapComponents: {
+                    InfoContainer: function (Original) {
+                        return function (props) {
+                            var info = props.specSelectors.info();
+                            if (!info || !info.get('title')) {
+                                return h(Original, props);
+                            }
+                            return h('div', {className: 'fog-apidocs-info'},
+                                h('div', {className: 'info'},
+                                    h('h1', {className: 'title'},
+                                        info.get('title'),
+                                        h('span', null,
+                                            h(props.getComponent('VersionStamp'), {version: info.get('version')}),
+                                            // The component of the document's own version fills this in.
+                                            h(props.getComponent('OpenAPIVersion'), {oasVersion: '2.0'})
+                                        )
+                                    )
+                                ),
+                                h('details', {
+                                    className: 'fog-apidocs-about',
+                                    open: !!mount.fogAboutOpen,
+                                    onToggle: function (event) {
+                                        mount.fogAboutOpen = event.currentTarget.open;
+                                    }
+                                },
+                                h('summary', null, texts.about),
+                                h(Original, props),
+                                h(props.getComponent('Markdown', true), {source: texts.tokens}),
+                                h(Documents))
+                            );
+                        };
+                    },
+                    Markdown: function (Original) {
+                        return function (props) {
+                            return h(Original, Object.assign({}, props, {
+                                source: joinWrappedNumbers(props.source)
+                            }));
+                        };
+                    }
+                }
+            };
+        };
+    }
+
+    function fogStandalonePreset(label, mount) {
         function empty() {
             return null;
         }
@@ -116,6 +277,12 @@
                             // FOG owns the navigation URL and its history state.
                             this.setSearch = function () {};
                         }
+                        componentDidMount() {
+                            super.componentDidMount();
+                            // The label has no setting. React writes this text
+                            // only once, because it never changes.
+                            mount.querySelector('.topbar .select-label span').textContent = label;
+                        }
                     }
                 });
                 return definition;
@@ -123,7 +290,18 @@
         });
     }
 
-    function render(definitions, mount) {
+    function render(container, mount) {
+        var definitions = JSON.parse(container.getAttribute('data-definitions'));
+        var texts = JSON.parse(container.getAttribute('data-texts'));
+        var urls = {
+            v1: container.getAttribute('data-v1-url'),
+            v2: container.getAttribute('data-v2-url')
+        };
+        var snippets = snippetOptions();
+        // The introduction comes last, so it is around the component of each
+        // OpenAPI version.
+        var plugins = (snippets.requestSnippetsEnabled ? [FogRequestSnippets.plugin] : [])
+            .concat([fogIntroduction(texts, urls, mount)]);
         SwaggerUIBundle(Object.assign({
             urls: definitions,
             'urls.primaryName': definitions[0].name,
@@ -132,7 +310,8 @@
             // container, which is thrown away on every page navigation.
             domNode: mount,
             deepLinking: true,
-            presets: [SwaggerUIBundle.presets.apis, fogStandalonePreset()],
+            presets: [SwaggerUIBundle.presets.apis, fogStandalonePreset(texts.label, mount)],
+            plugins: plugins,
             // With urls set, the native Topbar renders a definition selector.
             layout: 'StandaloneLayout',
             validatorUrl: null,
@@ -158,7 +337,7 @@
             // Same-origin, so the browser sends the session cookie and try-it
             // works against this very server.
             withCredentials: true
-        }, snippetOptions()));
+        }, snippets));
     }
 
     function boot() {
@@ -206,6 +385,12 @@
          */
         var cached = window.fogApidocsConsole;
         if (cached && cached.getAttribute('data-definitions') === definitionConfig) {
+            // The introduction is closed at each new visit.
+            cached.fogAboutOpen = false;
+            var about = cached.querySelector('.fog-apidocs-about');
+            if (about) {
+                about.open = false;
+            }
             container.appendChild(cached);
             return;
         }
@@ -222,7 +407,7 @@
                 return;
             }
             if (typeof SwaggerUIBundle !== 'undefined' && typeof SwaggerUIStandalonePreset !== 'undefined') {
-                render(JSON.parse(definitionConfig), mount);
+                render(container, mount);
                 // Only cache once it has actually rendered, so a failed load
                 // is retried on the next visit instead of being remembered.
                 window.fogApidocsConsole = mount;

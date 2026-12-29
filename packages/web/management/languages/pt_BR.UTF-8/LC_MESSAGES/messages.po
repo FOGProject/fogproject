@@ -356,6 +356,10 @@ msgid "%1$s on %2$s: %3$s"
 msgstr "Impressora já existe"
 
 #, php-format
+msgid "%1$s on %2$s: %3$s. Computers can still get the older copy from there."
+msgstr ""
+
+#, php-format
 msgid "%1$s on the storage node %2$s holds a kept copy of another image. Move that copy out first."
 msgstr ""
 
@@ -440,6 +444,10 @@ msgstr ""
 #, php-format
 msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s: could not record whether the copy on node %2$d waits: %3$s"
+msgstr "Não foi possível ler o arquivo tmp."
 
 #, php-format
 msgid "%1$s: not copied now, because FOG could not lock the item: %2$s"
@@ -638,6 +646,12 @@ msgid "%d hour"
 msgid_plural "%d hours"
 msgstr[0] "1 hora"
 msgstr[1] "1 hora"
+
+#, fuzzy, php-format
+msgid "%d image has no newest copy in a storage pool"
+msgid_plural "%d images have no newest copy in a storage pool"
+msgstr[0] " | Arquivo ou o caminho não pode ser alcançado"
+msgstr[1] " | Arquivo ou o caminho não pode ser alcançado"
 
 #, php-format
 msgid "%d image of this server pulls each new generation, and no chunk index is built here, so each file of a new generation downloads whole."
@@ -2586,11 +2600,16 @@ msgstr "Token inválido passado"
 msgid "API v1"
 msgstr ""
 
-msgid "API v1 requires HTTPS on this server. Open API Documentation over HTTPS to use API v1."
-msgstr ""
-
 msgid "API v2"
 msgstr ""
+
+#, fuzzy
+msgid "API v2 (newest)"
+msgstr "rever."
+
+#, fuzzy
+msgid "API version"
+msgstr "Versão"
 
 msgid "API?"
 msgstr ""
@@ -2610,6 +2629,9 @@ msgstr "Relatório"
 
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
+msgstr ""
+
+msgid "About this API"
 msgstr ""
 
 msgid "Absent"
@@ -3659,6 +3681,10 @@ msgstr ""
 
 #, fuzzy
 msgid "An image cannot be moved to another pool."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
+#, fuzzy
+msgid "An image has no newest copy in a storage pool"
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
 #, fuzzy
@@ -5578,6 +5604,10 @@ msgstr ""
 msgid "Check if the imaging engine of an image can change"
 msgstr ""
 
+#, fuzzy
+msgid "Check that the FOGImageVerify service runs on that storage node."
+msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado dentro deste grupo de armazenamento"
+
 msgid "Check that the source is on, and that its web server answers over https."
 msgstr ""
 
@@ -5752,6 +5782,11 @@ msgid "Choose a user"
 msgstr ""
 
 msgid "Choose a version, or all versions."
+msgstr ""
+
+#. translators: %s is the name of a button.
+#, php-format
+msgid "Choose a version, then click %s and enter a token before you try a call."
 msgstr ""
 
 #, fuzzy
@@ -12878,6 +12913,10 @@ msgid "It must be the shim, %1$s. The file %2$s is signed only by this server, s
 msgstr ""
 
 #, fuzzy
+msgid "It needs an API token."
+msgstr "token de acesso"
+
+#, fuzzy
 msgid "It no longer exists."
 msgstr " não existe mais"
 
@@ -16631,6 +16670,9 @@ msgstr "Hosts Ping"
 msgid "Offline mode is on."
 msgstr "Hosts Ping"
 
+msgid "Old addresses without a version (deprecated)"
+msgstr ""
+
 msgid "Old files of failed captures are not deleted now"
 msgstr ""
 
@@ -16937,6 +16979,10 @@ msgstr "Criar novo %s"
 
 msgid "Open the firmware of the computer and put it in Setup Mode. Most firmware calls this \"Custom mode\". If the firmware can remove only the platform key (PK), for example with \"Reset to Setup Mode\", use that. \"Erase all Secure Boot settings\" or \"Clear Secure Boot keys\" also deletes the keys of the maker, and FOG cannot bring them back."
 msgstr ""
+
+#, fuzzy
+msgid "Open the image"
+msgstr "Criar novo %s"
 
 #, fuzzy
 msgid "Open the new session"
@@ -28336,11 +28382,6 @@ msgstr "Interface"
 msgid "This computer sent no valid network address."
 msgstr "O método não existe"
 
-#. translators: %1$s and %2$s are OpenAPI versions, %3$s a URL.
-#, php-format
-msgid "This console uses OpenAPI %1$s for faster browsing. For webhook definitions, see the full API v1 OpenAPI %2$s document at %3$s."
-msgstr ""
-
 msgid "This copy brings back access mappings. Restoring it needs the full administrator permission."
 msgstr ""
 
@@ -28969,6 +29010,9 @@ msgid "This page is read-only. It checks this server only. A pass does not prove
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+msgid "This page shows a short form of each document. The full documents, with the webhook definitions, are here:"
 msgstr ""
 
 #, fuzzy
@@ -30266,9 +30310,6 @@ msgstr ""
 msgid "Until permanently deleted"
 msgstr "Delete Selected"
 
-msgid "Unversioned (frozen)"
-msgstr ""
-
 msgid "Unversioned (frozen, deprecated) contract"
 msgstr ""
 
@@ -30429,9 +30470,6 @@ msgid "Uptime"
 msgstr "uptime"
 
 msgid "Use \"Enroll Secure Boot Key (MOK attended setup)\" in the boot menu to answer a request that waits, or for a computer that cannot start FOS. It can also read the certificate from a USB stick."
-msgstr ""
-
-msgid "Use Authorize to enter your API tokens before trying a call. The server-wide token is under FOG Configuration > FOG Settings > API System; your personal token is on the API tab of your user account."
 msgstr ""
 
 #, fuzzy
@@ -30825,6 +30863,29 @@ msgstr "Versão"
 msgid "Version %s"
 msgstr "Versão"
 
+#. translators: %s is the name of a tab.
+#, php-format
+msgid "Version 1 also takes your older personal token, which is on the %s tab of your user account, and the server-wide token. The server-wide token is in FOG Configuration > FOG Settings > API System."
+msgstr ""
+
+msgid "Version 1 and version 2 take API tokens over HTTPS only on this server. Open this page over HTTPS to try a call."
+msgstr ""
+
+#. translators: %s is an OpenAPI version.
+#, fuzzy, php-format
+msgid "Version 1, OpenAPI %s:"
+msgstr "Versão"
+
+#. translators: %1$s is the start of a token, %2$s the name of a tab.
+#, php-format
+msgid "Version 2 takes an API token that starts with %1$s. Make one on the %2$s tab of your user account. It is shown one time."
+msgstr ""
+
+#. translators: %s is an OpenAPI version.
+#, fuzzy, php-format
+msgid "Version 2, OpenAPI %s:"
+msgstr "Versão"
+
 msgid "Version after the last run"
 msgstr ""
 
@@ -31054,6 +31115,10 @@ msgid "Waiting: a task uses this image"
 msgstr ""
 
 msgid "Waiting: the image storage placement changed"
+msgstr ""
+
+#, php-format
+msgid "Waits for the newest copy since %1$s: %2$s"
 msgstr ""
 
 #, fuzzy
@@ -33281,6 +33346,10 @@ msgstr " | Arquivo ou o caminho não pode ser alcançado"
 msgid "the query failed"
 msgstr "chave privada falhou"
 
+#, fuzzy
+msgid "the target could not answer"
+msgstr "Contas Pushbullet"
+
 #, php-format
 msgid "the target could not answer (HTTP %d)"
 msgstr ""
@@ -33296,9 +33365,16 @@ msgstr "Endereço de IP"
 msgid "the target is still reading its files"
 msgstr ""
 
+msgid "the target refused the request, or runs an older FOG version"
+msgstr ""
+
 #, php-format
 msgid "the target refused the request, or runs an older FOG version (HTTP %d)"
 msgstr ""
+
+#, fuzzy
+msgid "the target runs an older FOG version"
+msgstr "Endereço de IP"
 
 #, php-format
 msgid "the target runs an older FOG version (HTTP %d)"
@@ -33309,6 +33385,10 @@ msgstr ""
 
 msgid "the web server may not run external commands"
 msgstr ""
+
+#, fuzzy
+msgid "the write failed"
+msgstr "atualização de banco de dados falhou"
 
 #, fuzzy, php-format
 msgid "this %s"
@@ -33595,10 +33675,6 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "Uma imagem já existe com este nome!"
-
-#, fuzzy
-#~ msgid "API v2 (preview)"
-#~ msgstr "rever."
 
 #~ msgid "Access Control Management"
 #~ msgstr "Gestão de Controle de Acesso"
