@@ -398,7 +398,7 @@ final class StoreStates extends FOGBase
                 $isUsedTwice = true;
                 $texts[] = _('Both groups use one folder, and a delete in one removes the images of the other.');
             } elseif ($isLive) {
-                $texts[] = _('It is a copy. To make it a store of its own, delete .fog-store-id and .fog-store-id.copy in this folder, then click the button.');
+                $texts[] = _('It is a copy. To make it a store of its own, delete .fog-store-id and .fog-store-id.copy in this folder. Then refresh the list, select this folder, and click "Use as a new image store".');
             } else {
                 $texts[] = _('FOG cannot tell whether this is one folder or a copy. Check that both disks are mounted.');
             }

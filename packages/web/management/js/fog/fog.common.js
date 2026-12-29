@@ -1437,6 +1437,46 @@ $.postInTurn = function(url, rows, body, each, done, quiet) {
     }
   };
 };
+// $.postInTurn() for the selected rows of a list, with one message at the end:
+// how many worked, and each refused row with its reason. There is no message
+// for a person who leaves the page.
+//
+// opts: url, rows and body as in $.postInTurn().
+//       texts - the element with the texts of FOGPageRender::runTexts().
+//       name  - name(row): what the message calls a refused row.
+//       each  - optional: each(row, reason) after each answer. reason is '' for
+//               success, else a text to show.
+//       done  - done(refused, cut) runs once, after the message. Each reason in
+//               refused is a text to show. cut is true when a request got no
+//               answer.
+$.postForRows = function(opts) {
+  var worked = 0,
+    cut = false;
+  function text(reason) {
+    return reason === null ? opts.texts.attr('data-no-answer') : reason;
+  }
+  return $.postInTurn(opts.url, opts.rows, opts.body, function(row, reason, answer, status) {
+    worked += reason === '' ? 1 : 0;
+    cut = cut || status === 0;
+    if (opts.each) {
+      opts.each(row, text(reason));
+    }
+  }, function(refused) {
+    refused = $.map(refused, function(item) {
+      return {row: item.row, reason: text(item.reason)};
+    });
+    if (!$.pageLoading()) {
+      $.notify(
+        opts.texts.attr('data-run-title'),
+        [opts.texts.attr('data-run-done').replace('%d', worked)].concat($.map(refused, function(item) {
+          return opts.name(item.row) + ': ' + item.reason;
+        })).join('\n'),
+        !refused.length ? 'success' : worked ? 'warning' : 'error'
+      );
+    }
+    opts.done(refused, cut);
+  }, true);
+};
 $.capitalizeFirstLetter = function(string) {
   return string.charAt(0).toUpperCase() + string.slice(1);
 }
@@ -5566,6 +5606,44 @@ function fogWatchActionBox(table, onSelect) {
   table.on('preInit.dt select.dt deselect.dt draw.dt', sync);
   sync();
 }
+// The buttons below a list that act on one or more selected rows. A search hides
+// a row and leaves it selected. No button counts or takes such a row, because the
+// person does not see it.
+//
+// node    - the <table>. It can be missing, or become a DataTable later.
+// actions - a list of {button, takes, hint}. takes(tr) tells whether the action
+//           does something for a row, and without it each row counts. hint says
+//           why the button is off when it takes none of the selected rows.
+// isBusy  - returns true while a run goes on. Every button is off then.
+//
+// Returns rows(takes), the DataTables rows to act on, and sync(), to call when
+// isBusy() has another answer.
+$.registerRowActions = function(node, actions, isBusy) {
+  function rows(takes) {
+    return $(node).DataTable().rows(takes && function(i, data, tr) {
+      return takes(tr);
+    }, {selected: true, search: 'applied'});
+  }
+  function sync() {
+    if (!$(node).length || !$.fn.dataTable.isDataTable(node)) {
+      return;
+    }
+    var table = $(node).DataTable(),
+      seen = rows().count(),
+      isHidden = !seen && table.rows({selected: true}).count() > 0;
+    $.each(actions, function(i, action) {
+      var count = rows(action.takes).count(),
+        hint = isHidden
+          ? action.button.closest('.btn-actionbox').attr('data-select-hint')
+          : seen && !count && action.hint;
+      action.button.prop('disabled', isBusy() || !count).attr('data-hint', hint || null);
+    });
+    fogSyncActionBox(table);
+  }
+  $(node).on('select.dt deselect.dt draw.dt', sync);
+  sync();
+  return {rows: rows, sync: sync};
+};
 // $.registerItemSwitch(table, buttons) - the item switch buttons of a list. They
 // are off while no row is selected. So is the arrow that opens a menu: the items
 // in it are links, and a link has no off state. A page with several lists passes
@@ -9584,12 +9662,6 @@ function fogStartLists(root) {
           // DataTables aligns a number to the right.
           def.className = 'text-start';
         }
-        // A column of buttons. The column menu has no name for it.
-        if (!$(this).text().trim()) {
-          def.orderable = false;
-          def.searchable = false;
-          def.className = 'noVis';
-        }
         return def;
       }).get();
     // DataTables reads this text as HTML when it has an "&" in it.
@@ -9597,7 +9669,7 @@ function fogStartLists(root) {
       return $.escapeHtml(text);
     });
     $(this).registerTable(null, {
-      select: false,
+      select: this.hasAttribute('data-fog-select') ? {style: 'multi+shift'} : false,
       serverSide: false,
       scroller: false,
       responsive: false,

@@ -2450,12 +2450,14 @@ class StorageNodeManagement extends FOGPage
                 . '</div>';
         }
         $headers = [_('Name'), _('Kind'), _('Access'), _('Folder'), _('Who'), _('State'), _('Last report')];
-        if ($maySwitch) {
-            $headers[] = '';
-        }
         $rows = '';
         foreach ($shares as $row) {
-            $rows .= '<tr>'
+            $rows .= '<tr' . ($maySwitch ? self::dataAttributes([
+                'share' => $row['name'],
+                'rev' => $row['rev'],
+                // A wish that waits counts, so the person can take it back.
+                'now' => $row['wanted'] ?? $row['state']
+            ]) : '') . '>'
                 . '<td>' . \Initiator::e($row['name']) . '</td>'
                 . '<td>' . \Initiator::e(strtoupper($row['kind'])) . '</td>'
                 . '<td>' . ('writable' === $row['access'] ? _('Writable') : _('Read-only')) . '</td>'
@@ -2465,13 +2467,10 @@ class StorageNodeManagement extends FOGPage
                 . '<td data-order="' . $row['reportedAt'] . '">' . \Initiator::e(
                     self::formatTime('@' . $row['reportedAt'], self::displayFormat('datetime'))
                 ) . '</td>'
-                . ($maySwitch ? '<td>' . self::_shareButtons($row) . '</td>' : '')
                 . '</tr>';
         }
-        echo self::listTable('storagenodeSharesTable', $headers, $rows);
-        if (!$maySwitch) {
-            echo '<p class="text-muted">' . $refusal . '</p>';
-        }
+        echo self::listTable('storagenodeSharesTable', $headers, $rows, $maySwitch);
+        echo $maySwitch ? self::_shareButtons() : '<p class="text-muted">' . $refusal . '</p>';
         echo '</div></div>';
     }
     /**
@@ -2530,30 +2529,27 @@ class StorageNodeManagement extends FOGPage
                 : '<br><small class="text-danger">' . \Initiator::e($row['message']) . '</small>');
     }
     /**
-     * The buttons of a share. There is none for the state that it has, or
-     * that the node is asked for already.
-     *
-     * @param array $row A row of NodeShares::rows().
+     * The buttons for the selected shares. Turn off is amber, because it stops
+     * a share that people use now.
      *
      * @return string
      */
-    private static function _shareButtons(array $row): string
+    private static function _shareButtons(): string
     {
-        $now = $row['wanted'] ?? $row['state'];
-        $props = 'type="button" data-share="' . \Initiator::e($row['name'])
-            . '" data-rev="' . \Initiator::e($row['rev']) . '" data-want="%s"';
-        return ('on' === $now ? '' : self::makeButton(
-            '',
-            _('Turn on'),
-            'btn btn-success btn-sm node-share-switch',
-            sprintf($props, 'on')
-        ))
-            . ('off' === $now ? '' : ' ' . self::makeButton(
-                '',
-                _('Turn off'),
-                'btn btn-warning btn-sm node-share-switch',
-                sprintf($props, 'off')
-            ));
+        $button = static function (string $want, string $text, string $done, string $color): string {
+            return self::makeActionGroup([[
+                'id' => 'storagenode-shares-' . $want,
+                'text' => $text,
+                'props' => 'disabled="disabled"' . self::dataAttributes([
+                    'want' => $want,
+                    'none' => _('The selected shares are set to that already.')
+                ]) . self::runTexts($text, $done)
+            ]], 'left', $color);
+        };
+        return self::actionBox(
+            $button('off', _('Turn off'), _('Shares that the node is asked to turn off: %d'), 'warning')
+            . $button('on', _('Turn on'), _('Shares that the node is asked to turn on: %d'), 'secondary')
+        );
     }
     /**
      * Dispatch anchor for sub=switchshare. A GET never does the work.
@@ -2687,6 +2683,7 @@ class StorageNodeManagement extends FOGPage
     private static function _storesCard(): string
     {
         $mayEdit = Authorization::can('storagenode.edit');
+        $mayAll = Authorization::can('*');
         $html = '<div class="card" id="storagenode-stores-card" data-no-answer="' . \Initiator::e(_('The server gave no answer.'))
             . '" data-reading="' . \Initiator::e(_('FOG reads the folders now.')) . '">'
             . '<div class="card-header"><h4 class="card-title">' . _('Image stores') . '</h4></div>'
@@ -2703,26 +2700,37 @@ class StorageNodeManagement extends FOGPage
             . self::makeButton('storagenode-stores-refresh', _('Refresh'), 'btn btn-secondary btn-sm', 'type="button"')
             . '<span class="text-muted" id="storagenode-stores-status" aria-live="polite"></span>'
             . '</div>'
-            . '<div class="table-responsive"><table class="table table-bordered table-striped mb-0" id="storagenode-stores-table"><thead><tr>'
-            . '<th>' . _('Folder') . '</th>'
-            . '<th>' . _('State') . '</th>'
-            . (Authorization::can('*') ? '<th>' . _('Action') . '</th>' : '')
-            . '</tr></thead><tbody></tbody></table></div>'
+            . self::listTable('storagenode-stores-table', [_('Folder'), _('State')], '', $mayAll)
+            . ($mayAll ? self::actionBox(self::makeActionGroup([[
+                'id' => 'storagenode-stores-new',
+                'text' => _('Use as a new image store'),
+                'props' => 'disabled="disabled"' . self::dataAttributes(['none' => _('The selected stores need no new ID.')])
+            ]], 'left', 'warning')) : '')
             . '</div></div>'
-            . (Authorization::can('*') ? self::_tabModal(
+            . ($mayAll ? self::_tabModal(
                 'storagenode-store-modal',
                 _('Use as a new image store'),
-                '<p class="text-break"><strong id="storagenode-store-folder"></strong></p><p class="mb-0">'
-                . _('Do this only when the disk of this folder is new, or when it was replaced. If the share is only not mounted now, FOG would take the empty folder for the image store, and a delete could remove images that another storage node still needs. Is the right disk mounted now?')
+                '<p>' . _('FOG uses each of these folders as a new image store:') . '</p>'
+                . '<ul class="text-break" id="storagenode-store-folders"></ul>'
+                . '<div id="storagenode-store-same"><p>'
+                . _('These selected folders need no new ID, and FOG does not change them:')
+                . '</p><ul class="text-break"></ul></div>'
+                . '<p class="mb-0">'
+                . _('Do this only when the disk of each folder is new, or when it was replaced. If a share is only not mounted now, FOG would take the empty folder for the image store, and a delete could remove images that another storage node still needs. Is the right disk mounted now for each folder?')
                 . '</p>',
-                self::makeButton('storagenode-store-renew', _('Use as a new image store'), 'btn btn-warning float-end', 'type="button"'),
+                self::makeButton(
+                    'storagenode-store-renew',
+                    _('Use as a new image store'),
+                    'btn btn-warning float-end',
+                    'type="button"' . self::runTexts(_('Use as a new image store'), _('New image stores: %d'))
+                ),
                 'warning'
             ) : '');
     }
     /**
      * The rows of the "Image stores" card: HTML, and each value in it is
-     * escaped. The button has the state that the user sees, and storenewPost()
-     * refuses when it is another one by then.
+     * escaped. For a user with the button, each row carries the state that they
+     * see, and storenewPost() refuses when it is another one by then.
      *
      * @param array[] $stores As StoreStates::listing() gives them.
      *
@@ -2733,25 +2741,18 @@ class StorageNodeManagement extends FOGPage
         $mayAll = Authorization::can('*');
         $rows = '';
         foreach ($stores as $store) {
-            $rows .= '<tr><td class="text-break">' . \Initiator::e($store['folder']) . '</td><td>'
+            $rows .= '<tr' . ($mayAll ? self::dataAttributes([
+                'folder' => $store['folder'],
+                'record' => $store['record'],
+                'live' => $store['live'],
+                'state' => $store['label'],
+                'can-renew' => (int)$store['canRenew']
+            ]) : '') . '><td class="text-break">' . \Initiator::e($store['folder']) . '</td><td>'
                 . '<span class="badge text-bg-' . $store['color'] . '">' . $store['label'] . '</span>';
             foreach ($store['texts'] as $text) {
                 $rows .= '<br><small class="text-break">' . \Initiator::e($text) . '</small>';
             }
-            $rows .= '</td>';
-            if ($mayAll) {
-                $rows .= '<td>' . ($store['canRenew'] ? self::makeButton(
-                    '',
-                    _('Use as a new image store'),
-                    'btn btn-warning btn-sm storagenode-store-new',
-                    'type="button"' . self::dataAttributes([
-                        'folder' => $store['folder'],
-                        'record' => $store['record'],
-                        'live' => $store['live']
-                    ])
-                ) : '') . '</td>';
-            }
-            $rows .= '</tr>';
+            $rows .= '</td></tr>';
         }
         return $rows;
     }

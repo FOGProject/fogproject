@@ -753,11 +753,19 @@ trait FOGPageRender
      * @param array  $attributes The per-column attribute arrays.
      * @param string $title      The box title (already translated).
      * @param string $tableId    The DataTable element id.
+     * @param bool   $assets     True for the grid that also shows asset columns.
+     * @param string $buttons    The buttons below the table, as HTML.
      *
      * @return void
      */
-    protected function renderHistoryTab(array $headerData, array $attributes, $title, $tableId, bool $assets = false)
-    {
+    protected function renderHistoryTab(
+        array $headerData,
+        array $attributes,
+        $title,
+        $tableId,
+        bool $assets = false,
+        string $buttons = ''
+    ) {
         $this->headerData = $headerData;
         $this->attributes = $attributes;
         if ($assets && Authorization::can('host.view')) {
@@ -772,7 +780,7 @@ trait FOGPageRender
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
-        $this->render(12, $tableId);
+        $this->render(12, $tableId, $buttons);
         echo '</div>';
         echo '</div>';
     }
@@ -3471,16 +3479,36 @@ trait FOGPageRender
      *                        belongs to it
      * @param array  $headers the plain texts of the headings
      * @param string $rows    the <tr> markup, escaped by the caller
+     * @param bool   $select  true: a click on a row selects it, for the buttons
+     *                        of the actionBox() directly after the table. The
+     *                        data of a row is in dataAttributes() on its <tr>.
      *
      * @return string
      */
-    public static function listTable($id, array $headers, $rows)
+    public static function listTable($id, array $headers, $rows, bool $select = false)
     {
         return '<table id="' . \Initiator::e($id)
             . '" class="display table table-bordered table-striped"'
-            . ' data-fog-list><thead><tr><th>'
+            . ' data-fog-list' . ($select ? ' data-fog-select' : '') . '><thead><tr><th>'
             . implode('</th><th>', array_map(['Initiator', 'e'], $headers))
             . '</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+    }
+    /**
+     * The texts of the one message that $.postForRows() shows at the end, for
+     * the button that starts it.
+     *
+     * @param string $title the title
+     * @param string $done  what worked, with %d for the number of rows
+     *
+     * @return string the data- attributes, escaped
+     */
+    protected static function runTexts(string $title, string $done): string
+    {
+        return self::dataAttributes([
+            'run-title' => $title,
+            'run-done' => $done,
+            'no-answer' => _('The server gave no answer.')
+        ]);
     }
     /**
      * A row of headline numbers.

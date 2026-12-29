@@ -8,10 +8,12 @@
 #  - opening the tab or Refresh asks for the rows, one request at a time, and
 #    never for a user who may only view the node;
 #  - a NAS node, which has no table of pools, has the card too;
-#  - after a failed request no old state and no old button stays;
+#  - after a failed request no old state stays, and the button is off;
 #  - the button asks first, and Cancel posts nothing;
 #  - the click posts the folder and the two IDs as the page showed them, also an
-#    ID that reads as a number, and the list is read again after the answer.
+#    ID that reads as a number, and the list is read again after the last answer;
+#  - Cancel during the run stops the folder that is not sent yet.
+# tests/server-list-tables.test.sh has the selection, the hints and the texts.
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
 # global npm root. With node, php or jsdom missing the test FAILS if CI is
@@ -113,7 +115,7 @@ function same(name, want, got) {
 }
 // The page that open() made last.
 let current;
-const settle = function() { return fogPage.settle(current.win); };
+const settle = function() { return fogPage.ready(current.win); };
 
 /** The page for one user, with every request that it sends. There is no table
  *  of pools on it, as for a NAS node. */
@@ -139,6 +141,7 @@ function open(html, hash) {
   $.fx.off = true;
   $.registerGeneralTab = function() {};
   $.notifyFromAPI = function(answer, jqXHR) { page.toasts.push([jqXHR.status, answer]); };
+  $.notify = function(title, text, type) { page.toasts.push([type, text]); };
   $.ajaxTransport('+*', function(opts) {
     return {
       send: function(headers, complete) {
@@ -168,6 +171,17 @@ function open(html, hash) {
   // A real click: jQuery's trigger() also runs the handlers of a button that is off.
   page.click = function(sel) { $(sel)[0].click(); };
   page.isOpen = function() { return $('#storagenode-store-modal').hasClass('show'); };
+  // A click on the row of each of these folders.
+  page.pick = function(...folders) {
+    folders.forEach(function(folder) {
+      $('#storagenode-stores-table tbody tr').toArray().find(function(tr) {
+        return $(tr).attr('data-folder') === folder;
+      }).children[1].click();
+    });
+  };
+  page.folders = function() {
+    return $('#storagenode-store-folders li').toArray().map(function(item) { return $(item).text(); });
+  };
   page.isOff = function(sel) { return $(sel).prop('disabled'); };
   current = page;
   return page;
@@ -177,6 +191,8 @@ function open(html, hash) {
   const tabLink = 'a[href="#storagenode-pools"]';
   const refresh = '#storagenode-stores-refresh';
   const renew = '#storagenode-store-renew';
+  const button = '#storagenode-stores-new';
+  const two = '/data/<b>two</b>';
 
   // ------------------------------------------------------------------ the rows
   let p = open(pages.all);
@@ -193,14 +209,16 @@ function open(html, hash) {
   await settle();
   same('the rows are drawn, and the status is empty', [['OK', 'Another ID', 'ID lost'], '', false, 0],
     [p.labels(), p.status(), p.isOff(refresh), p.toasts.length]);
-  same('only the two that a person can solve have the button', 2, p.$('.storagenode-store-new').length);
+  same('no row has a button', 0, p.$('#storagenode-stores-table button').length);
+  p.pick(two);
+  same('a selected folder turns the button on', false, p.isOff(button));
   same('a tag is text', [0, true], [p.$('#storagenode-stores-table b').length, p.$('#storagenode-stores-table').text().includes('/data/<b>two</b>')]);
   p.click(refresh);
-  same('Refresh asks again, and an old button is off meanwhile', [2, true], [p.sent.length, p.isOff('.storagenode-store-new')]);
+  same('Refresh asks again, and the button is off meanwhile', [2, true], [p.sent.length, p.isOff(button)]);
   p.last().reply(500, {error: 'broken'});
   await settle();
-  same('after a failed request no old state stays, and there is a toast', [[], 'The server gave no answer.', false, [[500, {error: 'broken'}]]],
-    [p.labels(), p.status(), p.isOff(refresh), p.toasts]);
+  same('after a failed request no old state stays, and there is a toast', [[], 'The server gave no answer.', false, true, [[500, {error: 'broken'}]]],
+    [p.labels(), p.status(), p.isOff(refresh), p.isOff(button), p.toasts]);
 
   p = open(pages.all, '#storagenode-pools');
   await settle();
@@ -221,25 +239,26 @@ function open(html, hash) {
   await settle();
   p.last().reply(200, {rows: pages.rows});
   await settle();
-  p.click('.storagenode-store-new');
+  p.pick(two);
+  p.click(button);
   await settle();
-  same('the button asks first, and names the folder', [true, '/data/<b>two</b>', ['storestate']],
-    [p.isOpen(), p.$('#storagenode-store-folder').text(), p.subs()]);
+  same('the button asks first, and names the folder', [true, [two + ' (Another ID)'], ['storestate']],
+    [p.isOpen(), p.folders(), p.subs()]);
   p.click('#storagenode-store-modal [data-bs-dismiss="modal"]');
   await settle();
   same('Cancel posts nothing', [false, ['storestate']], [p.isOpen(), p.subs()]);
-  p.click('.storagenode-store-new');
+  p.click(button);
   await settle();
   p.click(renew);
   same('the click posts what the page showed', ['storenew', 'POST', '7', {
-    folder: '/data/<b>two</b>', record: '00000000000000000000000000000012', live: '12345678901234567890123456789012'
+    folder: two, record: '00000000000000000000000000000012', live: '12345678901234567890123456789012'
   }], [p.last().sub, p.last().type, p.last().id, p.last().data]);
   p.click(renew);
   same('once', ['storestate', 'storenew'], p.subs());
   same('the button of the dialog is off meanwhile', true, p.isOff(renew));
   p.last().reply(200, {title: 'x', msg: 'y'});
   await settle();
-  same('then the dialog closes, there is a toast, and the rows are read again', [false, [[200, {title: 'x', msg: 'y'}]], ['storestate', 'storenew', 'storestate']],
+  same('then the dialog closes, there is a toast, and the rows are read again', [false, [['success', 'New image stores: 1']], ['storestate', 'storenew', 'storestate']],
     [p.isOpen(), p.toasts, p.subs()]);
   p.last().reply(200, {rows: pages.now});
   await settle();
@@ -248,15 +267,33 @@ function open(html, hash) {
   p.click(refresh);
   p.last().reply(200, {rows: pages.rows});
   await settle();
-  p.$('.storagenode-store-new').last()[0].click();
+  p.pick('/data/three', two);
+  p.click(button);
   await settle();
-  same('the dialog works again, for the other folder', [true, '/data/three', false], [p.isOpen(), p.$('#storagenode-store-folder').text(), p.isOff(renew)]);
+  same('the dialog works again, for both folders in the order of the list', [true, [two + ' (Another ID)', '/data/three (ID lost)'], false],
+    [p.isOpen(), p.folders(), p.isOff(renew)]);
   p.click(renew);
-  same('a folder with no ID posts an empty one', {folder: '/data/three', record: 'b'.repeat(32), live: ''}, p.last().data);
   p.last().reply(409, {error: 'changed'});
   await settle();
-  same('a refusal has its toast, and the rows are read again', [false, [409, {error: 'changed'}], 'storestate'],
-    [p.isOpen(), p.toasts[p.toasts.length - 1], p.last().sub]);
+  same('a folder with no ID posts an empty one, after the refusal of the other', {folder: '/data/three', record: 'b'.repeat(32), live: ''}, p.last().data);
+  same('the dialog stays until the last answer', true, p.isOpen());
+  p.last().reply(200, {title: 'x', msg: 'y'});
+  await settle();
+  same('one toast has the refusal, and the rows are read again', [false, 2, ['warning', 'New image stores: 1\n' + two + ': changed'], 'storestate'],
+    [p.isOpen(), p.toasts.length, p.toasts[1], p.last().sub]);
+
+  p.last().reply(200, {rows: pages.rows});
+  await settle();
+  p.pick('/data/three', two);
+  p.click(button);
+  await settle();
+  p.click(renew);
+  p.click('#storagenode-store-modal [data-bs-dismiss="modal"]');
+  await settle();
+  p.last().reply(200, {title: 'x', msg: 'y'});
+  await settle();
+  same('Cancel during the run stops the second folder', [[two], 'storestate'],
+    [p.sent.filter(function(request) { return request.sub === 'storenew'; }).slice(-1).map(function(request) { return request.data.folder; }), p.last().sub]);
 
   if (failures) {
     console.log(failures + ' failed');

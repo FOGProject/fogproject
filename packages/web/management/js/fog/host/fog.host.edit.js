@@ -1089,14 +1089,10 @@
     // hsInstallDate/hsFirstSeen/hsLastSeen are nullable and hsPublisher/
     // hsArch can be '' -- $.escapedColumn already turns a null into '',
     // same as every other column here, so no per-column handling is needed.
-    var removalModal = $('#installed-software-removal'),
-        removalPicker = $('#installed-software-removal-package'),
-        removalConfirm = $('#installed-software-removal-confirm'),
-        removalHint = $('#installed-software-removal-hint'),
-        removalPlaceholder = removalPicker.find('option').text(),
-        removalRequest = 0,
-        removalRow = null,
-        installedSoftwareColumns = [
+    // Only a user who may remove software has the dialog.
+    var removalModal = $('#installed-software-removal');
+    $('#host-installed-software-table').registerTable(null, {
+        columns: [
             // OS first: a dual-boot host reports one list per seat, and
             // the column search filters by it.
             $.escapedColumn('os'),
@@ -1108,21 +1104,7 @@
             $.escapedColumn('installed'),
             $.escapedColumn('firstSeen'),
             $.escapedColumn('lastSeen')
-        ];
-    if (removalModal.length) {
-        installedSoftwareColumns.push({
-            data: null,
-            orderable: false,
-            searchable: false,
-            render: function(data, type) {
-                if (type !== 'display') return '';
-                return '<button type="button" class="btn btn-sm btn-outline-danger installed-software-remove">'
-                    + $.escapeHtml(removalConfirm.text()) + '</button>';
-            }
-        });
-    }
-    var hostInstalledSoftwareTable = $('#host-installed-software-table').registerTable(null, {
-        columns: installedSoftwareColumns,
+        ],
         // Still by name, now column 1.
         order: [
             [1, 'asc']
@@ -1130,7 +1112,7 @@
         rowId: 'id',
         processing: true,
         serverSide: true,
-        select: false,
+        select: removalModal.length ? undefined : false,
         ajax: {
             url: '../management/index.php?node='
                 + Common.node
@@ -1140,69 +1122,169 @@
         }
     });
 
-    $('#host-installed-software-table').on('click', '.installed-software-remove', function() {
-        var row = hostInstalledSoftwareTable.row($(this).closest('tr')).data();
-        if (!row) return;
-        var request = ++removalRequest;
-        removalRow = row.id;
-        removalConfirm.prop('disabled', true);
-        removalPicker.empty().append(new Option(removalPlaceholder, '')).prop('disabled', true);
-        removalHint.text('');
-        $('#installed-software-removal-item').text(row.name + ' (' + row.os + ')');
-        removalModal.modal('show');
-        $.apiCall(
-            'get',
-            '../management/index.php?node=host&sub=getInstalledSoftwareRemoval&id=' + Common.id,
-            {row: removalRow},
-            function(err, data) {
-                if (request !== removalRequest || err) return;
-                var eligible = false;
-                data.choices.forEach(function(choice) {
-                    var option = new Option(
-                        choice.reason ? choice.name + ' — ' + choice.reason : choice.name,
-                        choice.id,
-                        false,
-                        choice.suggested
-                    );
-                    option.disabled = !!choice.reason;
-                    removalPicker.append(option);
-                    eligible = eligible || !choice.reason;
-                    if (choice.suggested) removalHint.text(removalHint.attr('data-suggested'));
-                });
-                removalPicker.prop('disabled', data.choices.length === 0);
-                if (!eligible) removalHint.text(removalHint.attr('data-empty'));
-                removalConfirm.prop('disabled', !removalPicker.val());
+    function setupSoftwareRemoval() {
+        var openBtn = $('#installed-software-remove'),
+            confirmBtn = $('#installed-software-removal-confirm'),
+            countText = $('#installed-software-removal-count'),
+            box = $('#installed-software-removal-lines'),
+            lineHtml = $('#installed-software-removal-line').html(),
+            // One for each row in the dialog: {id, name, element, picker, hint}.
+            // A new selection does not change them.
+            lines = [],
+            // Goes up when the dialog opens or closes. An answer of an earlier
+            // one does nothing.
+            request = 0,
+            // True until each picker has its answer.
+            asking = false,
+            // True from the click in the dialog until the last answer.
+            removing = false,
+            run = null,
+            actions = $.registerRowActions($('#host-installed-software-table'), [
+                {button: openBtn}
+            ], function() {
+                return removing;
+            });
+
+        function isChosen(line) {
+            return !!line.picker.val();
+        }
+        // Shows how many lines Remove sends, and turns it on or off.
+        function syncRemoval() {
+            var chosen = lines.filter(isChosen).length,
+                text = asking ? 'data-reading' : chosen === lines.length ? 'data-all' : 'data-some';
+            confirmBtn.prop('disabled', asking || removing || !chosen);
+            countText.text(countText.attr(text).replace('%1$d', chosen).replace('%2$d', lines.length));
+        }
+        function makeLine(row) {
+            var element = $(lineHtml),
+                pickerID = 'installed-software-removal-package-' + row.id,
+                line = {
+                    id: row.id,
+                    name: row.name + ' (' + row.os + ')',
+                    element: element,
+                    picker: element.find('select').attr('id', pickerID),
+                    hint: element.find('[role="status"]')
+                };
+            element.find('strong').text(line.name);
+            element.find('label').attr('for', pickerID);
+            line.picker.on('change', function() {
+                showHint(line, '');
+                syncRemoval();
+            });
+            return line;
+        }
+        function showHint(line, text, isError) {
+            line.hint.text(text).toggleClass('text-danger', !!isError);
+        }
+        function fillPicker(line, choices) {
+            var eligible = false;
+            choices.forEach(function(choice) {
+                var option = new Option(
+                    choice.reason ? choice.name + ' — ' + choice.reason : choice.name,
+                    choice.id,
+                    false,
+                    choice.suggested
+                );
+                option.disabled = !!choice.reason;
+                line.picker.append(option);
+                eligible = eligible || !choice.reason;
+                if (choice.suggested) showHint(line, box.attr('data-suggested'));
+            });
+            line.picker.prop('disabled', choices.length === 0);
+            if (!eligible) showHint(line, box.attr('data-empty'));
+        }
+        // Asks for the packages of one line, and then of the next one.
+        function askFrom(at) {
+            var asked = request;
+            if (at >= lines.length) {
+                asking = false;
+                syncRemoval();
+                return;
             }
-        );
-    });
-    removalPicker.on('change', function() {
-        removalConfirm.prop('disabled', !this.value);
-        removalHint.text('');
-    });
-    removalModal.on('hidden.bs.modal', function() {
-        removalRequest++;
-        removalRow = null;
-    });
-    removalConfirm.on('click', function() {
-        if (!removalRow || !removalPicker.val()) return;
-        var request = removalRequest;
-        removalConfirm.prop('disabled', true);
-        removalPicker.prop('disabled', true);
-        $.apiCall(
-            'post',
-            '../management/index.php?node=host&sub=removeInstalledSoftware&id=' + Common.id,
-            {row: removalRow, software: removalPicker.val()},
-            function(err) {
-                if (request !== removalRequest) return;
-                if (!err) {
-                    $.hideModal(removalModal);
-                    return;
+            $.apiCall(
+                'get',
+                '../management/index.php?node=host&sub=getInstalledSoftwareRemoval&id=' + Common.id,
+                {row: lines[at].id},
+                function(err, data) {
+                    if (asked !== request) return;
+                    if (!err) {
+                        fillPicker(lines[at], data.choices);
+                    } else {
+                        // With no answer, the server is not asked again.
+                        lines.slice(at, err.status === 0 ? undefined : at + 1).forEach(function(line) {
+                            showHint(line, data && data.error || confirmBtn.attr('data-no-answer'), true);
+                        });
+                    }
+                    askFrom(err && err.status === 0 ? lines.length : at + 1);
+                },
+                undefined,
+                // The line shows the reason.
+                true
+            );
+        }
+
+        openBtn.on('click', function() {
+            request++;
+            lines = actions.rows().data().toArray().map(makeLine);
+            box.empty().append(lines.map(function(line) {
+                return line.element;
+            }));
+            asking = true;
+            syncRemoval();
+            removalModal.modal('show');
+            askFrom(0);
+        });
+        // Closing the dialog stops what is not sent yet.
+        removalModal.on('hide.bs.modal', function() {
+            request++;
+            if (run) {
+                run.stop();
+            }
+        });
+        confirmBtn.on('click', function() {
+            var asked = request,
+                pickers = box.find('select:enabled');
+            removing = true;
+            pickers.prop('disabled', true);
+            syncRemoval();
+            actions.sync();
+            run = $.postForRows({
+                url: '../management/index.php?node=host&sub=removeInstalledSoftware&id=' + Common.id,
+                rows: lines.filter(isChosen),
+                body: function(line) {
+                    return {row: line.id, software: line.picker.val()};
+                },
+                texts: confirmBtn,
+                name: function(line) {
+                    return line.name;
+                },
+                done: function(refused) {
+                    removing = false;
+                    actions.sync();
+                    if (asked !== request) {
+                        return;
+                    }
+                    if (!refused.length) {
+                        $.hideModal(removalModal);
+                        return;
+                    }
+                    // Only the refused lines stay, for another try.
+                    lines = refused.map(function(item) {
+                        showHint(item.row, item.reason, true);
+                        return item.row;
+                    });
+                    box.children().not(lines.map(function(line) {
+                        return line.element[0];
+                    })).remove();
+                    pickers.prop('disabled', false);
+                    syncRemoval();
                 }
-                removalConfirm.prop('disabled', false);
-                removalPicker.prop('disabled', false);
-            }
-        );
-    });
+            });
+        });
+    }
+    if (removalModal.length) {
+        setupSoftwareRemoval();
+    }
 
     // ---------------------------------------------------------------
     // PERFORMANCE TAB (read only)

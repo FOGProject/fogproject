@@ -5,9 +5,12 @@
         list = $('#maintenanceHosts'),
         modal = $('#maintenanceReleaseModal'),
         confirmBtn = $('#confirmMaintenanceRelease'),
-        hostID = 0,
-        // The HTML of the newest answer: the list, before it is a DataTable.
-        newest;
+        // The hosts in the dialog: a new selection does not change them.
+        hosts = [],
+        // From the click in the dialog until the list is read again.
+        busy = false,
+        run = null,
+        actions;
 
     // Reads the list again and leaves the page in place, so the toast stays.
     function reloadList() {
@@ -17,49 +20,68 @@
             data: {contentOnly: true}
         }).done(function(html) {
             var answer = $('<div>').append($.parseHTML(html)).find('#maintenanceHosts').html();
-            // An error page has no list, and the list stays.
-            if (answer !== undefined) {
-                newest = answer;
-                showList();
+            // An error page has no list, and the list stays. The user can leave
+            // the page before the answer.
+            if (answer === undefined || !document.body.contains(list[0])) {
+                return;
             }
+            list.find('#maintenanceHostsTable').DataTable().destroy();
+            list.html(answer);
+            fogStartLists(list);
+            watchList();
+        }).always(function() {
+            busy = false;
+            actions.sync();
         });
     }
 
-    function showList() {
-        var old = list.find('#maintenanceHostsTable');
-        // The user can leave the page before the answer.
-        if (!document.body.contains(list[0])) {
-            return;
-        }
-        if (old.length && $.fn.dataTable.isDataTable(old[0])) {
-            // destroy() throws while the saved layout of the table still loads.
-            if (!old.DataTable().ready()) {
-                old.off('init.dt.maintenance').one('init.dt.maintenance', function() {
-                    setTimeout(showList, 0);
-                });
-                return;
-            }
-            old.DataTable().destroy();
-        }
-        list.html(newest);
-        fogStartLists(list);
+    // The table and its button are new after each release.
+    function watchList() {
+        actions = $.registerRowActions(list.find('#maintenanceHostsTable'), [
+            {button: list.find('#maintenanceRelease')}
+        ], function() {
+            return busy;
+        });
     }
+    watchList();
 
-    // Delegated: the rows are replaced after a release.
-    list.on('click', '.maintenance-release', function() {
-        hostID = $(this).data('id');
-        $('#maintenanceReleaseMac').text($(this).data('mac'));
+    list.on('click', '#maintenanceRelease', function() {
+        hosts = actions.rows().nodes().toArray().map(function(tr) {
+            return {id: $(tr).attr('data-id'), mac: $(tr).attr('data-mac')};
+        });
+        $('#maintenanceReleaseMacs').empty().append(hosts.map(function(host) {
+            return $('<li></li>').text(host.mac);
+        }));
         // Not after the answer: a second click while the dialog closes would
-        // ask for the same host again.
+        // ask for the same hosts again.
         confirmBtn.prop('disabled', false);
         modal.modal('show');
     });
     confirmBtn.on('click', function() {
+        busy = true;
         confirmBtn.prop('disabled', true);
-        $.apiCall('post', url, {maintenanceHostID: hostID}, function() {
-            $.hideModal(modal);
-            // After a refusal too: the host may be gone already.
-            reloadList();
+        actions.sync();
+        run = $.postForRows({
+            url: url,
+            rows: hosts,
+            body: function(host) {
+                return {maintenanceHostID: host.id};
+            },
+            texts: confirmBtn,
+            name: function(host) {
+                return host.mac;
+            },
+            done: function() {
+                $.hideModal(modal);
+                // After a refusal too: the host may be gone already.
+                reloadList();
+            }
         });
+    });
+    // Cancel: the hosts that are not asked for yet stay.
+    modal.on('hide.bs.modal', function() {
+        if (run) {
+            run.stop();
+        }
     });
 })(jQuery);
