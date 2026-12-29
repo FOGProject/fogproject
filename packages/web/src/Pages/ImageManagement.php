@@ -3830,7 +3830,7 @@ class ImageManagement extends FOGPage
                 // Refresh reads them again.
                 self::logFault('Integrity tab: ' . $e->getMessage());
             }
-            $msg = json_encode($answer);
+            $msg = (string)json_encode($answer, JSON_INVALID_UTF8_SUBSTITUTE);
         } catch (\Exception $e) {
             $code = (int)$e->getCode();
             if ($code < 400 || $code > 599) {
