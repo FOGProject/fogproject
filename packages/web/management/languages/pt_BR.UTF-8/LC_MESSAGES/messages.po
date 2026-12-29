@@ -183,6 +183,10 @@ msgid_plural "%1$d large files were compared only in part, because %2$s runs no 
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d"
+msgstr "Impressora já existe"
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -2922,6 +2926,10 @@ msgstr "Adicionar snap-in falhou!"
 #, fuzzy
 msgid "Add failed"
 msgstr "Adicionar snap-in falhou!"
+
+#, fuzzy
+msgid "Add firmware minimum"
+msgstr "Grupo primário de actualização"
 
 #, fuzzy
 msgid "Add group failed!"
@@ -7613,6 +7621,12 @@ msgstr "atrasado"
 msgid "Delete"
 msgstr "Excluir"
 
+#, fuzzy, php-format
+msgid "Delete %d item"
+msgid_plural "Delete %d items"
+msgstr[0] "excluídos"
+msgstr[1] "excluídos"
+
 #, fuzzy
 msgid "Delete DNS record"
 msgstr "Delete Selected"
@@ -7766,6 +7780,12 @@ msgstr "excluídos"
 
 msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Deleted permanently: %d item."
+msgid_plural "Deleted permanently: %d items."
+msgstr[0] "Apagar dados de arquivo"
+msgstr[1] "Apagar dados de arquivo"
 
 #, php-format
 msgid "Deleted the files of a failed capture: MAC %1$s, host %2$s, %3$d files, %4$s, %5$d days old"
@@ -8372,6 +8392,10 @@ msgstr ""
 #, fuzzy
 msgid "Edit conflict"
 msgstr "tarefa inválido"
+
+#, fuzzy
+msgid "Edit firmware minimum"
+msgstr "Grupo primário de actualização"
 
 #, fuzzy
 msgid "Edit firmware minimums on the main server."
@@ -9940,6 +9964,10 @@ msgstr ""
 #, fuzzy
 msgid "Files read"
 msgstr "tamanho do arquivo"
+
+#, fuzzy
+msgid "Files that wait for this delete are removed from the storage nodes."
+msgstr "Falha ao criar o inventário para este alojamento!"
 
 #, fuzzy
 msgid "Filesize"
@@ -19022,9 +19050,6 @@ msgstr "Removido"
 msgid "Remove logo"
 msgstr "Removido"
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 #, fuzzy
 msgid "Remove node key"
 msgstr "Removido"
@@ -19071,6 +19096,9 @@ msgid "Remove the selected addresses from this node?"
 msgstr ""
 
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -19525,6 +19553,12 @@ msgstr "hosts registrados"
 #, php-format
 msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Restored: %d item."
+msgid_plural "Restored: %d items."
+msgstr[0] "hosts registrados"
+msgstr[1] "hosts registrados"
 
 #, fuzzy
 msgid "Restores from storage pools skipped"
@@ -20117,6 +20151,10 @@ msgstr "sync começou para"
 #, fuzzy, php-format
 msgid "Saved key on %1$s for %2$s"
 msgstr "usuário criado"
+
+#, php-format
+msgid "Saved plugin rows that were not restored: %d."
+msgstr ""
 
 msgid "Saved."
 msgstr ""
@@ -27009,6 +27047,10 @@ msgstr ""
 msgid "The script store is not available: %s"
 msgstr "Não existem grupos neste servidor."
 
+#, fuzzy
+msgid "The scripts of a storage group are deleted too."
+msgstr "Grupo de armazenamento Atualizado"
+
 msgid "The scripts of this storage group are already in the script store."
 msgstr ""
 
@@ -27042,9 +27084,6 @@ msgstr "Nenhum arquivo foi transferido"
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "Sem Imagem definida para este alojamento"
-
-msgid "The selected item will be deleted permanently."
-msgstr ""
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -32077,6 +32116,9 @@ msgstr "Não foi possível ler o arquivo tmp."
 msgid "You may not change a filter shared with everyone"
 msgstr ""
 
+msgid "You may not change this item, or its plugin is not installed."
+msgstr ""
+
 #, fuzzy
 msgid "You may not create directory groups."
 msgstr "Não foi possível ler o arquivo tmp."
@@ -34223,7 +34265,15 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #~ msgstr "As doações são deficientes"
 
 #, fuzzy
+#~ msgid "Delete 1 item"
+#~ msgstr "Apagar dados de arquivo"
+
+#, fuzzy
 #~ msgid "Delete All"
+#~ msgstr "Apagar dados de arquivo"
+
+#, fuzzy
+#~ msgid "Deleted permanently: 1 item."
 #~ msgstr "Apagar dados de arquivo"
 
 #~ msgid "Deploy Method"
@@ -35092,6 +35142,10 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 
 #~ msgid "Report"
 #~ msgstr "Relatório"
+
+#, fuzzy
+#~ msgid "Restored: 1 item."
+#~ msgstr "hosts registrados"
 
 #~ msgid "Results"
 #~ msgstr "Resultados"

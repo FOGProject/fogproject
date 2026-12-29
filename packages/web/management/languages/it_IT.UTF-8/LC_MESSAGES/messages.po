@@ -183,6 +183,10 @@ msgid_plural "%1$d large files were compared only in part, because %2$s runs no 
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d"
+msgstr "Questo host esiste già"
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -2907,6 +2911,10 @@ msgstr "Aggiunta posizione non riuscita!"
 
 msgid "Add failed"
 msgstr "Aggiunta fallita"
+
+#, fuzzy
+msgid "Add firmware minimum"
+msgstr "Aggiornamento gruppo primario"
 
 msgid "Add group failed!"
 msgstr "Aggiunta gruppo non riuscito!"
@@ -7567,6 +7575,12 @@ msgstr "Ritardato"
 msgid "Delete"
 msgstr "cancellare"
 
+#, fuzzy, php-format
+msgid "Delete %d item"
+msgid_plural "Delete %d items"
+msgstr[0] "eliminata"
+msgstr[1] "eliminata"
+
 #, fuzzy
 msgid "Delete DNS record"
 msgstr "Cancella selezionato"
@@ -7718,6 +7732,12 @@ msgstr "eliminata"
 
 msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Deleted permanently: %d item."
+msgid_plural "Deleted permanently: %d items."
+msgstr[0] "Cancellare i file"
+msgstr[1] "Cancellare i file"
 
 #, php-format
 msgid "Deleted the files of a failed capture: MAC %1$s, host %2$s, %3$d files, %4$s, %5$d days old"
@@ -8321,6 +8341,10 @@ msgstr ""
 #, fuzzy
 msgid "Edit conflict"
 msgstr "Conferma il task"
+
+#, fuzzy
+msgid "Edit firmware minimum"
+msgstr "Aggiornamento gruppo primario"
 
 #, fuzzy
 msgid "Edit firmware minimums on the main server."
@@ -9879,6 +9903,10 @@ msgstr ""
 #, fuzzy
 msgid "Files read"
 msgstr "dimensione del file"
+
+#, fuzzy
+msgid "Files that wait for this delete are removed from the storage nodes."
+msgstr "Fallita la creazione dell'inventario per questo host"
 
 #, fuzzy
 msgid "Filesize"
@@ -18854,9 +18882,6 @@ msgstr "Rimozione fallita"
 msgid "Remove logo"
 msgstr "Rimozione fallita"
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 #, fuzzy
 msgid "Remove node key"
 msgstr "Rimozione fallita"
@@ -18903,6 +18928,9 @@ msgid "Remove the selected addresses from this node?"
 msgstr ""
 
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -19355,6 +19383,12 @@ msgstr "host registrati"
 #, php-format
 msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Restored: %d item."
+msgid_plural "Restored: %d items."
+msgstr[0] "host registrati"
+msgstr[1] "host registrati"
 
 #, fuzzy
 msgid "Restores from storage pools skipped"
@@ -19942,6 +19976,10 @@ msgstr "Sincronizzazione iniziata per"
 #, fuzzy, php-format
 msgid "Saved key on %1$s for %2$s"
 msgstr "Creazione utente riuscita"
+
+#, php-format
+msgid "Saved plugin rows that were not restored: %d."
+msgstr ""
 
 msgid "Saved."
 msgstr ""
@@ -26775,6 +26813,10 @@ msgstr ""
 msgid "The script store is not available: %s"
 msgstr "Non ci sono gruppi su questo server"
 
+#, fuzzy
+msgid "The scripts of a storage group are deleted too."
+msgstr "Aggiornamento Gruppo di archiviazione fallito"
+
 msgid "The scripts of this storage group are already in the script store."
 msgstr ""
 
@@ -26808,9 +26850,6 @@ msgstr "Nessun file è stato caricato"
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "Nessuna Imagine valida definita per questo host"
-
-msgid "The selected item will be deleted permanently."
-msgstr ""
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -31812,6 +31851,9 @@ msgstr "e non può essere catturato"
 msgid "You may not change a filter shared with everyone"
 msgstr ""
 
+msgid "You may not change this item, or its plugin is not installed."
+msgstr ""
+
 #, fuzzy
 msgid "You may not create directory groups."
 msgstr "Impossibile leggere il file tmp."
@@ -33917,7 +33959,15 @@ msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 #~ msgstr "Il valore predefinito è disabilitato"
 
 #, fuzzy
+#~ msgid "Delete 1 item"
+#~ msgstr "Cancellare i file"
+
+#, fuzzy
 #~ msgid "Delete All"
+#~ msgstr "Cancellare i file"
+
+#, fuzzy
+#~ msgid "Deleted permanently: 1 item."
 #~ msgstr "Cancellare i file"
 
 #~ msgid "Deploy Method"
@@ -34833,6 +34883,10 @@ msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 
 #~ msgid "Report"
 #~ msgstr "rapporto"
+
+#, fuzzy
+#~ msgid "Restored: 1 item."
+#~ msgstr "host registrati"
 
 #~ msgid "Results"
 #~ msgstr "risultati"

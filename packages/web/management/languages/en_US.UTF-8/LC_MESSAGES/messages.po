@@ -183,6 +183,10 @@ msgid_plural "%1$d large files were compared only in part, because %2$s runs no 
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d"
+msgstr "Printer already exists"
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -2922,6 +2926,10 @@ msgstr "Add snapin failed!"
 #, fuzzy
 msgid "Add failed"
 msgstr "Add snapin failed!"
+
+#, fuzzy
+msgid "Add firmware minimum"
+msgstr "Update Primary Group"
 
 #, fuzzy
 msgid "Add group failed!"
@@ -7612,6 +7620,12 @@ msgstr "Delayed"
 msgid "Delete"
 msgstr "Delete"
 
+#, fuzzy, php-format
+msgid "Delete %d item"
+msgid_plural "Delete %d items"
+msgstr[0] "Deleted"
+msgstr[1] "Deleted"
+
 #, fuzzy
 msgid "Delete DNS record"
 msgstr "Delete Selected"
@@ -7765,6 +7779,12 @@ msgstr "Deleted"
 
 msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Deleted permanently: %d item."
+msgid_plural "Deleted permanently: %d items."
+msgstr[0] "Delete file data"
+msgstr[1] "Delete file data"
 
 #, php-format
 msgid "Deleted the files of a failed capture: MAC %1$s, host %2$s, %3$d files, %4$s, %5$d days old"
@@ -8371,6 +8391,10 @@ msgstr ""
 #, fuzzy
 msgid "Edit conflict"
 msgstr "Invalid task"
+
+#, fuzzy
+msgid "Edit firmware minimum"
+msgstr "Update Primary Group"
 
 #, fuzzy
 msgid "Edit firmware minimums on the main server."
@@ -9939,6 +9963,10 @@ msgstr ""
 #, fuzzy
 msgid "Files read"
 msgstr "filesize"
+
+#, fuzzy
+msgid "Files that wait for this delete are removed from the storage nodes."
+msgstr "Failed to create inventory for this host!"
 
 #, fuzzy
 msgid "Filesize"
@@ -19033,9 +19061,6 @@ msgstr "Removed"
 msgid "Remove logo"
 msgstr "Removed"
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 #, fuzzy
 msgid "Remove node key"
 msgstr "Removed"
@@ -19082,6 +19107,9 @@ msgid "Remove the selected addresses from this node?"
 msgstr ""
 
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -19536,6 +19564,12 @@ msgstr "Registered Hosts"
 #, php-format
 msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Restored: %d item."
+msgid_plural "Restored: %d items."
+msgstr[0] "Registered Hosts"
+msgstr[1] "Registered Hosts"
 
 #, fuzzy
 msgid "Restores from storage pools skipped"
@@ -20128,6 +20162,10 @@ msgstr "Started sync for"
 #, fuzzy, php-format
 msgid "Saved key on %1$s for %2$s"
 msgstr "User created"
+
+#, php-format
+msgid "Saved plugin rows that were not restored: %d."
+msgstr ""
 
 msgid "Saved."
 msgstr ""
@@ -27020,6 +27058,10 @@ msgstr ""
 msgid "The script store is not available: %s"
 msgstr "There are no groups on this server."
 
+#, fuzzy
+msgid "The scripts of a storage group are deleted too."
+msgstr "Storage Group Updated"
+
 msgid "The scripts of this storage group are already in the script store."
 msgstr ""
 
@@ -27053,9 +27095,6 @@ msgstr "No file was uploaded"
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "No Image defined for this host"
-
-msgid "The selected item will be deleted permanently."
-msgstr ""
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -32087,6 +32126,9 @@ msgstr "Could not read tmp file."
 msgid "You may not change a filter shared with everyone"
 msgstr ""
 
+msgid "You may not change this item, or its plugin is not installed."
+msgstr ""
+
 #, fuzzy
 msgid "You may not create directory groups."
 msgstr "Could not read tmp file."
@@ -34230,7 +34272,15 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgstr "Donations are disabled"
 
 #, fuzzy
+#~ msgid "Delete 1 item"
+#~ msgstr "Delete file data"
+
+#, fuzzy
 #~ msgid "Delete All"
+#~ msgstr "Delete file data"
+
+#, fuzzy
+#~ msgid "Deleted permanently: 1 item."
 #~ msgstr "Delete file data"
 
 #~ msgid "Deploy Method"
@@ -35100,6 +35150,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 
 #~ msgid "Report"
 #~ msgstr "Report"
+
+#, fuzzy
+#~ msgid "Restored: 1 item."
+#~ msgstr "Registered Hosts"
 
 #~ msgid "Results"
 #~ msgstr "Results"

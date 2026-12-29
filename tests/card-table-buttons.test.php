@@ -212,6 +212,11 @@ $rows = [
         [['ipxe.view', 'ipxe.create'], 'secondary recentlyDeletedRestore=Restore selected | '],
         [['ipxe.view', 'ipxe.delete'], 'danger recentlyDeletedPurge=Delete permanently | ']
     ]],
+    // Each row has its own permission, so the script turns the buttons on.
+    ['recyclebin', 'list', 'RecycleBinManagement', 'index', [
+        [['*'], 'danger recycleBinPurge=Delete permanently, secondary recycleBinRestore=Restore selected | '],
+        [['host.view'], 'danger recycleBinPurge=Delete permanently, secondary recycleBinRestore=Restore selected | ']
+    ]],
     ['hardwaremodel', 'list', 'HardwareModelManagement', 'index', [
         [['*'], "danger deleteSelected=Delete selected, $apply | "],
         [['hardwaremodel.view', 'hardwaremodel.edit', 'host.edit'], "$apply | "],

@@ -184,6 +184,10 @@ msgstr[0] ""
 msgstr[1] ""
 msgstr[2] ""
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d"
+msgstr "%1$s na %2$s"
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -2899,6 +2903,10 @@ msgstr "Nie udało się dodać: domena!"
 
 msgid "Add failed"
 msgstr "Dodawanie nie powiodło się"
+
+#, fuzzy
+msgid "Add firmware minimum"
+msgstr "Zaktualizuj %s"
 
 msgid "Add group failed!"
 msgstr "Nie udało się dodać: grupa!"
@@ -7328,6 +7336,13 @@ msgstr "Opóźnione"
 msgid "Delete"
 msgstr "Usuń"
 
+#, fuzzy, php-format
+msgid "Delete %d item"
+msgid_plural "Delete %d items"
+msgstr[0] "Wszystkie pozycje menu rozruchowego"
+msgstr[1] "Wszystkie pozycje menu rozruchowego"
+msgstr[2] "Wszystkie pozycje menu rozruchowego"
+
 #, fuzzy
 msgid "Delete DNS record"
 msgstr "Usuń zaznaczone"
@@ -7473,6 +7488,13 @@ msgstr "Usunięto"
 
 msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Deleted permanently: %d item."
+msgid_plural "Deleted permanently: %d items."
+msgstr[0] "Błąd usuwania"
+msgstr[1] "Błąd usuwania"
+msgstr[2] "Błąd usuwania"
 
 #, php-format
 msgid "Deleted the files of a failed capture: MAC %1$s, host %2$s, %3$d files, %4$s, %5$d days old"
@@ -8030,6 +8052,10 @@ msgstr ""
 #, fuzzy
 msgid "Edit conflict"
 msgstr "Potwierdź"
+
+#, fuzzy
+msgid "Edit firmware minimum"
+msgstr "Zaktualizuj %s"
 
 #, fuzzy
 msgid "Edit firmware minimums on the main server."
@@ -9516,6 +9542,10 @@ msgstr ""
 #, fuzzy
 msgid "Files read"
 msgstr "Rozmiar pliku"
+
+#, fuzzy
+msgid "Files that wait for this delete are removed from the storage nodes."
+msgstr "Nie udało się utworzyć inwentaryzacji tego komputera"
 
 msgid "Filesize"
 msgstr "Rozmiar pliku"
@@ -17980,9 +18010,6 @@ msgstr "Usuń zaimportowany certyfikat główny"
 msgid "Remove logo"
 msgstr "Usuń powiązanie"
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 #, fuzzy
 msgid "Remove node key"
 msgstr "Usuń powiązanie"
@@ -18027,6 +18054,9 @@ msgid "Remove the selected addresses from this node?"
 msgstr ""
 
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -18474,6 +18504,13 @@ msgstr "Uruchom ponownie"
 #, php-format
 msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Restored: %d item."
+msgid_plural "Restored: %d items."
+msgstr[0] "Uruchom ponownie"
+msgstr[1] "Uruchom ponownie"
+msgstr[2] "Uruchom ponownie"
 
 #, fuzzy
 msgid "Restores from storage pools skipped"
@@ -19031,6 +19068,10 @@ msgstr "Zapisz kolejność"
 #, fuzzy, php-format
 msgid "Saved key on %1$s for %2$s"
 msgstr "Utworzyć zadanie %1$s dla %2$s?"
+
+#, php-format
+msgid "Saved plugin rows that were not restored: %d."
+msgstr ""
 
 #, fuzzy
 msgid "Saved."
@@ -25678,6 +25719,10 @@ msgstr ""
 msgid "The script store is not available: %s"
 msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
 
+#, fuzzy
+msgid "The scripts of a storage group are deleted too."
+msgstr "grupa nie ma włączonego węzła głównego"
+
 msgid "The scripts of this storage group are already in the script store."
 msgstr ""
 
@@ -25711,9 +25756,6 @@ msgstr "Archiwum zawiera dowiązanie."
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
-
-msgid "The selected item will be deleted permanently."
-msgstr ""
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -30635,6 +30677,9 @@ msgstr "Nie masz uprawnień do anulowania zadań"
 msgid "You may not change a filter shared with everyone"
 msgstr "Nie możesz zmienić filtra udostępnionego wszystkim"
 
+msgid "You may not change this item, or its plugin is not installed."
+msgstr ""
+
 msgid "You may not create directory groups."
 msgstr "Nie możesz tworzyć grup katalogowych."
 
@@ -32539,6 +32584,14 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "Default is disabled"
 #~ msgstr "Domyślnie wyłączone"
 
+#, fuzzy
+#~ msgid "Delete 1 item"
+#~ msgstr "Usuń listę MAC"
+
+#, fuzzy
+#~ msgid "Deleted permanently: 1 item."
+#~ msgstr "Błąd usuwania"
+
 #~ msgid "Deploy Method"
 #~ msgstr "Metoda wdrażania"
 
@@ -33120,6 +33173,10 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "Report"
 #~ msgstr "Raport"
+
+#, fuzzy
+#~ msgid "Restored: 1 item."
+#~ msgstr "Uruchom ponownie"
 
 #~ msgid "Save Changes"
 #~ msgstr "Zapisz zmiany"

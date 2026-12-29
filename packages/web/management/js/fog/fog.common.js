@@ -1298,7 +1298,8 @@ var deleteConfirmModal,
 /**
  * Non-selector required functions.
  */
-$.apiCall = function(method, action, data, cb, processData) {
+// quiet: true shows no message for the answer. cb still gets it.
+$.apiCall = function(method, action, data, cb, processData, quiet) {
   if (undefined === processData) {
     processData = true;
   }
@@ -1312,14 +1313,18 @@ $.apiCall = function(method, action, data, cb, processData) {
       contentType: !processData ? false : 'application/x-www-form-urlencoded',
       processData: !processData ? false : true,
       success: function(data, textStatus, jqXHR) {
-        $.notifyFromAPI(data, jqXHR);
+        if (!quiet) {
+          $.notifyFromAPI(data, jqXHR);
+        }
         if (cb && typeof cb === 'function') {
           cb(null, data);
         }
       },
       error: function(jqXHR, textStatus, errorThrown) {
         $('#progressFileUp').remove();
-        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+        if (!quiet) {
+          $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+        }
         if (cb && typeof cb === 'function') {
           cb(jqXHR, jqXHR.responseJSON);
         }
@@ -1360,19 +1365,22 @@ $.apiCall = function(method, action, data, cb, processData) {
 };
 // One post for each row, one after the other. A refusal does not stop the next.
 //
-// url  - where each post goes.
-// rows - the rows, in order. The list itself does not change.
-// body - body(row) returns the fields of the post for one row.
-// each - each(row, reason) runs after each answer: '' for success, else the
-//        reason the server gave, or null when it gave none.
-// done - done(refused) runs once at the end, also after stop(). refused is a
-//        list of {row, reason}.
+// url   - where each post goes, or url(row) that returns it.
+// rows  - the rows, in order. The list itself does not change.
+// body  - body(row) returns the fields of the post for one row.
+// each  - each(row, reason, answer, status) runs after each answer. reason is ''
+//         for success, else the reason the server gave, or null when it gave
+//         none. answer is the body. status is the HTTP status: 200 for each
+//         success, 0 for no answer.
+// done  - done(refused) runs once at the end, also after stop(). refused is a
+//         list of {row, reason}.
+// quiet - optional: true shows no message for each answer.
 //
 // The object it returns has stop(): the open request ends, and no other one
 // goes out. The rows that stop() left out are not in refused. After a request
 // that got no answer (status 0) nothing more goes out either, and the rows that
 // were not sent are in refused with null.
-$.postInTurn = function(url, rows, body, each, done) {
+$.postInTurn = function(url, rows, body, each, done, quiet) {
   var waiting = rows.slice(),
     refused = [];
   function next() {
@@ -1381,19 +1389,19 @@ $.postInTurn = function(url, rows, body, each, done) {
       return;
     }
     var row = waiting.shift();
-    $.apiCall('post', url, body(row), function(err, answer) {
+    $.apiCall('post', typeof url === 'function' ? url(row) : url, body(row), function(err, answer) {
       var reason = err ? answer && answer.error || null : '';
       if (err) {
         refused.push({row: row, reason: reason});
       }
-      each(row, reason);
+      each(row, reason, answer, err ? err.status : 200);
       if (err && err.status === 0) {
         $.each(waiting.splice(0), function(i, unsent) {
           refused.push({row: unsent, reason: null});
         });
       }
       next();
-    });
+    }, undefined, quiet);
   }
   next();
   return {
