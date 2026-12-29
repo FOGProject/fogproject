@@ -260,9 +260,12 @@ function Service_Log_message($logpath, $name, $msg)
     // a no-op when connected, and Service_persist() closes it again before
     // the next fork, so no child inherits it.
     DatabaseManager::getLink();
+    // The storage time zone, as FOGService::getDateTime() writes it: the Log
+    // Viewer reads every service log in that zone. formatTime() gives the
+    // display zone (#4319).
     $msg = sprintf(
         "[%s] %s %s\n",
-        FOGCore::formatTime('now', 'm-d-y g:i:s a'),
+        FOGCore::niceDate()->format('m-d-y g:i:s a'),
         $name,
         $msg
     );

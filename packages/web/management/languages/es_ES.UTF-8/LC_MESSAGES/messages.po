@@ -1244,6 +1244,9 @@ msgstr "Sesión con ese nombre ya existe"
 msgid "A host with this mac already exists with name"
 msgstr "Una imagen ya existe con este nombre!"
 
+msgid "A hostname needs 1 to 15 letters, numbers, dashes or dots"
+msgstr ""
+
 #, fuzzy
 msgid "A link could not be deleted."
 msgstr "No se pudo leer el archivo temporal"
