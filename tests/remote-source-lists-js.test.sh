@@ -12,7 +12,9 @@
 #  - a list opens, closes and opens again, also while an answer is on its way;
 #  - a refused load keeps a list closed, or keeps the rows it has;
 #  - the snapin list asks for each page of the source;
-#  - a value of the source with a tag is text.
+#  - a value of the source with a tag is text;
+#  - the reason that "Pull all images" did not add an image is text, and the
+#    edit form shows and sends that option (#3089).
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
 # global npm root. With node, php or jsdom missing the test FAILS if CI is
@@ -150,6 +152,30 @@ const texts = p => p.toasts.map(toast => toast[1]);
   same('groups: a name with a tag shows', true, p.cells(7, 'groups', 0).includes('<b>Office</b>'));
   same('snapins: a name and a message with a tag show', ['<b>s</b>', 'Failed: <b>m</b>'],
     [p.cells(7, 'snapins', 0)[0], p.cells(7, 'snapins', 3)[0]]);
+
+  // ---------------------------------------------------------------- pull all images (#3089)
+  p = await open({getRemoteImages: {data: [
+    image(1, 'Ubuntu', {reason: 'An image named <b>Ubuntu</b> exists already.'}), image(2, 'win11')
+  ]}}, [{id: 7, pullAll: 1}, {id: 8, pullAll: 0}]);
+  await p.click(7, 'show-images');
+  same('images: the reason that an image was not added shows as text', ['An image named <b>Ubuntu</b> exists already.', ''],
+    p.cells(7, 'images', 4));
+  await p.tick(7, 'images', 'Ubuntu');
+  same('images: and Pull is on for it', ['pull-open'], p.on(7, 'images'));
+  const pullAll = p.$('#remoteserver-edit-pull-all');
+  for (const [id, was] of [[7, true], [8, false]]) {
+    await p.click(id, 'edit');
+    same('edit: the option shows the value of server ' + id, was, pullAll.prop('checked'));
+    await p.press('#remoteserver-edit-commit');
+    same('edit: an unchanged option is sent as it is', ['editserver', was ? '1' : '0'], [p.last().sub, p.last().data.pullall]);
+    p.last().reply(409, {error: 'no'});
+    await lib.settle();
+    pullAll[0].click();
+    await p.press('#remoteserver-edit-commit');
+    same('edit: a changed option is sent', was ? '0' : '1', p.last().data.pullall);
+    p.last().reply(409, {error: 'no'});
+    await lib.settle();
+  }
 
   // ---------------------------------------------------------------- the rights
   p = await open({}, null, html.view);

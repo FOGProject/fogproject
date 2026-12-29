@@ -27,7 +27,9 @@
  *    nothing when they cannot be used (#3577);
  *  - the lock (decision 7): Image::save refuses isEnabled = 1 on a linked
  *    image that never pulled, through the page's save path and through a real
- *    API PUT, and allows it once the image is unlinked.
+ *    API PUT, and allows it once the image is unlinked;
+ *  - "Pull all images" (#3089): who may turn it on, who takes it over with a new
+ *    token, pin or group, when it goes off, and who reads a reason.
  *
  * Needs FOG_TEST_DSN and php-cgi; skips without FOG_TEST_DSN.
  *
@@ -1259,6 +1261,218 @@ $t->check(
     202 === $status && 0 === $count('remoteServers') && 0 === $count('remoteImages')
     && 1 === (int)$pdo->query("SELECT COUNT(*) FROM images WHERE imageID = $imageID")->fetchColumn()
 );
+
+// ---------------------------------------------------------------------------
+// "Pull all images that this server offers" (#3089): who may turn it on, and
+// what a new token, pin, group and address do to it. User 1 holds '*', users 2
+// and 3 hold what $may() gives them.
+// ---------------------------------------------------------------------------
+$pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (3, 'limited two', 'x')");
+$may = static function (array $two, array $three = []): void {
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => $two, 3 => $three]);
+};
+$picker = ['remoteserver.*', 'image.create'];
+$listeners = $manager->data;
+$hidden = '';
+$manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) use (&$hidden) {
+    /** @var string $hidden */
+    if ($hidden === $arguments['node'] . ':' . $arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+/** Server 60, ready to pull, with the option as given and two handled images. */
+$ready = static function (int $on, int $user) use ($pdo, $may, $picker, $actAs, $world, &$hidden): void {
+    $hidden = '';
+    $world->onRequest = null;
+    $pdo->exec('DELETE FROM remoteServers');
+    $pdo->exec('DELETE FROM remoteImages');
+    $pdo->exec('DELETE FROM remoteImageOffers');
+    $pdo->prepare(
+        'INSERT INTO remoteServers (rsID, rsName, rsURL, rsPin, rsPendingPin, rsTokenCipher, rsStorageGroupID, rsPullAll, rsPullAllUser) '
+        . "VALUES (60, 'all', ?, ?, ?, ?, 1, ?, ?)"
+    )->execute([RSP_URL, RSP_PIN_A, RSP_PIN_B, RemoteSecret::encrypt(RPF_API_TOKEN), $on, $user]);
+    $pdo->exec("INSERT INTO remoteImageOffers VALUES (60, 50, ''), (60, 41, 'the stored reason')");
+    $may($picker);
+    $actAs(2);
+};
+$option = static function () use ($server): array {
+    return [(int)$server(60)['rsPullAll'], (int)$server(60)['rsPullAllUser']];
+};
+$offered = static function () use ($pdo): array {
+    return $pdo->query('SELECT rioRemoteImageID, rioReason FROM remoteImageOffers ORDER BY rioRemoteImageID')->fetchAll(\PDO::FETCH_KEY_PAIR);
+};
+$bothKept = [41 => 'the stored reason', 50 => ''];
+
+// Turning it on and off.
+$ready(0, 0);
+$pdo->exec('INSERT INTO remoteImages (riRemoteServerID, riRemoteImageID, riLocalImageID) VALUES (60, 41, 901), (60, 45, 902)');
+list($status) = $call('editserverPost', ['id' => 60, 'pullall' => 1]);
+$t->check(
+    'pull all: a user with image.create turns it on, and each linked image counts as handled: ' . json_encode($offered()),
+    202 === $status && [1, 2] === $option() && [41 => '', 45 => '', 50 => ''] === $offered()
+);
+$ready(0, 0);
+$before = $server(60);
+$may(['remoteserver.*']);
+list($status) = $call('editserverPost', ['id' => 60, 'name' => 'new name', 'pullall' => 1]);
+$t->check('pull all: without image.create it is refused with 403 and nothing is stored', 403 === $status && $before === $server(60) && $bothKept === $offered());
+$may($picker);
+$node = (int)$pdo->query("SELECT ngmID FROM nfsGroupMembers WHERE ngmMemberName = 'master1'")->fetchColumn();
+foreach (['storagegroup:1', "storagenode:$node"] as $what) {
+    $hidden = $what;
+    list($status, $body) = $call('editserverPost', ['id' => 60, 'name' => 'new name', 'pullall' => 1]);
+    list($pickStatus, $pickBody) = $call('pickPost', ['id' => 60] + $pick);
+    $t->check(
+        "pull all: with a hidden $what it is refused as a pick is, and nothing is stored: " . json_encode($body),
+        409 === $status && 409 === $pickStatus && $body['error'] === $pickBody['error'] && $before === $server(60) && $bothKept === $offered()
+    );
+}
+$ready(1, 2);
+$may(['remoteserver.*']);
+list($status) = $call('editserverPost', ['id' => 60, 'pullall' => 0]);
+$t->check('pull all: turning it off needs only remoteserver.edit, and the reasons go', 202 === $status && [0, 0] === $option() && [50 => ''] === $offered());
+
+// A save that changes nothing of it.
+foreach (['with' => ['pullall' => 1], 'without' => []] as $how => $sent) {
+    $ready(1, 3);
+    $may(['remoteserver.*']);
+    list($status) = $call('editserverPost', $sent + ['id' => 60, 'name' => 'new name', 'groupid' => 1, 'url' => RSP_URL, 'enabled' => 1]);
+    $t->check("pull all: a save $how the option that changes no token, pin or group keeps it and its user", 202 === $status
+        && 'new name' === $server(60)['rsName'] && [1, 3] === $option() && $bothKept === $offered());
+}
+
+// A new token, pin or group: the user who saves it takes the option over, or
+// the option goes off. The save itself works.
+$pdo->exec("INSERT IGNORE INTO `nfsGroups` (`ngID`, `ngName`) VALUES (3, 'g3')");
+$member->execute(['master3', 3, $root, $root, '10.254.254.1']);
+$renewals = [
+    'token' => ['settokenPost', ['id' => 60, 'token' => RPF_API_TOKEN]],
+    'pin' => ['confirmpinPost', ['id' => 60, 'pin' => RSP_PIN_B]],
+    'group' => ['editserverPost', ['id' => 60, 'groupid' => 3, 'pullall' => 1]],
+];
+foreach ($renewals as $what => [$method, $sent]) {
+    $ready(1, 3);
+    list($status, $body) = $call($method, $sent);
+    $t->check(
+        "pull all: a new $what from a user who may pick: the option is theirs, and the reasons for the old user go",
+        202 === $status && [1, 2] === $option() && [50 => ''] === $offered() && false === strpos((string)$body['msg'], 'off now')
+    );
+    $ready(1, 3);
+    $old = $server(60);
+    $may(['remoteserver.*']);
+    list($status, $body) = $call($method, $sent);
+    $now = $server(60);
+    $t->check(
+        "pull all: a new $what from a user without image.create: saved, the option is off, and the answer says so: " . json_encode($body),
+        202 === $status && [0, 0] === $option() && [50 => ''] === $offered() && false !== strpos((string)$body['msg'], 'off now')
+        && [$old['rsTokenCipher'], $old['rsPin'], $old['rsStorageGroupID']] !== [$now['rsTokenCipher'], $now['rsPin'], $now['rsStorageGroupID']]
+    );
+    if ('group' !== $what) {
+        $ready(1, 3);
+        $hidden = 'storagegroup:1';
+        list($status) = $call($method, $sent);
+        $t->check("pull all: a new $what from a user who cannot see the group turns it off", 202 === $status && [0, 0] === $option());
+    }
+    $ready(0, 0);
+    $may(['remoteserver.*']);
+    list($status, $body) = $call($method, ['pullall' => 0] + $sent);
+    $t->check("pull all: a new $what leaves an option that is off", 202 === $status && [0, 0] === $option() && $bothKept === $offered()
+        && false === strpos((string)$body['msg'], 'off now'));
+}
+$ready(1, 3);
+$pdo->exec("UPDATE remoteServers SET rsPendingPin = rsPin WHERE rsID = 60");
+$may(['remoteserver.*']);
+list($status) = $call('confirmpinPost', ['id' => 60, 'pin' => RSP_PIN_A]);
+$t->check('pull all: the same pin again is no new pin', 202 === $status && [1, 3] === $option());
+
+// A new address.
+$ready(1, 2);
+RspPage::$pin = RSP_PIN_B;
+list($status, $body) = $call('editserverPost', ['id' => 60, 'url' => 'https://other.example.test/fog', 'pullall' => 1]);
+$t->check(
+    'pull all: a new address turns it off, also when the save asks for it, and the handled images go: ' . json_encode($body),
+    202 === $status && [0, 0] === $option() && [] === $offered() && false !== strpos((string)$body['msg'], 'off now')
+);
+
+// While the source answers.
+$ready(0, 0);
+$may(['remoteserver.*'], $picker);
+$world->onRequest = static function () use ($pdo, $world): void {
+    $world->onRequest = null;
+    $pdo->exec('UPDATE remoteServers SET rsPullAll = 1, rsPullAllUser = 3 WHERE rsID = 60');
+};
+list($status) = $call('settokenPost', ['id' => 60, 'token' => RPF_API_TOKEN]);
+$t->check('pull all: turned on while a token save of a user without image.create waits: it ends off', 202 === $status && [0, 0] === $option());
+foreach (['rsURL' => 'https://other.example.test/fog', 'rsPin' => RSP_PIN_B] as $column => $value) {
+    $ready(1, 3);
+    $cipher = $server(60)['rsTokenCipher'];
+    $world->onRequest = static function () use ($pdo, $world, $column, $value): void {
+        $world->onRequest = null;
+        $pdo->exec("UPDATE remoteServers SET $column = '$value' WHERE rsID = 60");
+    };
+    list($status) = $call('settokenPost', ['id' => 60, 'token' => RPF_API_TOKEN]);
+    $t->check("token: $column changed while the source answered: 409, and nothing is saved", 409 === $status
+        && $cipher === $server(60)['rsTokenCipher'] && [1, 3] === $option());
+}
+
+// Who reads a reason.
+$ready(1, 2);
+$reason = static function () use ($call): ?string {
+    return $call('getRemoteImages', [], ['id' => 60])[1]['data'][0]['reason'] ?? null;
+};
+$ask = 'Ask an administrator for the reason.';
+$t->check('reasons: the user of the option reads the reason', 'the stored reason' === $reason());
+$hidden = 'storagegroup:1';
+$t->check('reasons: not when that user cannot see the storage group', $ask === $reason());
+$hidden = '';
+$may($picker, $picker);
+$actAs(3);
+$t->check('reasons: another user does not', $ask === $reason());
+$actAs(1);
+$t->check('reasons: an unrestricted user does', 'the stored reason' === $reason());
+$pdo->exec('UPDATE remoteServers SET rsPullAll = 0');
+$t->check('reasons: none shows while the option is off', null === $reason());
+$pdo->exec('UPDATE remoteServers SET rsPullAll = 1');
+$pdo->exec("UPDATE remoteImageOffers SET rioReason = '' WHERE rioRemoteImageID = 41");
+$t->check('reasons: none shows for an image that was handled', null === $reason());
+list(, $body) = $call('getRemoteServerList');
+$t->check('the server list says whether the option is on', 1 === ($body['data'][0]['pullAll'] ?? null));
+
+// A manual pick of an image that was unlinked, and two picks at the same time.
+$ready(1, 2);
+$pdo->exec("UPDATE remoteImageOffers SET rioReason = '' WHERE rioRemoteImageID = 41");
+$images = $count('images');
+$picked = ['id' => 60, 'name' => 'picked again', 'path' => 'picked-again'] + $pick;
+list($status, $body) = $call('pickPost', $picked);
+$t->check('pick: an image that was unlinked can be picked again: ' . json_encode($body), 202 === $status && $images + 1 === $count('images') && 1 === $count('remoteImages'));
+$pdo->exec("DELETE FROM images WHERE imageName = 'picked again'");
+$ready(1, 2);
+list($status) = $call('pickPost', $picked);
+$t->check('pick: it empties the reason of the image', 202 === $status && [41 => '', 50 => ''] === $offered());
+$pdo->exec("DELETE FROM images WHERE imageName = 'picked again'");
+$ready(1, 2);
+$world->onRequest = static function (string $kind) use ($pdo, $world): void {
+    if ('grant' === $kind) {
+        $world->onRequest = null;
+        // The other request used the same name, as the pull pass does.
+        $pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageOSID) VALUES (990, 'picked again', 'picked-again', 1, 1, 1)");
+        $pdo->exec('INSERT INTO remoteImages (riRemoteServerID, riRemoteImageID, riLocalImageID) VALUES (60, 41, 990)');
+    }
+};
+list($status, $body) = $call('pickPost', $picked);
+$t->check(
+    'pick: an image that got a link while the source answered is refused, and no second image is made: ' . json_encode($body),
+    409 === $status && 'This image is picked already.' === $body['error'] && $images + 1 === $count('images') && 1 === $count('remoteImages')
+);
+$pdo->exec('DELETE FROM images WHERE imageID = 990');
+$pdo->exec('DELETE FROM remoteServers');
+$pdo->exec('DELETE FROM remoteImages');
+$pdo->exec('DELETE FROM remoteImageOffers');
+$pdo->exec("DELETE FROM nfsGroupMembers WHERE ngmMemberName = 'master3'");
+$pdo->exec('DELETE FROM nfsGroups WHERE ngID = 3');
+$world->onRequest = null;
+$manager->data = $listeners;
+$setPerms([]);
 
 // ---------------------------------------------------------------------------
 // Slice 3c (ADR 0055 D10): Pull group. The source's documents are this

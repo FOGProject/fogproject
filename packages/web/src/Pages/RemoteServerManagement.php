@@ -458,6 +458,13 @@ class RemoteServerManagement extends FOGPage
             . 'id="remoteserver-edit-enabled">'
             . '<label class="form-check-label" for="remoteserver-edit-enabled">'
             . _('Enabled') . '</label></div>'
+            . '<div class="form-check"><input type="checkbox" class="form-check-input" '
+            . 'id="remoteserver-edit-pull-all" aria-describedby="remoteserver-edit-pull-all-help">'
+            . '<label class="form-check-label" for="remoteserver-edit-pull-all">'
+            . _('Pull all images that this server offers') . '</label>'
+            . '<small id="remoteserver-edit-pull-all-help" class="form-text text-muted d-block">'
+            . _('FOG adds each image that the source offers and keeps it up to date. An image that you unlink or delete here is not added again. The source decides how many images it offers, and an image that is enabled there is enabled here after its first pull.')
+            . '</small></div>'
             . (Authorization::can('*')
                 ? '<div class="form-check"><input type="checkbox" class="form-check-input" '
                     . 'id="remoteserver-edit-peer-pull"><label class="form-check-label" for="remoteserver-edit-peer-pull">'
@@ -625,6 +632,7 @@ class RemoteServerManagement extends FOGPage
                 'group' => $groups[$groupID] ?? '',
                 'receiveBandwidth' => (int)($row['rsReceiveBandwidth'] ?? 0),
                 'enabled' => (int)$row['rsEnabled'],
+                'pullAll' => (int)($row['rsPullAll'] ?? 0),
                 'peerApprovalPull' => Authorization::can('*') ? (int)($row['rsPeerApprovalPull'] ?? 0) : 0,
                 'peerApprovalTokenID' => Authorization::can('*') ? (int)($row['rsPeerApprovalTokenID'] ?? 0) : 0,
                 'pin' => (string)$row['rsPin'],
@@ -1029,10 +1037,26 @@ class RemoteServerManagement extends FOGPage
             }
             $master = self::_seenMaster((int)$row['rsStorageGroupID']);
             $root = null === $master ? '' : ImagePull::rootOf($master);
+            // Why "Pull all images" did not add an image (#3089). The text can
+            // name what only the user of the option can see.
+            $reasons = 1 !== (int)($row['rsPullAll'] ?? 0) ? [] : array_column(
+                RemotePull::rows(
+                    'SELECT `rioRemoteImageID`, `rioReason` FROM `remoteImageOffers` '
+                    . "WHERE `rioRemoteServerID` = :s AND `rioReason` <> ''",
+                    [':s' => (int)$row['rsID']]
+                ),
+                'rioReason',
+                'rioRemoteImageID'
+            );
+            $seesReasons = Authorization::isUnrestricted()
+                || (!$isHidden && (int)self::$FOGUser->get('id') === (int)($row['rsPullAllUser'] ?? 0));
             $data = [];
             foreach ($listed as $item) {
                 $link = $links[$item['id']] ?? null;
                 unset($links[$item['id']]);
+                if (null === $link && isset($reasons[$item['id']])) {
+                    $item['reason'] = $seesReasons ? $reasons[$item['id']] : _('Ask an administrator for the reason.');
+                }
                 $data[] = self::_imageRow($item, $link, $root);
             }
             // A linked image the source no longer lists still shows.
@@ -1125,39 +1149,44 @@ class RemoteServerManagement extends FOGPage
         static::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
-            $row = self::_serverRow((int)self::requestParam('id', 0));
-            $pending = (string)$row['rsPendingPin'];
+            $id = (int)self::requestParam('id', 0);
             $posted = trim((string)self::requestParam('pin', ''));
-            if ('' === $pending) {
-                throw new \Exception(
-                    _('There is no pin to confirm.'),
-                    HTTPResponseCodes::HTTP_CONFLICT
-                );
-            }
-            if (!hash_equals($pending, $posted)) {
-                throw new \Exception(
-                    _('The pin does not match the key the source presented. Nothing was confirmed.'),
-                    HTTPResponseCodes::HTTP_CONFLICT
-                );
-            }
-            $server = (new RemoteServer((int)$row['rsID']))
-                ->set('pin', $pending)
-                ->set('pendingPin', '')
-                ->set('lastError', '');
-            if ($row['rsPin'] !== $pending) {
-                self::_clearPeerApproval($server, $row);
-            }
-            self::_save($server);
-            // A new certificate at the same address answers the question of
-            // Apply too. A new address does not: it has no old pin, so the
-            // recorded one stays and Apply asks.
-            if ('' !== (string)$row['rsPin']) {
-                self::$DB->link()->prepare('UPDATE `remoteApplyPeers` SET `rapPin` = ? WHERE `rapRemoteID` = ? AND `rapPin` = ?')
-                    ->execute([$pending, (int)$row['rsID'], (string)$row['rsPin']]);
-            }
+            [$row, $note] = self::_saveServer($id, static function (array $row) use ($posted): string {
+                $pending = (string)$row['rsPendingPin'];
+                if ('' === $pending) {
+                    throw new \Exception(
+                        _('There is no pin to confirm.'),
+                        HTTPResponseCodes::HTTP_CONFLICT
+                    );
+                }
+                if (!hash_equals($pending, $posted)) {
+                    throw new \Exception(
+                        _('The pin does not match the key the source presented. Nothing was confirmed.'),
+                        HTTPResponseCodes::HTTP_CONFLICT
+                    );
+                }
+                $isNew = $row['rsPin'] !== $pending;
+                $server = (new RemoteServer((int)$row['rsID']))
+                    ->set('pin', $pending)
+                    ->set('pendingPin', '')
+                    ->set('lastError', '');
+                if ($isNew) {
+                    self::_clearPeerApproval($server, $row);
+                }
+                $note = self::_setPullAll($server, $row, 1 === (int)$row['rsPullAll'], $isNew, (int)$row['rsStorageGroupID']);
+                self::_save($server);
+                // A new certificate at the same address answers the question of
+                // Apply too. A new address does not: it has no old pin, so the
+                // recorded one stays and Apply asks.
+                if ('' !== (string)$row['rsPin']) {
+                    self::$DB->link()->prepare('UPDATE `remoteApplyPeers` SET `rapPin` = ? WHERE `rapRemoteID` = ? AND `rapPin` = ?')
+                        ->execute([$pending, (int)$row['rsID'], (string)$row['rsPin']]);
+                }
+                return $note;
+            });
             Audit::identify('remoteserver', (int)$row['rsID'], (string)$row['rsName']);
             Audit::markOutcome(Audit::ALLOWED, 'confirmed the pin');
-            self::_sendDone(_('Pin confirmed.'), _('Pin Confirm Success'));
+            self::_sendDone(trim(_('Pin confirmed.') . ' ' . $note), _('Pin Confirm Success'));
         } catch (\Exception $e) {
             self::sendFail($e, _('Pin Confirm Fail'));
         }
@@ -1218,16 +1247,21 @@ class RemoteServerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
-            self::_save(
-                (new RemoteServer((int)$row['rsID']))
+            [$row, $note] = self::_saveServer((int)$row['rsID'], static function (array $now) use ($row, $cipher): string {
+                // The source that accepted the token is the one of the first read.
+                self::_assertSame($row, $now, ['rsURL', 'rsPin']);
+                $server = (new RemoteServer((int)$now['rsID']))
                     ->set('tokenCipher', $cipher)
                     ->set('lastContact', self::storageNow())
                     ->set('unreachableSince', null)
-                    ->set('lastError', '')
-            );
+                    ->set('lastError', '');
+                $note = self::_setPullAll($server, $now, 1 === (int)$now['rsPullAll'], true, (int)$now['rsStorageGroupID']);
+                self::_save($server);
+                return $note;
+            });
             Audit::identify('remoteserver', (int)$row['rsID'], (string)$row['rsName']);
             Audit::markOutcome(Audit::ALLOWED, 'saved a token');
-            self::_sendDone(_('The source accepted the token. It is saved.'), _('Token Save Success'));
+            self::_sendDone(trim(_('The source accepted the token. It is saved.') . ' ' . $note), _('Token Save Success'));
         } catch (\Exception $e) {
             self::sendFail($e, _('Token Save Fail'));
         }
@@ -1242,11 +1276,12 @@ class RemoteServerManagement extends FOGPage
         self::methodNotAllowed();
     }
     /**
-     * Edits a server: name, address, enabled.
+     * Edits a server: name, address, enabled, "Pull all images".
      *
      * A new address drops the confirmed pin and the saved token, and keeps
      * the new address's key as the pending pin: a pin and a token belong to
-     * one server. The group is fixed once an image is linked.
+     * one server. It turns "Pull all images" off too. The group is fixed once
+     * an image is linked.
      *
      * @return void
      */
@@ -1275,54 +1310,209 @@ class RemoteServerManagement extends FOGPage
                 $urlChanged,
                 $groupChanged
             );
-            $Server = (new RemoteServer((int)$row['rsID']))
-                ->set('name', $name)
-                ->set('enabled', $enabled);
             $bandwidth = self::requestParam('receivebandwidth');
-            if (null !== $bandwidth) {
-                if (!is_string($bandwidth) || ('' !== $bandwidth
-                    && (!ctype_digit($bandwidth) || (float)$bandwidth > 2147483647))
-                ) {
-                    throw new \Exception(
-                        _('Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps.'),
-                        HTTPResponseCodes::HTTP_BAD_REQUEST
-                    );
-                }
-                $Server->set('receiveBandwidth', (int)$bandwidth);
+            if (null !== $bandwidth && (!is_string($bandwidth) || ('' !== $bandwidth
+                && (!ctype_digit($bandwidth) || (float)$bandwidth > 2147483647)))
+            ) {
+                throw new \Exception(
+                    _('Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
             }
-            if ($groupChanged) {
-                if (self::_hasLinks((int)$row['rsID'])) {
+            $assertUnlinked = static function () use ($row, $groupChanged, $urlChanged): void {
+                if (($groupChanged || $urlChanged) && self::_hasLinks((int)$row['rsID'])) {
+                    // A linked image was pulled from the old address: its
+                    // source id means nothing on another server.
                     throw new \Exception(
-                        _('Unlink its images before you change the storage group.'),
+                        $groupChanged
+                            ? _('Unlink its images before you change the storage group.')
+                            : _('Unlink its images before you change the address.'),
                         HTTPResponseCodes::HTTP_CONFLICT
                     );
                 }
-                $Server->set('storageGroupID', $groupID);
-            }
-            if ($urlChanged) {
-                // A linked image was pulled from the old address: its
-                // source id means nothing on another server.
-                if (self::_hasLinks((int)$row['rsID'])) {
-                    throw new \Exception(
-                        _('Unlink its images before you change the address.'),
-                        HTTPResponseCodes::HTTP_CONFLICT
-                    );
+            };
+            $assertUnlinked();
+            $pendingPin = $urlChanged ? self::_readablePin($url) : '';
+            [, $note] = self::_saveServer((int)$row['rsID'], static function (array $now) use (
+                $row,
+                $name,
+                $url,
+                $groupID,
+                $enabled,
+                $bandwidth,
+                $pendingPin,
+                $urlChanged,
+                $groupChanged,
+                $assertUnlinked
+            ): string {
+                // The checks above are for the address and group of the first read.
+                self::_assertSame($row, $now, ['rsURL', 'rsStorageGroupID']);
+                // The pass can link an image while the source gives its pin.
+                $assertUnlinked();
+                $Server = (new RemoteServer((int)$now['rsID']))
+                    ->set('name', $name)
+                    ->set('enabled', $enabled);
+                if (null !== $bandwidth) {
+                    $Server->set('receiveBandwidth', (int)$bandwidth);
                 }
-                $Server->set('url', $url)
-                    ->set('pin', '')
-                    ->set('pendingPin', self::_readablePin($url))
-                    ->set('tokenCipher', null);
-                self::_clearPeerApproval($Server, $row);
-            } else {
-                self::_editPeerApproval($Server, $row);
-            }
-            self::_save($Server);
+                if ($groupChanged) {
+                    $Server->set('storageGroupID', $groupID);
+                }
+                if ($urlChanged) {
+                    $Server->set('url', $url)
+                        ->set('pin', '')
+                        ->set('pendingPin', $pendingPin)
+                        ->set('tokenCipher', null);
+                    self::_clearPeerApproval($Server, $now);
+                    $note = self::_dropPullAll($Server, $now);
+                } else {
+                    self::_editPeerApproval($Server, $now);
+                    $isWanted = 1 === (int)self::requestParam('pullall', $now['rsPullAll']);
+                    $note = self::_setPullAll($Server, $now, $isWanted, $groupChanged, $groupID);
+                }
+                self::_save($Server);
+                return $note;
+            });
             Audit::identify('remoteserver', (int)$row['rsID'], $name);
             Audit::markOutcome(Audit::ALLOWED, 'edited the server');
-            self::_sendDone(_('Server updated!'), _('Server Update Success'));
+            self::_sendDone(trim(_('Server updated!') . ' ' . $note), _('Server Update Success'));
         } catch (\Exception $e) {
             self::sendFail($e, _('Server Update Fail'));
         }
+    }
+    /**
+     * Runs a save of one server in one transaction, on its locked row (#3089).
+     * So a save, a pick and the pull pass run one after the other.
+     *
+     * @param int      $id   The server.
+     * @param callable $work fn(array $row): string does the writes and returns
+     *                       a sentence for the answer, or ''.
+     *
+     * @throws \Exception The refusal of $work; 404 with no server; 500 for a
+     *                    database error, with its text in the log only.
+     *
+     * @return array the locked row, and what $work returned
+     */
+    private static function _saveServer(int $id, callable $work): array
+    {
+        try {
+            return self::$DB->retryTransaction(static function () use ($id, $work): array {
+                $row = self::_serverRow($id, true);
+                return [$row, $work($row)];
+            });
+        } catch (\PDOException $e) {
+            self::logFault('Remote server not saved: ' . $e->getMessage());
+            throw new \Exception(
+                _('The change could not be saved.'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
+        }
+    }
+    /**
+     * Refuses a save whose checks were for a row that changed meanwhile.
+     *
+     * @param array $first   The row that the checks used.
+     * @param array $now     The locked row.
+     * @param array $columns The columns that must be the same.
+     *
+     * @throws \Exception 409
+     *
+     * @return void
+     */
+    private static function _assertSame(array $first, array $now, array $columns): void
+    {
+        foreach ($columns as $column) {
+            if ((string)$first[$column] !== (string)$now[$column]) {
+                throw new \Exception(
+                    _('This server was changed meanwhile. Nothing was saved. Reload the page and try again.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+        }
+    }
+    /**
+     * Turns "Pull all images that this server offers" on or off, or gives it to
+     * the user who saves (#3089). The pull pass creates images as that user, so
+     * turning it on needs what a manual pick needs. A new token, pin or storage
+     * group is checked the same way. The caller saves the server.
+     *
+     * @param RemoteServer $server    The server, to set the option on.
+     * @param array        $row       Its locked row.
+     * @param bool         $isWanted  The value that the save asks for.
+     * @param bool         $isRenewed Whether the token, pin or group is new.
+     * @param int          $groupID   The storage group after the save.
+     *
+     * @throws \Exception 403 or 409 when this user may not turn it on.
+     *
+     * @return string a sentence for the answer when the save turned it off, or ''
+     */
+    private static function _setPullAll(RemoteServer $server, array $row, bool $isWanted, bool $isRenewed, int $groupID): string
+    {
+        $wasOn = 1 === (int)$row['rsPullAll'];
+        if ($isWanted === $wasOn && !($wasOn && $isRenewed)) {
+            return '';
+        }
+        $note = '';
+        $user = 0;
+        if (!$wasOn) {
+            if (Authorization::refuses('image.create')) {
+                throw new \Exception(
+                    _('You do not have permission to perform this action.'),
+                    HTTPResponseCodes::HTTP_FORBIDDEN
+                );
+            }
+            if (null === self::_seenMaster($groupID)) {
+                throw RemoteImagePick::noMaster();
+            }
+            $user = (int)self::$FOGUser->get('id');
+            // An image that is linked now counts as handled when it is
+            // unlinked later.
+            RemotePull::write(
+                'INSERT INTO `remoteImageOffers` (`rioRemoteServerID`, `rioRemoteImageID`) '
+                . 'SELECT `riRemoteServerID`, `riRemoteImageID` FROM `remoteImages` WHERE `riRemoteServerID` = :s '
+                . "ON DUPLICATE KEY UPDATE `rioReason` = ''",
+                [':s' => (int)$row['rsID']]
+            );
+        } elseif ($isWanted) {
+            if (Authorization::can('image.create') && null !== self::_seenMaster($groupID)) {
+                $user = (int)self::$FOGUser->get('id');
+            } else {
+                $note = self::_pullAllOff();
+            }
+        }
+        if ($user !== (int)$row['rsPullAllUser']) {
+            // A reason was written for what the previous user may see.
+            RemotePull::write(
+                "DELETE FROM `remoteImageOffers` WHERE `rioRemoteServerID` = :s AND `rioReason` <> ''",
+                [':s' => (int)$row['rsID']]
+            );
+        }
+        $server->set('pullAll', $user > 0 ? 1 : 0)->set('pullAllUser', $user);
+        return $note;
+    }
+    /**
+     * Turns "Pull all images" off for a new address, and forgets the images
+     * that were handled: an ID of the old source means nothing on another one.
+     *
+     * @param RemoteServer $server The server, to set the option on.
+     * @param array        $row    Its locked row.
+     *
+     * @return string a sentence for the answer when the option was on, or ''
+     */
+    private static function _dropPullAll(RemoteServer $server, array $row): string
+    {
+        RemotePull::write('DELETE FROM `remoteImageOffers` WHERE `rioRemoteServerID` = :s', [':s' => (int)$row['rsID']]);
+        $server->set('pullAll', 0)->set('pullAllUser', 0);
+        return 1 === (int)$row['rsPullAll'] ? self::_pullAllOff() : '';
+    }
+    /**
+     * What an answer says when a save turned "Pull all images" off.
+     *
+     * @return string
+     */
+    private static function _pullAllOff(): string
+    {
+        return _('"Pull all images that this server offers" is off now. A user who may create images in the storage group can turn it on again.');
     }
     /**
      * Dispatch anchor for sub=pullnow. A GET never does the work.
