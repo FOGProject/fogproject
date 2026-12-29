@@ -152,8 +152,16 @@ $scopeLeft = 'danger scopeDelete=Delete selected, secondary scopeEdit=Edit selec
 $reservationLeft = 'danger reservationDelete=Delete selected, secondary reservationEdit=Edit selected, '
     . $toggles('reservation');
 
+$accessGroup = 'secondary userEnable=Enable selected [userDisable=Disable selected, '
+    . 'userApiOn=Turn on API access, userApiOff=Turn off API access]';
+
 // [node, sub, class, method, [[permissions, the row], ...], arguments of the method].
 $rows = [
+    ['user', 'list', 'UserManagement', 'process', [
+        [['*'], "danger deleteSelected=Delete selected, $accessGroup | primary createnew=Add"],
+        [['user.view', 'user.edit'], "$accessGroup | "],
+        [['user.view'], 'no row']
+    ]],
     ['user', 'edit', 'UserManagement', '_userBearerTokens', [
         [['*'], "danger apitoken-delete-selected=Delete selected, $tokenGroup | primary issuetoken=Issue Token"],
         [['apitoken.view', 'apitoken.edit'], "$tokenGroup | "],

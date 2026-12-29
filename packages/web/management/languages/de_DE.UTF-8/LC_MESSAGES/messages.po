@@ -6055,6 +6055,10 @@ msgstr "Gruppe hinzufügen fehlgeschlagen!"
 msgid "Close"
 msgstr "Schließen"
 
+#, fuzzy
+msgid "Closed sections"
+msgstr "Bearbeiten"
+
 msgid "Code"
 msgstr ""
 
@@ -13794,10 +13798,6 @@ msgid "Mail command"
 msgstr "Snapin Befehl"
 
 #, fuzzy
-msgid "Main Navigation"
-msgstr "Regel Zuordnung"
-
-#, fuzzy
 msgid "Main navigation"
 msgstr "Regel Zuordnung"
 
@@ -20850,6 +20850,10 @@ msgstr ""
 msgid "Show all"
 msgstr "Herunterfahren"
 
+#, fuzzy, php-format
+msgid "Show or hide %s"
+msgstr "Image wird nicht synchronisiert"
+
 #, fuzzy
 msgid "Show password"
 msgstr "Passwort ändern"
@@ -20971,6 +20975,9 @@ msgid "Shutdown when complete"
 msgstr "wurde abgeschlossen"
 
 msgid "Shuts down the selected machines. The FOG client carries this out at its next check-in, so a machine that is off, or has no client installed, is unaffected."
+msgstr ""
+
+msgid "Side menu"
 msgstr ""
 
 msgid "Sign In"
@@ -23242,6 +23249,9 @@ msgstr "Es gibt keine Gruppen auf diesem Server."
 #, fuzzy
 msgid "The USB script shows this value."
 msgstr "Standard ist deaktiviert"
+
+msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the account or the token. It stays off when a directory user signs in again."
+msgstr ""
 
 #, php-format
 msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
@@ -27770,6 +27780,9 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "These storage nodes wait for the copy now: %s."
 msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 
+msgid "These users are signed out at their next request. Their API tokens stop until you enable the account again."
+msgstr ""
+
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Diese Methode ist nicht vorhanden"
@@ -28892,6 +28905,10 @@ msgid "This user holds nothing that you also hold and that a client may have, so
 msgstr ""
 
 #, fuzzy
+msgid "This user no longer exists."
+msgstr "läuft nicht mehr"
+
+#, fuzzy
 msgid "This username cannot sign in here yet. Ask your FOG administrator."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
@@ -29208,6 +29225,10 @@ msgstr "WIM-Imaging aktiviert"
 msgid "Turn off"
 msgstr ""
 
+#, fuzzy
+msgid "Turn off API access"
+msgstr "WIM-Imaging aktiviert"
+
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
@@ -29231,6 +29252,10 @@ msgstr ""
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
 msgstr ""
+
+#, fuzzy
+msgid "Turn on API access"
+msgstr "WIM-Imaging aktiviert"
 
 msgid "Turn on Auto"
 msgstr ""
@@ -34263,6 +34288,10 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 
 #~ msgid "Main Menu"
 #~ msgstr "Hauptmenü"
+
+#, fuzzy
+#~ msgid "Main Navigation"
+#~ msgstr "Regel Zuordnung"
 
 #~ msgid "Management Password"
 #~ msgstr "Management-Passwort"

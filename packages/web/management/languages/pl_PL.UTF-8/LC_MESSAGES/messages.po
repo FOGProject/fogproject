@@ -5990,6 +5990,10 @@ msgstr "Nie udało się dodać menu!"
 msgid "Close"
 msgstr "Zamknij"
 
+#, fuzzy
+msgid "Closed sections"
+msgstr "Edytuj"
+
 msgid "Code"
 msgstr "Kod"
 
@@ -13412,10 +13416,6 @@ msgstr "Komputery uruchamiane przez PXE nie mogą same tego naprawić. Dlatego j
 msgid "Mail command"
 msgstr "Polecenie wysyłania poczty"
 
-#, fuzzy
-msgid "Main Navigation"
-msgstr "Nawigacja główna"
-
 msgid "Main navigation"
 msgstr "Nawigacja główna"
 
@@ -20173,6 +20173,10 @@ msgstr "Pokaż z"
 msgid "Show all"
 msgstr "Wyłącz komputer"
 
+#, fuzzy, php-format
+msgid "Show or hide %s"
+msgstr "Nie istnieje taki obraz."
+
 msgid "Show password"
 msgstr "Pokaż hasło"
 
@@ -20294,6 +20298,9 @@ msgstr "Wyłącz po zakończeniu"
 
 msgid "Shuts down the selected machines. The FOG client carries this out at its next check-in, so a machine that is off, or has no client installed, is unaffected."
 msgstr "Wyłącza wybrane komputery. Klient FOG wykona to przy następnym zgłoszeniu, więc komputer wyłączony lub bez zainstalowanego klienta nie zostanie objęty operacją."
+
+msgid "Side menu"
+msgstr ""
 
 msgid "Sign In"
 msgstr "Zaloguj się"
@@ -22490,6 +22497,9 @@ msgstr "Klucz prywatny CA znajduje się na tym serwerze"
 #, fuzzy
 msgid "The USB script shows this value."
 msgstr "Zapisano preferencję."
+
+msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the account or the token. It stays off when a directory user signs in again."
+msgstr ""
 
 #, php-format
 msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
@@ -27074,6 +27084,9 @@ msgstr "Nie udało się zapisać zatwierdzenia."
 msgid "These storage nodes wait for the copy now: %s."
 msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
+msgid "These users are signed out at their next request. Their API tokens stop until you enable the account again."
+msgstr ""
+
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Obraz nie istnieje."
@@ -28212,6 +28225,10 @@ msgid "This user holds nothing that you also hold and that a client may have, so
 msgstr ""
 
 #, fuzzy
+msgid "This user no longer exists."
+msgstr "komputer już nie istnieje"
+
+#, fuzzy
 msgid "This username cannot sign in here yet. Ask your FOG administrator."
 msgstr "Nie udało się utworzyć konta FOG"
 
@@ -28522,6 +28539,10 @@ msgstr ""
 msgid "Turn off"
 msgstr "Uruchom w systemie"
 
+#, fuzzy
+msgid "Turn off API access"
+msgstr "Uruchom w systemie"
+
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
@@ -28547,6 +28568,10 @@ msgstr ""
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
 msgstr ""
+
+#, fuzzy
+msgid "Turn on API access"
+msgstr "Uruchom w systemie"
 
 #, fuzzy
 msgid "Turn on Auto"
@@ -32943,6 +32968,10 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #~ msgid "Main Menu"
 #~ msgstr "Menu główne"
+
+#, fuzzy
+#~ msgid "Main Navigation"
+#~ msgstr "Nawigacja główna"
 
 #~ msgid "Management Password"
 #~ msgstr "Hasło konta zarządzającego"

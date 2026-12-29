@@ -6162,6 +6162,10 @@ msgstr "Add snapin failed!"
 msgid "Close"
 msgstr ""
 
+#, fuzzy
+msgid "Closed sections"
+msgstr "Edit"
+
 msgid "Code"
 msgstr ""
 
@@ -14172,10 +14176,6 @@ msgid "Mail command"
 msgstr "Snapin Command"
 
 #, fuzzy
-msgid "Main Navigation"
-msgstr "Image Association"
-
-#, fuzzy
 msgid "Main navigation"
 msgstr "Image Association"
 
@@ -21318,6 +21318,10 @@ msgstr ""
 msgid "Show all"
 msgstr "Shutdown"
 
+#, fuzzy, php-format
+msgid "Show or hide %s"
+msgstr "Images"
+
 #, fuzzy
 msgid "Show password"
 msgstr "Management Password"
@@ -21440,6 +21444,9 @@ msgid "Shutdown when complete"
 msgstr "has been destroyed"
 
 msgid "Shuts down the selected machines. The FOG client carries this out at its next check-in, so a machine that is off, or has no client installed, is unaffected."
+msgstr ""
+
+msgid "Side menu"
 msgstr ""
 
 #, fuzzy
@@ -23836,6 +23843,9 @@ msgstr "There are no groups on this server."
 #, fuzzy
 msgid "The USB script shows this value."
 msgstr "Donations are disabled"
+
+msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the account or the token. It stays off when a directory user signs in again."
+msgstr ""
 
 #, php-format
 msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
@@ -28414,6 +28424,9 @@ msgstr "Could not read temp file"
 msgid "These storage nodes wait for the copy now: %s."
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
+msgid "These users are signed out at their next request. Their API tokens stop until you enable the account again."
+msgstr ""
+
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Method does not exist"
@@ -29538,6 +29551,10 @@ msgid "This user holds nothing that you also hold and that a client may have, so
 msgstr ""
 
 #, fuzzy
+msgid "This user no longer exists."
+msgstr " no longer exists"
+
+#, fuzzy
 msgid "This username cannot sign in here yet. Ask your FOG administrator."
 msgstr "Could not read temp file"
 
@@ -29856,6 +29873,9 @@ msgstr ""
 msgid "Turn off"
 msgstr ""
 
+msgid "Turn off API access"
+msgstr ""
+
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
@@ -29878,6 +29898,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on API access"
 msgstr ""
 
 msgid "Turn on Auto"
@@ -34879,6 +34902,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 
 #~ msgid "Main Menu"
 #~ msgstr "Main Menu"
+
+#, fuzzy
+#~ msgid "Main Navigation"
+#~ msgstr "Image Association"
 
 #~ msgid "Management Password"
 #~ msgstr "Management Password"

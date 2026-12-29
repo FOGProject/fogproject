@@ -5825,6 +5825,10 @@ msgstr "メニューの複製に失敗しました！"
 msgid "Close"
 msgstr "閉じる"
 
+#, fuzzy
+msgid "Closed sections"
+msgstr "編集"
+
 msgid "Code"
 msgstr "コード"
 
@@ -13134,9 +13138,6 @@ msgstr "PXE ブートするマシンは、この問題を自身で修正でき�
 msgid "Mail command"
 msgstr "メール送信コマンド"
 
-msgid "Main Navigation"
-msgstr "メインナビゲーション"
-
 msgid "Main navigation"
 msgstr "メインナビゲーション"
 
@@ -19799,6 +19800,10 @@ msgstr "次を使用して表示"
 msgid "Show all"
 msgstr "シャットダウン"
 
+#, fuzzy, php-format
+msgid "Show or hide %s"
+msgstr "該当するユーザーが存在しません。"
+
 msgid "Show password"
 msgstr "パスワードを表示"
 
@@ -19914,6 +19919,10 @@ msgstr "完了時にシャットダウン"
 
 msgid "Shuts down the selected machines. The FOG client carries this out at its next check-in, so a machine that is off, or has no client installed, is unaffected."
 msgstr "選択したマシンをシャットダウンします。FOG クライアントが次回のチェックイン時に実行するため、電源がオフのマシンやクライアントがインストールされていないマシンには影響しません。"
+
+#, fuzzy
+msgid "Side menu"
+msgstr "メニューを非表示"
 
 msgid "Sign In"
 msgstr "サインイン"
@@ -22088,6 +22097,9 @@ msgstr "また、サーバーへの負荷も大幅に軽減されます"
 #, fuzzy
 msgid "The USB script shows this value."
 msgstr "スコープを無効にしました。"
+
+msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the account or the token. It stays off when a directory user signs in again."
+msgstr ""
 
 #, php-format
 msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
@@ -26627,6 +26639,9 @@ msgstr "アーカイブを読み取れませんでした。"
 msgid "These storage nodes wait for the copy now: %s."
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
+msgid "These users are signed out at their next request. Their API tokens stop until you enable the account again."
+msgstr ""
+
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "ファイルが存在しません"
@@ -27754,6 +27769,10 @@ msgid "This user holds nothing that you also hold and that a client may have, so
 msgstr ""
 
 #, fuzzy
+msgid "This user no longer exists."
+msgstr "ホストは既に存在しません"
+
+#, fuzzy
 msgid "This username cannot sign in here yet. Ask your FOG administrator."
 msgstr "FOG アカウントを作成できませんでした"
 
@@ -28058,6 +28077,9 @@ msgstr ""
 msgid "Turn off"
 msgstr ""
 
+msgid "Turn off API access"
+msgstr ""
+
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
@@ -28080,6 +28102,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on API access"
 msgstr ""
 
 msgid "Turn on Auto"
@@ -32893,9 +32918,6 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgid "Height"
 #~ msgstr "高さ"
 
-#~ msgid "Hide Menu"
-#~ msgstr "メニューを非表示"
-
 #~ msgid "Hide Menu Timeout"
 #~ msgstr "メニュー非表示タイムアウト"
 
@@ -33405,6 +33427,9 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 #~ msgid "Main Menu"
 #~ msgstr "メインメニュー"
+
+#~ msgid "Main Navigation"
+#~ msgstr "メインナビゲーション"
 
 #~ msgid "Main fallback pairings"
 #~ msgstr "メインのフォールバック関連付け"

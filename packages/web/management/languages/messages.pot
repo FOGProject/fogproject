@@ -5538,6 +5538,9 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
+msgid "Closed sections"
+msgstr ""
+
 msgid "Code"
 msgstr ""
 
@@ -12401,9 +12404,6 @@ msgstr ""
 msgid "Mail command"
 msgstr ""
 
-msgid "Main Navigation"
-msgstr ""
-
 msgid "Main navigation"
 msgstr ""
 
@@ -18550,6 +18550,10 @@ msgstr ""
 msgid "Show all"
 msgstr ""
 
+#, php-format
+msgid "Show or hide %s"
+msgstr ""
+
 msgid "Show password"
 msgstr ""
 
@@ -18660,6 +18664,9 @@ msgid "Shutdown when complete"
 msgstr ""
 
 msgid "Shuts down the selected machines. The FOG client carries this out at its next check-in, so a machine that is off, or has no client installed, is unaffected."
+msgstr ""
+
+msgid "Side menu"
 msgstr ""
 
 msgid "Sign In"
@@ -20685,6 +20692,9 @@ msgid "The URL points at this server (%s)"
 msgstr ""
 
 msgid "The USB script shows this value."
+msgstr ""
+
+msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the account or the token. It stays off when a directory user signs in again."
 msgstr ""
 
 #, php-format
@@ -24733,6 +24743,9 @@ msgstr ""
 msgid "These storage nodes wait for the copy now: %s."
 msgstr ""
 
+msgid "These users are signed out at their next request. Their API tokens stop until you enable the account again."
+msgstr ""
+
 msgid "This DNS record does not exist."
 msgstr ""
 
@@ -25755,6 +25768,9 @@ msgstr ""
 msgid "This user holds nothing that you also hold and that a client may have, so the client would grant nothing."
 msgstr ""
 
+msgid "This user no longer exists."
+msgstr ""
+
 msgid "This username cannot sign in here yet. Ask your FOG administrator."
 msgstr ""
 
@@ -26040,6 +26056,9 @@ msgstr ""
 msgid "Turn off"
 msgstr ""
 
+msgid "Turn off API access"
+msgstr ""
+
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
@@ -26062,6 +26081,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on API access"
 msgstr ""
 
 msgid "Turn on Auto"

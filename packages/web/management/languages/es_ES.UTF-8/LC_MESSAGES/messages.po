@@ -6173,6 +6173,10 @@ msgstr "Añadir fallidos SNAPin!"
 msgid "Close"
 msgstr ""
 
+#, fuzzy
+msgid "Closed sections"
+msgstr "Editar"
+
 msgid "Code"
 msgstr ""
 
@@ -14216,10 +14220,6 @@ msgid "Mail command"
 msgstr "Camino snapin"
 
 #, fuzzy
-msgid "Main Navigation"
-msgstr "Asociación para la imagen"
-
-#, fuzzy
 msgid "Main navigation"
 msgstr "Asociación para la imagen"
 
@@ -21379,6 +21379,10 @@ msgstr ""
 msgid "Show all"
 msgstr "Apagar"
 
+#, fuzzy, php-format
+msgid "Show or hide %s"
+msgstr "Imagen"
+
 #, fuzzy
 msgid "Show password"
 msgstr "La gestión de contraseñas"
@@ -21501,6 +21505,9 @@ msgid "Shutdown when complete"
 msgstr "Deben estar cifrados"
 
 msgid "Shuts down the selected machines. The FOG client carries this out at its next check-in, so a machine that is off, or has no client installed, is unaffected."
+msgstr ""
+
+msgid "Side menu"
 msgstr ""
 
 #, fuzzy
@@ -23911,6 +23918,9 @@ msgstr "No hay grupos en este servidor."
 #, fuzzy
 msgid "The USB script shows this value."
 msgstr "Ancho por defecto"
+
+msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the account or the token. It stays off when a directory user signs in again."
+msgstr ""
 
 #, php-format
 msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
@@ -28489,6 +28499,9 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "These storage nodes wait for the copy now: %s."
 msgstr "Grupo de almacenamiento primaria"
 
+msgid "These users are signed out at their next request. Their API tokens stop until you enable the account again."
+msgstr ""
+
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Método no existe"
@@ -29609,6 +29622,10 @@ msgid "This user holds nothing that you also hold and that a client may have, so
 msgstr ""
 
 #, fuzzy
+msgid "This user no longer exists."
+msgstr "Impresora ya existe"
+
+#, fuzzy
 msgid "This username cannot sign in here yet. Ask your FOG administrator."
 msgstr "No se pudo leer el archivo temporal"
 
@@ -29926,6 +29943,9 @@ msgstr ""
 msgid "Turn off"
 msgstr ""
 
+msgid "Turn off API access"
+msgstr ""
+
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
@@ -29948,6 +29968,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on API access"
 msgstr ""
 
 msgid "Turn on Auto"
@@ -34955,6 +34978,10 @@ msgstr "Grupo de almacenamiento primaria"
 #, fuzzy
 #~ msgid "Main Menu"
 #~ msgstr "Ocultar menú"
+
+#, fuzzy
+#~ msgid "Main Navigation"
+#~ msgstr "Asociación para la imagen"
 
 #, fuzzy
 #~ msgid "Management Password"
