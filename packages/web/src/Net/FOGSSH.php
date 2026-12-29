@@ -71,6 +71,10 @@ class FOGSSH
         // test uses the same 30.
         'timeout' => 30,
         'usekey' => true,
+        // Seconds that one call can wait for the server, 0 for no end. Only
+        // for a session that reads small files (StoreNodes): the unlink of a
+        // large image or a command with no output can take long. See within().
+        'limit' => 0,
     ];
     /**
      * The link to the ssh server
@@ -121,6 +125,12 @@ class FOGSSH
      */
     private $_authMethod = '';
     /**
+     * As stuckAt().
+     *
+     * @var string|null
+     */
+    private $_stuckAt = null;
+    /**
      * Copy connection settings without sharing the original client's session.
      *
      * @return void
@@ -133,6 +143,185 @@ class FOGSSH
         $this->_hostKeyRefusal = '';
         $this->_savedKeys = null;
         $this->_authMethod = '';
+        $this->_stuckAt = null;
+    }
+    /**
+     * Runs a call to the server under the 'limit' of this session.
+     *
+     * libssh2 gives a plain failure for a call that reached the limit: a list
+     * of names just ends early, and the next call can get the late answer of
+     * this one. So the time tells, and after it the session is never used
+     * again: each later call gets $failed at once.
+     *
+     * @param callable $call   the call
+     * @param mixed    $failed the answer for a call that reached the limit. It
+     *                         must not say that a file is gone
+     * @param string   $path   the path that the call asks for, for stuckAt()
+     *
+     * @return mixed the answer of $call, or $failed
+     */
+    public function within(callable $call, $failed, string $path = '')
+    {
+        if (null !== $this->_stuckAt) {
+            return $failed;
+        }
+        $limit = (int)$this->data['limit'];
+        $since = hrtime(true);
+        try {
+            $answer = $call();
+        } finally {
+            // libssh2 counts in whole seconds, so it can end one too early.
+            if ($limit > 0 && hrtime(true) - $since >= ($limit - 1) * 1e9) {
+                $this->_stuckAt = $path;
+                $this->_setLimit(0, 1000);
+            }
+        }
+        return $this->isStuck() ? $failed : $answer;
+    }
+    /**
+     * Whether a call reached the 'limit', so the server possibly hangs.
+     *
+     * @return bool
+     */
+    public function isStuck(): bool
+    {
+        return null !== $this->_stuckAt;
+    }
+    /**
+     * The path that the call that reached the 'limit' asked for.
+     *
+     * @return string|null '' for a call with no path, null when none did
+     */
+    public function stuckAt(): ?string
+    {
+        return $this->_stuckAt;
+    }
+    /**
+     * Asks for a folder in a way that can end, when ext-ssh2 cannot limit a
+     * call. On a mount that is dead, sshd still answers, and an SFTP call waits
+     * for ever. When this one waits too, isStuck() is true.
+     *
+     * Only the end counts, not the answer: an account with no shell, or with
+     * SFTP only, gives an error at once.
+     *
+     * @param string $folder the folder
+     *
+     * @return void
+     */
+    public function checkAnswers(string $folder): void
+    {
+        if ($this->isStuck() || $this->data['limit'] < 1 || $this->canLimit() || !is_resource($this->_link)) {
+            return;
+        }
+        // timeout kills the stat on the node, so that a dead mount does not
+        // collect processes. It is tried first: a node can have none, or an old
+        // BusyBox with other options. -L: the folder can be a link to the mount.
+        $script = sprintf('t="timeout -s KILL %d"; $t true 2>/dev/null || t=; exec $t stat -L -- "$1"', (int)$this->data['limit'] + 5);
+        $stream = @ssh2_exec($this->_link, sprintf('sh -c %s sh %s', escapeshellarg($script), escapeshellarg($folder)));
+        if (!is_resource($stream)) {
+            return;
+        }
+        // sshd can force another command for the account, such as sftp-server,
+        // and that one ends at the end of its input. ext-ssh2 has this function
+        // since 1.3. Before that, such an account looks like a folder that
+        // hangs, and FOG keeps the files.
+        if (function_exists('ssh2_send_eof')) {
+            @ssh2_send_eof($stream);
+        }
+        // The stream has no end while there is an error text to read.
+        $both = [$stream, ssh2_fetch_stream($stream, SSH2_STREAM_STDERR)];
+        foreach ($both as $one) {
+            stream_set_blocking($one, false);
+        }
+        $end = hrtime(true) + (int)$this->data['limit'] * 1e9;
+        do {
+            $text = @fread($both[0], 8192) . @fread($both[1], 8192);
+            $isDone = feof($both[0]) && feof($both[1]);
+            if (!$isDone && '' === $text) {
+                usleep(5000);
+            }
+        } while (!$isDone && hrtime(true) < $end);
+        if ($isDone) {
+            // A read sets the mode of the whole session, and an SFTP call
+            // fails at once when the session does not wait. At the end of the
+            // stream this read returns at once.
+            stream_set_blocking($stream, true);
+            @fread($stream, 1);
+        } else {
+            // The session does not wait now, so no close waits for the command.
+            $this->_stuckAt = $folder;
+        }
+        array_map('fclose', $both);
+    }
+    /**
+     * Whether an SSH server says its first line at the host of this session. It
+     * waits for greetingLimit() at most.
+     *
+     * ssh2_connect() has no limit: when a node hangs as a whole, its kernel
+     * still takes the connection, and no line comes. Ask only for a node that
+     * hung before. fail2ban and PerSourcePenalties of sshd can read a connection
+     * with no sign-in as a scan, and block the FOG server.
+     *
+     * @param int $port the port
+     *
+     * @return bool|null null for a server that takes the connection and says
+     *                   nothing in time: it hangs. False for one that takes no
+     *                   connection, or closes it, as in a restart. A machine
+     *                   that is off can give no answer at all, so that is false
+     *                   too
+     */
+    public function greets(int $port): ?bool
+    {
+        $seconds = $this->greetingLimit();
+        $end = hrtime(true) + $seconds * 1e9;
+        $host = FOGCore::urlHost(trim((string)$this->data['host'], '[]'));
+        $stream = @stream_socket_client("tcp://$host:$port", $code, $error, $seconds);
+        if (false === $stream) {
+            return false;
+        }
+        stream_set_blocking($stream, false);
+        $text = '';
+        $isSsh = null;
+        // A server can send other lines first.
+        while (null === $isSsh && hrtime(true) < $end) {
+            $more = (string)@fread($stream, 8192);
+            $text .= $more;
+            if (1 === preg_match('/^SSH-/m', $text)) {
+                $isSsh = true;
+            } elseif (feof($stream) || strlen($text) > 65536) {
+                $isSsh = false;
+            } elseif ('' === $more) {
+                usleep(5000);
+            }
+        }
+        fclose($stream);
+        return $isSsh;
+    }
+    /**
+     * Seconds that greets() waits: the 'limit' of the session, 10 at most. A
+     * test overrides it.
+     *
+     * @return int
+     */
+    protected function greetingLimit(): int
+    {
+        return min(10, (int)$this->data['limit']);
+    }
+    /**
+     * Whether ext-ssh2 can limit a call: since 1.5.0. A test overrides it.
+     *
+     * @return bool
+     */
+    protected function canLimit(): bool
+    {
+        return function_exists('ssh2_set_timeout');
+    }
+    /** Limits each call of this session, when ext-ssh2 can. */
+    private function _setLimit(int $seconds, int $microseconds = 0): void
+    {
+        if ($this->canLimit() && is_resource($this->_link)) {
+            ssh2_set_timeout($this->_link, $seconds, $microseconds);
+        }
     }
     /**
      * Which credential the last successful login() used.
@@ -292,24 +481,26 @@ class FOGSSH
      */
     public function __call($func, $args)
     {
-        if (str_contains($func, 'scp')) {
-            $linker = $this->_link;
-        } elseif (str_contains($func, 'sftp_')) {
-            if (!$this->_sftp) {
-                $this->sftp();
+        return $this->within(function () use ($func, $args) {
+            if (str_contains($func, 'scp')) {
+                $linker = $this->_link;
+            } elseif (str_contains($func, 'sftp_')) {
+                if (!$this->_sftp) {
+                    $this->sftp();
+                }
+                $linker = $this->_sftp;
+            } else {
+                $linker = $this->_link;
             }
-            $linker = $this->_sftp;
-        } else {
-            $linker = $this->_link;
-        }
-        if ($func != 'fetch_stream') {
-            array_unshift(
-                $args,
-                $linker
-            );
-        }
-        $func = 'ssh2_' . $func;
-        return $func(...$args);
+            if ($func != 'fetch_stream') {
+                array_unshift(
+                    $args,
+                    $linker
+                );
+            }
+            $func = 'ssh2_' . $func;
+            return $func(...$args);
+        }, false, 0 === strpos($func, 'sftp_') ? (string)($args[0] ?? '') : '');
     }
     /**
      * The key type that the server of this session showed.
@@ -389,6 +580,7 @@ class FOGSSH
             // A client that is used again must not keep the SFTP handle of the
             // server before: file calls would go to that server.
             $this->disconnect();
+            $this->_stuckAt = null;
             $methods = null === $this->_savedKeys ? '' : SshKnownKeys::methods($this->_savedKeys);
             // ssh2_connect() takes no limit of its own: it uses
             // default_socket_timeout for the TCP connection. Set it for this
@@ -397,6 +589,7 @@ class FOGSSH
                 'default_socket_timeout',
                 (string)$this->data['timeout']
             );
+            $since = hrtime(true);
             try {
                 // ext-ssh2 takes an IPv6 address without brackets only.
                 $this->_link = ssh2_connect(
@@ -410,8 +603,19 @@ class FOGSSH
                 }
             }
             if ($this->_link === false) {
+                // The TCP connection alone ends after 'timeout', which is less
+                // than 'limit'. So this server took it, and then it hung.
+                if ($this->data['limit'] > 0 && hrtime(true) - $since >= (int)$this->data['limit'] * 1e9) {
+                    $this->_stuckAt = '';
+                }
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
+            }
+            // Known limit: nothing ends ssh2_connect() above when the server
+            // sends nothing, nor the sign-in when ext-ssh2 cannot limit a call.
+            // For a node that hung before, StoreNodes asks greets() first.
+            if ($this->data['limit'] > 0) {
+                $this->_setLimit((int)$this->data['limit']);
             }
             // Also without $autologin: the caller signs in on this link.
             if (null !== $this->_savedKeys) {
@@ -876,7 +1080,9 @@ class FOGSSH
      */
     public function sftp_chmod($path, $mode)
     {
-        return @ssh2_sftp_chmod($this->_sftp, $path, intval($mode));
+        return $this->within(function () use ($path, $mode) {
+            return @ssh2_sftp_chmod($this->_sftp, $path, intval($mode));
+        }, false, (string)$path);
     }
     /**
      * Puts the files from one place to another remotely/Uploads the file
@@ -1011,7 +1217,9 @@ class FOGSSH
      */
     public function readRange(string $path, int $offset, int $length): string
     {
-        $stream = @fopen($this->sftpUrl($path), 'rb');
+        $stream = $this->within(function () use ($path) {
+            return @fopen($this->sftpUrl($path), 'rb');
+        }, false, $path);
         if (false === $stream) {
             throw new \RuntimeException(sprintf('%s cannot be opened', $path));
         }
@@ -1021,9 +1229,11 @@ class FOGSSH
                 // A short read is normal. Seek to the bytes received, as
                 // _readMountTable() does, so read-ahead skips nothing.
                 $at = $offset + strlen($data);
-                $chunk = 0 === @fseek($stream, $at)
-                    ? @fread($stream, min(self::CHUNK_SIZE, $length - strlen($data)))
-                    : false;
+                $chunk = $this->within(static function () use ($stream, $at, $length, $data) {
+                    return 0 === @fseek($stream, $at)
+                        ? @fread($stream, min(self::CHUNK_SIZE, $length - strlen($data)))
+                        : false;
+                }, false, $path);
                 if (false === $chunk || '' === $chunk) {
                     throw new \RuntimeException(sprintf('%s cannot be read at byte %d', $path, $at));
                 }
@@ -1050,10 +1260,12 @@ class FOGSSH
      */
     public function listDir($remote_dir)
     {
-        $this->sftp();
         // The ssh2 wrapper cannot open "/" or an empty path, only "/." (#3682).
         $dir = '' === rtrim($remote_dir, '/') ? '/.' : $remote_dir;
-        $names = @scandir("ssh2.sftp://{$this->_sftp}{$dir}");
+        $names = $this->within(function () use ($dir) {
+            $this->sftp();
+            return @scandir("ssh2.sftp://{$this->_sftp}{$dir}");
+        }, false, $dir);
         if (false === $names) {
             return null;
         }
@@ -1150,8 +1362,10 @@ class FOGSSH
      */
     public function unlinkFile($path)
     {
-        $this->sftp();
-        return @unlink("ssh2.sftp://{$this->_sftp}{$path}");
+        return $this->within(function () use ($path) {
+            $this->sftp();
+            return @unlink("ssh2.sftp://{$this->_sftp}{$path}");
+        }, false, (string)$path);
     }
     /**
      * Deletes the item passed.

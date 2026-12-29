@@ -2,7 +2,7 @@
 /**
  * The places of the image store IDs (#4177): the table imageStorePlaces.
  *
- * Runs the real schema step and FOG\Util\StoreId against a scratch database.
+ * Runs the real schema step and FOG\Util\StorePlaces against a scratch database.
  * Checks that:
  *  - two nodes can have one ID, and places() names both;
  *  - /mnt/A and /mnt/a are two places, and two spellings of one path are one;
@@ -26,7 +26,7 @@ if (!getenv('FOG_TEST_DSN')) {
 require __DIR__ . '/lib/node-report-rig.php';
 
 use FOG\Service\NodeWrites;
-use FOG\Util\StoreId;
+use FOG\Util\StorePlaces;
 
 $pdo = nodeReportRigOpen('storeplaces');
 NodeWrites::useForTest(null, false);
@@ -53,31 +53,31 @@ $count = static function () use ($pdo): int {
     return (int)$pdo->query('SELECT COUNT(*) FROM `imageStorePlaces`')->fetchColumn();
 };
 
-StoreId::store(1, '/images', $one);
-StoreId::store(2, '/mnt/nas', $one);
-$t->check('two nodes on one store: ' . json_encode(StoreId::places($one)), [
+StorePlaces::store(1, '/images', $one);
+StorePlaces::store(2, '/mnt/nas', $one);
+$t->check('two nodes on one store: ' . json_encode(StorePlaces::places($one)), [
     ['node' => 1, 'path' => '/images'],
     ['node' => 2, 'path' => '/mnt/nas']
-] === StoreId::places($one));
+] === StorePlaces::places($one));
 
-StoreId::store(1, '/mnt/A', $two);
-StoreId::store(1, '/mnt/a', $two);
-$t->check('/mnt/A and /mnt/a are two places', 2 === count(StoreId::places($two)) && 4 === $count());
-StoreId::store(1, '/mnt//a/', $two);
-$t->check('two spellings of one path are one place', 2 === count(StoreId::places($two)) && 4 === $count());
+StorePlaces::store(1, '/mnt/A', $two);
+StorePlaces::store(1, '/mnt/a', $two);
+$t->check('/mnt/A and /mnt/a are two places', 2 === count(StorePlaces::places($two)) && 4 === $count());
+StorePlaces::store(1, '/mnt//a/', $two);
+$t->check('two spellings of one path are one place', 2 === count(StorePlaces::places($two)) && 4 === $count());
 
-StoreId::store(1, '/mnt/a', $one);
-$t->check('a folder with a new ID keeps one record', 3 === count(StoreId::places($one))
-    && 1 === count(StoreId::places($two)) && 4 === $count());
-StoreId::store(1, '/images', 'no id');
-$t->check('a text that is no ID is not stored', 3 === count(StoreId::places($one)));
+StorePlaces::store(1, '/mnt/a', $one);
+$t->check('a folder with a new ID keeps one record', 3 === count(StorePlaces::places($one))
+    && 1 === count(StorePlaces::places($two)) && 4 === $count());
+StorePlaces::store(1, '/images', 'no id');
+$t->check('a text that is no ID is not stored', 3 === count(StorePlaces::places($one)));
 
-StoreId::remove(1, '/mnt/A/');
-$t->check('remove() takes one folder', [] === StoreId::places($two) && 3 === $count());
-StoreId::remove(2, '/images');
+StorePlaces::remove(1, '/mnt/A/');
+$t->check('remove() takes one folder', [] === StorePlaces::places($two) && 3 === $count());
+StorePlaces::remove(2, '/images');
 $t->check('and only of its node', 3 === $count());
 
 $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 1');
-$t->check('the places of a node go with it', [['node' => 2, 'path' => '/mnt/nas']] === StoreId::places($one) && 1 === $count());
+$t->check('the places of a node go with it', [['node' => 2, 'path' => '/mnt/nas']] === StorePlaces::places($one) && 1 === $count());
 
 $t->finish();

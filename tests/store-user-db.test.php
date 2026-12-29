@@ -38,6 +38,7 @@ use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageEngineJob;
 use FOG\Util\StoreId;
 use FOG\Util\StoreNodes;
+use FOG\Util\StorePlaces;
 use FOG\Util\StoreUser;
 
 require_once __DIR__ . '/lib/edit-field-db.php';
@@ -45,6 +46,7 @@ require_once __DIR__ . '/lib/bin-read-hook.php';
 $pdo = efdBoot('store-user');
 require_once __DIR__ . '/lib/store-sshd-rig.php';
 [$work, $port, $user] = storeSshdStart('store user DB');
+StoreId::$waitMicroseconds = 20000;
 NodeWrites::useForTest(null, false);
 // A node that is off makes FOGSSH::connect() write a notice.
 error_reporting(E_ALL & ~E_USER_NOTICE);
@@ -65,10 +67,26 @@ const APART = 'cccccccccccccccccccccccccccccccc';
 const NOWHERE = 'dddddddddddddddddddddddddddddddd';
 
 $disk = "$work/disk";
-/** Writes the .mntcheck of a folder, and makes the folder. */
-$mark = static function (string $folder, string $text) use ($disk): void {
-    @mkdir("$disk/$folder", 0700, true);
-    file_put_contents("$disk/$folder/.mntcheck", $text);
+/**
+ * Makes a folder a store: .mntcheck, and .fog-store-id with a text. None for
+ * null. An ID has its copy beside it, and the dev folder has a .mntcheck too.
+ */
+$mark = static function (string $folder, ?string $text) use ($disk): void {
+    @mkdir("$disk/$folder/dev", 0700, true);
+    touch("$disk/$folder/.mntcheck");
+    touch("$disk/$folder/dev/.mntcheck");
+    @unlink("$disk/$folder/.fog-store-id");
+    if (null !== $text) {
+        file_put_contents("$disk/$folder/.fog-store-id", $text);
+        if (StoreId::isId($text)) {
+            file_put_contents("$disk/$folder/.fog-store-id.copy", $text);
+        }
+    }
+};
+/** Takes both files away, as for a disk that is not mounted. */
+$unmark = static function (string $folder) use ($disk): void {
+    unlink("$disk/$folder/.mntcheck");
+    unlink("$disk/$folder/.fog-store-id");
 };
 /** Makes a folder with an image file. */
 $files = static function (string ...$folders) use ($disk): void {
@@ -112,7 +130,7 @@ $reset = static function () use ($pdo, $disk, $mark, $addNode, $port): void {
     symlink("$disk/nas/images", "$disk/mount/images");
     foreach ([1 => ['nas', NAS], 2 => ['mount/images', INNER], 3 => ['apart', APART]] as $id => list($path, $storeID)) {
         $addNode($id, $path, $port);
-        StoreId::store($id, "$disk/$path", $storeID);
+        StorePlaces::store($id, "$disk/$path", $storeID);
     }
 };
 /** Deletes a folder on a node, as the service does. $address: the one that the service read, when it is an old one. */
@@ -224,7 +242,7 @@ $files('nas/images/win');
 symlink("$disk/nas/images", "$disk/mount/x");
 $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmRootPath` = ?, `ngmFTPPath` = ? WHERE `ngmID` = 2')->execute(["$disk/mount/x", "$disk/mount/x"]);
 $pdo->exec('DELETE FROM `imageStorePlaces` WHERE `ispNodeID` = 2');
-StoreId::store(2, "$disk/mount/x", INNER);
+StorePlaces::store(2, "$disk/mount/x", INNER);
 $t->check('preview: nobody can tell', 'unknown 2' === $preview(1, 'images'));
 $t->check('and the preview wrote nothing', [] === StoreIdSsh::$probes);
 $stays('the smaller store has another name', $delete(1, 'images'), 'nas/images/win', FileDeleter::USED, true, "it holds the image store $disk/mount/x of the storage node node2");
@@ -239,7 +257,8 @@ try {
 }
 $t->check(
     "the preview says which folder has the ID, and names no other node: $text",
-    false !== strpos($text, "$disk/nas/images") && false !== strpos($text, '.mntcheck') && false === strpos($text, 'node2')
+    false !== strpos($text, "$disk/nas/images") && false !== strpos($text, 'delete the .fog-store-id file')
+        && false === strpos($text, '.mntcheck') && false === strpos($text, 'node2')
         && false === strpos($text, 'same machine')
 );
 $reset();
@@ -253,18 +272,18 @@ foreach (['nas/a', 'nas/a/gone'] as $folder) {
         1 === substr_count((string)file_get_contents("$work/php.log"), "The folder $disk/$folder on the storage node node1 has the ID")
     );
 }
-foreach (['no ID in this text', ''] as $text) {
+foreach (['no ID in this text', '', null] as $text) {
     $reset();
     $files('nas/a/gone');
     $mark('nas/a', $text);
-    $goes("a .mntcheck with '$text' keeps nothing", $delete(1, 'a/gone'), 'nas/a/gone');
+    $goes('a .fog-store-id with ' . json_encode($text) . ' keeps nothing', $delete(1, 'a/gone'), 'nas/a/gone');
 }
 if (0 !== posix_geteuid()) {
     $reset();
     $files('nas/a/gone');
     $mark('nas/a', INNER);
-    chmod("$disk/nas/a/.mntcheck", 0);
-    $stays('a .mntcheck above it that cannot be read', $delete(1, 'a/gone'), 'nas/a/gone', FileDeleter::FAILED, true, 'node1');
+    chmod("$disk/nas/a/.fog-store-id", 0);
+    $stays('an ID file above it that cannot be read', $delete(1, 'a/gone'), 'nas/a/gone', FileDeleter::FAILED, true, 'node1');
 }
 
 // ---- a node that does not answer --------------------------------------------------
@@ -293,7 +312,7 @@ $t->check(
 // Its disk is not mounted: the folder of the image is not there to ask.
 $reset();
 $files('nas/images/win');
-unlink("$disk/apart/.mntcheck");
+$unmark('apart');
 $addImage(6, 'x/win', 3);
 $stays('the disk of the other node is not mounted', $delete(2, 'win'), 'nas/images/win', FileDeleter::FAILED, true, 'node3');
 // The node of the folder answers the delete, but not the check.
@@ -342,27 +361,21 @@ $addImage(5, 'images/win', 1);
 $goes('the image of the job does not count through another node either', $delete(2, 'win', 5), 'nas/images/win');
 
 // ---- a store with no ID ----------------------------------------------------------------
-foreach (['an empty file' => '', 'no file' => null] as $label => $have) {
+foreach (['an empty file' => '', 'no ID file' => null, 'neither file' => false] as $label => $have) {
     $reset();
     $files('nas/images/win');
     $addImage(5, 'images/win', 1);
-    unlink("$disk/nas/images/.mntcheck");
-    if (null !== $have) {
-        $mark('nas/images', $have);
-    }
+    false === $have ? $unmark('nas/images') : $mark('nas/images', $have);
     $pdo->exec('DELETE FROM `imageStorePlaces` WHERE `ispNodeID` = 2');
     $goes("a store that never had an ID, with $label: the answer of today", $delete(2, 'win'), 'nas/images/win');
 }
-// The store had an ID, and its .mntcheck does not show it now. Damaged, or a
-// new store: only a folder with another ID is surely another store.
-foreach (['an empty file' => '', 'no file' => null, 'other text' => 'text'] as $label => $have) {
-    $damage = static function () use ($reset, $files, $disk, $mark, $have): void {
+// The store had an ID, and it does not show it now. Damaged, or a new store:
+// only a folder with another ID is surely another store.
+foreach (['an empty file' => '', 'no ID file' => null, 'neither file' => false, 'other text' => 'text'] as $label => $have) {
+    $damage = static function () use ($reset, $files, $mark, $unmark, $have): void {
         $reset();
         $files('nas/images/win');
-        unlink("$disk/nas/images/.mntcheck");
-        if (null !== $have) {
-            $mark('nas/images', $have);
-        }
+        false === $have ? $unmark('nas/images') : $mark('nas/images', $have);
     };
     $damage();
     $addImage(5, 'images/win', 1);
@@ -483,8 +496,10 @@ $t->check('a new pass signs in again', 6 === count(StoreIdSsh::$signIns));
 
 // A session that the node closed is opened again.
 $files('nas/images/late');
-foreach (FogTestHarness::getStatic(StoreNodes::class, '_sessions') as $ssh) {
-    $ssh->disconnect();
+foreach (FogTestHarness::getStatic(StoreNodes::class, '_sessions') as $sessions) {
+    foreach ($sessions as $ssh) {
+        $ssh->disconnect();
+    }
 }
 $goes('after the node closed the sessions', $delete(2, 'late'), 'nas/images/late');
 
@@ -514,14 +529,14 @@ $stays('more than 1000 folders', $delete(1, 'wide'), 'nas/wide/0', FileDeleter::
 
 // ---- a mount that is missing is not "another store" ------------------------------------------------------
 // Rule b): node 2 has the store under another name, and it is not mounted now.
-foreach (['no .mntcheck' => null, 'an empty .mntcheck' => '', 'another ID' => NOWHERE] as $label => $have) {
+foreach (['neither file' => false, 'no ID file' => null, 'an empty ID file' => '', 'another ID' => NOWHERE] as $label => $have) {
     $reset();
     $files('nas/images/win');
     mkdir("$disk/mount/x");
     $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmRootPath` = ?, `ngmFTPPath` = ? WHERE `ngmID` = 2')->execute(["$disk/mount/x", "$disk/mount/x"]);
     $pdo->exec('DELETE FROM `imageStorePlaces` WHERE `ispNodeID` = 2');
-    StoreId::store(2, "$disk/mount/x", INNER);
-    if (null !== $have) {
+    StorePlaces::store(2, "$disk/mount/x", INNER);
+    if (false !== $have) {
         $mark('mount/x', $have);
     }
     $stays("the known place of the ID has $label now", $delete(1, 'images'), 'nas/images/win', FileDeleter::FAILED, true, 'node2');
@@ -530,61 +545,61 @@ foreach (['the known place' => 'apart', 'the folder' => 'nas/gone'] as $label =>
     $reset();
     $files('nas/gone');
     $mark('nas/gone', APART);
-    StoreIdSsh::$onProbe = static function () use ($disk, $lost): void {
-        unlink("$disk/$lost/.mntcheck");
+    StoreIdSsh::$onProbe = static function () use ($unmark, $lost): void {
+        $unmark($lost);
     };
     $stays("the disk of $label goes during the probe", $delete(1, 'gone'), 'nas/gone', FileDeleter::FAILED, true, 'node3');
 }
 $reset();
 $files('nas/gone');
 $mark('nas/gone', APART);
-unlink("$disk/apart/.mntcheck");
+$unmark('apart');
 StoreIdSsh::$onProbe = static function () use ($mark): void {
     $mark('apart', APART);
 };
 // With a second place, so there is a probe at all.
 $mark('m4', APART);
 $addNode(4, 'm4', $port);
-StoreId::store(4, "$disk/m4", APART);
+StorePlaces::store(4, "$disk/m4", APART);
 $stays('the disk of the known place comes back during the probe', $delete(1, 'gone'), 'nas/gone', FileDeleter::FAILED, true, 'node3');
 // The disk of node 3 was away when this pass read the folder, and is back.
 $reset();
 $files('nas/images/win');
-unlink("$disk/apart/.mntcheck");
+$unmark('apart');
 $addImage(6, 'x/win', 3);
 StoreNodes::look(3, "$disk/apart/x");
 $mark('apart', APART);
 symlink("$disk/nas/images", "$disk/apart/x");
 $stays('an old answer of a disk that was away', $delete(2, 'win'), 'nas/images/win', FileDeleter::USED, false, 'image image6 (id 6)');
 // Rule c): the root of node 3 had an ID, and the folder of the image is not there.
-foreach (['is empty' => '', 'has other text' => 'text', 'has another ID' => NOWHERE] as $label => $have) {
+foreach (['is empty' => '', 'is not there' => null, 'has other text' => 'text', 'has another ID' => NOWHERE] as $label => $have) {
     $reset();
     $files('nas/images/win');
     $mark('apart', $have);
     $addImage(6, 'x/win', 3);
-    $stays("the .mntcheck of the other node $label now", $delete(2, 'win'), 'nas/images/win', FileDeleter::FAILED, true, 'node3');
+    $stays("the ID file of the other node $label now", $delete(2, 'win'), 'nas/images/win', FileDeleter::FAILED, true, 'node3');
 }
 if (0 !== posix_geteuid()) {
     $reset();
     $files('nas/images/win');
-    chmod("$disk/apart/.mntcheck", 0);
+    chmod("$disk/apart/.fog-store-id", 0);
     $pdo->exec('DELETE FROM `imageStorePlaces` WHERE `ispNodeID` = 3');
     $addImage(6, 'x/win', 3);
-    $stays('the .mntcheck of the other node cannot be read', $delete(2, 'win'), 'nas/images/win', FileDeleter::FAILED, true, 'node3');
-    // The node of the folder answers, but its own .mntcheck does not.
+    $stays('the ID file of the other node cannot be read', $delete(2, 'win'), 'nas/images/win', FileDeleter::FAILED, true, 'node3');
+    // The node of the folder answers, but its own ID file does not.
     $reset();
     $files('nas/images/win');
     $addImage(5, 'images/win', 1);
-    chmod("$disk/nas/images/.mntcheck", 0);
-    $stays('the .mntcheck of the store itself cannot be read', $delete(2, 'win'), 'nas/images/win', FileDeleter::FAILED, true, 'node2');
+    chmod("$disk/nas/images/.fog-store-id", 0);
+    $stays('the ID file of the store itself cannot be read', $delete(2, 'win'), 'nas/images/win', FileDeleter::FAILED, true, 'node2');
 }
 // Rule a): a pool of the node around the folder had an ID.
 $reset();
 $files('nas/images/win');
 $addImage(5, 'win', 2);
-StoreId::store(1, "$disk/nas/images", INNER);
+StorePlaces::store(1, "$disk/nas/images", INNER);
 $mark('nas/images', '');
-$stays('a pool around the folder has an empty .mntcheck now', $delete(1, 'images/win'), 'nas/images/win', FileDeleter::FAILED, true, 'node1');
+$stays('a pool around the folder has an empty ID file now', $delete(1, 'images/win'), 'nas/images/win', FileDeleter::FAILED, true, 'node1');
 
 // ---- the store around the folder, at another depth on a third node ----------------------------------------
 foreach (['has a place' => true, 'has no place' => false] as $label => $isKnown) {
@@ -641,7 +656,7 @@ $reset();
 $files('nas/gone', 'apart/foo');
 $mark('nas/gone', NOWHERE);
 $mark('apart/foo', NOWHERE);
-chmod("$disk/apart/foo/.mntcheck", 0);
+chmod("$disk/apart/foo/.fog-store-id", 0);
 $addImage(5, 'foo', 3);
 $stays('an ID with no place, and an image folder that cannot be read', $delete(1, 'gone'), 'nas/gone', FileDeleter::FAILED, true, 'node3');
 foreach ([5, 6] as $count) {
@@ -692,7 +707,7 @@ $mark('nas/sub', INNER);
 for ($i = 4; $i <= 8; $i++) {
     $mark("m$i", INNER);
     $addNode($i, "m$i", $port);
-    StoreId::store($i, "$disk/m$i", INNER);
+    StorePlaces::store($i, "$disk/m$i", INNER);
 }
 $goes('an ID that six nodes have', $delete(1, 'sub'), 'nas/sub');
 $t->check('one probe file for all six: ' . count(StoreIdSsh::$probes), 1 === count(StoreIdSsh::$probes));
@@ -745,15 +760,15 @@ $stays('other text around the folder of an image', $delete(2, 'win'), 'nas/image
 $reset();
 $files('nas/gone');
 $mark('nas/gone', NOWHERE);
-StoreId::store(2, '/', NOWHERE);
+StorePlaces::store(2, '/', NOWHERE);
 $t->check('preview: a store with the path "/"', 'image' === $preview(1, 'gone'));
 $stays('a store with the path "/" that does not show its ID', $delete(1, 'gone'), 'nas/gone', FileDeleter::FAILED, true, 'node2');
 if (0 !== posix_geteuid()) {
     $reset();
     $files('nas/gone');
     $mark('nas/gone', APART);
-    chmod("$disk/nas/gone/.mntcheck", 0);
-    $stays('a .mntcheck in the folder that cannot be read', $delete(1, 'gone'), 'nas/gone', FileDeleter::FAILED, true, 'cannot read which image store');
+    chmod("$disk/nas/gone/.fog-store-id", 0);
+    $stays('an ID file in the folder that cannot be read', $delete(1, 'gone'), 'nas/gone', FileDeleter::FAILED, true, 'cannot read which image store');
     $reset();
     $files('nas/gone', 'nas/gone/sub');
     chmod("$disk/nas/gone/sub", 0);
@@ -780,8 +795,8 @@ $binNeeds = [];
 $used = ImageEngineChange::userOf(new Image(0), new StorageNode(2), "$disk/mount/images", "$disk/mount/images/win", $binNeeds);
 $t->check("an engine job, and an image made after the first look: $used", 'image' === $used);
 
-// ---- an inner store whose .mntcheck is damaged ---------------------------------------------------------------------
-foreach (['an empty file' => '', 'other text' => 'hello'] as $label => $have) {
+// ---- an inner store whose ID file is damaged -----------------------------------------------------------------------
+foreach (['an empty file' => '', 'no ID file' => null, 'other text' => 'hello'] as $label => $have) {
     $damage = static function () use ($reset, $files, $mark, $addImage, $have): void {
         $reset();
         $files('nas/images/win', 'nas/images/a/win');
@@ -820,9 +835,9 @@ foreach (['an empty file' => '', 'other text' => 'hello'] as $label => $have) {
 }
 $reset();
 $files('nas/images/win');
-unlink("$disk/nas/images/.mntcheck");
+$unmark('nas/images');
 $addImage(5, 'images', 1);
-$goes('the whole store is an image, and it has no .mntcheck: the answer of today', $delete(2, 'win'), 'nas/images/win');
+$goes('the whole store is an image, and it has neither file: the answer of today', $delete(2, 'win'), 'nas/images/win');
 
 // ---- a change during the check, at another depth -------------------------------------------------------------------
 $changes = [
@@ -888,7 +903,19 @@ $out = FileDeleter::deleteOnNode('Image', 'win', 1, (object)[
 ], $binNeeds);
 $stays('the node has another SSH port now', $out, 'nas/win', FileDeleter::FAILED, true, 'another address or SSH port');
 
-// ---- a copy of a store, with its .mntcheck -------------------------------------------------------------------------
+// The ID counts with no .mntcheck beside it: a person took that file away.
+$reset();
+$files('nas/images/win');
+unlink("$disk/nas/images/.mntcheck");
+$addImage(5, 'win', 2);
+$stays('an ID with no .mntcheck, outer store', $delete(1, 'images/win'), 'nas/images/win', FileDeleter::USED, false, 'image image5 (id 5)');
+$reset();
+$files('nas/images/win');
+unlink("$disk/nas/images/.mntcheck");
+$addImage(5, 'images/win', 1);
+$stays('an ID with no .mntcheck, inner store', $delete(2, 'win'), 'nas/images/win', FileDeleter::USED, false, 'image image5 (id 5)');
+
+// ---- a copy of a store, with its ID --------------------------------------------------------------------------------
 $copy = static function () use ($reset, $files, $mark, $disk): void {
     $reset();
     unlink("$disk/mount/images");
@@ -981,7 +1008,7 @@ $t->check('and it found the files', 1 === count($data));
 $mark('nas/win', APART);
 $codes = array_column(FogTestHarness::callStatic(ImageEngineChange::class, '_deleteRefusals', [new Image(5), $survey, $data, []]), 'code');
 $t->check('nor for the folder: ' . json_encode($codes), in_array('unknown', $codes, true) && [] === StoreIdSsh::$probes);
-unlink("$disk/nas/win/.mntcheck");
+$unmark('nas/win');
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmSshPort` = $closed WHERE `ngmID` = 3");
 StoreUser::clear();
 $key = array_keys($survey['nodes'][1]['places'])[0];

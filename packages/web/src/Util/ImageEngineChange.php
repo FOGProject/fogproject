@@ -67,12 +67,6 @@ class ImageEngineChange extends FOGBase
      * @var string
      */
     const LABEL = 'Imaging engine change';
-    /**
-     * The file that shows that the disk of an image store is mounted.
-     *
-     * @var string
-     */
-    const MOUNT_CHECK = '.mntcheck';
 
     /**
      * Tells if the engine can change, and everything that stops it.
@@ -967,9 +961,9 @@ class ImageEngineChange extends FOGBase
             ]];
         }
         // On an unmounted disk every image looks deleted.
-        $mounted = @self::$FOGSSH->sftp_lstat(rtrim($place, '/') . '/' . self::MOUNT_CHECK);
+        $mounted = @self::$FOGSSH->sftp_lstat(rtrim($place, '/') . '/' . StoreId::MOUNT_FILE);
         if (!$mounted || WimImport::TYPE_FILE !== ($mounted['mode'] & WimImport::TYPE_MASK)) {
-            self::_log($name, "$place has no " . self::MOUNT_CHECK);
+            self::_log($name, "$place has no " . StoreId::MOUNT_FILE);
             return [[
                 'code' => 'unknown',
                 'what' => sprintf(
@@ -1140,8 +1134,8 @@ class ImageEngineChange extends FOGBase
         self::_log($name, "$what: " . $e->getMessage());
         $silentID = (int)$e->getCode();
         $texts = [
-            StoreUnread::SAME_ID => _('FOG cannot tell whether another storage node uses %1$s on the storage node %2$s: two folders have the same image store ID in their .mntcheck file. The FOG log names both. If they are not the same folder, delete the .mntcheck file in the one that is no image store.'),
-            StoreUnread::LIMIT => _('FOG cannot tell whether another storage node uses %1$s on the storage node %2$s: too many folders have a .mntcheck file that FOG must check. The FOG log names one. Delete the .mntcheck file in each folder that is no image store.'),
+            StoreUnread::SAME_ID => _('FOG cannot tell whether another storage node uses %1$s on the storage node %2$s: two folders have the same image store ID in their .fog-store-id file. The FOG log names both. If they are not the same folder, delete the .fog-store-id file and the .fog-store-id.copy file in the one that is no image store.'),
+            StoreUnread::LIMIT => _('FOG cannot tell whether another storage node uses %1$s on the storage node %2$s: too many folders have the files of an image store. The FOG log names one. In each folder that is no image store, delete the .fog-store-id file and the .mntcheck file.'),
             StoreUnread::OTHER => _('FOG cannot tell whether another image still needs %1$s on the storage node %2$s. The FOG log has the reason. FOG checks again before it deletes the files.')
         ];
         if ($e instanceof StoreUnread && isset($texts[$e->reason])) {

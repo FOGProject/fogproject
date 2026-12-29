@@ -582,7 +582,7 @@ foreach (["n\nx", "n\rx", "n\xffx"] as $name) {
 $r = runPair(['a.img' => 'new!'], ['a.img' => 'aaaa']);
 $t->check(
     'every file readable: lftp gets only the fixed exclusions for an image',
-    1 === $r['starts'] && 3 === substr_count($r['stdin'], '--exclude') && [] === lftpExcludes($r['stdin'])
+    1 === $r['starts'] && 4 === substr_count($r['stdin'], '--exclude') && [] === lftpExcludes($r['stdin'])
         && false !== strpos($r['stdin'], '--exclude "(^|/)[.]fog-pools-[^/]*(/|$)"')
 );
 // ---------------------------------------------------------------------------

@@ -57,6 +57,7 @@ $allowed = [
     'packages/web/src/Util/ScriptTree.php' => [1, 'the FOS script folder'],
     'packages/web/src/Util/StoragePaths.php' => [1, '/dev/disk/by-uuid'],
     'packages/web/src/Util/StoragePools.php' => [3, 'the names in the upload staging folder, one folder there, and a folder that is no pool yet'],
+    'packages/web/src/Util/StoreIdPass.php' => [1, 'the names at the top of an image store, for old probe files'],
     'packages/web/src/Util/StoreUser.php' => [1, 'one image folder, before its delete'],
     'packages/web/src/Util/StoredSecret.php' => [1, 'the plugin models'],
     'packages/web/src/Util/UpdateInformation.php' => [1, 'the boot folder'],

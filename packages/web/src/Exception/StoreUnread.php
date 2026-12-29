@@ -18,13 +18,13 @@ namespace FOG\Exception;
 /**
  * The error StoreUser::folderUser() throws (#4177). The reasons:
  *
- *  - a storage node is off, or a folder or .mntcheck file cannot be read;
+ *  - a storage node is off, or a folder or a file of a store cannot be read;
  *  - a disk that had an ID shows another one or none, so it is possibly not
  *    mounted;
  *  - a folder has the ID of a store, and a probe file cannot tell whether it is
  *    that store, or this is a preview, which writes none;
- *  - more folders than StoreUser::PROBES have a .mntcheck file to check;
- *  - a folder has a .mntcheck file with no ID, and a known store does not show
+ *  - more folders than StoreUser::PROBES have the files of a store;
+ *  - a folder has a .mntcheck file and no ID, and a known store does not show
  *    its ID now;
  *  - the node of the folder got another address or SSH port;
  *  - an image or a node that can need the folder changed during the check.
@@ -54,7 +54,7 @@ class StoreUnread extends \DomainException
      */
     const SAME_ID = 'same_id';
     /**
-     * Too many folders have a .mntcheck file to check.
+     * Too many folders have the files of a store.
      *
      * @var string
      */

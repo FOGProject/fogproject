@@ -22,6 +22,7 @@ use FOG\Managers\FileDeleteQueueManager;
 use FOG\Router\Route;
 use FOG\Util\ImageEngineJob;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoreIdPass;
 use FOG\Util\StoreUser;
 
 /**
@@ -1294,6 +1295,12 @@ class FileDeleter extends FOGService
         StoreUser::clear();
         // Before the queue, so a queue that is broken cannot skip it.
         $this->_runEngineJobs();
+        try {
+            // Before the queue too: its deletes ask for the IDs.
+            StoreIdPass::run();
+        } catch (\Throwable $e) {
+            self::outall(sprintf(' * %s', $e->getMessage()));
+        }
         $this->_commonOutput();
         // The next pass can be hours away, so leave no session open.
         StoreUser::clear();

@@ -298,7 +298,7 @@ $storageRequired = [
         'nskaddress' => true, 'nsktype' => true, 'nskalgo' => true,
         'nskfingerprint' => true, 'nsktime' => true
     ],
-    // Another raw-SQL store, not a model: StoreId::store() writes it with one
+    // Another raw-SQL store, not a model: StorePlaces::store() writes it with one
     // INSERT that always names these columns (#4177). A place without its
     // path or its ID would match no folder. So they stay bare on purpose.
     'imagestoreplaces' => [

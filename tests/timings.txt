@@ -441,6 +441,12 @@
 2 2 storagenode-listing-names.test.php
 0 4 storagenode-pin-read-db.test.php
 0 8 storagenode-shares-page-db.test.php
+0 165 store-fault-db.test.php
+0 109 store-hang-db.test.php
+0 2 store-id-db.test.php
+0 44 store-id-pass-db.test.php
+1 1 store-id.test.php
+0 34 store-user-db.test.php
 0 3 stored-secret-plugin-install-db.test.php
 0 3 stored-secret-sweep-db.test.php
 0 2 stored-secret-widen-db.test.php

@@ -22,8 +22,8 @@ use FOG\Service\ImagePull;
 
 /**
  * Two nodes can mount one store at two depths: "win" on one of them is
- * "images/win" on the other. The paths do not show it. The ID in the .mntcheck
- * file of the store (StoreId) does.
+ * "images/win" on the other. The paths do not show it. The ID in the store
+ * (StoreId) does.
  *
  * It only adds reasons to keep files. So a caller asks it after each check
  * that reads the database alone found nobody, and then asks the database once
@@ -53,9 +53,9 @@ final class StoreUser extends FOGBase
      */
     const FOLDERS = 1000;
     /**
-     * How many folders with a .mntcheck file get a probe file, or a look for each
-     * image, in one check. A probe can take a second, and a client can write that file
-     * into many folders.
+     * How many folders with an ID or a .mntcheck file get a probe file, or a look
+     * for each image, in one check. A probe can take a second, and a client can
+     * write these files into many folders.
      *
      * @var int
      */
@@ -97,7 +97,7 @@ final class StoreUser extends FOGBase
      */
     private $_recorded;
     /**
-     * What the .mntcheck of the store holds now.
+     * What StoreId::look() says of the store now.
      *
      * @var string
      */
@@ -109,7 +109,7 @@ final class StoreUser extends FOGBase
      */
     private $_images = [];
     /**
-     * The answer of _readRoots().
+     * The answer of StoreNodes::roots().
      *
      * @var array<int, string[]>
      */
@@ -144,6 +144,13 @@ final class StoreUser extends FOGBase
      * @var string[]
      */
     private $_unknown = [];
+    /**
+     * The folders of images that did not say which store they are, each [the
+     * node ID, the folder, the store that was looked for].
+     *
+     * @var array[]
+     */
+    private $_silent = [];
 
     /**
      * Forgets what it read, and closes its sessions. Call it at the start of a
@@ -195,7 +202,7 @@ final class StoreUser extends FOGBase
         array &$binNeeds,
         bool $isPreview = false
     ): ?array {
-        $recorded = self::_readRecorded();
+        $recorded = StorePlaces::recorded();
         // No store has an ID yet. Then no answer of a node can name one.
         if ([] === $recorded) {
             return null;
@@ -221,7 +228,7 @@ final class StoreUser extends FOGBase
      * @param string                            $root      as folderUser()
      * @param string                            $path      as folderUser()
      * @param bool                              $isPreview as folderUser()
-     * @param array<int, array<string, string>> $recorded  as _readRecorded()
+     * @param array<int, array<string, string>> $recorded  as StorePlaces::recorded()
      *
      * @return void
      */
@@ -253,7 +260,7 @@ final class StoreUser extends FOGBase
         }
         $this->_own = $own;
         $this->_images = self::_readImages($exceptImageID, $binNeeds);
-        $this->_roots = self::_readRoots();
+        $this->_roots = StoreNodes::roots();
         $user = $this->_userAround() ?? $this->_storeIn() ?? $this->_userOfRoot();
         if (null !== $user) {
             return $user;
@@ -272,6 +279,10 @@ final class StoreUser extends FOGBase
         // Not before: the folder could have a user.
         foreach ($this->_unknown as $folder) {
             self::_logUnknown($this->_nodeID, $folder);
+        }
+        // A preview deletes nothing, and the line says that the delete runs.
+        foreach ($this->_isPreview ? [] : $this->_silent as list($otherID, $folder, $store)) {
+            $this->_logSilent($otherID, $folder, $store);
         }
         return null;
     }
@@ -298,7 +309,7 @@ final class StoreUser extends FOGBase
     {
         // Recently Deleted too, so not the answer that the caller keeps.
         $binNeeds = [];
-        $now = self::_spots(self::_readImages($exceptImageID, $binNeeds), self::_readRoots());
+        $now = self::_spots(self::_readImages($exceptImageID, $binNeeds), StoreNodes::roots());
         foreach (array_diff_key($now, self::_spots($this->_images, $this->_roots)) as list($nodeID, $root, $stored)) {
             if ($this->_isNearby($nodeID, $root, StorageNode::pathParts($stored))) {
                 return true;
@@ -311,7 +322,7 @@ final class StoreUser extends FOGBase
      * The folder of each image on each node where it can have files.
      *
      * @param array[]              $images as _readImages()
-     * @param array<int, string[]> $roots  as _readRoots()
+     * @param array<int, string[]> $roots  as StoreNodes::roots()
      *
      * @return array<string, array{int, string, string}> the node ID, its image
      *                                                   folder and the path
@@ -364,10 +375,10 @@ final class StoreUser extends FOGBase
                 }
             }
         }
-        // The whole store as the folder of the image. A folder with no
-        // .mntcheck is no store.
+        // The whole store as the folder of the image. A folder with neither
+        // file of a store is no store.
         return !$this->_isPreview
-            && StoreId::NO_FILE !== StoreNodes::look($nodeID, implode('/', array_merge([$root], $folders)), true);
+            && StoreId::NO_STORE !== StoreNodes::look($nodeID, implode('/', array_merge([$root], $folders)), true);
     }
 
     /**
@@ -375,8 +386,8 @@ final class StoreUser extends FOGBase
      * top between the folder and the root. A node that has this store in a
      * larger one is asked as in _userOutside().
      *
-     * A copy of a store has its .mntcheck too, so _shared() asks more. A preview
-     * does not: there the ID is enough.
+     * A copy of a store has its ID too, so _shared() asks more. A preview does
+     * not: there the ID is enough.
      *
      * @throws StoreUnread
      *
@@ -390,7 +401,7 @@ final class StoreUser extends FOGBase
             if (null === $id || $this->_isOtherNow($this->_nodeID, $folder, $id)) {
                 throw self::_unread($this->_nodeID, $folder);
             }
-            if (StoreId::NO_FILE === $id) {
+            if (StoreId::NO_STORE === $id) {
                 continue;
             }
             $rest = array_slice($this->_parts, $depth);
@@ -406,7 +417,7 @@ final class StoreUser extends FOGBase
                 // each other node is not known, so FOG waits for the ID.
                 throw $this->_damaged($folder, $place);
             }
-            $places = StoreId::places($id);
+            $places = StorePlaces::places($id);
             if ([] === $places) {
                 $this->_unknown[] = $folder;
             }
@@ -486,7 +497,7 @@ final class StoreUser extends FOGBase
     private function _storeIn(): ?array
     {
         $top = $this->_top();
-        $ssh = StoreNodes::session($this->_nodeID);
+        $ssh = StoreNodes::session($this->_nodeID, $top);
         if (null === $ssh) {
             throw self::_unread($this->_nodeID, $top);
         }
@@ -508,7 +519,7 @@ final class StoreUser extends FOGBase
             if (null === $names) {
                 throw self::_unread($this->_nodeID, $folder);
             }
-            if (in_array(StoreId::FILE, $names, true)) {
+            if (array_intersect([StoreId::FILE, StoreId::MOUNT_FILE], $names)) {
                 $id = StoreId::look($ssh, $folder);
                 if (null === $id) {
                     throw self::_unread($this->_nodeID, $folder);
@@ -516,7 +527,7 @@ final class StoreUser extends FOGBase
                 $user = null;
                 if (StoreId::isId($id)) {
                     $user = $this->_storeAt($folder, $id);
-                } elseif (StoreId::NO_FILE !== $id) {
+                } elseif (StoreId::NO_STORE !== $id) {
                     $place = $this->_lostStoreAt($folder);
                     $user = null === $place ? null : self::_store($place['node'], $place['path']);
                 }
@@ -524,7 +535,7 @@ final class StoreUser extends FOGBase
                     return $user;
                 }
             }
-            foreach (array_diff($names, [StoreId::FILE, ImageChunker::CHUNK_DIR, ImagePull::PULL_DIR]) as $name) {
+            foreach (array_diff($names, [StoreId::FILE, StoreId::COPY, StoreId::MOUNT_FILE, ImageChunker::CHUNK_DIR, ImagePull::PULL_DIR]) as $name) {
                 if (!$isFolder($folder . '/' . $name)) {
                     continue;
                 }
@@ -541,7 +552,7 @@ final class StoreUser extends FOGBase
      * The store that a folder with an ID is, or an image that needs it.
      *
      * A client can write an ID into its own image files, and a copy of a store
-     * has its .mntcheck too, so _shared() asks more. A preview goes by the name:
+     * has its ID too, so _shared() asks more. A preview goes by the name:
      * the ID counts in a folder with the same name as the one that FOG knows it
      * from. A store with the path "/" has no name to compare, so it counts.
      *
@@ -558,7 +569,7 @@ final class StoreUser extends FOGBase
      */
     private function _storeAt(string $folder, string $id): ?array
     {
-        $places = StoreId::places($id);
+        $places = StorePlaces::places($id);
         foreach ($this->_isPreview ? $places : [] as $place) {
             if (in_array(self::_lastName($place['path']), ['', self::_lastName($folder)], true)) {
                 return self::_store($place['node'], $place['path']);
@@ -581,7 +592,7 @@ final class StoreUser extends FOGBase
     }
 
     /**
-     * The store that a folder is, when its .mntcheck has no ID now. A store
+     * The store that a folder is, when it shows no ID now. A store
      * that FOG knows and that shows its ID is another one. So only the stores
      * that do not show theirs are asked.
      *
@@ -635,7 +646,7 @@ final class StoreUser extends FOGBase
     {
         return new StoreUnread(
             sprintf(
-                _('The folder %1$s on the storage node %2$s has a .mntcheck file with no ID in it, and the image store %3$s of the storage node %4$s does not show its ID now. So FOG cannot tell whether they are one folder. Check that the disk of that store is mounted. If the first folder is no image store, delete its .mntcheck file.'),
+                _('The folder %1$s on the storage node %2$s has a .mntcheck or .fog-store-id file and no image store ID, and the image store %3$s of the storage node %4$s does not show its ID now. So FOG cannot tell whether they are one folder. Check that the disk of that store is mounted. If the first folder is no image store, delete both files in it.'),
                 $folder,
                 StoreNodes::name($this->_nodeID),
                 $place['path'],
@@ -660,7 +671,7 @@ final class StoreUser extends FOGBase
     private function _userOfRoot(): ?array
     {
         $isShown = StoreId::isId($this->_own);
-        $id = $isShown ? $this->_own : ($this->_recorded[$this->_nodeID][self::_spelled($this->_root)] ?? null);
+        $id = $isShown ? $this->_own : ($this->_recorded[$this->_nodeID][StorePlaces::spelled($this->_root)] ?? null);
         return null === $id ? null : $this->_userOutside($this->_root, $id, $this->_parts, $isShown);
     }
 
@@ -783,10 +794,12 @@ final class StoreUser extends FOGBase
     }
 
     /**
-     * Whether the folder of an image is a store. A node that does not answer is
-     * only logged: one node that is off must not stop every delete. A folder
-     * with no .mntcheck is no store, also when the store does not show its ID:
-     * most images have none.
+     * Whether the folder of an image is a store. A node that is off, or a folder
+     * that FOG cannot read, is only logged: it must not stop every delete. Each
+     * other missing answer makes the delete wait, and so does a folder that
+     * showed the ID and then goes silent. A folder with neither file of a store
+     * is no store, also when the store does not show its ID: most images have
+     * none.
      *
      * @param int    $otherID   the node of the image
      * @param string $otherRoot its image folder
@@ -801,26 +814,51 @@ final class StoreUser extends FOGBase
      */
     private function _isStoreWhole(int $otherID, string $otherRoot, string $folder, string $store, string $id, bool $isShown): bool
     {
-        $have = StoreNodes::look($otherID, $folder);
-        if ($id === $have && $id === StoreNodes::look($otherID, $folder, true)) {
-            return $this->_isSharedWith($otherID, $folder, $store, $id);
+        // From the top down: when a folder above hangs, FOG waits for it once,
+        // and not for each image in it. A folder below it is not asked for then.
+        StoreNodes::look($otherID, $otherRoot);
+        $between = $otherRoot;
+        foreach (array_slice(explode('/', ltrim(substr($folder, strlen($otherRoot)), '/')), 0, -1) as $name) {
+            $between .= '/' . $name;
+            StoreNodes::look($otherID, $between);
         }
-        if (!$isShown && in_array($have, [StoreId::EMPTY_FILE, StoreId::OTHER], true)) {
+        $have = StoreNodes::look($otherID, $folder, false, $why);
+        if ($id === $have) {
+            $live = StoreNodes::look($otherID, $folder, true);
+            if ($id === $live) {
+                return $this->_isSharedWith($otherID, $folder, $store, $id);
+            }
+            // It showed the ID of the store a moment ago, so it can be the store.
+            if (null === $live) {
+                throw self::_unread($otherID, $folder);
+            }
+        }
+        // The reason of this null, not a new question: a hang can start or end
+        // between two calls.
+        if (null === $have && !in_array($why, [StoreNodes::OFF, StoreNodes::UNREADABLE], true)) {
+            throw self::_unread($otherID, $folder);
+        }
+        if (!$isShown && in_array($have, [StoreId::NO_ID, StoreId::OTHER], true)) {
             throw self::_unread($this->_nodeID, $store);
         }
         if (in_array($have, [null, StoreId::OTHER], true)) {
-            $at = null === StoreNodes::session($otherID) ? $otherRoot : $folder;
-            self::_logOnce(serialize([$otherID, $at, $this->_nodeID, $store]), function () use ($otherID, $at, $store): string {
-                return sprintf(
-                    _('The storage node %1$s does not say which image store is at %2$s. If an image there has the whole store %3$s of the storage node %4$s as its folder, FOG does not see it.'),
-                    StoreNodes::name($otherID),
-                    $at,
-                    $store,
-                    StoreNodes::name($this->_nodeID)
-                );
-            });
+            $this->_silent[] = [$otherID, StoreNodes::OFF === $why ? $otherRoot : $folder, $store];
         }
         return false;
+    }
+
+    /** Logs a folder of $_silent, for a delete that runs. */
+    private function _logSilent(int $otherID, string $folder, string $store): void
+    {
+        self::_logOnce(serialize([$otherID, $folder, $this->_nodeID, $store]), function () use ($otherID, $folder, $store): string {
+            return sprintf(
+                _('The storage node %1$s does not say which image store is at %2$s. The delete in the image store %3$s on the storage node %4$s runs all the same. If an image at %2$s has that whole store as its folder, the image can lose its files. Check that the storage node %1$s is on and that FOG can read the folder.'),
+                StoreNodes::name($otherID),
+                $folder,
+                $store,
+                StoreNodes::name($this->_nodeID)
+            );
+        });
     }
 
     /**
@@ -863,7 +901,7 @@ final class StoreUser extends FOGBase
     {
         // Not json_encode(): it gives one text for each name that is not UTF-8.
         $keys = array_map(static function (array $place) use ($folder, $id): string {
-            return serialize([$folder, $id, $place['node'], self::_spelled($place['path'])]);
+            return serialize([$folder, $id, $place['node'], StorePlaces::spelled($place['path'])]);
         }, $places);
         $new = array_diff_key(array_combine($keys, $places), $this->_probed);
         if ([] !== $new) {
@@ -893,7 +931,7 @@ final class StoreUser extends FOGBase
         }
         throw new StoreUnread(
             sprintf(
-                _('More than %1$d folders have a .mntcheck file that FOG must check, so FOG cannot check them all. One is %2$s on the storage node %3$s. Delete the .mntcheck file in each folder that is no image store.'),
+                _('More than %1$d folders have the files of an image store, so FOG cannot check them all. One is %2$s on the storage node %3$s. In each folder that is no image store, delete the .fog-store-id file and the .mntcheck file.'),
                 self::PROBES,
                 $folder,
                 StoreNodes::name($nodeID)
@@ -954,13 +992,13 @@ final class StoreUser extends FOGBase
      */
     private function _ask(string $folder, array $places): array
     {
-        $ssh = StoreNodes::session($this->_nodeID);
+        $ssh = StoreNodes::session($this->_nodeID, $folder);
         if (null === $ssh) {
             throw self::_unread($this->_nodeID, $folder);
         }
         $others = [];
         foreach ($places as $key => $place) {
-            $other = StoreNodes::session($place['node']);
+            $other = StoreNodes::session($place['node'], $place['path']);
             if (null !== $other) {
                 $others[$key] = [$other, $place['path']];
             }
@@ -981,14 +1019,14 @@ final class StoreUser extends FOGBase
     private function _unsure(string $folder, array $place, bool $isRefused = false): StoreUnread
     {
         // A node that is off is the first thing to look at.
-        if (null === StoreNodes::session($place['node'])) {
+        if (null === StoreNodes::session($place['node'], $place['path'])) {
             return self::_unread($place['node'], $place['path']);
         }
         return new StoreUnread(
             sprintf(
                 $isRefused
                     ? _('FOG cannot write a file in %1$s on the storage node %2$s or in %3$s on the storage node %4$s, so it cannot tell whether they are one folder. Both have the same image store ID.')
-                    : _('FOG cannot tell whether %1$s on the storage node %2$s and %3$s on the storage node %4$s are one folder: FOG knows both by the same image store ID. FOG checks this before a delete. Check that both disks are mounted. If they are two folders, delete the .mntcheck file in the one that is no image store.'),
+                    : _('FOG cannot tell whether %1$s on the storage node %2$s and %3$s on the storage node %4$s are one folder: FOG knows both by the same image store ID. FOG checks this before a delete. Check that both disks are mounted. If they are two folders, delete the .fog-store-id file and the .fog-store-id.copy file in the one that is no image store.'),
                 $folder,
                 StoreNodes::name($this->_nodeID),
                 $place['path'],
@@ -1011,7 +1049,7 @@ final class StoreUser extends FOGBase
     private function _isMounted(int $nodeID, string $root): bool
     {
         $id = StoreNodes::look($nodeID, $root, true);
-        return !in_array($id, [null, StoreId::NO_FILE], true) && !$this->_isOtherNow($nodeID, $root, $id);
+        return !in_array($id, [null, StoreId::NO_STORE], true) && !$this->_isOtherNow($nodeID, $root, $id);
     }
 
     /**
@@ -1025,27 +1063,7 @@ final class StoreUser extends FOGBase
      */
     private function _isOtherNow(int $nodeID, string $folder, string $id): bool
     {
-        return $id !== ($this->_recorded[$nodeID][self::_spelled($folder)] ?? $id);
-    }
-
-    /** One spelling for each folder, with its letter case. */
-    private static function _spelled(string $folder): string
-    {
-        return implode('/', StorageNode::pathParts($folder));
-    }
-
-    /**
-     * The IDs that FOG read before.
-     *
-     * @return array<int, array<string, string>> node ID => folder => ID
-     */
-    private static function _readRecorded(): array
-    {
-        $recorded = [];
-        foreach (self::_rows('SELECT `ispNodeID`, `ispPath`, `ispStoreID` FROM `imageStorePlaces`') as list($id, $place, $storeID)) {
-            $recorded[(int)$id][self::_spelled((string)$place)] = (string)$storeID;
-        }
-        return $recorded;
+        return $id !== ($this->_recorded[$nodeID][StorePlaces::spelled($folder)] ?? $id);
     }
 
     /**
@@ -1105,28 +1123,6 @@ final class StoreUser extends FOGBase
         return $images;
     }
 
-    /**
-     * The image folders of each node: its own one and each pool.
-     *
-     * @return array<int, string[]> by node ID, with no slash at the end
-     */
-    private static function _readRoots(): array
-    {
-        $roots = [];
-        $rows = self::_rows(
-            'SELECT `ngmID`, `ngmFTPPath` FROM `nfsGroupMembers`'
-            . ' UNION SELECT `snpNodeID`, `snpFtpPath` FROM `storageNodePaths`'
-        );
-        foreach ($rows as list($nodeID, $path)) {
-            // An empty path is no folder.
-            if ('' !== trim((string)$path)) {
-                $root = rtrim((string)$path, '/');
-                $roots[(int)$nodeID][$root] = $root;
-            }
-        }
-        return $roots;
-    }
-
     /** The answer for an image, in the shape of StoragePaths::folderNeededBy(). */
     private static function _user(array $image): array
     {
@@ -1143,10 +1139,22 @@ final class StoreUser extends FOGBase
     /** The error for a node that does not say what a folder is. */
     private static function _unread(int $nodeID, string $folder): StoreUnread
     {
+        $hung = StoreNodes::hungFolder($nodeID, $folder);
+        if ('' === $hung) {
+            return new StoreUnread(
+                sprintf(
+                    _('The storage node %s does not answer, so FOG cannot tell whether an image still needs this folder. FOG asks it again later. Check that the node works and that its SSH server answers.'),
+                    StoreNodes::name($nodeID)
+                ),
+                $nodeID
+            );
+        }
         return new StoreUnread(
             sprintf(
-                _('FOG cannot read which image store is at %1$s on the storage node %2$s, so an image can still need this folder. Check that the node is on, that its disk is mounted and that FOG can read that folder.'),
-                '' === $folder ? '/' : $folder,
+                null === $hung
+                    ? _('FOG cannot read which image store is at %1$s on the storage node %2$s, so an image can still need this folder. Check that the node is on, that its disk is mounted and that FOG can read that folder.')
+                    : _('The folder %1$s on the storage node %2$s does not answer, so FOG cannot tell whether an image still needs this folder. FOG asks for it again later. Check that its disk or its network share answers.'),
+                $hung ?? ('' === $folder ? '/' : $folder),
                 StoreNodes::name($nodeID)
             ),
             $nodeID
@@ -1165,7 +1173,7 @@ final class StoreUser extends FOGBase
     {
         self::_logOnce("$nodeID $folder", static function () use ($nodeID, $folder): string {
             return sprintf(
-                _('The folder %1$s on the storage node %2$s has the ID of an image store in its .mntcheck file, but FOG knows no such store there. The ID does not stop a delete.'),
+                _('The folder %1$s on the storage node %2$s has the ID of an image store in its .fog-store-id file, but FOG knows no such store there. The ID does not stop a delete.'),
                 $folder,
                 StoreNodes::name($nodeID)
             );

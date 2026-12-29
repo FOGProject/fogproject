@@ -3,8 +3,9 @@
  * The image store ID that FOG read in each folder of a node (#4177).
  * ispPath is the FTP path of the folder. ispPathDigest is the sha256 of that
  * path with its letter case, so /mnt/A and /mnt/a are two places. ispStoreID
- * is the text of the .mntcheck file. It is not unique: two nodes on one store
- * have the same one. FOG\Util\StoreId reads and writes it.
+ * is the first line of the .fog-store-id file. It is not unique: two nodes on one
+ * store have the same one. FOG\Util\StorePlaces reads and writes
+ * the table.
  *
  * No grant and no view: a storage node cannot read the table.
  */

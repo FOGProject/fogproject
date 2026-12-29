@@ -19,12 +19,18 @@ use FOG\Net\FOGSSH;
 use FOG\Service\NodeWrites;
 
 /**
- * Two nodes can mount one store. The ID is the text of the .mntcheck file at
- * the top of the store, so both nodes read the same one. Only the main server
- * reads and writes it.
+ * Two nodes can mount one store. The ID is the first line of the .fog-store-id
+ * file at the top of the store, so both nodes read the same one. Only the main
+ * server reads and writes it, and FOG owns the file: a person does not edit it.
  *
- * read() has four answers, and they are never mixed: an ID, EMPTY_FILE, NO_FILE,
- * or null when nobody can tell.
+ * The .mntcheck file beside it says that the disk is mounted. FOG only looks
+ * whether it is there.
+ *
+ * look() never mixes its answers: an ID, NO_ID, NO_STORE, OTHER, or null when
+ * nobody can tell. An ID counts with no .mntcheck beside it too: the disk that
+ * has the ID is there, and the ID only adds reasons to keep files.
+ *
+ * StorePlaces has the records of the IDs.
  *
  * @category StoreId
  * @package  FOGProject
@@ -35,20 +41,20 @@ use FOG\Service\NodeWrites;
 final class StoreId extends FOGBase
 {
     /**
-     * The file is there and takes an ID: it has no text, one newline, or a part of an ID.
+     * A store with no ID yet: .mntcheck is there. The ID file is missing, or
+     * its text is what a write that stopped early leaves (_isFree()).
      *
      * @var string
      */
-    const EMPTY_FILE = 'empty';
+    const NO_ID = 'no id';
     /**
-     * The server says that no such file is there.
+     * The server says that neither file is there.
      *
      * @var string
      */
-    const NO_FILE = 'none';
+    const NO_STORE = 'none';
     /**
-     * The file is there and was read, and it holds something else. Only look()
-     * says this.
+     * The ID file holds something else, or one of the two is no regular file.
      *
      * @var string
      */
@@ -58,40 +64,103 @@ final class StoreId extends FOGBase
      *
      * @var string
      */
-    const FILE = '.mntcheck';
+    const FILE = '.fog-store-id';
     /**
-     * Microseconds before sharedWith() looks a second time.
+     * The second copy of the ID, beside it. It is never the ID of a store: it
+     * only says that a folder that lost its ID file is still the same store.
+     *
+     * @var string
+     */
+    const COPY = self::FILE . '.copy';
+    /**
+     * How many bytes of an ID file count: an ID and the end of its line. More
+     * text behind them changes nothing.
      *
      * @var int
      */
-    const PROBE_WAIT = 1000000;
+    const BYTES = 33;
+    /**
+     * The file that says that the disk is mounted.
+     *
+     * @var string
+     */
+    const MOUNT_FILE = '.mntcheck';
+    /**
+     * The folder in a store that clients capture to. It has a .mntcheck too.
+     *
+     * @var string
+     */
+    const DEV = 'dev';
+    /**
+     * How the name of a probe file starts. An ID follows (probeName()).
+     *
+     * @var string
+     */
+    const PROBE = '.fogstore-';
+    /**
+     * Seconds that one call can wait for a node (FOGSSH::within()). A disk that
+     * sleeps can take 30 to start.
+     *
+     * @var int
+     */
+    const LIMIT = 60;
+    /**
+     * Microseconds before a second look, in sharedWith() and in StoreIdPass.
+     * Only a test changes it.
+     *
+     * @var int
+     */
+    public static $waitMicroseconds = 1000000;
 
     /**
      * A session of its own for a node. Never the shared session: a delete can
-     * be open there.
+     * be open there. A node that hangs does not hold it for ever.
      *
-     * @param object $node a plain object with user, pass, ip and sshport. Not a
-     *                     StorageNode: its values are only behind get()
+     * @param object $node  a plain object with user, pass, ip and sshport. Not
+     *                      a StorageNode: its values are only behind get()
+     * @param bool   $isOff is set to true when it is sure that there was no
+     *                      connection, or that the sign-in was refused. With
+     *                      null and false the node possibly hangs
      *
      * @return FOGSSH|null null on a storage node, or when no session opens
      */
-    public static function connect($node): ?FOGSSH
+    public static function connect($node, bool &$isOff = false): ?FOGSSH
     {
-        if (NodeWrites::active()) {
+        $isOff = NodeWrites::active();
+        if ($isOff) {
             return null;
         }
         $ssh = clone self::$FOGSSH;
         $ssh->username = $node->user;
         $ssh->password = $node->pass;
         $ssh->host = $node->ip;
+        $ssh->limit = self::LIMIT;
         try {
             if (!$ssh->connect('', StorageNode::resolveSshPort($node->sshport ?? 0))) {
+                // A sign-in that reached the limit gives false as a refusal does.
+                $isOff = !$ssh->isStuck();
                 return null;
             }
         } catch (\Throwable $e) {
             return null;
         }
         return $ssh;
+    }
+
+    /**
+     * FOGSSH::greets() for a node. Only for one that hung before.
+     *
+     * @param string $ip   its address
+     * @param int    $port its SSH port
+     *
+     * @return bool|null as FOGSSH::greets()
+     */
+    public static function greets(string $ip, int $port): ?bool
+    {
+        $ssh = clone self::$FOGSSH;
+        $ssh->host = $ip;
+        $ssh->limit = self::LIMIT;
+        return $ssh->greets($port);
     }
 
     /**
@@ -106,96 +175,189 @@ final class StoreId extends FOGBase
         return is_string($id) && 1 === preg_match('/\A[0-9a-f]{32}\z/', $id);
     }
 
-    /**
-     * What the .mntcheck of a folder holds.
-     *
-     * @param FOGSSH $ssh    a session of the node
-     * @param string $folder the folder on the node
-     *
-     * @return string|null an ID, EMPTY_FILE, NO_FILE, or null
-     */
-    public static function read(FOGSSH $ssh, string $folder): ?string
+    /** A new ID, for a store or for the name of a probe file. */
+    private static function _newId(): string
     {
-        $answer = self::look($ssh, $folder);
-        return self::OTHER === $answer ? null : $answer;
+        return bin2hex(random_bytes(16));
     }
 
     /**
-     * As read(), but it tells other text from a file that cannot be read. A
-     * delete needs this: a client can write other text, and that is no store.
+     * A name for a probe file. No node was asked about it before: NFS caches
+     * names.
+     *
+     * @return string
+     */
+    public static function probeName(): string
+    {
+        return self::PROBE . self::_newId();
+    }
+
+    /**
+     * Whether a name is one of probeName().
+     *
+     * @param string $name the name of a file
+     *
+     * @return bool
+     */
+    public static function isProbeName(string $name): bool
+    {
+        return 0 === strpos($name, self::PROBE) && self::isId(substr($name, strlen(self::PROBE)));
+    }
+
+    /**
+     * What the ID file of a folder says. It tells other text from a file that
+     * cannot be read: a client can write other text, and that is no store.
      *
      * @param FOGSSH $ssh    a session of the node
      * @param string $folder the folder on the node
      *
-     * @return string|null an ID, EMPTY_FILE, NO_FILE, OTHER, or null
+     * @return string|null an ID, NO_ID, NO_STORE, OTHER, or null
      */
     public static function look(FOGSSH $ssh, string $folder): ?string
     {
         if (NodeWrites::active()) {
             return null;
         }
-        $path = rtrim($folder, '/') . '/' . self::FILE;
+        $folder = rtrim($folder, '/');
+        $answer = self::_lookIn($ssh, $folder);
+        if (self::DEV !== basename($folder) || in_array($answer, [null, self::NO_STORE], true)) {
+            return $answer;
+        }
+        // The dev folder of a store has the .mntcheck of a store and is none. A
+        // store with an ID of its own can have that name too.
+        $above = self::_lookIn($ssh, dirname($folder));
+        if (null === $above) {
+            return null;
+        }
+        $isOwn = self::isId($above) && self::isId($answer) && $above !== $answer;
+        return $isOwn || self::NO_STORE === $above ? $answer : self::NO_STORE;
+    }
+
+    /** As look(), for a folder with any name. */
+    private static function _lookIn(FOGSSH $ssh, string $folder): ?string
+    {
         try {
-            $stat = @$ssh->sftp_lstat($path);
-            if (false === $stat) {
-                // ext-ssh2 gives a bare false for each error.
-                return $ssh->isGone($path) ? self::NO_FILE : null;
-            }
-            // lstat: a link is not the file of this folder.
-            if (0100000 !== ((int)($stat['mode'] ?? 0) & 0170000)) {
-                return self::OTHER;
-            }
-            $size = (int)($stat['size'] ?? -1);
-            if (0 === $size) {
-                return self::EMPTY_FILE;
-            }
-            if ($size < 0) {
+            $file = self::_stat($ssh, $folder . '/' . self::FILE);
+            if (null === $file) {
                 return null;
             }
-            if ($size > 64) {
-                return self::OTHER;
+            if ([] !== $file) {
+                if (!self::_isFile($file)) {
+                    return self::OTHER;
+                }
+                $line = self::_line($ssh, $folder . '/' . self::FILE, $file);
+                if (self::isId($line)) {
+                    return $line;
+                }
+                if (!self::_isFree($line)) {
+                    return self::OTHER;
+                }
             }
-            $text = $ssh->readRange($path, 0, $size);
+            $mark = self::_stat($ssh, $folder . '/' . self::MOUNT_FILE);
         } catch (\Throwable $e) {
             return null;
         }
-        $line = "\n" === substr($text, -1) ? substr($text, 0, -1) : $text;
-        if (self::isId($line)) {
-            return $line;
+        if (null === $mark) {
+            return null;
         }
-        return self::_isFree($text) ? self::EMPTY_FILE : self::OTHER;
+        if ([] === $mark && [] === $file) {
+            return self::NO_STORE;
+        }
+        return self::_isFile($mark) ? self::NO_ID : self::OTHER;
     }
 
     /**
-     * Whether an ID can replace a text: none, the one newline of
-     * `echo > .mntcheck`, or a part of an ID from a write that stopped early.
-     */
-    private static function _isFree(string $text): bool
-    {
-        return 1 === preg_match('/\A(?:\n|[0-9a-f]{0,31})\z/', $text);
-    }
-
-    /**
-     * Gives an empty .mntcheck an ID, and stores the ID that is read back.
-     * A missing file is not made: the disk is possibly not mounted.
+     * Whether a folder has a .mntcheck that is a regular file.
      *
      * @param FOGSSH $ssh    a session of the node
-     * @param object $node   the node
      * @param string $folder the folder on the node
      *
-     * @return string|null as read()
+     * @return bool|null null when nobody can tell
      */
-    public static function ensure(FOGSSH $ssh, $node, string $folder): ?string
+    public static function hasMountFile(FOGSSH $ssh, string $folder): ?bool
     {
-        $id = self::read($ssh, $folder);
-        if (self::EMPTY_FILE === $id) {
-            self::_write($ssh, rtrim($folder, '/') . '/' . self::FILE, bin2hex(random_bytes(16)));
-            $id = self::read($ssh, $folder);
+        $mark = self::_stat($ssh, rtrim($folder, '/') . '/' . self::MOUNT_FILE);
+        return null === $mark ? null : self::_isFile($mark);
+    }
+
+    /**
+     * What a path is. lstat: a link is not the file of this folder.
+     *
+     * @return array|null empty when it is not there, null when nobody can tell
+     */
+    private static function _stat(FOGSSH $ssh, string $path): ?array
+    {
+        $stat = @$ssh->sftp_lstat($path);
+        if (false === $stat) {
+            // ext-ssh2 gives a bare false for each error.
+            return $ssh->isGone($path) ? [] : null;
         }
-        if (self::isId($id)) {
-            self::store((int)$node->id, $folder, $id);
+        return $stat;
+    }
+
+    /** Whether the answer of _stat() is a regular file, or of the other kind that is asked for. */
+    private static function _isFile(array $stat, int $kind = 0100000): bool
+    {
+        return $kind === ((int)($stat['mode'] ?? 0) & 0170000);
+    }
+
+    /**
+     * The first line of a file. It reads at most BYTES.
+     *
+     * @throws \RuntimeException when it cannot be read
+     */
+    private static function _line(FOGSSH $ssh, string $path, array $stat): string
+    {
+        $size = (int)($stat['size'] ?? -1);
+        if ($size < 0) {
+            throw new \RuntimeException('no size');
         }
-        return $id;
+        return self::_firstLine(0 === $size ? '' : $ssh->readRange($path, 0, min($size, self::BYTES)));
+    }
+
+    /** The first line of the first BYTES of a file. */
+    private static function _firstLine(string $text): string
+    {
+        return explode("\n", $text, 2)[0];
+    }
+
+    /** Whether a first line is what a write that stopped early leaves: a part of an ID, or of the random text of _put(). */
+    private static function _isFree(string $line): bool
+    {
+        return 1 === preg_match('/\A-?[0-9a-f]{0,31}-?\z/', $line);
+    }
+
+    /**
+     * Writes the ID file of a store that shows no ID. With no .mntcheck it
+     * writes nothing: the disk is possibly not mounted.
+     *
+     * The ID that a store had is written only when the second copy has it. No
+     * other thing proves the store: when the share is off, each path of one
+     * machine shows the same local folder.
+     *
+     * @param FOGSSH      $ssh    a session of the node
+     * @param int         $nodeID the node
+     * @param string      $folder the folder on the node
+     * @param string|null $id     the ID that the store had. Null for a new one,
+     *                            and then the ID that is read back is stored
+     * @param callable|null $isProven tells whether the folder is still the one
+     *                            that the caller checked. It runs while the file
+     *                            is open (_put()), so its answer is for the
+     *                            folder that gets the ID
+     *
+     * @return string|null as look()
+     */
+    public static function ensure(FOGSSH $ssh, int $nodeID, string $folder, ?string $id = null, ?callable $isProven = null): ?string
+    {
+        $live = self::look($ssh, $folder);
+        if (in_array($live, [self::NO_ID, self::OTHER], true) && (null === $id || $id === self::copied($ssh, $folder))) {
+            self::_write($ssh, rtrim($folder, '/'), $id ?? self::_newId(), null !== $id, $isProven);
+            $live = self::look($ssh, $folder);
+        }
+        if (null === $id && null !== $live && self::isId($live)) {
+            StorePlaces::store($nodeID, $folder, $live);
+        }
+        return $live;
     }
 
     /**
@@ -220,7 +382,7 @@ final class StoreId extends FOGBase
      * (StoreUser), never for a reason to delete.
      *
      * A "false" is true only for what each side shows now. The caller must know
-     * that both disks are mounted.
+     * that both disks are mounted. A "true" does not say that they are.
      *
      * @param FOGSSH  $ssh       a session of the node of the folder
      * @param string  $folder    the folder that gets the probe file
@@ -237,8 +399,7 @@ final class StoreId extends FOGBase
         if (NodeWrites::active()) {
             return $nobody;
         }
-        // A name that no node was asked about before: NFS caches names.
-        $name = '/.fogstore-' . bin2hex(random_bytes(16));
+        $name = '/' . self::probeName();
         $probe = rtrim($folder, '/') . $name;
         $ask = static function (array $other) use ($name): ?bool {
             try {
@@ -261,7 +422,7 @@ final class StoreId extends FOGBase
         try {
             try {
                 $isRefused = true;
-                $stream = @fopen($ssh->sftpUrl($probe), 'x');
+                $stream = self::_open($ssh, $probe, 'x');
                 if (false === $stream) {
                     return $nobody;
                 }
@@ -270,7 +431,7 @@ final class StoreId extends FOGBase
                 $seen = array_map($ask, $others) + $seen;
                 $unseen = array_keys($seen, false, true);
                 if ([] !== $unseen) {
-                    usleep(self::PROBE_WAIT);
+                    usleep(self::$waitMicroseconds);
                 }
                 foreach ($unseen as $key) {
                     $seen[$key] = $ask($others[$key]);
@@ -285,100 +446,245 @@ final class StoreId extends FOGBase
     }
 
     /**
-     * Stores the ID that a folder of a node has now.
+     * The second copy of the ID.
      *
-     * @param int    $nodeID the node
-     * @param string $folder the FTP path of the folder
-     * @param string $id     the ID
+     * @param FOGSSH $ssh      a session of the node
+     * @param string $folder   the store
+     * @param bool   $isUnread is set to true when nobody can tell whether there
+     *                         is a copy, or what is in it
      *
-     * @return void
+     * @return string|null null when no ID can be read there
      */
-    public static function store(int $nodeID, string $folder, string $id): void
+    public static function copied(FOGSSH $ssh, string $folder, bool &$isUnread = false): ?string
     {
-        if (NodeWrites::active() || !self::isId($id)) {
-            return;
-        }
-        self::$DB->link()->prepare(
-            'INSERT INTO `imageStorePlaces` (`ispNodeID`, `ispPath`, `ispPathDigest`, `ispStoreID`, `ispCheckedTime`)'
-            . ' VALUES (?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE `ispPath` = VALUES(`ispPath`),'
-            . ' `ispStoreID` = VALUES(`ispStoreID`), `ispCheckedTime` = NOW()'
-        )->execute([$nodeID, $folder, self::_hash($folder), $id]);
-    }
-
-    /**
-     * The folders that have an ID, of disabled nodes too.
-     *
-     * @param string $id the ID
-     *
-     * @throws \LogicException on a storage node, which cannot read the table:
-     *                         an empty answer would read as "nobody has it"
-     *
-     * @return array[] each ['node' => int, 'path' => string]
-     */
-    public static function places(string $id): array
-    {
-        if (NodeWrites::active()) {
-            throw new \LogicException('Only the main server reads the places of a store');
-        }
-        $statement = self::$DB->link()->prepare(
-            'SELECT `ispNodeID`, `ispPath` FROM `imageStorePlaces` WHERE `ispStoreID` = ? ORDER BY `ispNodeID`, `ispID`'
-        );
-        $statement->execute([$id]);
-        $places = [];
-        foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            $places[] = ['node' => (int)$row['ispNodeID'], 'path' => (string)$row['ispPath']];
-        }
-        return $places;
-    }
-
-    /**
-     * Removes the record of a folder of a node.
-     *
-     * @param int    $nodeID the node
-     * @param string $folder the FTP path of the folder
-     *
-     * @return void
-     */
-    public static function remove(int $nodeID, string $folder): void
-    {
-        if (NodeWrites::active()) {
-            return;
-        }
-        self::$DB->link()->prepare(
-            'DELETE FROM `imageStorePlaces` WHERE `ispNodeID` = ? AND `ispPathDigest` = ?'
-        )->execute([$nodeID, self::_hash($folder)]);
-    }
-
-    /**
-     * One hash for each spelling of a folder, with its letter case.
-     */
-    private static function _hash(string $folder): string
-    {
-        return hash('sha256', implode('/', StorageNode::pathParts($folder)));
-    }
-
-    /**
-     * Writes into a file that exists. No rename: some servers refuse one over
-     * an existing name. "r+" never makes the file. It looks at the text again
-     * first, because another node or a person can have written since read(). A
-     * failed write is not reported: the caller reads the file again.
-     */
-    private static function _write(FOGSSH $ssh, string $path, string $text): void
-    {
+        $path = rtrim($folder, '/') . '/' . self::COPY;
+        $isUnread = true;
         try {
-            $stream = @fopen($ssh->sftpUrl($path), 'r+');
-            if (false === $stream) {
+            $file = self::_stat($ssh, $path);
+            $id = null !== $file && self::_isFile($file) ? self::_line($ssh, $path, $file) : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+        $isUnread = null === $file;
+        return self::isId($id) ? $id : null;
+    }
+
+    /**
+     * Writes the second copy of the ID of a store that shows this ID.
+     *
+     * @param FOGSSH $ssh    a session of the node
+     * @param string $folder the store
+     * @param string $id     its ID
+     *
+     * @return bool false when there is no copy now
+     */
+    public static function copy(FOGSSH $ssh, string $folder, string $id): bool
+    {
+        $path = rtrim($folder, '/') . '/' . self::COPY;
+        $isRight = static function () use ($ssh, $folder, $id): bool {
+            return $id === self::look($ssh, $folder);
+        };
+        try {
+            $file = self::_stat($ssh, $path);
+            if (NodeWrites::active() || null === $file) {
+                return false;
+            }
+            // In place: an unlink would take the copy of a share that is just back,
+            // and that can be the last proof of a store with no ID file.
+            if (self::_isFile($file) && self::_put($ssh, $path, 'r+', $id, $isRight, true)) {
+                return $id === self::copied($ssh, $folder);
+            }
+            // No file: nothing to remove, and "x+" never takes one that is there.
+            if ([] === $file || ($isRight() && self::_makeRoom($ssh, $path))) {
+                self::_put($ssh, $path, 'x+', $id, $isRight);
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
+        return $id === self::copied($ssh, $folder);
+    }
+
+    /**
+     * Writes the ID file, but never over a valid ID. It looks at the file again
+     * first, because another node can have written since look(). A folder with
+     * the name stays. A failed write is not reported: the caller reads the
+     * file again.
+     *
+     * @param bool          $isRepair the store had this ID, so its second copy
+     *                                must have it
+     * @param callable|null $isProven as ensure()
+     */
+    private static function _write(FOGSSH $ssh, string $folder, string $id, bool $isRepair, ?callable $isProven): void
+    {
+        $path = $folder . '/' . self::FILE;
+        $isRight = static function () use ($ssh, $folder, $id, $isRepair, $isProven): bool {
+            return self::NO_ID === self::look($ssh, $folder)
+                && (!$isRepair || $id === self::copied($ssh, $folder))
+                && (null === $isProven || $isProven());
+        };
+        try {
+            $file = self::_stat($ssh, $path);
+            if (true !== self::hasMountFile($ssh, $folder) || null === $file) {
                 return;
             }
-            $now = (string)stream_get_contents($stream, 65);
-            // The size too: a read that failed gives no text.
-            if (strlen($now) === (int)(fstat($stream)['size'] ?? -1) && self::_isFree($now) && 0 === fseek($stream, 0)) {
-                @fwrite($stream, $text);
+            if (self::_isFile($file) && (self::isId(self::_line($ssh, $path, $file)) || self::_put($ssh, $path, 'r+', $id, $isRight))) {
+                return;
             }
-            fclose($stream);
+            // No file, a link, or a file that does not open for writing.
+            if (self::_makeRoom($ssh, $path, true)) {
+                self::_put($ssh, $path, 'x+', $id, $isRight);
+            }
         } catch (\Throwable $e) {
             return;
         }
+    }
+
+    /**
+     * Removes what cannot be written in place: a link, or a file that does not
+     * open for writing. The unlink takes the link, not the file that it names. When a share comes back just before the
+     * unlink, its own file goes: that one step stays open.
+     *
+     * @param bool $keepsID whether a file with an ID stays: the share of a store
+     *                      can be back since the caller looked
+     *
+     * @return bool whether the name is free. A folder stays
+     */
+    private static function _makeRoom(FOGSSH $ssh, string $path, bool $keepsID = false): bool
+    {
+        $file = self::_stat($ssh, $path);
+        if ($keepsID && null !== $file && self::_isFile($file) && self::isId(self::_line($ssh, $path, $file))) {
+            return false;
+        }
+        $canGo = null !== $file && (self::_isFile($file) || self::_isFile($file, 0120000));
+        return [] === $file || ($canGo && $ssh->unlinkFile($path));
+    }
+
+    /**
+     * Whether a path is a file with this first line now.
+     *
+     * @phpstan-impure
+     */
+    private static function _shows(FOGSSH $ssh, string $path, string $line): bool
+    {
+        $file = self::_stat($ssh, $path);
+        return null !== $file && self::_isFile($file) && $line === self::_line($ssh, $path, $file);
+    }
+
+    /**
+     * Writes an ID into a file of the right store. The share of a store can go
+     * or come between any two steps, and then a path names another folder. An
+     * open file stays the same one. So a random text goes into it first. The ID
+     * follows only when the path shows this text both before and after the look
+     * at the store.
+     *
+     * A write can stop after any byte, and what is left must be no ID. So the
+     * random text starts with a dash: the old text below it can be an ID but for
+     * its first character. It ends with one too, until the last byte of the ID.
+     * A later pass fills the file.
+     *
+     * No rename: some servers refuse one over an existing name.
+     *
+     * @param string   $mode    "x+" for a new file: of two nodes, one makes it.
+     *                          "r+" for a file with no ID, never for a link: it
+     *                          would write into another file. It never makes the
+     *                          file
+     * @param callable $isRight tells whether the folder is the store
+     * @param bool     $isCopy  whether another ID in the file can go, when the
+     *                          folder is the store: for the second copy
+     *
+     * @return bool false when the file cannot be opened
+     */
+    private static function _put(FOGSSH $ssh, string $path, string $mode, string $id, callable $isRight, bool $isCopy = false): bool
+    {
+        $stream = self::_open($ssh, $path, $mode);
+        if (false === $stream) {
+            return false;
+        }
+        try {
+            $write = static function (string $text) use ($ssh, $stream, $path): void {
+                $ssh->within(static function () use ($stream, $text): bool {
+                    return 0 === @fseek($stream, 0) && strlen($text) === @fwrite($stream, $text);
+                }, false, $path);
+            };
+            if ('r+' === $mode) {
+                $now = self::_readOpen($ssh, $stream, $path);
+                // The share can be back since the caller looked, with a link.
+                $file = self::_stat($ssh, $path);
+                if (null === $now || null === $file || !self::_isFile($file)) {
+                    return true;
+                }
+                if (self::isId(self::_firstLine($now)) && !($isCopy && $isRight())) {
+                    return true;
+                }
+            }
+            $random = '-' . substr(self::_newId(), 2) . '-';
+            $write("$random\n");
+            if (self::_shows($ssh, $path, $random) && $isRight() && self::_shows($ssh, $path, $random)) {
+                $write($id);
+                // The account of another node reads it too.
+                $ssh->sftp_chmod($path, 0644);
+            } elseif ('x+' === $mode && self::_shows($ssh, $path, $random)) {
+                // Only the new file: the path can name another folder now.
+                $ssh->unlinkFile($path);
+            }
+        } finally {
+            fclose($stream);
+        }
+        return true;
+    }
+
+    /**
+     * The first BYTES of an open file.
+     *
+     * @param resource $stream the file, at its start
+     *
+     * @return string|null null when it cannot be read
+     */
+    private static function _readOpen(FOGSSH $ssh, $stream, string $path): ?string
+    {
+        return $ssh->within(static function () use ($stream): ?string {
+            $text = (string)@stream_get_contents($stream, self::BYTES);
+            // The size too: a read that failed gives no text.
+            return strlen($text) === min(self::BYTES, (int)(fstat($stream)['size'] ?? -1)) ? $text : null;
+        }, null, $path);
+    }
+
+    /**
+     * Opens a file on a node.
+     *
+     * @return resource|false
+     */
+    private static function _open(FOGSSH $ssh, string $path, string $mode)
+    {
+        return $ssh->within(static function () use ($ssh, $path, $mode) {
+            return @fopen($ssh->sftpUrl($path), $mode);
+        }, false, $path);
+    }
+
+    /**
+     * The time on the clock that dates the files of a folder: that of a file
+     * made just now. The clock of this server says nothing about it, and on a
+     * share it is not the clock of the node either.
+     *
+     * @param FOGSSH $ssh    a session of the node
+     * @param string $folder the folder
+     *
+     * @return int|null null when the folder takes no file
+     */
+    public static function clock(FOGSSH $ssh, string $folder): ?int
+    {
+        $file = rtrim($folder, '/') . '/' . self::probeName();
+        $stream = self::_open($ssh, $file, 'x');
+        if (false === $stream) {
+            return null;
+        }
+        fclose($stream);
+        try {
+            $stat = @$ssh->sftp_lstat($file);
+        } finally {
+            $ssh->unlinkFile($file);
+        }
+        return isset($stat['mtime']) ? (int)$stat['mtime'] : null;
     }
 
     /** Whether the server says that a path is a folder. */

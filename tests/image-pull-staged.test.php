@@ -853,6 +853,13 @@ $t->check(
     && is_file($root . '/elsewhere/b/k.img')
 );
 
+// The two ID files of an image store in the folder (#4177). The manifest never
+// has them.
+$ids = ['.fog-store-id' => 'MINE', 'sub/.fog-store-id' => 'MINE', '.fog-store-id.copy' => 'MINE', 'sub/.fog-store-id.copy' => 'MINE'];
+$scene($old + $ids, $new);
+$drive($job($new) + ['nested' => [], 'foreign' => Image::foreignPatterns([])], $new);
+$t->check('the child: the ID file of an image store is not deleted', $snapOf($new + $ids) === $live());
+
 // A symlink on the way to an inner image, and the pull has a file behind it,
 // or in its place.
 foreach (['a/own.img' => 'OWN', 'A/own.img' => 'OWN', 'a' => 'OWN'] as $path => $content) {
