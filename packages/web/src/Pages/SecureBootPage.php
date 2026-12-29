@@ -65,403 +65,590 @@ class SecureBootPage extends FOGPage
         $this->secureBoot();
     }
     /**
-     * Show the Secure Boot enrollment page.
+     * Show the Secure Boot page.
      *
-     * Displays the certificate fingerprint and links to the enrollment kit, so
-     * a technician has something to check the key against before trusting it
-     * on a machine. Nothing here is secret: the kit contains the public
-     * certificate only, which is the thing you are meant to distribute.
+     * Two open cards, the state of this server and the steps for a computer,
+     * then a card with the background in closed sections. Nothing here is
+     * secret: the kit contains the public certificate only, which is the thing
+     * you are meant to distribute.
      *
      * @return void
      */
     public function secureBoot()
     {
         $kitdir = FOG_WEB_DIR . DS . 'service/secureboot';
-        $certfile = $kitdir . DS . 'MOK.der';
-        $kiturl = rtrim(self::getSetting('FOG_WEB_ROOT'), '/')
-            . '/service/secureboot';
-        if (!file_exists($certfile)) {
+        if (!file_exists($kitdir . DS . 'MOK.der')) {
             // The installer generates a signing key by default, so reaching
             // here means it was declined with --no-secure-boot or generation
             // failed -- not that the admin simply never passed the flags.
             // Pointing them at the installer log is what actually helps.
             echo $this->_box(
-                _('Secure Boot'),
-                '<p>' . sprintf(
-                    '%s. %s <code>--no-secure-boot</code>, %s.',
-                    _('Secure Boot kernel signing is not configured on this server'),
-                    _('Unless it was declined with'),
-                    _(
-                        're-run the installer and check the installation log '
-                        . 'for a key generation or signing failure'
-                    )
+                _('This server'),
+                '<p>' . self::_strong(_('Not signed.')) . ' ' . self::_fill(
+                    _('This server does not sign its FOS kernels for Secure Boot. Unless you chose %s, run the installer again. Then look in the installation log for a key generation error or a signing error.'),
+                    self::_code('--no-secure-boot')
                 ) . '</p>',
                 ['color' => 'info']
             );
             return;
         }
-        // The SHA-256 of the DER bytes IS the certificate fingerprint, so no
-        // openssl round trip is needed to show the value a technician will
-        // compare against.
-        //
-        // Read through SecureBootState rather than computed here, so that the
-        // string on this page and the string each host's enrollment record is
-        // compared against are the same string by construction. They agreed
-        // when both were written out longhand; "they agree today" is not the
-        // same property as "they cannot disagree".
-        $fingerprint = SecureBootState::serverFingerprint();
-        // MokManager's own "View key" screen -- the only thing shown when
-        // enrolling from the PXE menu, which never runs fog-enroll-mok.sh --
-        // prints a SHA-1 fingerprint, not SHA-256. Show both so either
-        // enrollment route has a value on this page to check against.
-        $fingerprintSha1 = strtoupper(
-            implode(':', str_split(hash_file('sha1', $certfile), 2))
-        );
-        $body = '<p>' . sprintf(
-            '%s. %s.',
-            _('FOS kernels on this server are signed for UEFI Secure Boot'),
-            _(
-                'Each client needs this certificate enrolled once, by someone '
-                . 'physically at the machine'
-            )
-        ) . '</p>';
-        $body .= '<p><strong>' . _('Certificate SHA-256') . '</strong></p>';
-        $body .= '<pre>' . \Initiator::e($fingerprint) . '</pre>';
-        $body .= '<p>' . _(
-            'Check this value against what the enrollment tool shows before '
-            . 'confirming, whether the certificate reached the client on a '
-            . 'USB stick or over the network. That comparison is what stops '
-            . 'the wrong key being trusted.'
-        ) . '</p>';
-        $body .= '<p><strong>' . _('Certificate SHA-1') . '</strong></p>';
-        $body .= '<pre>' . \Initiator::e($fingerprintSha1) . '</pre>';
-        $body .= '<p>' . _(
-            'This is what MokManager\'s own View key screen shows after '
-            . 'enrolling from the PXE menu -- that route never runs the '
-            . 'script above, so check it against this value instead.'
-        ) . '</p>';
-        $body .= '<p><strong>' . _('Enrollment kit') . '</strong></p>';
-        $body .= '<p>' . _(
-            'For a live-USB enrollment, copy all three files onto a USB '
-            . 'stick, boot the client from a stock Ubuntu or Debian live '
-            . 'image with Secure Boot left ON, and run the launcher. No '
-            . 'firmware changes are needed.'
-        ) . '</p>';
-        $body .= '<ul>';
-        $kitfiles = ['MOK.der', 'fog-enroll-mok.sh', 'fog-enroll-mok.desktop'];
-        foreach ($kitfiles as $file) {
-            if (!file_exists($kitdir . DS . $file)) {
-                continue;
-            }
-            $body .= sprintf(
-                '<li><a href="%1$s/%2$s">%2$s</a></li>',
-                \Initiator::e($kiturl),
-                \Initiator::e($file)
-            );
-        }
-        $body .= '</ul>';
-        $body .= '<p>' . sprintf(
-            '%s <a href="%s" target="_blank">%s</a>.',
-            _(
-                'Full step-by-step instructions for this and for enrolling '
-                . 'straight from the PXE boot menu, with no USB stick, are '
-                . 'in the Secure Boot guide:'
-            ),
-            \Initiator::e('https://docs.fogproject.org/en/latest/secure-boot-signing'),
-            _('Secure Boot: signing FOS with your own key')
-        ) . '</p>';
-        echo $this->_box(_('Secure Boot'), $body, ['color' => 'info']);
-
-        // Automatic enrollment card, placed above the manual steps because it is
-        // the path that scales: it finishes on the client with nobody at the
-        // keyboard. Its one precondition -- Setup Mode -- is a firmware setting
-        // an admin has to know to look for, and stating it here is the only
-        // place they will see it before scheduling the task against a fleet.
-        $authvars = ['PK.auth', 'KEK.auth', 'db.auth'];
         $haveAuth = true;
-        foreach ($authvars as $file) {
+        foreach (['PK.auth', 'KEK.auth', 'db.auth'] as $file) {
             if (!file_exists($kitdir . DS . $file)) {
                 $haveAuth = false;
                 break;
             }
         }
-        if (!$haveAuth) {
-            // Reports the CONDITION, not a cause. This used to assert that
-            // efitools was missing, which is only one of three ways the blobs
-            // can be absent -- and the least likely on a server that has the
-            // package installed. A server with efitools present and PK/KEK on
-            // disk still got told to install efitools (GH-1266). The page
-            // cannot see which cause applied; the installer can, and now says
-            // so on every run, so this points there instead of guessing.
-            $auto = '<p>' . _(
-                'This server has not published the automatic Secure Boot '
-                . 'enrollment blobs (PK.auth, KEK.auth and db.auth), so '
-                . 'automatic enrollment is unavailable. There are three '
-                . 'reasons that happens:'
-            ) . '</p>';
-            $auto .= '<ul>';
-            $auto .= '<li>' . _(
-                'Secure Boot enrollment material is switched off for this '
-                . 'install, or no signing key is configured -- so no platform '
-                . 'keys were minted.'
-            ) . '</li>';
-            // One msgid with a placeholder rather than sentence fragments
-            // glued together: a translator needs the whole sentence to word it.
-            $auto .= '<li>' . sprintf(
-                _(
-                    'The %s package is not installed and could not be built '
-                    . 'from source.'
-                ),
-                '<code>efitools</code>'
-            ) . '</li>';
-            $auto .= '<li>' . _(
-                'Building the blobs failed.'
-            ) . '</li>';
-            $auto .= '</ul>';
-            $auto .= '<p>' . _(
-                'Re-run the installer and read what it prints under '
-                . '"Publishing Secure Boot variable updates" -- it names '
-                . 'which of the three applied here.'
-            ) . '</p>';
-            $auto .= '<p>' . _(
-                'The manual enrollment steps below are unaffected.'
-            ) . '</p>';
-            echo $this->_box(
-                _('Automatic enrollment (Setup/Custom Mode)'),
-                $auto,
-                ['color' => 'warning']
-            );
+        echo $this->_box(
+            _('This server'),
+            $this->_serverCard($kitdir, $haveAuth),
+            ['color' => 'info']
+        );
+        echo $this->_box(
+            _('Enroll a computer'),
+            $this->_enrollCard($haveAuth)
+        );
+        echo $this->_box(
+            _('More information'),
+            $this->_moreCard($haveAuth)
+        );
+    }
+    /**
+     * Card 1: the state of this server, the fingerprints and the kit.
+     *
+     * @param string $kitdir   the folder of the enrollment kit
+     * @param bool   $haveAuth whether the three .auth files are there
+     *
+     * @return string
+     */
+    private function _serverCard(string $kitdir, bool $haveAuth): string
+    {
+        $out = '<p>' . self::_badge('success', _('Signed')) . ' ' . self::_fill(
+            _('This server signs its FOS kernels for UEFI Secure Boot. Each computer must trust the certificate of this server one time.')
+        ) . '</p><p>';
+        if ($haveAuth) {
+            $out .= self::_badge('success', _('Ready')) . ' '
+                . self::_fill(_('Automatic enrollment is ready.'));
         } else {
-            $auto = '<p>' . sprintf(
-                '%s. %s.',
-                _(
-                    'Clients in Setup Mode can be enrolled by scheduling the '
-                    . '"Enroll Secure Boot" task -- no USB stick, no live image, '
-                    . 'no MOK Manager screen and no password'
-                ),
-                _('The task finishes on the client with nobody at the keyboard')
-            ) . '</p>';
-            $auto .= '<p><strong>'
-                . _('What Setup Mode means (firmware usually calls it "Custom")')
-                . '</strong></p>';
-            // Named both ways deliberately. "Setup Mode" is the UEFI spec's term
-            // and the one the SetupMode variable uses, but Dell, HP, Lenovo and
-            // AMI menus almost all label it "Custom" -- so an admin searching
-            // their own firmware for "Setup Mode" does not find it.
-            $auto .= '<p>' . _(
-                'Setup Mode -- shown as "Custom" or "Custom mode" in most '
-                . 'firmware menus -- is the state a machine is in when its '
-                . 'platform key has been cleared, and it is the only state in '
-                . 'which these databases can be written. Turning Secure Boot OFF '
-                . 'is not the same thing and does not help: a machine with Secure '
-                . 'Boot disabled still has a platform key, and still refuses the '
-                . 'write. Look for "Custom mode", "Erase all Secure Boot '
-                . 'settings" or "Clear Secure Boot keys" in the firmware.'
-            ) . '</p>';
-            $auto .= '<p>' . _(
-                'That is one visit to the firmware screen per machine, once, '
-                . 'and it can be the same visit that turns Secure Boot on '
-                . 'afterward.'
-            ) . '</p>';
-            $auto .= '<p><strong>' . _('What gets enrolled') . '</strong></p>';
-            $auto .= '<p>' . _(
-                'This server becomes the platform owner, so Microsoft\'s '
-                . 'published CA certificates are enrolled alongside FOG\'s own. '
-                . 'That is not optional: Microsoft signs the shim in FOG\'s own '
-                . 'Secure Boot PXE chain, so a database without it would stop '
-                . 'this server from booting the very clients it enrolled, as '
-                . 'well as breaking Windows.'
-            ) . '</p>';
-            $auto .= '<p>' . _(
-                'Clients already enforcing Secure Boot cannot run this task -- '
-                . 'they will not boot FOS in the first place. Use the manual '
-                . 'steps below for those.'
-            ) . '</p>';
-            echo $this->_box(
-                _('Automatic enrollment (Setup/Custom Mode)'),
-                $auto,
-                ['color' => 'success']
+            $out .= self::_badge('warning', _('Not ready')) . ' '
+                . self::_fill(_('Automatic enrollment is not ready. You can still enroll a computer by hand. See "Why automatic enrollment is not ready" below.'));
+        }
+        $out .= '</p>';
+        // Read through SecureBootState rather than computed here, so that the
+        // string on this page and the string each host's enrollment record is
+        // compared against are the same string by construction.
+        $out .= self::_copyField(
+            'secureboot-sha256',
+            _('Certificate fingerprint, SHA-256.'),
+            _('The USB script shows this value.'),
+            SecureBootState::serverFingerprint()
+        );
+        // MokManager's "View key" screen prints SHA-1, not SHA-256.
+        $out .= self::_copyField(
+            'secureboot-sha1',
+            _('Certificate fingerprint, SHA-1.'),
+            _('The blue MOK Manager screen shows this value under "View key".'),
+            strtoupper(
+                implode(':', str_split(hash_file('sha1', $kitdir . DS . 'MOK.der'), 2))
+            )
+        );
+        $out .= self::_warning(
+            _('Compare the fingerprint before you confirm a key on a computer.'),
+            self::_fill(_('If it is not the same as here, do not confirm. This check stops you from trusting the wrong key, from a USB stick and from the network.'))
+        );
+        $kiturl = rtrim(self::getSetting('FOG_WEB_ROOT'), '/')
+            . '/service/secureboot';
+        $kitfiles = [
+            'MOK.der' => _('%s (the certificate)'),
+            'fog-enroll-mok.sh' => _('%s (the USB script)'),
+            'fog-enroll-mok.desktop' => _('%s (starts the script)')
+        ];
+        $links = [];
+        foreach ($kitfiles as $file => $text) {
+            if (!file_exists($kitdir . DS . $file)) {
+                continue;
+            }
+            $links[] = self::_fill(
+                $text,
+                '<a href="' . \Initiator::e($kiturl . '/' . $file) . '">'
+                . self::_code($file) . '</a>'
             );
         }
 
-        // Second card: the actual procedure. The card above answers "is this
-        // configured and what is the key", which is the reference half. Full
-        // per-client steps for both enrollment routes live in the linked guide
-        // now rather than being duplicated here -- this card is the summary
-        // and the gotchas that matter regardless of which route is used.
-        $steps = '<p>' . _(
-            'Signing is already done on this server. The remaining work is '
-            . 'per-client and has to be done by someone at the machine -- that '
-            . 'is what makes enrollment a deliberate act rather than something '
-            . 'a server can do to a client remotely.'
-        ) . '</p>';
-        $steps .= '<p>' . _(
-            'Two routes are covered in the guide linked above: a live USB '
-            . 'with the kit above, or PXE-booting the client and choosing '
-            . 'Enroll Secure Boot Key, which now fetches MOK.der over the '
-            . 'network on its own, with no USB stick needed.'
-        ) . '</p>';
-        $steps .= '<p>' . _(
-            'Secure Boot does not need to be enabled on a client to enroll '
-            . 'its key -- either route works the same way with it off, '
-            . 'which lets you stage enrollment fleet-wide before ever '
-            . 'turning it on.'
-        ) . '</p>';
-        $steps .= '<p>' . _(
-            'The Enroll Secure Boot task type does all of this for you: '
-            . 'schedule it against a host or a group from Task Scheduling '
-            . 'and the client boots FOS, which stages the request itself -- '
-            . 'or enrolls outright with nothing to confirm, if the machine is '
-            . 'in Setup Mode. The Enroll Secure Boot Key menu item stays for '
-            . 'answering a pending request by hand, or for enrolling from '
-            . 'local media on a machine FOS cannot boot.'
-        ) . '</p>';
-        $steps .= '<p>' . _(
-            'Whichever route is used, MokManager -- the blue enrollment '
-            . 'screen -- has its own timeouts FOG cannot change: it gives '
-            . 'up and boots normally if nothing is pressed within about 10 '
-            . 'seconds of appearing, and reboots if left idle partway '
-            . 'through for a few minutes. Be at the console before '
-            . 'starting.'
-        ) . '</p>';
-        $steps .= '<p><strong>' . _('To PXE boot with Secure Boot on')
-            . '</strong></p>';
-        $steps .= '<p>' . sprintf(
-            '%s <code>secureboot/snponly-shimx64.efi</code>. %s.',
-            _('Point your DHCP boot filename at'),
-            _(
-                'That is the signed chain staged by the installer; the default '
-                . 'boot file is unsigned and a Secure Boot client will refuse it. '
-                . 'This applies to HTTP netboot and to HTTPS netboot with a '
-                . 'publicly-issued certificate -- see below for a private CA'
+        return $out . '<p>' . self::_strong(_('Downloads:')) . ' '
+            . implode(', ', $links) . '</p>';
+    }
+    /**
+     * Card 2: the steps for a computer.
+     *
+     * @param bool $haveAuth whether the three .auth files are there
+     *
+     * @return string
+     */
+    private function _enrollCard(bool $haveAuth): string
+    {
+        return '<p>' . self::_fill(
+            _('A computer needs this one time. Choose the way by the state of its firmware.')
+        ) . '</p>'
+            . ($haveAuth ? $this->_setupModeWay() : '')
+            . $this->_attendedWay()
+            . self::_warning(
+                _('Before you start a computer from the network with Secure Boot on, check the DHCP boot file.'),
+                self::_fill(
+                    _('It must be the shim, %1$s. The file %2$s is signed only by this server, so a computer that does not have this server\'s certificate in %3$s refuses it. When FOG runs your DHCP server, FOG sets the file. For arm64, and for HTTPS netboot with a private CA, see "DHCP boot files for Secure Boot" below.'),
+                    self::_code('secureboot/snponly-shimx64.efi'),
+                    self::_code('snponly.efi'),
+                    self::_code('db')
+                )
             )
-        ) . '</p>';
-        // Two signed chains are staged, mirroring the snponly/ipxe choice
-        // every non-Secure-Boot install already has. shim resolves its second
-        // stage from its OWN filename, so switching chains is purely a DHCP
-        // change -- there is nothing to rename server-side. Documented here
-        // because a site whose firmware SNP is broken otherwise has no way to
-        // know a fallback exists.
-        $steps .= '<p>' . sprintf(
-            '%s <code>secureboot/ipxe-shimx64.efi</code> %s.',
-            _(
-                'If that chain loads but the network never comes up, the '
-                . 'firmware\'s own UEFI network stack is at fault. Point the '
-                . 'boot filename at'
-            ),
-            _(
-                'instead, which uses iPXE\'s built-in NIC drivers rather than '
-                . 'the firmware\'s. Arm64 clients use the files under '
-                . 'secureboot/arm64-efi/'
+            . '<p>' . self::_fill(
+                _('All steps are in the guide: %s'),
+                '<a href="https://docs.fogproject.org/en/latest/secure-boot-signing" target="_blank">'
+                . \Initiator::e(_('Secure Boot: signing FOS with your own key')) . '</a>'
+            ) . '</p>';
+    }
+    /**
+     * The steps for a computer in Setup Mode.
+     *
+     * @return string
+     */
+    private function _setupModeWay(): string
+    {
+        // "Custom mode" beside "Setup Mode" deliberately: the second is the
+        // UEFI spec's term, but Dell, HP, Lenovo and AMI menus almost all show
+        // the first, so an admin who looks for "Setup Mode" does not find it.
+        return self::_heading(_('The computer is in Setup Mode'))
+            . '<p>' . self::_fill(
+                _('Nobody has to confirm anything at the computer. You need no USB stick and no password, and no blue screen opens.')
+            ) . '</p>'
+            . self::_list('ol', [
+                self::_fill(_('If the disk uses BitLocker, save the recovery key first. New Secure Boot keys can start BitLocker recovery.')),
+                self::_fill(_('Open the firmware of the computer and put it in Setup Mode. Most firmware calls this "Custom mode". If the firmware can remove only the platform key (PK), for example with "Reset to Setup Mode", use that. "Erase all Secure Boot settings" or "Clear Secure Boot keys" also deletes the keys of the maker, and FOG cannot bring them back.')),
+                self::_fill(_('Schedule the task "Enroll Secure Boot" for the host or the group.')),
+                self::_fill(_('The computer starts FOS, enrolls the keys and finishes. Secure Boot can turn on at the next start. If it does not, turn it on in the firmware.'))
+            ])
+            . self::_warning(
+                _('Secure Boot off is not Setup Mode.'),
+                self::_fill(_('A computer with Secure Boot off still has its platform key and refuses the new keys. The task then only makes a request, and someone must confirm it at the computer.'))
+            );
+    }
+    /**
+     * The steps for a computer that is not in Setup Mode.
+     *
+     * @return string
+     */
+    private function _attendedWay(): string
+    {
+        $starts = self::_list('ul', [
+            self::_strong(_('Secure Boot is off:')) . ' '
+                . self::_fill(_('schedule the task "Enroll Secure Boot" for the host or the group. Write down the one-time password that the computer shows. Let the computer start from the network again.')),
+            self::_strong(_('From the boot menu:')) . ' '
+                . self::_fill(_('open "Secure Boot Enrollment" and choose "Enroll Secure Boot Key (MOK attended setup)". It gets the certificate over the network.')),
+            self::_strong(_('With a USB stick:')) . ' '
+                . self::_fill(_('see "Enroll with a USB stick" below.'))
+        ]);
+
+        return self::_heading(_('The computer is not in Setup Mode'))
+            . '<p>' . self::_fill(
+                _('Someone must be at the computer. Secure Boot can be on or off.')
+            ) . '</p>'
+            . self::_list('ol', [
+                self::_fill(_('Set the DHCP boot file to the shim first (see below), also when Secure Boot is off. Without the shim, the blue screen does not open after the task.')),
+                self::_fill(_('Start the enrollment in one of these ways:')) . $starts,
+                self::_fill(
+                    _('The blue MOK Manager screen opens. Press a key at once. Choose "Enroll MOK". After the boot menu, choose "Enroll key from disk" and %s.'),
+                    self::_code('MOK.der')
+                ),
+                self::_fill(_('Open "View key" and compare the fingerprint with this page.')),
+                self::_fill(_('Choose "Continue" and "Yes". Enter the one-time password if the screen asks for it. Restart.'))
+            ])
+            . self::_warning(
+                _('Be at the computer before you start.'),
+                self::_fill(_('The blue screen closes after about 10 seconds with no key, and the computer starts without the new key. The request is then gone, and you must make it again. The screen also restarts the computer after a few minutes with no input. FOG cannot change these times.'))
             )
-        ) . '</p>';
-        // This used to say Secure Boot PXE and HTTPS were mutually exclusive,
-        // because downloadipxesecureboot() skipped the staging entirely on an
-        // HTTPS install. It no longer does, and the claim was wrong even then:
-        // upstream iPXE defines CROSSCERT unconditionally, so its signed
-        // binaries validate a publicly-issued certificate with no rebuild and
-        // no embedded CA. Only a private CA forces a choice, and the answer
-        // there is to leave netboot on HTTP -- which has nothing to do with
-        // whether a signed chain is available. See downloadipxesecureboot().
-        //
-        // Stated rather than detected: the web request's own scheme says nothing
-        // about the install's $httpproto or its netboot protocol, so guessing
-        // here would be worse than telling the admin what to check.
-        //
-        // The private-CA case used to be left implicit here, and the advice
-        // above then pointed those sites at a chain that cannot fetch
-        // boot.php: upstream's signed iPXE carries no TRUST=, so it fails
-        // with ipxe.org/0216eb8f. The installer stopped handing it out in
-        // that mode (_sbChainReachesBoot, GH-2064); this says the same.
-        $steps .= '<p>' . _(
-            'These binaries are staged on every install, HTTPS included. An '
-            . 'HTTPS web interface has no bearing on netboot, which has its own '
-            . 'protocol setting. HTTPS netboot only needs a rebuilt iPXE when '
-            . 'the certificate comes from a private CA -- a publicly-issued one '
-            . 'on an FQDN needs no rebuild and keeps the signed shim.'
-        ) . '</p>';
+            . self::_warning(
+                _('Secure Boot is already on, and the computer does not trust this server?'),
+                self::_fill(
+                    _('The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See "HTTPS netboot with a certificate from a private CA" below.'),
+                    self::_code('secureboot-local/')
+                )
+            );
+    }
+    /**
+     * Card 3: the background, each part in a closed section.
+     *
+     * @param bool $haveAuth whether the three .auth files are there
+     *
+     * @return string
+     */
+    private function _moreCard(bool $haveAuth): string
+    {
         // The installer stages secureboot-local/ (Microsoft's shim in front of
         // this server's own signed loader) when the iPXE rebuild with the CA is
         // on and the loader was signed (#2441). Its shim is the file this page
         // keys on: the directory is made only after the loader is signed, and
         // it is removed when the rebuild is turned off, so the file's presence
         // says the chain is really there. Read from the TFTP root setting, as
-        // the PXE Health page does. With no such file the text below is the
-        // pre-#2441 guidance.
+        // the PXE Health page does.
         $tftproot = rtrim(trim((string)self::getSetting('FOG_TFTP_ROOT_DIR')), '/');
-        $localchain = '' !== $tftproot && is_file(
-            $tftproot . '/secureboot-local/snponly-shimx64.efi'
+        $staged = static function (string $file) use ($tftproot): bool {
+            return '' !== $tftproot
+                && is_file($tftproot . '/secureboot-local/' . $file);
+        };
+        $localchain = $staged('snponly-shimx64.efi');
+        // arm64 is staged only when the rebuild made its loader, so its own
+        // shim is checked; otherwise arm64 keeps the TFTP-root loader, as DHCP
+        // and PXE Health do.
+        $arm64local = $staged('arm64-efi/snponly-shimaa64.efi');
+
+        return ($haveAuth ? '' : $this->_whyNotReady())
+            . $this->_usbSection()
+            . $this->_setupModeSection()
+            . $this->_attendedSection()
+            . self::_section(
+                _('DHCP boot files for Secure Boot'),
+                $this->_bootFiles($localchain, $arm64local, $staged)
+            )
+            . self::_section(
+                _('HTTPS netboot with a certificate from a private CA'),
+                $this->_privateCa($localchain, $arm64local)
+            );
+    }
+    /**
+     * Why the .auth files can be absent.
+     *
+     * Reports the CONDITION, not a cause (GH-1266). The page cannot see which
+     * cause applied; the installer can, and says so on every run, so this
+     * points there instead of guessing.
+     *
+     * @return string
+     */
+    private function _whyNotReady(): string
+    {
+        return self::_section(
+            _('Why automatic enrollment is not ready'),
+            '<p>' . self::_fill(
+                _('The files %1$s, %2$s and %3$s are not on this server. There are three possible reasons:'),
+                self::_code('PK.auth'),
+                self::_code('KEK.auth'),
+                self::_code('db.auth')
+            ) . '</p>'
+            . self::_list('ul', [
+                self::_fill(_('The enrollment material is off for this installation, or there is no signing key. So the installer made no platform keys.')),
+                self::_fill(
+                    _('The package %s is not installed, and the installer could not build it from source.'),
+                    self::_code('efitools')
+                ),
+                self::_fill(_('The installer could not build the files.'))
+            ])
+            . '<p>' . self::_fill(
+                _('Run the installer again. Read what it prints under "Publishing Secure Boot variable updates". It names the reason.')
+            ) . '</p>'
         );
+    }
+    /**
+     * The steps with a USB stick.
+     *
+     * @return string
+     */
+    private function _usbSection(): string
+    {
+        return self::_section(
+            _('Enroll with a USB stick'),
+            self::_list('ol', [
+                self::_fill(_('Put a normal Ubuntu or Debian live image on a USB stick. Copy all three files from "Downloads" to the same stick.')),
+                self::_fill(_('Start the computer from the stick. Leave Secure Boot on. You do not have to change the firmware.')),
+                self::_fill(
+                    _('Run %s from the stick. Compare the fingerprint that it shows with the SHA-256 on this page. Choose a one-time password when the script asks.'),
+                    self::_code('fog-enroll-mok.desktop')
+                ),
+                self::_fill(_('Restart, confirm the key on the blue screen, and enter that password. If the blue screen does not open, start from the same stick again, or from the network with the shim. A start of Windows does not open it.'))
+            ])
+        );
+    }
+    /**
+     * What Setup Mode is, and which keys FOG enrolls.
+     *
+     * @return string
+     */
+    private function _setupModeSection(): string
+    {
+        return self::_section(
+            _('What Setup Mode is, and which keys FOG enrolls'),
+            '<p>' . self::_fill(
+                _('A computer is in Setup Mode when its platform key is cleared. Most firmware shows this as "Custom" or "Custom mode". Only then can FOG write the Secure Boot keys.')
+            ) . '</p><p>' . self::_fill(
+                _('You open the firmware one time for each computer. On many computers you can turn Secure Boot on in the same visit. It takes effect after the enrollment.')
+            ) . '</p><p>' . self::_fill(
+                _('This server then becomes the owner of the platform. FOG enrolls the certificates of Microsoft together with its own. You cannot leave them out. Microsoft signs the shim, the first file that FOG starts with Secure Boot on. Without these certificates, neither FOG nor Windows can start on the computer with Secure Boot on.')
+            ) . '</p>'
+        );
+    }
+    /**
+     * Why someone must be at the computer.
+     *
+     * @return string
+     */
+    private function _attendedSection(): string
+    {
+        return self::_section(
+            _('Why someone must be at the computer'),
+            '<p>' . self::_fill(
+                _('The signing on this server is done. What is left is one step for each computer. Someone at the computer must confirm it, so a server cannot make a computer trust a key from a distance. Only a computer in Setup Mode needs no confirmation.')
+            ) . '</p><p>' . self::_fill(
+                _('Secure Boot can be off when you enroll the key. So you can enroll all computers first, and turn Secure Boot on later.')
+            ) . '</p><p>' . self::_fill(
+                _('Use "Enroll Secure Boot Key (MOK attended setup)" in the boot menu to answer a request that waits, or for a computer that cannot start FOS. It can also read the certificate from a USB stick.')
+            ) . '</p>'
+        );
+    }
+    /**
+     * The DHCP boot files.
+     *
+     * Two signed chains are staged, mirroring the snponly/ipxe choice every
+     * other install has. shim resolves its second stage from its OWN filename,
+     * so switching chains is purely a DHCP change.
+     *
+     * @param bool     $localchain whether secureboot-local/ is staged
+     * @param bool     $arm64local whether it has the arm64 shim
+     * @param callable $staged     whether a file is in secureboot-local/
+     *
+     * @return string
+     */
+    private function _bootFiles(
+        bool $localchain,
+        bool $arm64local,
+        callable $staged
+    ): string {
+        $rows = [
+            [
+                self::_fill(_('HTTP netboot, or HTTPS netboot with a public certificate')),
+                self::_code('secureboot/snponly-shimx64.efi'),
+                self::_code('secureboot/arm64-efi/snponly-shimaa64.efi')
+            ],
+            [
+                self::_fill(_('The same, when the boot file loads but the network does not start')),
+                self::_code('secureboot/ipxe-shimx64.efi'),
+                self::_code('secureboot/arm64-efi/ipxe-shimaa64.efi')
+            ]
+        ];
+        $private = self::_fill(_('HTTPS netboot with a private CA'));
         if ($localchain) {
-            // arm64 is staged only when the rebuild made its loader, so its
-            // own shim is checked; otherwise arm64 keeps the TFTP-root loader,
-            // as DHCP and PXE Health do.
-            $arm64local = is_file(
-                $tftproot . '/secureboot-local/arm64-efi/snponly-shimaa64.efi'
-            );
-            // One msgid, with the file names passed in as %s: the markup stays
-            // out of the translation and the sentence is translated whole.
-            $steps .= '<p>' . sprintf(
-                _(
-                    'With HTTPS netboot and a private CA, do not use the '
-                    . 'secureboot/ chain: upstream\'s signed iPXE cannot trust '
-                    . 'that CA and stops at the boot menu with "Permission '
-                    . 'denied". This server stages its own chain for that '
-                    . 'case. Point the boot filename at %1$s instead (arm64: '
-                    . '%2$s). Microsoft\'s signed shim loads the iPXE that '
-                    . 'carries your CA. A Secure Boot client needs this '
-                    . 'server\'s MOK enrolled, or this server\'s certificate in '
-                    . 'db when the machine is in Setup Mode.'
-                ),
-                '<code>secureboot-local/snponly-shimx64.efi</code>',
-                $arm64local
-                    ? '<code>secureboot-local/arm64-efi/snponly-shimaa64.efi</code>'
-                    : '<code>arm64-efi/snponly.efi</code>'
-            );
-            // No arm64 shim staged: arm64 gets FOG's loader with no shim in
-            // front of it, and firmware never reads MokList, so say so.
-            if (!$arm64local) {
-                $steps .= ' ' . _(
-                    'arm64 has no shim here, so a Secure Boot arm64 client '
-                    . 'needs this server\'s certificate in db; the MOK alone '
-                    . 'is not enough.'
-                );
-            }
-            // The ipxe-stem alternative is offered only when its shims are
-            // staged in the same shape as the snponly ones above: each shim
-            // is staged only beside its own loader, and a bare loader would
-            // contradict the shim sentence. The rebuild makes both stems, so
-            // this is the normal case.
-            $ipxelocal = is_file($tftproot . '/secureboot-local/ipxe-shimx64.efi');
-            $ipxearmlocal = is_file(
-                $tftproot . '/secureboot-local/arm64-efi/ipxe-shimaa64.efi'
-            );
-            if ($ipxelocal && $ipxearmlocal === $arm64local) {
-                $steps .= ' ' . sprintf(
-                    _('If the network never comes up, use %1$s instead (arm64: %2$s).'),
-                    '<code>secureboot-local/ipxe-shimx64.efi</code>',
+            $rows[] = [
+                $private,
+                self::_code('secureboot-local/snponly-shimx64.efi'),
+                self::_code(
                     $arm64local
-                        ? '<code>secureboot-local/arm64-efi/ipxe-shimaa64.efi</code>'
-                        : '<code>arm64-efi/ipxe.efi</code>'
-                );
+                    ? 'secureboot-local/arm64-efi/snponly-shimaa64.efi'
+                    : 'arm64-efi/snponly.efi'
+                )
+            ];
+            // The ipxe-stem alternative is offered only when its shims are
+            // staged in the same shape as the snponly ones above: each shim is
+            // staged only beside its own loader. The rebuild makes both stems,
+            // so this is the normal case.
+            $ipxelocal = $staged('ipxe-shimx64.efi');
+            $ipxearmlocal = $staged('arm64-efi/ipxe-shimaa64.efi');
+            if ($ipxelocal && $ipxearmlocal === $arm64local) {
+                $rows[] = [
+                    self::_fill(_('The same, when the network does not start')),
+                    self::_code('secureboot-local/ipxe-shimx64.efi'),
+                    self::_code(
+                        $arm64local
+                        ? 'secureboot-local/arm64-efi/ipxe-shimaa64.efi'
+                        : 'arm64-efi/ipxe.efi'
+                    )
+                ];
             }
-            $steps .= '</p>';
         } else {
-            $steps .= '<p>' . sprintf(
-                _(
-                    'With HTTPS netboot and a private CA, do not use the '
-                    . 'secureboot/ chain: upstream\'s signed iPXE cannot trust '
-                    . 'that CA and stops at the boot menu with "Permission '
-                    . 'denied". Point the boot filename at %1$s in the TFTP '
-                    . 'root instead (arm64: %2$s). The rebuilt iPXE carries '
-                    . 'your CA and is signed with this server\'s key, so a '
-                    . 'Secure Boot client needs this server\'s MOK enrolled '
-                    . 'before it can netboot.'
-                ),
-                '<code>snponly.efi</code>',
-                '<code>arm64-efi/snponly.efi</code>'
+            $dbonly = _('%1$s (only with the certificate of this server in %2$s)');
+            $rows[] = [
+                $private,
+                self::_fill($dbonly, self::_code('snponly.efi'), self::_code('db')),
+                self::_fill($dbonly, self::_code('arm64-efi/snponly.efi'), self::_code('db'))
+            ];
+        }
+        $body = '';
+        foreach ($rows as $row) {
+            $body .= '<tr><td>' . implode('</td><td>', $row) . '</td></tr>';
+        }
+
+        return '<div class="table-responsive"><table class="table">'
+            . '<thead><tr><th>' . \Initiator::e(_('When')) . '</th>'
+            . '<th>x64</th><th>arm64</th></tr></thead>'
+            . '<tbody>' . $body . '</tbody></table></div>'
+            . '<p>' . self::_fill(
+                _('The second file of each pair uses the network drivers of iPXE. The first one uses the network driver of the firmware.')
+            ) . '</p><p>' . self::_fill(
+                _('The installer puts these files on each server, also with an HTTPS web interface. The web interface and netboot have separate protocol settings. A public certificate on a full host name needs no other iPXE.')
+            ) . '</p>';
+    }
+    /**
+     * HTTPS netboot with a certificate from a private CA.
+     *
+     * Upstream's signed iPXE carries no TRUST=, so it fails with
+     * ipxe.org/0216eb8f. A file with no shim in front of it needs the
+     * certificate in db: the firmware never reads the MOK list.
+     *
+     * @param bool $localchain whether secureboot-local/ is staged
+     * @param bool $arm64local whether it has the arm64 shim
+     *
+     * @return string
+     */
+    private function _privateCa(bool $localchain, bool $arm64local): string
+    {
+        $out = '<p>' . self::_fill(
+            _('Do not use the files in %s. Their iPXE cannot trust a private CA. It stops at the boot menu with "Permission denied".'),
+            self::_code('secureboot/')
+        ) . '</p>';
+        if (!$localchain) {
+            return $out . '<p>' . self::_fill(
+                _('This server has no files with a shim for this case. Run the installer with %1$s. It makes the folder %2$s, or it says why it cannot. Without that folder, only the files in the main TFTP folder can have your CA, and a computer with Secure Boot on starts them only when the certificate of this server is in %3$s. The MOK list is not enough.'),
+                self::_code('--rebuild-ipxe-with-my-ca'),
+                self::_code('secureboot-local/'),
+                self::_code('db')
             ) . '</p>';
         }
-        echo $this->_box(_('What to do next'), $steps);
+        $out .= '<p>' . self::_fill(
+            _('This server has its own files for this case. The shim of Microsoft starts the iPXE that has your CA. The computer needs the key of this server first. It is in the MOK list, or in %s when the computer was enrolled in Setup Mode.'),
+            self::_code('db')
+        ) . '</p>';
+        if (!$arm64local) {
+            $out .= '<p>' . self::_fill(
+                _('There is no shim for arm64 here. An arm64 computer with Secure Boot on needs the certificate of this server in %s. The MOK list is not enough.'),
+                self::_code('db')
+            ) . '</p>';
+        }
+
+        return $out;
+    }
+    /**
+     * A translated text, escaped, with markup in the place of each %s.
+     *
+     * @param string $text    the translated text
+     * @param string ...$html the markup for each placeholder
+     *
+     * @return string
+     */
+    private static function _fill(string $text, string ...$html): string
+    {
+        return vsprintf(\Initiator::e($text), $html);
+    }
+    /**
+     * A file name or another value that a user types or reads.
+     *
+     * @param string $value the value
+     *
+     * @return string
+     */
+    private static function _code(string $value): string
+    {
+        return '<code>' . \Initiator::e($value) . '</code>';
+    }
+    /**
+     * A translated text in bold.
+     *
+     * @param string $text the translated text
+     *
+     * @return string
+     */
+    private static function _strong(string $text): string
+    {
+        return '<strong>' . \Initiator::e($text) . '</strong>';
+    }
+    /**
+     * The title of one way to enroll.
+     *
+     * @param string $text the translated title
+     *
+     * @return string
+     */
+    private static function _heading(string $text): string
+    {
+        return '<h5 class="mt-4">' . \Initiator::e($text) . '</h5>';
+    }
+    /**
+     * A state badge.
+     *
+     * @param string $color success or warning
+     * @param string $text  the translated state
+     *
+     * @return string
+     */
+    private static function _badge(string $color, string $text): string
+    {
+        return '<span class="badge text-bg-' . $color . '">'
+            . \Initiator::e($text) . '</span>';
+    }
+    /**
+     * A list.
+     *
+     * @param string   $tag   ol or ul
+     * @param string[] $items the markup of each item
+     *
+     * @return string
+     */
+    private static function _list(string $tag, array $items): string
+    {
+        return '<' . $tag . '><li>' . implode('</li><li>', $items)
+            . '</li></' . $tag . '>';
+    }
+    /**
+     * A warning. It stays outside of the closed sections.
+     *
+     * @param string $lead the translated bold text
+     * @param string $html the rest, as markup
+     *
+     * @return string
+     */
+    private static function _warning(string $lead, string $html): string
+    {
+        return '<div class="alert alert-warning">' . self::_strong($lead)
+            . ' ' . $html . '</div>';
+    }
+    /**
+     * A closed section. The native element, because a collapsed AdminLTE card
+     * does not open after FOG's own navigation.
+     *
+     * @param string $title the translated title
+     * @param string $html  the markup of the section
+     *
+     * @return string
+     */
+    private static function _section(string $title, string $html): string
+    {
+        return '<details class="mb-3"><summary>' . \Initiator::e($title)
+            . '</summary><div class="mt-2">' . $html . '</div></details>';
+    }
+    /**
+     * A read-only value with a Copy button (fog.secureboot.list.js).
+     *
+     * @param string $id    the ID of the field
+     * @param string $label the translated label
+     * @param string $help  the translated help text
+     * @param string $value the value
+     *
+     * @return string
+     */
+    private static function _copyField(
+        string $id,
+        string $label,
+        string $help,
+        string $value
+    ): string {
+        return '<div class="mb-3">'
+            . '<label class="form-label fw-bold" for="' . $id . '">'
+            . \Initiator::e($label) . '</label>'
+            . '<div class="input-group">'
+            . '<input type="text" class="form-control font-monospace" id="' . $id . '"'
+            . ' readonly value="' . \Initiator::e($value) . '">'
+            . '<button type="button" class="btn btn-outline-secondary secureboot-copy"'
+            . ' data-field="' . $id . '"'
+            . ' data-copied="' . \Initiator::e(_('Copied.')) . '"'
+            . ' data-copy-failed="' . \Initiator::e(_('Could not copy. Select and copy the value manually.')) . '">'
+            . \Initiator::e(_('Copy')) . '</button></div>'
+            . '<div class="form-text">' . \Initiator::e($help) . '</div>'
+            . '<div class="form-text" id="' . $id . '-status" role="status"></div>'
+            . '</div>';
     }
 }
