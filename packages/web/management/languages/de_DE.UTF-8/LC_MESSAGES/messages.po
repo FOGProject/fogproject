@@ -21602,6 +21602,9 @@ msgstr "Speicherknoten hinzugefügt!"
 msgid "Storage Node created successfully"
 msgstr "Speicherknoten angelegt"
 
+msgid "Storage Node did not return boot file information"
+msgstr ""
+
 msgid "Storage Node is currently unavailable"
 msgstr "Der Speicherknoten ist derzeit nicht verfügbar"
 

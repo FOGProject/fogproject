@@ -19228,6 +19228,9 @@ msgstr ""
 msgid "Storage Node created successfully"
 msgstr ""
 
+msgid "Storage Node did not return boot file information"
+msgstr ""
+
 msgid "Storage Node is currently unavailable"
 msgstr ""
 

@@ -147,8 +147,17 @@ class ServerInfo extends FOGPage
             return;
         }
         $section = 0;
-        foreach ((array)$ret->nic as $nicname => $values) {
-            $nicparts = explode("$$", $values);
+        // One value of the node's answer as text. The node can send anything:
+        // a value that is missing or not a scalar shows as an empty text.
+        $text = static function (string $part, string $key) use ($ret): string {
+            $value = $ret->$part->$key ?? '';
+            return is_scalar($value) ? (string)$value : '';
+        };
+        $NICTransSized = $NICRecSized = $NICErrInfo = $NICDropInfo = [];
+        $NICTrans = $NICRec = $NICErr = $NICDro = [];
+        $NICMacInfo = $NICVendorInfo = $NICMac = [];
+        foreach ((array)($ret->nic ?? []) as $nicname => $values) {
+            $nicparts = explode("$$", is_scalar($values) ? (string)$values : '');
             if (count($nicparts) >= 5) {
                 $NICTransSized[$nicname] = self::formatByteSize($nicparts[2]);
                 $NICRecSized[$nicname] = self::formatByteSize($nicparts[1]);
@@ -173,28 +182,28 @@ class ServerInfo extends FOGPage
             _('IP') => self::resolveHostname(
                 $this->obj->get('ip')
             ),
-            _('Kernel') => $ret->general->kernel,
-            _('Hostname') => $ret->general->hostname,
-            _('Uptime') => $ret->general->uptimeload,
-            _('CPU Type') => $ret->general->cputype,
-            _('CPU Count') => $ret->general->cpucount,
-            _('CPU Model') => $ret->general->cpumodel,
-            _('CPU Speed') => $ret->general->cpuspeed,
-            _('CPU Cache') => $ret->general->cpucache,
-            _('Total Memory') => $ret->general->totmem,
-            _('Used Memory') => $ret->general->usedmem,
-            _('Free Memory') => $ret->general->freemem
+            _('Kernel') => $text('general', 'kernel'),
+            _('Hostname') => $text('general', 'hostname'),
+            _('Uptime') => $text('general', 'uptimeload'),
+            _('CPU Type') => $text('general', 'cputype'),
+            _('CPU Count') => $text('general', 'cpucount'),
+            _('CPU Model') => $text('general', 'cpumodel'),
+            _('CPU Speed') => $text('general', 'cpuspeed'),
+            _('CPU Cache') => $text('general', 'cpucache'),
+            _('Total Memory') => $text('general', 'totmem'),
+            _('Used Memory') => $text('general', 'usedmem'),
+            _('Free Memory') => $text('general', 'freemem')
         ];
         // A node on an older release sends no commit. Its full number is then
         // the only thing that names its build.
         $fogversion = isset($ret->general->fogcommit)
             ? VersionLabel::html(
-                (string)$ret->general->fogversion,
-                (string)($ret->general->fogchannel ?? ''),
-                (string)$ret->general->fogcommit,
-                (string)($ret->general->fogcommittime ?? '')
+                $text('general', 'fogversion'),
+                $text('general', 'fogchannel'),
+                $text('general', 'fogcommit'),
+                $text('general', 'fogcommittime')
             )
-            : \Initiator::e($ret->general->fogversion);
+            : \Initiator::e($text('general', 'fogversion'));
         // Running FOG Version
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
@@ -218,7 +227,7 @@ class ServerInfo extends FOGPage
             echo $field;
             echo '</div>';
             echo '<div class="col-md-8 float-end">';
-            echo $input;
+            echo \Initiator::e($input);
             echo '</div>';
             unset($field, $input);
         }
@@ -243,9 +252,9 @@ class ServerInfo extends FOGPage
         );
         // File System Info
         $fields = [
-            _('Total Disk Space') => $ret->filesys->totalspace,
-            _('Used Disk Space') => $ret->filesys->usedspace,
-            _('Free Disk Space') => $ret->filesys->freespace
+            _('Total Disk Space') => $text('filesys', 'totalspace'),
+            _('Used Disk Space') => $text('filesys', 'usedspace'),
+            _('Free Disk Space') => $text('filesys', 'freespace')
         ];
         ob_start();
         foreach ($fields as $field => &$input) {
@@ -253,7 +262,7 @@ class ServerInfo extends FOGPage
             echo $field;
             echo '</div>';
             echo '<div class="col-md-8 float-end">';
-            echo $input;
+            echo \Initiator::e($input);
             echo '</div>';
             unset($field, $input);
         }
@@ -290,12 +299,16 @@ class ServerInfo extends FOGPage
         echo '</div>';
         echo '<div class="card-body">';
         echo '<div id="accordion">';
-        foreach ((array)$NICTrans as $nicname => $txtran) {
+        $nicnum = 0;
+        foreach ($NICTrans as $nicname => $txtran) {
             unset(
                 $fields,
                 $this->data
             );
-            $ethName = $nicname;
+            $ethName = \Initiator::e($nicname);
+            // Numbered, not named: Bootstrap reads the href as a selector, so
+            // the dot of eth0.10 would start a class name.
+            $ethId = 'nodeinfo-nic-' . $nicnum++;
             $fields = [];
             $mac = isset($NICMacInfo[$nicname]) ? $NICMacInfo[$nicname] : '';
             if ($mac !== '') {
@@ -317,13 +330,13 @@ class ServerInfo extends FOGPage
             $fields += [
                 $NICTrans[$nicname] => $NICTransSized[$nicname],
                 $NICRec[$nicname] => $NICRecSized[$nicname],
-                $NICErr[$nicname] => $NICErrInfo[$nicname],
-                $NICDro[$nicname] => $NICDropInfo[$nicname]
+                $NICErr[$nicname] => \Initiator::e($NICErrInfo[$nicname]),
+                $NICDro[$nicname] => \Initiator::e($NICDropInfo[$nicname])
             ];
             ob_start();
             foreach ($fields as $field => &$input) {
                 echo '<div class="col-md-3 float-start">';
-                echo $field;
+                echo \Initiator::e($field);
                 echo '</div>';
                 echo '<div class="col-md-9 float-end">';
                 echo $input;
@@ -335,7 +348,7 @@ class ServerInfo extends FOGPage
             echo '<div class="card-header">';
             echo '<h4 class="card-title">';
             echo '<a data-bs-toggle="collapse" data-bs-parent="#accordion" href="#'
-                . $ethName
+                . $ethId
                 . '">';
             echo $ethName;
             echo ' ';
@@ -344,7 +357,7 @@ class ServerInfo extends FOGPage
             echo '</h4>';
             echo '</div>';
             echo '<div id="'
-                . $ethName
+                . $ethId
                 . '" class="collapse">';
             echo '<div class="card-body">';
             echo $rendered;
