@@ -52,7 +52,33 @@ install() {
 
 _publishFwupdEfi "$release" "$scratch"
 grep -qx 'signed from fixed fixture' "$dest/fwupdx64.efi"
-_publishFwupdEfi '{"tag_name":"old-release","assets":[]}' "$scratch"
+# An older FOS has no such asset. That is normal, so nothing is printed.
+for old in '{"tag_name":"old-release","assets":[]}' '{"tag_name":"old-release","assets":[{"name":"bzImage"}]}'; do
+    said=$(_publishFwupdEfi "$old" "$scratch")
+    [[ -z $said && ! -e $dest/fwupdx64.efi ]] || { echo "FAIL: an older FOS printed: $said"; exit 1; }
+done
+# Release data that cannot be used is named, and the install goes on.
+unusable=(
+    '' 'null' '[]' '<html>502</html>'
+    '{"message":"API rate limit exceeded for 192.0.2.1."}'
+    '{"tag_name":"release-test"}'
+    '{"tag_name":"release-test","assets":null}'
+    '{"tag_name":"release-test","assets":{}}'
+    '{"tag_name":null,"assets":[]}'
+    '{"tag_name":"../release","assets":[]}'
+)
+for data in "${unusable[@]}"; do
+    said=$(_publishFwupdEfi "$data" "$scratch")
+    [[ $said == ' * NVRAM firmware helper unavailable: GitHub gave no usable release data. '* ]] ||
+        { echo "FAIL: release data '$data' printed: '$said'"; exit 1; }
+done
+# The asset is there, but its checksum is missing or listed twice.
+one='{"name":"fwupdx64.efi","digest":"sha256:'$hash'"}'
+for assets in '{"name":"fwupdx64.efi","digest":null}' "$one,$one"; do
+    said=$(_publishFwupdEfi "{\"tag_name\":\"release-test\",\"assets\":[$assets]}" "$scratch")
+    [[ $said == ' * NVRAM firmware helper unavailable: the release gives no usable checksum. '* ]] ||
+        { echo "FAIL: assets '$assets' printed: '$said'"; exit 1; }
+done
 [[ ! -e $dest/fwupdx64.efi ]]
 printf 'wrong fixture\n' > "$fixture"
 _publishFwupdEfi "$release" "$scratch"
@@ -61,4 +87,4 @@ printf 'fixed fixture\n' > "$fixture"
 sbverify() { return 1; }
 _publishFwupdEfi "$release" "$scratch"
 [[ ! -e $dest/fwupdx64.efi ]]
-echo "fwupd-efi installer signing, missing asset, digest and verification cases passed"
+echo "fwupd-efi installer signing, missing asset, release data, digest and verification cases passed"

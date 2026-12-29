@@ -20920,17 +20920,31 @@ downloadfiles() {
 # only an exact asset covered by the GitHub release digest, in private scratch
 # space, using the same leaf and trust anchor as the FOS kernel.
 _publishFwupdEfi() (
-    local metadata=$1 scratch=$2 asset=fwupdx64.efi tag hash work cert anchor incoming
+    local metadata=$1 scratch=$2 asset=fwupdx64.efi tag count hash work cert anchor incoming
     local dest="${webdirdest%/}/service/ipxe/firmware"
     local -a chain=()
     # An older FOS release or a failed signing run must not offer a stale helper.
     [[ ! -L $dest ]] && rm -f -- "$dest/$asset" || return 1
-    tag=$(jq -er '.tag_name | strings | select(test("^[A-Za-z0-9._-]+$"))' <<<"$metadata" 2>>"$error_log") || return 0
+    # A readable release with no such asset is an older FOS, and that is silent.
+    # Anything else that stops here, such as a 403 rate limit answer, is said.
+    # Each value is tested too: an old jq exits 0 on empty input.
+    tag=$(jq -er '.tag_name | strings | select(test("^[A-Za-z0-9._-]+$"))' <<<"$metadata" 2>>"$error_log") &&
+        count=$(jq -er --arg name "$asset" '.assets | arrays | map(select(.name == $name)) | length' \
+            <<<"$metadata" 2>>"$error_log")
+    if [[ -z $tag || -z $count ]]; then
+        echo " * NVRAM firmware helper unavailable: GitHub gave no usable release data. See $error_log."
+        return 0
+    fi
+    [[ $count != 0 ]] || return 0
     hash=$(jq -er --arg name "$asset" '
         [.assets[]? | select(.name == $name) | .digest] |
         select(length == 1) | .[0] | strings | select(test("^sha256:[0-9a-f]{64}$")) |
         sub("^sha256:"; "")
-    ' <<<"$metadata" 2>>"$error_log") || return 0
+    ' <<<"$metadata" 2>>"$error_log") || hash=
+    if [[ -z $hash ]]; then
+        echo " * NVRAM firmware helper unavailable: the release gives no usable checksum. See $error_log."
+        return 0
+    fi
     [[ -n ${PKI_sb_codesign_key:-} && -n ${PKI_sb_codesign_cert:-} ]] || return 0
     command -v sbsign >/dev/null && command -v sbverify >/dev/null || return 0
     cert=$(_secureBootCertPem) && anchor=$(_secureBootAnchorPem) || return 0
