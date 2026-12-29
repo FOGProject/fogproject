@@ -454,8 +454,10 @@ class ImageIntegrity extends FOGBase
                 // SCHEDULED rows are automatic, as in _shape().
                 'requested' => $hasRecord ? self::REQUESTED === (int)$row['requested'] : null,
                 'enabled' => 1 === (int)$row['enabled'],
-                'lastAttempt' => $hasRecord ? self::timeDisplay($row['attempt']) : null,
-                'lastSuccess' => $hasRecord ? self::timeDisplay($row['success']) : null,
+                'lastAttempt' => $hasRecord ? self::_time($row['attempt']) : null,
+                'lastAttempt__display' => $hasRecord ? self::timeDisplay($row['attempt']) : null,
+                'lastSuccess' => $hasRecord ? self::_time($row['success']) : null,
+                'lastSuccess__display' => $hasRecord ? self::timeDisplay($row['success']) : null,
             ];
         }
         return ['rows' => $out, 'truncated' => count($rows) > $limit];
@@ -647,7 +649,7 @@ class ImageIntegrity extends FOGBase
      *
      * @return string
      */
-    private static function _time($value)
+    public static function _time($value)
     {
         // validDate() owns what an empty date means (NULL, '' or a zero date).
         if (null === $value || !self::validDate((string)$value)) {

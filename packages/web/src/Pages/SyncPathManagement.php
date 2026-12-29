@@ -1558,11 +1558,8 @@ class SyncPathManagement extends FOGPage
             . ' aria-labelledby="syncpath-operations-tab" data-i18n="'
             . \Initiator::e((string)json_encode($i18n)) . '">'
             . '<div class="card"><div class="card-body">'
-            . '<div class="row g-2 mb-3"><div class="col-md-5">'
-            . '<label for="syncpath-operations-search" class="form-label">'
-            . \Initiator::e(_('Search by image, source or destination')) . '</label>'
-            . '<input type="search" class="form-control" id="syncpath-operations-search">'
-            . '</div><div class="col-md-4"><label for="syncpath-operations-type" class="form-label">'
+            . '<div class="row g-2 mb-3">'
+            . '<div class="col-md-4"><label for="syncpath-operations-type" class="form-label">'
             . \Initiator::e(_('Operation')) . '</label>'
             . '<select class="form-select" id="syncpath-operations-type"><option value="">'
             . \Initiator::e(_('All operations')) . '</option>';
@@ -1576,7 +1573,8 @@ class SyncPathManagement extends FOGPage
             . '<select class="form-select" id="syncpath-operations-status"><option value="">'
             . \Initiator::e(_('All statuses')) . '</option></select></div></div>'
             . '<p class="small text-muted" role="status"></p>'
-            . '<div class="table-responsive"><table class="table table-sm table-striped mb-0">'
+            // Not table-responsive: DataTables puts the table in its own scroll box.
+            . '<table id="syncpath-operations-table" class="display table table-bordered table-striped">'
             . '<thead><tr>';
         foreach ([
             _('Operation'), _('Source'), _('Destination'), _('Image'),
@@ -1585,7 +1583,7 @@ class SyncPathManagement extends FOGPage
         ] as $label) {
             echo '<th scope="col">' . \Initiator::e($label) . '</th>';
         }
-        echo '</tr></thead><tbody></tbody></table></div></div></div></div>';
+        echo '</tr></thead><tbody></tbody></table></div></div></div>';
     }
 
     /**

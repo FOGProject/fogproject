@@ -77,8 +77,10 @@ foreach ($fixtures as [$name, $server, , $requested, , $expected]) {
 $done = $images['Completed workstation'];
 $t->check('A successful pull reports generations, timestamps and automatic mode', $done['automatic']
     && 12 === (int)$done['sourceGeneration'] && 6 === (int)$done['targetGeneration']
-    && $done['lastAttempt'] === ImageIntegrity::timeDisplay('2026-12-17 01:00:00')
-    && $done['lastSuccess'] === ImageIntegrity::timeDisplay('2026-12-17 01:01:00'));
+    && $done['lastAttempt'] === ImageIntegrity::_time('2026-12-17 01:00:00')
+    && $done['lastAttempt__display'] === ImageIntegrity::timeDisplay('2026-12-17 01:00:00')
+    && $done['lastSuccess'] === ImageIntegrity::_time('2026-12-17 01:01:00')
+    && $done['lastSuccess__display'] === ImageIntegrity::timeDisplay('2026-12-17 01:01:00'));
 $t->check('An unattempted pull has no source generation or clocks', null === $images['Queued workstation']['sourceGeneration']
     && '' === $images['Queued workstation']['lastAttempt'] && '' === $images['Queued workstation']['lastSuccess']);
 $t->check('Disabled and recorded unreachable are independent of the last image status', !$done['enabled']
@@ -123,6 +125,26 @@ foreach ($permissions as $missing) {
     $t->check("Direct refresh denies a user missing $missing", [403, []] === $get());
 }
 
+// The table sorts by the stored time and shows the text (#4293).
+$clocks = static function (array $row): array {
+    return [$row['lastAttempt'], $row['lastAttempt__display'], $row['lastSuccess'], $row['lastSuccess__display']];
+};
+$sortable = '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/';
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => $permissions]);
+// An older server can hold a zero date, which strict mode refuses.
+$db->exec('SET @mode = @@SESSION.sql_mode, SESSION sql_mode = \'\'');
+$db->exec("UPDATE remoteImages SET riLastAttempt = '0000-00-00 00:00:00' WHERE riState = 'gone'");
+$db->exec('SET SESSION sql_mode = @mode');
+$remote = array_column($get()[1]['rows'], null, 'image');
+$t->check('The endpoint sends a sortable time and its text', 1 === preg_match($sortable, $remote['Completed workstation']['lastAttempt'])
+    && $clocks($remote['Completed workstation']) === [
+        ImageIntegrity::_time('2026-12-17 01:00:00'), ImageIntegrity::timeDisplay('2026-12-17 01:00:00'),
+        ImageIntegrity::_time('2026-12-17 01:01:00'), ImageIntegrity::timeDisplay('2026-12-17 01:01:00')
+    ]);
+$t->check('An empty date and a zero date are null in each key',
+    [null, null, null, null] === $clocks($remote['Queued workstation'])
+    && [null, null, null, null] === $clocks($remote['Missing workstation']));
+
 $verificationPermissions = ['syncpath.view', 'image.view', 'storagegroup.view', 'storagenode.view'];
 $bothPermissions = array_merge($permissions, ['storagenode.view']);
 $setPermissions = function (array $grants) {
@@ -142,6 +164,7 @@ $db->exec(
     . " (1, 2, 'pending', 0, 3, ''),"
     . " (7, 3, 'verified', 5, 0, '')"
 );
+$db->exec("UPDATE imageVerifications SET ivLastAttempt = '2026-12-17 13:00:00', ivLastSuccess = '2026-12-17 05:00:00' WHERE ivNodeID = 3");
 
 $setPermissions($permissions);
 [$code, $data] = $get();
@@ -177,6 +200,11 @@ $t->check('A scheduled verification is not shown as requested',
     1 === count($scheduled) && false === $scheduled[0]['requested']);
 $t->check('Native generation comparison detects stale verification',
     ImageIntegrity::STALE === array_column($verificationRows, 'status', 'destination')['Verify Node C']);
+$t->check('A verification sends both forms of each time, and null for an empty one', [
+    ImageIntegrity::_time('2026-12-17 13:00:00'), ImageIntegrity::timeDisplay('2026-12-17 13:00:00'),
+    ImageIntegrity::_time('2026-12-17 05:00:00'), ImageIntegrity::timeDisplay('2026-12-17 05:00:00')
+] === $clocks(array_column($verificationRows, null, 'destination')['Verify Node C'])
+    && [null, null, null, null] === $clocks($pending) && [null, null, null, null] === $clocks($unverified));
 $payload = json_encode($data);
 $t->check('Verification rows omit credentials and file diagnostics',
     false === strpos($payload, 'fixture-node-secret') && false === strpos($payload, 'fixture-private-diagnostic')
