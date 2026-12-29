@@ -16780,7 +16780,7 @@ msgstr ""
 msgid "The database refused a read. Nothing was restored."
 msgstr ""
 
-msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
+msgid "The database refused a write. A part of the report may be stored; the agent sends all of it again on its next poll."
 msgstr ""
 
 msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
@@ -17986,9 +17986,6 @@ msgid "The renewed certificate, leaf then chain."
 msgstr ""
 
 msgid "The report key is approved."
-msgstr ""
-
-msgid "The reported software list is larger than the server accepts."
 msgstr ""
 
 msgid "The request body is empty."

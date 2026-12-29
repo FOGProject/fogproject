@@ -44,12 +44,16 @@ use FOG\Items\Host;
 class PrinterFacts extends FOGBase
 {
     /**
-     * Most queues accepted from one host.
+     * Most queues stored for one host.
      *
      * A print server can legitimately carry hundreds, so this is generous
      * rather than tight. It is here because the list is attacker-controlled
      * input from a host that has enrolled: a machine claiming a million
-     * queues must fail this check rather than the database.
+     * queues must not put a million rows in the database.
+     *
+     * Nothing of a longer list is stored. The rows of the last good report
+     * stay, the list is logged, and the poll goes on. It is not cut, because
+     * a queue that is not in the list is recorded as removed.
      */
     const MAX_PRINTERS = 512;
 
@@ -91,7 +95,8 @@ class PrinterFacts extends FOGBase
      * @param Host  $Host  the host the certificate bound
      * @param array $block the reported printer block
      *
-     * @throws \RuntimeException with an HTTP code when refused
+     * @throws \PDOException when the database refuses a write, never for a
+     *                       list that is too long
      *
      * @return void
      */
@@ -101,12 +106,20 @@ class PrinterFacts extends FOGBase
         if (!is_array($list)) {
             $list = [];
         }
-        if (count($list) > self::MAX_PRINTERS) {
-            throw new \RuntimeException('printer list too large', 413);
-        }
 
         $hostID = (int)$Host->get('id');
         $incoming = self::_clean($list, (string)($block['default'] ?? ''));
+        if (count($incoming) > self::MAX_PRINTERS) {
+            error_log(
+                sprintf(
+                    'fog agent: host %d: printers list of %d entries, limit %d: not stored',
+                    $hostID,
+                    count($incoming),
+                    self::MAX_PRINTERS
+                )
+            );
+            return;
+        }
         $now = self::niceDate()->setTimezone(self::storageTimeZone())
             ->format('Y-m-d H:i:s');
 

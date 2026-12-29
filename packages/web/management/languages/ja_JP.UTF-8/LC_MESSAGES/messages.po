@@ -17559,8 +17559,9 @@ msgstr ""
 msgid "The database refused a read. Nothing was restored."
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
-msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
-msgstr ""
+#, fuzzy
+msgid "The database refused a write. A part of the report may be stored; the agent sends all of it again on its next poll."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
 #, fuzzy
 msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
@@ -18867,9 +18868,6 @@ msgstr "更新後の証明書です。リーフ証明書、続いて証明書チ
 #, fuzzy
 msgid "The report key is approved."
 msgstr "現在のユーザーが無効です。"
-
-msgid "The reported software list is larger than the server accepts."
-msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
 #, fuzzy
 msgid "The request body is empty."
@@ -25700,6 +25698,9 @@ msgstr[0] "数値ではありません"
 #, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "以下の項目は旧クライアントでのみ使用されます。"
+
+#~ msgid "The reported software list is larger than the server accepts."
+#~ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
 #, fuzzy
 #~ msgid "The request is dismissed."

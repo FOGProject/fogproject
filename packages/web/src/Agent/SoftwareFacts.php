@@ -40,13 +40,17 @@ use FOG\Items\Host;
 class SoftwareFacts extends FOGBase
 {
     /**
-     * Most programs accepted from one host.
+     * Most programs stored from one report.
      *
      * A package-managed Linux host reports around 2800 (measured), so this
      * is generous rather than tight. It is here because the list is the
      * one unbounded thing in the protocol and the reconcile builds a
-     * statement per chunk: a host claiming a million programs must fail
-     * this check rather than the database.
+     * statement per chunk: a host claiming a million programs must not put
+     * a million rows in the database.
+     *
+     * Nothing of a longer list is stored. The rows of the last good report
+     * stay as they are, the list is logged, and the poll goes on. It is not
+     * cut, because a program that is not in the list is recorded as removed.
      */
     const MAX_PROGRAMS = 20000;
 
@@ -83,17 +87,26 @@ class SoftwareFacts extends FOGBase
      * @param Host  $Host the host the certificate bound
      * @param array $list the reported programs
      *
-     * @throws \RuntimeException with an HTTP code when refused
+     * @throws \PDOException when the database refuses a write, never for a
+     *                       list that is too long
      *
      * @return void
      */
     public static function report(Host $Host, array $list)
     {
-        if (count($list) > self::MAX_PROGRAMS) {
-            throw new \RuntimeException('software list too large', 413);
-        }
         $hostID = (int)$Host->get('id');
         $incoming = self::_clean($list);
+        if (count($incoming) > self::MAX_PROGRAMS) {
+            error_log(
+                sprintf(
+                    'fog agent: host %d: software list of %d entries, limit %d: not stored',
+                    $hostID,
+                    count($incoming),
+                    self::MAX_PROGRAMS
+                )
+            );
+            return;
+        }
         $now = self::niceDate()->format('Y-m-d H:i:s');
         // The OS comes from the authenticated seat, never the request body.
         $os = Seat::currentOS();

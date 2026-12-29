@@ -19,7 +19,8 @@
  *   - when the host has a seat with no OS, a named seat's report leaves
  *     the rows with no OS alone;
  *   - State::facts() stores one software hash per seat, and a seat with no
- *     OS stores it under the bare kind.
+ *     OS stores it under the bare kind;
+ *   - a list over SoftwareFacts::MAX_PROGRAMS changes no row (#4323).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * The database is fog_swos_test_<pid>.
@@ -254,6 +255,50 @@ $t->check(
     'fact key: a seat with no OS uses the bare software kind',
     1 === (int)$pdo->query("SELECT COUNT(*) FROM hostFactState WHERE hfsHostID=1 AND hfsKind='software'")->fetchColumn()
 );
+
+// ---------------------------------------------------------------------------
+// 6. A list over the limit stores nothing: a program that is not in the list
+//    is recorded as removed, so a cut list would write false removals. The
+//    poll goes on, and the hash keeps the same list from being logged again.
+// ---------------------------------------------------------------------------
+$asSeat('windows');
+$good = [$prog('app-a'), $prog('app-b'), $prog('app-c')];
+State::facts($hostFor(), ['software' => $good]);
+$rows = function () use ($pdo) {
+    return $pdo->query('SELECT * FROM hostSoftware ORDER BY hsID')->fetchAll(\PDO::FETCH_ASSOC);
+};
+$audits = function () use ($pdo) {
+    return (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alType='agent.software'")->fetchColumn();
+};
+$rowsBefore = $rows();
+$auditsBefore = $audits();
+$programs = [];
+for ($i = 0; $i <= SoftwareFacts::MAX_PROGRAMS; $i++) {
+    $programs[] = $prog('p' . $i);
+}
+$lines = FogTestHarness::errorLogOf(function () use ($hostFor, $programs, &$answer) {
+    $answer = State::facts($hostFor(), ['software' => $programs]);
+    State::facts($hostFor(), ['software' => $programs]);
+});
+$t->check('over the limit: premise: the good report wrote an audit row', $auditsBefore > 0);
+$t->check('over the limit: the 3 rows of the last good report stay open', ['app-a', 'app-b', 'app-c'] === $open('windows'));
+$t->check('over the limit: no row of the host changed', $rowsBefore === $rows());
+$t->check('over the limit: no audit row', $auditsBefore === $audits());
+$t->check('over the limit: the server does not ask for the list again', false === $answer['want_software']);
+$t->check(
+    'over the limit: one line for the same list sent twice: ' . implode(' / ', $lines),
+    ['fog agent: host 1: software list of 20001 entries, limit 20000: not stored'] === $lines
+);
+
+// The limit counts what is left after the cleaning: the program sent twice
+// and the one with no name do not count.
+$programs[SoftwareFacts::MAX_PROGRAMS] = $programs[0];
+$programs[] = $prog('');
+$lines = FogTestHarness::errorLogOf(function () use ($programs) {
+    SoftwareFacts::report(new Host(1), $programs);
+});
+$t->check('at the limit: every program is stored', SoftwareFacts::MAX_PROGRAMS === count($open('windows')));
+$t->check('at the limit: no line', [] === $lines);
 Seat::$current = null;
 
 $t->finish();

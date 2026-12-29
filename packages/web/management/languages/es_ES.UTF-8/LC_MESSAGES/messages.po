@@ -19454,7 +19454,7 @@ msgstr ""
 msgid "The database refused a read. Nothing was restored."
 msgstr "No se pudo leer el archivo temporal"
 
-msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
+msgid "The database refused a write. A part of the report may be stored; the agent sends all of it again on its next poll."
 msgstr ""
 
 msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
@@ -20777,9 +20777,6 @@ msgstr "Crear nuevo grupo"
 #, fuzzy
 msgid "The report key is approved."
 msgstr "tipo de tarea no es válida"
-
-msgid "The reported software list is larger than the server accepts."
-msgstr ""
 
 #, fuzzy
 msgid "The request body is empty."
