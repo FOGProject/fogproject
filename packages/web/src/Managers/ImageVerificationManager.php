@@ -286,12 +286,21 @@ class ImageVerificationManager extends FOGManagerController
             $upd[] = '`ivFailures` = IF(`ivGeneration` = VALUES(`ivGeneration`), `ivFailures`, VALUES(`ivFailures`))';
         }
         // Failed with no list of problems (a pull that stopped) is a failure
-        // too.
-        if (ImageIntegrity::FAILED === $state
+        // too. It keeps the problems that a check found: a refusal replaces
+        // STOPPED, but not those (_keepsSql()).
+        $stopped = ImageIntegrity::FAILED === $state
             && array_key_exists('failures', $values)
-            && null === $values['failures']
-        ) {
+            && null === $values['failures'];
+        if ($stopped) {
             $values['failures'] = self::STOPPED;
+            $set = (array_key_exists('generation', $values) ? '`ivGeneration` = VALUES(`ivGeneration`) AND ' : '')
+                . "`ivFailures` <> '" . self::REFUSED . "'";
+            $set = 'IF(' . $set . ', `ivFailures`, VALUES(`ivFailures`))';
+            if (null !== $unlessRepairedAfter) {
+                $set = 'IF(' . $guard . ', ' . $set . ', `ivFailures`)';
+                $updArgs[] = (string)$unlessRepairedAfter;
+            }
+            $upd[] = '`ivFailures` = ' . $set;
         }
         foreach (self::COLUMNS as $name => $column) {
             if (!array_key_exists($name, $values)) {
@@ -299,7 +308,7 @@ class ImageVerificationManager extends FOGManagerController
             }
             $cols[] = '`' . $column . '`';
             $args[] = $values[$name];
-            if ('failures' === $name && $keepFailures) {
+            if ('failures' === $name && ($keepFailures || $stopped)) {
                 continue;
             }
             if (null === $unlessRepairedAfter) {

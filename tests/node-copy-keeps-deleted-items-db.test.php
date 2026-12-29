@@ -1245,6 +1245,25 @@ foreach (['notverified', 'pending', 'pulling', 'unavailable'] as $is) {
     }
 }
 $t->check('a refusal does not forget the problems of a failed check (' . json_encode($wrong) . ')', [] === $wrong);
+// A pull that stops after that check keeps its problems too. With none, or at
+// a new generation, the refusal is stored.
+$wrong = [];
+foreach (['same' => [1, $problem], 'none' => [1, null], 'old' => [0, $problem]] as $what => list($generation, $failures)) {
+    foreach ([null, '2100-01-01 00:00:00'] as $unless) {
+        $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+        $rows->record($new, 2, ['generation' => $generation, 'state' => 'failed', 'failures' => $failures, 'message' => 'a result']);
+        $rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => null, 'message' => 'stopped'], $unless);
+        $blocked = $rows->sourceFailed($new, 2, 1);
+        $rows->markRefused($new, 2, 'deleted');
+        $refusal = $rows->isRefused($new, 2);
+        $rows->clearRefused($new, 2);
+        if (!$blocked || ('same' === $what) === $refusal || ('same' === $what) !== $rows->sourceFailed($new, 2, 1)) {
+            $wrong[] = [$what, $unless, $blocked, $refusal];
+        }
+    }
+}
+$t->check('a pull that stops does not forget the problems of a check (' . json_encode($wrong) . ')', [] === $wrong);
+$pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
 // No check found anything wrong with a refused copy. A request for a check
 // takes the refusal away, and leaves its mark in the row.
 $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
