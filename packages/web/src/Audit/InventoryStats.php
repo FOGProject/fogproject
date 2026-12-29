@@ -130,6 +130,32 @@ class InventoryStats extends WindowedStats
     }
 
     /**
+     * The records that totals() counts as `recorded`, as a filter for
+     * Route::listem('inventory').
+     *
+     * The same column and the same two bounds as in _totalsSql(). Both ends
+     * are inclusive there and here.
+     *
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     *
+     * @return array
+     */
+    public static function recordedFilter(
+        \DateTimeInterface $start,
+        \DateTimeInterface $end
+    ) {
+        list($lo, $hi) = self::clamp($start, $end);
+
+        return [
+            'createdTime' => [
+                'gte' => self::storageBound($lo),
+                'lte' => self::storageBound($hi)
+            ]
+        ];
+    }
+
+    /**
      * One breakdown, folded to TOP_N with the tail as "Other".
      *
      * @param string             $key   a key of BREAKDOWNS

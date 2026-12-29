@@ -308,6 +308,39 @@ $t->check(
     ['host.delete', 'host.view'] === efoPerms($pdo)
 );
 
+// An action may hold a dot (ADR 0067 D3): system.metrics.view is the action
+// metrics.view of the node system. It is granted, kept and removed as any
+// other, and a tab that does not touch the node leaves it as stored.
+$post = static function (array $held, array $ticked) use ($pdo) {
+    efoSeed($pdo, $held);
+    $fields = efdDefaults(efdElements(efdGeneralForm(efoTab('role-permission'))));
+    $fields['permission[]'] = $ticked;
+    $fields['fog_base'] = json_encode(efdBaseline(EfoPage::class, 'role'));
+    list($status, $error) = efoPost('role-permission', $fields);
+
+    return $status . ' ' . $error . ' ' . implode(',', efoPerms($pdo));
+};
+foreach (
+    [
+        'it is granted' => [['host.view'], ['host.view', 'system.metrics.view'], 'host.view,system.metrics.view'],
+        'it is removed' => [['host.view', 'system.metrics.view'], ['host.view'], 'host.view'],
+        'it is kept when another node changes' => [
+            ['host.view', 'system.metrics.view'], ['host.view', 'image.view', 'system.metrics.view'],
+            'host.view,image.view,system.metrics.view'
+        ],
+        'an unknown action of three parts is dropped' => [['host.view'], ['host.view', 'system.other.view'], 'host.view'],
+        'system.* without it stores the rest by name' => [
+            ['system.*'], ['system.export', 'system.pki'], 'system.export,system.pki'
+        ],
+        'system.* stays as stored when another node changes' => [
+            ['system.*'], ['image.view', 'system.export', 'system.metrics.view', 'system.pki'], 'image.view,system.*'
+        ],
+    ] as $what => list($held, $ticked, $want)
+) {
+    $got = $post($held, $ticked);
+    $t->check("system.metrics.view: $what [$got]", '202  ' . $want === $got);
+}
+
 // The warning about System: Export shows only when the registry has it.
 $note = 'System: Export downloads the whole database, with password hashes and tokens.';
 $t->check('role-permission: the System: Export warning is shown', false !== strpos((string)efdGeneralForm(efoTab('role-permission'))->textContent, $note));

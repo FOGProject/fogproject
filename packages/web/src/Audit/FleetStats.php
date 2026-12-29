@@ -64,6 +64,26 @@ class FleetStats extends WindowedStats
     const AGE_BUCKETS = [30, 90, 365];
 
     /**
+     * The host states that a tile counts and that filter the rows.
+     *
+     * :through is a second name for :end, which _hostsSql() already uses.
+     *
+     * @return array key of totals() => SQL condition
+     */
+    private static function _conditions()
+    {
+        $never = self::noDateSql('`hosts`.`hostLastDeploy`');
+
+        return [
+            'never' => $never,
+            'current' => "NOT $never
+                           AND `hosts`.`hostLastDeploy`
+                               BETWEEN :start AND :through",
+            'noInventory' => '`inventory`.`iID` IS NULL'
+        ];
+    }
+
+    /**
      * Deploy age counted in whole days back from the as-of date.
      *
      * @return string
@@ -137,22 +157,20 @@ class FleetStats extends WindowedStats
     /**
      * The headline counts, in one pass over `hosts`.
      *
-     * @return string SQL taking :start and :end.
+     * @return string SQL taking :start and :through.
      */
     private static function _totalsSql()
     {
-        $never = self::noDateSql('`hosts`.`hostLastDeploy`');
+        $is = self::_conditions();
         // Never checked in means neither client has: the legacy client
         // writes hostLastCheckin, the fog-agent writes hostAgentCheckin.
         $noCheckin = self::noDateSql('`hosts`.`hostLastCheckin`')
             . ' AND ' . self::noDateSql('`hosts`.`hostAgentCheckin`');
 
         return "SELECT COUNT(*) AS `hosts`,
-                       SUM($never) AS `never`,
-                       SUM(NOT $never
-                           AND `hosts`.`hostLastDeploy`
-                               BETWEEN :start AND :end) AS `current`,
-                       SUM(`inventory`.`iID` IS NULL) AS `noInventory`,
+                       SUM({$is['never']}) AS `never`,
+                       SUM({$is['current']}) AS `current`,
+                       SUM({$is['noInventory']}) AS `noInventory`,
                        SUM($noCheckin) AS `noCheckin`,
                        SUM(`hosts`.`hostPending` = 1) AS `pending`
                   FROM `hosts`
@@ -170,10 +188,16 @@ class FleetStats extends WindowedStats
      * fine. A descending order puts NULL last, so never needs its own sort
      * key, or the row limit drops those hosts first.
      *
-     * @return string SQL taking :end.
+     * @param string $filter a key of _conditions(), or '' for every host
+     *
+     * @return string SQL taking :end, and :start and :through for 'current'.
      */
-    private static function _hostsSql()
+    private static function _hostsSql($filter = '')
     {
+        $is = self::_conditions()[$filter] ?? '';
+        $where = '' === $is
+            ? Route::visibleSql('host', 'WHERE')
+            : " WHERE ($is)" . Route::visibleSql('host');
         $age = self::_ageExpr();
         // The newer of the two clients' check-ins. GREATEST() answers NULL
         // when any argument is NULL, so a no-date column becomes '' first
@@ -197,9 +221,36 @@ class FleetStats extends WindowedStats
                   LEFT OUTER JOIN `images`
                          ON `images`.`imageID` = `hosts`.`hostImage`
                   LEFT OUTER JOIN `inventory`
-                         ON `inventory`.`iHostID` = `hosts`.`hostID`" . Route::visibleSql('host', 'WHERE') . "
+                         ON `inventory`.`iHostID` = `hosts`.`hostID`" . $where . "
                  ORDER BY `ageDays` IS NULL DESC, `ageDays` DESC, `hosts`.`hostName` ASC
                  LIMIT " . (self::MAX_ROWS + 1);
+    }
+
+    /**
+     * Runs a statement that can hold a condition of _conditions().
+     *
+     * :through is the end that readWindow() binds, so it is clamped here in
+     * the same way.
+     *
+     * @param string             $sql   the statement
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   The as-of date, FOG's clock.
+     *
+     * @return array
+     */
+    private static function _read(
+        $sql,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end
+    ) {
+        list($lo, $hi) = self::clamp($start, $end);
+
+        return self::readWindow(
+            $sql,
+            $lo,
+            $hi,
+            [':through' => self::storageBound($hi)]
+        );
     }
 
     /**
@@ -283,17 +334,21 @@ class FleetStats extends WindowedStats
     /**
      * The hosts themselves, stalest first.
      *
-     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
-     * @param \DateTimeInterface $end   The as-of date, FOG's clock.
+     * @param \DateTimeInterface $start  Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end    The as-of date, FOG's clock.
+     * @param string             $filter 'never', 'current' or 'noInventory' for
+     *                                   the hosts that totals() counts under
+     *                                   that key
      *
      * @return array Rows, capped at MAX_ROWS.
      */
     public static function hosts(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        $filter = ''
     ) {
         return array_slice(
-            self::readWindow(self::_hostsSql(), $start, $end),
+            self::_read(self::_hostsSql($filter), $start, $end),
             0,
             self::MAX_ROWS
         );
@@ -320,7 +375,7 @@ class FleetStats extends WindowedStats
         \DateTimeInterface $start,
         \DateTimeInterface $end
     ) {
-        $rows = self::readWindow(self::_totalsSql(), $start, $end);
+        $rows = self::_read(self::_totalsSql(), $start, $end);
         $row = (array)($rows[0] ?? []);
 
         $out = [];

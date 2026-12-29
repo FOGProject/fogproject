@@ -189,10 +189,10 @@ try {
 }
 $listRows = json_decode($listJson, true)['data'] ?? [];
 $t->check(
-    'processEvent writes the five count columns back into each row',
+    'processEvent writes the six count columns back into each row',
     2 === count($listRows)
     && [] === array_diff(
-        ['softwareCount', 'snapinCount', 'printerCount', 'groupCount', 'hostCount'],
+        ['softwareCount', 'snapinCount', 'printerCount', 'groupCount', 'hostCount', 'modelCount'],
         array_keys($listRows[0]),
         array_keys($listRows[1])
     )
@@ -230,6 +230,23 @@ $t->check('a user with no boundary sees no count line', false === strpos($out, '
 $page->grantors = [];
 $out = captured($page, 'bundleGrantedTo');
 $t->check('no grantor says so, with no count', false !== strpos($out, 'Not granted to any group.') && false === strpos($out, 'more outside'));
+// A hardware model that grants the bundle (#3178) is listed on its own card,
+// whatever the user's site boundary: a model is not site-scoped.
+$t->check(
+    'no model grantor says so on the models card',
+    false !== strpos($out, 'Hardware models that grant this bundle')
+    && false !== strpos($out, 'Not granted to any hardware model.')
+);
+$page->grantors = ['hardwaremodelbundleassociation' => [3]];
+$page->scopes = ['group' => [1], 'host' => [7]];
+$out = captured($page, 'bundleGrantedTo');
+$t->check(
+    'a granting model is listed on the models card, with no outside count',
+    false !== strpos($out, 'id="bundle-granted-models"')
+    && false !== strpos($out, 'hardwaremodel-3')
+    && false !== strpos($out, 'node=hardwaremodel&sub=edit&id=3')
+    && false === strpos($out, 'more outside your sites')
+);
 
 // 3. The locked add.
 $callout = 'This bundle is granted to hosts outside your sites. '

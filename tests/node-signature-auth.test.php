@@ -167,6 +167,12 @@ $nodeSigAsNode = eval(
     . ' \FOG\Service\FOGService::$node = $node;'
     . ' \FOG\Service\NodeCredsCache::$own = $own; };'
 );
+// The lifted methods open a sealed ngmKey with the short name that FOGBase
+// imports (#3156); the probe has no `use`, so the name is aliased.
+// A plain value passes through open() before it touches any other class.
+require_once dirname(__DIR__) . '/packages/web/src/Util/StoredSecret.php';
+require_once __DIR__ . '/lib/route-source.php';
+class_alias('FOG\Util\StoredSecret', 'StoredSecret');
 eval(
     'class NodeSigProbe {'
     . ' const NODE_API_KEY_SETTING = ' . $consts['NODE_API_KEY_SETTING'] . ';'
@@ -686,9 +692,7 @@ if (false === strpos($requests, 'CURLOPT_CUSTOMREQUEST')) {
  * which are not secrets -- so this one has to be named explicitly, and the
  * configuration page has to drop the row rather than render it.
  */
-$route = (string)file_get_contents(
-    'packages/web/src/Router/Route.php'
-);
+$route = fogRouteSource();
 if (!preg_match(
     '#\$sensitiveSettings = \[.*?\'FOG_NODE_API_KEY\'.*?\];#s',
     $route

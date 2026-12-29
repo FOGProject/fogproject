@@ -189,21 +189,86 @@ $t->check(
     strpos($all, '>Administration</li>') < strpos($all, 'node=user')
     && strpos($all, 'node=role') < strpos($all, '>Plugins</li>')
 );
+// The nodes of the core that have both. No entry of one of the two is left.
+preg_match_all('#\?node=(\w+)&sub=export"><i [^>]*></i><p>Import & Export</p>#', $all, $m);
+$joined = $m[1];
+sort($joined);
+$t->check(
+    'full access: Export and Import are one entry on each node with both (#4220)',
+    ['group', 'host', 'image', 'ipxe', 'printer', 'snapin', 'software',
+        'storagegroup', 'storagenode', 'user'] === $joined
+    && 0 === preg_match('#<p>(Export|Import) |&sub=import"#', str_replace('<p>Import & Export</p>', '', $all))
+);
 $hostOnly = sectionedSidebarFor(['host.view']);
+$t->check(
+    'host.view alone: Export Host keeps its own words',
+    false !== strpos($hostOnly, '&sub=export"><i class="nav-icon far fa-circle"></i><p>Export Host</p>')
+    && false === strpos($hostOnly, 'Import')
+);
 $shown = headingsOf($hostOnly);
 $t->check(
     'a heading whose nodes were all filtered out is not rendered',
     in_array('Inventory', $shown, true)
     && [] === array_intersect(
         $shown,
-        ['Imaging', 'Infrastructure', 'Administration', 'Plugins']
+        ['Imaging', 'Infrastructure', 'Plugins']
     )
 );
+$t->check('a host viewer can reach Recently Deleted from Administration',
+    in_array('Administration', $shown, true) && false !== strpos($hostOnly, 'node=recyclebin'));
 $empty = false;
 foreach (array_slice(preg_split('#<li class="nav-header">[^<]*</li>#', $hostOnly), 1) as $chunk) {
     $empty = $empty || false === strpos($chunk, 'node=');
 }
 $t->check('every heading that is rendered has an entry under it', !$empty);
+
+/*
+ * 2b. The client modules: one page on two nodes, and one entry (#4043).
+ */
+/**
+ * The links of the sidebar to node=service and node=module.
+ *
+ * @param array  $perms the permission names
+ * @param string $at    the node that is open
+ *
+ * @return array each link, from <a to </a>
+ */
+function clientSettingsLinks(array $perms, $at)
+{
+    $GLOBALS['node'] = $at;
+    $html = sectionedSidebarFor($perms);
+    $GLOBALS['node'] = 'home';
+    preg_match_all('#<a [^>]*node=(?:service|module)\b[^>]*>.*?</a>#s', $html, $m);
+    return $m[0];
+}
+foreach (
+    [
+        'both' => [['service.view', 'module.view'], 'service', ['service', 'module']],
+        'service.view only' => [['service.view'], 'service', ['service']],
+        'module.view only' => [['module.view'], 'module', ['module']],
+        'full access' => [['*'], 'service', ['service', 'module']],
+    ] as $who => list($perms, $opens, $nodes)
+) {
+    foreach (array_merge(['home'], $nodes) as $at) {
+        $links = clientSettingsLinks($perms, $at);
+        $link = (string)reset($links);
+        $t->check(
+            "$who, at node=$at: one entry, Agent/Client Settings, that opens node=$opens",
+            1 === count($links)
+            && false !== strpos($link, 'Agent/Client Settings')
+            && false !== strpos($link, "node=$opens\"")
+        );
+        $t->check(
+            "$who, at node=$at: the entry is " . ('home' === $at ? 'not ' : '') . 'active',
+            ('home' !== $at) === (1 === preg_match('/class="[^"]*\bactive\b/', $link))
+        );
+        // An entry with a submenu is a "#" link, so it is not in $links.
+        $t->check(
+            "$who, at node=$at: the entry has no submenu",
+            false !== strpos($link, 'ajax-page-link')
+        );
+    }
+}
 
 /*
  * 3. The License page heads the Resources section, not a main heading.

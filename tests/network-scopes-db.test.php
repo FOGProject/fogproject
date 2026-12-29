@@ -126,7 +126,7 @@ $fake->responder = function ($sql, $params) use ($pdo) {
     }
     // The site nodes join table and the node list are the manager's too.
     return false === strpos($sql, 'networkScopes') && false === strpos($sql, 'networkScopeNodes')
-        && false === strpos($sql, 'nfsGroupMembers')
+        && false === strpos($sql, 'nfsGroupMembers') && false === strpos($sql, 'nodeAddresses')
         ? null
         : $pdo->query($sql)->fetchAll();
 };
@@ -498,17 +498,18 @@ $t->check('copyMenuScopes(): the copy is limited to the same scopes, and the cou
 $t->check('copyMenuScopes(): an entry with no rows copies none, and answers 0', 0 === $mgr->copyMenuScopes(99, 14) && [] === $mgr->menuScopeIDs(14));
 $t->check('menuCounts(): the entries limited to each scope, in one read', [$sA => 2, $sB => 1] === $mgr->menuCounts());
 // The Networks column of the iPXE menu grid: one statement for a page.
-$route = new \ReflectionClass('FOG\Router\Route');
+$route = new \ReflectionClass('FOG\Router\RouteRead');
+$scope = new \FOG\Router\ReadScope();
 $prime = $route->getMethod('_primeMenuNetworks');
 $prime->setAccessible(true);
 $cell = $route->getMethod('_menuNetworks');
 $cell->setAccessible(true);
 $mgr->setMenuScopes(12, [$sA, $sB]);
-$prime->invoke(null, [11, 12, 13, 14]);
+$prime->invoke(null, $scope, [11, 12, 13, 14]);
 $t->check(
     'the menu grid column names the scopes of each entry, by name',
-    ['Staff', 'Student'] === $cell->invoke(null, ['pxeID' => 12]) && ['Staff'] === $cell->invoke(null, ['pxeID' => 13])
-    && [] === $cell->invoke(null, ['pxeID' => 14]) && ['Staff'] === $cell->invoke(null, ['pxeID' => 11])
+    ['Staff', 'Student'] === $cell->invoke(null, $scope, ['pxeID' => 12]) && ['Staff'] === $cell->invoke(null, $scope, ['pxeID' => 13])
+    && [] === $cell->invoke(null, $scope, ['pxeID' => 14]) && ['Staff'] === $cell->invoke(null, $scope, ['pxeID' => 11])
 );
 // A read that fails is null, not [] (a missing table is the one exception).
 $pdo->exec('RENAME TABLE `pxeMenuScopes` TO `pxeMenuScopesHold`');
@@ -529,8 +530,16 @@ $nodeIDs = function ($id) use ($pdo) {
 $pdo->exec('CREATE TABLE `nfsGroups` (`ngID` int(11) NOT NULL AUTO_INCREMENT, `ngName` varchar(250) NOT NULL, PRIMARY KEY (`ngID`)) ENGINE=InnoDB');
 $pdo->exec(
     'CREATE TABLE `nfsGroupMembers` (`ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL,'
-    . ' `ngmHostname` varchar(250) NOT NULL, `ngmGroupID` int(11) NOT NULL, PRIMARY KEY (`ngmID`)) ENGINE=InnoDB'
+    . ' `ngmHostname` varchar(250) NOT NULL, `ngmGroupID` int(11) NOT NULL, `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1,'
+    . ' PRIMARY KEY (`ngmID`)) ENGINE=InnoDB'
 );
+// The extra addresses of a node (#4182), as schema step 478 makes the table.
+$pdo->exec(
+    'CREATE TABLE `nodeAddresses` (`naID` int(11) NOT NULL AUTO_INCREMENT, `naStorageNodeID` int(11) NOT NULL,'
+    . ' `naAddress` varchar(250) NOT NULL, `naFamily` tinyint(4) NOT NULL, `naInterface` varchar(250) DEFAULT NULL,'
+    . ' PRIMARY KEY (`naID`), UNIQUE KEY `naNodeAddress` (`naStorageNodeID`,`naAddress`)) ENGINE=InnoDB'
+);
+$pdo->exec("INSERT INTO `nodeAddresses` (`naStorageNodeID`,`naAddress`,`naFamily`) VALUES (5,'10.0.2.5',4)");
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`,`ngName`) VALUES (1,'default')");
 $pdo->exec(
     'INSERT INTO `nfsGroupMembers` (`ngmID`,`ngmMemberName`,`ngmHostname`,`ngmGroupID`) VALUES'
@@ -588,11 +597,12 @@ $t->check(
 );
 $byID = array_column($mgr->enabled(), null, 'id');
 $t->check('enabled() and bound() rows carry storageNodeIDs too', isset($byID[$sP]) && [] === $byID[$sP]['storageNodeIDs'] && !isset($byID[$sN]));
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmServeHttps` = 0 WHERE `ngmID` = 5');
 $nodes = $mgr->storageNodes();
 $t->check(
-    'storageNodes() carries the address (ngmHostname) beside name and group',
-    ['name' => 'siteb-1', 'group' => 'default', 'address' => '172.16.2.5'] === $nodes[5]
-    && 'siteb-2.example.org' === $nodes[6]['address']
+    'storageNodes() carries the address (ngmHostname), the extra addresses and serveHttps beside name and group',
+    ['name' => 'siteb-1', 'group' => 'default', 'address' => '172.16.2.5', 'extra' => ['10.0.2.5'], 'serveHttps' => false] === $nodes[5]
+    && 'siteb-2.example.org' === $nodes[6]['address'] && [] === $nodes[6]['extra'] && true === $nodes[6]['serveHttps']
 );
 $refused = false;
 try {

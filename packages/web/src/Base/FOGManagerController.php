@@ -19,6 +19,8 @@ use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
+use FOG\Webhook\EntityEvents;
 
 /**
  * FOG Manager Controller, main object mass getter.
@@ -157,6 +159,13 @@ abstract class FOGManagerController extends FOGBase
      */
     protected $databaseFieldsNotInt = [];
     /**
+     * The model's sealed fields (#3156), mirrored so update() and
+     * insertBatch() seal the same columns that save() does.
+     *
+     * @var array
+     */
+    protected $sealedFields = [];
+    /**
      * The Class relationships.
      *
      * @var array
@@ -271,7 +280,32 @@ abstract class FOGManagerController extends FOGBase
         $this->sqlFilterStr = &$classVars[$classGet[6]];
         $this->sqlTotalStr = &$classVars[$classGet[7]];
         $this->databaseFieldsNotInt = &$classVars[$classGet[8]];
+        $this->sealedFields = (array) ($classVars['sealedFields'] ?? []);
         unset($classGet);
+    }
+    /**
+     * Seals a value bound for one of the model's sealed fields (#3156).
+     *
+     * @param string $field the friendly name, as the caller names it
+     * @param mixed  $value the value to bind
+     *
+     * @throws \InvalidArgumentException A sealed value this key does not open.
+     *
+     * @return mixed the stored form, or the value as it was
+     */
+    protected function sealForField($field, $value)
+    {
+        if (!in_array($field, $this->sealedFields, true)
+            || !is_string($value)
+            || '' === $value
+        ) {
+            return $value;
+        }
+        return StoredSecret::sealFor(
+            $this->databaseTable,
+            (string)($this->databaseFields[$field] ?? ''),
+            $value
+        );
     }
     /**
      * Create the data output array for the DataTables rows
@@ -345,10 +379,11 @@ abstract class FOGManagerController extends FOGBase
             if (!isset($column['dt'], $column['db'])) {
                 continue;
             }
-            if (self::searchBuilderType($table, $column['db']) !== 'date') {
+            [$typeTable, $typeColumn] = self::_typeSource($table, $column);
+            if (self::searchBuilderType($typeTable, $typeColumn) !== 'date') {
                 continue;
             }
-            $type = strtolower(trim((string)self::columnType($table, $column['db'])));
+            $type = strtolower(trim((string)self::columnType($typeTable, $typeColumn)));
             $dateKeys[$column['dt']] = 0 !== strpos($type, 'timestamp');
         }
         if (!$dateKeys) {
@@ -628,6 +663,9 @@ abstract class FOGManagerController extends FOGBase
             if (isset($column['order'])) {
                 return $column['order'];
             }
+            if (isset($column['shown'])) {
+                return $column['shown'];
+            }
             if (isset($column['db'])) {
                 return $column['db'];
             }
@@ -678,6 +716,39 @@ abstract class FOGManagerController extends FOGBase
         return $ref;
     }
     /**
+     * How many characters of a TEXT column sort and page a v2 list. A cursor
+     * carries the value, so it needs a bound.
+     */
+    const SORT_TEXT_LENGTH = 100;
+    /**
+     * The SQL one sort key orders by. The keyset of a cursor compares the
+     * same expression, or it would skip and repeat rows.
+     *
+     * @param array $key `table`, `column` and, optionally, `as`: `text` for a
+     *                   TEXT column (its first SORT_TEXT_LENGTH characters),
+     *                   `name` for an enum (its text, not its position), or
+     *                   `blank` for another text. In all three a NULL sorts
+     *                   as an empty text, because no keyset can compare it.
+     *                   `shown` is optional: SQL that stands for the column
+     *                   (RouteFieldPolicy::SHOWN_SQL), written in PHP only.
+     *
+     * @return string
+     */
+    public static function sortExpression(array $key)
+    {
+        $column = $key['shown'] ?? '`' . $key['table'] . '`.`' . $key['column'] . '`';
+        switch ($key['as'] ?? '') {
+            case 'text':
+                return 'COALESCE(LEFT(' . $column . ', ' . self::SORT_TEXT_LENGTH . "), '')";
+            case 'name':
+                return 'COALESCE(CAST(' . $column . " AS CHAR), '')";
+            case 'blank':
+                return 'COALESCE(' . $column . ", '')";
+        }
+
+        return $column;
+    }
+    /**
      * Ordering
      *
      * Construct the ORDER BY clause for server-side processing SQL query
@@ -688,6 +759,7 @@ abstract class FOGManagerController extends FOGBase
      * @param array|null $sort The REST ?sort= keys: a list of
      *                        ['table', 'column', 'dir'] that Route built from
      *                        the class's own databaseTable and databaseFields.
+     *                        `as` is optional: see sortExpression().
      *                        When it is present it replaces the DataTables
      *                        order, and the id still ends the clause.
      *
@@ -708,7 +780,7 @@ abstract class FOGManagerController extends FOGBase
                 ) {
                     continue;
                 }
-                $orderBy[] = '`' . $key['table'] . '`.`' . $key['column'] . '` '
+                $orderBy[] = self::sortExpression($key) . ' '
                     . ('DESC' === $key['dir'] ? 'DESC' : 'ASC');
                 $orderCols[] = $key['column'];
             }
@@ -872,6 +944,7 @@ abstract class FOGManagerController extends FOGBase
                 $column = self::columnFor($columns, $requestColumn['data']);
                 if (null === $column
                     || $requestColumn['searchable'] != 'true'
+                    || ($requestColumn['globalSearch'] ?? '') === 'false'
                     || (isset($column['removeFromQuery']) && $column['removeFromQuery'])
                     || (isset($column['nosearch']) && $column['nosearch'])
                 ) {
@@ -1010,7 +1083,8 @@ abstract class FOGManagerController extends FOGBase
      */
     private static function _searchTarget($column)
     {
-        $plain = '`' . $column['db'] . '`';
+        // 'shown' is SQL written in PHP, as 'order' is: see selectList().
+        $plain = $column['shown'] ?? '`' . $column['db'] . '`';
         $hide = $column['searchHide'] ?? null;
         if (!is_array($hide) || empty($hide['keys']) || empty($hide['keyColumn'])) {
             return $plain;
@@ -1072,6 +1146,22 @@ abstract class FOGManagerController extends FOGBase
         return 'string';
     }
     /**
+     * The table and column that give a grid column its type.
+     *
+     * A grid that reads through a derived table names no real table, so
+     * nothing could tell that its column is a date (#3732). Such a column
+     * sets 'typeFrom' => [table, column] to the column it selects from.
+     *
+     * @param string $table  the table being queried
+     * @param array  $column the grid column, with a 'db' key
+     *
+     * @return array [table, column]
+     */
+    private static function _typeSource($table, array $column)
+    {
+        return $column['typeFrom'] ?? [$table, $column['db']];
+    }
+    /**
      * The per-column search types the browser needs to build its filter UI.
      *
      * Sent with every grid payload as '_searchtypes', keyed by the column's
@@ -1118,7 +1208,9 @@ abstract class FOGManagerController extends FOGBase
                 $types[$column['dt']] = false;
                 continue;
             }
-            $types[$column['dt']] = self::searchBuilderType($table, $column['db']);
+            $types[$column['dt']] = self::searchBuilderType(
+                ...self::_typeSource($table, $column)
+            );
         }
         return $types;
     }
@@ -1356,7 +1448,9 @@ abstract class FOGManagerController extends FOGBase
             );
         } else {
             $col = self::_searchTarget($column);
-            $type = self::searchBuilderType($table, $column['db']);
+            $type = self::searchBuilderType(
+                ...self::_typeSource($table, $column)
+            );
         }
         $condition = isset($criterion['condition'])
             ? (string)$criterion['condition']
@@ -1849,7 +1943,7 @@ abstract class FOGManagerController extends FOGBase
         // Build the actual string itself.
         $sql_query = sprintf(
             $sqlstr,
-            implode('`,`', self::pluck($columns, 'db')),
+            self::selectList($columns, $primaryKey),
             $table,
             $rowWhere,
             $order,
@@ -2062,6 +2156,34 @@ abstract class FOGManagerController extends FOGBase
         return $out;
     }
     /**
+     * The columns of the row query, for the '`%s`' of its template.
+     *
+     * A column with 'shown' is selected as that SQL under the name of its own
+     * column, so a formatter, a cursor and a hook read the shown value and
+     * never the stored one (RouteFieldPolicy::SHOWN_SQL). The template quotes
+     * the list as names, so the primary key, once more, closes the quote
+     * before the SQL.
+     *
+     * @param array  $columns    Column information array
+     * @param string $primaryKey The primary key of the table
+     *
+     * @return string
+     */
+    protected static function selectList($columns, $primaryKey)
+    {
+        $columns = array_map(
+            static function ($column) use ($primaryKey) {
+                if (isset($column['db'], $column['shown'])) {
+                    $column['db'] = $primaryKey . '`,' . $column['shown']
+                        . ' AS `' . $column['db'];
+                }
+                return $column;
+            },
+            (array)$columns
+        );
+        return implode('`,`', self::pluck($columns, 'db'));
+    }
+    /**
      * Return a string from an array or a string
      *
      * @param array|string $a    Array to join
@@ -2231,9 +2353,21 @@ abstract class FOGManagerController extends FOGBase
         if ($valuelength < 1) {
             throw new \Exception(_('No values passed'));
         }
+        $hostIndex = array_search('hostID', $fields, true);
+        if ($hostIndex !== false && \FOG\Items\Host::isRegularAssignmentTable($table ?? $this->databaseTable)) {
+            \FOG\Items\Host::assertRegularAssignments(array_column($values, $hostIndex));
+        }
         // Before the loop below, which rewrites $fields from friendly names
         // to column names in place.
         $this->_assertBatchForeignKeys($fields, $values);
+        // The positions of the sealed fields (#3156), before the loop below
+        // rewrites $fields to column names.
+        $sealedAt = [];
+        foreach ((array) $fields as $at => $name) {
+            if (in_array($name, $this->sealedFields, true)) {
+                $sealedAt[$at] = $name;
+            }
+        }
         $keys = [];
         foreach ((array) $fields as &$key) {
             $key = $this->databaseFields[$key];
@@ -2325,6 +2459,9 @@ abstract class FOGManagerController extends FOGBase
                         $key
                     );
                     $val = self::_trimValue($val);
+                    if (isset($sealedAt[$i])) {
+                        $val = $this->sealForField($sealedAt[$i], $val);
+                    }
                     $insertVals[$key] = $val;
                     unset($val);
                 }
@@ -2438,12 +2575,16 @@ abstract class FOGManagerController extends FOGBase
         $insertArray = [];
         $whereArray = [];
         $updateVals = [];
+        $plainVals = [];
         foreach ((array) $insertData as $field => &$value) {
             $field = trim($field);
             // GH-1245: null is a value to write, not a string to trim.
             // trim(null) is '' -- and a PHP 8.1 deprecation -- which would
             // put the zero date back into a column being cleared.
-            $value = self::_trimValue($value);
+            // #3216: the plain value, for the changed-only check of a
+            // sealed field (a fresh seal never equals the stored one).
+            $plainVals[$field] = self::_trimValue($value);
+            $value = $this->sealForField($field, $plainVals[$field]);
             $updateKey = sprintf(
                 ':update_%s',
                 $field
@@ -2544,6 +2685,53 @@ abstract class FOGManagerController extends FOGBase
             (array) $findVals
         );
 
+        // #3216: a bulk update of hosts, images or snapins sends one
+        // `*.updated` per row it matched. The ids are read BEFORE the update,
+        // with the same WHERE, because the update can move a row out of its
+        // own filter. Only the rows whose value differs from the new one,
+        // and only when a property beyond the server's bookkeeping is
+        // written. Best effort: a failed read sends no event and never
+        // stops the update.
+        $eventKey = EntityEvents::keyOfTable($this->databaseTable);
+        $eventProps = array_map('trim', array_keys((array) $insertData));
+        // Id => the properties whose value differs on that row. One read
+        // per property, so each event names only what changed on its row.
+        $eventFields = [];
+        if (null !== $eventKey) {
+            $filter = count($whereArray ?: []) ?
+                '(' . implode(" $whereOperator ", (array) $whereArray) . ')'
+                : '';
+            foreach (EntityEvents::fieldsOf($eventKey, $eventProps) as $prop) {
+                if (in_array($prop, $this->sealedFields, true)) {
+                    $ids = EntityEvents::idsWhereOpenedDiffers(
+                        $this->databaseTable,
+                        $this->databaseFields['id'],
+                        $this->databaseFields[$prop],
+                        $filter,
+                        (array) $findVals,
+                        $plainVals[$prop] ?? null
+                    );
+                } else {
+                    $ids = EntityEvents::idsBefore(
+                        $this->databaseTable,
+                        $this->databaseFields['id'],
+                        ('' === $filter ? '' : $filter . ' AND ')
+                        // BINARY: a _ci collation calls a case-only
+                        // change equal, but the UPDATE still writes it.
+                        . sprintf(
+                            'NOT (BINARY `%s`.`%s` <=> BINARY :event_value)',
+                            $this->databaseTable,
+                            $this->databaseFields[$prop]
+                        ),
+                        (array) $findVals
+                        + ['event_value' => $updateVals['update_' . $prop]]
+                    );
+                }
+                foreach ($ids as $id) {
+                    $eventFields[$id][] = $prop;
+                }
+            }
+        }
         self::$DB->query($query, [], $queryVals);
         /*
          * `(bool) self::$DB->query(...)` was ALWAYS true: query() returns
@@ -2569,6 +2757,10 @@ abstract class FOGManagerController extends FOGBase
             );
 
             return false;
+        }
+
+        if (null !== $eventKey && [] !== $eventFields) {
+            EntityEvents::updatedEach($eventKey, $eventFields);
         }
 
         return true;
