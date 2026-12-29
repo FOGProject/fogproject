@@ -79,25 +79,9 @@ grep -q 'storagenode-addresses-table' "$WORK/pages.json" || {
 node - "$ROOT" "$WORK/pages.json" <<'NODEEOF'
 const fs = require('fs');
 const [ROOT, PAGES] = process.argv.slice(2);
-const {open: openPage, check, finish} = require(ROOT + '/tests/lib/fog-page.js');
+const {open: openPage, settle, check, finish} = require(ROOT + '/tests/lib/fog-page.js');
 const js = ROOT + '/packages/web/management/js/';
 const pages = JSON.parse(fs.readFileSync(PAGES, 'utf8'));
-const wait = function(ms) {
-  return new Promise(function(done) { setTimeout(done, ms); });
-};
-// Also until no dialog opens or closes: Bootstrap drops a hide() before that.
-const settle = async function(page) {
-  const fades = function() {
-    return page.$('.modal').toArray().some(function(el) {
-      const modal = page.win.bootstrap.Modal.getInstance(el);
-      return modal && modal._isTransitioning;
-    });
-  };
-  await wait(30);
-  for (let i = 0; i < 500 && fades(); i++) {
-    await wait(10);
-  }
-};
 
 /** The page for one user. The stand-in server lists `rows`; a post waits for its reply. */
 function open(html, rows) {
@@ -168,7 +152,7 @@ const send = '#storagenode-address-add-send';
   ]);
 
   let p = open(pages.all, [six]);
-  await settle(p);
+  await settle(p.win);
   check('the rows come from the list of this node', [['GET', '7']], p.lists);
   check('a row has the address, the family and the interface as text', [['2001:db8::10', 'IPv6', '<b>eth0</b>']], p.cells());
   check('no tag got into the table', 0, p.$('#storagenode-addresses-table tbody b').length);
@@ -176,8 +160,10 @@ const send = '#storagenode-address-add-send';
 
   // ------------------------------------------------------------------------ Add
   p.click(add);
-  await settle(p);
+  await settle(p.win);
   check('Add address opens the dialog', true, p.isOpen(addModal));
+  check('Add is the submit button of the form, so Enter in a field adds too', ['submit', true],
+    [p.$(send)[0].type, p.$(send)[0].form === p.$(addModal + ' form')[0]]);
   p.$('#nodeaddress').val('example.com');
   p.$('#nodeaddressinterface').val('eth9');
   p.click(send);
@@ -187,7 +173,7 @@ const send = '#storagenode-address-add-send';
   check('Add is off meanwhile', true, p.isOff(send));
   const reason = {error: 'This is no IP address', title: 'Storage Node Update Fail'};
   p.last().reply(400, reason);
-  await settle(p);
+  await settle(p.win);
   check('a refusal keeps the dialog and the text', [true, 'example.com', 'eth9', false], [
     p.isOpen(addModal), p.$('#nodeaddress').val(), p.$('#nodeaddressinterface').val(), p.isOff(send)
   ]);
@@ -197,46 +183,46 @@ const send = '#storagenode-address-add-send';
   p.click(send);
   p.rows = [six, four];
   p.last().reply(202, {msg: 'ok'});
-  await settle(p);
+  await settle(p.win);
   check('after a success the dialog closes', false, p.isOpen(addModal));
   check('and the table has the new row, with no page load', [2, 2, ['192.0.2.77', 'IPv4', ''], 0], [
     p.lists.length, p.cells().length, p.cells()[0], p.reloads
   ]);
   p.click(add);
-  await settle(p);
+  await settle(p.win);
   check('the dialog opens empty', ['', ''], [p.$('#nodeaddress').val(), p.$('#nodeaddressinterface').val()]);
 
   // --------------------------------------------------------------------- Remove
   p = open(pages.all, [six, four]);
-  await settle(p);
+  await settle(p.win);
   check('Remove is off with no ticked row', true, p.isOff(remove));
   p.tick(0);
   check('and on with one', false, p.isOff(remove));
   p.click(remove);
-  await settle(p);
+  await settle(p.win);
   check('Remove asks first, with the number of rows', [true, 'Remove 1 selected', 0], [
     p.isOpen(removeModal), p.$('#storagenode-address-remove-confirm').text(), p.posts.length
   ]);
   p.$(removeModal).modal('hide');
-  await settle(p);
+  await settle(p.win);
   check('a closed dialog posts nothing', [false, 0], [p.isOpen(removeModal), p.posts.length]);
   p.click(remove);
-  await settle(p);
+  await settle(p.win);
   p.click('#storagenode-address-remove-confirm');
   p.click('#storagenode-address-remove-confirm');
   check('Remove posts the ticked row once, to the same tab', [1, url, [['addressaction', 'remove'], ['removeaddresses[]', '2']]],
     [p.posts.length, p.last().url, p.last().data]);
   p.last().reply(500, reason);
-  await settle(p);
+  await settle(p.win);
   check('a failed removal closes the dialog, shows the reason and keeps the rows', [false, [[500, reason]], 2], [
     p.isOpen(removeModal), p.toasts, p.cells().length
   ]);
   p.click(remove);
-  await settle(p);
+  await settle(p.win);
   p.click('#storagenode-address-remove-confirm');
   p.rows = [];
   p.last().reply(202, {msg: 'ok'});
-  await settle(p);
+  await settle(p.win);
   check('after a removal the dialog closes, and the table loads with no page load', [false, 2, 0, true], [
     p.isOpen(removeModal), p.lists.length, p.reloads, p.isOff(remove)
   ]);
@@ -245,7 +231,7 @@ const send = '#storagenode-address-add-send';
   // ------------------------------------------------------------- no full access
   for (const name of ['edit', 'view']) {
     p = open(pages[name], [six]);
-    await settle(p);
+    await settle(p.win);
     check(name + ': the rows, no form, no dialog and no row of buttons', [1, 0, 0, 0], [
       p.cells().length, p.$('form').length, p.$('.modal').length, p.$('.btn-actionbox').length
     ]);

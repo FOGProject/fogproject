@@ -119,6 +119,7 @@ if (!jsdom) {
   console.log((process.env.CI ? 'FAIL' : 'SKIP') + ': jsdom is not installed');
   process.exit(process.env.CI ? 1 : 0);
 }
+const fogPage = require(ROOT + '/tests/lib/fog-page.js');
 const pages = JSON.parse(fs.readFileSync(PAGES, 'utf8'));
 
 let failures = 0;
@@ -133,24 +134,9 @@ function check(name, cond, got) {
 function same(name, want, got) {
   check(name, JSON.stringify(want) === JSON.stringify(got), got);
 }
-const wait = function(ms) {
-  return new Promise(function(done) { setTimeout(done, ms); });
-};
 // The page that open() made last.
 let current;
-// Also until no dialog opens or closes: Bootstrap drops a hide() before that.
-const settle = async function() {
-  const fades = function() {
-    return current.$('.modal').toArray().some(function(el) {
-      const modal = current.win.bootstrap.Modal.getInstance(el);
-      return modal && modal._isTransitioning;
-    });
-  };
-  await wait(30);
-  for (let i = 0; i < 500 && fades(); i++) {
-    await wait(10);
-  }
-};
+const settle = function() { return fogPage.settle(current.win); };
 
 /** The page for one user, with every request that it sends. holdLayout keeps
  *  the answer for the saved layout of the table back: see page.layout. */

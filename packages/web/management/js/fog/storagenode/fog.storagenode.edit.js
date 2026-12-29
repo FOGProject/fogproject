@@ -252,6 +252,7 @@
                 }
             });
 
+        // Enter in a field clicks Add, which is the submit button of the form.
         form.on('submit', function(e) {
             e.preventDefault();
         });
@@ -272,7 +273,7 @@
             });
         });
         removeSelected.on('click', function() {
-            var ids = table.rows({selected: true}).ids().toArray();
+            var ids = $.getSelectedIds(table);
             if (!ids.length) {
                 return;
             }

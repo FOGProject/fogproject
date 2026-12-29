@@ -2193,7 +2193,12 @@ class StorageNodeManagement extends FOGPage
             'storagenode-address-add-modal',
             _('Add address'),
             $body,
-            self::makeButton('storagenode-address-add-send', _('Add'), 'btn btn-primary float-end', 'type="button"')
+            self::makeButton(
+                'storagenode-address-add-send',
+                _('Add'),
+                'btn btn-primary float-end',
+                'type="submit" form="storagenode-addresses-form"'
+            )
         );
     }
     /**
