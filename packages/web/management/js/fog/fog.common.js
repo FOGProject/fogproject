@@ -8225,6 +8225,10 @@ function fogGroupValue(settings, row) {
 if ($.fn.dataTable) {
   $.fn.dataTable.ext.order['fog-group'] = function(settings, index) {
     return settings.aoData.map(function(row, i) {
+      // DataTables leaves a hole for a row that a script removed.
+      if (!row) {
+        return '';
+      }
       var value = fogGroupValue(settings, row._aData) === ''
         ? '' : settings.fastData(i, index, 'sort');
       return typeof value === 'string' ? fogFold(value) : value;
@@ -8273,7 +8277,10 @@ function fogGroupRows(settings) {
   var groups = new Map();
   settings.aiDisplayMaster.forEach(function(row) {
     var value = fogGroupValue(settings, settings.aoData[row]._aData);
-    groups.set(value, (groups.get(value) || []).concat(row));
+    if (!groups.has(value)) {
+      groups.set(value, []);
+    }
+    groups.get(value).push(row);
   });
   settings.aiDisplayMaster = [].concat.apply([], Array.from(groups.values()));
 }
@@ -8441,6 +8448,7 @@ function fogGroupTable(table, grouped) {
   if (!grouped) {
     return;
   }
+  // ColReorder 2.0.3 moves the fixed order itself. This does not rely on it.
   table.on('columns-reordered.dt.foggroup', function() {
     fogGroupSort(table);
   });

@@ -357,6 +357,8 @@ const GROUP = LAYOUT + '.group';
   };
   await own(['120 (24 %)', '120 (30 %)', '90 (1 %)', '120 (24 %)', '120 (30 %)'], {type: 'num', render: (d, t) => (t === 'sort' ? parseInt(d, 10) : d)});
   check('a group is whole when its column sorts by a part of the text', ['90 (1 %)', '120 (24 %)', '120 (30 %)'], p.headings());
+  p.api().row(1).remove().draw();
+  check('a removed row leaves the groups whole', ['90 (1 %)', '120 (24 %)', '120 (30 %)'], p.headings());
   await own(['1', '0', '1'], {render: (d, t, row) => (t === 'display' ? box(row.id, d === '1') : d)});
   check('a checkbox in a heading is a picture of the one in the row', [2, [false, true], 3, 2],
     [p.$('.dtrg-group input:disabled').length, p.$('.dtrg-group input').toArray().map((el) => el.checked),
