@@ -424,7 +424,12 @@ eval(
     . 'class ImageIntegrity {'
     . '  public static $requested = [];'
     . '  public static function request($id) { self::$requested[] = (int)$id; \FOG\IntegrityStub\Authorization::$calls[] = "request:$id"; if (class_exists("FOG\\\\IntegrityStub\\\\PageStub", false)) { \FOG\IntegrityStub\PageStub::$order[] = "request"; } }'
-    . '  public static function rows($id) { return [["nodeID" => 1]]; }'
+    // As PDODB: a failed read throws only when the caller asks for that.
+    . '  public static $fail = false;'
+    . '  public static function rows($id) {'
+    . '    if (self::$fail && \FOG\Db\PDODB::$throwOnQueryError) { throw new \PDOException("rows gone"); }'
+    . '    return self::$fail ? [] : [["nodeID" => 1]];'
+    . '  }'
     . '  public static function timeDisplay($v) { return "<" . $v . ">"; }'
     // The REST routes map a Pulling row through the real apiRows() (its own
     // check is below); the stub passes the rows through.
@@ -584,6 +589,7 @@ $t->check(
 // checkAuthAndCSRF, jsonSend and posted id stand in for the web request.
 eval(
     'namespace FOG\IntegrityStub;'
+    . 'use FOG\Db\PDODB;'
     . 'use FOG\Router\HTTPResponseCodes;'
     . 'use FOG\Util\ImagingEngine;'
     . 'class PageStub {'
@@ -632,6 +638,17 @@ $t->check(
     202 === $code && [['nodeID' => 1]] === $body['rows'] && ['Integrity tab: no table'] === \FOG\IntegrityStub\PageStub::$faults
 );
 \FOG\IntegrityStub\ImageCopyWaitManager::$waits = [];
+\FOG\IntegrityStub\PageStub::$faults = [];
+\FOG\IntegrityStub\ImageIntegrity::$fail = true;
+list($code, $body) = $post(5);
+\FOG\IntegrityStub\ImageIntegrity::$fail = false;
+$t->check(
+    'rows that cannot be read after the request: it is still accepted, with no list, not with an empty one',
+    202 === $code && [5] === \FOG\IntegrityStub\ImageIntegrity::$requested && !isset($body['rows'])
+        && 'Verification requested.' === $body['msg']
+        && ['Integrity tab: rows gone'] === \FOG\IntegrityStub\PageStub::$faults
+        && false === \FOG\Db\PDODB::$throwOnQueryError
+);
 \FOG\IntegrityStub\Audit::$rows = $auditRows;
 $t->check(
     'the verify POST writes one image.verify.requested row for the image, with image.edit and an allowed outcome',

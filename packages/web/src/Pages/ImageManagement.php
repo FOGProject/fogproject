@@ -2811,11 +2811,20 @@ class ImageManagement extends FOGPage
      *
      * @param int $imageID the image
      *
+     * @throws \PDOException when the rows cannot be read: no rows would say
+     *                       that the image has no storage node
+     *
      * @return array
      */
     private static function _integrityRows(int $imageID): array
     {
-        $rows = ImageIntegrity::rows($imageID);
+        $throwing = PDODB::$throwOnQueryError;
+        PDODB::$throwOnQueryError = true;
+        try {
+            $rows = ImageIntegrity::rows($imageID);
+        } finally {
+            PDODB::$throwOnQueryError = $throwing;
+        }
         try {
             $waits = (new ImageCopyWaitManager())->forImage($imageID);
         } catch (\Throwable $e) {
@@ -2847,15 +2856,7 @@ class ImageManagement extends FOGPage
     {
         header('Content-type: application/json');
         try {
-            // Without this, a failed read answers no rows, and the tab would
-            // say that the image has no storage node.
-            $throwing = PDODB::$throwOnQueryError;
-            PDODB::$throwOnQueryError = true;
-            try {
-                $rows = self::_integrityRows((int)$this->obj->get('id'));
-            } finally {
-                PDODB::$throwOnQueryError = $throwing;
-            }
+            $rows = self::_integrityRows((int)$this->obj->get('id'));
         } catch (\Exception $e) {
             self::sendFail($e, _('Image Integrity'));
         }
@@ -3818,13 +3819,18 @@ class ImageManagement extends FOGPage
                 ImageIntegrity::requestAuditRow($id, $Image->get('name'))
             );
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
-            $msg = json_encode(
-                [
-                    'msg' => _('Verification requested.'),
-                    'title' => _('Verify Image'),
-                    'rows' => self::_integrityRows($id)
-                ]
-            );
+            $answer = [
+                'msg' => _('Verification requested.'),
+                'title' => _('Verify Image')
+            ];
+            try {
+                $answer['rows'] = self::_integrityRows($id);
+            } catch (\PDOException $e) {
+                // The request is recorded. The tab keeps its rows, and
+                // Refresh reads them again.
+                self::logFault('Integrity tab: ' . $e->getMessage());
+            }
+            $msg = json_encode($answer);
         } catch (\Exception $e) {
             $code = (int)$e->getCode();
             if ($code < 400 || $code > 599) {

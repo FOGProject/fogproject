@@ -408,12 +408,18 @@
         integrityVerify.prop('disabled', integrityPosting || integrityNone);
     }
 
-    // What the table says while it has no row: a key of the text. Only "none"
+    // What the table says when it has no row: a key of the text. Only "none"
     // is an answer, and only then there is nothing to verify.
     function integritySays(settings, key) {
         settings.oLanguage.sEmptyTable = $.escapeHtml(integrityI18n[key]);
         integrityNone = key === 'none';
         integritySyncButton();
+    }
+
+    // The same for the rows of an answer. With rows the text does not show, so
+    // it is already the one for the next load, which empties the table.
+    function integrityAnswered(settings, rows) {
+        integritySays(settings, rows.length ? 'loading' : 'none');
     }
 
     // The widths are fixed after the first draw. Measure again, so that a new
@@ -447,7 +453,7 @@
                 return;
             }
             answer.data = integrityPosted || answer.data;
-            integritySays(settings, answer.data.length ? 'loading' : 'none');
+            integrityAnswered(settings, answer.data);
             // The first load adds its rows to the rows of a post.
             api.clear().one('draw.dt', integrityFit);
         });
@@ -571,7 +577,7 @@
                     return;
                 }
                 integrityPosted = data.rows;
-                integritySays(settings, data.rows.length ? 'loading' : 'none');
+                integrityAnswered(settings, data.rows);
                 // The page, the search and the sort stay.
                 integrityGrid.clear().rows.add(data.rows).draw(false);
                 integrityFit();

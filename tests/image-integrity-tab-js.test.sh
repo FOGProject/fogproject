@@ -404,6 +404,11 @@ async function loaded(html, rows, opts) {
   same('a refusal keeps the rows, shows the reason, and the button works', [4, [409, 'no'], false],
     [p.trs().length, p.toasts[p.toasts.length - 1], p.isOff()]);
 
+  p.verify();
+  p.post().reply(202, {msg: 'ok'});
+  await settle();
+  same('an answer without rows keeps the rows, and the button works', [4, false], [p.trs().length, p.isOff()]);
+
   // ------------------------------------------------------ a list beside the post
   p = await loaded(pages.edit);
   p.verify();
