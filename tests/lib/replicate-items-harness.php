@@ -235,6 +235,19 @@ final class ReplicateItemsHarness
             . "    public function clearRefused(int \$i, int \$n) { self::\$cleared[] = [\$i, \$n]; return self::\$real ? self::\$real->clearRefused(\$i, \$n) : 0; }\n"
             . "    public function currentRow(\$i, \$n) { if (self::\$real) { return self::\$real->currentRow(\$i, \$n); } return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
             . "}\n"
+            // The waits of an image for a node (#4190): each call, and the row
+            // it leaves, 'imageID|nodeID' => the reason code. The SQL runs in
+            // tests/image-copy-wait-db.test.php. $fail is what a write
+            // answers instead: false, or an exception to throw.
+            . "class ImageCopyWaitManager {\n"
+            . "    public static \$calls = [];\n"
+            . "    public static \$rows = [];\n"
+            . "    public static \$fail = null;\n"
+            . "    private static function _answer() { if (self::\$fail instanceof \\Throwable) { throw self::\$fail; } return self::\$fail ?? 1; }\n"
+            . "    public static function reasonText(string \$c): ?string { return \\FOG\\Managers\\ImageCopyWaitManager::reasonText(\$c); }\n"
+            . "    public function store(int \$i, int \$n, string \$c) { self::\$calls[] = [\$i, \$n, \$c]; self::\$rows[\$i . '|' . \$n] = \$c; return self::_answer(); }\n"
+            . "    public function clear(int \$i, int \$n) { self::\$calls[] = [\$i, \$n, null]; unset(self::\$rows[\$i . '|' . \$n]); return self::_answer(); }\n"
+            . "}\n"
             // The verified copy of the source and the capture and deploy
             // queries (#2429, phase 4): what each one answers is set by the
             // test. Their SQL and task queries run elsewhere.

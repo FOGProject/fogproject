@@ -354,6 +354,10 @@ msgid "%1$s on %2$s: %3$s"
 msgstr "Impresora ya existe"
 
 #, php-format
+msgid "%1$s on %2$s: %3$s. Computers can still get the older copy from there."
+msgstr ""
+
+#, php-format
 msgid "%1$s on the storage node %2$s holds a kept copy of another image. Move that copy out first."
 msgstr ""
 
@@ -438,6 +442,10 @@ msgstr ""
 #, php-format
 msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s: could not record whether the copy on node %2$d waits: %3$s"
+msgstr "No se pudo leer el archivo tmp."
 
 #, php-format
 msgid "%1$s: not copied now, because FOG could not lock the item: %2$s"
@@ -636,6 +644,12 @@ msgid "%d hour"
 msgid_plural "%d hours"
 msgstr[0] "1 hora"
 msgstr[1] "1 hora"
+
+#, fuzzy, php-format
+msgid "%d image has no newest copy in a storage pool"
+msgid_plural "%d images have no newest copy in a storage pool"
+msgstr[0] "está protegido, no se permite la eliminación"
+msgstr[1] "está protegido, no se permite la eliminación"
 
 #, php-format
 msgid "%d image of this server pulls each new generation, and no chunk index is built here, so each file of a new generation downloads whole."
@@ -2580,11 +2594,16 @@ msgstr "unidad no válida pasó"
 msgid "API v1"
 msgstr ""
 
-msgid "API v1 requires HTTPS on this server. Open API Documentation over HTTPS to use API v1."
-msgstr ""
-
 msgid "API v2"
 msgstr ""
+
+#, fuzzy
+msgid "API v2 (newest)"
+msgstr "para revisar."
+
+#, fuzzy
+msgid "API version"
+msgstr "Versión"
 
 msgid "API?"
 msgstr ""
@@ -2604,6 +2623,9 @@ msgstr "Reiniciar"
 
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
+msgstr ""
+
+msgid "About this API"
 msgstr ""
 
 msgid "Absent"
@@ -3678,6 +3700,10 @@ msgid "An image cannot be moved to another pool."
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
+msgid "An image has no newest copy in a storage pool"
+msgstr "está protegido, no se permite la eliminación"
+
+#, fuzzy
 msgid "An image in Recently Deleted is using this storage pool"
 msgstr "está protegido, no se permite la eliminación"
 
@@ -3903,6 +3929,10 @@ msgstr ""
 #, fuzzy
 msgid "Another storage node already uses this address."
 msgstr "Una imagen ya existe con este nombre!"
+
+#, fuzzy
+msgid "Another update of the list runs now. Try again when it is done."
+msgstr "tipo de tarea no es válida"
 
 #, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -5587,6 +5617,10 @@ msgstr ""
 msgid "Check if the imaging engine of an image can change"
 msgstr ""
 
+#, fuzzy
+msgid "Check that the FOGImageVerify service runs on that storage node."
+msgstr "Grupo de almacenamiento primaria"
+
 msgid "Check that the source is on, and that its web server answers over https."
 msgstr ""
 
@@ -5760,6 +5794,11 @@ msgid "Choose a user"
 msgstr ""
 
 msgid "Choose a version, or all versions."
+msgstr ""
+
+#. translators: %s is the name of a button.
+#, php-format
+msgid "Choose a version, then click %s and enter a token before you try a call."
 msgstr ""
 
 #, fuzzy
@@ -9137,6 +9176,10 @@ msgid "FOG deletes the files of this image now. The page shows the progress."
 msgstr "No se encontró Clase FOGPage para este nodo"
 
 #, fuzzy
+msgid "FOG deletes the list."
+msgstr "No se pudo leer el archivo tmp."
+
+#, fuzzy
 msgid "FOG deletes these archived generations: {numbers}"
 msgstr "Lista de host"
 
@@ -9195,6 +9238,9 @@ msgstr ""
 msgid "FOG does not serve DNS on this server. Turn on \"FOG DNS (dnsmasq)\" in the Network Settings, and DNS records work."
 msgstr ""
 
+msgid "FOG downloads the list and imports it. This can take a minute or two. Keep this page open."
+msgstr ""
+
 #, php-format
 msgid "FOG expected the storage pool folder %1$s, but the server reported %2$s"
 msgstr ""
@@ -9246,6 +9292,10 @@ msgstr ""
 #, fuzzy
 msgid "FOG host"
 msgstr "Foros FOG"
+
+#, php-format
+msgid "FOG imported %s makers."
+msgstr ""
 
 #, fuzzy
 msgid "FOG interface"
@@ -12912,6 +12962,10 @@ msgid "It must be the shim, %1$s. The file %2$s is signed only by this server, s
 msgstr ""
 
 #, fuzzy
+msgid "It needs an API token."
+msgstr "impresora iPrint"
+
+#, fuzzy
 msgid "It no longer exists."
 msgstr "Impresora ya existe"
 
@@ -14050,6 +14104,22 @@ msgid "MAC or DUID"
 msgstr ""
 
 #, fuzzy
+msgid "MAC vendor list deleted"
+msgstr "Anfitriones en tareas"
+
+#, fuzzy
+msgid "MAC vendor list not deleted"
+msgstr "Anfitriones en tareas"
+
+#, fuzzy
+msgid "MAC vendor list not updated"
+msgstr "Nombre de la impresora"
+
+#, fuzzy
+msgid "MAC vendor list updated"
+msgstr "el usuario actualiza"
+
+#, fuzzy
 msgid "MSI -- Network Installer"
 msgstr "impresora de red"
 
@@ -15036,6 +15106,10 @@ msgstr ""
 #, fuzzy
 msgid "No agent has reported a version yet."
 msgstr "No hay snapins asociados con este anfitrión"
+
+#, fuzzy
+msgid "No answer from the server"
+msgstr "No hay grupos en este servidor."
 
 msgid "No applicable peer approval."
 msgstr ""
@@ -16660,6 +16734,9 @@ msgstr "Los anfitriones de ping"
 msgid "Offline mode is on."
 msgstr "Los anfitriones de ping"
 
+msgid "Old addresses without a version (deprecated)"
+msgstr ""
+
 msgid "Old files of failed captures are not deleted now"
 msgstr ""
 
@@ -16966,6 +17043,10 @@ msgstr "Crear nuevo grupo"
 
 msgid "Open the firmware of the computer and put it in Setup Mode. Most firmware calls this \"Custom mode\". If the firmware can remove only the platform key (PK), for example with \"Reset to Setup Mode\", use that. \"Erase all Secure Boot settings\" or \"Clear Secure Boot keys\" also deletes the keys of the maker, and FOG cannot bring them back."
 msgstr ""
+
+#, fuzzy
+msgid "Open the image"
+msgstr "Crear nuevo grupo"
 
 #, fuzzy
 msgid "Open the new session"
@@ -23578,6 +23659,10 @@ msgstr ""
 msgid "The MAC is being assigned. Retry in a moment."
 msgstr ""
 
+#, fuzzy
+msgid "The MAC vendor list is empty now."
+msgstr "tipo de tarea no es válida"
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -23816,6 +23901,9 @@ msgid "The answer of the check."
 msgstr "No se pudo leer el archivo temporal"
 
 msgid "The answer of the main server is ignored: it asks for more than the shares of this machine."
+msgstr ""
+
+msgid "The answer of the site had no list in it. The old list stays."
 msgstr ""
 
 #, fuzzy
@@ -24342,7 +24430,15 @@ msgid "The database could not be read"
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
+msgid "The database could not delete the list. The PHP error log has the cause."
+msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
 msgid "The database could not read it. The fault log has the details."
+msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
+msgid "The database could not save the list. The old list stays. The PHP error log has the cause."
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
@@ -27023,6 +27119,10 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "The server gave no answer."
 msgstr "La dirección MAC ya está en uso por otro host"
 
+#, fuzzy
+msgid "The server gave no answer. Reload this page to see the count."
+msgstr "No se pudo leer el archivo temporal"
+
 msgid "The server has no key to protect a secret, so nothing was saved."
 msgstr ""
 
@@ -27180,6 +27280,13 @@ msgid "The site of the same name as on the source"
 msgstr "No hay grupos en este servidor."
 
 msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+#, php-format
+msgid "The site standards-oui.ieee.org answered with the error %d. The old list stays."
+msgstr ""
+
+msgid "The site standards-oui.ieee.org did not answer. The old list stays."
 msgstr ""
 
 #, fuzzy
@@ -28354,11 +28461,6 @@ msgstr "General"
 msgid "This computer sent no valid network address."
 msgstr "Método no existe"
 
-#. translators: %1$s and %2$s are OpenAPI versions, %3$s a URL.
-#, php-format
-msgid "This console uses OpenAPI %1$s for faster browsing. For webhook definitions, see the full API v1 OpenAPI %2$s document at %3$s."
-msgstr ""
-
 msgid "This copy brings back access mappings. Restoring it needs the full administrator permission."
 msgstr ""
 
@@ -28984,6 +29086,9 @@ msgid "This page is read-only. It checks this server only. A pass does not prove
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+msgid "This page shows a short form of each document. The full documents, with the webhook definitions, are here:"
 msgstr ""
 
 #, fuzzy
@@ -30300,9 +30405,6 @@ msgstr ""
 msgid "Until permanently deleted"
 msgstr "Eliminar seleccionado"
 
-msgid "Unversioned (frozen)"
-msgstr ""
-
 msgid "Unversioned (frozen, deprecated) contract"
 msgstr ""
 
@@ -30463,9 +30565,6 @@ msgid "Uptime"
 msgstr "el tiempo de actividad"
 
 msgid "Use \"Enroll Secure Boot Key (MOK attended setup)\" in the boot menu to answer a request that waits, or for a computer that cannot start FOS. It can also read the certificate from a USB stick."
-msgstr ""
-
-msgid "Use Authorize to enter your API tokens before trying a call. The server-wide token is under FOG Configuration > FOG Settings > API System; your personal token is on the API tab of your user account."
 msgstr ""
 
 #, fuzzy
@@ -30865,6 +30964,29 @@ msgstr "Versión"
 msgid "Version %s"
 msgstr "Versión"
 
+#. translators: %s is the name of a tab.
+#, php-format
+msgid "Version 1 also takes your older personal token, which is on the %s tab of your user account, and the server-wide token. The server-wide token is in FOG Configuration > FOG Settings > API System."
+msgstr ""
+
+msgid "Version 1 and version 2 take API tokens over HTTPS only on this server. Open this page over HTTPS to try a call."
+msgstr ""
+
+#. translators: %s is an OpenAPI version.
+#, fuzzy, php-format
+msgid "Version 1, OpenAPI %s:"
+msgstr "Versión"
+
+#. translators: %1$s is the start of a token, %2$s the name of a tab.
+#, php-format
+msgid "Version 2 takes an API token that starts with %1$s. Make one on the %2$s tab of your user account. It is shown one time."
+msgstr ""
+
+#. translators: %s is an OpenAPI version.
+#, fuzzy, php-format
+msgid "Version 2, OpenAPI %s:"
+msgstr "Versión"
+
 msgid "Version after the last run"
 msgstr ""
 
@@ -31098,6 +31220,10 @@ msgid "Waiting: a task uses this image"
 msgstr ""
 
 msgid "Waiting: the image storage placement changed"
+msgstr ""
+
+#, php-format
+msgid "Waits for the newest copy since %1$s: %2$s"
 msgstr ""
 
 #, fuzzy
@@ -33367,6 +33493,10 @@ msgstr "está protegido, no se permite la eliminación"
 msgid "the query failed"
 msgstr "clave privada fracasó"
 
+#, fuzzy
+msgid "the target could not answer"
+msgstr "Añadir nueva cuenta de usuario"
+
 #, php-format
 msgid "the target could not answer (HTTP %d)"
 msgstr ""
@@ -33382,9 +33512,16 @@ msgstr "Dirección IP ha cambiado"
 msgid "the target is still reading its files"
 msgstr ""
 
+msgid "the target refused the request, or runs an older FOG version"
+msgstr ""
+
 #, php-format
 msgid "the target refused the request, or runs an older FOG version (HTTP %d)"
 msgstr ""
+
+#, fuzzy
+msgid "the target runs an older FOG version"
+msgstr "Dirección IP ha cambiado"
 
 #, php-format
 msgid "the target runs an older FOG version (HTTP %d)"
@@ -33395,6 +33532,10 @@ msgstr ""
 
 msgid "the web server may not run external commands"
 msgstr ""
+
+#, fuzzy
+msgid "the write failed"
+msgstr "actualización de la base no"
 
 #, fuzzy, php-format
 msgid "this %s"
@@ -33697,10 +33838,6 @@ msgstr "Grupo de almacenamiento primaria"
 #, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "Una imagen ya existe con este nombre!"
-
-#, fuzzy
-#~ msgid "API v2 (preview)"
-#~ msgstr "para revisar."
 
 #, fuzzy
 #~ msgid "Access Control Management"
