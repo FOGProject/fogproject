@@ -4,8 +4,9 @@
  * One card per server, drawn from one JSON list. The card shows the next
  * step for the server's state: confirm the pin, save a token, then list the
  * source's images and pull them. A token is write-only: the box is cleared
- * after every save and the list never holds a token. The images of a source
- * are asked live when the administrator opens them. Nothing here polls.
+ * after every save and the list never holds a token. The images, groups and
+ * snapins of a source are asked live when the administrator opens their list,
+ * a table in the card. Nothing here polls.
  * Every value from the server is escaped before it goes into markup.
  */
 (function($) {
@@ -14,8 +15,16 @@
     modal = $('#remoteserver-pull-modal'),
     editModal = $('#remoteserver-edit-modal'),
     base = '../management/index.php?node=' + Common.node + '&sub=',
+    // The image that the pull dialog is open for.
     pulling = null,
     editing = null,
+    // The source lists that are open or load, by the key of openList().
+    lists = {},
+    // The keys of the lists whose posts still go out. Not on the list itself:
+    // it can close, and open again, before the last answer.
+    running = {},
+    // The most requests for one load of a list: 100 snapins in each.
+    maxPages = 1000,
     // The Fix buttons of Test: action of a check => sub that makes the write.
     fixSubs = {replication: 'fixreplication', servehttps: 'fixservehttps', chunkindex: 'fixchunkindex'},
     states = {};
@@ -356,6 +365,9 @@
         + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-local" id="remoteserver-orphan-host">'
         + '<button type="button" class="btn btn-outline-secondary mt-2 remoteserver-release-host">' + e(t('release-host')) + '</button></details>';
     }
+    Object.keys(lists).forEach(function(key) {
+      closeList(lists[key]);
+    });
     root.html(html);
   }
 
@@ -443,61 +455,378 @@
     });
   });
 
-  function imageRow(s, img) {
-    var link = img.link, cells = '', actions = '';
-    cells += '<td>' + e(img.name) + '</td><td>' + e(img.generation) + '</td><td>' + e(size(img.size)) + '</td>'
-      + '<td>' + e(img.transferable ? t('yes') : t('no')) + '</td>';
+  // One row of the image table: the image of the source, and the texts that the
+  // table shows for it.
+  function imageRow(img) {
+    var link = img.link, local = '';
     if (link) {
       // A pulling link with a message is paused: a cut or a wait.
       var label = link.state === states.linkPulling && link.message ? 'state-paused' : 'state-' + link.state;
-      cells += '<td>' + e(t(label) || t('state-unknown'))
-        + (link.message ? ' - ' + e(link.message) : '') + '</td>';
-      // A flex row in a fixed order: Unlink (danger) left, Update (primary) right.
-      actions += '<div class="d-flex align-items-center gap-2">'
-        + '<button class="btn btn-sm btn-danger remoteserver-unlink" data-state="'
-        + e(link.state) + '">' + e(t('unlink')) + '</button>'
-        + '<label class="mb-0"><input type="checkbox" class="remoteserver-auto" '
-        + (link.auto ? 'checked' : '') + '> ' + e(t('auto')) + '</label>'
-        + '<button class="btn btn-sm btn-success remoteserver-pull-now">' + e(t('pull-now')) + '</button>';
-      if (link.state === states.linkConflict) {
-        actions += '<button class="btn btn-sm btn-warning remoteserver-accept">' + e(t('accept')) + '</button>';
-      }
-      actions += '<button class="btn btn-sm btn-primary remoteserver-update-auto">' + e(t('update')) + '</button>'
-        + '</div>';
-    } else {
-      cells += '<td></td>';
-      actions += '<button class="btn btn-sm btn-secondary remoteserver-pull-open"'
-        + (img.transferable ? '' : ' disabled') + '>' + e(t('pull')) + '</button>';
+      local = (t(label) || t('state-unknown')) + (link.message ? ' - ' + link.message : '');
     }
-    // Every row action posts to a sub that needs the edit right. Pull makes
-    // an image, so it needs more.
-    if (!t(link ? 'may-edit' : 'may-pull')) {
-      actions = '';
-    }
-    return '<tr data-remote="' + e(img.id) + '" data-name="' + e(img.defaultName || '') + '" data-path="'
-      + e(img.defaultPath || '') + '" data-title="' + e(img.name) + '"'
-      + (link ? ' data-link="' + e(link.id) + '"' : '') + '>' + cells + '<td>' + actions + '</td></tr>';
-  }
-
-  function showImages(card) {
-    var id = card.data('id'), box = card.find('.remoteserver-images');
-    get('getRemoteImages&id=' + encodeURIComponent(id), function(err, res) {
-      var html = '';
-      if (err) {
-        return;
-      }
-      html = '<table class="table table-bordered"><thead><tr>'
-        + '<th>' + e(t('col-name')) + '</th><th>' + e(t('col-generation')) + '</th>'
-        + '<th>' + e(t('col-size')) + '</th><th>' + e(t('col-transferable')) + '</th>'
-        + '<th>' + e(t('col-local')) + '</th><th></th></tr></thead><tbody>';
-      $.each(res.data || [], function(i, img) {
-        html += imageRow({id: id}, img);
-      });
-      box.html(html + '</tbody></table>');
-      // The list is open, so its button now closes it (#3042).
-      card.find('.remoteserver-show-images').text(t('hide-images'));
+    return $.extend({}, img, {
+      ready: t(img.transferable ? 'yes' : 'no'),
+      local: local,
+      auto: link ? t(link.auto ? 'yes' : 'no') : ''
     });
   }
+
+  // The rows of the snapin table: each snapin of the source with its pick here.
+  function snapinRows(data, picked) {
+    var picks = {};
+    $.each(picked, function(i, pick) { picks[pick.rspSourceID] = pick; });
+    return data.map(function(entry) {
+      var pick = picks[entry.id], done = !!pick && pick.rspState === 'complete',
+        changed = done && (pick.rspSourceName !== entry.name || pick.rspHash !== entry.sha512);
+      return $.extend({}, entry, {
+        // One local snapin for each remote snapin: only its delete allows
+        // another pick.
+        done: done,
+        busy: !!pick && /^(queued|running|cleanup)$/.test(pick.rspState),
+        local: pick
+          ? t('snapin-pick-' + (changed ? 'changed' : pick.rspState)) + (pick.rspMessage ? ': ' + pick.rspMessage : '')
+          : '',
+        localID: pick ? pick.rspLocalID : null,
+        // The server sends no name to a user who may not view snapins.
+        localName: done && pick.sName || ''
+      });
+    });
+  }
+
+  // The columns of a list. Each value is text and is escaped for display only,
+  // so a search and a sort use the text itself.
+  function textColumn(field, title, more) {
+    return $.extend({
+      data: field,
+      title: e(title),
+      type: 'string',
+      render: function(d, type) {
+        return type === 'display' ? e(d) : d;
+      }
+    }, more);
+  }
+
+  function sizeColumn() {
+    return textColumn('size', t('col-size'), {
+      type: 'num',
+      // The Filter panel sees the text, for example "1.5 GiB".
+      searchBuilderType: 'string',
+      render: function(d, type) {
+        return type === 'sort' || type === 'type' ? Number(d) || 0 : size(d);
+      }
+    });
+  }
+
+  // The buttons below each list, for what this user may do. '' for none.
+  function imageButtons() {
+    var may = t('may-edit');
+    return actionGroup('start', 'danger', [{may: may, handler: 'remoteserver-unlink', text: t('unlink')}])
+      + actionGroup('start', 'warning', [{may: may, handler: 'remoteserver-accept', text: t('accept')}])
+      + actionGroup('start', 'secondary', [
+        {may: may, handler: 'remoteserver-pull-now', text: t('pull-now')},
+        {may: may, handler: 'remoteserver-auto-on', text: t('auto-on')},
+        {may: may, handler: 'remoteserver-auto-off', text: t('auto-off')}
+      ])
+      + actionGroup('end', 'primary', [{may: t('may-pull'), handler: 'remoteserver-pull-open', text: t('pull')}]);
+  }
+
+  function groupButtons() {
+    return actionGroup('end', 'primary', [
+      {may: t('may-pull-group'), handler: 'remoteserver-pull-group', text: t('pull-group')}
+    ]);
+  }
+
+  function snapinButtons() {
+    return actionGroup('end', 'primary', [
+      {may: t('may-pick-snapin'), handler: 'remoteserver-pick-snapin', text: t('pick-snapin')}
+    ]);
+  }
+
+  // Turns one button of a list off or on. hint says why it is off.
+  function setButton(list, handler, off, hint) {
+    list.box.find('.remoteserver-' + handler).prop('disabled', !!off).attr('data-hint', hint);
+  }
+
+  // Which buttons of each list are on, for its ticked rows. off: posts for the
+  // list still go out.
+  function syncImages(list, rows, off) {
+    var one = rows.length === 1 ? rows[0] : null,
+      linked = rows.length > 0 && rows.every(function(row) { return row.link; }),
+      conflict = linked && rows.every(function(row) { return row.link.state === states.linkConflict; });
+    ['unlink', 'pull-now', 'auto-on', 'auto-off'].forEach(function(handler) {
+      setButton(list, handler, off || !linked, off ? '' : t('hint-linked'));
+    });
+    setButton(list, 'accept', off || !conflict, off ? '' : t('hint-conflict'));
+    setButton(list, 'pull-open', !one || one.link || !one.transferable,
+      t(!one ? 'hint-one-image' : one.link ? 'hint-image-linked' : 'hint-image-not-ready'));
+  }
+
+  function syncGroups(list, rows, off) {
+    setButton(list, 'pull-group', off || !rows.length, '');
+  }
+
+  function syncSnapins(list, rows) {
+    var one = rows.length === 1 ? rows[0] : null, why = '';
+    if (!one) {
+      why = 'hint-one-snapin';
+    } else if (one.done) {
+      why = 'hint-snapin-here';
+    } else if (one.busy) {
+      why = 'hint-snapin-busy';
+    } else if (!one.transferable) {
+      why = 'hint-snapin-blocked';
+    } else if (!list.answer.groups.length) {
+      why = 'hint-snapin-group';
+    }
+    setButton(list, 'pick-snapin', why, t(why));
+  }
+
+  // The three lists of a card. rows() makes the rows of the table from the
+  // items of the source and the last answer. Each row has an id.
+  var kinds = {
+    images: {
+      sub: 'getRemoteImages',
+      buttons: imageButtons,
+      sync: syncImages,
+      rows: function(data) { return data.map(imageRow); },
+      columns: function() {
+        return [
+          textColumn('name', t('col-name')),
+          textColumn('generation', t('col-generation'), {type: 'num'}),
+          sizeColumn(),
+          textColumn('ready', t('col-transferable')),
+          textColumn('local', t('col-local')),
+          textColumn('auto', t('col-auto'))
+        ];
+      }
+    },
+    groups: {
+      sub: 'getRemoteGroups',
+      buttons: groupButtons,
+      sync: syncGroups,
+      rows: function(data) {
+        return data.map(function(group) { return {id: group.name, name: group.name}; });
+      },
+      columns: function() { return [textColumn('name', t('col-group'))]; }
+    },
+    snapins: {
+      sub: 'getRemoteSnapins',
+      buttons: snapinButtons,
+      sync: syncSnapins,
+      rows: function(data, answer) { return snapinRows(data, answer.picks); },
+      columns: function() {
+        // The widths keep room beside the 128 characters of SHA-512.
+        return [
+          textColumn('name', t('col-name'), {width: '20%'}),
+          $.extend(sizeColumn(), {width: '10%'}),
+          textColumn('sha512', 'SHA-512', {className: 'text-break'}),
+          textColumn('local', t('col-local'), {
+            width: '25%',
+            render: function(d, type, row) {
+              if (type !== 'display') {
+                return row.localName ? d + ' ' + row.localName : d;
+              }
+              return e(d) + (row.localName
+                ? ' <a href="../management/index.php?node=snapin&sub=edit&id=' + encodeURIComponent(row.localID) + '">'
+                  + e(row.localName) + '</a>'
+                : '');
+            }
+          })
+        ];
+      }
+    }
+  };
+
+  /**
+   * Asks the source for all the rows of a list, one page after the other, and
+   * keeps them in list.rows. A refusal keeps the rows of the last good load.
+   *
+   * done(good) does not run when the list closed or a newer load started, and
+   * then no more pages are asked for.
+   */
+  function loadRows(list, done) {
+    var turn = ++list.turn, data = [], pages = 0;
+    function ask(after) {
+      pages++;
+      get(kinds[list.kind].sub + '&id=' + encodeURIComponent(list.id) + (after ? '&after=' + after : ''), function(err, answer) {
+        if (list.closed || turn !== list.turn) {
+          return;
+        }
+        if (err) {
+          done(false);
+          return;
+        }
+        data = data.concat(answer.data || []);
+        if (answer.next && pages < maxPages) {
+          ask(answer.next);
+          return;
+        }
+        if (answer.next) {
+          $.notify(t('show-' + list.kind), t('snapins-too-many'), 'error');
+          done(false);
+          return;
+        }
+        list.answer = answer;
+        list.rows = kinds[list.kind].rows(data, answer);
+        $.each(list.rows, function(i, row) {
+          // The table finds a row by '#' and this ID, and a group name can hold
+          // characters that end or break a selector.
+          row.rowID = 'remoteserver-' + list.key + '-' + String(row.id).replace(/[^A-Za-z0-9]/g, function(c) {
+            return '_' + c.charCodeAt(0) + '_';
+          });
+        });
+        done(true);
+      });
+    }
+    ask(0);
+  }
+
+  function tickedRows(list) {
+    return list.table.rows({selected: true}).data().toArray();
+  }
+
+  function syncButtons(list) {
+    if (list.closed || !list.table) {
+      return;
+    }
+    kinds[list.kind].sync(list, tickedRows(list), !!running[list.key]);
+    fogSyncActionBox(list.table);
+  }
+
+  // The footer of the card stays at the bottom of the window too, so the buttons
+  // of the list stop above it.
+  function placeButtons(list) {
+    list.box.children('.btn-actionbox').css('bottom', 'calc(var(--fog-keyboard, 0px) + '
+      + (list.box.closest('.card').children('.card-footer').outerHeight() || 0) + 'px)');
+  }
+
+  // A narrow window puts the buttons of the footer on more lines.
+  $(window).on('resize', function() {
+    $.each(lists, function(key, list) { placeButtons(list); });
+  });
+
+  // Draws the table of a list whose first rows are here.
+  function drawList(list) {
+    var buttons = kinds[list.kind].buttons(), first = true;
+    list.box.data('list', list).html(
+      '<table class="display table table-bordered table-striped w-100" id="remoteserver-' + e(list.key) + '"></table>'
+      + (buttons ? '<div class="btn-actionbox" data-select-hint="' + e(t('select-hint')) + '">' + buttons + '</div>' : '')
+    );
+    placeButtons(list);
+    list.table = list.box.children('table').registerTable(function() {
+      syncButtons(list);
+    }, {
+      select: buttons ? undefined : false,
+      processing: true,
+      serverSide: false,
+      responsive: false,
+      scroller: false,
+      rowId: 'rowID',
+      order: [[0, 'asc']],
+      columns: kinds[list.kind].columns(),
+      ajax: function(data, draw) {
+        if (first) {
+          first = false;
+          draw({data: list.rows});
+          return;
+        }
+        // Also after a refusal: Refresh emptied the table before it asked.
+        loadRows(list, function() {
+          draw({data: list.rows});
+        });
+      }
+    });
+    syncButtons(list);
+  }
+
+  // The table waits for its saved layout. Until then reload() and destroy() fail.
+  function isWaiting(list) {
+    return !list.table.settings()[0].bInitialised;
+  }
+
+  // The page number, the search text and the ticks stay. A list whose first rows
+  // are still on their way starts again: they can be older than the change.
+  function reloadList(key) {
+    var list = lists[key];
+    if (!list) {
+      return;
+    }
+    if (!list.table) {
+      list.load();
+      return;
+    }
+    if (isWaiting(list)) {
+      list.table.one('init.dt', function() {
+        setTimeout(function() { reloadList(key); }, 0);
+      });
+      return;
+    }
+    list.table.ajax.reload(function() {
+      // The widths are fixed after the first draw. Measure again, so that a
+      // new value does not break inside a word.
+      fogReleaseColWidths(list.table.table().node());
+      list.table.columns.adjust();
+    }, false);
+  }
+
+  function closeList(list) {
+    list.closed = true;
+    delete lists[list.key];
+    var early = list.table && isWaiting(list);
+    if (list.table && !early) {
+      list.table.destroy();
+    }
+    list.box.empty();
+    if (early) {
+      // Bound after empty(), which takes the handlers away.
+      list.table.on('init.dt', function() {
+        setTimeout(function() {
+          list.table.destroy();
+        }, 0);
+      });
+    }
+  }
+
+  // A Show button opens its list; on an open list it reads Hide and closes it.
+  // Returns true when it closed the list, so the caller loads nothing.
+  function closeIfOpen(btn, key) {
+    var list = lists[key];
+    if (!list) {
+      return false;
+    }
+    closeList(list);
+    btn.text(t('show-' + list.kind));
+    return true;
+  }
+
+  function openList(btn, kind) {
+    var card = btn.closest('.remoteserver-card'), id = card.data('id'), key = kind + '-' + id, list;
+    if (closeIfOpen(btn, key)) {
+      return;
+    }
+    list = lists[key] = {
+      key: key, kind: kind, id: id, box: card.find('.remoteserver-' + kind), rows: [], turn: 0, closed: false, table: null
+    };
+    list.load = function() {
+      loadRows(list, function(good) {
+        btn.prop('disabled', false);
+        if (!good) {
+          closeList(list);
+          return;
+        }
+        drawList(list);
+        btn.text(t('hide-' + kind));
+      });
+    };
+    btn.prop('disabled', true);
+    list.load();
+  }
+
+  Object.keys(kinds).forEach(function(kind) {
+    root.on('click', '.remoteserver-show-' + kind, function() {
+      openList($(this), kind);
+    });
+  });
 
   function hostSnapinDialog(card) {
     var title = 'remote-host-snapin-title';
@@ -597,7 +926,7 @@
     hostSnapinDialog($(this).closest('.remoteserver-card'));
   });
 
-  function snapinDialog(card, entry, groups) {
+  function snapinDialog(list, entry, groups) {
     var title = 'remote-snapin-pick-title';
     var dialog = $('<div class="modal fade" tabindex="-1" aria-labelledby="' + title
       + '"><div class="modal-dialog"><form class="modal-content">'
@@ -640,79 +969,19 @@
     }
     form.on('submit', function(event) {
       event.preventDefault();
-      var fields = {id: card.data('id'), source: entry.id, sourceName: entry.name, sourceHash: entry.sha512};
+      var fields = {id: list.id, source: entry.id, sourceName: entry.name, sourceHash: entry.sha512};
       $.each(form.serializeArray(), function(i, item) { fields[item.name] = item.value; });
       var submit = form.find('[type="submit"]').prop('disabled', true);
       post('pickSnapin', fields, function(error) {
         submit.prop('disabled', false);
         if (!error) {
           dialog.modal('hide');
-          showSnapins(card, 0);
+          reloadList(list.key);
         }
       });
     });
     dialog.one('hidden.bs.modal', function() { dialog.remove(); });
     dialog.modal('show');
-  }
-
-  function showSnapins(card, after) {
-    var box = card.find('.remoteserver-snapins');
-    get('getRemoteSnapins&id=' + encodeURIComponent(card.data('id')) + '&after=' + after, function(err, response) {
-      if (err) {
-        return;
-      }
-      var table = $('<table class="table table-bordered"><thead><tr><th></th><th></th><th>SHA-512</th><th></th><th></th></tr></thead><tbody></tbody></table>');
-      var headings = table.find('th');
-      headings.eq(0).text(t('col-name'));
-      headings.eq(1).text(t('col-size'));
-      headings.eq(3).text(t('col-local'));
-      var picks = {};
-      $.each(response.picks, function(i, pick) { picks[pick.rspSourceID] = pick; });
-      $.each(response.data, function(i, entry) {
-        var pick = picks[entry.id], row = $('<tr>'), done = !!pick && pick.rspState === 'complete',
-          changed = done && (pick.rspSourceName !== entry.name || pick.rspHash !== entry.sha512);
-        $('<td>').text(entry.name).appendTo(row);
-        $('<td>').text(size(entry.size)).appendTo(row);
-        $('<td class="text-break">').text(entry.sha512).appendTo(row);
-        var local = $('<td>').text(pick ? t('snapin-pick-' + (changed ? 'changed' : pick.rspState)) + (pick.rspMessage ? ': ' + pick.rspMessage : '') : '').appendTo(row);
-        // The server sends no name to a user who may not view snapins.
-        if (done && pick.sName) {
-          local.append(' ', $('<a>').attr('href', '../management/index.php?node=snapin&sub=edit&id=' + encodeURIComponent(pick.rspLocalID)).text(pick.sName));
-        }
-        // One local snapin for each remote snapin: only its delete allows
-        // another pick.
-        if (done) {
-          $('<td>').appendTo(row);
-          table.find('tbody').append(row);
-          return;
-        }
-        var action = $('<button type="button" class="btn btn-sm btn-secondary">').text(t('pick-snapin'));
-        action.prop('disabled', !entry.transferable || !response.groups.length || (!!pick && /^(queued|running|cleanup)$/.test(pick.rspState)));
-        action.on('click', function() { snapinDialog(card, entry, response.groups); });
-        $('<td>').append(action).appendTo(row);
-        table.find('tbody').append(row);
-      });
-      box.empty().append(table);
-      if (response.next) {
-        $('<button type="button" class="btn btn-secondary">').text(t('snapin-next'))
-          .on('click', function() { showSnapins(card, response.next); }).appendTo(box);
-      }
-    });
-  }
-
-  root.on('click', '.remoteserver-show-snapins', function() {
-    showSnapins($(this).closest('.remoteserver-card'), 0);
-  });
-
-  // A Show button opens its list; on an open list it reads Hide and closes it.
-  // Returns true when it closed the list, so the caller loads nothing.
-  function closeIfOpen(btn, box, kind) {
-    if (!box.children().length) {
-      return false;
-    }
-    box.empty();
-    btn.text(t('show-' + kind));
-    return true;
   }
 
   addBtn.on('click', function() {
@@ -757,14 +1026,6 @@
     post('pullfirmware', {id: button.closest('.remoteserver-card').data('id')}, function() {
       button.prop('disabled', false);
     });
-  });
-
-  root.on('click', '.remoteserver-show-images', function() {
-    var btn = $(this), card = btn.closest('.remoteserver-card');
-    if (closeIfOpen(btn, card.find('.remoteserver-images'), 'images')) {
-      return;
-    }
-    showImages(card);
   });
 
   // Test: the setup checklist, grouped by where each step is done. A missing
@@ -842,58 +1103,6 @@
       if (!err) {
         card.find('.remoteserver-test-run').trigger('click');
       }
-    });
-  });
-
-  // Slice 3c: the source's host groups, each with a one-shot Pull group.
-  root.on('click', '.remoteserver-show-groups', function() {
-    var btn = $(this), card = btn.closest('.remoteserver-card'), box = card.find('.remoteserver-groups');
-    if (closeIfOpen(btn, box, 'groups')) {
-      return;
-    }
-    get('getRemoteGroups&id=' + encodeURIComponent(card.data('id')), function(err, res) {
-      var html = '';
-      if (err) {
-        return;
-      }
-      // #2867: the destination site, offered only while the install has
-      // real sites. Blank keeps the source's site names.
-      if (t('may-pull-group') && (res.sites || []).length) {
-        html += '<div class="mb-2"><label class="form-label" for="remoteserver-site-' + e(card.data('id')) + '">'
-          + e(t('dest-site')) + '</label><select class="form-select remoteserver-pull-site" id="remoteserver-site-'
-          + e(card.data('id')) + '"><option value="">' + e(t('dest-site-source')) + '</option>';
-        $.each(res.sites, function(i, s) {
-          html += '<option value="' + e(s.id) + '">' + e(s.name) + '</option>';
-        });
-        html += '</select></div>';
-      }
-      html += '<table class="table table-bordered"><thead><tr><th>' + e(t('col-group'))
-        + '</th><th></th></tr></thead><tbody>';
-      $.each(res.data || [], function(i, g) {
-        html += '<tr data-group="' + e(g.name) + '"><td>' + e(g.name) + '</td><td>'
-          + (t('may-pull-group')
-            ? '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
-              + e(t('pull-group')) + '</button>'
-            : '')
-          + '</td></tr>';
-      });
-      box.html(html + '</tbody></table>');
-      btn.text(t('hide-groups'));
-    });
-  });
-
-  root.on('click', '.remoteserver-pull-group', function() {
-    var btn = $(this), card = btn.closest('.remoteserver-card');
-    if (!window.confirm(t('confirm-pull-group'))) {
-      return;
-    }
-    btn.prop('disabled', true);
-    post('pullgroup', {
-      id: card.data('id'),
-      group: btn.closest('tr').attr('data-group'),
-      site: card.find('.remoteserver-pull-site').val() || ''
-    }, function() {
-      btn.prop('disabled', false);
     });
   });
 
@@ -1070,67 +1279,235 @@
     });
   });
 
+  // The list that a button below a table belongs to.
+  function listOf(button) {
+    return $(button).closest('.btn-actionbox').parent().data('list');
+  }
+
+  /**
+   * Posts for the rows of a list, one after the other. The buttons that act on
+   * the ticked rows are off until the last answer, and then the list loads again.
+   *
+   * o: list, rows, title {String} for a message, sub, body {Function} the fields
+   *    of the post for one row, each {Function} optional, runs after each answer
+   *    with the row and the reason of a refusal, done {Function} optional.
+   * Returns the run of $.postInTurn().
+   */
+  function postRows(o) {
+    var key = o.list.key, posted = [];
+    running[key] = true;
+    syncButtons(o.list);
+    return $.postInTurn(base + o.sub, o.rows, o.body, function(row, reason) {
+      if (reason === '') {
+        posted.push('#' + row.rowID);
+      }
+      if (o.each) {
+        o.each(row, reason);
+      }
+    }, function(refused) {
+      // The list can be closed, or open again, by now.
+      var list = lists[key];
+      delete running[key];
+      if (refused.some(function(item) { return item.reason === null; })) {
+        $.notify(o.title, t('no-answer'), 'error');
+      }
+      if (o.done) {
+        o.done();
+      }
+      if (list && list.table) {
+        // A refused row keeps its tick, for another try.
+        list.table.rows(posted).deselect();
+        syncButtons(list);
+      }
+      reloadList(key);
+    });
+  }
+
+  function linkFields(row) {
+    return {link: row.link.id};
+  }
+
+  /**
+   * Opens a dialog that names the ticked rows and asks about them. Its button
+   * posts for each one.
+   *
+   * o: as in postRows(), and modal {String} its ID, question {String}, name
+   *    {Function} optional, the text for one row.
+   */
+  function askRows(o) {
+    o.modal = $('#' + o.modal).data('asked', o);
+    o.name = o.name || function(row) { return row.name; };
+    o.modal.find('.remoteserver-rows-question').text(o.question);
+    nameRows(o);
+    lockRows(o, false);
+    o.modal.modal('show');
+  }
+
+  // While the posts go out, the button is off and the one choice for all rows stays.
+  function lockRows(o, off) {
+    o.modal.find('.remoteserver-rows-commit, select').prop('disabled', off);
+  }
+
+  function nameRows(o) {
+    o.modal.find('.remoteserver-rows-names').empty().append(o.rows.map(function(row) {
+      return $('<li>').text(o.name(row));
+    }));
+  }
+
+  $('.remoteserver-rows-commit').on('click', function() {
+    var o = $(this).closest('.modal').data('asked');
+    // The dialog can be open for other rows when a late answer comes.
+    function isShown() {
+      return o.modal.data('asked') === o;
+    }
+    lockRows(o, true);
+    nameRows(o);
+    o.each = function(row, reason) {
+      var at = o.rows.indexOf(row), item = isShown() ? o.modal.find('.remoteserver-rows-names li').eq(at) : $();
+      if (reason === '') {
+        o.rows.splice(at, 1);
+        item.remove();
+      } else if (reason) {
+        item.addClass('text-danger').text(o.name(row) + ': ' + reason);
+      }
+    };
+    o.done = function() {
+      if (!isShown()) {
+        return;
+      }
+      // The button asks again for the rows that are left.
+      lockRows(o, false);
+      if (!o.rows.length) {
+        $.hideModal(o.modal);
+      }
+    };
+    o.run = postRows(o);
+  });
+
+  // Cancel: the rows that are not asked for yet stay as they are.
+  $('.remoteserver-rows-modal').on('hide.bs.modal', function() {
+    var o = $(this).data('asked');
+    if (o && o.run) {
+      o.run.stop();
+    }
+  });
+
+  root.on('click', '.remoteserver-unlink', function() {
+    var list = listOf(this), rows = tickedRows(list);
+    function isMoving(row) {
+      return row.link.state === states.linkMoving;
+    }
+    askRows({
+      list: list,
+      rows: rows,
+      title: t('unlink'),
+      modal: 'remoteserver-unlink-modal',
+      question: t(rows.some(isMoving) ? 'confirm-unlink-moving' : 'confirm-unlink'),
+      name: function(row) {
+        return row.name + (isMoving(row) ? ' (' + t('state-' + states.linkMoving) + ')' : '');
+      },
+      sub: 'unlink',
+      body: linkFields
+    });
+  });
+
+  root.on('click', '.remoteserver-accept', function() {
+    var list = listOf(this);
+    askRows({
+      list: list,
+      rows: tickedRows(list),
+      title: t('accept'),
+      modal: 'remoteserver-accept-modal',
+      question: t('confirm-accept'),
+      sub: 'accept',
+      body: linkFields
+    });
+  });
+
+  root.on('click', '.remoteserver-pull-now', function() {
+    var list = listOf(this);
+    postRows({list: list, rows: tickedRows(list), title: t('pull-now'), sub: 'pullnow', body: linkFields});
+  });
+
+  $.each(['on', 'off'], function(i, value) {
+    root.on('click', '.remoteserver-auto-' + value, function() {
+      var list = listOf(this);
+      postRows({
+        list: list,
+        rows: tickedRows(list),
+        title: t('auto-' + value),
+        sub: 'setauto',
+        body: function(row) { return $.extend(linkFields(row), {auto: value === 'on' ? 1 : 0}); }
+      });
+    });
+  });
+
   root.on('click', '.remoteserver-pull-open', function() {
-    var tr = $(this).closest('tr');
-    pulling = {id: $(this).closest('.remoteserver-card').data('id'), remote: tr.data('remote')};
-    $('#remoteserver-pull-source').text(tr.attr('data-title'));
-    $('#remoteserver-pull-name').val(tr.attr('data-name'));
-    $('#remoteserver-pull-path').val(tr.attr('data-path'));
+    var list = listOf(this), row = tickedRows(list)[0];
+    pulling = {key: list.key, id: list.id, remote: row.id};
+    $('#remoteserver-pull-source').text(row.name);
+    $('#remoteserver-pull-name').val(row.defaultName || '');
+    $('#remoteserver-pull-path').val(row.defaultPath || '');
     $('#remoteserver-pull-auto').prop('checked', false);
+    $('#remoteserver-pull-commit').prop('disabled', false);
     modal.modal('show');
   });
 
   $('#remoteserver-pull-commit').on('click', function() {
-    var btn = $(this);
-    if (!pulling) {
+    var btn = $(this), pull = pulling;
+    if (!pull) {
       return;
     }
     btn.prop('disabled', true);
     post('pick', {
-      id: pulling.id,
-      remoteid: pulling.remote,
+      id: pull.id,
+      remoteid: pull.remote,
       name: $('#remoteserver-pull-name').val(),
       path: $('#remoteserver-pull-path').val(),
       auto: $('#remoteserver-pull-auto').is(':checked') ? 1 : 0
     }, function(err) {
-      var card = root.find('.remoteserver-card[data-id="' + pulling.id + '"]');
-      btn.prop('disabled', false);
+      // The dialog can be open for another image by now.
+      if (pulling === pull) {
+        btn.prop('disabled', false);
+        if (!err) {
+          modal.modal('hide');
+        }
+      }
       if (!err) {
-        modal.modal('hide');
-        showImages(card);
+        reloadList(pull.key);
       }
     });
   });
 
-  function linkAction(btn, sub, extra, confirmText) {
-    var tr = btn.closest('tr'), card = btn.closest('.remoteserver-card');
-    if (confirmText && !window.confirm(confirmText)) {
-      return;
+  // The choices of the destination site of Pull group (#2867). '' for none: this
+  // server has no site to choose, or the user may not pull a group.
+  function siteOptions(sites) {
+    if (!t('may-pull-group') || !sites.length) {
+      return '';
     }
-    post(sub, $.extend({link: tr.data('link')}, extra), function(err) {
-      if (!err) {
-        showImages(card);
-      }
-    });
+    // Blank keeps the site names of the source.
+    return '<option value="">' + e(t('dest-site-source')) + '</option>' + sites.map(function(site) {
+      return '<option value="' + e(site.id) + '">' + e(site.name) + '</option>';
+    }).join('');
   }
 
-  root.on('click', '.remoteserver-pull-now', function() {
-    linkAction($(this), 'pullnow', {});
+  root.on('click', '.remoteserver-pull-group', function() {
+    var list = listOf(this), sites = siteOptions(list.answer.sites || []), choice = $('#remoteserver-pull-group-site').html(sites).val('');
+    $('#remoteserver-pull-group-sites').toggleClass('d-none', !sites);
+    askRows({
+      list: list,
+      rows: tickedRows(list),
+      title: t('pull-group'),
+      modal: 'remoteserver-pull-group-modal',
+      question: t('confirm-pull-group'),
+      sub: 'pullgroup',
+      body: function(row) { return {id: list.id, group: row.name, site: choice.val() || ''}; }
+    });
   });
-  root.on('click', '.remoteserver-accept', function() {
-    linkAction($(this), 'accept', {});
-  });
-  root.on('click', '.remoteserver-update-auto', function() {
-    var tr = $(this).closest('tr');
-    linkAction($(this), 'setauto', {auto: tr.find('.remoteserver-auto').is(':checked') ? 1 : 0});
-  });
-  root.on('click', '.remoteserver-unlink', function() {
-    linkAction(
-      $(this),
-      'unlink',
-      {},
-      $(this).attr('data-state') === states.linkMoving ? t('confirm-unlink-moving') : t('confirm-unlink')
-    );
+
+  root.on('click', '.remoteserver-pick-snapin', function() {
+    var list = listOf(this);
+    snapinDialog(list, tickedRows(list)[0], list.answer.groups);
   });
 
   // The Create replication token card (#3043). The token is in the answer

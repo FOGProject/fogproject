@@ -16,6 +16,7 @@
  */
 
 use FOG\Items\Host;
+use FOG\Items\Role;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
@@ -38,7 +39,8 @@ $draw = static function ($node, $sub, $class, $method, array $perms, array $argu
     $page = $ref->newInstanceWithoutConstructor();
     $obj = $ref->getProperty('obj');
     $obj->setAccessible(true);
-    $obj->setValue($page, ('user' === $node ? new User() : new Host())->set('id', 7)->set('name', 'x'));
+    $edited = ['user' => User::class, 'role' => Role::class][$node] ?? Host::class;
+    $obj->setValue($page, (new $edited())->set('id', 7)->set('name', 'x'));
     $call = $ref->getMethod($method);
     $call->setAccessible(true);
     ob_start();
@@ -217,6 +219,11 @@ $rows = [
         [['host.view', 'host.edit', 'hardwaremodel.view'], 'secondary hardwaremodel-assign=Assign model to selected | '],
         [['host.view', 'hardwaremodel.view', 'hardwaremodel.create'], ' | primary hardwaremodel-create-rule=Create rule from selected']
     ]],
+    ['role', 'edit', 'RoleManagement', 'roleTaskType', [
+        [['*'], 'secondary tasktype-allow=Allow selected [tasktype-deny=Do not allow selected] | '],
+        [['role.view', 'role.edit'], 'secondary tasktype-allow=Allow selected [tasktype-deny=Do not allow selected] | '],
+        [['role.view'], 'no row']
+    ]],
     ['storagenode', 'edit', 'StorageNodeManagement', 'storagenodeAddresses', [
         [['*'], 'danger storagenode-addresses-remove=Remove selected | primary storagenode-addresses-add=Add address'],
         [['storagenode.view', 'storagenode.edit'], 'no row'],
@@ -255,7 +262,21 @@ $rows = [
     ], [true]],
     ['network', 'netdnsrecords', 'NetworkManagement', '_dnsRecordsTable', [
         [['settings.view'], 'no row']
-    ], [false]]
+    ], [false]],
+    // The argument is whether FOG can add a VLAN on this system. Confirm is in
+    // the line above the table (#4205).
+    ['network', 'netvlans', 'NetworkManagement', '_vlansTable', [
+        [['*'], 'danger vlanRemove=Remove selected | primary vlanAdd=Add VLAN']
+    ], [true]],
+    ['network', 'netvlans', 'NetworkManagement', '_vlansTable', [
+        [['network.vlan'], 'danger vlanRemove=Remove selected | ']
+    ], [false]],
+    ['network', 'netdns', 'NetworkManagement', '_dnsEditCards', [
+        [['*'], 'danger netdnsRemove=Remove selected | primary netdnsAdd=Add server name']
+    ], [['external' => false, 'extra' => []], true]],
+    ['network', 'netdns', 'NetworkManagement', '_dnsEditCards', [
+        [['settings.view'], 'no row']
+    ], [['external' => false, 'extra' => []], false]]
 ];
 
 $t = new FogChecks();

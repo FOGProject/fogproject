@@ -134,30 +134,27 @@ for (const may of [true, false]) {
         {'#remoteserver-cards': {'data-states': states}}, {data: [{id: 1, state: 'r', canPullFirmware: may}]});
     check('remote server Pull firmware ' + who,
         shows(seen.html['#remoteserver-cards'], 'remoteserver-pull-firmware'));
-    // The image rows and the group rows are drawn after a click, by functions
-    // of the same script.
+    // The buttons below the source lists are drawn after a click, by functions
+    // of the same script. Each call has every right but the one of its own flag.
     const remote = read('remoteserver/fog.remoteserver.list.js');
-    const imageRow = remote.match(/  function imageRow\([\s\S]*?\n  \}\n/)[0];
-    let drawFlag = 'may-edit';
-    const draw = new Function('t', 'e', 'size', 'states', imageRow + 'return imageRow;')(
-        (key) => key === drawFlag ? flag : key.startsWith('may-') ? '1' : 'x', String, String, {linkConflict: 'k'});
-    check('remote server Unlink ' + who,
-        shows(draw({id: 1}, {id: 2, link: {id: 3, state: 'k'}}), 'remoteserver-unlink'));
+    const cut = (name) => remote.match(new RegExp('  function ' + name + '\\([\\s\\S]*?\\n  \\}\\n'))[0];
+    const draw = (name, gate, ...args) => new Function('t', 'e', cut('actionGroup') + cut(name) + 'return ' + name + ';')(
+        (key) => key === gate ? flag : key.startsWith('may-') ? '1' : 'x', String)(...args);
+    const edit = draw('imageButtons', 'may-edit');
+    for (const button of ['unlink', 'accept', 'pull-now', 'auto-on', 'auto-off']) {
+        check('remote server ' + button + ' ' + who, shows(edit, 'remoteserver-' + button + '"'));
+    }
+    check('remote server Pull stays ' + who + ' to edit', edit.includes('remoteserver-pull-open"'));
     // Pull has its own flag: it also needs the right to create an image.
-    drawFlag = 'may-pull';
-    check('remote server Pull ' + who, shows(draw({id: 1}, {id: 2}), 'remoteserver-pull-open'));
-    // Pull group too: it creates a group and hosts.
-    const groupsAt = remote.indexOf("get('getRemoteGroups&id='");
-    const groupsFn = remote.slice(remote.indexOf('function(err, res) {', groupsAt),
-        remote.indexOf("btn.text(t('hide-groups'));", groupsAt)) + '}';
-    let groups = '';
-    new Function('t', 'e', 'card', 'box', '$', 'return ' + groupsFn)(
-        (key) => key === 'may-pull-group' ? flag : key.startsWith('may-') ? '1' : 'x', String,
-        {data: () => 1}, {html: (h) => { groups = h; }}, jquery({}).$
-    )(null, {sites: [{id: 1, name: 'n'}], data: [{name: 'Lab'}]});
-    check('remote server Pull group ' + who, shows(groups, 'remoteserver-pull-group'));
-    check('remote server group site ' + who, shows(groups, 'remoteserver-pull-site'));
-    check('remote server group name ' + who, groups.includes('Lab'));
+    const pull = draw('imageButtons', 'may-pull');
+    check('remote server Pull ' + who, shows(pull, 'remoteserver-pull-open"'));
+    check('remote server Unlink stays ' + who + ' to pull', pull.includes('remoteserver-unlink"'));
+    // Pull group too: it creates a group and hosts. The site is in its dialog.
+    check('remote server Pull group ' + who, shows(draw('groupButtons', 'may-pull-group'), 'remoteserver-pull-group"'));
+    check('remote server group site ' + who,
+        shows(draw('siteOptions', 'may-pull-group', [{id: 1, name: 'n'}]), '<option value="1">n'));
+    check('remote server Pick snapin ' + who,
+        shows(draw('snapinButtons', 'may-pick-snapin'), 'remoteserver-pick-snapin"'));
 
     // The MAC description pencil follows the lock on its form's Update.
     const host = read('host/fog.host.edit.js');

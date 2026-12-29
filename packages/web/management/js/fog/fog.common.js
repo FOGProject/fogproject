@@ -2584,6 +2584,9 @@ $.registerCreateModal = function(onCreate, input) {
  *                           the deleted rows; default false
  *   reloadAfterCreate {Boolean} the same after a create, whose new row that
  *                           cache does not hold; default false
+ *   onCreate     {Function} onCreate(data), with the answer of the create,
+ *                           called in place of the redraw, for a page that
+ *                           opens the new item
  *   onSelect     {Function} onSelect(selected, table), called after the
  *                           delete button is toggled, for the page's other
  *                           selection-driven buttons. Also called when a
@@ -2641,7 +2644,11 @@ $.registerListPage = function(opts) {
   }
 
   if (withCreate) {
-    $.registerCreateModal(function() {
+    $.registerCreateModal(function(data) {
+      if (typeof opts.onCreate === 'function') {
+        opts.onCreate(data);
+        return;
+      }
       table.draw(false);
       // A grid fed by ajax holds a cache without the new row.
       if (opts.reloadAfterCreate) {
@@ -5942,6 +5949,56 @@ $.registerModal = function(modal, onOpen, onClose, opts) {
 };
 $.registerTable = function(e, onSelect, opts) {
   $(e).registerTable(onSelect, opts);
+};
+// The table on the Tasks tab of a host and of a group
+// (FOGPageRender::taskTypeTable()): the Category filter, and the button that
+// opens the whole description. The page binds the links itself, on the table
+// element: a filter or a sort takes the rows out of the page and puts them back.
+$.registerTaskTable = function(selector) {
+  var tableNode = $(selector).get(0),
+    category = $(selector + '-category'),
+    table;
+  // A pending host has no Tasks tab.
+  if (!tableNode) {
+    return;
+  }
+  // The value on the row, because the shown text is translated. Scoped to this
+  // table by node identity -- ext.search is global. Not a column search: a saved
+  // layout would keep it while the select shows "All" again.
+  $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
+    if (settings.nTable !== tableNode || category.val() === 'all') {
+      return true;
+    }
+    var row = new $.fn.dataTable.Api(settings).row(dataIndex).node();
+    return row.getAttribute('data-category') === category.val();
+  });
+  table = $(tableNode).registerTable(null, {
+    order: [],
+    // Its data-order is a number, and a number is drawn on the right.
+    columnDefs: [{targets: 1, type: 'string'}],
+    select: false,
+    // A row opens its description as a child row. Responsive owns that child
+    // slot, and Scroller cuts a cell to one line.
+    responsive: false,
+    scroller: false,
+    paging: false
+  });
+  category.on('change', function() {
+    table.draw();
+  });
+  $(tableNode).on('click', '.fog-task-more', function() {
+    var button = $(this),
+      row = table.row(button.closest('tr')),
+      open = !row.child.isShown();
+    // Whole icon names: the icon audit reads the string as it is written.
+    button.attr('aria-expanded', open ? 'true' : 'false')
+      .find('i').attr('class', open ? 'fas fa-chevron-down' : 'fas fa-chevron-right');
+    if (open) {
+      row.child(button.next('template').html()).show();
+    } else {
+      row.child.hide();
+    }
+  });
 };
 $.setContainerDisable = function(container, disable) {
   $(container).setContainerDisable(disable);

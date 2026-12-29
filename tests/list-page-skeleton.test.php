@@ -159,6 +159,7 @@ $options = [
     'deleteOpts' => 'opts.deleteOpts',
     'reloadAfterCreate' => 'opts.reloadAfterCreate',
     'reloadAfterDelete' => 'opts.reloadAfterDelete',
+    'onCreate' => "typeof opts.onCreate === 'function'",
     'onSelect' => "typeof opts.onSelect === 'function'",
     'processTarget' => 'opts.processTarget',
     'tableOpts' => 'opts.tableOpts',

@@ -90,6 +90,15 @@ abstract class FOGPage extends FOGBase
         ]
     ];
     /**
+     * The nodes whose list page has an Add button that opens the form of
+     * sub=add in a dialog. The sidebar has no Create New entry for them (#4219).
+     */
+    const LIST_ADD_NODES = [
+        'host', 'group', 'image', 'snapin', 'printer', 'software', 'bundle',
+        'user', 'usergroup', 'role', 'site', 'storagegroup', 'storagenode',
+        'syncpath', 'regprofile', 'winpe', 'ipxe'
+    ];
+    /**
      * How many rows importText() checks for a restricted caller at one time,
      * before it imports any row. A property, not a constant, because a test
      * lowers it to use a small chunk.
@@ -1262,7 +1271,7 @@ abstract class FOGPage extends FOGBase
      *
      * @return array List of ['label' => string, 'nodes' => array|null].
      */
-    private static function _menuSections()
+    protected static function _menuSections()
     {
         return [
             ['label' => '', 'nodes' => ['home']],
@@ -1516,12 +1525,14 @@ abstract class FOGPage extends FOGBase
     /**
      * The sub items as the sidebar draws them.
      *
+     * A node in LIST_ADD_NODES has no Create New entry: its list has Add.
+     *
      * Export and Import become one entry, at the place of the first of the
      * two. It opens the export page, which has both parts. A user who has
      * only one of them keeps that one, with its own words.
      *
-     * Only the drawing: _buildSubMenuItems() keeps both keys for the plugin
-     * hooks, the page titles and importPost().
+     * Only the drawing: _buildSubMenuItems() keeps all of these keys for the
+     * plugin hooks, the page titles and importPost().
      *
      * @param string $link     The node key.
      * @param array  $subItems sub => label, the entries this user may open.
@@ -1540,6 +1551,9 @@ abstract class FOGPage extends FOGBase
                 $items[$key] = $text;
             }
             $subItems = $items;
+        }
+        if (in_array($link, self::LIST_ADD_NODES, true)) {
+            unset($subItems['add']);
         }
         return ['list'] === array_keys($subItems) ? [] : $subItems;
     }

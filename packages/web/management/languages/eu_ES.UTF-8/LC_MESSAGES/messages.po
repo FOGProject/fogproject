@@ -2569,9 +2569,6 @@ msgstr "FTP-Verbindung fehlgeschlagen"
 msgid "API Tokens"
 msgstr "API-Zugangstoken"
 
-msgid "API Tokens (issue, disable and delete the API credentials of users)"
-msgstr ""
-
 #, fuzzy
 msgid "API Tokens Revoked"
 msgstr "FTP-Verbindung fehlgeschlagen"
@@ -2645,6 +2642,10 @@ msgid "Absent removes the package if it is installed."
 msgstr ""
 
 #, fuzzy
+msgid "Accept"
+msgstr "Löschen fehlgeschlagen"
+
+#, fuzzy
 msgid "Accept Fail"
 msgstr "Löschen fehlgeschlagen"
 
@@ -2664,6 +2665,9 @@ msgid "Accept new key"
 msgstr "Entfernen fehlgeschlagen"
 
 msgid "Accept source copy"
+msgstr ""
+
+msgid "Accept the source copy of each image below? The next pass replaces the local copy, and the changes in it are lost."
 msgstr ""
 
 msgid "Accepted for v6."
@@ -3120,6 +3124,9 @@ msgstr "Ein Gruppenname ist erforderlich!"
 msgid "Adopt the certificate in that directory"
 msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
+msgid "Advanced"
+msgstr "Erweitert"
+
 msgid "Advanced Login Required"
 msgstr "Erweiterte Anmeldung erforderlich"
 
@@ -3157,8 +3164,9 @@ msgstr "Aktiv"
 msgid "Agent Approval Success"
 msgstr "Host erfolgreich erstellt"
 
-msgid "Agent Credentials (token scopes only; changes no session check)"
-msgstr ""
+#, fuzzy
+msgid "Agent Credentials"
+msgstr "Drucker aktualisiert!"
 
 #, fuzzy
 msgid "Agent Denial Success"
@@ -3375,6 +3383,9 @@ msgstr ""
 msgid "All task types, including types added later"
 msgstr ""
 
+msgid "All ticks every box on this page. Administrator (full access) also covers areas, permissions and task types that FOG gets later, and the few actions that only a full administrator may use."
+msgstr ""
+
 #, fuzzy
 msgid "All types"
 msgstr "Rollentyp"
@@ -3403,12 +3414,19 @@ msgid "Allow remote snapin pull"
 msgstr ""
 
 #, fuzzy
+msgid "Allow selected"
+msgstr "Ausgewählten MAcs freigeben"
+
+#, fuzzy
 msgid "Allowed"
 msgstr "zugeordneter Host"
 
 #, fuzzy
 msgid "Allowed Networks"
 msgstr "zugeordneter Host"
+
+msgid "Allowed task types: {allowed} of {total}"
+msgstr ""
 
 msgid "Allows editing/creating of Task States fog currently has."
 msgstr "Ermöglicht das Bearbeiten / Erstellen von Taskstatus, die FOG zurzeit hat."
@@ -4532,9 +4550,6 @@ msgstr "Aktiv"
 msgid "Audit Log"
 msgstr ""
 
-msgid "Audit Log (shows attempted usernames; Manage sets how long it is kept)"
-msgstr ""
-
 #, fuzzy
 msgid "Audit Report"
 msgstr "Active Directory"
@@ -4715,6 +4730,10 @@ msgstr ""
 msgid "Bash Script"
 msgstr ""
 
+#, fuzzy
+msgid "Basic"
+msgstr "grundlegende Tasks"
+
 msgid "Basic Tasks"
 msgstr "grundlegende Tasks"
 
@@ -4887,6 +4906,9 @@ msgstr "Boot-Optionen:"
 msgid "Bound to Remote FOG host"
 msgstr "Host erstellen fehlgeschlagen"
 
+msgid "Boxes changed, not saved yet: {count}"
+msgstr ""
+
 #, fuzzy
 msgid "Branch Copy Confirmed"
 msgstr "Bestätige Task"
@@ -5028,10 +5050,6 @@ msgstr "Drucker aktualisiert!"
 
 msgid "Bundles"
 msgstr ""
-
-#, fuzzy
-msgid "Bundles (named lists of software, snapins and printers)"
-msgstr "Schlüsselname muss eine Zeichenfolge sein."
 
 msgid "Bundles from the hardware model"
 msgstr ""
@@ -5406,6 +5424,9 @@ msgid "Case Version"
 msgstr "Neueste Version"
 
 msgid "Catch-All Site"
+msgstr ""
+
+msgid "Category"
 msgstr ""
 
 #, fuzzy
@@ -8075,6 +8096,10 @@ msgstr "Benutzername Attribut"
 msgid "Distinguished Name"
 msgstr ""
 
+#, fuzzy
+msgid "Do not allow selected"
+msgstr "Ausgewählte löschen"
+
 msgid "Do not copy files into the folder of this image while the change runs. FOG can delete them."
 msgstr ""
 
@@ -9447,9 +9472,6 @@ msgstr ""
 msgid "FOS Secrets"
 msgstr "Kernel"
 
-msgid "FOS Secrets (values reach FOS for the root-run scripts)"
-msgstr ""
-
 #, fuzzy
 msgid "FOS channel"
 msgstr "Kernel"
@@ -9917,6 +9939,9 @@ msgstr "Dateigröße"
 msgid "Filesystem"
 msgstr "System Tools"
 
+msgid "Fill the boxes:"
+msgstr ""
+
 #, fuzzy
 msgid "Filter"
 msgstr "Filter"
@@ -9953,9 +9978,6 @@ msgid "Finishing"
 msgstr "Task gestartet"
 
 msgid "Firmware"
-msgstr ""
-
-msgid "Firmware (one approval flashes the whole fleet)"
 msgstr ""
 
 #, fuzzy
@@ -10419,8 +10441,9 @@ msgstr ""
 msgid "Global Options"
 msgstr "Boot-Optionen:"
 
-msgid "Global Saved Filters (appear in every user's filter picker)"
-msgstr ""
+#, fuzzy
+msgid "Global Saved Filters"
+msgstr "Ausgewählte löschen"
 
 #, fuzzy
 msgid "Global Settings Update Fail"
@@ -10830,9 +10853,6 @@ msgstr "Aktualisierung des Speicherknotens erfolgreich"
 msgid "Hardware Models"
 msgstr "Druckermodell"
 
-msgid "Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)"
-msgstr ""
-
 #, fuzzy
 msgid "Hardware Report"
 msgstr "Hardwareinformationen"
@@ -10955,6 +10975,10 @@ msgstr "Image wird nicht synchronisiert"
 
 #, fuzzy
 msgid "Hide source images"
+msgstr "Image wird nicht synchronisiert"
+
+#, fuzzy
+msgid "Hide source snapins"
 msgstr "Image wird nicht synchronisiert"
 
 msgid "Hide this notice"
@@ -11771,8 +11795,9 @@ msgstr "Geschützt"
 msgid "Image Associated"
 msgstr "Imagezuordnung"
 
-msgid "Image Boot PINs (read an issued PIN again)"
-msgstr ""
+#, fuzzy
+msgid "Image Boot PINs"
+msgstr "Boot-Optionen:"
 
 #, fuzzy
 msgid "Image Compression Rating"
@@ -11864,8 +11889,9 @@ msgstr "Speicherknoten erstellt"
 msgid "Image Task Completed"
 msgstr "Image Task vollständig"
 
-msgid "Image Transfer (pull image bytes to an independent FOG server)"
-msgstr ""
+#, fuzzy
+msgid "Image Transfer"
+msgstr "Image Übertragungsprotokoll"
 
 msgid "Image Type"
 msgstr "Imagetyp"
@@ -12154,8 +12180,8 @@ msgid "Impersonating"
 msgstr "Imagezuordnung"
 
 #, fuzzy
-msgid "Impersonation (act as another user)"
-msgstr "Sitzungsname"
+msgid "Impersonation"
+msgstr "Imagezuordnung"
 
 #, fuzzy
 msgid "Impersonation ended"
@@ -14120,6 +14146,9 @@ msgstr "Regel Zuordnung"
 msgid "Maintained by the server. It may be sent back unchanged, but a request that would change it is refused."
 msgstr ""
 
+msgid "Maintainer"
+msgstr ""
+
 #, fuzzy
 msgid "Make and model"
 msgstr "Standarddrucker aktualisieren"
@@ -14801,9 +14830,6 @@ msgstr "Benutzer-Update fehlgeschlagen"
 msgid "Network"
 msgstr "Netzwerk-Drucker"
 
-msgid "Network (VLAN interfaces, DNS and lease import on this server)"
-msgstr ""
-
 #, fuzzy
 msgid "Network (on the wire)"
 msgstr "Netzwerk-Installer"
@@ -14961,10 +14987,6 @@ msgstr ""
 
 #, fuzzy
 msgid "Next due"
-msgstr "Keine Zahl"
-
-#, fuzzy
-msgid "Next page"
 msgstr "Keine Zahl"
 
 #, fuzzy
@@ -17885,9 +17907,6 @@ msgstr ""
 msgid "Plugins"
 msgstr "Plugins"
 
-msgid "Plugins (uploading a plugin needs full access)"
-msgstr ""
-
 #, fuzzy
 msgid "Plugins Forgotten"
 msgstr "Plugin-Name"
@@ -17948,9 +17967,6 @@ msgid "Post-download"
 msgstr "Download fehlgeschlagen"
 
 msgid "Post-download Scripts"
-msgstr ""
-
-msgid "Post-download Scripts (runs as root on every deploy)"
 msgstr ""
 
 msgid "Post-init"
@@ -18350,12 +18366,19 @@ msgstr "Zugang"
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull each group below and its hosts? A group or host whose name exists here is skipped."
+msgstr ""
+
 #, fuzzy
 msgid "Pull firmware cache"
 msgstr "Sitename"
 
 #, fuzzy
 msgid "Pull group"
+msgstr "Gruppe"
+
+#, fuzzy
+msgid "Pull host groups"
 msgstr "Gruppe"
 
 #, fuzzy
@@ -18370,9 +18393,6 @@ msgid "Pull now"
 msgstr ""
 
 msgid "Pull recorded, activity unconfirmed"
-msgstr ""
-
-msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -18414,7 +18434,7 @@ msgstr ""
 msgid "Put a rule for a few machines above a general rule that matches them too. A new order changes no host until the inventory is read again or you press Apply rules now."
 msgstr ""
 
-msgid "Put the group and its hosts in site"
+msgid "Put each group and its hosts in site"
 msgstr ""
 
 #, fuzzy
@@ -18461,8 +18481,9 @@ msgstr ""
 msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
 msgstr ""
 
-msgid "Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)"
-msgstr ""
+#, fuzzy
+msgid "Quick Registration Profiles"
+msgstr "Host-Registrierung"
 
 msgid "Quick registration stopped: a host with this name already exists. Rename that host or change the quick registration name pattern."
 msgstr ""
@@ -18900,9 +18921,6 @@ msgstr "Nicht verfügbar"
 #, fuzzy
 msgid "Remote FOG Servers"
 msgstr "Es gibt keine Snapins auf diesem Server."
-
-msgid "Remote FOG Servers (pull image bytes from another FOG server)"
-msgstr ""
 
 msgid "Remote Image Synchronization"
 msgstr ""
@@ -20645,6 +20663,10 @@ msgid "Select one host only"
 msgstr "Wählen Sie einen Crontyp"
 
 #, fuzzy
+msgid "Select one image"
+msgstr "Neue %s erstellen"
+
+#, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "Abbild ist nicht aktiv"
 
@@ -20659,11 +20681,23 @@ msgstr "Host erstellen fehlgeschlagen"
 msgid "Select one or more enabled rows"
 msgstr "Host erstellen fehlgeschlagen"
 
+#, fuzzy
+msgid "Select one or more images whose local copy changed"
+msgstr "Host erstellen fehlgeschlagen"
+
+#, fuzzy
+msgid "Select one or more linked images"
+msgstr "Host erstellen fehlgeschlagen"
+
 msgid "Select one or more rows first"
 msgstr ""
 
 #, fuzzy
 msgid "Select one row"
+msgstr "Neue %s erstellen"
+
+#, fuzzy
+msgid "Select one snapin"
 msgstr "Neue %s erstellen"
 
 #, fuzzy
@@ -21208,8 +21242,9 @@ msgstr "Service-Status"
 msgid "Shares"
 msgstr ""
 
-msgid "Shares of Storage Nodes (turn on or off a share that was marked for the web page on the node)"
-msgstr ""
+#, fuzzy
+msgid "Shares of Storage Nodes"
+msgstr "Storage Node"
 
 msgid "Show"
 msgstr ""
@@ -21236,6 +21271,10 @@ msgstr "Image wird nicht synchronisiert"
 #, fuzzy
 msgid "Show source snapins"
 msgstr "Image wird nicht synchronisiert"
+
+#, fuzzy, php-format
+msgid "Show the whole description of %s"
+msgstr "Speicherknotenbeschreibung"
 
 msgid "Show with"
 msgstr ""
@@ -21759,8 +21798,9 @@ msgstr "Snapin Template"
 msgid "Snapin Timeout"
 msgstr "Session-Timeout"
 
-msgid "Snapin Transfer (pull snapin bytes to an independent FOG server)"
-msgstr ""
+#, fuzzy
+msgid "Snapin Transfer"
+msgstr "Snapin Übertragungsprotokoll"
 
 #, fuzzy
 msgid "Snapin Type"
@@ -22468,9 +22508,6 @@ msgstr "Verlaufs-ID"
 msgid "Storage Sync"
 msgstr "Speicher"
 
-msgid "Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)"
-msgstr ""
-
 #, fuzzy
 msgid "Storage Sync Item Create Fail"
 msgstr "Aktualisierung des Speicherknotens fehlgeschlagen"
@@ -22799,9 +22836,6 @@ msgstr "Snapins"
 #, fuzzy
 msgid "System"
 msgstr "System Tools"
-
-msgid "System (database export with every stored secret; trusted certificate authorities)"
-msgstr ""
 
 #, fuzzy
 msgid "System Log"
@@ -25609,6 +25643,10 @@ msgstr ""
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
+#, fuzzy
+msgid "The last pick of this snapin is not finished."
+msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
+
 #, php-format
 msgid "The last run failed. A retry is scheduled, and the schedule pauses after %d failures."
 msgstr ""
@@ -27410,6 +27448,10 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "The source answers with the confirmed pin."
 msgstr " | Dies ist nicht der Master-Knoten"
 
+#, fuzzy
+msgid "The source cannot send this snapin."
+msgstr "Diese Methode ist nicht vorhanden"
+
 msgid "The source cleared its image assignment. Review the local image."
 msgstr ""
 
@@ -27492,6 +27534,10 @@ msgstr "Private Schlüssel nicht lesbar"
 msgid "The source image uses another imaging engine than the local image. Pick the image again."
 msgstr ""
 
+#, fuzzy
+msgid "The source is not ready to send this image."
+msgstr "Diese Methode ist nicht vorhanden"
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -27556,6 +27602,10 @@ msgstr "Bitte wählen Sie einen anderen Namen!"
 #, fuzzy
 msgid "The source sent duplicate settings keys."
 msgstr "Diese Methode ist nicht vorhanden"
+
+#, fuzzy
+msgid "The source sent too many snapins to list."
+msgstr "Bitte wählen Sie einen anderen Namen!"
 
 #, fuzzy
 msgid "The source server cut the export short. Nothing was imported."
@@ -28221,6 +28271,10 @@ msgid "There is no shim for arm64 here. An arm64 computer with Secure Boot on ne
 msgstr ""
 
 #, fuzzy
+msgid "There is no storage group to pick this snapin into."
+msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
+
+#, fuzzy
 msgid "There is no such field."
 msgstr "konnte nicht gespeichert werden"
 
@@ -28755,6 +28809,10 @@ msgid "This image is enabled."
 msgstr "Abbild ist nicht aktiv"
 
 #, fuzzy
+msgid "This image is linked already."
+msgstr "Abbild ist nicht aktiv"
+
+#, fuzzy
 msgid "This image is picked already."
 msgstr "Abbild ist nicht aktiv"
 
@@ -29079,6 +29137,23 @@ msgstr "Diese Methode ist nicht vorhanden"
 msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
+#, php-format
+msgid "This role also holds permissions that FOG does not know now, for example of a plugin that is off: %s. They stay."
+msgstr ""
+
+msgid "This role can start every task type."
+msgstr ""
+
+msgid "This role can start no task yet. Choose its task types on the Task Types tab."
+msgstr ""
+
+#, fuzzy
+msgid "This role can start no task."
+msgstr "Es gibt keine Hosts in dieser Gruppe"
+
+msgid "This role can then start no task. Hosts, groups and images show no task to its users."
+msgstr ""
+
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
 msgstr ""
 
@@ -29279,6 +29354,9 @@ msgid "This share was changed or removed on the node. Nothing was asked for. Loa
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "This should ease migration or mass import new items."
+msgstr ""
+
+msgid "This snapin is already here. Delete the local snapin to pick it again."
 msgstr ""
 
 msgid "This snapin is disabled. FOG starts no new copy of it."
@@ -29716,6 +29794,12 @@ msgstr ""
 msgid "Turn off"
 msgstr ""
 
+msgid "Turn off All task types and click Update first."
+msgstr ""
+
+msgid "Turn off Auto"
+msgstr ""
+
 msgid "Turn off Fast Startup"
 msgstr ""
 
@@ -29732,6 +29816,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on Auto"
 msgstr ""
 
 #, fuzzy
@@ -30251,6 +30338,17 @@ msgstr "Server-Shell"
 msgid "Unlink Success"
 msgstr "Standort erfolgreich aktualisiert"
 
+msgid "Unlink each image below? It stays on this server as a local image."
+msgstr ""
+
+#, php-format
+msgid "Unlink each image below? It stays on this server as a local image. The files of an image marked \"%s\" are moving now: that image stays disabled, and its folder holds files of two generations."
+msgstr ""
+
+#, fuzzy
+msgid "Unlink images"
+msgstr "Image wird nicht synchronisiert"
+
 msgid "Unlink its images before you change the address."
 msgstr ""
 
@@ -30258,11 +30356,9 @@ msgstr ""
 msgid "Unlink its images before you change the storage group."
 msgstr "Snapins einer Speichergruppe zu"
 
-msgid "Unlink this image? It stays on this server as a local image."
-msgstr ""
-
-msgid "Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations."
-msgstr ""
+#, fuzzy
+msgid "Unlink selected"
+msgstr "Ausgewählte löschen"
 
 #, fuzzy
 msgid "Unmark selected client ignore"
@@ -30848,6 +30944,10 @@ msgstr ""
 msgid "VLAN interfaces that FOG made."
 msgstr "Netzwerk-Installer"
 
+#, fuzzy
+msgid "VLAN interfaces, DNS and lease import on this server"
+msgstr "Es gibt keine Standorte auf diesem Server."
+
 msgid "VLANs"
 msgstr ""
 
@@ -30976,6 +31076,10 @@ msgstr "Registriert"
 
 msgid "View metrics (reads the totals of all sites)"
 msgstr ""
+
+#, fuzzy
+msgid "View only"
+msgstr "Host Init"
 
 msgid "WIM (WinPE)"
 msgstr ""
@@ -31464,9 +31568,6 @@ msgstr ""
 #, fuzzy
 msgid "WinPE Boot Media"
 msgstr "iPXE neuen Menü-Eintrag"
-
-msgid "WinPE Boot Media (upload the files a WinPE boot menu entry loads, and delete them)"
-msgstr ""
 
 #, fuzzy
 msgid "WinPE Boot Media Create Fail"
@@ -32152,6 +32253,10 @@ msgstr ""
 msgid "access"
 msgstr "Zugang"
 
+#, fuzzy
+msgid "act as another user"
+msgstr "Sitzungsname"
+
 msgid "admin@example.com"
 msgstr ""
 
@@ -32193,6 +32298,9 @@ msgstr "Storage Node"
 #, fuzzy
 msgid "any version"
 msgstr "Version"
+
+msgid "appear in every user's filter picker"
+msgstr ""
 
 msgid "approve signs the CSR, binds the certificate to the host and takes the host out of pending; deny records the refusal. Either way the agent learns the outcome on its next poll. Audited as agent.enroll."
 msgstr ""
@@ -32344,6 +32452,9 @@ msgstr ""
 msgid "cycles since last line"
 msgstr ""
 
+msgid "database export with every stored secret; trusted certificate authorities"
+msgstr ""
+
 #, fuzzy
 msgid "day"
 msgid_plural "days"
@@ -32351,6 +32462,12 @@ msgstr[0] "Tag"
 msgstr[1] "Tag"
 
 msgid "days"
+msgstr ""
+
+msgid "decide how a host that registers at boot is named, imaged and grouped"
+msgstr ""
+
+msgid "decides which folders are copied to every node, and which storage groups receive the root-run scripts"
 msgstr ""
 
 #, fuzzy
@@ -32797,6 +32914,9 @@ msgstr "gibt es eine aktivierte"
 msgid "isGroupTask must be true or false"
 msgstr "konnte nicht gespeichert werden"
 
+msgid "issue, disable and delete the API credentials of users"
+msgstr ""
+
 msgid "it is not known which files the storage account can read on this node"
 msgstr ""
 
@@ -32921,6 +33041,13 @@ msgstr ""
 #, fuzzy
 msgid "must be specified"
 msgstr "muss angegeben werden"
+
+msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
+msgstr ""
+
+#, fuzzy
+msgid "named lists of software, snapins and printers"
+msgstr "Schlüsselname muss eine Zeichenfolge sein."
 
 msgid "names looked up"
 msgstr ""
@@ -33070,6 +33197,9 @@ msgstr ""
 msgid "on the submenu \"%1$s\": %2$s"
 msgstr "Benutzer erfolgreich erstellt"
 
+msgid "one approval flashes the whole fleet"
+msgstr ""
+
 msgid "online (icmp echo)"
 msgstr ""
 
@@ -33127,7 +33257,20 @@ msgstr ""
 msgid "protected must be true or false."
 msgstr "konnte nicht gespeichert werden"
 
+#, fuzzy
+msgid "pull image bytes from another FOG server"
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+msgid "pull image bytes to an independent FOG server"
+msgstr ""
+
+msgid "pull snapin bytes to an independent FOG server"
+msgstr ""
+
 msgid "queued, files, archives, settling or failed. A client must accept a state it does not know."
+msgstr ""
+
+msgid "read an issued PIN again"
 msgstr ""
 
 msgid "read-only"
@@ -33186,6 +33329,10 @@ msgstr ""
 msgid "row(s)"
 msgstr ""
 
+#, fuzzy
+msgid "runs as root on every deploy"
+msgstr "wurde abgeschlossen"
+
 msgid "same contents as"
 msgstr ""
 
@@ -33227,6 +33374,9 @@ msgstr ""
 #. translators: %s is who sees a menu item, such as "Registered Hosts"
 #, php-format
 msgid "shown only with \"%s\""
+msgstr ""
+
+msgid "shows attempted usernames; Manage sets how long it is kept"
 msgstr ""
 
 msgid "signing out of FOG also signs out of this provider"
@@ -33505,10 +33655,16 @@ msgstr "momentanen Speicherknoten löschen."
 msgid "token must be the text that the preview gave."
 msgstr ""
 
+msgid "token scopes only; changes no session check"
+msgstr ""
+
 msgid "token: optional. Create one under Hosts, Agent Enrollment Tokens."
 msgstr ""
 
 msgid "transfer has started, the session can no longer be joined"
+msgstr ""
+
+msgid "turn on or off a share that was marked for the web page on the node"
 msgstr ""
 
 #, fuzzy
@@ -33555,6 +33711,12 @@ msgstr ""
 msgid "update to a newer kernel which may have more drivers built in"
 msgstr "auf einen neueren Kernel updaten, der mehr Treiber beinhaltet. "
 
+msgid "upload the files a WinPE boot menu entry loads, and delete them"
+msgstr ""
+
+msgid "uploading a plugin needs full access"
+msgstr ""
+
 msgid "urn:fog:request: and the request id, which the FOG-Request-Id header also carries."
 msgstr ""
 
@@ -33580,6 +33742,9 @@ msgstr ""
 #, fuzzy
 msgid "value must be numeric"
 msgstr "Diff Parameter muss numerisch sein"
+
+msgid "values reach FOS for the root-run scripts"
+msgstr ""
 
 #, fuzzy
 msgid "versionData does not match the index hash"
@@ -33840,9 +34005,6 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 #, fuzzy
 #~ msgid "Add module failed!"
 #~ msgstr "Benutzer hinzufügen fehlgeschlagen!"
-
-#~ msgid "Advanced"
-#~ msgstr "Erweitert"
 
 #, fuzzy
 #~ msgid "Alias removed!"
@@ -34475,6 +34637,10 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 #~ msgstr "Host Imagingverlauf"
 
 #, fuzzy
+#~ msgid "Impersonation (act as another user)"
+#~ msgstr "Sitzungsname"
+
+#, fuzzy
 #~ msgid "Import Capones"
 #~ msgstr "Snapins importieren"
 
@@ -34768,6 +34934,10 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 
 #~ msgid "New Search"
 #~ msgstr "Neue Suche"
+
+#, fuzzy
+#~ msgid "Next page"
+#~ msgstr "Keine Zahl"
 
 #, fuzzy
 #~ msgid "No API tokens have been issued."
