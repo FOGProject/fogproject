@@ -42,6 +42,7 @@ use FOG\Items\Image;
 use FOG\Net\FOGSSH;
 use FOG\Net\FOGURLRequests;
 use FOG\Util\ImageEngineChange;
+use FOG\Util\StoragePaths;
 
 /**
  * One more connection to the scratch database.
@@ -570,6 +571,107 @@ foreach ($cases as $what => list($engine, $setup, $want)) {
         "$what: the change is refused with each reason, and changes nothing: " . json_encode($got),
         '409 ' . implode(' ', array_column($want, 'text')) === $got && $before === $world()
     );
+}
+
+// Current moves share the database checks without treating protection or
+// historical generations as blockers. An edition still shares its files.
+foreach ([
+    'protected, with a protected archive and a remote link' => [
+        $both($sql('UPDATE images SET imageProtect = 1 WHERE imageID = 1'), $archive('archived', 1), $link), []
+    ],
+    'queued deployment' => [$task(1), ['task']],
+    'running deployment' => [$task(3), ['task']],
+    'running multicast' => [$session(3), ['multicast']],
+    'archive restore' => [$restore(1, 2, 'queued'), ['restore']],
+    'landing capture' => [$landing(1), ['landing']],
+    'competing move' => [$moving(1, 1), ['moving']],
+    'shared folder' => [$path('win11/sub', 2), ['folder']],
+    'WIM edition' => [$sql("UPDATE images SET imageEngine = 'wim', imageWimSourceID = 2 WHERE imageID = 1"), ['edition']],
+    'WIM source' => [$sql("UPDATE images SET imageEngine = 'wim', imageWimSourceID = 1 WHERE imageID = 2"), []],
+    'WIM source with a queued task for an edition' => [
+        $both($sql("UPDATE images SET imageEngine = 'wim', imageWimSourceID = 1 WHERE imageID = 2"), $task(1, 2)), ['task']
+    ],
+] as $what => [$setup, $expectedCodes]) {
+    $seed();
+    $setup();
+    $codes = array_column(ImageEngineChange::databaseRefusals(new Image(1), false, 'move'), 'code');
+    $t->check("Current move: $what: " . json_encode($codes), $codes === $expectedCodes);
+}
+
+$seed();
+$pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = '10.0.0.1' WHERE ngmID = 2");
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled) VALUES
+    (101, 1, '$root/new', '$root/new', 1), (102, 2, '$root/n1', '$root/n1', 1)");
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID, ionMoving) VALUES (1, 1, 101, 0)');
+$moves = ['imageID' => 1, 'nodeID' => 1, 'poolID' => 101];
+$hold = static function (array $move, int $except = 0) use ($root): ?array {
+    $target = (object)['id' => 1, 'name' => 'node1', 'storagegroupID' => 1, 'ip' => '10.0.0.1', 'ftppath' => "$root/n1"];
+    return StoragePaths::poolFolderUser($target, 'win11', ["$root/n1"], $except, $move);
+};
+$t->check('move cleanup skips the confirmed new binding for exactly one node', null === $hold($moves));
+$t->check('move cleanup needs the recorded destination pool', null !== $hold(['poolID' => 102] + $moves));
+$pdo->exec('UPDATE imageOnNode SET ionMoving = 1 WHERE ionImageID = 1 AND ionNodeID = 1');
+$t->check('move cleanup waits until the fence is released', null !== $hold($moves));
+$pdo->exec('UPDATE imageOnNode SET ionMoving = 0 WHERE ionImageID = 1 AND ionNodeID = 1');
+$pdo->exec("UPDATE storageNodePaths SET snpPath = '$root/n1/nested' WHERE snpID = 101");
+$t->check('move cleanup refuses an overlapping new pool', null !== $hold($moves));
+$pdo->exec("UPDATE storageNodePaths SET snpPath = '$root/new' WHERE snpID = 101");
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID, ionMoving) VALUES (1, 2, 102, 0)');
+$t->check('move cleanup protects the same image on another record of the machine', [
+    'id' => 1, 'name' => 'Win11', 'retry' => false
+] === $hold($moves));
+$t->check('move cleanup never honors the broad image-ID exclusion', null !== $hold($moves, 1));
+
+$seed();
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpDefault) VALUES
+    (101, 1, '$root/n1', '$root/n1', 1, 1), (102, 1, '$root/new', '$root/new', 1, NULL),
+    (103, 2, '$root/n2', '$root/n2', 1, 1)");
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID, ionMoving) VALUES (1, 2, 103, 0)');
+$node = new \FOG\Items\StorageNode(1);
+$pin = static function () use ($pdo): array {
+    $pdo->beginTransaction();
+    try {
+        return StoragePaths::pinCurrentMove(1, 1, 102);
+    } catch (\Throwable $error) {
+        $pdo->rollBack();
+        throw $error;
+    }
+};
+$expected = ['source' => 101, 'target' => 102, 'generation' => 4, 'path' => 'win11'];
+$t->check('move pins the current default to the selected node', $expected === $pin());
+$pdo->rollBack();
+$t->check('failure to record the job can roll back the pin', null === StoragePaths::assignedPool(1, 1));
+$pin();
+$pdo->commit();
+$pdo->exec('UPDATE storageNodePaths SET snpDefault = NULL WHERE snpID = 101');
+$pdo->exec('UPDATE storageNodePaths SET snpDefault = 1 WHERE snpID = 102');
+$t->check('a later default change keeps the original source pinned', 101 === StoragePaths::assignedPool(1, 1));
+$t->check('the other node keeps its independent placement', 103 === StoragePaths::assignedPool(1, 2));
+try {
+    StoragePaths::placement(new Image(1), $node);
+    $t->check('the resolver refuses the move-fenced node', false);
+} catch (\RuntimeException $error) {
+    $t->check('the resolver refuses the move-fenced node', false !== strpos($error->getMessage(), 'being moved'));
+}
+$pdo->exec('UPDATE imageOnNode SET ionMoving = 0 WHERE ionImageID = 1 AND ionNodeID = 1');
+$t->check('move honors an explicit non-default source', $expected === $pin());
+$pdo->rollBack();
+try {
+    StoragePaths::pinCurrentMove(1, 1, 102);
+    $t->check('move needs a transaction that stores the job', false);
+} catch (\LogicException $error) {
+    $t->check('move needs a transaction that stores the job', true);
+}
+foreach ([101 => 'same pool', 103 => 'another node'] as $poolID => $problem) {
+    $pdo->beginTransaction();
+    try {
+        StoragePaths::pinCurrentMove(1, 1, $poolID);
+        $t->check("move rejects a destination on $problem", false);
+    } catch (\RuntimeException $error) {
+        $t->check("move rejects a destination on $problem", in_array($error->getCode(), [404, 409], true));
+    } finally {
+        $pdo->rollBack();
+    }
 }
 
 // ----- 3. does a storage node hold data?

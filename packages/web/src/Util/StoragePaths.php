@@ -287,14 +287,37 @@ class StoragePaths extends FOGBase
      * @param string   $path          The image path of the folder.
      * @param string[] $names         The names of the pool: its path and FTP path.
      * @param int      $exceptImageID An image that does not count, 0 for none.
+     * @param array{imageID: int, nodeID: int, poolID: int}|null $movedPlacement
+     *        The verified destination binding from a Current move cleanup.
      *
      * @return array{id: int, name: string, retry: bool}|null retry is true when
      *         the image is not known to be in this pool, so its use can end
      */
-    public static function poolFolderUser(object $node, string $path, array $names, int $exceptImageID): ?array
-    {
+    public static function poolFolderUser(
+        object $node,
+        string $path,
+        array $names,
+        int $exceptImageID,
+        ?array $movedPlacement = null
+    ): ?array {
         $folder = StorageNode::plainPath($path);
         $unsure = null;
+        $movedImageID = null;
+        if (null !== $movedPlacement && $movedPlacement['nodeID'] === (int)$node->id) {
+            $row = self::selection($movedPlacement['imageID'], $movedPlacement['nodeID']);
+            if ($row && !(int)$row['moving'] && !(int)$row['isExternal'] && (int)$row['poolEnabled']
+                && (int)$row['poolID'] === $movedPlacement['poolID']
+                && '' !== (string)$row['poolPath'] && '' !== (string)$row['poolFtpPath']
+            ) {
+                $movedImageID = $movedPlacement['imageID'];
+                foreach ($names as $name) {
+                    if (self::overlaps($row['poolPath'], $name) || self::overlaps($row['poolFtpPath'], $name)) {
+                        $movedImageID = null;
+                        break;
+                    }
+                }
+            }
+        }
         foreach (self::nodesAt($node) as $nodeID => $record) {
             $images = self::placedImages((int)$nodeID);
             $groups = [(int)$record['group']];
@@ -305,7 +328,10 @@ class StoragePaths extends FOGBase
                 $images = array_merge($images, StorageNode::itemsAt('image', $groupID, (string)$node->ip, (string)$node->ftppath, false));
             }
             foreach ($images as $image) {
-                if ($image['id'] === $exceptImageID || 0 !== strpos($image['path'] . '/', $folder . '/')) {
+                if ((null === $movedPlacement && $image['id'] === $exceptImageID)
+                    || ($nodeID === (int)$node->id && $image['id'] === $movedImageID && $image['path'] === $folder)
+                    || 0 !== strpos($image['path'] . '/', $folder . '/')
+                ) {
                     continue;
                 }
                 $user = ['id' => $image['id'], 'name' => $image['name'], 'retry' => false];
@@ -2709,6 +2735,63 @@ class StoragePaths extends FOGBase
                 [$imageID, $nodeID, $poolID]
             );
         });
+    }
+
+    /**
+     * Pin the source and fence Current in the transaction that creates a move
+     * job. The caller holds lockImageFiles() and records the job before
+     * the transaction commits. The worker checks the mounts before copying.
+     *
+     * @return array{source: int, target: int, generation: int, path: string}
+     */
+    public static function pinCurrentMove(int $imageID, int $nodeID, int $poolID): array
+    {
+        self::assertMainServer();
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('A Current move needs a job transaction.');
+        }
+        $node = self::lockNativeNode($nodeID);
+        $image = self::statement(
+            'SELECT imageGeneration, imagePath FROM images WHERE imageID = ? FOR UPDATE',
+            [$imageID]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if (!$image) {
+            throw new \RuntimeException(_('This image was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+        }
+        $refusals = ImageEngineChange::databaseRefusals(new Image($imageID), true, 'move');
+        if ($refusals) {
+            throw new \RuntimeException(implode(' ', array_column($refusals, 'text')), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        $row = self::selection($imageID, $nodeID);
+        if (!$row || !(int)$row['nodeEnabled']) {
+            throw new \RuntimeException(_('The storage node is turned off.'), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        $source = (int)(null === $row['imageID'] ? ($row['defaultID'] ?? self::ownFolderPool($nodeID)[0]) : $row['poolID']);
+        if ($source < 1 || $source === $poolID) {
+            throw new \RuntimeException(_('Choose a pool other than the current pool.'), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        $from = self::lockPool($node, $source);
+        $to = self::lockPool($node, $poolID);
+        if (!$from['enabled'] || !$to['enabled'] || '' === $from['path'] || '' === $to['path']
+            || self::overlaps($from['path'], $to['path'])
+        ) {
+            throw new \RuntimeException(_('The current and destination pools must be enabled and use separate folders.'), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        if (null === $row['imageID']) {
+            self::statement(
+                'INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID, ionMoving) VALUES (?, ?, ?, 1)',
+                [$imageID, $nodeID, $source]
+            );
+        } else {
+            $changed = self::statement(
+                'UPDATE imageOnNode SET ionMoving = 1 WHERE ionImageID = ? AND ionNodeID = ? AND ionPathID = ? AND ionMoving = 0',
+                [$imageID, $nodeID, $source]
+            )->rowCount();
+            if (1 !== $changed) {
+                throw new \RuntimeException(_('The image placement changed. Try again.'), HTTPResponseCodes::HTTP_CONFLICT);
+            }
+        }
+        return ['source' => $source, 'target' => $poolID, 'generation' => (int)$image['imageGeneration'], 'path' => (string)$image['imagePath']];
     }
 
     /** The pool that is recorded for an image on a node, or null. */
