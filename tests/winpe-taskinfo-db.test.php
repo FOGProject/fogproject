@@ -44,6 +44,9 @@ const REMOTE = '198.51.100.40';
 const HELD = '7777777777777777777777777777777777777777777777777777777777777777';
 
 FogTestHarness::boot('winpe-taskinfo-db');
+// A server can run PHP with the C locale, where escapeshellarg() drops the letters
+// of a name that are not ASCII.
+setlocale(LC_ALL, 'C');
 
 use FOG\Boot\WinpeTaskInfo;
 use FOG\Items\TaskState;
@@ -209,7 +212,7 @@ $reset = static function () use ($pdo, $pin, $queued): void {
         'INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageOSID, imageEngine, '
         . 'imageEnabled, imageGeneration, imageWimIndex, imageWimAppliedBytes, imageWimSourceID) VALUES '
         . "(1, ?, 'win', 1, 1, 9, 'wim', 1, 4, 0, 1000, NULL), (3, 'Pro', 'win-3', 1, 1, 9, 'wim', 1, 4, 3, 20000000000, 1)"
-    )->execute(["Tom's \"Win 11\" image"]);
+    )->execute(["Tom's \"Win 11\" Büro image"]);
     $pdo->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (1, 1, 1), (3, 1, 1)');
     $pdo->exec(
         "INSERT INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSHA256) "
@@ -320,7 +323,7 @@ $want = [
     'type' => "'down'",
     'fogtaskid' => "'9'",
     'imgid' => "'1'",
-    'imagename' => escapeshellarg("Tom's \"Win 11\" image"),
+    'imagename' => "'Tom'\\''s \"Win 11\" Büro image'",
     'wimindex' => "'0'",
     'wimappliedbytes' => "'1000'",
     'wimrecovery' => "''",

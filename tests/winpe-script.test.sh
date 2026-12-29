@@ -15,7 +15,7 @@
 #   - the SPKI pin of three certificates (RSA v3, EC P-256, RSA v1), as
 #     FosTlsPin computes it (the private _pinOfPem(), by reflection);
 #   - a hostinfo.php reply printed with hostinfo.php's own printf and
-#     escapeshellarg(), with a quote, a newline and an empty value in it.
+#     quoting, with a quote, a newline and an empty value in it.
 #     The printf format is read from service/hostinfo.php, so a change
 #     there shows here.
 #
@@ -70,7 +70,7 @@ fi
 # hostinfo.php's printf, read from the file, applied to values like the
 # real reply's: a quote, a newline, an empty value, a token.
 format=$(awk '/^[[:space:]]*printf\($/ { getline; print; exit }' "$hostinfo" | sed -e 's/^[[:space:]]*//' -e 's/,[[:space:]]*$//')
-if [[ $format != '"[[ -z $%s ]] && export %s=%s\n"' ]]; then
+if [[ $format != '"[[ -z $%s ]] && export %s='"'%s'"'\n"' ]]; then
     echo "FAIL: the printf format of service/hostinfo.php changed ($format); update this test and the script's parser"
     exit 1
 fi
@@ -95,7 +95,7 @@ if ! php -r '
     ];
     $reply = "";
     foreach ($values as $key => $val) {
-        $reply .= sprintf("[[ -z \$%s ]] && export %s=%s\n", $key, $key, escapeshellarg($val));
+        $reply .= sprintf("[[ -z \$%s ]] && export %s=\x27%s\x27\n", $key, $key, str_replace("\x27", "\x27\\\x27\x27", $val));
     }
     file_put_contents($argv[1], $reply);
     file_put_contents($argv[2], json_encode($values));
