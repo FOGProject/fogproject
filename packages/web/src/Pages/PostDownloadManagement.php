@@ -165,14 +165,14 @@ class PostDownloadManagement extends FOGPage
         echo self::makeButton(
             '',
             _('Close'),
-            'btn btn-outline-secondary float-start me-2 postdownload-history-close',
+            'btn btn-outline-secondary float-start postdownload-history-close',
             'type="button"'
         );
         if ($editable) {
             echo self::makeButton(
                 '',
                 _('Delete this version'),
-                'btn btn-danger float-start me-2 postdownload-purge-one',
+                'btn btn-danger float-start postdownload-purge-one',
                 'type="button" disabled'
             );
             echo self::makeButton(
@@ -363,7 +363,7 @@ class PostDownloadManagement extends FOGPage
             echo self::makeButton(
                 '',
                 _('History'),
-                'btn btn-secondary float-end me-2 postdownload-history-open',
+                'btn btn-secondary float-end postdownload-history-open',
                 'type="button" disabled'
             );
             echo '</div>';

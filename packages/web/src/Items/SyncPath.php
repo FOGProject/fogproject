@@ -356,32 +356,33 @@ class SyncPath extends FOGController
         return self::isBuiltInPath($this->get('path'));
     }
     /**
-     * Removes the item and its storage group rows.
+     * Refuses to delete a built-in item.
      *
-     * A built-in item is refused: the post-download and post-init scripts
-     * depend on it. No file on any node is removed. The files already
-     * copied stay where they are.
+     * The post-download and post-init scripts depend on it. Route::
+     * deletemass() calls this for every sync path delete: the page, the
+     * list, the REST delete and destroy() (#3158). A delete removes no file
+     * on any node; the files already copied stay where they are.
      *
-     * @param string $key the key to remove
+     * @param int[] $ids the items about to be deleted
      *
-     * @throws \InvalidArgumentException For a built-in item.
+     * @throws \InvalidArgumentException 400 for a built-in item.
      *
-     * @return bool
+     * @return void
      */
-    public function destroy($key = 'id')
+    public static function assertNoneBuiltIn(array $ids)
     {
-        if ($this->isBuiltIn()) {
-            throw new \InvalidArgumentException(
-                _('A built-in sync item cannot be deleted.'),
-                400
-            );
+        $ids = array_values(array_filter(array_map('intval', $ids)));
+        if (!$ids) {
+            return;
         }
-        $id = (int)$this->get('id');
-        if (!parent::destroy($key)) {
-            return false;
+        foreach ((array)Route::getIds('syncpath', ['id' => $ids], 'path') as $path) {
+            if (self::isBuiltInPath($path)) {
+                throw new \InvalidArgumentException(
+                    _('A built-in sync item cannot be deleted.'),
+                    400
+                );
+            }
         }
-        Route::deletemass('syncpathassociation', ['syncpathID' => $id]);
-        return true;
     }
     /**
      * Loads the storage groups of this sync path.

@@ -191,20 +191,59 @@ class SnapinStats extends WindowedStats
      */
     private static function _snapinRecentRunsSql($limit, $hostWhere)
     {
-        return "SELECT `snapinJobs`.`sjHostID` AS `hostID`,
-                       COALESCE(`hosts`.`hostName`, '') AS `hostName`,
-                       `st`.`stCompleteDate` AS `completed`,
-                       `st`.`stReturnCode` AS `code`
-                  FROM `snapinTasks` AS `st`
-                  LEFT OUTER JOIN `snapinJobs`
-                         ON `snapinJobs`.`sjID` = `st`.`stJobID`
-                  LEFT OUTER JOIN `hosts`
-                         ON `hosts`.`hostID` = `snapinJobs`.`sjHostID`
-                 WHERE `st`.`stSnapinID` = :snapinID
-                   AND `st`.`stCompleteDate` BETWEEN :start AND :end"
-                . (null === $hostWhere ? '' : " AND (" . $hostWhere . ")") . "
+        [$fields, $from, $where] = self::_recentRunSource($hostWhere, ':snapinID', ':start', ':end');
+        return "SELECT {$fields['hostID']} AS `hostID`, {$fields['hostName']} AS `hostName`,
+                       {$fields['completed']} AS `completed`, {$fields['code']} AS `code`
+                  FROM $from WHERE $where
                  ORDER BY `st`.`stCompleteDate` DESC, `st`.`stID` DESC
                  LIMIT " . max(1, (int)$limit);
+    }
+
+    /**
+     * The shared rows and window of a snapin's recent-run list.
+     *
+     * @return array{array<string, string>, string, string}
+     */
+    private static function _recentRunSource($hostWhere, string $snapin, string $start, string $end): array
+    {
+        return [
+            [
+                'id' => '`st`.`stID`',
+                'hostID' => '`snapinJobs`.`sjHostID`',
+                'hostName' => "COALESCE(`hosts`.`hostName`, '')",
+                'hostExists' => '`hosts`.`hostID`',
+                'completed' => '`st`.`stCompleteDate`',
+                'code' => '`st`.`stReturnCode`'
+            ],
+            '`snapinTasks` AS `st` LEFT OUTER JOIN `snapinJobs` ON `snapinJobs`.`sjID` = `st`.`stJobID`'
+                . ' LEFT OUTER JOIN `hosts` ON `hosts`.`hostID` = `snapinJobs`.`sjHostID`',
+            "`st`.`stSnapinID` = $snapin AND `st`.`stCompleteDate` BETWEEN $start AND $end"
+                . ($hostWhere === null ? '' : ' AND (' . $hostWhere . ')')
+        ];
+    }
+
+    /**
+     * The recent-run source for an Overview grid with server-side paging.
+     *
+     * @return array{array<string, string>, string, string}
+     */
+    public static function recentRunGridSource(
+        int $snapinID,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        ?string $hostWhere
+    ): array {
+        [$start, $end] = self::clamp($start, $end);
+        [$fields, $from, $where] = self::_recentRunSource(
+            $hostWhere,
+            (string)$snapinID,
+            "'" . self::storageBound($start) . "'",
+            "'" . self::storageBound($end) . "'"
+        );
+        $fields['host'] = "COALESCE(NULLIF({$fields['hostName']}, ''), CONCAT('#', {$fields['hostID']}), '')";
+        $fields['completedOrder'] = "CONCAT({$fields['completed']}, LPAD({$fields['id']}, 12, '0'))";
+        unset($fields['hostName']);
+        return [$fields, $from, "$snapinID > 0 AND $where"];
     }
 
     /**
@@ -341,6 +380,18 @@ class SnapinStats extends WindowedStats
     }
 
     /**
+     * Whether a row of runs() is a failure, for the count and for its rows.
+     *
+     * @param array $row a row of runs()
+     *
+     * @return bool
+     */
+    public static function isFailure(array $row)
+    {
+        return 0 !== (int)($row['code'] ?? 0);
+    }
+
+    /**
      * One snapin's runs per day, split by outcome, zero filled.
      *
      * The snapin's own series for Snapins -> Overview. A success is a return
@@ -460,7 +511,7 @@ class SnapinStats extends WindowedStats
         $snapins = [];
         $hosts = [];
         foreach ($capped as $row) {
-            if (0 !== (int)($row['code'] ?? 0)) {
+            if (self::isFailure((array)$row)) {
                 $failures++;
             }
             $snapins[(string)($row['snapin'] ?? '')] = true;

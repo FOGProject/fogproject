@@ -32,6 +32,7 @@ function openPage(headers) {
         removeClass: value => scrollLocks.delete(value),
         animate() {},
         each() {},
+        attr() {},
         empty() { return effects; },
         html: data => contents.push(data)
     };

@@ -7,7 +7,7 @@
 # WHY THIS FILE EXISTS AT ALL
 #
 # FOG_VERSION ends in a commit count (`git rev-list <release tag>..HEAD
-# --count` on dev-branch, `master..HEAD` on the other count-based branches).
+# --count` on dev-branch, `<1.6.0 commit>..HEAD` on working-*).
 # It is a property of the commit graph, and every attempt to keep a copy of it in a TRACKED file has
 # failed the same way: the value differs per branch, it lives on one line, and
 # so any two branches open at once conflict on it. Worse, the quantity is

@@ -57,6 +57,9 @@ class SharedHostValues extends FOGBase
      *
      * @param array $hostIDs the hosts to look at
      * @param array $columns map of friendly key => `hosts` table column
+     * @param array $sealed  the friendly keys of columns that hold sealed
+     *                       secrets. One value seals to another text on each
+     *                       write, so SQL cannot compare them.
      *
      * @return array friendly key => ['uniform' => bool, 'value' => string].
      *               EVERY key in $columns is present, so a caller rendering a
@@ -65,7 +68,7 @@ class SharedHostValues extends FOGBase
      *               renders as "(varies)" and is the safe thing for a form
      *               that is about to offer to overwrite them.
      */
-    public static function forHosts(array $hostIDs, array $columns)
+    public static function forHosts(array $hostIDs, array $columns, array $sealed = [])
     {
         $result = [];
         foreach ($columns as $key => $col) {
@@ -87,8 +90,11 @@ class SharedHostValues extends FOGBase
         $selects = ['COUNT(*) AS `_n`'];
         foreach ($columns as $key => $col) {
             $safe = self::_alias($key);
+            // The collation of the table ignores case. A password does not.
             $selects[] = sprintf(
-                "COUNT(DISTINCT COALESCE(`%s`, '')) AS `d_%s`",
+                in_array($key, $sealed, true)
+                    ? "COUNT(DISTINCT CAST(COALESCE(`%s`, '') AS BINARY)) AS `d_%s`"
+                    : "COUNT(DISTINCT COALESCE(`%s`, '')) AS `d_%s`",
                 $col,
                 $safe
             );
@@ -122,8 +128,47 @@ class SharedHostValues extends FOGBase
                 'value' => (string)$row->get('v_' . $safe),
             ];
         }
+        // A loop of its own: $row is the shared database object, so another
+        // query replaces the row that the loop above reads.
+        foreach (array_intersect_key($columns, array_flip($sealed)) as $key => $col) {
+            if ($n > 0 && !$result[$key]['uniform']) {
+                $result[$key]['uniform'] = self::_sameSecret($hostIDs, $col);
+            }
+        }
 
         return $result;
+    }
+
+    /**
+     * Whether the hosts hold one secret under different stored texts: sealed
+     * twice, or in one of the older shapes that decodeStoredText() reads.
+     *
+     * A value that does not open counts as different: nothing says that it is
+     * the same. No value leaves this method.
+     *
+     * @param array  $hostIDs the hosts, as clean ints
+     * @param string $col     the `hosts` column
+     *
+     * @return bool
+     */
+    private static function _sameSecret(array $hostIDs, $col)
+    {
+        $rows = self::$DB->query(
+            sprintf(
+                "SELECT DISTINCT CAST(COALESCE(`%s`, '') AS BINARY) AS `v` FROM `hosts` WHERE `hostID` IN (%s)",
+                $col,
+                implode(',', $hostIDs)
+            )
+        )->fetch('', 'fetch_all')->get('v');
+        $first = null;
+        foreach ((array)$rows as $stored) {
+            $plain = self::decodeStoredText($stored);
+            if ('' === $plain || ($first ?? $plain) !== $plain) {
+                return false;
+            }
+            $first = $plain;
+        }
+        return null !== $first;
     }
 
     /**

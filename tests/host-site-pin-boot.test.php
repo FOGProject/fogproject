@@ -158,6 +158,22 @@ $t->check(
     'a host in no scope pinned to scope B takes B',
     $has($out, 'storage=10.0.0.4:/images/') && $has($out, '#harness-task-node 4')
 );
+// Site D (id 4) has no network and names node 4 (#3688).
+$siteD = ['scopes' => array_merge($scopes, [
+    ['id' => 4, 'network' => '', 'prefix' => 0, 'family' => 'v4', 'storageNodeIDs' => [4]],
+])];
+foreach (['172.16.2.40', '192.168.9.9', '2001:db8::1'] as $from) {
+    $out = pinRender(['remoteaddr' => $from] + $siteD + $base + ['host' => pinHost($deploy, 4)]);
+    $t->check(
+        "a host at $from pinned to a site with no network takes its node",
+        $has($out, 'storage=10.0.0.4:/images/') && $has($out, '#harness-task-node 4')
+    );
+}
+$out = pinRender(['remoteaddr' => '0.0.0.0'] + $siteD + $base + ['host' => pinHost($deploy, null)]);
+$t->check(
+    'an unpinned host at 0.0.0.0 does not take the site with no network',
+    $has($out, 'storage=10.0.0.1:/images/') && $has($out, '#harness-task-node 1')
+);
 $out = pinRender(['remoteaddr' => '192.168.9.9'] + $base + ['host' => pinHost($deploy, null)]);
 $t->check(
     'unpinned and in no scope: the group pick (node 1)',
@@ -554,6 +570,7 @@ $t->check(
 );
 
 // --- D3: the firmware cache node follows the pin --------------------------
+FogTestHarness::fakeDb();
 $fwTask = new class (TaskType::FIRMWARE_UPDATE) {
     private $_type;
 
@@ -617,7 +634,11 @@ $t->check(
 $pin = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCde=';
 $tls = ['serveHttps' => 1, 'tlsPin' => $pin, 'webroot' => '/fog'];
 $fw = [
-    'settings' => ['FOG_FIRMWARE_APPROVAL' => 'required', 'FOG_FIRMWARECACHE_NODES' => '1'],
+    'settings' => [
+        'FOG_FIRMWARE_APPROVAL' => 'required',
+        'FOG_FIRMWARECACHE_NODES' => '1',
+        'FOG_FIRMWARECACHE_OFFLINE' => '0',
+    ],
     'extraStorageNodes' => [$node(2) + $tls, $node(3) + $tls, $node(4) + $tls],
     'scopes' => $scopes,
     'siteNodes' => $base['siteNodes'],

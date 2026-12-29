@@ -615,7 +615,9 @@ class HostNetworkNeighborManager extends FOGManagerController
         $scopes = [];
         foreach ($read(
             'SELECT `nsID`,`nsName`,`nsNetwork`,`nsPrefix` '
-            . "FROM `networkScopes` WHERE `nsFamily` = 'v4' ORDER BY `nsName`"
+            . "FROM `networkScopes` WHERE `nsFamily` = 'v4' "
+            // A site with no network matches no host here (#3688).
+            . 'AND `nsNetwork` IS NOT NULL ORDER BY `nsName`'
         ) as $r) {
             $scopes[] = [
                 'value' => (string)(int)$r['nsID'],
