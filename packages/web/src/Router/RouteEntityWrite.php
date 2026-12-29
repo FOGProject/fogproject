@@ -3730,14 +3730,47 @@ final class RouteEntityWrite extends FOGBase
         'snapins' => 'snapins',
     ];
     /**
-     * Refuses a body with too many ids in one list
+     * The body keys that carry the MAC addresses of a host. A create merges
+     * the three, and each one can be a list.
+     *
+     * @var array
+     */
+    private static $_macLists = ['macs', 'mac', 'primac'];
+    /**
+     * Whether an edit sends back the MAC addresses that the host has. A host
+     * can have more than the limit.
+     *
+     * @param mixed  $macs The `macs` of the body.
+     * @param object $host The stored host.
+     *
+     * @return bool
+     */
+    private static function _areStoredMacs($macs, $host)
+    {
+        $lists = [array_values((array)$macs), array_values((array)$host->getMyMacs())];
+        foreach ($lists as &$list) {
+            $list = array_map(
+                static function ($mac) {
+                    return is_string($mac) ? strtolower($mac) : '';
+                },
+                $list
+            );
+            sort($list, SORT_STRING);
+            unset($list);
+        }
+
+        return $lists[0] === $lists[1];
+    }
+    /**
+     * Refuses a body with too many ids or MAC addresses in one list
      * (RouteFieldPolicy::isListTooLong()).
      *
      * @param string      $classname The lowercased class name.
      * @param object      $vars      The decoded request body.
      * @param object|null $class     The stored object, when `hosts` of the
      *                               body replaces its list. Hosts that the
-     *                               caller cannot see count as added.
+     *                               caller cannot see count as added. The
+     *                               stored `macs` can be sent back.
      * @param array|null  $problems  Collects the problems instead, as in
      *                               _assertFieldLengths().
      *
@@ -3752,22 +3785,30 @@ final class RouteEntityWrite extends FOGBase
         if (ApiVersion::isV2()) {
             return;
         }
-        foreach (array_keys(RouteFieldPolicy::LIST_REFERENCES[$classname] ?? []) as $field) {
+        // The limit of each list. Null is the one of a list of ids.
+        $lists = array_fill_keys(array_keys(RouteFieldPolicy::LIST_REFERENCES[$classname] ?? []), null);
+        if ('host' === $classname) {
+            $lists += array_fill_keys(self::$_macLists, Route::MACS_MAX_ITEMS);
+        }
+        foreach ($lists as $field => $max) {
             // Reads the stored list only for a list over the limit.
-            if (!RouteFieldPolicy::isListTooLong($vars->$field ?? null)) {
+            if (!RouteFieldPolicy::isListTooLong($vars->$field ?? null, null, $max)) {
+                continue;
+            }
+            if ('macs' === $field && null !== $class && self::_areStoredMacs($vars->macs, $class)) {
                 continue;
             }
             if (!is_array($problems)) {
                 $stored = null !== $class && 'hosts' === $field
                     ? self::_visibleMembers('host', self::_linkedIds($class, $classname, $field))
                     : null;
-                RouteFieldPolicy::assertListSize($field, $vars->$field, $stored);
+                RouteFieldPolicy::assertListSize($field, $vars->$field, $stored, $max);
                 continue;
             }
             $problems[$field] = self::_fieldProblem(
                 $field,
                 'validation.invalid',
-                RouteFieldPolicy::listTooLongMessage()
+                RouteFieldPolicy::listTooLongMessage(false, $max)
             )['errors'][0];
         }
     }

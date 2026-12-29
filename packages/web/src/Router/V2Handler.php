@@ -947,6 +947,9 @@ final class V2Handler extends FOGBase
                 throw self::_unknown('fields', $name, $valid);
             }
         }
+        if (count($names) > Route::FIELDS_MAX_KEYS) {
+            throw self::_refuse('fields', sprintf(_('fields takes at most %d names'), Route::FIELDS_MAX_KEYS));
+        }
 
         return array_merge([$key], $names);
     }

@@ -582,9 +582,22 @@ class Route extends FOGBase
      */
     const EXPAND_MAX_ITEMS = 2500;
     /**
+     * The most MAC addresses in the `macs` of a host, in a request body.
+     */
+    const MACS_MAX_ITEMS = 2500;
+    /**
+     * The most names in the body of POST /group/join.
+     */
+    const NAMES_MAX_ITEMS = 2500;
+    /**
      * The most keys ?sort= may name. More answers 400 validation.invalid.
      */
     const SORT_MAX_KEYS = 5;
+    /**
+     * The most names ?fields= may have. More answers 400 validation.invalid.
+     * It must be more than the fields of the largest class (a host).
+     */
+    const FIELDS_MAX_KEYS = 100;
     /**
      * The longest cursor, in bytes. The encoder refuses to emit more and the
      * decoder refuses to read more, so the two cannot disagree.

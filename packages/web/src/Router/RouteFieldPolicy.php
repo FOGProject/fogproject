@@ -676,18 +676,20 @@ final class RouteFieldPolicy extends FOGBase
      *
      * @param mixed      $value  The value of the field.
      * @param array|null $stored The ids of the stored list, on such an edit.
+     * @param int|null   $max    The limit of a list that holds no ids.
      *
      * @return bool
      */
-    public static function isListTooLong($value, ?array $stored = null)
+    public static function isListTooLong($value, ?array $stored = null, $max = null)
     {
         if (!is_array($value) && !is_object($value)) {
             return false;
         }
+        $max = $max ?? Route::EXPAND_MAX_ITEMS;
         $value = (array)$value;
         $added = count($value);
-        if ($added <= Route::EXPAND_MAX_ITEMS || !$stored) {
-            return $added > Route::EXPAND_MAX_ITEMS;
+        if ($added <= $max || !$stored) {
+            return $added > $max;
         }
         $known = array_fill_keys($stored, true);
         foreach ($value as $id) {
@@ -698,38 +700,44 @@ final class RouteFieldPolicy extends FOGBase
             }
         }
 
-        return $added > Route::EXPAND_MAX_ITEMS;
+        return $added > $max;
     }
     /**
      * The refusal of a list that is too long.
      *
-     * @param bool $members Whether only the added ids count.
+     * @param bool     $members Whether only the added ids count.
+     * @param int|null $max     The limit of a list that holds no ids.
      *
      * @return string
      */
-    public static function listTooLongMessage($members = false)
+    public static function listTooLongMessage($members = false, $max = null)
     {
+        if (null !== $max) {
+            return sprintf(_('This list takes at most %d items.'), $max);
+        }
+
         return sprintf(
             $members ? _('A request can add at most %d ids to this list.') : _('This list takes at most %d ids.'),
             Route::EXPAND_MAX_ITEMS
         );
     }
     /**
-     * Refuses a list of ids that is too long. Problem makes the 400 a 422 on a
+     * Refuses a list that is too long. Problem makes the 400 a 422 on a
      * versioned prefix.
      *
      * @param string     $field  The field, by its API name.
      * @param mixed      $value  The value of the field.
      * @param array|null $stored As in isListTooLong().
+     * @param int|null   $max    The limit of a list that holds no ids.
      *
      * @throws RouteProblem 400 when it is too long.
      *
      * @return void
      */
-    public static function assertListSize($field, $value, ?array $stored = null)
+    public static function assertListSize($field, $value, ?array $stored = null, $max = null)
     {
-        if (self::isListTooLong($value, $stored)) {
-            $message = self::listTooLongMessage(null !== $stored);
+        if (self::isListTooLong($value, $stored, $max)) {
+            $message = self::listTooLongMessage(null !== $stored, $max);
             throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,

@@ -5949,7 +5949,7 @@ class OpenAPI extends FOGBase
                     'items' => ['type' => 'string'],
                     'description' => _('Names to resolve. Each is created '
                         . 'if no object already has it.')
-                ],
+                ] + (self::$_v1 ? ['maxItems' => Route::NAMES_MAX_ITEMS] : []),
                 'siteID' => self::_newObjectSiteSchema()
             ]
         ];
@@ -10729,7 +10729,7 @@ class OpenAPI extends FOGBase
                                     : ['task.completed', 'task.failed', 'task.canceled', 'task.*']
                             ],
                             'description' => _('The events to send. An empty list is every event.')
-                        ],
+                        ] + (self::$_v1 ? ['maxItems' => \FOG\Webhook\Endpoints::MAX_EVENTS] : []),
                         'enabled' => ['type' => 'boolean', 'default' => true]
                     ]
                 ]]]

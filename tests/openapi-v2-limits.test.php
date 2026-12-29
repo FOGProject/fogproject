@@ -5,8 +5,8 @@
  *  - Every integer is int32 or int64, and an int32 can hold its values.
  *  - The `maxLength` of a text column is the one of the server: the write
  *    service accepts a value of that length and refuses a longer one.
- *  - The lists of ids that a request writes have the limit of the server, and
- *    the ones of an answer have none.
+ *  - The lists that a request writes have the limit of the server, and the
+ *    ones of an answer have none. The v1 document too.
  *  - Every operation has a description, and the document has a contact.
  *
  * Usage: php tests/openapi-v2-limits.test.php
@@ -23,12 +23,14 @@
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
+use FOG\Router\OpenAPI;
 use FOG\Router\Route;
 use FOG\Router\RouteEntityWrite;
 use FOG\Router\RouteRead;
 use FOG\Router\V2Entity;
 use FOG\Router\V2OpenAPI;
 use FOG\Router\V2Routes;
+use FOG\Webhook\Endpoints;
 
 FogTestHarness::boot('openapi-v2-limits');
 FogTestHarness::fakeDb();
@@ -142,12 +144,13 @@ foreach (V2Entity::RELATIONS as $class => $relations) {
     $noun = V2Routes::noun($class);
     foreach ($relations as $name => $relation) {
         $t->check("$noun.$name of an answer has no limit", !isset($schemas[$noun]['properties'][$name]['maxItems']));
-        $written = 'macs' !== $name && V2Entity::READ_ONLY !== ($relation['mode'] ?? '');
+        $written = V2Entity::READ_ONLY !== ($relation['mode'] ?? '');
+        $most = 'macs' === $name ? Route::MACS_MAX_ITEMS : Route::EXPAND_MAX_ITEMS;
         foreach (['Replace', 'Patch'] as $body) {
             $got = $schemas[$noun . $body]['properties'][$name]['maxItems'] ?? null;
             // An edit of the hosts or the users counts only the added ids.
             $limited = $written && !in_array($name, ['hostIds', 'userIds'], true);
-            $t->check("$noun$body.$name: maxItems is " . json_encode($got), ($limited ? Route::EXPAND_MAX_ITEMS : null) === $got);
+            $t->check("$noun$body.$name: maxItems is " . json_encode($got), ($limited ? $most : null) === $got);
             $lists++;
         }
     }
@@ -155,6 +158,49 @@ foreach (V2Entity::RELATIONS as $class => $relations) {
 foreach (['Group' => 'hostIds', 'UserGroup' => 'userIds', 'Role' => 'userIds'] as $noun => $name) {
     $t->check("{$noun}Create.$name has the limit", Route::EXPAND_MAX_ITEMS === ($schemas[$noun . 'Create']['properties'][$name]['maxItems'] ?? null));
 }
+$t->check('HostCreate.macs has the limit', Route::MACS_MAX_ITEMS === ($schemas['HostCreate']['properties']['macs']['maxItems'] ?? null));
+foreach (['WebhookCreate', 'WebhookReplace', 'WebhookPatch'] as $body) {
+    $t->check("$body.events has the limit", Endpoints::MAX_EVENTS === ($schemas[$body]['properties']['events']['maxItems'] ?? null));
+}
+foreach (['Webhook', 'WebhookIssued'] as $answer) {
+    $t->check("$answer.events has no limit", isset($schemas[$answer]['properties']['events']) && !isset($schemas[$answer]['properties']['events']['maxItems']));
+}
+
+// ---- ?fields= has a limit, and a request can name every field.
+$parameters = 0;
+foreach ($doc['paths'] as $path => $item) {
+    foreach ($item as $method => $operation) {
+        foreach ($operation['parameters'] ?? [] as $parameter) {
+            if ('fields' !== ($parameter['name'] ?? '')) {
+                continue;
+            }
+            $parameters++;
+            $names = $schemas[basename($parameter['schema']['items']['$ref'] ?? '')]['enum'] ?? [];
+            $t->check(
+                "$method $path: fields has the limit, and " . count($names) . ' names',
+                Route::FIELDS_MAX_KEYS === ($parameter['schema']['maxItems'] ?? null)
+                && count($names) > 0 && count($names) < Route::FIELDS_MAX_KEYS
+            );
+        }
+    }
+}
+$t->check("fields parameters: $parameters", $parameters > 100);
+
+// ---- the v1 document has the limits in the requests only, and the
+// unversioned one, which is frozen, has none.
+foreach (['v1' => true, 'unversioned' => false] as $version => $isV1) {
+    $other = json_decode((string)json_encode(OpenAPI::document($isV1)), true);
+    $got = $other['components']['schemas']['NamesRequest']['properties']['names']['maxItems'] ?? null;
+    $t->check("$version NamesRequest.names: " . json_encode($got), ($isV1 ? Route::NAMES_MAX_ITEMS : null) === $got);
+    foreach (['/webhook' => ['post'], '/webhook/{id}' => ['put', 'patch']] as $path => $methods) {
+        foreach ($methods as $method) {
+            $events = $other['paths'][$path][$method]['requestBody']['content']['application/json']['schema']['properties']['events'] ?? [];
+            $t->check("$version $method $path: events", [] !== $events && ($isV1 ? Endpoints::MAX_EVENTS : null) === ($events['maxItems'] ?? null));
+        }
+    }
+    $t->check("$version Webhook.events of an answer has no limit", !isset($other['components']['schemas']['Webhook']['properties']['events']['maxItems']));
+}
+
 $text = $doc['paths']['/groups/{id}']['patch']['description'] ?? '';
 $t->check("the edit of a group says how many hosts it can add: $text", false !== strpos($text, 'add at most ' . Route::EXPAND_MAX_ITEMS . ' ids'));
 $t->check("lists in a request: $lists", $lists >= 20);

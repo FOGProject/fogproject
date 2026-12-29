@@ -97,6 +97,14 @@ final class RoutePrefixShim extends FOGBase
         if (count($items) < 1) {
             return;
         }
+        if (count($items) > Route::FIELDS_MAX_KEYS) {
+            $message = sprintf(_('fields takes at most %d names'), Route::FIELDS_MAX_KEYS);
+            throw RouteProblem::message(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                RouteEntityWrite::_fieldProblem('fields', 'validation.invalid', $message)
+            );
+        }
         $scope->emitFields = [
             'kind' => $kind,
             'class' => strtolower((string)$class),

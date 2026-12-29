@@ -18,6 +18,7 @@ use FOG\Base\FOGBase;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\WebhookEndpoint;
 use FOG\Router\ETag;
+use FOG\Router\RouteFieldPolicy;
 
 /**
  * The webhook endpoint service: what the REST routes and the page both do.
@@ -99,6 +100,13 @@ class Endpoints extends FOGBase
      * @var int
      */
     const MAX_NAME = 255;
+
+    /**
+     * The most events in a request. A repeated one counts.
+     *
+     * @var int
+     */
+    const MAX_EVENTS = 100;
 
     /**
      * The page size of a list that asks for none, and the largest page.
@@ -577,6 +585,14 @@ class Endpoints extends FOGBase
         );
         if (!is_array($events)) {
             throw $invalid;
+        }
+        if (RouteFieldPolicy::isListTooLong($events, null, self::MAX_EVENTS)) {
+            throw new WebhookProblem(
+                RouteFieldPolicy::listTooLongMessage(false, self::MAX_EVENTS),
+                400,
+                'validation.invalid',
+                'events'
+            );
         }
         $kept = [];
         foreach ($events as $event) {
