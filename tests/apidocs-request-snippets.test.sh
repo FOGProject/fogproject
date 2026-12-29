@@ -450,6 +450,34 @@ else
     FAIL=$((FAIL + 1))
 fi
 
+node - "$LIST" "$WEB/management/js/swagger-ui-bundle.js" <<'NODEEOF'
+'use strict';
+const fs = require('fs');
+const vm = require('vm');
+// The page without fog.apidocs.snippets.js: Swagger UI's own panel shows the token.
+let options = {};
+const node = () => ({ isConnected: true, getAttribute: () => null, setAttribute() {}, appendChild() {} });
+const container = Object.assign(node(), { getAttribute: (name) => (name === 'data-spec-url' ? '/spec' : null) });
+const SwaggerUIBundle = (given) => { options = given; };
+SwaggerUIBundle.presets = { apis: {} };
+vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
+    SwaggerUIBundle,
+    window: {},
+    document: { readyState: 'complete', getElementById: () => container, createElement: node }
+});
+const wrap = ((options.plugins || [])[0] || {}).wrapComponents || {};
+const hidden = typeof wrap.curl === 'function' && wrap.curl(() => 'token')({}) === null
+    && fs.readFileSync(process.argv[3], 'utf8').includes('curl:Curl');
+console.log((hidden ? 'PASS: ' : 'FAIL: ') + 'without the snippets file, no command is drawn');
+process.exit(hidden ? 0 : 1);
+NODEEOF
+
+if [[ $? -eq 0 ]]; then
+    PASS=$((PASS + 1))
+else
+    FAIL=$((FAIL + 1))
+fi
+
 # --- does the generated code actually parse? -------------------------------
 #
 # Written out across four body shapes chosen for their quoting: a JSON document
