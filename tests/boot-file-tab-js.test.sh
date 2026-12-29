@@ -245,7 +245,7 @@ async function open(html, opts) {
   page.cell = function(name, at) { return page.tr(name).children().eq(at); };
   page.click = function(sel) { $(sel)[0].click(); };
   page.head = async function(title) {
-    $(TABLE + ' thead th').filter(function() { return $(this).text().trim() === title; })[0].click();
+    $('#bootfiles .dt-scroll-head thead th').filter(function() { return $(this).text().trim() === title; })[0].click();
     await settle(10);
   };
   page.search = function(text) { page.api().search(text).draw(); return page.names(); };
