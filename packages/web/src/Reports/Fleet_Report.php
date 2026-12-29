@@ -68,6 +68,32 @@ class Fleet_Report extends ReportManagement
         'noInventory' => ['fleet-report-hosts', true]
     ];
     /**
+     * See ReportManagement::ALL_ROWS.
+     *
+     * @var string
+     */
+    const ALL_ROWS = 'hosts';
+    /**
+     * See ReportManagement::graphs().
+     *
+     * @return array
+     */
+    protected static function graphs()
+    {
+        return [
+            'fleet-age' => [
+                'title' => _('Time since last imaged'),
+                'series' => _('Hosts'),
+                'labels' => FleetStats::bucketLabels()
+            ],
+            'fleet-added' => [
+                'title' => _('Hosts registered per day'),
+                'series' => _('Registered'),
+                'day' => true
+            ]
+        ];
+    }
+    /**
      * Display page.
      *
      * @return void
@@ -90,7 +116,7 @@ class Fleet_Report extends ReportManagement
         ];
 
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $totals = FleetStats::totals($start, $end);
+        $totals = FleetStats::totals($start, $end, self::graphFilter());
         $buckets = FleetStats::ageBuckets($start, $end);
         $added = FleetStats::addedPerDay($start, $end);
 
@@ -153,43 +179,21 @@ class Fleet_Report extends ReportManagement
                 [
                     'name' => _('Currency'),
                     'id' => 'fleet-report-currency',
-                    'generator' => function () use ($buckets, $added) {
+                    'generator' => function () use ($buckets, $added, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'fleet-age',
-                            _('Time since last imaged'),
-                            [
-                                'type' => 'doughnut',
-                                'labels' => array_column($buckets, 'label'),
-                                'series' => [
-                                    [
-                                        'label' => _('Hosts'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($buckets, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            5
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['fleet-age' => $buckets],
+                            5,
+                            $start,
+                            $end
                         );
-                        echo self::renderChartPanel(
-                            'fleet-added',
-                            _('Hosts registered per day'),
-                            [
-                                'type' => 'line',
-                                'labels' => array_column($added, 'date'),
-                                'series' => [
-                                    [
-                                        'label' => _('Registered'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($added, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            7
+                        echo self::renderGraph(
+                            'line',
+                            ['fleet-added' => $added],
+                            7,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -221,7 +225,12 @@ class Fleet_Report extends ReportManagement
     protected function reportRows()
     {
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $rows = FleetStats::hosts($start, $end, self::shownFilter());
+        $rows = FleetStats::hosts(
+            $start,
+            $end,
+            self::shownFilter(),
+            self::graphFilter()
+        );
 
         $never = _('Never');
         $data = [];

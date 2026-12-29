@@ -85,7 +85,8 @@ class StorageStats extends WindowedStats
      */
     private static function _sizeByGroupSql()
     {
-        return "SELECT `nfsGroups`.`ngName` AS `label`,
+        // NULLIF: a deleted group and a group with no name are one blank part.
+        return "SELECT NULLIF(`nfsGroups`.`ngName`, '') AS `label`,
                        SUM(`images`.`imageServerSize`) AS `c`
                   FROM `imageGroupAssoc`
                   LEFT OUTER JOIN `images`
@@ -93,8 +94,8 @@ class StorageStats extends WindowedStats
                   LEFT OUTER JOIN `nfsGroups`
                          ON `nfsGroups`.`ngID`
                             = `imageGroupAssoc`.`igaStorageGroupID`
-                 GROUP BY `nfsGroups`.`ngName`
-                 ORDER BY `c` DESC";
+                 GROUP BY `label`
+                 ORDER BY `c` DESC, `label` ASC";
     }
 
     /**
@@ -179,12 +180,13 @@ class StorageStats extends WindowedStats
      * The images themselves, largest first.
      *
      * @param string $filter a key of _conditions(), or '' for every image
+     * @param string $where  the condition of _graphWhere(), which wins, or ''
      *
-     * @return string SQL taking no window, or :staleBefore for 'stale'.
+     * @return string SQL taking no window, or the binds of its condition.
      */
-    private static function _imagesSql($filter = '')
+    private static function _imagesSql($filter = '', $where = '')
     {
-        $is = self::_conditions()[$filter] ?? '';
+        $is = '' === $where ? (self::_conditions()[$filter] ?? '') : $where;
 
         return "SELECT `images`.`imageID` AS `imageID`,
                        `images`.`imageName` AS `imageName`,
@@ -205,7 +207,88 @@ class StorageStats extends WindowedStats
     }
 
     /**
-     * Runs a statement that can hold a condition of _conditions().
+     * The condition for the images behind a part of a graph.
+     *
+     * @param array              $graph the graph filter, see partWhere()
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   The as-of date, FOG's clock.
+     *
+     * @return array [SQL condition, binds]
+     */
+    private static function _graphWhere(
+        array $graph,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end
+    ) {
+        switch ($graph['graph']) {
+            case 'storage-group':
+                list($name, $binds) = self::partWhere(
+                    '`g`.`ngName`',
+                    $graph,
+                    $graph['other'] ? self::sizeByGroup($start, $end) : []
+                );
+                // EXISTS, so an image in two folded groups is one row. An
+                // image in no group matches nothing: it is not in the graph.
+                return [
+                    "EXISTS (SELECT 1 FROM `imageGroupAssoc` AS `a`
+                              LEFT OUTER JOIN `nfsGroups` AS `g`
+                                     ON `g`.`ngID` = `a`.`igaStorageGroupID`
+                              WHERE `a`.`igaImageID` = `images`.`imageID`
+                                AND $name)",
+                    $binds
+                ];
+            case 'storage-largest':
+                return self::partWhere('`images`.`imageName`', $graph);
+            case 'storage-added':
+                list($day, $binds) = self::dayWhere(
+                    '`images`.`imageDateTime`',
+                    $graph,
+                    self::readWindow(self::_addedPerDaySql(), $start, $end),
+                    $start,
+                    $end,
+                    // A TIMESTAMP, as in addedPerDay().
+                    false
+                );
+                return [
+                    "`images`.`imageDateTime` BETWEEN :start AND :end AND $day",
+                    $binds
+                ];
+        }
+
+        return self::NO_ROWS;
+    }
+
+    /**
+     * The images of a request, and one more when the limit cuts them.
+     *
+     * @param \DateTimeInterface $start  Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end    The as-of date, FOG's clock.
+     * @param string             $filter a key of _conditions(), or ''
+     * @param array              $graph  the graph filter, or []
+     *
+     * @return array
+     */
+    private static function _rows(
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        $filter,
+        array $graph
+    ) {
+        list($where, $binds) = [] === $graph
+            ? ['', []]
+            : self::_graphWhere($graph, $start, $end);
+
+        return self::_read(
+            self::_imagesSql($filter, $where),
+            $start,
+            $end,
+            $binds
+        );
+    }
+
+    /**
+     * Runs a statement that can hold a condition of _conditions() or of
+     * _graphWhere().
      *
      * Clamped here rather than left to readWindow(), so that :staleBefore
      * carries exactly the start readWindow() will bind and not the one the
@@ -216,13 +299,15 @@ class StorageStats extends WindowedStats
      * @param string             $sql   the statement
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   The as-of date, FOG's clock.
+     * @param array              $binds more binds of the statement
      *
      * @return array
      */
     private static function _read(
         $sql,
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        array $binds = []
     ) {
         list($lo, $hi) = self::clamp($start, $end);
 
@@ -230,7 +315,7 @@ class StorageStats extends WindowedStats
             $sql,
             $lo,
             $hi,
-            [':staleBefore' => self::storageBound($lo)]
+            $binds + [':staleBefore' => self::storageBound($lo)]
         );
     }
 
@@ -240,7 +325,7 @@ class StorageStats extends WindowedStats
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   The as-of date, FOG's clock.
      *
-     * @return array Ordered list of ['label' => string, 'count' => int].
+     * @return array Ordered list, as topN() returns it.
      */
     public static function sizeByGroup(
         \DateTimeInterface $start,
@@ -251,14 +336,7 @@ class StorageStats extends WindowedStats
         // An association pointing at a group that has since been deleted
         // leaves a NULL name. The bytes are still allocated somewhere, so
         // the row is kept and named rather than dropped.
-        foreach ($rows as &$row) {
-            if (null === $row['label'] || '' === $row['label']) {
-                $row['label'] = _('Unassigned');
-            }
-        }
-        unset($row);
-
-        return self::topN($rows, 'label', 'c', self::TOP_IMAGES);
+        return self::topN($rows, 'label', 'c', self::TOP_IMAGES, _('Unassigned'));
     }
 
     /**
@@ -267,23 +345,19 @@ class StorageStats extends WindowedStats
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   The as-of date, FOG's clock.
      *
-     * @return array Ordered list of ['label' => string, 'count' => int].
+     * @return array Ordered list, as topN() returns it. The query has the
+     *               limit, so there is no fold.
      */
     public static function largest(
         \DateTimeInterface $start,
         \DateTimeInterface $end
     ) {
-        $rows = self::readWindow(self::_largestSql(), $start, $end);
-
-        $out = [];
-        foreach ($rows as $row) {
-            $out[] = [
-                'label' => (string)($row['label'] ?? ''),
-                'count' => (int)($row['c'] ?? 0)
-            ];
-        }
-
-        return $out;
+        return self::topN(
+            self::readWindow(self::_largestSql(), $start, $end),
+            'label',
+            'c',
+            self::TOP_IMAGES
+        );
     }
 
     /**
@@ -316,16 +390,18 @@ class StorageStats extends WindowedStats
      * @param \DateTimeInterface $end    The as-of date, FOG's clock.
      * @param string             $filter 'stale' for the images that totals()
      *                                   counts under that key
+     * @param array              $graph  the graph filter, or []
      *
      * @return array Rows, capped at MAX_ROWS.
      */
     public static function images(
         \DateTimeInterface $start,
         \DateTimeInterface $end,
-        $filter = ''
+        $filter = '',
+        array $graph = []
     ) {
         return array_slice(
-            self::_read(self::_imagesSql($filter), $start, $end),
+            self::_rows($start, $end, $filter, $graph),
             0,
             self::MAX_ROWS
         );
@@ -336,13 +412,16 @@ class StorageStats extends WindowedStats
      *
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   The as-of date, FOG's clock.
+     * @param array              $graph the graph filter of the table, or [].
+     *                                  Only `truncated` depends on it.
      *
      * @return array images, bytes, notReplicated, neverDeployed, stale,
-     *               added, groups, nodes, enabledNodes
+     *               added, groups, nodes, enabledNodes, truncated
      */
     public static function totals(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        array $graph = []
     ) {
         $rows = self::_read(self::_totalsSql(), $start, $end);
         $row = (array)($rows[0] ?? []);
@@ -359,7 +438,10 @@ class StorageStats extends WindowedStats
         // images() is capped at MAX_ROWS while `images` here is a true
         // count off the database, so the grid can be short of the tiles.
         // Said out loud for the same reason the imaging report says it.
-        $out['truncated'] = $out['images'] > self::MAX_ROWS;
+        $shown = [] === $graph
+            ? $out['images']
+            : count(self::_rows($start, $end, '', $graph));
+        $out['truncated'] = $shown > self::MAX_ROWS;
 
         return $out;
     }

@@ -37,6 +37,7 @@ $code = FogReportWiring::check(
     'snapinreport-table'
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\SnapinStats');
+FogReportWiring::checkGraphs($t, $db, 'Snapin_Report', [SnapinStats::class, 'runs']);
 FogReportWiring::checkTiles($t, 'Snapin_Report', ['failed']);
 
 /*

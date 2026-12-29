@@ -78,6 +78,44 @@ class Audit_Report extends ReportManagement
         'failed' => ['audit-report-events', true]
     ];
     /**
+     * See ReportManagement::ALL_ROWS.
+     *
+     * @var string
+     */
+    const ALL_ROWS = 'events';
+    /**
+     * See ReportManagement::graphs().
+     *
+     * @return array
+     */
+    protected static function graphs()
+    {
+        return [
+            'audit-per-day' => [
+                'title' => _('Events per day'),
+                'series' => _('Events'),
+                'day' => true,
+                'line' => true
+            ],
+            'audit-denied-per-day' => [
+                'title' => _('Events per day'),
+                'series' => _('Refused'),
+                'day' => true,
+                'line' => true
+            ],
+            'audit-by-type' => [
+                'title' => _('Event types'),
+                'series' => _('Events'),
+                'labels' => ['' => _('Unattributed')]
+            ],
+            'audit-by-actor' => [
+                'title' => _('Events by account'),
+                'series' => _('Events'),
+                'labels' => ['' => _('Unattributed')]
+            ]
+        ];
+    }
+    /**
      * Display page.
      *
      * @return void
@@ -101,7 +139,7 @@ class Audit_Report extends ReportManagement
         ];
 
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $totals = AuditStats::totals($start, $end);
+        $totals = AuditStats::totals($start, $end, self::graphFilter());
         $events = AuditStats::eventsPerDay($start, $end);
         $denied = AuditStats::deniedPerDay($start, $end);
         $actors = AuditStats::byActor($start, $end);
@@ -155,50 +193,24 @@ class Audit_Report extends ReportManagement
                 [
                     'name' => _('Activity'),
                     'id' => 'audit-report-activity',
-                    'generator' => function () use ($events, $denied, $types) {
+                    'generator' => function () use ($events, $denied, $types, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'audit-per-day',
-                            _('Events per day'),
+                        echo self::renderGraph(
+                            'line',
                             [
-                                'type' => 'line',
-                                'labels' => array_column($events, 'date'),
-                                'series' => [
-                                    [
-                                        'label' => _('Events'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($events, 'count')
-                                        )
-                                    ],
-                                    [
-                                        'label' => _('Refused'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($denied, 'count')
-                                        )
-                                    ]
-                                ]
+                                'audit-per-day' => $events,
+                                'audit-denied-per-day' => $denied
                             ],
-                            7
+                            7,
+                            $start,
+                            $end
                         );
-                        echo self::renderChartPanel(
-                            'audit-by-type',
-                            _('Event types'),
-                            [
-                                'type' => 'doughnut',
-                                'labels' => array_column($types, 'label'),
-                                'series' => [
-                                    [
-                                        'label' => _('Events'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($types, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            5
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['audit-by-type' => $types],
+                            5,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -206,25 +218,14 @@ class Audit_Report extends ReportManagement
                 [
                     'name' => _('People'),
                     'id' => 'audit-report-people',
-                    'generator' => function () use ($actors) {
+                    'generator' => function () use ($actors, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'audit-by-actor',
-                            _('Events by account'),
-                            [
-                                'type' => 'doughnut',
-                                'labels' => array_column($actors, 'label'),
-                                'series' => [
-                                    [
-                                        'label' => _('Events'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($actors, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            12
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['audit-by-actor' => $actors],
+                            12,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -256,7 +257,12 @@ class Audit_Report extends ReportManagement
     protected function reportRows()
     {
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $rows = AuditStats::events($start, $end, self::shownFilter());
+        $rows = AuditStats::events(
+            $start,
+            $end,
+            self::shownFilter(),
+            self::graphFilter()
+        );
 
         $unattributed = _('Unattributed');
         $data = [];
