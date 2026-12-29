@@ -195,6 +195,15 @@ const reopened = async (mode, left, place, rows) => {
     page.show();
     check('a list in a hidden tab, now with ' + rows + ' rows', want, await until(want, page.view));
   }
+  // A person without a right gets a page with no table for it. The script of
+  // the page sets up all the lists, and must go on.
+  let error = '';
+  try {
+    open('<p></p>', { tables: true }).$('#none').registerTable(null, { columns: [{ data: 'name' }] });
+  } catch (problem) {
+    error = String(problem);
+  }
+  check('a list that is not on the page stops nothing', '', error);
   finish();
 })();
 NODEEOF
