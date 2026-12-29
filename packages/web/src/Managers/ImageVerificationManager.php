@@ -115,9 +115,11 @@ class ImageVerificationManager extends FOGManagerController
      * Did this image on this node fail its last check at this generation?
      *
      * The stored state 'failed' at the image's current generation counts. So
-     * does 'pending' with a list of failures: the copy failed, and then the
-     * replicator marked it (markRepairing()) or a person asked for a check
-     * (ImageIntegrity::request()). No check has passed since. Stale, Expired, Not Verified, Unavailable and no row all answer false,
+     * does any later state but 'verified' while the row still has the
+     * failures of that check: the replicator marked the copy
+     * (markRepairing()), a person asked for a check
+     * (ImageIntegrity::request()), or a check could not read the files
+     * (record()). No check has passed since. With no such failures, Stale, Expired, Not Verified, Unavailable and no row all answer false,
      * so nothing changes where FOGImageVerify has not recorded Failed. The
      * replicator asks this of its own (source) node before it copies anything.
      *
@@ -133,14 +135,14 @@ class ImageVerificationManager extends FOGManagerController
             'SELECT 1 FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
             . ' AND `ivGeneration` = ?'
-            . ' AND (`ivState` = ? OR (`ivState` = ? AND `ivFailures` IS NOT NULL))'
+            . ' AND (`ivState` = ? OR (`ivState` <> ? AND `ivFailures` IS NOT NULL))'
         );
         $st->execute([
             (int)$imageID,
             (int)$nodeID,
             (int)$generation,
             ImageIntegrity::FAILED,
-            ImageIntegrity::PENDING
+            ImageIntegrity::VERIFIED
         ]);
         return false !== $st->fetchColumn();
     }
@@ -252,12 +254,34 @@ class ImageVerificationManager extends FOGManagerController
         ) {
             $upd[] = '`ivRepairAt` = IF(`ivGeneration` <> VALUES(`ivGeneration`), NULL, `ivRepairAt`)';
         }
+        // A failure is known until a check passes or a new capture comes
+        // (sourceFailed()). A check that could not tell (Unavailable, Not
+        // Verified) says nothing about it, so it keeps the list. Before the
+        // ivGeneration assignment, as above.
+        $state = $values['state'] ?? null;
+        $keepFailures = array_key_exists('failures', $values)
+            && null !== $state
+            && !in_array($state, [ImageIntegrity::VERIFIED, ImageIntegrity::FAILED], true);
+        if ($keepFailures && array_key_exists('generation', $values)) {
+            $upd[] = '`ivFailures` = IF(`ivGeneration` = VALUES(`ivGeneration`), `ivFailures`, VALUES(`ivFailures`))';
+        }
+        // Failed with no list of problems (a pull that stopped) is a failure
+        // too.
+        if (ImageIntegrity::FAILED === $state
+            && array_key_exists('failures', $values)
+            && null === $values['failures']
+        ) {
+            $values['failures'] = '{"count":0,"items":[]}';
+        }
         foreach (self::COLUMNS as $name => $column) {
             if (!array_key_exists($name, $values)) {
                 continue;
             }
             $cols[] = '`' . $column . '`';
             $args[] = $values[$name];
+            if ('failures' === $name && $keepFailures) {
+                continue;
+            }
             if (null === $unlessRepairedAfter) {
                 $upd[] = '`' . $column . '` = VALUES(`' . $column . '`)';
                 continue;

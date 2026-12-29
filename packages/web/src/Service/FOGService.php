@@ -1136,7 +1136,8 @@ abstract class FOGService extends FOGBase
         // every good replica file a mismatch: it is deleted and the corrupt
         // file is uploaded, and a file the master lacks is deleted on every
         // replica. Skip the image for this cycle, before any delete or
-        // transfer. Only the stored Failed at the current generation blocks.
+        // transfer. Only a failure at the
+        // current generation blocks, until a check passes.
         if (self::_sourceFailed($objType, $Obj, $myStorageNodeID)) {
             self::outall(
                 ' * ' . sprintf(
@@ -3737,7 +3738,7 @@ abstract class FOGService extends FOGBase
      * FOGImageVerify found corrupt must not be copied to the replicas, and a
      * file it lacks must not be deleted from them. Only an Image has a row; a
      * snapin or a sync item is never blocked. The image's current generation
-     * counts, also while a new check of the failed copy is Pending
+     * counts, until a check of the failed copy passes
      * (ImageVerificationManager::sourceFailed()).
      *
      * @param string $objType The short class name of the item.

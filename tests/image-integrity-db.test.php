@@ -774,6 +774,10 @@ foreach ([
     },
     'a request for a check' => function () {
         \FOG\Util\ImageIntegrity::request(2);
+    },
+    'a pull that failed with no list, and a request for a check' => function () use ($iv) {
+        $iv->record(2, 5, ['generation' => 4, 'state' => 'failed', 'failures' => null]);
+        \FOG\Util\ImageIntegrity::request(2);
     }
 ] as $what => $mark) {
     $failedAgain();
@@ -784,6 +788,21 @@ foreach ([
         'pending' === $sourceState() && true === $iv->sourceFailed(2, 5, 4)
     );
 }
+foreach (['unavailable', 'notverified'] as $state) {
+    $failedAgain();
+    \FOG\Util\ImageIntegrity::request(2);
+    $iv->record(2, 5, ['generation' => 4, 'state' => $state, 'failures' => null, 'message' => '']);
+    $t->check(
+        "sourceFailed() stays true after a check that could not tell ($state)",
+        $state === $sourceState() && true === $iv->sourceFailed(2, 5, 4)
+    );
+    $iv->record(2, 5, ['generation' => 5, 'state' => $state, 'failures' => null, 'message' => '']);
+    $t->check(
+        "and that check at a new capture ends it ($state)",
+        false === $iv->sourceFailed(2, 5, 5)
+    );
+}
+$failedAgain();
 $iv->record(2, 5, ['generation' => 4, 'state' => 'verified', 'failures' => null]);
 $t->check(
     'sourceFailed() is false once a check passed',

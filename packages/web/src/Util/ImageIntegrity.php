@@ -483,8 +483,9 @@ class ImageIntegrity extends FOGBase
         );
         $failures = [];
         $failureCount = 0;
-        // The list of a Pending row is of the check before (see request()).
-        if ($hasRow && self::PENDING !== $state) {
+        // Under another state than Failed the list is of an earlier check: it
+        // is kept for ImageVerificationManager::sourceFailed().
+        if ($hasRow && self::FAILED === (string)$row['state']) {
             list($failureCount, $failures) = self::decodeFailures(
                 (string)$row['failures']
             );
@@ -721,7 +722,7 @@ class ImageIntegrity extends FOGBase
             // kept it showed an old note. The failure list stays, because a
             // copy that failed is no source for the replicator until a check
             // passes (ImageVerificationManager::sourceFailed()). _shape()
-            // does not show it under Pending. lastAttempt and duration stay:
+            // shows it under Failed only. lastAttempt and duration stay:
             // they are facts about the last run, which Last Attempt still
             // names.
             . 'ON DUPLICATE KEY UPDATE `ivState` = :pendingagain, '
