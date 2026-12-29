@@ -121,10 +121,11 @@ final class StoreId extends FOGBase
      * @param bool   $isOff is set to true when it is sure that there was no
      *                      connection, or that the sign-in was refused. With
      *                      null and false the node possibly hangs
+     * @param int    $limit seconds that one call of the session can wait
      *
      * @return FOGSSH|null null on a storage node, or when no session opens
      */
-    public static function connect($node, bool &$isOff = false): ?FOGSSH
+    public static function connect($node, bool &$isOff = false, int $limit = self::LIMIT): ?FOGSSH
     {
         $isOff = NodeWrites::active();
         if ($isOff) {
@@ -134,7 +135,7 @@ final class StoreId extends FOGBase
         $ssh->username = $node->user;
         $ssh->password = $node->pass;
         $ssh->host = $node->ip;
-        $ssh->limit = self::LIMIT;
+        $ssh->limit = $limit;
         try {
             if (!$ssh->connect('', StorageNode::resolveSshPort($node->sshport ?? 0))) {
                 // A sign-in that reached the limit gives false as a refusal does.
@@ -148,7 +149,8 @@ final class StoreId extends FOGBase
     }
 
     /**
-     * FOGSSH::greets() for a node. Only for one that hung before.
+     * FOGSSH::greets() for a node. Only for one that hung before, or when a
+     * person waits for the answer.
      *
      * @param string $ip   its address
      * @param int    $port its SSH port
@@ -358,6 +360,41 @@ final class StoreId extends FOGBase
             StorePlaces::store($nodeID, $folder, $live);
         }
         return $live;
+    }
+
+    /**
+     * Gives a store that shows no ID a new one, and stores nothing: ensure()
+     * stores each ID that it reads back, and that can be the one of a share that
+     * came back during the write.
+     *
+     * @param FOGSSH   $ssh      a session of the node
+     * @param string   $folder   the folder on the node
+     * @param callable $isProven as ensure()
+     *
+     * @return string|null the new ID, null when the folder does not show it
+     */
+    public static function make(FOGSSH $ssh, string $folder, callable $isProven): ?string
+    {
+        $id = self::_newId();
+        if (in_array(self::look($ssh, $folder), [self::NO_ID, self::OTHER], true)) {
+            self::_write($ssh, rtrim($folder, '/'), $id, false, $isProven);
+        }
+        return $id === self::look($ssh, $folder) ? $id : null;
+    }
+
+    /**
+     * Whether something that is no file and no link has the name of the ID file.
+     * FOG never removes it, so the store gets no ID.
+     *
+     * @param FOGSSH $ssh    a session of the node
+     * @param string $folder the store
+     *
+     * @return bool|null null when nobody can tell
+     */
+    public static function isBlocked(FOGSSH $ssh, string $folder): ?bool
+    {
+        $file = self::_stat($ssh, rtrim($folder, '/') . '/' . self::FILE);
+        return null === $file ? null : [] !== $file && !self::_isFile($file) && !self::_isFile($file, 0120000);
     }
 
     /**

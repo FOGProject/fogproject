@@ -218,6 +218,10 @@ const TABLE = [
     'StoreNodes' => 'Util',
     // The pass of FOGFileDeleter that gives each image store its ID (#4177).
     'StoreIdPass' => 'Util',
+    // Refuses one image store in two storage groups, at a save (#4177).
+    'StoreClash' => 'Util',
+    // What the storage node page shows of its image stores (#4177).
+    'StoreStates' => 'Util',
     'ImagingEngine' => 'Util',           // image and task compatibility policy
     // The image deploy policy (#2429): off, warn or require verified. Static,
     // and it extends FOGBase only for the database handle and the settings,

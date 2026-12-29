@@ -23,7 +23,7 @@ use FOG\Service\NodeWrites;
  * share that is not mounted. With the ID of the share in it, a delete would
  * read "another folder, and its disk is there", and remove files that this
  * node needs. So the ID is written again only when the second copy of it is in
- * the folder, and each other place on record shows this folder (_canRepair()).
+ * the folder, and each other place on record shows this folder (canRepair()).
  *
  * A record is never replaced: a folder with another ID can be that local folder
  * too. A person confirms a new disk.
@@ -131,11 +131,7 @@ final class StoreIdPass extends FOGBase
             $isUnread = false;
             $copy = $canWrite ? StoreId::copied($ssh, $folder, $isUnread) : null;
             if ($isUnread) {
-                self::_warn(
-                    _('FOG cannot read the .fog-store-id.copy file of the image store %1$s on the storage node %2$s. It can have the ID of this store, so FOG gives the store no new ID now. Check that the user of the storage node can read that file.'),
-                    $nodeID,
-                    $folder
-                );
+                self::logFaultOnce(self::unreadCopyText($nodeID, $folder), self::DAY);
                 return false;
             }
             // A new ID in a damaged store of another place would make it another
@@ -161,7 +157,7 @@ final class StoreIdPass extends FOGBase
         }
         $refusal = null;
         $isProven = static function () use ($ssh, $nodeID, $folder, $id, &$refusal): bool {
-            return self::_canRepair($ssh, $nodeID, $folder, $id, $refusal);
+            return self::canRepair($ssh, $nodeID, $folder, $id, $refusal);
         };
         // Once before the file is opened, so that a refusal writes nothing there,
         // and once more while it is open.
@@ -240,6 +236,23 @@ final class StoreIdPass extends FOGBase
     }
 
     /**
+     * What a person reads about a store whose second copy cannot be read.
+     *
+     * @param int    $nodeID the node
+     * @param string $folder the store
+     *
+     * @return string
+     */
+    public static function unreadCopyText(int $nodeID, string $folder): string
+    {
+        return sprintf(
+            _('FOG cannot read the .fog-store-id.copy file of the image store %1$s on the storage node %2$s. It can have the ID of this store, so FOG gives the store no new ID now. Check that the user of the storage node can read that file.'),
+            $folder,
+            StoreNodes::name($nodeID)
+        );
+    }
+
+    /**
      * Whether the ID can be written again in a folder that shows none. It needs
      * the second copy of the ID. But a copy of the whole store has that file
      * too, for example the old local folder below the share, where a person
@@ -251,6 +264,9 @@ final class StoreIdPass extends FOGBase
      * store, and then the repair waits. Two mount points that lead to one local
      * folder look like one damaged store, and FOG repairs that.
      *
+     * It writes only the probe file of StoreId::sharedWith(). The storage node
+     * page asks it too, to say why the pass does not repair a store.
+     *
      * @param FOGSSH      $ssh     a session of the node
      * @param int         $nodeID  the node
      * @param string      $folder  the folder on the node
@@ -260,7 +276,7 @@ final class StoreIdPass extends FOGBase
      *
      * @return bool
      */
-    private static function _canRepair(FOGSSH $ssh, int $nodeID, string $folder, string $id, ?string &$refusal): bool
+    public static function canRepair(FOGSSH $ssh, int $nodeID, string $folder, string $id, ?string &$refusal = null): bool
     {
         if ($id !== StoreId::copied($ssh, $folder)) {
             return false;

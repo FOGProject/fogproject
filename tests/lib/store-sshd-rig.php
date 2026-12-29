@@ -270,6 +270,13 @@ function storeSshdStart(string $what): array
         . "PidFile $work/sshd.pid\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n"
         . "KbdInteractiveAuthentication no\nSubsystem sftp internal-sftp\nSetEnv PATH=$work/bin:/usr/bin:/bin\n$matches"
     );
+    // A test asks for the greeting more often than a real server does, and sshd
+    // blocks an address for that since OpenSSH 9.8. An older one stops at the
+    // unknown setting.
+    exec("$sshd -t -o PerSourcePenalties=no -f " . escapeshellarg("$work/sshd_config") . ' 2>/dev/null', $out, $status);
+    if (0 === $status) {
+        file_put_contents("$work/sshd_config", "PerSourcePenalties no\n" . file_get_contents("$work/sshd_config"));
+    }
     $server = proc_open(
         [$sshd, '-D', '-e', '-f', "$work/sshd_config"],
         [['file', '/dev/null', 'r'], ['file', "$work/sshd.log", 'a'], ['file', "$work/sshd.log", 'a']],

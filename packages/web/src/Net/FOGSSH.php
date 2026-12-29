@@ -259,8 +259,9 @@ class FOGSSH
      *
      * ssh2_connect() has no limit: when a node hangs as a whole, its kernel
      * still takes the connection, and no line comes. Ask only for a node that
-     * hung before. fail2ban and PerSourcePenalties of sshd can read a connection
-     * with no sign-in as a scan, and block the FOG server.
+     * hung before, or once in a request when a person waits for the answer.
+     * fail2ban and PerSourcePenalties of sshd can read a connection with no
+     * sign-in as a scan, and block the FOG server.
      *
      * @param int $port the port
      *

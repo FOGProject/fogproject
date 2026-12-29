@@ -252,10 +252,13 @@ final class StoreNodes extends FOGBase
      * @param string $folder the folder that the caller reads or writes in: the
      *                       first time, it is asked for in a way that can end
      * @param string|null $why is set to OFF or HUNG with a null, else to null
+     * @param int    $limit  as StoreId::connect(), for a new session. With less
+     *                       than the usual one a person waits, so the node must
+     *                       greet before the sign-in
      *
      * @return FOGSSH|null null for a node or a folder that does not answer
      */
-    public static function session(int $nodeID, string $folder, ?string &$why = null): ?FOGSSH
+    public static function session(int $nodeID, string $folder, ?string &$why = null, int $limit = StoreId::LIMIT): ?FOGSSH
     {
         $why = self::HUNG;
         $key = self::_key($nodeID);
@@ -266,13 +269,14 @@ final class StoreNodes extends FOGBase
             $Node = new StorageNode($nodeID);
             $at = self::_node($nodeID);
             // A node can hang as a whole after a folder of it did, and a sign-in
-            // has no end then. Never ask this of a node with no hang: see
-            // FOGSSH::greets().
-            $greets = [] === (self::$_hangs[$key] ?? []) ? true : StoreId::greets($at['ip'], $at['port']);
+            // has no end then. A service never asks this of a node with no hang:
+            // see FOGSSH::greets().
+            $isTrusted = $limit >= StoreId::LIMIT && [] === (self::$_hangs[$key] ?? []);
+            $greets = $isTrusted ? true : StoreId::greets($at['ip'], $at['port']);
             $isOff = false === $greets || !$Node->isValid() || '' === $at['ip'];
             $ssh = $isOff || null === $greets ? null : StoreId::connect((object)[
                 'user' => $Node->get('user'), 'pass' => $Node->get('pass'), 'ip' => $at['ip'], 'sshport' => $at['port']
-            ], $isOff);
+            ], $isOff, $limit);
             if (null === $ssh && !$isOff) {
                 self::_keepHang($nodeID, $key, '');
                 return null;
