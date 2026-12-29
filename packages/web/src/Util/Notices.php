@@ -18,6 +18,7 @@ use FOG\Auth\Identity;
 use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 use FOG\Items\UserPref;
+use FOG\Managers\ImageCopyWaitManager;
 use FOG\Managers\PluginManager;
 use FOG\Managers\UserPrefManager;
 use FOG\Net\CertExpiry;
@@ -34,7 +35,9 @@ use FOG\Router\Route;
  *
  * The answers stay in the session for CACHE_TTL, under the ID of the
  * effective user. The session holds facts, never the translated text, and
- * the permission and the preference are read on every request.
+ * the permission and the preference are read on every request. The fact of
+ * pool-copy-wait names an image, so it does not stay: a user who loses the
+ * right to that image sees its name on no other page (#4190).
  *
  * A user hides a notice with the preference PREF_PREFIX and its key. The
  * value is {"stamp": "...", "until": <unix time or null>}. It decides only
@@ -87,7 +90,8 @@ class Notices extends FOGBase
         'plugin-update',
         'login-retention',
         'stored-key',
-        'https-certificate'
+        'https-certificate',
+        'pool-copy-wait'
     ];
 
     /**
@@ -112,10 +116,13 @@ class Notices extends FOGBase
             if (!self::_permitted($key)) {
                 continue;
             }
-            $kept = $session[self::SESSION_KEY][$userID][$key] ?? null;
+            $stays = 'pool-copy-wait' !== $key;
+            $kept = $stays ? $session[self::SESSION_KEY][$userID][$key] ?? null : null;
             if ($fresh || !self::_keeps($kept, $now)) {
-                $kept = ['ts' => $now, 'fact' => self::_run($key, $session)];
-                $session[self::SESSION_KEY][$userID][$key] = $kept;
+                $kept = ['ts' => $now, 'fact' => self::_run($key, $now, $session)];
+                if ($stays) {
+                    $session[self::SESSION_KEY][$userID][$key] = $kept;
+                }
                 if (false === $kept['fact']) {
                     self::_forget($userID, $key, $prefs);
                 }
@@ -189,7 +196,8 @@ class Notices extends FOGBase
             'plugin-update' => _('Plugins need a database update'),
             'login-retention' => _('Host login records are kept forever'),
             'stored-key' => _('Stored secret key missing or wrong'),
-            'https-certificate' => _('HTTPS certificate')
+            'https-certificate' => _('HTTPS certificate'),
+            'pool-copy-wait' => _('An image has no newest copy in a storage pool')
         ];
     }
     /**
@@ -217,6 +225,8 @@ class Notices extends FOGBase
             case 'stored-key':
             case 'https-certificate':
                 return true;
+            case 'pool-copy-wait':
+                return Authorization::can('image.view');
         }
         return false;
     }
@@ -228,11 +238,12 @@ class Notices extends FOGBase
      * "nothing is wrong".
      *
      * @param string $key     the notice key
+     * @param int    $now     the time now, Unix seconds
      * @param array  $session the session, the second cache of CertExpiry
      *
      * @return array|false|null the fact, false for nothing wrong, or null
      */
-    private static function _run(string $key, array &$session)
+    private static function _run(string $key, int $now, array &$session)
     {
         $throwing = PDODB::$throwOnQueryError;
         PDODB::$throwOnQueryError = true;
@@ -247,6 +258,8 @@ class Notices extends FOGBase
                     return self::_checkStoredKey();
                 case 'https-certificate':
                     return self::_checkHttpsCertificate($session);
+                case 'pool-copy-wait':
+                    return self::_checkPoolCopyWait($now);
             }
             return null;
         } catch (\Throwable $e) {
@@ -356,6 +369,35 @@ class Notices extends FOGBase
         ];
     }
     /**
+     * Whether the newest copy of an image waits for a storage node (#4190).
+     *
+     * It covers only what the signed-in user may see. When only other waits
+     * are due, it cannot tell: "nothing is wrong" would delete the choice to
+     * hide the notice.
+     *
+     * @param int $now the time now, Unix seconds
+     *
+     * @return array|false|null
+     */
+    private static function _checkPoolCopyWait(int $now)
+    {
+        $waits = (new ImageCopyWaitManager())->due($now);
+        if (!$waits) {
+            return null === $waits ? null : false;
+        }
+        $copies = [];
+        foreach ($waits as $wait) {
+            $copies[] = [(int)$wait['image'], (int)$wait['node']];
+        }
+        sort($copies);
+        return [
+            'stamp' => hash('sha256', (string)json_encode($copies)),
+            'level' => 'warning',
+            'count' => count(array_unique(array_column($copies, 0))),
+            'longest' => $waits[0]
+        ];
+    }
+    /**
      * The notice of a fact, in the language of this request.
      *
      * @param string $key  the notice key
@@ -405,6 +447,30 @@ class Notices extends FOGBase
                         $fact['days']
                     );
                 $text = _('Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web');
+                break;
+            case 'pool-copy-wait':
+                $title = sprintf(
+                    ngettext(
+                        '%d image has no newest copy in a storage pool',
+                        '%d images have no newest copy in a storage pool',
+                        $fact['count']
+                    ),
+                    $fact['count']
+                );
+                $wait = $fact['longest'];
+                $text = sprintf(
+                    _('%1$s on %2$s: %3$s. Computers can still get the older copy from there.'),
+                    $wait['imageName'],
+                    $wait['nodeName'],
+                    ImageCopyWaitManager::reasonText($wait['reason']) ?? $wait['reason']
+                );
+                if ('reading' === $wait['reason']) {
+                    $text .= ' ' . _('Check that the FOGImageVerify service runs on that storage node.');
+                }
+                $link = [
+                    'url' => '?node=image&sub=edit&id=' . (int)$wait['image'],
+                    'text' => _('Open the image')
+                ];
                 break;
         }
         return [

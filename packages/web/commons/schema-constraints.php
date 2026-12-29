@@ -750,4 +750,10 @@ return [
     ['child' => 'fileDeleteTargets', 'column' => 'fdtQueueID', 'parent' => 'fileDeleteQueue', 'pcolumn' => 'fdqID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 40],
     ['child' => 'fileDeleteTargets', 'column' => 'fdtNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 40],
     ['child' => 'fileDeleteTargets', 'column' => 'fdtPoolID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 40],
+    // The newest copy of an image waits for the files of a storage node
+    // (gh4190-image-copy-waits, #4190). `work`, so Recently Deleted does not
+    // keep the rows: the next pass of the replicator says whether it still
+    // waits. The table is new, so there is nothing to sweep.
+    ['child' => 'imageCopyWaits', 'column' => 'icwImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 42],
+    ['child' => 'imageCopyWaits', 'column' => 'icwNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 42],
 ];
