@@ -427,13 +427,15 @@ eval(
     . '  public static function record(array $row) { self::$rows[] = $row; return true; }'
     . '}'
     . 'class ImageIntegrity {'
+    . '  const VERIFIED = \FOG\Util\ImageIntegrity::VERIFIED; const EXPIRED = \FOG\Util\ImageIntegrity::EXPIRED;'
+    . '  public static $row = ["nodeID" => 1];'
     . '  public static $requested = [];'
     . '  public static function request($id) { self::$requested[] = (int)$id; \FOG\IntegrityStub\Authorization::$calls[] = "request:$id"; if (class_exists("FOG\\\\IntegrityStub\\\\PageStub", false)) { \FOG\IntegrityStub\PageStub::$order[] = "request"; } }'
     // As PDODB: a failed read throws only when the caller asks for that.
     . '  public static $fail = false;'
     . '  public static function rows($id) {'
     . '    if (self::$fail && \FOG\Db\PDODB::$throwOnQueryError) { throw new \PDOException("rows gone"); }'
-    . '    return self::$fail ? [] : [["nodeID" => 1]];'
+    . '    return self::$fail ? [] : [self::$row];'
     . '  }'
     . '  public static function timeDisplay($v) { return "<" . $v . ">"; }'
     // The REST routes map a Pulling row through the real apiRows() (its own
@@ -614,6 +616,13 @@ eval(
     . '  public function forImage($id) { if (self::$waits instanceof \Throwable) { throw self::$waits; } return self::$waits; }'
     . '  public static function reasonText($c) { return \FOG\Managers\ImageCopyWaitManager::reasonText($c); }'
     . '}'
+    // The pools that are off (#4353): node ID => path, or an exception. The SQL
+    // runs in tests/image-replication-overview-db.test.php.
+    . 'class StoragePaths {'
+    . '  public static $off = []; public static $canName = true;'
+    . '  public static function offPools($id) { if (self::$off instanceof \Throwable) { throw self::$off; } return self::$off; }'
+    . '  public static function canName(...$ids) { return self::$canName; }'
+    . '}'
 );
 $post = function ($id) {
     \FOG\IntegrityStub\PageStub::$order = [];
@@ -649,6 +658,45 @@ $t->check(
     'waits that cannot be read: the rows arrive without them, and the fault is logged',
     202 === $code && [['nodeID' => 1]] === $body['rows'] && ['Integrity tab: no table'] === \FOG\IntegrityStub\PageStub::$faults
 );
+\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [];
+\FOG\IntegrityStub\PageStub::$faults = [];
+\FOG\IntegrityStub\StoragePaths::$off = [1 => '/images2', 2 => '/other'];
+$t->check(
+    'a storage pool that is turned off: the row of the node says so, with the path (#4353)',
+    [['nodeID' => 1, 'wait' => 'The storage pool /images2 is turned off.']] === $post(5)[1]['rows']
+);
+\FOG\IntegrityStub\StoragePaths::$canName = false;
+$t->check(
+    'and with no path for a user who may not see the storage node',
+    [['nodeID' => 1, 'wait' => 'The storage pool of the image is turned off.']] === $post(5)[1]['rows']
+);
+\FOG\IntegrityStub\StoragePaths::$canName = true;
+foreach (['reading' => null, 'deleted' => 'why'] as $reason => $refusal) {
+    \FOG\IntegrityStub\ImageCopyWaitManager::$waits = [1 => ['since' => 'T1', 'reason' => $reason, 'refusal' => $refusal]];
+    $t->check(
+        'it replaces a stored ' . (null === $refusal ? 'wait' : 'refusal'),
+        [['nodeID' => 1, 'wait' => 'The storage pool /images2 is turned off.']] === $post(5)[1]['rows']
+    );
+}
+\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [];
+foreach (array_keys(\FOG\Util\ImageIntegrity::STATES) as $state) {
+    $row = \FOG\IntegrityStub\ImageIntegrity::$row = ['nodeID' => 1, 'state' => $state];
+    $isCopy = in_array($state, ['verified', 'expired'], true);
+    $t->check(
+        "a row in the state $state " . ($isCopy ? 'is the current copy, so it does not wait' : 'waits for the pool'),
+        [$isCopy ? $row : $row + ['wait' => 'The storage pool /images2 is turned off.']] === $post(5)[1]['rows']
+    );
+}
+\FOG\IntegrityStub\ImageIntegrity::$row = ['nodeID' => 1];
+\FOG\IntegrityStub\StoragePaths::$off = new \RuntimeException('no pools');
+\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [1 => ['since' => 'T1', 'reason' => 'deleted', 'refusal' => 'why']];
+list($code, $body) = $post(5);
+$t->check(
+    'pools that cannot be read: the rows arrive with their stored waits, and the fault is logged',
+    202 === $code && [['nodeID' => 1, 'wait' => 'Not copied to this storage node since <T1>: why']] === $body['rows']
+        && ['Integrity tab: no pools'] === \FOG\IntegrityStub\PageStub::$faults
+);
+\FOG\IntegrityStub\StoragePaths::$off = [];
 \FOG\IntegrityStub\ImageCopyWaitManager::$waits = [];
 \FOG\IntegrityStub\PageStub::$faults = [];
 \FOG\IntegrityStub\ImageIntegrity::$fail = true;

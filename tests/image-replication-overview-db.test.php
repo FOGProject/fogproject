@@ -8,6 +8,7 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Util\BackgroundOperationOverview;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageReplicationOverview;
+use FOG\Util\StoragePaths;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP image replication overview: database unavailable\n";
@@ -25,7 +26,7 @@ $db->exec("INSERT INTO nfsGroupMembers"
     . " (13,10,'Replica B','/images','/images','three.invalid','fixture','fixture-secret',0,1),"
     . " (21,20,'Secondary master','/images','/images','four.invalid','fixture','fixture-secret',1,1)");
 $db->exec("INSERT INTO storageNodePaths (snpID,snpNodeID,snpPath,snpFtpPath,snpDefault,snpEnabled)"
-    . " VALUES (51,12,'/default-a','/default-a',1,1),(52,12,'/assigned-a','/assigned-a',NULL,0),"
+    . " VALUES (51,12,'/default-a','/default-a',1,1),(52,12,'/assigned-a','/assigned-a',NULL,1),"
     . " (53,13,'/default-b','/default-b',1,1)");
 $insertImage = $db->prepare('INSERT INTO images'
     . ' (imageID,imageName,imagePath,imageGeneration,imageEnabled,imageReplicate,imageTypeID,imagePartitionTypeID)'
@@ -48,7 +49,7 @@ $t->check('One row per target, with source-group and local-master topology',
     && 'Primary master' === $byNode['Replica A']['configuredSource']
     && 'Primary master' === $byNode['Secondary master']['configuredSource']);
 $t->check('Pool configuration does not confirm a wait or a copy',
-    'Pool #52 (disabled)' === $byNode['Replica A']['configuredPool']
+    'Pool #52' === $byNode['Replica A']['configuredPool']
     && 'Pool #53' === $byNode['Replica B']['configuredPool']
     && 'unknown' === $byNode['Replica A']['status'] && null === $byNode['Replica A']['message']
     && 7 === $byNode['Replica A']['targetGeneration'] && null === $byNode['Replica A']['sourceGeneration']);
@@ -118,6 +119,115 @@ $t->check('A source change updates configured edges without attributing old stat
     && 'Primary master' === $byNode['Replica A']['configuredSource']
     && !isset($byNode['Secondary master']));
 
+// ---- a storage pool that is turned off (#4353) ---------------------------------
+// Node 21 is the master of the source group now, and node 11 is a target.
+$pool = static function (int $id, int $enabled) use ($db): void {
+    $db->exec("UPDATE storageNodePaths SET snpEnabled = $enabled WHERE snpID = $id");
+};
+$off = static function (string $path): string {
+    return "The storage pool $path is turned off.";
+};
+$isOff = static function (array $row, string $path) use ($off): bool {
+    return 'refused' === $row['status'] && $off($path) === $row['message'] && null === $row['sourceGeneration']
+        && null === $row['lastAttempt'] && null === $row['lastAttempt__display'];
+};
+$db->exec('DELETE FROM imageVerifications');
+$on = $rows();
+$t->check('No pool is off: no node waits for one', [] === StoragePaths::offPools(1));
+$pool(52, 0);
+$byNode = $rows();
+$t->check('An assigned pool that is off is the reason why the copy waits, and it has no time and no generation',
+    'Pool #52 (disabled)' === $byNode['Replica A']['configuredPool'] && $isOff($byNode['Replica A'], '/assigned-a')
+    && 8 === $byNode['Replica A']['targetGeneration']
+    && $on['Replica B'] === $byNode['Replica B'] && $on['Primary master'] === $byNode['Primary master']);
+$t->check('The image page reads the same node and path', [12 => '/assigned-a'] === StoragePaths::offPools(1));
+$tab = new \ReflectionMethod(\FOG\Pages\ImageManagement::class, '_integrityRows');
+$tab->setAccessible(true);
+$waits = static function () use ($tab): array {
+    return array_column($tab->invoke(null, 1), 'wait', 'nodeID');
+};
+$t->check('The Integrity tab shows the same text on the row of that node only', [12 => $off('/assigned-a')] === $waits());
+
+$manager->markRefused(1, 12, 'deleted');
+$t->check('It comes before a stored refusal', $isOff($rows()['Replica A'], '/assigned-a'));
+$manager->record(1, 12, ['generation' => 8, 'state' => 'failed', 'failures' => $found]);
+$manager->markRefused(1, 12, 'live');
+$t->check('And before the refusal of a copy with problems, on both pages',
+    1 === (int)$db->query('SELECT COUNT(*) FROM imageCopyWaits')->fetchColumn()
+    && $isOff($rows()['Replica A'], '/assigned-a') && [12 => $off('/assigned-a')] === $waits());
+$db->exec('DELETE FROM imageCopyWaits');
+foreach (['failed', 'pending', 'pulling', 'unavailable'] as $is) {
+    $manager->record(1, 12, ['generation' => 8, 'state' => $is, 'failures' => null]);
+    $t->check("A row of the current generation in the state $is is no copy", $isOff($rows()['Replica A'], '/assigned-a'));
+}
+$manager->record(1, 12, ['generation' => 7, 'state' => 'verified', 'readAt' => date('Y-m-d H:i:s')]);
+$t->check('A verified copy of a prior generation is no copy', $isOff($rows()['Replica A'], '/assigned-a'));
+$manager->record(1, 12, ['generation' => 8]);
+$row = $rows()['Replica A'];
+$t->check('A verified copy of the current generation stays verified',
+    'verified' === $row['status'] && null === $row['message'] && 8 === $row['sourceGeneration'] && [] === $waits());
+FogTestHarness::setStatic('FOGBase', '_settingsCache', ['IMAGEVERIFYVALIDDAYS' => ['value' => '30', 'ts' => time()]]);
+$manager->record(1, 12, ['readAt' => '2000-01-01 00:00:00']);
+$row = $rows()['Replica A'];
+$t->check('An expired copy of the current generation keeps its state',
+    'expired' === array_column(ImageIntegrity::rows(1), 'state', 'nodeID')[12]
+    && 'unknown' === $row['status'] && null === $row['message'] && [] === $waits());
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+$db->exec('DELETE FROM imageVerifications');
+
+$db->exec('UPDATE imageOnNode SET ionMoving = 1');
+$row = $rows()['Replica A'];
+$t->check('An image that is being moved does not wait for its pool',
+    'unknown' === $row['status'] && null === $row['message'] && [] === StoragePaths::offPools(1));
+$db->exec('UPDATE imageOnNode SET ionMoving = 0');
+$db->exec('UPDATE nfsGroupMembers SET ngmIsExternal = 1 WHERE ngmID = 12');
+$row = $rows()['Replica A'];
+$t->check('An external node does not wait for a pool',
+    'unknown' === $row['status'] && null === $row['message'] && [] === StoragePaths::offPools(1));
+$db->exec('UPDATE nfsGroupMembers SET ngmIsExternal = 0 WHERE ngmID = 12');
+$db->exec('UPDATE nfsGroupMembers SET ngmIsEnabled = 0 WHERE ngmID = 12');
+$t->check('A disabled storage node is no target', !isset($rows()['Replica A']) && [] === StoragePaths::offPools(1));
+$db->exec('UPDATE nfsGroupMembers SET ngmIsEnabled = 1 WHERE ngmID = 12');
+foreach (['imageEnabled', 'imageReplicate'] as $column) {
+    $db->exec("UPDATE images SET $column = 0 WHERE imageID = 1");
+    $t->check("An image with $column = 0 has no target", [] === $rows() && [] === StoragePaths::offPools(1));
+    $db->exec("UPDATE images SET $column = 1 WHERE imageID = 1");
+}
+
+$pool(52, 1);
+$t->check('When the pool is turned on again, the rows are as before',
+    $on === $rows() && 'Pool #52' === $on['Replica A']['configuredPool'] && 'unknown' === $on['Replica A']['status']
+    && null === $on['Replica A']['message'] && [] === $waits());
+
+$pool(53, 0);
+$byNode = $rows();
+$t->check('An image with no assignment waits for the default pool of the node',
+    'Pool #53 (disabled)' === $byNode['Replica B']['configuredPool'] && $isOff($byNode['Replica B'], '/default-b')
+    && [13 => '/default-b'] === StoragePaths::offPools(1) && [13 => $off('/default-b')] === $waits());
+$pool(53, 1);
+$pool(51, 0);
+$t->check('A default pool that is off does not count for an image that is assigned to another pool',
+    $on === $rows() && [] === StoragePaths::offPools(1));
+$pool(51, 1);
+// Each master has a default pool that is off, and so has a node of a group
+// that does not hold the image.
+$db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (30,'Other')");
+$db->exec("INSERT INTO nfsGroupMembers"
+    . " (ngmID,ngmGroupID,ngmMemberName,ngmRootPath,ngmFTPPath,ngmHostname,ngmUser,ngmPass,ngmIsMasterNode,ngmIsEnabled)"
+    . " VALUES (31,30,'Other node','/images','/images','five.invalid','fixture','fixture-secret',0,1)");
+$db->exec("INSERT INTO storageNodePaths (snpID,snpNodeID,snpPath,snpFtpPath,snpDefault,snpEnabled)"
+    . " VALUES (61,11,'/default-m','/default-m',1,0),(62,21,'/default-s','/default-s',1,0),(63,31,'/default-o','/default-o',1,0)");
+$t->check('The master of the source group is no target, and another master is',
+    $isOff($rows()['Primary master'], '/default-m') && !isset($rows()['Secondary master'])
+    && [11 => '/default-m'] === StoragePaths::offPools(1) && [11 => $off('/default-m')] === $waits());
+$db->exec('DELETE FROM storageNodePaths WHERE snpID > 60');
+$db->exec('DELETE FROM nfsGroupMembers WHERE ngmID = 31');
+$db->exec('DELETE FROM nfsGroups WHERE ngID = 30');
+$row = $rows()['Primary master'];
+$t->check('A node with no pool has nothing that can be off',
+    null === $row['configuredPool'] && 'unknown' === $row['status'] && null === $row['message']
+    && $on === $rows() && [] === StoragePaths::offPools(1));
+
 $permissions = ['syncpath.view', 'image.view', 'storagegroup.view', 'storagenode.view'];
 foreach ($permissions as $missing) {
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => array_diff($permissions, [$missing])]);
@@ -127,15 +237,15 @@ foreach ($permissions as $missing) {
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => $permissions]);
 $scope = new class {
     public $enabled = false;
+    public $allowed = ['image' => '= 1', 'storagegroup' => '<> 0', 'storagenode' => 'NOT IN (13,21)'];
 
     public function processEvent($event, $args = [])
     {
         if (!$this->enabled || 'API_SCOPE_WHERE' !== $event) {
             return;
         }
-        $allowed = ['image' => '= 1', 'storagegroup' => '<> 0', 'storagenode' => 'NOT IN (13,21)'];
-        if (isset($allowed[$args['classname']])) {
-            $args['where'] = $args['idExpr'] . ' ' . $allowed[$args['classname']];
+        if (isset($this->allowed[$args['classname']])) {
+            $args['where'] = $args['idExpr'] . ' ' . $this->allowed[$args['classname']];
         }
     }
 };
@@ -156,4 +266,14 @@ $json = json_encode($snapshot, JSON_THROW_ON_ERROR);
 $t->check('A scoped snapshot exposes no credentials, addresses, paths, or hidden nodes',
     false === strpos($json, 'fixture-secret') && false === strpos($json, '.invalid')
     && false === strpos($json, 'assigned-a') && false === strpos($json, 'Secondary master'));
+$pool(52, 0);
+$t->check('A user who may see the node reads the path of its pool that is off', $isOff($rows()['Replica A'], '/assigned-a'));
+$all = $scope->allowed;
+foreach (['storagenode' => 'NOT IN (12,13,21)', 'storagegroup' => '<> 10'] as $class => $rule) {
+    $scope->allowed = [$class => $rule] + $all;
+    $snapshot = ImageReplicationOverview::snapshot();
+    $t->check("A user who may not see the $class gets no row and no path",
+        !in_array('Replica A', array_column($snapshot['rows'], 'destination'), true)
+        && false === strpos(json_encode($snapshot, JSON_THROW_ON_ERROR), 'assigned-a'));
+}
 $t->finish();
