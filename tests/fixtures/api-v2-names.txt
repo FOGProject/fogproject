@@ -621,6 +621,7 @@ user.token token
 user.authsource authSource
 user.apionly apiOnly
 user.disabled disabled
+user.apiOffBy apiOffBy
 usergroup.id id
 usergroup.name name
 usergroup.description description

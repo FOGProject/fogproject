@@ -364,6 +364,10 @@ msgid "%1$s or %2$s"
 msgstr "%2$s 中 %1$s"
 
 #, fuzzy, php-format
+msgid "%1$s used of %2$s, %3$s free"
+msgstr "%2$s 上の %1$s: %3$s"
+
+#, fuzzy, php-format
 msgid "%1$s used, %2$s free, %3$s total"
 msgstr "%2$s 上の %1$s: %3$s"
 
@@ -899,6 +903,11 @@ msgstr "%s（未登録）"
 msgid "%s AND conditions that FOG cannot read, so this rule matches no computer"
 msgstr ""
 
+#, php-format
+msgid "%s CPU"
+msgid_plural "%s CPUs"
+msgstr[0] ""
+
 #, fuzzy, php-format
 msgid "%s Image Transfer Log"
 msgstr "イメージ転送ログ"
@@ -938,6 +947,10 @@ msgstr "%s には既に「%s」という名前のトークンがあります。�
 #, fuzzy, php-format
 msgid "%s at %s"
 msgstr "%s を一覧表示"
+
+#, fuzzy, php-format
+msgid "%s cache"
+msgstr "キャッシュ済みキー"
 
 #, php-format
 msgid "%s can only be run on one host at a time"
@@ -987,6 +1000,10 @@ msgstr "%s には schema() によるマイグレーション定義がないた�
 #, php-format
 msgid "%s does not exist. Re-run the FOG installer."
 msgstr "%s が存在しません。FOG インストーラーを再実行してください。"
+
+#, fuzzy, php-format
+msgid "%s free"
+msgstr "%2$s 上の %1$s"
 
 #, fuzzy, php-format
 msgid "%s free of %s"
@@ -1143,6 +1160,14 @@ msgstr "そのファイルは証明書としてはサイズが大きすぎます
 #, php-format
 msgid "%s to %s"
 msgstr ""
+
+#, php-format
+msgid "%s total"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s used"
+msgstr "使用済み"
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1845,7 +1870,7 @@ msgstr "このモジュールには設定可能な項目がありません。"
 msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
-msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses of this server. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
 #, fuzzy
@@ -2144,6 +2169,9 @@ msgid "A share can be turned on or off."
 msgstr ""
 
 msgid "A short summary, translated."
+msgstr ""
+
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
 msgstr ""
 
 #, php-format
@@ -2466,6 +2494,9 @@ msgstr "API トークンを失効させました"
 msgid "API Tokens Updated"
 msgstr "API トークンを更新しました"
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr "API クラスが権限ノードにマッピングされていません"
 
@@ -2706,10 +2737,6 @@ msgid "Add WinPE boot media failed!"
 msgstr "WinPE ブートメディアの追加に失敗しました！"
 
 #, fuzzy
-msgid "Add a Server Name"
-msgstr "LDAP サーバー名"
-
-#, fuzzy
 msgid "Add a remote FOG server"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
@@ -2833,6 +2860,10 @@ msgstr "選択した項目をグループとして追加"
 #, fuzzy
 msgid "Add server"
 msgstr "選択した項目を追加"
+
+#, fuzzy
+msgid "Add server name"
+msgstr "LDAP サーバー名"
 
 msgid "Add site failed!"
 msgstr "サイトの追加に失敗しました！"
@@ -4806,12 +4837,6 @@ msgstr ""
 msgid "CAB files in the local cache: %d."
 msgstr ""
 
-msgid "CPU Cache"
-msgstr "CPU キャッシュ"
-
-msgid "CPU Count"
-msgstr "CPU 数"
-
 msgid "CPU Current Speed"
 msgstr "CPU の現在の動作速度"
 
@@ -4824,17 +4849,8 @@ msgstr "CPU 最大速度"
 msgid "CPU Maximum Speed"
 msgstr "CPU 最大速度"
 
-msgid "CPU Model"
-msgstr "CPU モデル"
-
 msgid "CPU Normal Speed"
 msgstr "CPU 通常速度"
-
-msgid "CPU Speed"
-msgstr "CPU 速度"
-
-msgid "CPU Type"
-msgstr "CPU タイプ"
 
 msgid "CPU Version"
 msgstr "CPU バージョン"
@@ -7531,6 +7547,10 @@ msgid "Disk issues"
 msgstr ""
 
 #, fuzzy
+msgid "Disk usage"
+msgstr "ディスク使用量"
+
+#, fuzzy
 msgid "Disks and Partitions"
 msgstr "クライアントバージョン"
 
@@ -8710,6 +8730,10 @@ msgstr "インターフェイス"
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr "FOG は独自の Web サーバー証明書を発行します。ACME クライアント、組織の CA、または購入した証明書など、別の証明書を使用したい場合は 3 つの方法があります。最初の 2 つの方法では、秘密鍵がこの Web アプリケーションに送信されることはありません。"
 
+#, fuzzy
+msgid "FOG issues the web certificate again without this name."
+msgstr "発行しました。証明書と、その証明書に紐付けられたホストを返します。"
+
 msgid "FOG keeps only a hash of this token. A new token is shown once: copy it before you leave this page."
 msgstr ""
 
@@ -9189,9 +9213,6 @@ msgstr "削除対象のファイルパス:"
 msgid "File System"
 msgstr "システム"
 
-msgid "File System Information"
-msgstr "ファイルシステム情報"
-
 #, fuzzy
 msgid "File delete targets must be recorded on the main server"
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
@@ -9562,12 +9583,6 @@ msgstr "最も使用されている ID が見つかりました"
 msgid "Free"
 msgstr "空き"
 
-msgid "Free Disk Space"
-msgstr "空きディスク領域"
-
-msgid "Free Memory"
-msgstr "空きメモリ"
-
 #, fuzzy
 msgid "Free space is not available for external storage"
 msgstr "このサーバーでは署名ヘルパーを利用できません。"
@@ -9635,9 +9650,6 @@ msgstr ""
 
 msgid "General"
 msgstr "全般"
-
-msgid "General Information"
-msgstr "一般情報"
 
 msgid "Generate a new signing request"
 msgstr "新しい証明書署名要求を生成"
@@ -12878,6 +12890,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load"
+msgstr ""
+
 msgid "Load (Used + Queued / Max Clients)"
 msgstr ""
 
@@ -13341,6 +13356,10 @@ msgstr "メモリ"
 msgid "Memory limit cannot be less than 128"
 msgstr "メモリ制限は 128 未満に設定できません"
 
+#, fuzzy
+msgid "Memory usage"
+msgstr "メモリ"
+
 msgid "Memtest payload"
 msgstr "Memtest ペイロード"
 
@@ -13735,9 +13754,6 @@ msgstr "ネットワークインターフェイス"
 
 msgid "Network Discovery"
 msgstr "ネットワーク検出"
-
-msgid "Network Information"
-msgstr "ネットワーク情報"
 
 msgid "Network Interface"
 msgstr "ネットワークインターフェイス"
@@ -16906,6 +16922,10 @@ msgstr "問題"
 msgid "Problems"
 msgstr "問題"
 
+#, fuzzy
+msgid "Processor"
+msgstr "プロセッサー"
+
 msgid "Processors"
 msgstr "プロセッサー"
 
@@ -17152,9 +17172,6 @@ msgstr "クイックタスク"
 msgid "REST API reference"
 msgstr "REST API リファレンス"
 
-msgid "RX"
-msgstr "受信（RX）"
-
 msgid "Range"
 msgstr ""
 
@@ -17292,6 +17309,10 @@ msgstr "レプリケーション帯域幅"
 #, fuzzy
 msgid "Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps."
 msgstr "0～100 の整数で指定してください"
+
+#, fuzzy
+msgid "Received"
+msgstr "受信"
 
 msgid "Received, in megabits per second, rounded to 2 places."
 msgstr ""
@@ -17670,6 +17691,10 @@ msgstr "削除 "
 
 msgid "Remove selected"
 msgstr "選択した項目を削除"
+
+#, fuzzy
+msgid "Remove server name"
+msgstr "削除 "
 
 #, fuzzy
 msgid "Remove software"
@@ -18930,6 +18955,10 @@ msgstr "クライアントが処理を断念するまでの秒数です。0 の�
 msgid "Seconds left to confirm"
 msgstr ""
 
+#, php-format
+msgid "Seconds left to confirm: %d"
+msgstr ""
+
 msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
 msgstr ""
 
@@ -19156,6 +19185,10 @@ msgid "Select one client to rotate."
 msgstr "シークレットを更新するクライアントを 1 件選択してください。"
 
 #, fuzzy
+msgid "Select one confirmed VLAN"
+msgstr "イメージを選択"
+
+#, fuzzy
 msgid "Select one deleted item."
 msgstr "選択したプリンターを削除"
 
@@ -19170,6 +19203,10 @@ msgstr "イメージを選択"
 #, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "イメージが有効ではありません"
+
+#, fuzzy
+msgid "Select one name"
+msgstr "イメージを選択"
 
 msgid "Select one or more compared settings."
 msgstr ""
@@ -19284,6 +19321,9 @@ msgid "Send the path of the folder as a text."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
+msgstr ""
+
+msgid "Sent"
 msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
@@ -21210,9 +21250,6 @@ msgstr "リモート FOG サーバーの TLS ピン"
 msgid "TTL"
 msgstr "TTL"
 
-msgid "TX"
-msgstr "送信（TX）"
-
 msgid "Table"
 msgstr "テーブル"
 
@@ -21693,6 +21730,10 @@ msgstr "および、その上のファイルの保存場所"
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "%s を削除できませんでした。"
 
 msgid "The API is disabled"
 msgstr "API は無効になっています"
@@ -24251,6 +24292,10 @@ msgstr ""
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The new VLAN %s waits for confirmation."
+msgstr "プリンター設定を更新"
+
 #, fuzzy
 msgid "The new `dataState` of the image."
 msgstr "イメージ"
@@ -24880,6 +24925,10 @@ msgstr "グループに有効なマスターノードがありません"
 #, fuzzy
 msgid "The remote snapin transfer grant is invalid."
 msgstr "現在のユーザーが無効です。"
+
+#, fuzzy, php-format
+msgid "The removal of %s waits for confirmation."
+msgstr "プリンター設定を更新"
 
 msgid "The renewed certificate, leaf then chain."
 msgstr "更新後の証明書です。リーフ証明書、続いて証明書チェーンの順に格納されています。"
@@ -27488,6 +27537,10 @@ msgstr "このサーバーでは、誰がどの端末にいつサインインし
 msgid "This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token)."
 msgstr ""
 
+#, fuzzy
+msgid "This server reported no network interfaces."
+msgstr "このサーバーはマスターノードではありません"
+
 msgid "This server signs its FOS kernels for UEFI Secure Boot. Each computer must trust the certificate of this server one time."
 msgstr ""
 
@@ -27863,12 +27916,6 @@ msgstr "トピックを追加しました！"
 
 msgid "Total Clients"
 msgstr "クライアント総数"
-
-msgid "Total Disk Space"
-msgstr "合計ディスク容量"
-
-msgid "Total Memory"
-msgstr "合計メモリ"
 
 msgid "Total rows the caller may see, unfiltered. For a site-restricted user this is the total within their sites, not the server total."
 msgstr "呼び出し元が参照できる、フィルター適用前の総行数です。サイト単位でアクセスが制限されているユーザーの場合、サーバー全体ではなくアクセス可能なサイト内の合計を返します。"
@@ -28816,12 +28863,6 @@ msgstr ""
 msgid "Used"
 msgstr "使用済み"
 
-msgid "Used Disk Space"
-msgstr "使用済みディスク領域"
-
-msgid "Used Memory"
-msgstr "使用済みメモリ"
-
 #, fuzzy
 msgid "Used blocks"
 msgstr "使用済み"
@@ -28922,6 +28963,10 @@ msgstr "ユーザーの更新に失敗しました"
 
 msgid "User Update Success"
 msgstr "ユーザーを更新しました"
+
+#, fuzzy
+msgid "User Update Warning"
+msgstr "ユーザーの更新に失敗しました"
 
 msgid "User added!"
 msgstr "ユーザーを追加しました！"
@@ -31477,6 +31522,10 @@ msgstr "ファイルまたはパスにアクセスできません"
 msgid "the query failed"
 msgstr "秘密鍵の処理に失敗しました"
 
+#, fuzzy, php-format
+msgid "the storage account cannot read %s on this node"
+msgstr "ファイルを読み取れません"
+
 #, fuzzy
 msgid "the target could not answer"
 msgstr "アーカイブを想定どおりに展開できませんでした。"
@@ -32039,6 +32088,21 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 #~ msgid "CA private key"
 #~ msgstr "CA の秘密鍵"
+
+#~ msgid "CPU Cache"
+#~ msgstr "CPU キャッシュ"
+
+#~ msgid "CPU Count"
+#~ msgstr "CPU 数"
+
+#~ msgid "CPU Model"
+#~ msgstr "CPU モデル"
+
+#~ msgid "CPU Speed"
+#~ msgstr "CPU 速度"
+
+#~ msgid "CPU Type"
+#~ msgstr "CPU タイプ"
 
 #~ msgid "Cannot add Primary mac as additional mac"
 #~ msgstr "プライマリ MAC アドレスを追加 MAC アドレスとして登録できません"
@@ -32612,6 +32676,9 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgid "File Integrity Management"
 #~ msgstr "ファイル整合性管理"
 
+#~ msgid "File System Information"
+#~ msgstr "ファイルシステム情報"
+
 #~ msgid "File must be a csv"
 #~ msgstr "ファイルは CSV である必要があります"
 
@@ -32637,11 +32704,20 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgid "Found snapin information"
 #~ msgstr "スナップイン情報が見つかりました"
 
+#~ msgid "Free Disk Space"
+#~ msgstr "空きディスク領域"
+
+#~ msgid "Free Memory"
+#~ msgstr "空きメモリ"
+
 #~ msgid "Full Inventory Export"
 #~ msgstr "インベントリ全体をエクスポート"
 
 #~ msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 #~ msgstr "この方法と、USB メモリを使わずに PXE ブートメニューから直接登録する方法についての詳しい手順は、Secure Boot ガイドを参照してください:"
+
+#~ msgid "General Information"
+#~ msgstr "一般情報"
 
 #, php-format
 #~ msgid "Generated from this server's own routing and model metadata, so it describes the classes and routes this install exposes. The raw document is at %s."
@@ -33428,6 +33504,9 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgid "Network  Settings"
 #~ msgstr "ネットワークインターフェイス"
 
+#~ msgid "Network Information"
+#~ msgstr "ネットワーク情報"
+
 #, fuzzy
 #~ msgid "New Address"
 #~ msgstr "アドレス"
@@ -33817,6 +33896,9 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 #~ msgid "RESOURCES"
 #~ msgstr "リソース"
+
+#~ msgid "RX"
+#~ msgstr "受信（RX）"
 
 #, fuzzy
 #~ msgid "Read the documentation"
@@ -34209,6 +34291,9 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgid "TCP/IP"
 #~ msgstr "TCP/IP"
 
+#~ msgid "TX"
+#~ msgstr "送信（TX）"
+
 #~ msgid "Task Checkin Time"
 #~ msgstr "タスクチェックイン時刻"
 
@@ -34272,10 +34357,6 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 #~ msgid "The created task."
 #~ msgstr "作成されたタスク。"
-
-#, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "%s を削除できませんでした。"
 
 #~ msgid "The desired state."
 #~ msgstr "目標状態。"
@@ -34499,6 +34580,12 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgid "Too many MACs"
 #~ msgstr "MAC アドレスが多すぎます"
 
+#~ msgid "Total Disk Space"
+#~ msgstr "合計ディスク容量"
+
+#~ msgid "Total Memory"
+#~ msgstr "合計メモリ"
+
 #~ msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 #~ msgstr "上のガイドには 2 つの登録方法が記載されています。上記のキットを使用する Live USB 方式と、クライアントを PXE ブートして「Enroll Secure Boot Key」を選択する方式です。後者では MOK.der がネットワークから自動取得されるため、USB メモリは不要です。"
 
@@ -34601,6 +34688,12 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 #~ msgid "Use this for network installs"
 #~ msgstr "ネットワークインストールで使用します"
+
+#~ msgid "Used Disk Space"
+#~ msgstr "使用済みディスク領域"
+
+#~ msgid "Used Memory"
+#~ msgstr "使用済みメモリ"
 
 #~ msgid "User API Settings"
 #~ msgstr "ユーザー API 設定"

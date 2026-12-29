@@ -947,7 +947,7 @@ class UserManagement extends FOGPage
                 -1,
                 -1,
                 $apienabled . self::fogField('api')
-            ),
+            ) . $this->_apiOffNote(),
             self::makeLabel(
                 $labelClass,
                 'apitoken',
@@ -1016,6 +1016,59 @@ class UserManagement extends FOGPage
         echo '</form>';
         $this->_userBearerTokens();
         $this->_userOAuthClients();
+    }
+    /**
+     * Says who keeps the API access of a user off (#4226). A local account
+     * with no sign-in to blame gets no text. A local account can also be linked
+     * to an identity provider, and then a sign-in can turn its access off.
+     *
+     * Only with a listener for USER_API_LIMIT: an older sign-in plugin has
+     * none, and it still writes its own setting at each sign-in.
+     *
+     * @return string the markup, '' when there is nothing to say
+     */
+    private function _apiOffNote()
+    {
+        $bySignIn = User::API_OFF_BY_SIGN_IN === $this->obj->get('apiOffBy');
+        $source = trim((string)$this->obj->get('authsource'));
+        if ($this->obj->get('api')
+            || (!$bySignIn && '' === $source)
+            || !self::$HookManager->hasListeners('USER_API_LIMIT')
+        ) {
+            return '';
+        }
+        return '<div class="form-text" id="api-off-note">'
+            . (
+                $bySignIn
+                ? _('A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time.')
+                : _('API access is off, and no sign-in turns it on, also when "Allow API" is on. To give it, turn it on here.')
+            )
+            . '</div>';
+    }
+    /**
+     * What the sign-in plugins say about API access that was just turned on:
+     * the next sign-in can turn it off again (#4226).
+     *
+     * @param User $user the user, already saved
+     *
+     * @return string[] the sentences, none when no plugin has one
+     */
+    private function _apiLimitNotes(User $user)
+    {
+        $notes = [];
+        try {
+            self::$HookManager->processEvent(
+                'USER_API_LIMIT',
+                [
+                    'User' => &$user,
+                    'notes' => &$notes
+                ]
+            );
+        } catch (\Throwable $e) {
+            // The user is saved, so a listener that fails says nothing.
+            self::logFault('USER_API_LIMIT: ' . $e->getMessage());
+        }
+        return array_filter((array)$notes, 'is_string');
     }
     /**
      * Whether the account on this page is the one signed in (#3158 U5a).
@@ -2558,6 +2611,7 @@ class UserManagement extends FOGPage
             _('User Update Fail'),
             function (&$serverFault) {
                 global $tab;
+                $apiWasOff = !$this->obj->get('api');
                 switch ($tab) {
                     case 'user-site':
                         $this->userSitePost();
@@ -2584,7 +2638,11 @@ class UserManagement extends FOGPage
                 if ('user-role' === $tab || 'user-group' === $tab) {
                     Authorization::resetCache();
                 }
-            }
+                if ('user-api' === $tab && $apiWasOff && $this->obj->get('api')) {
+                    $this->editPostWarning = implode(' ', $this->_apiLimitNotes($this->obj));
+                }
+            },
+            _('User Update Warning')
         );
     }
     /**
