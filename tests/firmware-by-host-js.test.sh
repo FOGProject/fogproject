@@ -236,6 +236,10 @@ const until = async function(cond) {
   check('Responsive is off, and Scroller is on only in infinite mode',
     !setup._responsive && !!setup.oScroller === ('infinite' === MODE));
   const around = $(table.table().container());
+  check('both lists keep their start height, below the releases card',
+    ['#firmware-by-host', '#firmware-hosts'].every(function(id) {
+      return $.fn.dataTable.isDataTable(id) && $(id).DataTable().init().scrollFixed === true;
+    }));
   check('the page bar and the entries per page are there only in paged mode',
     [around.find('.dt-paging').length, around.find('.dt-length').length].join()
       === ('paged' === MODE ? '1,1' : '0,0'));

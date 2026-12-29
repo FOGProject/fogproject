@@ -1409,7 +1409,8 @@ class ImagePull extends FOGBase
      * (#3834), as for an FTP push that waits. A test replaces it.
      *
      * A copy that is right keeps its row: it waits for nothing, and a Failed
-     * row can stop the deploys from this node.
+     * row can stop the deploys from this node. One with the problems of a
+     * check is not right, whatever its state says now (#4338).
      *
      * A failed write is only logged. An exception would end the pass for the
      * other images too.
@@ -1427,7 +1428,9 @@ class ImagePull extends FOGBase
             $rows = new ImageVerificationManager();
             if (null === $why) {
                 $rows->clearRefused($imageID, $nodeID);
-            } elseif (!FOGService::copyConfirmed($imageID, $nodeID, $generation, true)) {
+            } elseif (!FOGService::copyConfirmed($imageID, $nodeID, $generation, true)
+                || $rows->sourceFailed($imageID, $nodeID, $generation)
+            ) {
                 $rows->markRefused($imageID, $nodeID, $why);
             }
         } catch (\Throwable $e) {

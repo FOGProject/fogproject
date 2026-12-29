@@ -80,9 +80,8 @@
      *
      * fog.apidocs.snippets.js supplies the generators and the config together,
      * because the two have to agree: a generator named in the config with no
-     * function behind it is dropped silently. If the file did not load, fall
-     * through to Swagger UI's own three curl tabs rather than rendering
-     * nothing.
+     * function behind it is dropped silently. If the file did not load,
+     * render() uses noCommand instead.
      */
     function snippetOptions() {
         if (typeof FogRequestSnippets === 'undefined') {
@@ -93,6 +92,20 @@
             requestSnippets: FogRequestSnippets.config()
         };
     }
+
+    /**
+     * The plugin for a page without fog.apidocs.snippets.js. It draws no
+     * command: Swagger UI's own curl panel shows the token (#4333).
+     */
+    var noCommand = {
+        wrapComponents: {
+            curl: function () {
+                return function () {
+                    return null;
+                };
+            }
+        }
+    };
 
     /**
      * Joins a line such as "9457) that also keeps" to the text line before it.
@@ -300,8 +313,10 @@
         var snippets = snippetOptions();
         // The introduction comes last, so it is around the component of each
         // OpenAPI version.
-        var plugins = (snippets.requestSnippetsEnabled ? [FogRequestSnippets.plugin] : [])
-            .concat([fogIntroduction(texts, urls, mount)]);
+        var plugins = [
+            snippets.requestSnippetsEnabled ? FogRequestSnippets.plugin : noCommand,
+            fogIntroduction(texts, urls, mount)
+        ];
         SwaggerUIBundle(Object.assign({
             urls: definitions,
             'urls.primaryName': definitions[0].name,

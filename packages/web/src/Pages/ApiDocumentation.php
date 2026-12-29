@@ -180,11 +180,15 @@ class ApiDocumentation extends FOGPage
         ];
         echo '<div class="row"><div class="col-md-12">';
         printf(
-            '<div id="apidocs-container" data-definitions="%s" data-v1-url="%s" data-v2-url="%s" data-texts="%s"></div>',
+            '<div id="apidocs-container" data-definitions="%s" data-v1-url="%s" data-v2-url="%s" data-texts="%s" '
+            . 'data-token-note="%s"></div>',
             \Initiator::e(json_encode($definitions, JSON_INVALID_UTF8_SUBSTITUTE)),
             \Initiator::e($v1Url),
             \Initiator::e($v2Url),
-            \Initiator::e(json_encode($texts, JSON_INVALID_UTF8_SUBSTITUTE))
+            \Initiator::e(json_encode($texts, JSON_INVALID_UTF8_SUBSTITUTE)),
+            \Initiator::e(
+                _('Your token is hidden here. The copy button copies the command with your token in it.')
+            )
         );
         echo '</div></div>';
     }

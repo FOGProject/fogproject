@@ -254,6 +254,17 @@ $GLOBALS['sent'] = [];
 $mark->invokeArgs(null, [new \FOG\Items\Image(10), 1, &$marked, 'node1']);
 $t->check('a node sends the repair mark', 1 === count($GLOBALS['sent']) && 'repairing' === $GLOBALS['sent'][0][0]['kind']);
 $t->check('and writes no audit row of the repair', 0 === rtRows($pdo, 'auditLog'));
+// count (#4321): a boolean in the operation, and false is never a repair.
+$GLOBALS['sent'] = [];
+$answers = [
+    (new ImageVerificationManager())->markRepairing(10, 1, 1),
+    (new ImageVerificationManager())->markRepairing(10, 1, 1, false),
+];
+$t->check(
+    'the repair mark carries count, and one with count false answers false',
+    [true, false] === $answers
+        && [true, false] === [$GLOBALS['sent'][0][0]['count'], $GLOBALS['sent'][1][0]['count']]
+);
 
 // A node sends no refusal that the row already has, and none with a reason
 // that FOG does not know (#3834).
@@ -292,6 +303,35 @@ $t->check(
     'and changes no row',
     ['failed', 'failed'] === $pdo->query('SELECT `ivState` FROM `imageVerifications`')->fetchAll(\PDO::FETCH_COLUMN)
 );
+$pdo->exec('DELETE FROM `imageVerifications`');
+
+// The refusal of a copy with problems is in imageCopyWaits (#4338). A node
+// sends the same two operations for it: the reason once an hour, and the end
+// only when a row is there.
+$pdo->exec(
+    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivGeneration`, `ivFailures`)'
+    . " SELECT 10, 1, 'failed', `imageGeneration`, '{\"count\":1,\"items\":[]}' FROM `images` WHERE `imageID` = 10"
+);
+$refusedOp = ['op' => 'verify', 'kind' => 'refused', 'image' => 10, 'node' => 1, 'reason' => 'deleted'];
+$unrefusedOp = ['op' => 'verify', 'kind' => 'unrefused', 'image' => 10, 'node' => 1];
+$iv = new ImageVerificationManager();
+$GLOBALS['sent'] = [];
+$iv->clearRefused(10, 1);
+$t->check('no refusal beside the problems: its end is not sent', [] === $GLOBALS['sent']);
+$iv->markRefused(10, 1, 'deleted');
+$t->check('a node sends the refusal of a copy with problems, and writes no row', [[$refusedOp]] === $GLOBALS['sent'] && 0 === rtRows($pdo, 'imageCopyWaits'));
+$pdo->prepare(
+    "INSERT INTO `imageCopyWaits` (`icwImageID`, `icwNodeID`, `icwReason`, `icwSince`, `icwLastReport`) VALUES (10, 1, 'deleted', ?, ?)"
+)->execute([gmdate('Y-m-d H:i:s', time() - 600), gmdate('Y-m-d H:i:s', time() - 600)]);
+$GLOBALS['sent'] = [];
+$iv->markRefused(10, 1, 'deleted');
+$t->check('the same reason is not sent again in the hour', [] === $GLOBALS['sent']);
+$iv->markRefused(10, 1, 'live');
+$t->check('another reason is sent at once', [[['reason' => 'live'] + $refusedOp]] == $GLOBALS['sent']);
+$GLOBALS['sent'] = [];
+$iv->clearRefused(10, 1);
+$t->check('a node sends the end of it, and the row stays', [[$unrefusedOp]] === $GLOBALS['sent'] && 1 === rtRows($pdo, 'imageCopyWaits'));
+$pdo->exec('DELETE FROM `imageCopyWaits`');
 $pdo->exec('DELETE FROM `imageVerifications`');
 
 // A node reports a wait once an hour, and takes one back only when a row is

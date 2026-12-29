@@ -30945,6 +30945,9 @@ msgstr "Impossible de créer le compte FOG"
 msgid "Your stored preferences"
 msgstr "Vos préférences enregistrées"
 
+msgid "Your token is hidden here. The copy button copies the command with your token in it."
+msgstr ""
+
 msgid "Your value"
 msgstr ""
 

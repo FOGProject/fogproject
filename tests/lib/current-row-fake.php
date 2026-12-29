@@ -4,7 +4,8 @@
  *
  * serveImage() reads the row before it writes a result over it, for the
  * audit rows. The fakes of the image verify tests keep one row in
- * `$this->row`; this gives each the same answer in one place.
+ * `$this->row`; this gives each the same answer in one place. It also answers
+ * the two questions about a repair mark, as for a copy with no mark.
  *
  * PHP version 7.4+
  *
@@ -38,5 +39,34 @@ trait CurrentRowFake
             'repairAt' => $this->row['repairAt'] ?? null,
             'repairAttempts' => $this->row['repairAttempts'] ?? 0
         ];
+    }
+
+    /**
+     * No mark on the copy: serveImage() asks for every Verified result
+     * (#4321). A fake that tests the marks defines its own.
+     *
+     * @param int    $imageID The image.
+     * @param int    $nodeID  The storage node.
+     * @param string $time    The start of the pass.
+     *
+     * @return bool
+     */
+    public function repairedAfter($imageID, $nodeID, $time)
+    {
+        return false;
+    }
+
+    /**
+     * No repair window, as repairedAfter() above.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The storage node.
+     * @param int $seconds The length of a window.
+     *
+     * @return bool
+     */
+    public function repairWindowOpen($imageID, $nodeID, $seconds)
+    {
+        return false;
     }
 }

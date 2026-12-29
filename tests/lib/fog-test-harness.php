@@ -960,6 +960,30 @@ class FogTestHarness
     }
 
     /**
+     * Run some work and return the lines it wrote with error_log().
+     *
+     * @param callable $work the work
+     *
+     * @return string[] the lines, without the time PHP puts before each
+     */
+    public static function errorLogOf(callable $work)
+    {
+        $file = tempnam(sys_get_temp_dir(), 'fog-error-log-');
+        if (false === $file) {
+            throw new \RuntimeException('cannot make a log file');
+        }
+        $before = (string)ini_get('error_log');
+        ini_set('error_log', $file);
+        try {
+            $work();
+            return preg_replace('/^\[[^\]]*\] /', '', file($file, FILE_IGNORE_NEW_LINES));
+        } finally {
+            ini_set('error_log', $before);
+            unlink($file);
+        }
+    }
+
+    /**
      * @return void
      */
     public static function cleanup()

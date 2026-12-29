@@ -185,6 +185,120 @@ $t->check(
 );
 $t->check('a reported flag survives', 1 === $row['up']);
 
+// ------------------------------------------------- the list that is too long
+
+/**
+ * Report interfaces for host 7 against the fake connection.
+ *
+ * @param FogFakeDb $db         the fake connection
+ * @param array     $interfaces the reported interfaces
+ *
+ * @return array [stored interface names, error_log() lines]
+ */
+function nfReport($db, array $interfaces)
+{
+    $names = [];
+    $db->responder = function ($sql, $params) use (&$names) {
+        if (false !== strpos($sql, 'INSERT INTO `hostNetwork`')) {
+            foreach ($params as $key => $value) {
+                if (preg_match('/^:r\d+_n$/', $key)) {
+                    $names[] = $value;
+                }
+            }
+        }
+        return null;
+    };
+    $lines = FogTestHarness::errorLogOf(function () use ($interfaces) {
+        $Host = new \FOG\Items\Host();
+        $Host->set('id', 7)->set('name', 'WS-014');
+        \FOG\Agent\NetworkFacts::report($Host, ['interfaces' => $interfaces]);
+    });
+    $db->responder = null;
+
+    return [$names, $lines];
+}
+
+/**
+ * A number of interfaces that differ only in name and address.
+ *
+ * @param int   $count how many
+ * @param array $entry what they share
+ *
+ * @return array
+ */
+function nfMany($count, array $entry)
+{
+    $out = [];
+    for ($i = 0; $i < $count; $i++) {
+        $out[] = ['name' => 'br-' . $i, 'ipv4' => '172.16.' . $i . '.1'] + $entry;
+    }
+
+    return $out;
+}
+
+$max = \FOG\Agent\NetworkFacts::MAX_INTERFACES;
+$bridge = ['mac' => '02:42:ac:11:00:02', 'prefix' => 24, 'up' => true, 'wireless' => false];
+$card = ['name' => 'eno1', 'mac' => '3c:52:82:11:22:33', 'ipv4' => '10.255.20.7',
+    'prefix' => 24, 'up' => true, 'wireless' => false];
+
+// The agent sorts by name, so the card comes after every bridge. A plain cut
+// loses the one interface the wake relay can send from.
+list($names, $lines) = nfReport($db, array_merge(nfMany(200, $bridge), [$card]));
+$t->check('a container host keeps MAX_INTERFACES rows: ' . count($names), 128 === count($names));
+$t->check('and its wired card is one of them', in_array('eno1', $names, true));
+$t->check(
+    'and logs one line: ' . implode(' / ', $lines),
+    ['fog agent: host 7: network list of 201 entries, limit 128: kept 128'] === $lines
+);
+
+// Each key decides before the ones after it: the last entry is better in one
+// key and worse in every later one, and it still stays. The entry it pushes
+// out is the last of the others, because the report's order breaks a tie.
+$real = $card['mac'];
+$local = $bridge['mac'];
+foreach ([
+    'up before down' => [
+        ['up' => false, 'wireless' => false, 'prefix' => 24, 'mac' => $real],
+        ['up' => true, 'wireless' => true, 'prefix' => 32, 'mac' => $local]
+    ],
+    'wired before wireless' => [
+        ['up' => true, 'wireless' => true, 'prefix' => 24, 'mac' => $real],
+        ['up' => true, 'wireless' => false, 'prefix' => 32, 'mac' => $local]
+    ],
+    'a broadcast address before none' => [
+        ['up' => true, 'wireless' => false, 'prefix' => 32, 'mac' => $real],
+        ['up' => true, 'wireless' => false, 'prefix' => 24, 'mac' => $local]
+    ],
+    'a universal MAC before a locally administered one' => [
+        ['up' => true, 'wireless' => false, 'prefix' => 24, 'mac' => $local],
+        ['up' => true, 'wireless' => false, 'prefix' => 24, 'mac' => $real]
+    ],
+    'a universal MAC before none' => [
+        ['up' => true, 'wireless' => false, 'prefix' => 24, 'mac' => ''],
+        ['up' => true, 'wireless' => false, 'prefix' => 24, 'mac' => $real]
+    ]
+] as $what => list($others, $best)) {
+    list($names) = nfReport(
+        $db,
+        array_merge(nfMany($max, $others), [['name' => 'zz', 'ipv4' => '10.0.0.1'] + $best])
+    );
+    $want = array_merge(['zz'], array_column(nfMany($max - 1, $others), 'name'));
+    $t->check('which interfaces stay: ' . $what, $want === $names);
+}
+
+// The limit counts what is left after the cleaning, and a list of exactly the
+// limit is stored as it came.
+$atLimit = nfMany($max, $bridge);
+list($names, $lines) = nfReport(
+    $db,
+    array_merge($atLimit, [$atLimit[0], ['name' => 'tun0', 'ipv4' => '']])
+);
+$t->check(
+    'a list with exactly MAX_INTERFACES usable entries is stored whole, in its order',
+    array_column($atLimit, 'name') === $names
+);
+$t->check('and logs nothing', [] === $lines);
+
 // ------------------------------------------------------ the statuses
 
 $t->check(

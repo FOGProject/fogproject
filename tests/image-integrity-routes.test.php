@@ -204,7 +204,8 @@ $db->responder = function ($statement, $binds) use (&$sql) {
             'nid' => '13', 'nname' => 'a4', 'ivid' => '9', 'state' => 'pending',
             'gen' => '3', 'requested' => '1', 'attempt' => '0000-00-00 00:00:00',
             'success' => null, 'successgen' => '3', 'duration' => '1',
-            'failures' => null, 'message' => ''
+            'failures' => '{"count":1,"items":[{"path":"d1.img","problem":"checksum"}]}',
+            'message' => '1 problem found.'
         ]
     ];
 };
@@ -213,6 +214,10 @@ $t->check(
     'a due row (ivRequested 2) keeps its state and is not shown as requested; only 1 is Pending',
     'verified' === $rows[2]['state'] && false === $rows[2]['requested']
         && 'pending' === $rows[3]['state'] && true === $rows[3]['requested']
+);
+$t->check(
+    'a Pending row does not show the problems of the check before',
+    0 === $rows[3]['failureCount'] && [] === $rows[3]['failures'] && '' === $rows[3]['message']
 );
 $t->check('one statement reads the rows', 1 === count($sql));
 // The REST API's state enum has no Pulling (ADR 0055): the routes show a
@@ -602,7 +607,7 @@ eval(
     . FogTestHarness::liftMethod($web . '/src/Pages/ImageManagement.php', 'verifyimagePost')
     . FogTestHarness::liftMethod($web . '/src/Pages/ImageManagement.php', '_integrityRows')
     . '}'
-    // The waits of an image (#4190): node ID => since and reason, or an
+    // The waits of an image (#4190): node ID => since, reason and refusal, or an
     // exception. The SQL runs in tests/image-copy-wait-db.test.php.
     . 'class ImageCopyWaitManager {'
     . '  public static $waits = [];'
@@ -626,10 +631,17 @@ $t->check(
         && 202 === $code && [['nodeID' => 1]] === $body['rows']
 );
 $auditRows = \FOG\IntegrityStub\Audit::$rows;
-\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [1 => ['since' => 'T1', 'reason' => 'reading'], 2 => ['since' => 'T2', 'reason' => 'pin']];
+\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [
+    1 => ['since' => 'T1', 'reason' => 'reading', 'refusal' => null], 2 => ['since' => 'T2', 'reason' => 'pin', 'refusal' => null]
+];
 $t->check(
     'its rows say since when the newest copy waits, and why (#4190)',
     [['nodeID' => 1, 'wait' => 'Waits for the newest copy since <T1>: the target is still reading its files']] === $post(5)[1]['rows']
+);
+\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [1 => ['since' => 'T1', 'reason' => 'deleted', 'refusal' => 'why']];
+$t->check(
+    'or since when FOG refuses the copy, and why (#4338)',
+    [['nodeID' => 1, 'wait' => 'Not copied to this storage node since <T1>: why']] === $post(5)[1]['rows']
 );
 \FOG\IntegrityStub\ImageCopyWaitManager::$waits = new \RuntimeException('no table');
 list($code, $body) = $post(5);

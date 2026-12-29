@@ -292,6 +292,22 @@ foreach ([
     $t->check("verify waiting with $what is refused", false === $mark('A', 'waiting', 3, $more) && !isset($waits()[3]));
 }
 $pdo->exec('DELETE FROM `imageCopyWaits`');
+// The refusal of a copy with the problems of a check (#4338): the same
+// operations, and the main server puts the reason in the row of a wait.
+$pdo->exec(
+    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivMessage`, `ivGeneration`, `ivFailures`)'
+    . " SELECT 12, 3, 'failed', 'x', `imageGeneration`, '{\"count\":1,\"items\":[]}' FROM `images` WHERE `imageID` = 12"
+);
+$before = $state(12, 3);
+$t->check('verify refused of a copy with problems stores the reason beside them', true === $mark('A', 'refused', 3, $refusedOp) && [3 => 'deleted'] === $waits() && $before === $state(12, 3));
+$t->check('verify waiting takes no code of a refusal', false === $mark('A', 'waiting', 3, $refusedOp) && [3 => 'deleted'] === $waits());
+$t->check('verify unrefused of it for a node of another key is refused', false === $mark('B', 'unrefused', 3) && [3 => 'deleted'] === $waits());
+$t->check('verify unrefused removes it, and the problems stay', true === $mark('A', 'unrefused', 3) && [] === $waits() && $before === $state(12, 3));
+$mark('A', 'waiting', 3, $reading);
+$mark('A', 'unrefused', 3);
+$t->check('verify unrefused leaves a wait', [3 => 'reading'] === $waits());
+$pdo->exec('DELETE FROM `imageCopyWaits`');
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 12');
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1, 3]]);
 $t->check('verify scheduled names own nodes only', false === $r['ok']);
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1]]);
@@ -344,6 +360,20 @@ $t->check(
     true === wrOne('C', $done)['ok'] && ['image.repair.succeeded|10|image10|(system)|image-verify|allowed|Repair verified on node node3'] === $audits()
 );
 $t->check('and the next Verified record writes none', true === wrOne('C', $done)['ok'] && [] === $audits());
+// count (#4321): the mark of a replicator with IMAGEVERIFYREPAIR off. The copy
+// verified at generation 1, so a counted mark is a repair.
+$marked = static function () use ($pdo) {
+    return implode('|', $pdo->query('SELECT `ivState`, `ivRepairAttempts` FROM `imageVerifications` WHERE `ivImageID` = 10 AND `ivNodeID` = 3')->fetch(\PDO::FETCH_NUM));
+};
+foreach ([0, 1, 'false', null, []] as $bad) {
+    $r = wrOne('A', $repairOp + ['count' => $bad]);
+    $t->check('verify repairing with a count that is no boolean is refused: ' . json_encode($bad), false === $r['ok'] && 'verified|0' === $marked());
+}
+$r = wrOne('A', $repairOp + ['count' => false]);
+$t->check('verify repairing with count false: Pending, no attempt, no repair, no audit row', true === $r['ok'] && false === $r['repair'] && 'pending|0' === $marked() && [] === $audits());
+$t->check('and the Verified record after it writes no audit row', true === wrOne('C', $done)['ok'] && 'verified|0' === $marked() && [] === $audits());
+$r = wrOne('A', $repairOp + ['count' => true]);
+$t->check('verify repairing with count true counts, as without it', true === $r['repair'] && 'pending|1' === $marked() && 1 === count($audits()));
 
 // ---- hashStore, hashForget -------------------------------------------------
 $sha = str_repeat('a', 64);

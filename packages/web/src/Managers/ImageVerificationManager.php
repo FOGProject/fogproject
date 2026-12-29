@@ -52,13 +52,31 @@ class ImageVerificationManager extends FOGManagerController
      */
     const REPAIR_MAX_ATTEMPTS = 3;
     /**
+     * The time of the last mark on a row whose ivRepairAt is set (#4321).
+     *
+     * A mark inside an open window can leave ivRepairAt where it is, but
+     * every mark moves ivRequestedAt. A verify request moves it too: a pass
+     * that began before the request then writes nothing in the window, and
+     * the next look serves the request.
+     *
+     * @var string
+     */
+    const LAST_MARK_SQL = 'GREATEST(`ivRepairAt`, IFNULL(`ivRequestedAt`, `ivRepairAt`))';
+    /**
      * The ivFailures of a copy that markRefused() stopped (#3834): an empty
-     * list. A check stores its problems, and a pull that failed stores NULL
-     * (ImageIntegrity::encodeFailures()).
+     * list. A check stores its problems (ImageIntegrity::encodeFailures()), and
+     * a pull that failed stores STOPPED.
      *
      * @var string
      */
     const REFUSED = '[]';
+    /**
+     * The ivFailures of a failure with no list of problems: a pull that
+     * stopped (#4329).
+     *
+     * @var string
+     */
+    const STOPPED = '{"count":0,"items":[]}';
     /**
      * The friendly names record() accepts, and their columns.
      *
@@ -110,11 +128,17 @@ class ImageVerificationManager extends FOGManagerController
         return (int)$st->fetchColumn();
     }
     /**
-     * Is the stored state of this image on this node Failed at this generation?
+     * Did this image on this node fail its last check at this generation?
      *
-     * Only the stored state 'failed' at the image's current generation counts.
-     * Stale, Expired, Not Verified, Unavailable and no row all answer false,
-     * so nothing changes where FOGImageVerify has not recorded Failed. The
+     * The stored state 'failed' at the image's current generation counts. So
+     * does any later state but 'verified' while the row still has the
+     * failures of that check: the replicator marked the copy
+     * (markRepairing()), a person asked for a check
+     * (ImageIntegrity::request()), or a check could not read the files
+     * (record()). No check has passed since. With no such failures, Stale,
+     * Expired, Not Verified, Unavailable and no row all answer false, so
+     * nothing changes where FOGImageVerify has not recorded Failed. A refusal
+     * (REFUSED) that a request for a check left behind is no failure. The
      * replicator asks this of its own (source) node before it copies anything.
      *
      * @param int $imageID    The image.
@@ -128,13 +152,16 @@ class ImageVerificationManager extends FOGManagerController
         $st = self::$DB->link()->prepare(
             'SELECT 1 FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
-            . ' AND `ivState` = ? AND `ivGeneration` = ?'
+            . ' AND `ivGeneration` = ?'
+            . ' AND (`ivState` = ? OR (`ivState` <> ? AND `ivFailures` <> ?))'
         );
         $st->execute([
             (int)$imageID,
             (int)$nodeID,
+            (int)$generation,
             ImageIntegrity::FAILED,
-            (int)$generation
+            ImageIntegrity::VERIFIED,
+            self::REFUSED
         ]);
         return false !== $st->fetchColumn();
     }
@@ -178,13 +205,13 @@ class ImageVerificationManager extends FOGManagerController
      * Only the keys in $values are written. A null value writes SQL NULL
      * (ivLastAttempt, ivLastSuccess and ivFailures take it).
      *
-     * With $unlessRepairedAfter, an existing row is changed only if its
-     * ivRepairAt is NULL or before that time (IMAGEVERIFYREPAIR, #2429). A
-     * pass that began reading at that time has read a file the replicator has
-     * since deleted, so its Verified result must not overwrite the Pending
-     * state markRepairing() set. The test is part of the one upsert, so a
-     * mark that lands between the read of the row and the write cannot be
-     * missed. A row that does not exist is created. The repair columns are
+     * With $unlessRepairedAfter, an existing row is changed only if no repair
+     * mark is open on it, or the last mark (LAST_MARK_SQL) was before that
+     * time (#2429, #4321). A pass that began reading at that time has read a
+     * file the replicator has since deleted, so its Verified result must not
+     * overwrite the Pending state markRepairing() set. The test is part of
+     * the one upsert, so a mark that lands between the read of the row and
+     * the write cannot be missed. A row that does not exist is created. The repair columns are
      * written last, so every other column is tested against the old
      * ivRepairAt.
      *
@@ -228,7 +255,7 @@ class ImageVerificationManager extends FOGManagerController
         // Strict <: a mark in the same second as the pass start cannot be
         // told from one made before the read, so the result is withheld and
         // the next look reads again (as clearRequested() does).
-        $guard = '(`ivRepairAt` IS NULL OR `ivRepairAt` < ?)';
+        $guard = '(`ivRepairAt` IS NULL OR ' . self::LAST_MARK_SQL . ' < ?)';
         // A new generation starts the repair count and the repair window over
         // (IMAGEVERIFYREPAIR, #2429): they describe the old capture. This
         // must come before the ivGeneration assignment below. MySQL and
@@ -247,12 +274,43 @@ class ImageVerificationManager extends FOGManagerController
         ) {
             $upd[] = '`ivRepairAt` = IF(`ivGeneration` <> VALUES(`ivGeneration`), NULL, `ivRepairAt`)';
         }
+        // A failure is known until a check passes or a new capture comes
+        // (sourceFailed()). A check that could not tell (Unavailable, Not
+        // Verified) says nothing about it, so it keeps the list. Before the
+        // ivGeneration assignment, as above.
+        $state = $values['state'] ?? null;
+        $keepFailures = array_key_exists('failures', $values)
+            && null !== $state
+            && !in_array($state, [ImageIntegrity::VERIFIED, ImageIntegrity::FAILED], true);
+        if ($keepFailures && array_key_exists('generation', $values)) {
+            $upd[] = '`ivFailures` = IF(`ivGeneration` = VALUES(`ivGeneration`), `ivFailures`, VALUES(`ivFailures`))';
+        }
+        // Failed with no list of problems (a pull that stopped) is a failure
+        // too. It keeps the problems that a check found: a refusal replaces
+        // STOPPED, but not those (_keepsSql()).
+        $stopped = ImageIntegrity::FAILED === $state
+            && array_key_exists('failures', $values)
+            && null === $values['failures'];
+        if ($stopped) {
+            $values['failures'] = self::STOPPED;
+            $set = (array_key_exists('generation', $values) ? '`ivGeneration` = VALUES(`ivGeneration`) AND ' : '')
+                . "`ivFailures` <> '" . self::REFUSED . "'";
+            $set = 'IF(' . $set . ', `ivFailures`, VALUES(`ivFailures`))';
+            if (null !== $unlessRepairedAfter) {
+                $set = 'IF(' . $guard . ', ' . $set . ', `ivFailures`)';
+                $updArgs[] = (string)$unlessRepairedAfter;
+            }
+            $upd[] = '`ivFailures` = ' . $set;
+        }
         foreach (self::COLUMNS as $name => $column) {
             if (!array_key_exists($name, $values)) {
                 continue;
             }
             $cols[] = '`' . $column . '`';
             $args[] = $values[$name];
+            if ('failures' === $name && ($keepFailures || $stopped)) {
+                continue;
+            }
             if (null === $unlessRepairedAfter) {
                 $upd[] = '`' . $column . '` = VALUES(`' . $column . '`)';
                 continue;
@@ -298,7 +356,7 @@ class ImageVerificationManager extends FOGManagerController
         $st = self::$DB->link()->prepare(
             'SELECT 1 FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
-            . ' AND `ivRepairAt` IS NOT NULL AND `ivRepairAt` >= ?'
+            . ' AND `ivRepairAt` IS NOT NULL AND ' . self::LAST_MARK_SQL . ' >= ?'
         );
         $st->execute([(int)$imageID, (int)$nodeID, (string)$time]);
         return false !== $st->fetchColumn();
@@ -426,8 +484,9 @@ class ImageVerificationManager extends FOGManagerController
         return array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
     }
     /**
-     * Marks an image due for a check on a node, after the replicator
-     * recopied a file of it there (#2429).
+     * Marks an image due for a check on a node: a capture landed there, or
+     * the replicator recopied a file of it there while Image Verify is off
+     * (#2429). While Image Verify is on, the replicator uses markRepairing().
      *
      * ivRequested is 0 for nothing, ImageIntegrity::REQUESTED for an
      * administrator's request (a pass hashes every file again, and the row
@@ -469,13 +528,12 @@ class ImageVerificationManager extends FOGManagerController
         return $st->execute([(int)$imageID, (int)$nodeID]) ? $st->rowCount() : false;
     }
     /**
-     * Marks a target copy as being repaired, after the replicator deleted or
-     * recopied a file of it there (IMAGEVERIFYREPAIR, #2429).
+     * Marks a target copy as Pending, before the replicator deletes or
+     * recopies a file of it there (#2429, #4321).
      *
      * markDue() keeps the row's state, so a Verified copy stayed eligible
-     * under Require Verified while a file of it was gone. With repair on the
-     * file really is gone, so the state is Pending, which Require Verified
-     * refuses. One statement:
+     * under Require Verified while a file of it was gone. This state is
+     * Pending, which Require Verified refuses. One statement:
      *  - ivState is Pending;
      *  - ivRequested rises to DUE, and never lowers a REQUESTED or a
      *    SCHEDULED (the same IF as markDue());
@@ -494,6 +552,16 @@ class ImageVerificationManager extends FOGManagerController
      *    it, so the window closes and a Failed result can be recorded;
      *    after that the next mark is a repair, and the cap bounds them.
      *
+     * The list of failures stays, so a Failed copy is still no source for the
+     * replicator (sourceFailed()). A mark at a new generation clears it: it
+     * describes the old capture.
+     *
+     * With $count false (IMAGEVERIFYREPAIR off) no limit of attempts applies.
+     * The mark is never a repair: ivRepairAttempts is 0, and a window at the
+     * image's generation always stays. A window that moved on each cycle
+     * would never close, and a transfer that always stops would show Pending
+     * for good and never Failed.
+     *
      * The count is decided inside the one upsert, so it is atomic. The kind
      * of mark that is returned comes from a read just before it. A race
      * between the two can only change which audit row the caller writes,
@@ -506,12 +574,17 @@ class ImageVerificationManager extends FOGManagerController
      *                             row's generation as it is and counts an
      *                             attempt on an existing row (a new row
      *                             starts at 0).
+     * @param bool     $count      False counts no attempt.
      *
      * @return bool True for a repair (an attempt was counted), false for the
-     *              distribution of a new capture
+     *              distribution of a new capture and for $count false
      */
-    public function markRepairing($imageID, $nodeID, $generation = null)
-    {
+    public function markRepairing(
+        $imageID,
+        $nodeID,
+        $generation = null,
+        $count = true
+    ) {
         // The main server decides the kind of mark and answers it.
         if (!NodeWrites::route(
             [
@@ -520,10 +593,11 @@ class ImageVerificationManager extends FOGManagerController
                 'image' => (int)$imageID,
                 'node' => (int)$nodeID,
                 'generation' => null === $generation ? null : (int)$generation,
+                'count' => (bool)$count,
             ],
             $result
         )) {
-            return NodeWrites::accepted($result) && !empty($result['repair']);
+            return $count && NodeWrites::accepted($result) && !empty($result['repair']);
         }
         $link = self::$DB->link();
         $req = ImageIntegrity::REQUESTED;
@@ -591,6 +665,14 @@ class ImageVerificationManager extends FOGManagerController
                 . ', `ivRepairAttempts` + 1,'
                 . ' IF(`ivGeneration` = ?, `ivRepairAttempts`, 0)),'
                 . ' `ivGeneration` = ?,';
+            if (!$count) {
+                $window = ' `ivRepairAt` = IF(`ivRepairAt` IS NOT NULL'
+                    . ' AND `ivGeneration` = ?, `ivRepairAt`, NOW()),';
+                $attempts = ' `ivRepairAttempts` = 0, `ivGeneration` = ?,';
+            }
+            // Before ivGeneration is assigned, so this reads the row's own.
+            $window = ' `ivFailures` = IF(`ivGeneration` = ?, `ivFailures`, NULL),'
+                . $window;
             // Every placeholder after id and node is the generation: one in
             // VALUES, then each one in the UPDATE. Counted from the SQL, so
             // an edit to a fragment cannot leave the list out of step.
@@ -602,6 +684,9 @@ class ImageVerificationManager extends FOGManagerController
                     (int)$generation
                 )
             );
+        } elseif (!$count) {
+            $window = ' `ivRepairAt` = IFNULL(`ivRepairAt`, NOW()),';
+            $attempts = ' `ivRepairAttempts` = 0,';
         }
         $link->prepare(
             'INSERT INTO `imageVerifications`'
@@ -618,7 +703,7 @@ class ImageVerificationManager extends FOGManagerController
             . ' `ivRequested` = IF(`ivRequested` IN (' . $req . ', ' . $sched
             . '), `ivRequested`, ' . $due . ')'
         )->execute($args);
-        return $repair;
+        return $count && $repair;
     }
     /**
      * Records that FOG does not copy an image to a node, and why (#3834).
@@ -629,8 +714,10 @@ class ImageVerificationManager extends FOGManagerController
      * A copy that is right keeps its row: it waits for nothing, and a Failed
      * row can stop the deploys from the node. So does a copy that a check
      * found bad: without that result, it could be the source of good copies
-     * later. The write asks this too, so a check that ends after the read here
-     * is not lost. A row that says this already stays: each pass asks again.
+     * later. Its reason goes to imageCopyWaits, and shows beside the result
+     * (#4338). The write asks this too, so a check that ends after the read
+     * here is not lost. A row that says this already stays: each pass asks
+     * again.
      *
      * All of it is asked on the main server too: it does not take the word of
      * a storage node. The generation and the path of the text are those of the
@@ -645,12 +732,15 @@ class ImageVerificationManager extends FOGManagerController
      *
      * @return int|false The rows the write changed; false when it failed.
      *                   0 when nothing is to be written, and on a storage
-     *                   node, which hands the write to the main server.
+     *                   node, which hands the write to the main server. For
+     *                   a copy with problems, the answer of
+     *                   ImageCopyWaitManager::store().
      */
     public function markRefused(int $imageID, int $nodeID, string $reason)
     {
         $st = self::$DB->link()->prepare(
             'SELECT `imagePath`, IFNULL(' . self::_keepsSql('`imageGeneration`') . ', 0), `imageGeneration`,'
+            . ' IFNULL(' . self::problemsSql('`imageGeneration`') . ', 0),'
             . ' `ivGeneration`, `ivState`, `ivFailures`, `ivMessage` FROM `images`'
             . ' LEFT JOIN `imageVerifications` ON `ivImageID` = `imageID` AND `ivNodeID` = ? WHERE `imageID` = ?'
         );
@@ -664,9 +754,12 @@ class ImageVerificationManager extends FOGManagerController
         if (null === $message) {
             throw new \InvalidArgumentException(sprintf('Unknown reason: %s', $reason));
         }
+        if ((int)$row[3]) {
+            return (new ImageCopyWaitManager())->store($imageID, $nodeID, $reason);
+        }
         $message = mb_substr($message, 0, 1000);
         if ((int)$row[1]
-            || [(string)$row[2], ImageIntegrity::FAILED, self::REFUSED, $message] === array_map('strval', array_slice($row, 3))
+            || [(string)$row[2], ImageIntegrity::FAILED, self::REFUSED, $message] === array_map('strval', array_slice($row, 4))
             || !NodeWrites::route(
                 ['op' => 'verify', 'kind' => 'refused', 'image' => $imageID, 'node' => $nodeID, 'reason' => $reason]
             )
@@ -699,7 +792,9 @@ class ImageVerificationManager extends FOGManagerController
     /**
      * The test of a row that markRefused() leaves alone: the copy is confirmed,
      * as copyConfirmed() of FOGService says it for a target, or a check found
-     * problems in it. Both at the image's generation.
+     * problems in it and no check has passed since (sourceFailed()). Both at
+     * the image's generation. With another state, clearRefused() would forget
+     * those problems, and the bad copy could be a source again.
      *
      * @param string $generation SQL for the image's generation.
      *
@@ -713,7 +808,20 @@ class ImageVerificationManager extends FOGManagerController
             . ' OR (`ivLastSuccessGeneration` = ' . $generation . ' AND ('
             . "(`ivState` = '" . ImageIntegrity::PENDING . "' AND `ivRequested` = " . ImageIntegrity::REQUESTED . ')'
             . " OR (`ivState` = '" . ImageIntegrity::UNAVAILABLE . "' AND NOT $due)))"
-            . " OR (`ivState` = '" . ImageIntegrity::FAILED . "' AND IFNULL(`ivFailures`, '" . self::REFUSED . "') <> '" . self::REFUSED . "')))";
+            . ' OR ' . self::problemsSql($generation) . '))';
+    }
+    /**
+     * The test of a row with the problems of a check at the image's
+     * generation, and no check has passed since.
+     *
+     * @param string $generation SQL for the image's generation.
+     *
+     * @return string SQL, in parentheses; NULL when there is no row
+     */
+    public static function problemsSql(string $generation): string
+    {
+        return '(`ivGeneration` = ' . $generation . " AND `ivState` <> '" . ImageIntegrity::VERIFIED . "'"
+            . " AND IFNULL(`ivFailures`, '" . self::REFUSED . "') NOT IN ('" . self::REFUSED . "', '" . self::STOPPED . "'))";
     }
     /**
      * Is the row of an image on a node that of markRefused()?
@@ -739,23 +847,34 @@ class ImageVerificationManager extends FOGManagerController
      *
      * Without this, the old reason stays until a check has read the copy, and
      * the next copy counts as the repair of a bad one (markRepairing()). The
-     * refusal replaced what the last check said, so a check is due.
+     * refusal replaced what the last check said, so a check is due. A refusal
+     * beside the problems of a check (imageCopyWaits) replaced nothing: only
+     * its reason goes.
      *
-     * @param int $imageID The image.
-     * @param int $nodeID  The storage node.
+     * @param int       $imageID   The image.
+     * @param int       $nodeID    The storage node.
+     * @param bool|null $isRefused The answer of isRefused(), when the caller
+     *                             has it; null reads it.
      *
      * @return int|false The rows the write changed; false when it failed.
      *                   0 on a storage node, which hands the write to the
      *                   main server.
      */
-    public function clearRefused(int $imageID, int $nodeID)
+    public function clearRefused(int $imageID, int $nodeID, ?bool $isRefused = null)
     {
         // Read first: the replicator asks this for every image and node of a
         // pass, and a storage node would send each one to the main server.
-        if (!$this->isRefused($imageID, $nodeID)
+        $waits = new ImageCopyWaitManager();
+        $isRefused = $isRefused ?? $this->isRefused($imageID, $nodeID);
+        $hasRefusal = $waits->hasRefusal($imageID, $nodeID);
+        if ((!$isRefused && !$hasRefusal)
             || !NodeWrites::route(['op' => 'verify', 'kind' => 'unrefused', 'image' => $imageID, 'node' => $nodeID])
         ) {
             return 0;
+        }
+        $cleared = $hasRefusal ? $waits->clear($imageID, $nodeID) : 0;
+        if (!$isRefused) {
+            return $cleared;
         }
         $st = self::$DB->link()->prepare(
             'UPDATE `imageVerifications` SET `ivState` = ?, `ivMessage` = \'\', `ivFailures` = NULL'

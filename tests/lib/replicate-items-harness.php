@@ -214,7 +214,9 @@ final class ReplicateItemsHarness
             // mark is the distribution of a capture, not a repair (the real
             // answer comes from the SQL, tested in image-integrity-db).
             . "    public static \$distribute = [];\n"
-            . "    public function markRepairing(\$imageID, \$nodeID, \$generation = null) { self::\$repairing[] = [\$imageID, \$nodeID, \$generation]; self::\$events[] = 'mark'; return empty(self::\$distribute[\$imageID . '|' . \$nodeID]); }\n"
+            // $counted: the $count argument of each $repairing entry (#4321).
+            . "    public static \$counted = [];\n"
+            . "    public function markRepairing(\$imageID, \$nodeID, \$generation = null, \$count = true) { self::\$counted[] = \$count; self::\$repairing[] = [\$imageID, \$nodeID, \$generation]; self::\$events[] = 'mark'; return \$count && empty(self::\$distribute[\$imageID . '|' . \$nodeID]); }\n"
             . "    public function repairAttempts(\$i, \$n, \$g) { return self::\$attempts[\$i . '|' . \$n] ?? 0; }\n"
             // The recorded state of a copy, 'imageID|nodeID' => state. By
             // default a copy is Failed at generation 3 (the test item's).
@@ -232,7 +234,7 @@ final class ReplicateItemsHarness
             . "    public static \$cleared = [];\n"
             . "    public function markRefused(int \$i, int \$n, string \$r) { self::\$refused[] = [\$i, \$n, \$r]; return self::\$real ? self::\$real->markRefused(\$i, \$n, \$r) : 1; }\n"
             . "    public function isRefused(int \$i, int \$n): bool { return self::\$real && self::\$real->isRefused(\$i, \$n); }\n"
-            . "    public function clearRefused(int \$i, int \$n) { self::\$cleared[] = [\$i, \$n]; return self::\$real ? self::\$real->clearRefused(\$i, \$n) : 0; }\n"
+            . "    public function clearRefused(int \$i, int \$n, ?bool \$is = null) { self::\$cleared[] = [\$i, \$n]; return self::\$real ? self::\$real->clearRefused(\$i, \$n, \$is) : 0; }\n"
             . "    public function currentRow(\$i, \$n) { if (self::\$real) { return self::\$real->currentRow(\$i, \$n); } return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
             . "}\n"
             // The waits of an image for a node (#4190): each call, and the row

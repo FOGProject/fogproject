@@ -43,6 +43,7 @@ use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
 use FOG\Items\RecycleBin;
 use FOG\Items\User;
+use FOG\Managers\ImageCopyWaitManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
@@ -1210,6 +1211,8 @@ $wrong = [];
 foreach (['notverified', 'pending', 'pulling', 'verified', 'failed', 'unavailable'] as $is) {
     foreach ([0, ImageIntegrity::REQUESTED, ImageIntegrity::DUE, ImageIntegrity::SCHEDULED] as $requested) {
         foreach ([[1, 1], [1, 0], [0, 0]] as list($generation, $success)) {
+            // The row remembers the problems of a check before.
+            $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
             $rows->record($new, 2, [
                 'generation' => $generation, 'state' => $is, 'requested' => $requested,
                 'lastSuccessGeneration' => $success, 'failures' => null, 'message' => 'before',
@@ -1228,6 +1231,158 @@ foreach (['notverified', 'pending', 'pulling', 'verified', 'failed', 'unavailabl
     }
 }
 $t->check('a refusal is stored when the copy is not confirmed, and only then (' . json_encode($wrong) . ')', [] === $wrong);
+
+// A check found problems, and a later state keeps them until a check passes
+// (#4329). A refusal and its end must not forget them.
+$wrong = [];
+foreach (['notverified', 'pending', 'pulling', 'unavailable'] as $is) {
+    $rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => $problem, 'message' => 'a result']);
+    $rows->record($new, 2, ['state' => $is, 'message' => 'before']);
+    $rows->markRefused($new, 2, 'deleted');
+    $kept = $shown($new, 2);
+    $rows->clearRefused($new, 2);
+    if ("$is: before" !== $kept || !$rows->sourceFailed($new, 2, 1)) {
+        $wrong[] = [$is, $kept];
+    }
+}
+$t->check('a refusal does not forget the problems of a failed check (' . json_encode($wrong) . ')', [] === $wrong);
+
+// The reason then shows beside the result of the check (#4338).
+$waits = new ImageCopyWaitManager();
+/** @return string|null the reason beside the result, as the Integrity tab reads it */
+$beside = static function (int $image, int $node) use ($waits): ?string {
+    return $waits->forImage($image)[$node]['refusal'] ?? null;
+};
+$wrong = [];
+foreach (['failed', 'notverified', 'pending', 'pulling', 'unavailable'] as $is) {
+    foreach ([0, 1] as $success) {
+        $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+        $rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => $problem, 'lastSuccessGeneration' => $success]);
+        $rows->record($new, 2, ['state' => $is, 'requested' => 'pending' === $is ? 1 : 0, 'message' => 'before']);
+        $rows->markRefused($new, 2, 'deleted');
+        $during = [$beside($new, 2), $shown($new, 2), $rows->sourceFailed($new, 2, 1)];
+        $rows->clearRefused($new, 2);
+        $after = [$beside($new, 2), $shown($new, 2), $rows->sourceFailed($new, 2, 1)];
+        if ([$refused('between'), "$is: before", true] !== $during || [null, "$is: before", true] !== $after) {
+            $wrong[] = [$is, $success, $during, $after];
+        }
+    }
+}
+$t->check('the reason shows beside the problems of a check, and goes when the refusal ends (' . json_encode($wrong) . ')', [] === $wrong);
+// A check that passes, and a new capture, hide it before the next pass.
+$wrong = [];
+foreach ([
+    'a check passed' => ["UPDATE `imageVerifications` SET `ivState` = 'verified', `ivFailures` = NULL WHERE `ivImageID` = $new", false],
+    'a new capture' => ["UPDATE `images` SET `imageGeneration` = 2 WHERE `imageID` = $new", true]
+] as $what => list($sql, $isStored)) {
+    $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+    $rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => $problem, 'lastSuccessGeneration' => 1]);
+    $rows->markRefused($new, 2, 'deleted');
+    $had = $beside($new, 2);
+    $pdo->exec($sql);
+    $hidden = $beside($new, 2);
+    $rows->markRefused($new, 2, 'deleted');
+    if (null === $had || null !== $hidden || null !== $beside($new, 2) || $isStored !== $rows->isRefused($new, 2)) {
+        $wrong[] = [$what, $had, $hidden, $beside($new, 2), $shown($new, 2)];
+    }
+}
+$rows->clearRefused($new, 2);
+$t->check(
+    'a confirmed copy and the copy of a new generation do not show the old reason (' . json_encode($wrong) . ')',
+    [] === $wrong && !$waits->hasRefusal($new, 2) && !$rows->isRefused($new, 2)
+);
+$pdo->exec("UPDATE `images` SET `imageGeneration` = 1 WHERE `imageID` = $new");
+$pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+$rows->markRefused($new, 2, 'deleted');
+$t->check('a copy with no problems has the reason in its own row only', $rows->isRefused($new, 2) && !$waits->hasRefusal($new, 2));
+
+// The same in whole passes, by both ways. The copy was Verified once at this
+// generation, so with Pending and Unavailable it reads as confirmed.
+foreach (['failed' => 0, 'pending' => ImageIntegrity::REQUESTED, 'unavailable' => 0] as $is => $requested) {
+    $old = $addImage('secret', "beside$is", [2]);
+    $other = $addImage('New', "beside$is", [1, 2]);
+    foreach ([1 => 'the new files', 2 => 'the files of the deleted image', 4 => 'the files of the deleted image'] as $node => $text) {
+        $put("n$node/beside$is/d1p1.img", $text);
+    }
+    foreach ([2, 4] as $node) {
+        $rows->record($other, $node, ['generation' => 1, 'state' => 'failed', 'failures' => $problem, 'lastSuccessGeneration' => 1]);
+        $rows->record($other, $node, ['state' => $is, 'requested' => $requested]);
+    }
+    $entry = $delete($old);
+    $push($other);
+    $pull($other);
+    $t->check(
+        "a pass by FTP and one by HTTPS show the reason beside the problems, $is",
+        [$refused("beside$is"), $refused("beside$is")] === [$beside($other, 2), $beside($other, 4)]
+            && ["$is: ", "$is: "] === [$shown($other, 2), $shown($other, 4)]
+            && $rows->sourceFailed($other, 2, 1) && $rows->sourceFailed($other, 4, 1)
+    );
+    RecycleBin::changeObject($entry, false);
+    $push($other);
+    $pull($other);
+    $t->check(
+        "the next passes take it back when the entry is gone, $is (" . $shown($other, 2) . ')',
+        !$waits->hasRefusal($other, 2) && !$waits->hasRefusal($other, 4) && $rows->sourceFailed($other, 2, 1)
+    );
+}
+// Nothing copies to a source, so it takes back its own old reason.
+$rows->record($other, 1, ['generation' => 1, 'state' => 'failed', 'failures' => $problem]);
+$rows->markRefused($other, 1, 'deleted');
+$had = $waits->hasRefusal($other, 1);
+$push($other);
+$t->check('a node that is the source now does not keep the reason', $had && !$waits->hasRefusal($other, 1) && $rows->sourceFailed($other, 1, 1));
+$alone = $addImage('Alone', 'alone', [1]);
+$put('n1/alone/d1p1.img', 'the files');
+$rows->record($alone, 1, ['generation' => 1, 'state' => 'failed', 'failures' => $problem]);
+$rows->markRefused($alone, 1, 'deleted');
+$had = $waits->hasRefusal($alone, 1);
+$log = $push($alone)['log'];
+$t->check(
+    'nor does the last node that has the image',
+    $had && !$waits->hasRefusal($alone, 1) && false !== strpos($log, 'There are no members to sync to')
+);
+// The text names the folder, so a new path takes the reason away. A wait stays.
+$rows->markRefused($alone, 1, 'deleted');
+$waits->store($alone, 2, 'silent');
+$image = new \FOG\Items\Image($alone);
+$image->set('description', 'x')->save();
+$had = $waits->hasRefusal($alone, 1);
+$image = new \FOG\Items\Image($alone);
+$saved = $image->set('path', 'alonenew')->save();
+$t->check(
+    'a new path of the image removes the reason, and only that',
+    $had && $saved && !$waits->hasRefusal($alone, 1) && isset($waits->forImage($alone)[2]) && $rows->sourceFailed($alone, 1, 1)
+);
+
+// A pull that stops after that check keeps its problems too. With none, or at
+// a new generation, the refusal is stored.
+$wrong = [];
+foreach (['same' => [1, $problem], 'none' => [1, null], 'old' => [0, $problem]] as $what => list($generation, $failures)) {
+    foreach ([null, '2100-01-01 00:00:00'] as $unless) {
+        $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+        $rows->record($new, 2, ['generation' => $generation, 'state' => 'failed', 'failures' => $failures, 'message' => 'a result']);
+        $rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => null, 'message' => 'stopped'], $unless);
+        $blocked = $rows->sourceFailed($new, 2, 1);
+        $rows->markRefused($new, 2, 'deleted');
+        $refusal = $rows->isRefused($new, 2);
+        $rows->clearRefused($new, 2);
+        if (!$blocked || ('same' === $what) === $refusal || ('same' === $what) !== $rows->sourceFailed($new, 2, 1)) {
+            $wrong[] = [$what, $unless, $blocked, $refusal];
+        }
+    }
+}
+$t->check('a pull that stops does not forget the problems of a check (' . json_encode($wrong) . ')', [] === $wrong);
+$pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+// No check found anything wrong with a refused copy. A request for a check
+// takes the refusal away, and leaves its mark in the row.
+$pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+$rows->markRefused($new, 2, 'deleted');
+$blocked = $rows->sourceFailed($new, 2, 1);
+ImageIntegrity::request($new);
+$t->check(
+    'a refusal blocks the copy as a source, and a request for a check ends that (' . $shown($new, 2) . ')',
+    $blocked && 0 === strpos($shown($new, 2), 'pending') && !$rows->sourceFailed($new, 2, 1)
+);
 
 // ------------------------------------------------- 11: the guards of the copy
 

@@ -31665,6 +31665,9 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "Your stored preferences"
 msgstr ""
 
+msgid "Your token is hidden here. The copy button copies the command with your token in it."
+msgstr ""
+
 msgid "Your value"
 msgstr ""
 
