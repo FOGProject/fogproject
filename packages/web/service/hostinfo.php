@@ -542,11 +542,13 @@ try {
         $repFields[$key] = $val;
     }
     foreach ((array)$repFields as $key => $val) {
+        // Not escapeshellarg(): with the C locale it drops every letter that
+        // is not ASCII, and an account name is then another account.
         printf(
-            "[[ -z $%s ]] && export %s=%s\n",
+            "[[ -z $%s ]] && export %s='%s'\n",
             $key,
             $key,
-            escapeshellarg($val)
+            str_replace("'", "'\\''", (string)$val)
         );
     }
 } catch (\Exception $e) {

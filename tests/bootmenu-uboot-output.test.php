@@ -92,6 +92,20 @@ $scenarios = [
     ],
     // Task type 4. There is no aarch64 memdisk or memtest86+, so this must
     // say why rather than emitting a chain that dies in U-Boot.
+    // #4360: U-Boot removes one level of backslashes and quotes, so the coded
+    // account name has them twice.
+    'task-password-reset' => [
+        'host' => [
+            'id' => 1,
+            'name' => 'pi4',
+            'task' => [
+                'id' => 1,
+                'typeID' => 11,
+                'passreset' => 'Jo B#1',
+                'tasktype' => ['id' => 11, 'imaging' => false, 'initneeded' => true, 'kernelArgs' => ''],
+            ],
+        ],
+    ],
     'task-memtest' => [
         'host' => [
             'id' => 1,
