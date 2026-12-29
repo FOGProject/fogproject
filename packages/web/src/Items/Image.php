@@ -931,8 +931,12 @@ class Image extends FOGController
             return false;
         }
         if (in_array('path', $changed, true)) {
+            // The text of a refusal names the folder of the image, and nobody
+            // has asked about the new one yet (#4338).
             try {
-                (new ImageCopyWaitManager())->dropRefusals((int)$this->get('id'));
+                self::$DB->link()->prepare(
+                    'DELETE FROM `imageCopyWaits` WHERE `icwImageID` = ? AND ' . ImageCopyWaitManager::refusalSql()
+                )->execute([(int)$this->get('id')]);
             } catch (\PDOException $e) {
                 // The image is saved. The next pass writes the reason again.
                 self::logFault('Image path change: ' . $e->getMessage());
