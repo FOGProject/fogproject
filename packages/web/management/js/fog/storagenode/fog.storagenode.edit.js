@@ -54,15 +54,9 @@
     // Shows a regenerated key once. Cleared on hide so it is not kept in
     // the page.
     function showNewKey(key) {
-        $('#node-key-reveal').text(key);
-        $('#node-key-copy').off('click').on('click', function() {
-            if (navigator.clipboard) {
-                navigator.clipboard.writeText(key);
-            }
-        });
+        $('#node-key-reveal code').text(key);
         revealModal.off('hidden.bs.modal').on('hidden.bs.modal', function() {
-            $('#node-key-reveal').text('');
-            $('#node-key-copy').off('click');
+            $('#node-key-reveal code').text('');
         });
         revealModal.modal('show');
     }
@@ -399,21 +393,6 @@
             };
         }
 
-        if (mayEdit) {
-            columns.unshift({
-                data: null,
-                defaultContent: '',
-                orderable: false,
-                searchable: false,
-                className: 'noVis',
-                // The own folder of the node with no record gets no checkbox.
-                createdCell: function(td, value, row) {
-                    if (row.id !== null) {
-                        $(td).addClass('select-checkbox');
-                    }
-                }
-            });
-        }
         table = $('#storagenode-pools-table').registerTable(function(selected) {
             var count = selected.count();
             removeSelected.prop('disabled', !count);
@@ -426,9 +405,15 @@
             responsive: false,
             // A cell has more than one line, and infinite scroll cuts it to one.
             scroller: false,
-            select: mayEdit ? {style: 'multi', selector: 'td.select-checkbox'} : false
+            select: mayEdit ? undefined : false,
+            createdRow: function(tr, row) {
+                if (mayEdit && row.id === null) {
+                    tr.title = poolsCard.attr('data-no-record-hint');
+                }
+            }
         });
-        // Select All ticks each row, also the one with no checkbox.
+        // The own folder of the node can have no record: nothing to edit or
+        // remove. A click and Select All leave it unselected.
         table.on('select.dt', function() {
             table.rows(function(index, row) {
                 return row.id === null;

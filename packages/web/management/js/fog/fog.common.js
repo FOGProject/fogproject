@@ -3815,7 +3815,7 @@ $.registerCreateAndAssociate = function(slug, table, opts) {
 // column menu to fight it. The move handles and arrows are ordering handles,
 // not actions, so they are exempt from R2 too. The actions on the rows are
 // not: the Action select edits a field, and removing is Remove selected under
-// the rows, which asks once for every checked row.
+// the rows, which asks once for every selected row.
 //
 // Nothing is written until Save. A change is a field on the row's data object:
 //   st      the Action the row will have: '' (inherit), 'present', 'absent'
@@ -3965,15 +3965,14 @@ $.registerSoftwareGrid = function(opts) {
     updateDirty();
   }
 
-  // The Remove selected button is live while any row is checked.
+  // Only a link of this page can be removed, and once.
+  function removable(r) {
+    return r.linked && !r.unlink;
+  }
+
+  // The Remove selected button is live while any row is selected.
   function updateBulk() {
-    var any = false;
-    dt.rows().data().each(function(r) {
-      if (r.sel) {
-        any = true;
-      }
-    });
-    removeSelBtn.prop('disabled', !any);
+    removeSelBtn.prop('disabled', dt.rows({selected: true}).count() < 1);
   }
 
   // Redraws every row after a change that spans rows.
@@ -4006,18 +4005,6 @@ $.registerSoftwareGrid = function(opts) {
 
   columns = [
     {
-      data: null,
-      defaultContent: '',
-      width: '2em',
-      render: function(d, type, r) {
-        if (type !== 'display' || !canEdit || !r.linked || r.unlink) {
-          return '';
-        }
-        return '<input type="checkbox" class="form-check-input sw-sel"'
-          + (r.sel ? ' checked' : '') + '>';
-      }
-    },
-    {
       data: 'pos',
       width: '8em',
       render: function(d, type, r) {
@@ -4029,7 +4016,7 @@ $.registerSoftwareGrid = function(opts) {
         }
         var html = '';
         if (canEdit && !r.unlink) {
-          html += '<i class="fas fa-grip-vertical text-muted me-1" title="'
+          html += '<i class="fas fa-grip-vertical text-muted me-1 px-1 sw-handle" title="'
             + $.escapeHtml(i18n.dragTitle) + '"></i>';
         }
         html += '<span class="sw-num"></span>';
@@ -4134,7 +4121,9 @@ $.registerSoftwareGrid = function(opts) {
     // Rows are ordered by their position and by nothing else: RowReorder
     // writes the new position into 'pos' and redraws, so the table has to sort
     // on it. No column is orderable, so no header click can fight that.
-    orderFixed: [[1, 'asc']],
+    orderFixed: [[0, 'asc']],
+    // A click on a row selects it, as in every list.
+    select: canEdit ? {style: 'multi+shift', info: false} : false,
     columnDefs: [{orderable: false, targets: '_all'}],
     // No default order on top of orderFixed: it would sort column 0 too.
     order: [],
@@ -4151,21 +4140,13 @@ $.registerSoftwareGrid = function(opts) {
     language: {emptyTable: i18n.empty},
     rowReorder: canEdit ? {
       dataSrc: 'pos',
-      selector: 'td.sw-handle',
-      // The up/down buttons live in the handle cell. RowReorder tests the
-      // clicked element itself ($(target).is(...)), and a click on a button
-      // lands on its <i> icon, so the icon has to be excluded too, or the
-      // mousedown starts a drag and the button never moves the row.
-      excludedChildren: 'a, a *, button, button *',
+      // Only the grip icon. RowReorder takes the mouse press of its handle, so
+      // a cell that is the handle gets no click and cannot select its row.
+      // The icon is only on a linked row that is not marked for removal.
+      selector: '.sw-handle',
       update: true
     } : false,
     rowCallback: function(tr, r) {
-      // The handle exists only on a linked row that is not marked for
-      // removal. An inherited row has none, so it cannot be picked up.
-      $(tr).children('td:nth-child(2)').toggleClass(
-        'sw-handle',
-        canEdit && r.linked && !r.unlink
-      );
       $(tr).toggleClass('text-muted text-decoration-line-through', !!r.unlink);
     },
     drawCallback: function() {
@@ -4316,8 +4297,18 @@ $.registerSoftwareGrid = function(opts) {
       redrawRow(tr);
     });
 
-    grid.on('change', 'input.sw-sel', function() {
-      dt.row($(this).closest('tr')).data().sel = this.checked;
+    // The Action, the arrows and Undo do their own work. A row that says why
+    // it is not a link of this page has nothing to remove.
+    grid.on('user-select.dt', function(e, table, type, cell, click) {
+      if ($(click.target).closest('a, button, select').length || !removable(dt.row(cell.index().row).data())) {
+        e.preventDefault();
+      }
+    });
+    grid.on('select.dt deselect.dt', function() {
+      // Shift selects all the rows between two clicks.
+      dt.rows(function(i, r) {
+        return !removable(r);
+      }, {selected: true}).deselect();
       updateBulk();
     });
 
@@ -4330,7 +4321,7 @@ $.registerSoftwareGrid = function(opts) {
     });
 
     // Remove selected asks what should happen: uninstall, or stop managing.
-    // It asks about every checked row, and the answer applies to all of them.
+    // It asks about every selected row, and the answer applies to all of them.
     function askRemove(rows) {
       var names = $.map(rows, function(r) {
         return r.name;
@@ -4356,8 +4347,8 @@ $.registerSoftwareGrid = function(opts) {
     }
     removeSelBtn.on('click', function() {
       var rows = [];
-      dt.rows({order: 'applied'}).data().each(function(r) {
-        if (r.sel && r.linked && !r.unlink) {
+      dt.rows({order: 'applied', selected: true}).data().each(function(r) {
+        if (removable(r)) {
           rows.push(r);
         }
       });
@@ -4365,13 +4356,13 @@ $.registerSoftwareGrid = function(opts) {
         askRemove(rows);
       }
     });
-    // Applies the answer to the rows asked about, and clears their checks.
+    // Applies the answer to the rows asked about, and clears the selection.
     function answerRemove(apply) {
       $.each(removing, function(i, r) {
         apply(r);
-        r.sel = false;
       });
       removing = [];
+      dt.rows().deselect();
       $.hideModal(removeModal);
       redrawAll();
     }
@@ -6158,6 +6149,58 @@ $.cachedScript = function(url, options) {
   // Return the jqXHR object so we can chain callbacks
   return $.ajax(options);
 };
+/**
+ * Copy a text to the clipboard.
+ *
+ * @param {string} text the text
+ *
+ * @return {Promise} rejected when the browser does not copy
+ */
+$.copyText = function(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text);
+  }
+  // A FOG page is often on plain HTTP, and has no Clipboard API there. Inside
+  // an open dialog: Bootstrap keeps the focus in there.
+  var before = document.activeElement,
+    field = $('<textarea class="visually-hidden" readonly></textarea>')
+      .val(text)
+      .appendTo($(before).closest('.modal')[0] || document.body),
+    copied = false;
+  field[0].select();
+  try {
+    copied = document.execCommand('copy');
+  } catch (e) {
+    copied = false;
+  }
+  field.remove();
+  before.focus();
+  return copied ? Promise.resolve() : Promise.reject(new Error('copy'));
+};
+// The Copy button of a block of code (FOGPageRender::codeBlock()). On the
+// document, so that a block that comes later has it too.
+$(document).on('click', '.fog-code-copy', function() {
+  var button = $(this),
+    label = button.find('span'),
+    code = button.siblings('pre').find('code')[0];
+  if (!button.data('label')) {
+    button.data('label', label.text());
+  }
+  function say(what) {
+    label.text(button.attr(what));
+    clearTimeout(button.data('back'));
+    button.data('back', setTimeout(function() {
+      label.text(button.data('label'));
+    }, 2000));
+  }
+  $.copyText(code.textContent).then(function() {
+    say('data-copied');
+  }, function() {
+    // The person copies the marked code by hand.
+    window.getSelection().selectAllChildren(code);
+    say('data-copy-failed');
+  });
+});
 $.finishConfirmDelete = function(modal) {
   $.hideModal(modal);
 };
@@ -7749,7 +7792,8 @@ function fogOnDetailsControl(dt, cell, event) {
 function fogDetailsControl() {
   // Every table asks before a click selects.
   $(document).on('user-select.dt', function(e, dt, type, cell, click) {
-    if (fogOnDetailsControl(dt, cell.node(), click)) {
+    // The Copy button of a command in a row copies, and only that.
+    if ($(click.target).closest('.fog-code-copy').length || fogOnDetailsControl(dt, cell.node(), click)) {
       e.preventDefault();
     }
   });

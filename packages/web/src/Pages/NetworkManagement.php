@@ -4389,22 +4389,22 @@ class NetworkManagement extends FOGPage
             )
         ) . '</p>'
             . '<p>' . $e(_('Cisco IOS, on the interface of the client network:'))
-            . '</p><pre><code>' . $e(
+            . '</p>' . self::codeBlock(
                 'interface Vlan10' . "\n"
                 . ' ip helper-address ' . $fogIpText
-            ) . '</code></pre>'
-            . '<p>' . $e(_('Juniper:')) . '</p><pre><code>' . $e(
+            )
+            . '<p>' . $e(_('Juniper:')) . '</p>' . self::codeBlock(
                 'set forwarding-options dhcp-relay server-group FOG '
                 . $fogIpText . "\n"
                 . 'set forwarding-options dhcp-relay group CLIENTS '
                 . 'active-server-group FOG' . "\n"
                 . 'set forwarding-options dhcp-relay group CLIENTS '
                 . 'interface <client-interface>'
-            ) . '</code></pre>'
+            )
             . '<p>' . $e(_('Linux, with isc-dhcp-relay:')) . '</p>'
-            . '<pre><code>' . $e(
+            . self::codeBlock(
                 'dhcrelay -i <client-interface> ' . $fogIpText
-            ) . '</code></pre>'
+            )
             . '<p>' . $e(
                 _('The firewall of this server must allow UDP port 67 from '
                     . 'the relay. The installer opens it when FOG serves DHCP.')
@@ -4466,12 +4466,12 @@ class NetworkManagement extends FOGPage
                 ) . '</p>';
             } else {
                 $tftp .= '<details class="mb-2"><summary>'
-                    . $e(_('ISC dhcpd example')) . '</summary><pre><code>'
-                    . $e(DhcpBootOptions::iscExample($fogIp, $files))
-                    . '</code></pre></details><details class="mb-2"><summary>'
-                    . $e(_('dnsmasq ProxyDHCP example')) . '</summary><pre><code>'
-                    . $e(DhcpBootOptions::dnsmasqExample($fogIp, $files))
-                    . '</code></pre></details>';
+                    . $e(_('ISC dhcpd example')) . '</summary>'
+                    . self::codeBlock(DhcpBootOptions::iscExample($fogIp, $files))
+                    . '</details><details class="mb-2"><summary>'
+                    . $e(_('dnsmasq ProxyDHCP example')) . '</summary>'
+                    . self::codeBlock(DhcpBootOptions::dnsmasqExample($fogIp, $files))
+                    . '</details>';
             }
         } else {
             $tftp .= '<p class="mt-2">' . $e(

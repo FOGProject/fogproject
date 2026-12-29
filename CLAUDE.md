@@ -912,7 +912,12 @@ These can be plain: a table with a fixed few label and value rows, a form, a
 matrix of checkboxes, a small table in a dialog or in an Overview pane, and a
 child row.
 
-Code of several lines on a page is `<pre><code>`.
+A block of code or a command to copy is `FOGPageRender::codeBlock()`, which adds
+the Copy button. A page never writes `<pre><code>` by hand
+(`tests/code-blocks-have-copy.test.sh`).
+
+A click anywhere on a row selects it. Never add a checkbox column. A row that
+opens something has an arrow for it.
 
 ### Create-and-associate on association tabs
 

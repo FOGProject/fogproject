@@ -278,7 +278,7 @@ foreach ([
     $t->check(
         "$label: the badge, the sentence, and the command if there is one: $state",
         0 === strpos($state, '<span class="badge text-bg-' . $color . '">' . $badge . '</span>')
-        && $has($text, $sentence) && ('' === $command ? !$has($state, '<code') : $has($text, '">' . $command . '</code>'))
+        && $has($text, $sentence) && ('' === $command ? !$has($state, '<code') : $has($text, '<div class="fog-code">', '<code>' . $command . '</code>'))
     );
     $commands = html_entity_decode((string)($answer['commands'] ?? ''), ENT_QUOTES);
     $is("$label: has the second card the command of this folder", 0 !== strpos($label, 'disabled'), $has($commands, $make));
@@ -345,8 +345,8 @@ $tab = $render();
 $shown = $view($tab);
 $t->check('view only: the rows, the last state and its time', 2 === count($shown['rows']) && $has($shown['rows'][1]['state'], 'Ready') && $has($shown['at'], 'Read at'));
 $t->check(
-    'view only: no button, no modal, and the script knows it',
-    !$has($tab, '<button') && !$has($tab, 'modal') && $has($tab, 'data-may-edit="0"', 'data-may-all="0"')
+    'view only: no button but Copy, no modal, and the script knows it',
+    !preg_match('#<button(?![^>]*fog-code-copy)#', $tab) && !$has($tab, 'modal') && $has($tab, 'data-may-edit="0"', 'data-may-all="0"')
     && !isset($shown['rows'][1]['edit'])
 );
 $is('view only: each forged POST is refused', [array_fill_keys(SPP_SUBS, 403), true], $refused(SPP_SUBS));

@@ -447,15 +447,10 @@
         }, 1500);
       },
       text = failText.text();
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done);
-      return;
-    }
-    var area = $('<textarea>').val(text).appendTo(failModal);
-    area[0].select();
-    document.execCommand('copy');
-    area.remove();
-    done();
+    // When the browser does not copy: mark the text for Ctrl+C.
+    $.copyText(text).then(done, function() {
+      window.getSelection().selectAllChildren(failText[0]);
+    });
   });
 
   // Retry incomplete hosts (#2259). The button opens a list of the hosts

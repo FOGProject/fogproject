@@ -1560,13 +1560,10 @@
         btn.text(tokenText('copy'));
       }, 2000);
     }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done);
-      return;
-    }
-    // No clipboard API (a page that is not secure): select the box for Ctrl+C.
-    tokenValue.trigger('focus').trigger('select');
-    done();
+    // When the browser does not copy: select the box for Ctrl+C.
+    $.copyText(text).then(done, function() {
+      tokenValue.trigger('focus').trigger('select');
+    });
   });
 
   $(window).on('pagehide', clearToken);

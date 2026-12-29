@@ -1637,12 +1637,12 @@ class FOGConfigurationPage extends FOGPage
             . 'certificates -- and only that. The root fog-client pins is left '
             . 'alone, so no client re-enrolls.'
         ) . '</p>';
-        $body .= '<pre><code>' . \Initiator::e(
+        $body .= self::codeBlock(
             './installfog.sh --external-ca \\
     --web-ca-cert /path/to/intermediate.pem \\
     --web-ca-key  /path/to/intermediate.key \\
     --web-ca-root /path/to/root.pem'
-        ) . '</code></pre>';
+        );
         $body .= '<p><strong>' . _('Not offered here, on purpose')
             . '</strong></p>';
         $body .= '<p>' . _(
@@ -1669,9 +1669,9 @@ class FOGConfigurationPage extends FOGPage
                 . 'of this web application but not from a compromise of the '
                 . 'machine. Moving it to a vault is a separate step:'
             ) . '</p>';
-            $body .= '<pre><code>' . \Initiator::e(
+            $body .= self::codeBlock(
                 FOG_BASE_DIR . '/bin/fog-offline-ca-key /mnt/vault'
-            ) . '</code></pre>';
+            );
             $body .= '<p>' . _(
                 'Nothing needs it day to day. Restore it only to issue a new '
                 . 'intermediate, or a certificate for a new storage node.'

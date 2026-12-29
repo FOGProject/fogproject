@@ -141,25 +141,6 @@
                     select(index, line);
                 });
         }
-        // Copies text. navigator.clipboard needs a secure page, and a FOG
-        // server is often reached over plain HTTP, so execCommand backs it.
-        function copyText(text) {
-            if (navigator.clipboard && window.isSecureContext) {
-                return navigator.clipboard.writeText(text);
-            }
-            var temp = $('<textarea class="visually-hidden" readonly></textarea>')
-                .val(text)
-                .appendTo(document.body);
-            temp[0].select();
-            var ok = false;
-            try {
-                ok = document.execCommand('copy');
-            } catch (e) {
-                ok = false;
-            }
-            temp.remove();
-            return ok ? $.Deferred().resolve().promise() : $.Deferred().reject().promise();
-        }
         // The replacements a warning suggests (#2445), each with its label
         // and a Copy button. Never applied to the script: the
         // administrator pastes what fits.
@@ -176,7 +157,7 @@
                 copyBtn.on('click', function(e) {
                     e.preventDefault();
                     e.stopPropagation();
-                    $.when(copyText(fix.text)).then(function() {
+                    $.copyText(fix.text).then(function() {
                         copyBtn.find('span').text(i18n.copied);
                     }, function() {
                         copyBtn.find('span').text(i18n.copyFailed);
