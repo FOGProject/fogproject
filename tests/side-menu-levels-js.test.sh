@@ -142,6 +142,18 @@ const open = async (page = {}) => {
   check('a click on the open Images goes to the Overview', [['Images'], ['Images', '?node=image&sub=overview']],
     [tab.areas(), tab.marked()]);
 
+  // ----- a new tab or window: the click stays with the browser
+  tab = await open();
+  for (const key of ['ctrlKey', 'metaKey', 'shiftKey']) {
+    for (const link of [tab.row('Hosts').children[0], tab.win.document.querySelector('.ajax-page-link[href$="?node=image&sub=list"]')]) {
+      const click = new tab.win.MouseEvent('click', { bubbles: true, cancelable: true, [key]: true });
+      link.dispatchEvent(click);
+      await animation();
+      check(key + ' and a click on ' + link.search + ' changes nothing here', [false, [], []],
+        [click.defaultPrevented, tab.loads, tab.areas()]);
+    }
+  }
+
   // ----- arrows, and the rows that are one button
   tab = await open();
   tab.arrow('Hosts');

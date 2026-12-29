@@ -10484,9 +10484,15 @@ $(document)
     doPageLoad(target, targetElement, false);
   };
 
+  // Ctrl, Cmd or Shift with a click: the browser opens a new tab or window.
+  function opensElsewhere(event){
+    return event.ctrlKey || event.metaKey || event.shiftKey;
+  }
+
   // Delegated so links injected after page load (e.g. plugin items swapped
   // into the sidebar on install/activate) still navigate via AJAX.
   $(document).on('click', '.ajax-page-link', function(event){
+    if(opensElsewhere(event)) return;
     event.preventDefault();
     var targetElement = $(this);
     var target = targetElement.attr('href');
@@ -10802,12 +10808,13 @@ $(document)
   document.addEventListener('click', function(event){
     var name = event.target.closest && event.target.closest('.fog-menu-name');
     if(!name) return;
-    event.preventDefault();
     event.stopPropagation();
     // The click does not get to Bootstrap, which closes an open menu on it.
     $('[data-bs-toggle="dropdown"].show').each(function(){
       bootstrap.Dropdown.getOrCreateInstance(this).hide();
     });
+    if(opensElsewhere(event)) return;
+    event.preventDefault();
     var list = $(name).closest('.nav-item').addClass('menu-open')
       .children('.nav-treeview').removeAttr('style');
     fogSideMenuSyncArrows();
