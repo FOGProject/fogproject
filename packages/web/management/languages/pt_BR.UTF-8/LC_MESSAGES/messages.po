@@ -17861,6 +17861,9 @@ msgstr "Nome Storage Node"
 msgid "Storage Node created successfully"
 msgstr "Nó de Armazenamento Criado"
 
+msgid "Storage Node did not return boot file information"
+msgstr ""
+
 #, fuzzy
 msgid "Storage Node is currently unavailable"
 msgstr "Nenhum de hash disponíveis"

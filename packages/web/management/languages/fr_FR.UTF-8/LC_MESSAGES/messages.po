@@ -16563,6 +16563,9 @@ msgstr "Nœud de stockage ajouté !"
 msgid "Storage Node created successfully"
 msgstr "Nœud de stockage créé avec succès"
 
+msgid "Storage Node did not return boot file information"
+msgstr ""
+
 msgid "Storage Node is currently unavailable"
 msgstr "Le nœud de stockage est actuellement indisponible."
 

@@ -17628,6 +17628,9 @@ msgstr "Nodo di archiviazione aggiunto!"
 msgid "Storage Node created successfully"
 msgstr "Nodo di archiviazione creato con successo"
 
+msgid "Storage Node did not return boot file information"
+msgstr ""
+
 #, fuzzy
 msgid "Storage Node is currently unavailable"
 msgstr "Percorso non disponibile"

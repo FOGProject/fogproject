@@ -32,6 +32,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\VersionLabel;
 
 /**
  * Displays the storage node information.
@@ -1897,7 +1898,7 @@ class StorageNodeManagement extends FOGPage
         echo '<div class="card">';
         echo '<div class="card-body">';
         if (!$this->obj->get('online')) {
-            echo $this->obj->get('name');
+            echo \Initiator::e($this->obj->get('name'));
             echo ' ';
             echo _('is not currently online');
         } else {
@@ -1911,22 +1912,89 @@ class StorageNodeManagement extends FOGPage
                 ),
                 FILTER_SANITIZE_URL
             );
-            $data = ['ko' => 1];
-            $res = self::$FOGURLRequests->process(
-                $url,
-                'POST',
-                $data,
-                false,
-                false,
-                false,
-                false,
-                false
-            );
-            $res = array_shift($res);
-            echo $res;
+            // The JSON form: the node sends data, and this server draws it. The
+            // node keeps the HTML form (ko=1) for a server that is older.
+            $res = self::$FOGURLRequests->process($url);
+            echo self::_nodeVersionHtml((string)array_shift($res));
         }
         echo '</div>';
         echo '</div>';
+    }
+    /**
+     * The version and the boot files that a node reports, as HTML.
+     *
+     * The same table as fog.about.home.js draws. Each value is from another
+     * machine, so each one is escaped.
+     *
+     * @param string $answer What status/kernelvers.php of the node answered.
+     *
+     * @return string
+     */
+    private static function _nodeVersionHtml(string $answer): string
+    {
+        $data = json_decode($answer, true);
+        if (!is_array($data) || !is_array($data['rows'] ?? null)) {
+            return '<div class="alert alert-warning">'
+                . _('Storage Node did not return boot file information')
+                . '</div>';
+        }
+        $text = static function ($value): string {
+            return is_scalar($value) ? (string)$value : '';
+        };
+        // A node on an older release sends node_vers alone.
+        $label = $text($data['node_label'] ?? '') ?: $text($data['node_vers'] ?? '');
+        $commit = $text($data['node_build']['commit'] ?? '');
+        $date = $text($data['node_build']['date'] ?? '');
+        $time = '' !== $date ? (string)strtotime($date . ' UTC') : '';
+        $html = '<div class="card">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . _('Node Version') . '</h4>'
+            . '</div>'
+            . '<div class="card-body">'
+            . (
+                '' !== $commit ?
+                VersionLabel::html($label, '', $commit, $time) :
+                \Initiator::e($label)
+            )
+            . '</div>'
+            . '</div>'
+            . '<div class="card">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . _('Boot Files') . '</h4>'
+            . '</div>'
+            . '<div class="card-body">';
+        if (!count($data['rows'])) {
+            return $html
+                . '<div class="alert alert-warning">'
+                . _('No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR.')
+                . '</div></div></div>';
+        }
+        $html .= '<table class="table table-striped"><tbody><tr>'
+            . '<th>' . _('File') . '</th>'
+            . '<th>' . _('Role') . '</th>'
+            . '<th>' . _('Version') . '</th>'
+            . '<th>' . _('FOS Release') . '</th>'
+            . '<th>' . _('Installed Date') . '</th>'
+            . '</tr>';
+        foreach ($data['rows'] as $row) {
+            $cell = static function (string $key) use ($row, $text): string {
+                return \Initiator::e($text($row[$key] ?? ''));
+            };
+            $html .= '<tr>'
+                . '<td>' . $cell('name') . '</td>'
+                . '<td>' . ($cell('role_label') ?: $cell('role')) . '</td>'
+                . '<td>' . (
+                    $cell('version') ?:
+                    '<span class="text-muted">' . _('not readable') . '</span>'
+                ) . '</td>'
+                . '<td>' . (
+                    $cell('release') ?:
+                    '<span class="text-muted">' . $cell('note') . '</span>'
+                ) . '</td>'
+                . '<td>' . $cell('installed') . '</td>'
+                . '</tr>';
+        }
+        return $html . '</tbody></table></div></div>';
     }
     /**
      * The node's extra addresses (#2152).

@@ -17880,6 +17880,9 @@ msgstr "Speicherknoten hinzugefügt"
 msgid "Storage Node created successfully"
 msgstr "Speicherknoten erfolgreich erstellt"
 
+msgid "Storage Node did not return boot file information"
+msgstr ""
+
 #, fuzzy
 msgid "Storage Node is currently unavailable"
 msgstr "Pfad ist nicht verfügbar"
