@@ -612,7 +612,8 @@ $t->check('and the next pass, one second later, clears it', !$iv->isRequested(1,
 
 // ImageIntegrity::request(), its real statement: it creates the row a node
 // lacks, sets the others, and stamps the request time. It also drops the
-// message and the failure list of the last result, so Pending shows neither.
+// message of the last result. The failure list stays in the row for
+// sourceFailed(); rows() does not show it under Pending.
 $pdo->exec(
     'UPDATE `imageVerifications` SET `ivMessage` = \'1 problem found.\', '
     . '`ivFailures` = \'{"count":1,"items":[{"path":"d1p1.img","problem":"checksum"}]}\' '
@@ -624,8 +625,8 @@ $cleared = $pdo->query(
     . 'WHERE `ivImageID` = 2 AND `ivNodeID` = 5'
 )->fetch(\PDO::FETCH_ASSOC);
 $t->check(
-    'request() clears the message and the failure list of the last result',
-    '' === $cleared['ivMessage'] && 1 === (int)$cleared['nofail']
+    'request() clears the message of the last result and keeps its failure list',
+    '' === $cleared['ivMessage'] && 0 === (int)$cleared['nofail']
 );
 $rows = $pdo->query(
     'SELECT CONCAT(`ivImageID`,"|",`ivNodeID`) AS k,`ivState`,`ivRequested`,`ivRequestedAt` IS NOT NULL AS stamped '
@@ -749,6 +750,80 @@ $pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\' WHERE `ivIm
 $t->check(
     'sourceFailed() is false for a verified row at the current generation',
     false === $iv->sourceFailed(2, 5, 4)
+);
+// A Failed copy that waits for a new check is still no source: Pending says
+// nothing good about its files.
+$failedAgain = function () use ($pdo) {
+    $pdo->exec(
+        'UPDATE `imageVerifications` SET `ivState` = \'failed\', `ivGeneration` = 4, `ivRepairAt` = NULL,'
+        . ' `ivFailures` = \'{"count":1,"items":[{"path":"d1p1.img","problem":"checksum"}]}\''
+        . ' WHERE `ivImageID` = 2 AND `ivNodeID` = 5'
+    );
+};
+$sourceState = function () use ($pdo) {
+    return (string)$pdo->query(
+        'SELECT `ivState` FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 5'
+    )->fetchColumn();
+};
+foreach ([
+    'a replicator mark that counts no attempt' => function () use ($iv) {
+        $iv->markRepairing(2, 5, 4, false);
+    },
+    'a replicator mark that counts an attempt' => function () use ($iv) {
+        $iv->markRepairing(2, 5, 4, true);
+    },
+    'a request for a check' => function () {
+        \FOG\Util\ImageIntegrity::request(2);
+    },
+    'a pull that failed with no list, and a request for a check' => function () use ($iv) {
+        $iv->record(2, 5, ['generation' => 4, 'state' => 'failed', 'failures' => null]);
+        \FOG\Util\ImageIntegrity::request(2);
+    }
+] as $what => $mark) {
+    $failedAgain();
+    $mark();
+    $mark();
+    $t->check(
+        'sourceFailed() stays true after ' . $what . ' made the failed copy Pending',
+        'pending' === $sourceState() && true === $iv->sourceFailed(2, 5, 4)
+    );
+}
+foreach (['unavailable', 'notverified'] as $state) {
+    $failedAgain();
+    \FOG\Util\ImageIntegrity::request(2);
+    $iv->record(2, 5, ['generation' => 4, 'state' => $state, 'failures' => null, 'message' => '']);
+    $t->check(
+        "sourceFailed() stays true after a check that could not tell ($state)",
+        $state === $sourceState() && true === $iv->sourceFailed(2, 5, 4)
+    );
+    $iv->record(2, 5, ['generation' => 5, 'state' => $state, 'failures' => null, 'message' => '']);
+    $t->check(
+        "and that check at a new capture ends it ($state)",
+        false === $iv->sourceFailed(2, 5, 5)
+    );
+}
+$failedAgain();
+$iv->record(2, 5, ['generation' => 4, 'state' => 'verified', 'failures' => null]);
+$t->check(
+    'sourceFailed() is false once a check passed',
+    'verified' === $sourceState() && false === $iv->sourceFailed(2, 5, 4)
+);
+$iv->markRepairing(2, 5, 4, false);
+$t->check(
+    'sourceFailed() is false for a Pending copy that did not fail',
+    'pending' === $sourceState() && false === $iv->sourceFailed(2, 5, 4)
+);
+foreach ([false, true] as $count) {
+    $failedAgain();
+    $iv->markRepairing(2, 5, 5, $count);
+    $t->check(
+        'a new capture is not held by the failure of the old one, count ' . (int)$count,
+        'pending' === $sourceState() && false === $iv->sourceFailed(2, 5, 5)
+    );
+}
+$pdo->exec(
+    'UPDATE `imageVerifications` SET `ivState` = \'verified\', `ivGeneration` = 4, `ivRequested` = 0,'
+    . ' `ivRepairAt` = NULL, `ivRepairAttempts` = 0, `ivFailures` = NULL WHERE `ivImageID` = 2'
 );
 
 // ---------------------------------------------------------------------------

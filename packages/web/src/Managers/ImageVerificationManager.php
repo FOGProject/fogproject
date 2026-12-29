@@ -112,10 +112,14 @@ class ImageVerificationManager extends FOGManagerController
         return (int)$st->fetchColumn();
     }
     /**
-     * Is the stored state of this image on this node Failed at this generation?
+     * Did this image on this node fail its last check at this generation?
      *
-     * Only the stored state 'failed' at the image's current generation counts.
-     * Stale, Expired, Not Verified, Unavailable and no row all answer false,
+     * The stored state 'failed' at the image's current generation counts. So
+     * does any later state but 'verified' while the row still has the
+     * failures of that check: the replicator marked the copy
+     * (markRepairing()), a person asked for a check
+     * (ImageIntegrity::request()), or a check could not read the files
+     * (record()). No check has passed since. With no such failures, Stale, Expired, Not Verified, Unavailable and no row all answer false,
      * so nothing changes where FOGImageVerify has not recorded Failed. The
      * replicator asks this of its own (source) node before it copies anything.
      *
@@ -130,13 +134,15 @@ class ImageVerificationManager extends FOGManagerController
         $st = self::$DB->link()->prepare(
             'SELECT 1 FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
-            . ' AND `ivState` = ? AND `ivGeneration` = ?'
+            . ' AND `ivGeneration` = ?'
+            . ' AND (`ivState` = ? OR (`ivState` <> ? AND `ivFailures` IS NOT NULL))'
         );
         $st->execute([
             (int)$imageID,
             (int)$nodeID,
+            (int)$generation,
             ImageIntegrity::FAILED,
-            (int)$generation
+            ImageIntegrity::VERIFIED
         ]);
         return false !== $st->fetchColumn();
     }
@@ -248,12 +254,34 @@ class ImageVerificationManager extends FOGManagerController
         ) {
             $upd[] = '`ivRepairAt` = IF(`ivGeneration` <> VALUES(`ivGeneration`), NULL, `ivRepairAt`)';
         }
+        // A failure is known until a check passes or a new capture comes
+        // (sourceFailed()). A check that could not tell (Unavailable, Not
+        // Verified) says nothing about it, so it keeps the list. Before the
+        // ivGeneration assignment, as above.
+        $state = $values['state'] ?? null;
+        $keepFailures = array_key_exists('failures', $values)
+            && null !== $state
+            && !in_array($state, [ImageIntegrity::VERIFIED, ImageIntegrity::FAILED], true);
+        if ($keepFailures && array_key_exists('generation', $values)) {
+            $upd[] = '`ivFailures` = IF(`ivGeneration` = VALUES(`ivGeneration`), `ivFailures`, VALUES(`ivFailures`))';
+        }
+        // Failed with no list of problems (a pull that stopped) is a failure
+        // too.
+        if (ImageIntegrity::FAILED === $state
+            && array_key_exists('failures', $values)
+            && null === $values['failures']
+        ) {
+            $values['failures'] = '{"count":0,"items":[]}';
+        }
         foreach (self::COLUMNS as $name => $column) {
             if (!array_key_exists($name, $values)) {
                 continue;
             }
             $cols[] = '`' . $column . '`';
             $args[] = $values[$name];
+            if ('failures' === $name && $keepFailures) {
+                continue;
+            }
             if (null === $unlessRepairedAfter) {
                 $upd[] = '`' . $column . '` = VALUES(`' . $column . '`)';
                 continue;
@@ -446,6 +474,10 @@ class ImageVerificationManager extends FOGManagerController
      *    it, so the window closes and a Failed result can be recorded;
      *    after that the next mark is a repair, and the cap bounds them.
      *
+     * The list of failures stays, so a Failed copy is still no source for the
+     * replicator (sourceFailed()). A mark at a new generation clears it: it
+     * describes the old capture.
+     *
      * With $count false (IMAGEVERIFYREPAIR off) no limit of attempts applies.
      * The mark is never a repair: ivRepairAttempts is 0, and a window at the
      * image's generation always stays. A window that moved on each cycle
@@ -560,6 +592,9 @@ class ImageVerificationManager extends FOGManagerController
                     . ' AND `ivGeneration` = ?, `ivRepairAt`, NOW()),';
                 $attempts = ' `ivRepairAttempts` = 0, `ivGeneration` = ?,';
             }
+            // Before ivGeneration is assigned, so this reads the row's own.
+            $window = ' `ivFailures` = IF(`ivGeneration` = ?, `ivFailures`, NULL),'
+                . $window;
             // Every placeholder after id and node is the generation: one in
             // VALUES, then each one in the UPDATE. Counted from the SQL, so
             // an edit to a fragment cannot leave the list out of step.

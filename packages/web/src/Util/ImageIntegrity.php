@@ -483,7 +483,9 @@ class ImageIntegrity extends FOGBase
         );
         $failures = [];
         $failureCount = 0;
-        if ($hasRow) {
+        // Under another state than Failed the list is of an earlier check: it
+        // is kept for ImageVerificationManager::sourceFailed().
+        if ($hasRow && self::FAILED === (string)$row['state']) {
             list($failureCount, $failures) = self::decodeFailures(
                 (string)$row['failures']
             );
@@ -513,7 +515,7 @@ class ImageIntegrity extends FOGBase
             'duration' => $hasRow ? (int)$row['duration'] : 0,
             'failureCount' => $failureCount,
             'failures' => $failures,
-            'message' => $hasRow ? (string)$row['message'] : ''
+            'message' => $hasRow && self::PENDING !== $state ? (string)$row['message'] : ''
         ];
         // The viewer's date and time format (#3154), for the page and the
         // report. The values above stay 'Y-m-d H:i:s'; REST carries only
@@ -716,14 +718,16 @@ class ImageIntegrity extends FOGBase
             . 'WHERE `imageGroupAssoc`.`igaImageID` = :imagematch '
             . 'AND `nfsGroupMembers`.`ngmIsEnabled` = 1 '
             . 'GROUP BY `nfsGroupMembers`.`ngmID` '
-            // The message and the failure list belong to the last result. A
-            // Pending row that kept them showed an old note or an old file
-            // list under Pending. lastAttempt and duration stay: they are
-            // facts about the last run, which Last Attempt still names.
+            // The message belongs to the last result: a Pending row that
+            // kept it showed an old note. The failure list stays, because a
+            // copy that failed is no source for the replicator until a check
+            // passes (ImageVerificationManager::sourceFailed()). _shape()
+            // shows it under Failed only. lastAttempt and duration stay:
+            // they are facts about the last run, which Last Attempt still
+            // names.
             . 'ON DUPLICATE KEY UPDATE `ivState` = :pendingagain, '
             . '`ivRequested` = ' . self::REQUESTED
-            . ', `ivRequestedAt` = NOW(), `ivMessage` = \'\', '
-            . '`ivFailures` = NULL',
+            . ', `ivRequestedAt` = NOW(), `ivMessage` = \'\'',
             [],
             [
                 ':image' => (int)$imageID,
