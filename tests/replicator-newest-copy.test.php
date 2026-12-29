@@ -380,7 +380,8 @@ clearstatcache();
 /**
  * One pass of node 11 with these rows; every other copy is not verified.
  *
- * @param array $rows node id => [state, requested, last success generation].
+ * @param array $rows node id => [state, requested, last success generation,
+ *                    whether the row has the problems of a check].
  * @param int   $gen  The generation of the image.
  * @param int   $row  The generation of the rows.
  *
@@ -394,11 +395,14 @@ function verifiedPass(array $rows, $gen = 3, $row = 3)
         $ivm::$rows["7|$id"] = $rows[$id][0] ?? 'notverified';
         $ivm::$requested["7|$id"] = $rows[$id][1] ?? 0;
         $ivm::$lastSuccess["7|$id"] = $rows[$id][2] ?? 0;
+        if ($rows[$id][3] ?? false) {
+            $ivm::$failed["7|$id"] = $row;
+        }
     }
     $ivm::$generation = $row;
     \FOGTest\Rep::$gen = $gen;
     list($rep, $ftp) = runPass(11);
-    $ivm::$rows = $ivm::$requested = $ivm::$lastSuccess = [];
+    $ivm::$rows = $ivm::$requested = $ivm::$lastSuccess = $ivm::$failed = [];
     $ivm::$generation = 3;
     \FOGTest\Rep::$gen = 3;
     $deleted = [];
@@ -450,6 +454,8 @@ foreach ([
     '3t: the target cannot be read now and the source is verified' => [[11 => ['verified', 0, 3], 51 => $noRead, 12 => $noRead]],
     '3u: the target cannot be read now and a check is due' => [[51 => ['unavailable', $due, 3], 12 => ['unavailable', $due, 3]]],
     '3v: the target cannot be read now and was never verified at this generation' => [[51 => ['unavailable', 0, 2], 12 => ['unavailable', 0, 2]]],
+    '3w: after Verify now a target that was verified, and then a check found problems (#4341)' => [[51 => ['pending', $asked, 3, true], 12 => ['pending', $asked, 3, true]]],
+    '3x: the target cannot be read now, was verified, and then a check found problems (#4341)' => [[51 => ['unavailable', 0, 3, true], 12 => ['unavailable', 0, 3, true]]],
     '3n: after Verify now the target reads Failed' => [[11 => $wasGood, 51 => ['failed', 0, 3], 12 => ['failed', 0, 3]]],
     '3o: after Verify now the source has verified' => [[11 => ['verified', 0, 3], 51 => $wasGood, 12 => $wasGood]],
     '3p: a new capture after Verify now' => [[11 => ['pending', $asked, 2], 51 => ['pending', $asked, 2], 12 => ['pending', $asked, 2]], 3, 2],
