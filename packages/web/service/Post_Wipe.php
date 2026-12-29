@@ -12,6 +12,7 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Items\TaskState;
 use FOG\TaskHandling\BootToken;
 use FOG\TaskHandling\MaintenanceInventory;
 use FOG\TaskHandling\TaskQueue;
@@ -37,11 +38,13 @@ define('FOG_MACHINE_REQUEST', true);
 require '../commons/base.inc.php';
 $proof = (string)filter_input(INPUT_POST, BootToken::FIELD);
 $mac = (string)filter_input(INPUT_POST, 'mac');
-if ($proof !== '' && ($status = MaintenanceInventory::checkoutUnwritten($mac, $proof)) !== null) {
+// FOS had an update to do, or could not find out, and wrote nothing.
+$refused = 'refused' === filter_input(INPUT_POST, 'unwritten');
+if ($proof !== '' && ($status = MaintenanceInventory::checkoutUnwritten($mac, $proof, $refused)) !== null) {
     http_response_code($status);
     exit($status === 200 ? '##' : 'Firmware checkout was refused');
 }
-if ($proof !== '' && MaintenanceInventory::requestTask($mac, $proof, true)) {
+if ($proof !== '' && MaintenanceInventory::requestTask($mac, $proof, (int)TaskState::getCompleteState())) {
     exit('##');
 }
 (new TaskQueue())
