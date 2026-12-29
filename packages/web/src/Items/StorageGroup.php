@@ -18,6 +18,7 @@ use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FosScriptStore;
@@ -726,24 +727,100 @@ class StorageGroup extends FOGController
         return $best;
     }
     /**
-     * Adds nodes to this storage group
+     * Locks this group, its nodes and the given nodes until the COMMIT. A write
+     * that decides from these rows runs after the write of another request, and
+     * sees what that one wrote.
+     *
+     * @param int[] $nodeIDs nodes of any group
+     *
+     * @throws \PDOException
+     *
+     * @return array node ID => whether it is in this group
+     */
+    private function _lockNodes(array $nodeIDs): array
+    {
+        $id = (int)$this->get('id');
+        RowSnapshot::rows('SELECT `ngID` FROM `nfsGroups` WHERE `ngID` = :id FOR UPDATE', [':id' => $id]);
+        $nodes = [];
+        foreach (RowSnapshot::rows(
+            'SELECT `ngmID`, `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmGroupID` = :id'
+            . ' OR `ngmID` IN (' . implode(',', self::positiveIntIds($nodeIDs) ?: [0]) . ')'
+            . ' ORDER BY `ngmID` FOR UPDATE',
+            [':id' => $id]
+        ) as $row) {
+            $nodes[(int)$row['ngmID']] = (int)$row['ngmGroupID'] === $id;
+        }
+        return $nodes;
+    }
+    /**
+     * Adds nodes to this storage group, which moves them out of their own.
+     *
+     * A moved node arrives as a normal member, so the group never gets a second
+     * master, or a first one that nobody chose. One node alone that moves into an
+     * empty group keeps its flag: there is nothing that it can replace.
      *
      * @param array $addArray the nodes to add
+     *
+     * @throws \PDOException
      *
      * @return object
      */
     public function addNode($addArray)
     {
-        (new StorageNodeManager())
-            ->update(
-                ['id' => $addArray],
-                '',
-                ['storagegroupID' => $this->get('id')]
-            );
-        $this->loadAllnodes();
-        $this->loadEnabledNodes();
-        $this->loadUsedtasks();
+        self::$DB->retryTransaction(function () use ($addArray): void {
+            $nodes = $this->_lockNodes((array)$addArray);
+            $moved = array_keys($nodes, false, true);
+            if (!$moved) {
+                return;
+            }
+            $write = ['storagegroupID' => $this->get('id')];
+            if (count($nodes) > 1) {
+                $write['isMaster'] = '0';
+            }
+            (new StorageNodeManager())->update(['id' => $moved], '', $write);
+        });
+        // It can ask each node whether it answers, so not while the rows are locked.
+        $reload = function (): void {
+            $this->loadAllnodes();
+            $this->loadEnabledNodes();
+            $this->loadUsedtasks();
+        };
+        if (!PDODB::afterCommit($reload)) {
+            $reload();
+        }
         return $this;
+    }
+    /**
+     * Makes one node the only master of this group.
+     *
+     * @param string $nodeID the node as posted; '' leaves the group with no master
+     *
+     * @throws \InvalidArgumentException code 400 for a node that is not in this
+     *                                   group; nothing is changed then
+     * @throws \PDOException
+     *
+     * @return void
+     */
+    public function setMasterNode(string $nodeID): void
+    {
+        self::$DB->retryTransaction(function () use ($nodeID): void {
+            $members = array_keys($this->_lockNodes([]), true, true);
+            if ($nodeID && !in_array($nodeID, array_map('strval', $members), true)) {
+                throw new \InvalidArgumentException(
+                    _('This storage node is not in this storage group. Nothing was changed.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            $manager = new StorageNodeManager();
+            $manager->update(
+                ['storagegroupID' => $this->get('id'), 'isMaster' => '1'],
+                '',
+                ['isMaster' => '0']
+            );
+            if ($nodeID) {
+                $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
+            }
+        });
     }
     /**
      * Removes nodes from this storage group.

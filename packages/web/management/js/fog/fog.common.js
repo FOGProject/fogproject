@@ -2895,7 +2895,8 @@ $.registerGeneralTab = function(opts) {
 //   lockTitle - optional title. The checkbox of the row with the badge is then
 //               off, with this title, while another row is associated. It needs
 //               recordsAssociated in the answer of the list.
-//   note      - optional selector of a note that shows the name of that row.
+//   note      - optional selector of a note that shows the name of that row,
+//               while exactly one loaded row has the badge.
 // Returns the DataTable API instance.
 $.registerAssociationTab = function(opts) {
   opts = opts || {};
@@ -3023,7 +3024,7 @@ $.registerAssociationTab = function(opts) {
           .attr('title', single.lockTitle);
       });
     }
-    if (single.note && rows.length) {
+    if (single.note && rows.length === 1) {
       $(single.note).text(rows[0].name);
     }
   }
