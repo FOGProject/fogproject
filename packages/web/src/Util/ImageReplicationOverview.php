@@ -122,7 +122,8 @@ class ImageReplicationOverview extends FOGBase implements BackgroundOperationPro
                 'targetGeneration' => $generation,
                 'status' => $state,
                 'message' => $reason,
-                'lastAttempt' => 'refused' === $state ? ImageIntegrity::timeDisplay($row['attempt']) : null,
+                'lastAttempt' => 'refused' === $state ? ImageIntegrity::_time($row['attempt']) : null,
+                'lastAttempt__display' => 'refused' === $state ? ImageIntegrity::timeDisplay($row['attempt']) : null,
             ];
         }
         return ['rows' => $out, 'truncated' => count($rows) > $limit];
