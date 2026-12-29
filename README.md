@@ -141,6 +141,12 @@ Reference files in this repository:
 - [docs/GROUP_SHARED_STATE.md](docs/GROUP_SHARED_STATE.md): how the group edit page
   shows what the member hosts share.
 
+## Translate
+
+FOG uses [Weblate](https://weblate.org/) for its translations. To help with your
+language, sign in at <https://hosted.weblate.org/projects/fogproject/>. You need no
+Git and no code.
+
 ## Donate
 
 FOG is free, and volunteers build it. To support the project, donate at
