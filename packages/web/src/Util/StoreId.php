@@ -47,13 +47,20 @@ final class StoreId extends FOGBase
      */
     const NO_FILE = 'none';
     /**
+     * The file is there and was read, and it holds something else. Only look()
+     * says this.
+     *
+     * @var string
+     */
+    const OTHER = 'other';
+    /**
      * The file that holds the ID.
      *
      * @var string
      */
     const FILE = '.mntcheck';
     /**
-     * Microseconds before isShared() looks a second time.
+     * Microseconds before sharedWith() looks a second time.
      *
      * @var int
      */
@@ -63,7 +70,8 @@ final class StoreId extends FOGBase
      * A session of its own for a node. Never the shared session: a delete can
      * be open there.
      *
-     * @param object $node the node: a StorageNode or a row of one
+     * @param object $node a plain object with user, pass, ip and sshport. Not a
+     *                     StorageNode: its values are only behind get()
      *
      * @return FOGSSH|null null on a storage node, or when no session opens
      */
@@ -108,6 +116,21 @@ final class StoreId extends FOGBase
      */
     public static function read(FOGSSH $ssh, string $folder): ?string
     {
+        $answer = self::look($ssh, $folder);
+        return self::OTHER === $answer ? null : $answer;
+    }
+
+    /**
+     * As read(), but it tells other text from a file that cannot be read. A
+     * delete needs this: a client can write other text, and that is no store.
+     *
+     * @param FOGSSH $ssh    a session of the node
+     * @param string $folder the folder on the node
+     *
+     * @return string|null an ID, EMPTY_FILE, NO_FILE, OTHER, or null
+     */
+    public static function look(FOGSSH $ssh, string $folder): ?string
+    {
         if (NodeWrites::active()) {
             return null;
         }
@@ -120,14 +143,17 @@ final class StoreId extends FOGBase
             }
             // lstat: a link is not the file of this folder.
             if (0100000 !== ((int)($stat['mode'] ?? 0) & 0170000)) {
-                return null;
+                return self::OTHER;
             }
             $size = (int)($stat['size'] ?? -1);
             if (0 === $size) {
                 return self::EMPTY_FILE;
             }
-            if ($size < 0 || $size > 64) {
+            if ($size < 0) {
                 return null;
+            }
+            if ($size > 64) {
+                return self::OTHER;
             }
             $text = $ssh->readRange($path, 0, $size);
         } catch (\Throwable $e) {
@@ -137,7 +163,7 @@ final class StoreId extends FOGBase
         if (self::isId($line)) {
             return $line;
         }
-        return self::_isFree($text) ? self::EMPTY_FILE : null;
+        return self::_isFree($text) ? self::EMPTY_FILE : self::OTHER;
     }
 
     /**
@@ -174,7 +200,7 @@ final class StoreId extends FOGBase
 
     /**
      * Whether two folders are one folder: a file written through one is seen
-     * through the other. For the refusal at a save only, never for a delete.
+     * through the other. For the refusal at a save.
      *
      * @param FOGSSH $sshA    a session of the first node
      * @param string $folderA the folder on the first node
@@ -185,35 +211,76 @@ final class StoreId extends FOGBase
      */
     public static function isShared(FOGSSH $sshA, string $folderA, FOGSSH $sshB, string $folderB): ?bool
     {
+        return self::sharedWith($sshA, $folderA, [[$sshB, $folderB]])[0];
+    }
+
+    /**
+     * isShared() for one folder and many others, with one probe file and one
+     * wait for all of them. A delete uses it for one more reason to keep files
+     * (StoreUser), never for a reason to delete.
+     *
+     * A "false" is true only for what each side shows now. The caller must know
+     * that both disks are mounted.
+     *
+     * @param FOGSSH  $ssh       a session of the node of the folder
+     * @param string  $folder    the folder that gets the probe file
+     * @param array[] $others    each [a session of the other node, its folder]
+     * @param bool    $isRefused is set to true when the folder took no probe
+     *                           file, so the caller can try the other way
+     *
+     * @return array<int|string, bool|null> the answer for each key of $others
+     */
+    public static function sharedWith(FOGSSH $ssh, string $folder, array $others, bool &$isRefused = false): array
+    {
+        $isRefused = false;
+        $nobody = $seen = array_fill_keys(array_keys($others), null);
         if (NodeWrites::active()) {
-            return null;
+            return $nobody;
         }
         // A name that no node was asked about before: NFS caches names.
         $name = '/.fogstore-' . bin2hex(random_bytes(16));
-        $probe = rtrim($folderA, '/') . $name;
-        $other = rtrim($folderB, '/') . $name;
-        try {
-            // A second folder that is not there says nothing about the store.
-            if (!self::_isDir($sshB, $folderB)) {
+        $probe = rtrim($folder, '/') . $name;
+        $ask = static function (array $other) use ($name): ?bool {
+            try {
+                return self::_sees($other[0], $other[1], rtrim($other[1], '/') . $name);
+            } catch (\Throwable $e) {
                 return null;
             }
+        };
+        // A folder that is not there says nothing about the store.
+        $others = array_filter($others, static function (array $other): bool {
             try {
-                $stream = @fopen($sshA->sftpUrl($probe), 'x');
+                return self::_isDir($other[0], $other[1]);
+            } catch (\Throwable $e) {
+                return false;
+            }
+        });
+        if ([] === $others) {
+            return $nobody;
+        }
+        try {
+            try {
+                $isRefused = true;
+                $stream = @fopen($ssh->sftpUrl($probe), 'x');
                 if (false === $stream) {
-                    return null;
+                    return $nobody;
                 }
+                $isRefused = false;
                 fclose($stream);
-                $seen = self::_sees($sshB, $folderB, $other);
-                if (false === $seen) {
+                $seen = array_map($ask, $others) + $seen;
+                $unseen = array_keys($seen, false, true);
+                if ([] !== $unseen) {
                     usleep(self::PROBE_WAIT);
-                    $seen = self::_sees($sshB, $folderB, $other);
+                }
+                foreach ($unseen as $key) {
+                    $seen[$key] = $ask($others[$key]);
                 }
                 return $seen;
             } finally {
-                $sshA->unlinkFile($probe);
+                $ssh->unlinkFile($probe);
             }
         } catch (\Throwable $e) {
-            return null;
+            return $nobody;
         }
     }
 
@@ -232,7 +299,7 @@ final class StoreId extends FOGBase
             return;
         }
         self::$DB->link()->prepare(
-            'INSERT INTO `imageStorePlaces` (`ispNodeID`, `ispPath`, `ispPathHash`, `ispStoreID`, `ispCheckedTime`)'
+            'INSERT INTO `imageStorePlaces` (`ispNodeID`, `ispPath`, `ispPathDigest`, `ispStoreID`, `ispCheckedTime`)'
             . ' VALUES (?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE `ispPath` = VALUES(`ispPath`),'
             . ' `ispStoreID` = VALUES(`ispStoreID`), `ispCheckedTime` = NOW()'
         )->execute([$nodeID, $folder, self::_hash($folder), $id]);
@@ -278,7 +345,7 @@ final class StoreId extends FOGBase
             return;
         }
         self::$DB->link()->prepare(
-            'DELETE FROM `imageStorePlaces` WHERE `ispNodeID` = ? AND `ispPathHash` = ?'
+            'DELETE FROM `imageStorePlaces` WHERE `ispNodeID` = ? AND `ispPathDigest` = ?'
         )->execute([$nodeID, self::_hash($folder)]);
     }
 

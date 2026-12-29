@@ -22,6 +22,7 @@ use FOG\Managers\FileDeleteQueueManager;
 use FOG\Router\Route;
 use FOG\Util\ImageEngineJob;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoreUser;
 
 /**
  * Handles file deletetion queued tasks.
@@ -309,6 +310,8 @@ class FileDeleter extends FOGService
      * group and the store of the node, and for every other storage node record
      * and pool of the same machine (StoragePaths::folderNeededBy(), #3643).
      * Then for a path that overlaps it on any storage node (userAnywhere()).
+     * When all of them say nobody, it asks the nodes for the ID of their image
+     * stores (StoreUser::folderUser(), #4177).
      *
      * @param string $path           the path, relative to the node's folder
      * @param int    $storagegroupID the node's group
@@ -318,7 +321,8 @@ class FileDeleter extends FOGService
      *
      * @throws \Exception when a read fails, so the caller keeps the folder
      *
-     * @return array|null as StoragePaths::folderNeededBy() or userAnywhere()
+     * @return array|null as StoragePaths::folderNeededBy(), userAnywhere() or
+     *                    StoreUser::folderUser()
      */
     private static function _folderUser(
         string $path,
@@ -345,15 +349,22 @@ class FileDeleter extends FOGService
                 ? StoragePaths::folderNeededBy($node, $store, $path, $exceptImageID, $binNeeds)
                 : $used + ['retry' => StoragePaths::isPlaceUnknown($node, $used['id'])];
         };
-        $other = $look();
-        if (null !== $other) {
-            return $other;
-        }
-        $binned = RecycleBin::itemNeedingAt('image', $path, $storagegroupID, $ip, $store, $binNeeds);
-        // Again: a restore between the reads is in none of them.
-        return null !== $binned
-            ? $binned + ['deleted' => true]
-            : $look() ?? self::userAnywhere('image', $path, $exceptImageID, $binNeeds);
+        $inDatabase = static function () use ($look, $path, $storagegroupID, $exceptImageID, $ip, $store, &$binNeeds): ?array {
+            $other = $look();
+            if (null !== $other) {
+                return $other;
+            }
+            $binned = RecycleBin::itemNeedingAt('image', $path, $storagegroupID, $ip, $store, $binNeeds);
+            // Again: a restore between the reads is in none of them.
+            return null !== $binned
+                ? $binned + ['deleted' => true]
+                : $look() ?? self::userAnywhere('image', $path, $exceptImageID, $binNeeds);
+        };
+        // The database again at the end: the nodes can take long to answer,
+        // and an image can be made or restored in that time.
+        return $inDatabase()
+            ?? StoreUser::folderUser($node->id, $ip, (int)($StorageNode->sshport ?? 0), $store, $path, $exceptImageID, $binNeeds)
+            ?? $inDatabase();
     }
     /**
      * Who can need an image folder or a snapin file through another storage
@@ -425,6 +436,9 @@ class FileDeleter extends FOGService
         if (isset($other['store'])) {
             $text = _('Not deleting image folder %1$s on %2$s: it holds the image store %4$s of the storage node %3$s.');
             $what = $other['store'];
+        }
+        if (isset($other['limit'])) {
+            $text = _('Not deleting image folder %1$s on %2$s: it has too many folders or folder levels in it, so FOG cannot check that it holds no image store. Before you delete the folder by hand, check that no storage node uses a folder in it.');
         }
         return self::_outcome(self::USED, sprintf($text, $shown, $StorageNode->name, $other['name'], $what, $other['path'] ?? ''), $isBinned || ($other['retry'] ?? false));
     }
@@ -1276,9 +1290,13 @@ class FileDeleter extends FOGService
     {
         $this->_onNode = NodeWrites::active();
 
+        // What the last pass read about the image stores can be old.
+        StoreUser::clear();
         // Before the queue, so a queue that is broken cannot skip it.
         $this->_runEngineJobs();
         $this->_commonOutput();
+        // The next pass can be hours away, so leave no session open.
+        StoreUser::clear();
         parent::serviceRun();
     }
 }

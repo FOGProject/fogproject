@@ -206,6 +206,10 @@ const TABLE = [
     'StoragePools' => 'Util',
     // The ID of an image store in its .mntcheck (#4177), beside StoragePaths.
     'StoreId' => 'Util',
+    // Who uses an image folder through another node, by that ID (#4177).
+    'StoreUser' => 'Util',
+    // The sessions and the answers of the nodes for that check (#4177).
+    'StoreNodes' => 'Util',
     'ImagingEngine' => 'Util',           // image and task compatibility policy
     // The image deploy policy (#2429): off, warn or require verified. Static,
     // and it extends FOGBase only for the database handle and the settings,
@@ -774,6 +778,9 @@ const TABLE = [
     // logs, the Log Viewer and Setting::save() use it (#3924).
     'ServiceLog' => 'Util',
     'StorageScriptConflict' => 'Exception',
+    // A storage node does not say which image store it has (#4177). It
+    // extends a PHP class, so no RULES ancestry rule places it.
+    'StoreUnread' => 'Exception',
     // The refusal of a group multicast deploy that spans storage groups
     // (#2313). No class it extends is placed by RULES.
     'MulticastSplitRequired' => 'Exception',

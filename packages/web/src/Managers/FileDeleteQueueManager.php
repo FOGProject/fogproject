@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Items\StorageNode;
 
 /**
  * File Delete Queue handler class (informative).
@@ -183,9 +184,16 @@ class FileDeleteQueueManager extends FOGManagerController
      * claim() does not take it. Ask heldSnapinFile() first: the row would
      * delete the new file when its entry goes.
      *
+     * Two storage nodes can use one snapin folder, and FOG cannot see that. So
+     * a waiting delete is canceled in every storage group, with the names
+     * compared as in Snapin::fileNamedAnywhere() (#4177). A file can then stay
+     * behind on a separate node. A running delete refuses only at the place of
+     * the upload: it must not stop an upload to another node.
+     *
      * @param string[] $files  the file names the upload writes
      * @param int[]    $groups the storage groups with a node at the place of
-     *                         the upload (StoragePaths::snapinPlaces())
+     *                         the upload (StoragePaths::snapinPlaces()), for
+     *                         the refusal
      *
      * @throws \PDOException when the queue cannot be read or written
      *
@@ -201,23 +209,36 @@ class FileDeleteQueueManager extends FOGManagerController
             }
         }
         $canceled = (int)self::getCancelledState();
+        $waiting = '`f`.`fdqState` IN (' . implode(',', array_map('intval', (array)self::getQueuedStates()))
+            . ') AND NOT (' . self::HELD . ')';
+        // PHP compares the names: no SQL function does it as plainPath() does.
+        $names = array_map([StorageNode::class, 'plainPath'], $files);
+        $rows = self::$DB->link()->prepare(
+            'SELECT `f`.`fdqID`, `f`.`fdqPathName` FROM `fileDeleteQueue` `f`'
+            . " WHERE LOWER(`f`.`fdqPathType`) = 'snapin' AND " . $waiting
+        );
+        $rows->execute();
+        $ids = [];
+        foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($id, $name)) {
+            if (in_array(StorageNode::plainPath((string)$name), $names, true)) {
+                $ids[] = (int)$id;
+            }
+        }
         // The state is in the WHERE, so a row the worker just took is not
         // marked canceled here. The second look below finds it.
         $cancel = self::$DB->link()->prepare(
             'UPDATE `fileDeleteQueue` `f` SET `f`.`fdqState` = ' . $canceled . ', '
-            . '`f`.`fdqCompletedDate` = :completed WHERE `f`.`fdqState` IN ('
-            . implode(',', array_map('intval', (array)self::getQueuedStates()))
-            . ') AND NOT (' . self::HELD . ') AND ' . $where
+            . '`f`.`fdqCompletedDate` = :completed WHERE `f`.`fdqID` = :id AND ' . $waiting
         );
         // The targets of a canceled row go with it, as in finish().
         $forget = self::$DB->link()->prepare(
             'DELETE `t` FROM `fileDeleteTargets` `t` JOIN `fileDeleteQueue` `f` ON `f`.`fdqID` = `t`.`fdtQueueID`'
-            . ' WHERE `f`.`fdqState` = ' . $canceled . ' AND ' . $where
+            . ' WHERE `f`.`fdqState` = ' . $canceled . ' AND `f`.`fdqID` = :id'
         );
-        self::$DB->transaction(static function () use ($files, $cancel, $forget): void {
-            foreach ($files as $file) {
-                $cancel->execute([':file' => $file, ':completed' => self::storageNow()]);
-                $forget->execute([':file' => $file]);
+        self::$DB->transaction(static function () use ($ids, $cancel, $forget): void {
+            foreach ($ids as $id) {
+                $cancel->execute([':id' => $id, ':completed' => self::storageNow()]);
+                $forget->execute([':id' => $id]);
             }
         });
         foreach ($files as $file) {

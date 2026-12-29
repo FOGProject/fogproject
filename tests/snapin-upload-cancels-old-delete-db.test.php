@@ -8,7 +8,8 @@
  * deleted the new file.
  *
  * FileDeleteQueueManager::releaseSnapinFiles() cancels the queued rows of the
- * file at that place, and refuses while one is in progress. It runs here
+ * file in every storage group (#4177), and refuses while one is in progress at
+ * that place. It runs here
  * against real tables. The upload route runs through the real router in a
  * php-cgi child (tests/lib/api-write-safety-db.php), where a stand-in for
  * the SSH connection records what the queue row said at each node call.
@@ -279,20 +280,42 @@ foreach (['Items/Snapin.php' => 'self', 'Pages/SnapinManagement.php' => 'Snapin'
     );
 }
 
-// (d) the place: another group counts only at the same address and path.
+// (d) two nodes can use one snapin folder, and FOG cannot see that (#4177). So
+// a waiting delete is canceled in every group. A running one refuses only at
+// the place of the upload.
 relSeed($pdo, [
     1 => ['app.msi', 'Snapin', 2, 1],
     2 => ['app.msi', 'Snapin', 3, 1],
-    3 => ['app.msi', 'Snapin', 4, 1],
+    3 => ['app.msi', 'Snapin', 4, 0],
+    4 => ['app.msi', 'Snapin', 3, 3],
 ]);
+$pdo->exec("INSERT INTO `deletedObjects` (`doID`, `doType`, `doObjectID`, `doName`, `doDeletedAt`, `doSnapshot`) VALUES (8, 'snapin', 9, 'old', NOW(), '{}')");
+$pdo->exec("INSERT INTO `fileDeleteQueue` (`fdqID`, `fdqPathName`, `fdqPathType`, `fdqStorageGroupID`, `fdqState`, `fdqHoldDoID`) VALUES (5, 'app.msi', 'Snapin', 3, 1, 8)");
+$pdo->exec("INSERT INTO `fileDeleteTargets` (`fdtQueueID`, `fdtNodeID`, `fdtRoot`) VALUES (2, 3, ''), (5, 3, '')");
 $t->check('(d) other groups: true', true === $release());
-$t->check('(d) only the group at the same place is canceled', [1 => 5, 2 => 1, 3 => 1] === relStates($pdo));
+$t->check(
+    '(d) every waiting delete is canceled, not a running or a held one: ' . json_encode(relStates($pdo)),
+    [1 => 5, 2 => 5, 3 => 5, 4 => 3, 5 => 1] === relStates($pdo)
+);
+$t->check(
+    '(d) the targets of a canceled row of another group go',
+    [5] === array_map('intval', $pdo->query('SELECT `fdtQueueID` FROM `fileDeleteTargets`')->fetchAll(\PDO::FETCH_COLUMN))
+);
+$t->check(
+    '(d) a held delete of another group still refuses no upload',
+    null === (new \FOG\Managers\FileDeleteQueueManager())->heldSnapinFile(['app.msi'], [1, 2])
+);
+$pdo->exec('DELETE FROM `fileDeleteTargets`');
+$pdo->exec('DELETE FROM `deletedObjects`');
 relSeed($pdo, [1 => ['app.msi', 'Snapin', 3, 3], 2 => ['app.msi', 'Snapin', 4, 3]]);
 $t->check('(d) a delete in progress at another place does not refuse', true === $release());
+// As Snapin::fileNamedAnywhere() compares: a disk can ignore letter case.
+relSeed($pdo, [1 => ['App.msi', 'Snapin', 1, 1], 2 => ['./APP.msi', 'Snapin', 3, 1]]);
+$t->check('(d) another spelling of the file is canceled too', true === $release() && [1 => 5, 2 => 5] === relStates($pdo));
 
-// (e) letter case, another name, pathtype, and ended rows.
+// (e) a running one in another letter case, another name, pathtype, and ended rows.
 relSeed($pdo, [
-    1 => ['App.msi', 'Snapin', 1, 1],
+    1 => ['app.msi.old', 'Snapin', 1, 1],
     2 => ['App.msi', 'Snapin', 1, 3],
     3 => ['app.msi', 'Image', 1, 1],
     4 => ['app.msi', 'Snapin', 1, 4],

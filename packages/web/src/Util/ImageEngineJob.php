@@ -265,6 +265,11 @@ class ImageEngineJob extends FOGBase
                 'SELECT * FROM `imageEngineJobs` WHERE `iejState` <> ? ORDER BY `iejID`',
                 [self::FAILED]
             );
+            if ([] === $jobs) {
+                return;
+            }
+            // What the last look read about the image stores can be old.
+            StoreUser::clear();
             foreach (array_map([self::class, '_decode'], $jobs) as $job) {
                 try {
                     self::_pass($job);
@@ -272,6 +277,8 @@ class ImageEngineJob extends FOGBase
                     self::_crashed($job, $e);
                 }
             }
+            // The next look can be long away, so leave no session open.
+            StoreUser::clear();
         }, self::LABEL);
     }
     /**
@@ -732,8 +739,10 @@ class ImageEngineJob extends FOGBase
                     $seen['stop'] = $seen['stop'] ?? self::_reason($code, $nodeID, $folder);
                 } elseif (null !== ($copy = self::_otherCopyIn($findings, $nodeID))) {
                     $seen['stop'] = $seen['stop'] ?? $copy;
-                } elseif (in_array('unknown', array_column($findings, 'code'), true)) {
-                    $seen['wait'] = $seen['wait'] ?? self::_reason('unknown', $nodeID);
+                } elseif (false !== ($at = array_search('unknown', array_column($findings, 'code'), true))) {
+                    // The node to look at can be another one than the asked one.
+                    $silentID = (int)(array_values($findings)[$at]['nodeID'] ?? 0);
+                    $seen['wait'] = $seen['wait'] ?? self::_reason('unknown', $silentID ?: $nodeID);
                 } elseif (null !== $folder && $key !== self::_ftpPlace($asked['node'])) {
                     // It is another storage pool of the node now, and
                     // deleteOnNode() would delete below the new FTP path.

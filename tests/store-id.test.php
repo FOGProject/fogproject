@@ -2,9 +2,7 @@
 /**
  * StoreId reads and writes the ID of an image store in its .mntcheck (#4177).
  *
- * The real FOGSSH runs against a real sshd of the current user, on a free port
- * and a temporary folder. Only its sign-in is replaced: FOG's key is at a fixed
- * path in /etc/fog, so the test signs in with a key of its own.
+ * The real FOGSSH runs against a real sshd (tests/lib/store-sshd-rig.php).
  *
  * Checks that:
  *  - read() tells an ID, an empty or partial file, a missing file and "nobody
@@ -23,108 +21,18 @@
 
 require __DIR__ . '/lib/fog-test-harness.php';
 
-use FOG\Net\FOGSSH;
 use FOG\Service\NodeWrites;
 use FOG\Util\StoreId;
 
-$sshd = '';
-foreach (['/usr/sbin/sshd', '/usr/bin/sshd'] as $path) {
-    if (is_executable($path)) {
-        $sshd = $path;
-        break;
-    }
-}
-if (!extension_loaded('ssh2') || !extension_loaded('posix') || '' === $sshd
-    || '' === trim((string)shell_exec('command -v ssh-keygen'))
-) {
-    echo "SKIP store ID: it needs the ssh2 and posix extensions of PHP, sshd and ssh-keygen\n";
-    // In CI a skip would read as a pass.
-    exit(getenv('GITHUB_ACTIONS') ? 1 : 0);
-}
-
 FogTestHarness::boot('store-id');
+require_once __DIR__ . '/lib/store-sshd-rig.php';
 $db = FogTestHarness::fakeDb();
 // No storage node has 127.0.0.1, so FOGSSH keeps no host key.
 $db->pdo->rowCount = 0;
 NodeWrites::useForTest(null, false);
+[$work, $port, $user] = storeSshdStart('store ID');
 $t = new FogChecks();
 
-$work = (string)tempnam(sys_get_temp_dir(), 'fog-storeid-');
-unlink($work);
-if (!mkdir($work, 0700)) {
-    fwrite(STDERR, "FAIL: no temporary folder\n");
-    exit(1);
-}
-// The sshd first: it runs in the folder.
-register_shutdown_function(static function () use ($work): void {
-    $server = $GLOBALS['server'] ?? null;
-    if (is_resource($server)) {
-        proc_terminate($server);
-        proc_close($server);
-    }
-    exec('chmod -R u+rwX ' . escapeshellarg($work) . ' && rm -rf ' . escapeshellarg($work));
-});
-
-foreach (['host', 'user'] as $name) {
-    exec('ssh-keygen -q -t ecdsa -b 256 -m PEM -N "" -f ' . escapeshellarg("$work/$name"), $out, $status);
-    if (0 !== $status) {
-        fwrite(STDERR, "FAIL: ssh-keygen\n");
-        exit(1);
-    }
-}
-$socket = stream_socket_server('tcp://127.0.0.1:0');
-$port = (int)substr((string)strrchr((string)stream_socket_get_name($socket, false), ':'), 1);
-fclose($socket);
-file_put_contents(
-    "$work/sshd_config",
-    "Port $port\nListenAddress 127.0.0.1\nHostKey $work/host\nAuthorizedKeysFile $work/user.pub\n"
-    . "PidFile $work/sshd.pid\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n"
-    . "KbdInteractiveAuthentication no\nSubsystem sftp internal-sftp\n"
-);
-$server = proc_open(
-    [$sshd, '-D', '-e', '-f', "$work/sshd_config"],
-    [['file', '/dev/null', 'r'], ['file', "$work/sshd.log", 'a'], ['file', "$work/sshd.log", 'a']],
-    $pipes
-);
-if (false === $server) {
-    fwrite(STDERR, "FAIL: sshd did not start\n");
-    exit(1);
-}
-for ($i = 0; $i < 100; $i++) {
-    $up = @fsockopen('127.0.0.1', $port);
-    if ($up) {
-        fclose($up);
-        break;
-    }
-    usleep(100000);
-}
-
-/**
- * The real client with the test's own key.
- */
-class StoreIdSsh extends FOGSSH
-{
-    public static $work = '';
-    public static $user = '';
-    /** Runs once, just before the next file is opened. */
-    public static $before = null;
-    public function sftpUrl($path)
-    {
-        $before = self::$before;
-        self::$before = null;
-        if ($before) {
-            $before();
-        }
-        return parent::sftpUrl($path);
-    }
-    public function login($username = null, $password = null)
-    {
-        if (!@$this->auth_pubkey_file(self::$user, self::$work . '/user.pub', self::$work . '/user')) {
-            throw new \Exception('The test key was refused');
-        }
-        return $this;
-    }
-}
 /** A session whose lookup dies after the probe file is written. */
 class StoreIdBrokenSsh extends StoreIdSsh
 {
@@ -133,18 +41,16 @@ class StoreIdBrokenSsh extends StoreIdSsh
         throw new \RuntimeException('dropped');
     }
 }
-StoreIdSsh::$work = $work;
 $shared = new StoreIdSsh();
 FogTestHarness::setStatic('FOGBase', 'FOGSSH', $shared);
 
 $node = (object)[
     'id' => 7,
-    'user' => posix_getpwuid(posix_geteuid())['name'],
+    'user' => $user,
     'pass' => 'unused',
     'ip' => '127.0.0.1',
     'sshport' => $port,
 ];
-StoreIdSsh::$user = $node->user;
 $ssh = StoreId::connect($node);
 if (!$t->check('the sshd of the test takes a sign-in: ' . @file_get_contents("$work/sshd.log"), null !== $ssh)) {
     $t->finish();
@@ -259,6 +165,12 @@ $t->check('one folder through two paths is shared', true === StoreId::isShared($
 $t->check('a copied folder is not', false === StoreId::isShared($ssh, $real, $second, $copy));
 $t->check('a second folder that is not there says nothing', null === StoreId::isShared($ssh, $real, $second, "$work/nofolder"));
 $t->check('a first folder that is not there says nothing', null === StoreId::isShared($ssh, "$work/nofolder", $second, $real));
+StoreIdSsh::forget();
+$t->check('one probe file for many folders, and an answer for each', ['a' => true, 'b' => false, 'c' => null] === StoreId::sharedWith(
+    $ssh,
+    $real,
+    ['a' => [$second, "$work/alias"], 'b' => [$second, $copy], 'c' => [$second, "$work/nofolder"]]
+) && 1 === count(StoreIdSsh::$probes));
 if (0 !== posix_geteuid()) {
     chmod($copy, 0);
     $t->check('a folder that cannot be read says nothing', null === StoreId::isShared($ssh, $real, $second, $copy));
@@ -280,10 +192,8 @@ $t->check(
 );
 
 // ---- a server that is off -----------------------------------------------------
-$socket = stream_socket_server('tcp://127.0.0.1:0');
 $closed = (object)((array)$node);
-$closed->sshport = (int)substr((string)strrchr((string)stream_socket_get_name($socket, false), ':'), 1);
-fclose($socket);
+$closed->sshport = storeSshdClosedPort();
 set_error_handler(static function (): bool {
     return true;
 });

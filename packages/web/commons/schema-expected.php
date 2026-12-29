@@ -1164,12 +1164,12 @@ return [
             ],
         ],
         'imageStorePlaces' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `imageStorePlaces` ( `ispID` int(11) NOT NULL AUTO_INCREMENT, `ispNodeID` int(11) NOT NULL, `ispPath` longtext NOT NULL, `ispPathHash` char(64) NOT NULL, `ispStoreID` char(32) NOT NULL, `ispCheckedTime` datetime NOT NULL, PRIMARY KEY (`ispID`), UNIQUE KEY `ispNodePath` (`ispNodeID`,`ispPathHash`), KEY `ispStoreID` (`ispStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageStorePlaces` ( `ispID` int(11) NOT NULL AUTO_INCREMENT, `ispNodeID` int(11) NOT NULL, `ispPath` longtext NOT NULL, `ispPathDigest` char(64) NOT NULL, `ispStoreID` char(32) NOT NULL, `ispCheckedTime` datetime NOT NULL, PRIMARY KEY (`ispID`), UNIQUE KEY `ispNodePath` (`ispNodeID`,`ispPathDigest`), KEY `ispStoreID` (`ispStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ispID' => 'int(11) NOT NULL',
                 'ispNodeID' => 'int(11) NOT NULL',
                 'ispPath' => 'longtext NOT NULL',
-                'ispPathHash' => 'char(64) NOT NULL',
+                'ispPathDigest' => 'char(64) NOT NULL',
                 'ispStoreID' => 'char(32) NOT NULL',
                 'ispCheckedTime' => 'datetime NOT NULL',
             ],

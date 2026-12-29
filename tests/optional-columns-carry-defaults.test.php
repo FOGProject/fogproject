@@ -302,7 +302,7 @@ $storageRequired = [
     // INSERT that always names these columns (#4177). A place without its
     // path or its ID would match no folder. So they stay bare on purpose.
     'imagestoreplaces' => [
-        'isppath' => true, 'isppathhash' => true, 'ispstoreid' => true,
+        'isppath' => true, 'isppathdigest' => true, 'ispstoreid' => true,
         'ispcheckedtime' => true
     ],
     // The target insert always names the captured SFTP root. There is no

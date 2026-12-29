@@ -16,6 +16,7 @@ namespace FOG\Util;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Exception\StoreUnread;
 use FOG\Items\BootPin;
 use FOG\Items\Image;
 use FOG\Items\RecycleBin;
@@ -580,7 +581,7 @@ class ImageEngineChange extends FOGBase
         foreach ($nodes as $nodeID => $asked) {
             $named = self::mayNameNode($nodeID);
             $name = (string)$asked['node']->get('name');
-            foreach (self::askNode($Image, $asked, $withData && $named) as $key => $findings) {
+            foreach (self::askNode($Image, $asked, $withData && $named, true) as $key => $findings) {
                 foreach ($findings as $found) {
                     if ($withData && $named && 'data' === $found['code']) {
                         $data[] = [
@@ -714,7 +715,7 @@ class ImageEngineChange extends FOGBase
             $name = (string)$Node->get('name');
             // First: the text for 'pool' has the admin delete the folder.
             try {
-                $isNeeded = '' !== self::userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds);
+                $isNeeded = '' !== self::userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds, true);
             } catch (\DomainException $e) {
                 $add(true, 'unknown', self::_unsure($name, $found['folder'], $e)['what']);
                 continue;
@@ -749,16 +750,19 @@ class ImageEngineChange extends FOGBase
      * Who needs a folder on a storage node, this image aside. It is the
      * question of FileDeleter::deleteOnNode(), for each record and pool of the
      * machine too, and for a path that overlaps it on any storage node (#4176).
+     * At last it asks the nodes for the ID of their image stores (#4177).
      *
-     * @param Image       $Image    The image.
-     * @param StorageNode $Node     The node.
-     * @param string      $store    The image store.
-     * @param string      $folder   The full path of a folder in it.
-     * @param array       $binNeeds as RecycleBin::itemNeedingAt()
+     * @param Image       $Image     The image.
+     * @param StorageNode $Node      The node.
+     * @param string      $store     The image store.
+     * @param string      $folder    The full path of a folder in it.
+     * @param array       $binNeeds  as RecycleBin::itemNeedingAt()
+     * @param bool        $isPreview as StoreUser::folderUser()
      *
      * @internal
      *
-     * @throws \Exception when it cannot be read
+     * @throws \Exception when it cannot be read. A \DomainException when a
+     *                    storage node must answer first (_unsure())
      *
      * @return string 'image' for an image that exists or an image store in the
      *                folder, 'deleted' for an image in Recently Deleted, ''
@@ -769,26 +773,33 @@ class ImageEngineChange extends FOGBase
         StorageNode $Node,
         string $store,
         string $folder,
-        array &$binNeeds
+        array &$binNeeds,
+        bool $isPreview = false
     ): string {
         $path = ltrim(substr($folder, strlen(rtrim($store, '/'))), '/');
         $groupID = (int)$Node->get('storagegroupID');
         $address = (string)$Node->get('ip');
         $imageID = (int)$Image->get('id');
-        if (null !== Image::folderUsedAt($path, $groupID, $address, $store, true, $imageID)) {
-            return 'image';
-        }
         $record = (object)[
             'id' => (int)$Node->get('id'), 'ip' => $address, 'storagegroupID' => $groupID, 'ftppath' => (string)$Node->get('ftppath')
         ];
-        $other = StoragePaths::folderNeededBy($record, $store, $path, $imageID, $binNeeds);
-        if (null !== $other) {
-            return $other['deleted'] ? 'deleted' : 'image';
-        }
-        if (null !== RecycleBin::itemNeedingAt('image', $path, $groupID, $address, $store, $binNeeds)) {
-            return 'deleted';
-        }
-        $other = FileDeleter::userAnywhere('image', $path, $imageID, $binNeeds);
+        $inDatabase = static function () use ($path, $groupID, $address, $store, $imageID, $record, &$binNeeds): ?array {
+            if (null !== Image::folderUsedAt($path, $groupID, $address, $store, true, $imageID)) {
+                return ['deleted' => false];
+            }
+            $other = StoragePaths::folderNeededBy($record, $store, $path, $imageID, $binNeeds);
+            if (null !== $other) {
+                return $other;
+            }
+            if (null !== RecycleBin::itemNeedingAt('image', $path, $groupID, $address, $store, $binNeeds)) {
+                return ['deleted' => true];
+            }
+            return FileDeleter::userAnywhere('image', $path, $imageID, $binNeeds);
+        };
+        // The database again at the end, as FileDeleter does.
+        $other = $inDatabase()
+            ?? StoreUser::folderUser($record->id, $address, (int)$Node->get('sshport'), $store, $path, $imageID, $binNeeds, $isPreview)
+            ?? $inDatabase();
         return null === $other ? '' : ($other['deleted'] ? 'deleted' : 'image');
     }
     /**
@@ -848,15 +859,17 @@ class ImageEngineChange extends FOGBase
      * @param array $asked  One row of the 'nodes' of survey().
      * @param bool  $copies True to look also for kept copies of other images
      *                      that a delete of the data must not take
+     * @param bool  $isPreview as StoreUser::folderUser()
      *
      * @internal
      *
      * @return array[] the key of each place => its findings, each 'code' and
      *                 'what': 'unknown' and a text that can name the node, or
-     *                 'data' and the full path of it. With $copies also the
+     *                 'data' and the full path of it. An 'unknown' can have
+     *                 the 'nodeID' of another node to look at. With $copies also the
      *                 ones of _copiesOfOthers(). [] for a place with no data
      */
-    public static function askNode(Image $Image, array $asked, bool $copies = false): array
+    public static function askNode(Image $Image, array $asked, bool $copies = false, bool $isPreview = false): array
     {
         $Node = $asked['node'];
         $name = (string)$Node->get('name');
@@ -887,7 +900,7 @@ class ImageEngineChange extends FOGBase
                 $others = [];
                 $findings = self::_askPlace($Image, $name, $place, $others);
                 $answer[$key] = $copies
-                    ? array_merge($findings, self::_copiesOfOthers($Image, $Node, $place, $findings, $others))
+                    ? array_merge($findings, self::_copiesOfOthers($Image, $Node, $place, $findings, $others, $isPreview))
                     : $findings;
             }
             return $answer;
@@ -1023,6 +1036,7 @@ class ImageEngineChange extends FOGBase
      * @param string      $place    The image store.
      * @param array[]     $findings The answer of _askPlace().
      * @param string[]    $others   The copies beside the folder, from there.
+     * @param bool        $isPreview as StoreUser::folderUser()
      *
      * @return array[] [] when there is no data. Else more findings, as
      *                 askNode() gives them: 'copy_inside' and the folder that
@@ -1034,7 +1048,8 @@ class ImageEngineChange extends FOGBase
         StorageNode $Node,
         string $place,
         array $findings,
-        array $others
+        array $others,
+        bool $isPreview
     ): array {
         $data = array_column(
             array_filter($findings, static function (array $found): bool {
@@ -1062,9 +1077,9 @@ class ImageEngineChange extends FOGBase
             self::_log((string)$Node->get('name'), $copy['path'] . ' is a kept copy of another image');
             return 'copy_inside';
         };
-        $beside = static function (string $copy) use ($Image, $Node, $place, &$binNeeds): string {
+        $beside = static function (string $copy) use ($Image, $Node, $place, $isPreview, &$binNeeds): string {
             $codes = ['image' => '', 'deleted' => 'needed', '' => 'copy_beside'];
-            return $codes[self::userOf($Image, $Node, $place, $copy, $binNeeds)];
+            return $codes[self::userOf($Image, $Node, $place, $copy, $binNeeds, $isPreview)];
         };
         $copies = [];
         foreach ([[$data, $inside], [$others, $beside]] as list($folders, $codeOf)) {
@@ -1107,17 +1122,48 @@ class ImageEngineChange extends FOGBase
      * can tell whether that record is the same machine (#3882). Only the log
      * names the record: the user may not be allowed to see it.
      *
+     * A node that does not say which image store it has is another reason
+     * (#4177). Its text names the node to a user who may see it. Each
+     * other reason of StoreUnread has a text that names no other node: the user
+     * may not be allowed to see it.
+     *
      * @param string           $name The name of the node.
      * @param string           $what The folder.
-     * @param \DomainException $e    From StoragePaths::folderNeededBy().
+     * @param \DomainException $e    From StoragePaths::folderNeededBy() or
+     *                               StoreUser::folderUser().
      *
-     * @return array 'code' and 'what'
+     * @return array 'code', 'what', and 'nodeID' for the node to look at, 0
+     *               when the error names none
      */
     private static function _unsure(string $name, string $what, \DomainException $e): array
     {
         self::_log($name, "$what: " . $e->getMessage());
+        $silentID = (int)$e->getCode();
+        $texts = [
+            StoreUnread::SAME_ID => _('FOG cannot tell whether another storage node uses %1$s on the storage node %2$s: two folders have the same image store ID in their .mntcheck file. The FOG log names both. If they are not the same folder, delete the .mntcheck file in the one that is no image store.'),
+            StoreUnread::LIMIT => _('FOG cannot tell whether another storage node uses %1$s on the storage node %2$s: too many folders have a .mntcheck file that FOG must check. The FOG log names one. Delete the .mntcheck file in each folder that is no image store.'),
+            StoreUnread::OTHER => _('FOG cannot tell whether another image still needs %1$s on the storage node %2$s. The FOG log has the reason. FOG checks again before it deletes the files.')
+        ];
+        if ($e instanceof StoreUnread && isset($texts[$e->reason])) {
+            return ['code' => 'unknown', 'nodeID' => $silentID, 'what' => sprintf($texts[$e->reason], $what, $name)];
+        }
+        if ($e instanceof StoreUnread) {
+            return [
+                'code' => 'unknown',
+                'nodeID' => $silentID,
+                'what' => sprintf(
+                    self::mayNameNode($silentID)
+                        ? _('FOG cannot tell whether another image still needs %1$s on the storage node %2$s: it cannot read the image folder of the storage node %3$s. Check that this node is on and that its disk is mounted.')
+                        : _('FOG cannot tell whether another image still needs %1$s on the storage node %2$s: it cannot read the image folder of a storage node that you cannot see. Ask an administrator.'),
+                    $what,
+                    $name,
+                    (string)(new StorageNode($silentID))->get('name')
+                )
+            ];
+        }
         return [
             'code' => 'unknown',
+            'nodeID' => $silentID,
             'what' => sprintf(
                 _('FOG cannot tell whether another storage node is the same machine as %2$s and still needs %1$s. The FOG log names that storage node. Correct its address first.'),
                 $what,
