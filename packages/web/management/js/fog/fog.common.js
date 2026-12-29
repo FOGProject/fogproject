@@ -2584,6 +2584,9 @@ $.registerCreateModal = function(onCreate, input) {
  *                           the deleted rows; default false
  *   reloadAfterCreate {Boolean} the same after a create, whose new row that
  *                           cache does not hold; default false
+ *   onCreate     {Function} onCreate(data), with the answer of the create,
+ *                           called in place of the redraw, for a page that
+ *                           opens the new item
  *   onSelect     {Function} onSelect(selected, table), called after the
  *                           delete button is toggled, for the page's other
  *                           selection-driven buttons. Also called when a
@@ -2641,7 +2644,11 @@ $.registerListPage = function(opts) {
   }
 
   if (withCreate) {
-    $.registerCreateModal(function() {
+    $.registerCreateModal(function(data) {
+      if (typeof opts.onCreate === 'function') {
+        opts.onCreate(data);
+        return;
+      }
       table.draw(false);
       // A grid fed by ajax holds a cache without the new row.
       if (opts.reloadAfterCreate) {

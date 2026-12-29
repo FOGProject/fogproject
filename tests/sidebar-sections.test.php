@@ -199,6 +199,18 @@ $t->check(
         'storagegroup', 'storagenode', 'user'] === $joined
     && 0 === preg_match('#<p>(Export|Import) |&sub=import"#', str_replace('<p>Import & Export</p>', '', $all))
 );
+preg_match_all('#<p>(Create New [^<]*)</p>#', $all, $m);
+$t->check(
+    'full access: only Hardware Models, whose list has no Add, and the plugin keep Create New (#4219)',
+    ['Create New Hardware Model', 'Create New Zz-plugin-node'] === $m[1]
+);
+foreach (['bundle', 'regprofile', 'role', 'site', 'usergroup'] as $n) {
+    $t->check(
+        "full access: $n is a direct link to its list",
+        false !== strpos($all, 'class="nav-link ajax-page-link" href="../management/index.php?node=' . $n . '"')
+        && false === strpos($all, 'node=' . $n . '&sub=')
+    );
+}
 $hostOnly = sectionedSidebarFor(['host.view']);
 $t->check(
     'host.view alone: Export Host keeps its own words',
