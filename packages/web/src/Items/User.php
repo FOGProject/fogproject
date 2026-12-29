@@ -66,7 +66,7 @@ class User extends FOGController
      *
      * @var string
      */
-    private const API_OFF_BY_SIGN_IN = 'signin';
+    public const API_OFF_BY_SIGN_IN = 'signin';
     /**
      * The sign-in page for local accounts, in place of a domain.
      *
@@ -1308,7 +1308,7 @@ class User extends FOGController
         $this->_withApiLock(function () use ($allowed, $sure, $hasOffBy) {
             $row = self::_lockedApi((int)$this->get('id'), $hasOffBy);
             if (null === $row) {
-                throw self::_apiUnreadable();
+                throw self::_unreadable();
             }
             // What the row holds now, not what this object loaded.
             $this->data = $row + $this->data;
@@ -1378,16 +1378,17 @@ class User extends FOGController
         }
         // An empty list is a failed read, not a table without the column.
         if (!$columns) {
-            throw self::_apiUnreadable();
+            throw self::_unreadable();
         }
         return in_array('uapioffby', $columns, true);
     }
     /**
-     * The error of a read that must never count as "a sign-in did it".
+     * The error of an account that could not be read. Such a read must never
+     * count as "no such account" or as "a sign-in did it".
      *
      * @return \Exception
      */
-    private static function _apiUnreadable(): \Exception
+    private static function _unreadable(): \Exception
     {
         return new \Exception(
             _('The account could not be read.'),
@@ -1421,7 +1422,7 @@ class User extends FOGController
             if (PDODB::askedToRestart($e)) {
                 throw $e;
             }
-            throw self::_apiUnreadable();
+            throw self::_unreadable();
         }
         if (!$rows) {
             return null;
@@ -1970,10 +1971,7 @@ class User extends FOGController
             ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
             : [];
         if (!empty($res->error)) {
-            throw new \Exception(
-                _('The account could not be read.'),
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-            );
+            throw self::_unreadable();
         }
         return $rows ?: [];
     }

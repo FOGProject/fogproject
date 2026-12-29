@@ -1216,6 +1216,7 @@ final class V2Entity extends FOGBase
                 if (array_key_exists($name, $read) && $read[$name] === $value) {
                     continue;
                 }
+                // An object can come back with its keys in another order.
                 foreach ([$stored, $read] as $shown) {
                     if (is_object($value) && is_array($shown[$name] ?? null) && self::_same($shown[$name], $value)) {
                         continue 2;

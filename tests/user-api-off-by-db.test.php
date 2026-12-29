@@ -543,7 +543,25 @@ $threw = $throws(static function () {
 });
 $t->check("no column: a save without api works $threw", '' === $threw);
 
-// The step itself adds the column that the manifest names.
+// The column is gone here, so the step puts it back, and a second run changes
+// nothing. The manifest names the same definition.
+$columns = static function () use ($pdo) {
+    return $pdo->query("SHOW COLUMNS FROM `users` LIKE 'uAPIOffBy'")->fetchAll(\PDO::FETCH_ASSOC);
+};
+// The file reads self::$DB, so it loads inside Schema, as in the updater.
+$run = \Closure::bind(static function () {
+    $step = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh4226-user-api-off-by.php';
+    foreach ($step['run']() as $change) {
+        if (true !== $change()) {
+            return false;
+        }
+    }
+    return true;
+}, null, \FOG\Items\Schema::class);
+$t->check('the step adds the column', [] === $columns() && $run());
+$made = $columns()[0] ?? [];
+$t->check('the column has the definition', ['varchar(20)', 'NO', ''] === [$made['Type'] ?? null, $made['Null'] ?? null, $made['Default'] ?? null]);
+$t->check('a second run changes nothing', $run() && [$made] === $columns());
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $t->check(
     'the manifest has the column of the step',

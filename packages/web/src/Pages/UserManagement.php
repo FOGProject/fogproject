@@ -1036,7 +1036,7 @@ class UserManagement extends FOGPage
         }
         return '<div class="form-text" id="api-off-note">'
             . (
-                '' !== (string)$this->obj->get('apiOffBy')
+                User::API_OFF_BY_SIGN_IN === $this->obj->get('apiOffBy')
                 ? _('A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time.')
                 : _('API access is off, and no sign-in turns it on, also when "Allow API" is on. To give it, turn it on here.')
             )
@@ -1065,7 +1065,7 @@ class UserManagement extends FOGPage
             // The user is saved, so a listener that fails says nothing.
             self::logFault('USER_API_LIMIT: ' . $e->getMessage());
         }
-        return $notes;
+        return array_filter((array)$notes, 'is_string');
     }
     /**
      * Whether the account on this page is the one signed in (#3158 U5a).
