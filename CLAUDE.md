@@ -287,7 +287,7 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   | Changed files | What runs |
   |---|---|
   | Every file is documentation: `*.md` anywhere (not under `packages/web/vendor/`), `docs/**`, `LICENSE*`, `.github/ISSUE_TEMPLATE/**` | `tests (PHP 7.4)` runs only the tests that read documentation (`us-spelling`, `foreign-key-map`). Everything else is skipped |
-  | No file: the tree is the same as the tree it branched from (the sync of a stable release into `dev-branch`) | As for documentation |
+  | No file: the tree is the same as the tree of the base branch (the sync of a stable release into `dev-branch`) | As for documentation |
   | A release pin only: the only file, documentation aside, is `src/Base/System.php`, and every added or removed line is a `define('FOG_<NAME>_VERSION', '<tag>');` line, where the tag is non-empty `[A-Za-z0-9._+-]` (`FOG_VERSION` itself is not a pin). `lib/common/functions.sh` is excluded: its `FOG_JPGRAPH_VERSION` define sits in a config template that a golden test pins. A file with no patch is not pin-only | `release pins resolve`, plus the pin tests (`PIN_TESTS` in the `changes` job: `installer-udpcast-ipv6`), and `DOC_TESTS` when documentation changed too. Everything else is skipped |
   | `.github/workflows/tests.yml` (the filter included) or `.github/actions/**` | everything |
   | Every other file is another file under `.github/` (`website.yml`, `automerge.yml`, `dependabot.yml`), or documentation | `tests (PHP 7.4)` runs only the tests that read those files (`WORKFLOW_TESTS` in the `changes` job: `automerge-arms-safely`, `us-spelling`). Everything else is skipped |
