@@ -87,6 +87,12 @@ namespace {
         /** @var string[] */
         public static $urls = [];
 
+        /** @var int|false the time limit of the last request */
+        public static $timeout = false;
+
+        /** @var string what a node answers */
+        public static $answer = '{"dev":"eth0","rx":1,"tx":2}';
+
         public function __construct()
         {
         }
@@ -103,7 +109,8 @@ namespace {
             $headers = []
         ) {
             self::$urls = array_merge(self::$urls, (array)$urls);
-            return array_fill(0, count((array)$urls), '{"dev":"eth0","rx":1,"tx":2}');
+            self::$timeout = $timeout;
+            return array_fill(0, count((array)$urls), self::$answer);
         }
 
         public function isAvailable($urls, $timeout = 30, $port = -1)
@@ -162,12 +169,35 @@ namespace {
         if (isset($get['hidden'])) {
             FogProxyWorld::$nodes[4]['ngmHostname'] = $get['hidden'];
         }
+        if (isset($get['shownName'])) {
+            FogProxyWorld::$nodes[1] = ['ngmHostname' => $get['shownName'], 'ngmWebroot' => '/other/'] + FogProxyWorld::$nodes[1];
+            FogProxyRequests::$answer = 'Unauthorized';
+        }
+        // nodeSigningKeyFor() reads the first row that the database gives.
+        FogProxyWorld::$nodes[0]['ngmKey'] = isset($get['noKey']) ? '' : str_repeat('b2', 32);
+        FogProxyRequests::$answer = $get['answer'] ?? FogProxyRequests::$answer;
+        if (isset($get['nodeRoot'])) {
+            FogProxyWorld::$nodes[1] = ['ngmHostname' => '::1', 'ngmWebroot' => $get['nodeRoot']] + FogProxyWorld::$nodes[1];
+        }
         if (isset($get['first'])) {
             FogProxyWorld::$nodes[0]['ngmHostname'] = $get['first'];
         }
         // nginx gives a script this name for /status/x.php/getversion.php.
         FogTestHarness::setStatic('FOGBase', 'scriptname', "/fog/$what/getversion.php");
         FogTestHarness::setStatic('FOGBase', 'newService', isset($get['newService']));
+        if (isset($get['signed'])) {
+            // The keys of this server: its own, and the one of a node it manages.
+            FogTestHarness::setStatic('FOGBase', '_settingsCache', ['FOG_NODE_API_KEY' => ['value' => str_repeat('a1', 32), 'ts' => time()]]);
+            FogProxyWorld::$nodes[1]['ngmKey'] = str_repeat('b2', 32);
+            $_SERVER['REQUEST_URI'] = "/fog/$what";
+            $now = (string)time();
+            $_SERVER['HTTP_X_FOG_NODE_TIMESTAMP'] = $now;
+            $_SERVER['HTTP_X_FOG_NODE_SIGNATURE'] = hash_hmac(
+                'sha256',
+                "$now\nPOST\n/fog/$what",
+                str_repeat($get['signed'], 32)
+            );
+        }
         $_SERVER['HTTP_X_CSRF_TOKEN'] = \FOG\Auth\CSRF::token();
         $_POST = $post;
         ob_start();
@@ -176,6 +206,7 @@ namespace {
             echo "\nANSWER " . json_encode([
                 'status' => http_response_code() ?: 200,
                 'urls' => FogProxyRequests::$urls,
+                'timeout' => FogProxyRequests::$timeout,
                 'body' => $body
             ]) . "\n";
             FogTestHarness::markVerdict();
@@ -229,9 +260,18 @@ namespace {
     $log = static function (string $address): array {
         return ['ip' => base64_encode($address), 'file' => '/no/such/error.log', 'lines' => '20', 'reverse' => '0'];
     };
-    foreach (['10.0.0.99' => 'no node', '127.0.0.1' => 'loopback', '10.0.0.3' => 'a node the user may not see'] as $address => $why) {
+    foreach ([
+        '10.0.0.99' => 'no node',
+        '127.0.0.1' => 'loopback',
+        '10.0.0.3' => 'a node the user may not see',
+        '10.0.0.2:22/fog/a.php?x.localhost' => 'a node with more text behind it',
+        '[fd00::5]:8080/x.localhost' => 'an IPv6 node with more text behind it'
+    ] as $address => $why) {
         $got = $ask('status/logtoview.php', $log($address));
-        $t->check("log: $why is refused" . $show($got), 403 === $got['status'] && [] === $got['urls']);
+        $t->check(
+            "log: $why is refused" . $show($got),
+            [] === $got['urls'] && (403 === $got['status'] || '"IP Passed is incorrect"' === $got['body'])
+        );
     }
     $got = $ask('status/logtoview.php', $log('10.0.0.2'));
     $t->check(
@@ -287,6 +327,53 @@ namespace {
         [] === $got['urls'] && '"Invalid Folder"' === $got['body']
     );
 
+    // The request of the Log Viewer of the main server (#4283). The address of
+    // the first one is another node, and it must not be sent on.
+    $got = $ask('status/logtoview.php', $log('10.0.0.2'), null, FogProxyWorld::SERVER, ['signed' => 'a1']);
+    $t->check(
+        'log: the server that manages this node needs no session' . $show($got),
+        200 === $got['status'] && [] === $got['urls'] && '"Invalid Folder"' === $got['body']
+    );
+    foreach (['b2' => 'a node that this server manages', 'c3' => 'an unknown key'] as $key => $who) {
+        $got = $ask('status/logtoview.php', $log(FogProxyWorld::SERVER), null, FogProxyWorld::SERVER, ['signed' => $key]);
+        $t->check("log: $who is refused" . $show($got), 401 === $got['status'] && [] === $got['urls']);
+    }
+    // The request has no signature then, so only this server itself can answer it.
+    foreach (['Unauthorized' => 'has no node key', '{"message":"x"}' => 'has no node key', '"a log line"' => 'a log line'] as $answer => $want) {
+        $got = $ask('status/logtoview.php', $log('10.0.0.2'), ['settings.view'], FogProxyWorld::SERVER, ['noKey' => '1', 'answer' => $answer]);
+        $t->check("log: a node with no key that answers $answer" . $show($got), false !== strpos($got['body'], $want));
+    }
+    $got = $ask('status/logtoview.php', $log('10.0.0.2') + ['forwarded' => '1']);
+    $t->check('log: a forwarded request is not sent on' . $show($got), [] === $got['urls'] && 200 === $got['status']);
+    $got = $ask('status/logtoview.php', $log('10.0.0.2'));
+    $t->check('log: a node that hangs has a time limit' . $show($got), 10 === $got['timeout']);
+    // This server by a name or an address that is not SERVER_ADDR reads its log
+    // itself (#4294). Loopback is an own address on every machine.
+    foreach (['localhost' => 'LOCALHOST', '::1' => '[0::1]'] as $row => $typed) {
+        $got = $ask('status/logtoview.php', $log($typed), ['settings.view'], FogProxyWorld::SERVER, ['shownName' => $row]);
+        $t->check(
+            "log: $typed is this server, so no request is sent" . $show($got),
+            [] === $got['urls'] && '"Invalid Folder"' === $got['body']
+        );
+    }
+    // A node with its own webroot: signed only for the address as it is stored.
+    $got = $ask('status/logtoview.php', $log('fd00::7'), ['settings.view'], FogProxyWorld::SERVER, ['shownName' => '[fd00:0::7]']);
+    $t->check(
+        'log: a node is asked by the address and webroot of its row' . $show($got),
+        ['https://[fd00:0::7]/other/status/logtoview.php'] === $got['urls']
+    );
+    foreach (['fd00:0::5', '[fd00::5]'] as $address) {
+        $six = $ask('status/logtoview.php', $log($address));
+        $t->check(
+            "log: the IPv6 node $address is asked by the address of its row" . $show($six),
+            ['https://[fd00:0::5]/fog/status/logtoview.php'] === $six['urls']
+        );
+    }
+    $t->check(
+        'log: an answer that is not JSON becomes a message' . $show($got),
+        '"The storage node did not send this log"' === $got['body']
+    );
+
     // ------------------------------------------------- the name of the script
 
     foreach ([
@@ -325,6 +412,15 @@ namespace {
     ] as $url) {
         $got = $ask('status/kernelvers.php', ['url' => $url]);
         $t->check("version: $url is refused" . $show($got), 403 === $got['status'] && [] === $got['urls']);
+    }
+    // This server answers itself, in the session of the user (#4294).
+    foreach (['/fog/' => false, '/other/' => true] as $root => $asked) {
+        $own = "https://[::1]{$root}status/kernelvers.php";
+        $got = $ask('status/kernelvers.php', ['url' => $own], ['settings.view'], FogProxyWorld::SERVER, ['nodeRoot' => $root]);
+        $t->check(
+            "version: this server under $root" . ($asked ? ' of another FOG is asked' : ' is not asked') . $show($got),
+            200 === $got['status'] && ($asked ? [$own] : []) === $got['urls']
+        );
     }
     $got = $ask('status/kernelvers.php', ['url' => $good], ['host.view']);
     $t->check('version: needs settings.view' . $show($got), 403 === $got['status'] && [] === $got['urls']);

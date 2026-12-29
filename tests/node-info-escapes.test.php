@@ -447,7 +447,7 @@ $answer = [
         ],
         [
             'name' => 'init.xz', 'role' => 'init', 'version' => '', 'release' => '',
-            'note' => 'no attr binary', 'installed' => '2026-12-27 10:00:01'
+            'note' => 'no attr binary', 'installed' => 'the time of the node', 'mtime' => 1798365601
         ]
     ]
 ];
@@ -464,8 +464,8 @@ $t->check(
         '<table class="table table-striped"><tbody><tr><th>File</th><th>Role</th><th>Version</th>'
         . '<th>FOS Release</th><th>Installed Date</th></tr>'
         . '<tr><td>bzImage</td><td>FOS Kernel</td><td>6.12.1</td><td>20261227</td><td>2026-12-27 10:00:00</td></tr>'
-        . '<tr><td>init.xz</td><td>init</td><td><span class="text-muted">not readable</span></td>'
-        . '<td><span class="text-muted">no attr binary</span></td><td>2026-12-27 10:00:01</td></tr></tbody></table>'
+        . '<tr><td>init.xz</td><td>FOS Init</td><td><span class="text-muted">not readable</span></td>'
+        . '<td><span class="text-muted">no attr binary</span></td><td>' . \FOG\Base\FOGCore::formatTime('@1798365601', 'Y-m-d H:i:s') . '</td></tr></tbody></table>'
     )
 );
 

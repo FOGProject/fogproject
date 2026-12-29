@@ -397,6 +397,13 @@ if (!NodeSigProbe::validNodeSignature()) {
 // receiver cannot tell from the request which was used.
 NodeSigFakeDb::$nodes = [];
 $globalHeaders = NodeSigProbe::nodeSignatureHeaders($url, 'GET');
+// The signature names no receiver. A node could send one made with the shared
+// key back to the main server, which would show it its logs (#4283).
+foreach (['status/logtoview.php', 'STATUS/LogToView.php?a=1', 'status/logtoview.php/x', 'status//logtoview.php?x=', 'status/log%74oview%2Ephp?x='] as $logUrl) {
+    if ([] !== NodeSigProbe::nodeSignatureHeaders('https://10.0.0.10/fog/' . $logUrl, 'POST')) {
+        $fails[] = "a request for $logUrl is signed with the shared key";
+    }
+}
 NodeSigFakeDb::$nodes = [
     ['ngmHostname' => '10.0.0.9', 'ngmKey' => $peerKey],
 ];
@@ -657,9 +664,8 @@ foreach (['freespace.php', 'hw.php'] as $statusFile) {
 /*
  * 5. The sending side signs FOG's own hosts and nobody else's.
  *
- * Same reasoning as the session cookie and the CSRF token beside it: this is
- * a credential, and a credential handed to api.github.com is a credential
- * given away. isFogHost() is the one answer all three key off.
+ * The signature is a credential, and a credential handed to api.github.com is
+ * a credential given away. isFogHost() decides it, as it does the TLS rule.
  */
 $requests = (string)file_get_contents(
     'packages/web/src/Net/FOGURLRequests.php'
