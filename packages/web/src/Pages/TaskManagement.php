@@ -2062,6 +2062,7 @@ class TaskManagement extends FOGPage
             [
                 'db' => 'logMAC',
                 'dt' => 'hostLabel',
+                'nogroup' => true,
                 'formatter' => function ($d, $row) {
                     return self::_unregisteredLabel(
                         $row['logHostID'] ?? null,
@@ -2290,9 +2291,15 @@ class TaskManagement extends FOGPage
             ON `tasks`.`taskCreateBy` = `users`.`uName`
             WHERE $total";
         $columns = $this->_taskJoinColumns();
+        $noChange = self::noDateSql('`taskStateChangedTime`');
+        $noCheckIn = self::noDateSql('`taskCheckIn`');
+        $noCreate = self::noDateSql('`taskCreateTime`');
         $columns[] = [
             'db' => 'taskStateChangedTime',
             'dt' => 'statechanged',
+            // The time the formatter below shows.
+            'order' => "IF($noChange, GREATEST(IF($noCheckIn, '', `taskCheckIn`), "
+                . "IF($noCreate, '', `taskCreateTime`)), `taskStateChangedTime`)",
             'formatter' => function ($d, $row) {
                 // Rows created before taskStateChangedTime existed have
                 // NULL/zero dates; fall back to the newest of the task's
@@ -2442,6 +2449,7 @@ class TaskManagement extends FOGPage
         $columns[] = [
             'db' => 'taskMAC',
             'dt' => 'hostLabel',
+            'nogroup' => true,
             'formatter' => function ($d, $row) {
                 return self::_unregisteredLabel($row['hostID'] ?? null, $d);
             }
@@ -2620,7 +2628,10 @@ class TaskManagement extends FOGPage
             $tasksTotalStr,
             $where
         );
-        unset($result['_searchtypes']['_storedStarttime']);
+        unset(
+            $result['_searchtypes']['_storedStarttime'],
+            $result['_groupable']['_storedStarttime']
+        );
         // The grid's "Hosts in tasking" column showed 0 / dash for a session
         // with no preset client count (sessclients 0), although its hosts are
         // tasked. Give the grid the preset count when there is one, else the

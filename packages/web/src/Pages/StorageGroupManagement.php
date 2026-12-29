@@ -1022,6 +1022,7 @@ class StorageGroupManagement extends FOGPage
             'dt' => 'master',
             // isMaster is also set on the master of another group.
             'nosearch' => true,
+            'nogroup' => true,
             'formatter' => static function ($flag, $row) use ($id) {
                 return '1' === (string)$flag && (int)$row['ngmGroupID'] === $id;
             }

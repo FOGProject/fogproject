@@ -4,10 +4,9 @@
   // file. The rows come from sub=getnettopology.
   //
   // SERVER-SIDE. The server applies the filters, the search, the sort and
-  // the paging, inside the user's host site boundary. No rowGroup: on a
-  // server-side grid it groups within one page only (see the note in
-  // fog.agentactivity.list.js). The Switch column leads and the default
-  // order is Switch, Port, Host, so the rows of one switch sit together.
+  // the paging, inside the user's host site boundary. The
+  // Switch column leads and the default order is Switch, Port, Host, so the
+  // rows of one switch sit together. A person can group them too.
   //
   // EVERY COLUMN IS ESCAPED. The switch sends the LLDP text, so it is
   // hostile. The one column that builds markup, the host link, escapes the
@@ -61,6 +60,7 @@
       reportButton('csv'),
       csvAllButton,
       reportButton('colvis'),
+      groupByButton,
       {
         name: 'fogRefresh',
         text: '<i class="fas fa-arrows-rotate"></i> Refresh',

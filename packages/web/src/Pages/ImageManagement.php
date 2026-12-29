@@ -5696,6 +5696,7 @@ class ImageManagement extends FOGPage
             // The stored flag is not the answer: with no flag, the lowest
             // associated group is the primary one.
             'nosearch' => true,
+            'nogroup' => true,
             'formatter' => static function ($flag, $row) use ($primary) {
                 return $primary > 0 && (int)$row['ngID'] === $primary;
             }
@@ -5762,6 +5763,10 @@ class ImageManagement extends FOGPage
         return [
             'db' => 'msSiteID',
             'dt' => 'sitename',
+            // Every site with no name here reads as blank.
+            'order' => 'CASE WHEN COALESCE(`msSiteID`, 0) = 0 THEN -1 WHEN `msSiteID` IN ('
+                . implode(',', array_map('intval', array_keys($names)) ?: [0])
+                . ') THEN `msSiteID` ELSE 0 END',
             'formatter' => function ($siteID) use ($names) {
                 return $siteID ? ($names[(int)$siteID] ?? '') : _('All sites');
             }

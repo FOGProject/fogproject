@@ -910,6 +910,8 @@ class FirmwareApproval extends FOGBase
                 'db' => $key,
                 'dt' => $key,
                 'typeFrom' => ['hosts', 'hostID'],
+                // The grid shows updatesText in this column: two texts for 0.
+                'nogroup' => 'updates' === $key,
                 'formatter' => static function ($count) {
                     return (int)$count;
                 }
@@ -919,6 +921,7 @@ class FirmwareApproval extends FOGBase
             'db' => 'updates',
             'dt' => 'updatesText',
             'nosearch' => true,
+            'nogroup' => true,
             'formatter' => static function ($updates, $row) {
                 return self::_updatesText((int)$row['devices'], (int)$updates);
             }
