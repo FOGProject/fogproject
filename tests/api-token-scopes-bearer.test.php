@@ -65,6 +65,8 @@ $tokens = [
     'fog_scope_hwm_only' => ['hwmonly', '["hardwaremodel.*"]', null],
     'fog_scope_hosts' => ['hosts', '["host.*"]', null],
     'fog_scope_future' => ['future', '["host.view"]', $future],
+    'fog_scope_onetype' => ['onetype', '["task.*","tasktype.1"]', null],
+    'fog_scope_alltypes' => ['alltypes', '["task.*","tasktype.*"]', null],
     'fog_scope_expired' => ['expired', null, $past],
 ];
 foreach ($tokens as $plain => $cols) {
@@ -115,6 +117,34 @@ foreach (['PUT', 'PATCH'] as $verb) {
         $t->check("scope []: $verb $uri is 403, got " . $r['status'], 403 === $r['status']);
     }
 }
+
+// #4216: a write of a task type needs tasktype.* too, through the real router.
+$typeArgs = static function () use ($pdo) {
+    return (string)$pdo->query('SELECT `ttKernelArgs` FROM `taskTypes` WHERE `ttID` = 1')->fetchColumn();
+};
+$pdo->exec("INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttDescription`, `ttIcon`, `ttKernelArgs`, `ttInitrd`)"
+    . " VALUES (1, 'Deploy', '', 'bug', 'type=down', '')"
+    . " ON DUPLICATE KEY UPDATE `ttKernelArgs` = 'type=down'");
+foreach (['/fog/tasktype/1', '/fog/api/v1/tasktype/1'] as $uri) {
+    $r = $as('fog_scope_onetype', 'PUT', $uri, '{"kernelArgs":"mode=wipe"}');
+    $t->check("one task type: PUT $uri is 403, got " . $r['status'], 403 === $r['status']);
+    $t->check(
+        "one task type: PUT $uri names the scope it needs",
+        false !== strpos((string)($r['headers']['www-authenticate'] ?? ''), 'tasktype.*')
+    );
+    $t->check("one task type: PUT $uri changed nothing", 'type=down' === $typeArgs());
+    $r = $as('fog_scope_onetype', 'GET', $uri);
+    $t->check("one task type: GET $uri is 200, got " . $r['status'], 200 === $r['status']);
+}
+$t->check(
+    'one task type: each refusal has a denied audit row',
+    2 === (int)$pdo->query(
+        "SELECT COUNT(*) FROM `auditLog` WHERE `alOutcome` = 'denied' AND `alPermission` = 'tasktype.*'"
+    )->fetchColumn()
+);
+$r = $as('fog_scope_alltypes', 'PUT', '/fog/tasktype/1', '{"kernelArgs":"type=down changed"}');
+$t->check('all task types: PUT is 200, got ' . $r['status'], 200 === $r['status']);
+$t->check('all task types: PUT is stored', 'type=down changed' === $typeArgs());
 
 // An empty list denies everything.
 $r = $as('fog_scope_none', 'GET', '/fog/host/1');
