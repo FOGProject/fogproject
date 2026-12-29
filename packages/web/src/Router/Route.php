@@ -3884,7 +3884,9 @@ class Route extends FOGBase
      */
     public static function classImport($class)
     {
-        list($code, $answer) = RouteImportExport::classImport($class);
+        list($code, $answer) = self::_handle(static function () use ($class) {
+            return RouteImportExport::classImport($class);
+        });
         self::sendResponse($code, json_encode($answer));
     }
     /**

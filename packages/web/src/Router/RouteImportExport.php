@@ -33,6 +33,14 @@ use FOG\Items\Schema;
 final class RouteImportExport extends FOGBase
 {
     /**
+     * The most rows of one POST /{class}/import. An export stops at
+     * FOGManagerController::MAX_ROWS rows, but a CSV can come from another
+     * tool. The Import page of the UI has no such limit.
+     *
+     * @var int
+     */
+    const MAX_IMPORT_ROWS = 100000;
+    /**
      * Streams a full SQL backup of the FOG database.
      *
      * Token-authenticated, headless equivalent of the management
@@ -256,6 +264,8 @@ final class RouteImportExport extends FOGBase
      * @param string $body        The request body.
      * @param string $contentType The Content-Type header, '' for none.
      *
+     * @throws RouteProblem 400 for too many rows.
+     *
      * @return array [int $httpStatus, array $body]
      */
     public static function importRequest($class, $body, $contentType)
@@ -297,7 +307,12 @@ final class RouteImportExport extends FOGBase
                 $first = substr(ltrim($body, " \t\r\n\xEF\xBB\xBF"), 0, 1);
                 $isJson = '{' === $first || '[' === $first;
             }
+            // Before the first row is written.
+            self::_assertImportSize($body, $isJson);
             return $page->importText($body, $isJson);
+        } catch (RouteProblem $e) {
+            // An answer already.
+            throw $e;
         } catch (\Exception $e) {
             // An exception from outside importText(), such as building the
             // page: a generic message, because that text can name tables and
@@ -314,5 +329,55 @@ final class RouteImportExport extends FOGBase
                 ]
             ];
         }
+    }
+    /**
+     * Refuses an import with too many rows. Problem makes the 400 a 422 on a
+     * versioned prefix.
+     *
+     * A body that cannot be read passes: importText() says what is wrong.
+     *
+     * @param string $body   The request body.
+     * @param bool   $isJson True for a JSON document, false for a CSV.
+     *
+     * @throws RouteProblem 400 when it has too many.
+     *
+     * @return void
+     */
+    private static function _assertImportSize($body, $isJson)
+    {
+        $max = self::MAX_IMPORT_ROWS;
+        if ($isJson) {
+            // importText() reads past a BOM too.
+            $doc = json_decode(0 === strncmp($body, "\xEF\xBB\xBF", 3) ? substr($body, 3) : $body, true);
+            $rows = is_array($doc) ? $doc['rows'] ?? $doc : [];
+            $count = is_array($rows) ? count($rows) : 0;
+            unset($doc, $rows);
+        } elseif (substr_count($body, "\n") <= $max) {
+            // Too few lines for so many rows.
+            return;
+        } else {
+            // A cell can hold a line break, so the lines are not the rows.
+            $fh = fopen('php://temp', 'w+b');
+            fwrite($fh, $body);
+            rewind($fh);
+            // The first row can be the header, which is no row of the import.
+            fgetcsv($fh, 0, ',');
+            $count = 0;
+            while ($count <= $max && false !== ($row = fgetcsv($fh, 0, ','))) {
+                // A blank line reads as one null cell.
+                $count += [null] === $row ? 0 : 1;
+            }
+            fclose($fh);
+        }
+        if ($count <= $max) {
+            return;
+        }
+        $message = sprintf(_('An import takes at most %d rows.'), $max);
+        throw RouteProblem::message(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            RouteEntityWrite::_fieldProblem('rows', 'validation.invalid', $message)
+            + ['title' => _('Import Failed')]
+        );
     }
 }
