@@ -1331,6 +1331,28 @@ $rows->markRefused($other, 1, 'deleted');
 $had = $waits->hasRefusal($other, 1);
 $push($other);
 $t->check('a node that is the source now does not keep the reason', $had && !$waits->hasRefusal($other, 1) && $rows->sourceFailed($other, 1, 1));
+$alone = $addImage('Alone', 'alone', [1]);
+$put('n1/alone/d1p1.img', 'the files');
+$rows->record($alone, 1, ['generation' => 1, 'state' => 'failed', 'failures' => $problem]);
+$rows->markRefused($alone, 1, 'deleted');
+$had = $waits->hasRefusal($alone, 1);
+$log = $push($alone)['log'];
+$t->check(
+    'nor does the last node that has the image',
+    $had && !$waits->hasRefusal($alone, 1) && false !== strpos($log, 'There are no members to sync to')
+);
+// The text names the folder, so a new path takes the reason away. A wait stays.
+$rows->markRefused($alone, 1, 'deleted');
+$waits->store($alone, 2, 'silent');
+$image = new \FOG\Items\Image($alone);
+$image->set('description', 'x')->save();
+$had = $waits->hasRefusal($alone, 1);
+$image = new \FOG\Items\Image($alone);
+$saved = $image->set('path', 'alonenew')->save();
+$t->check(
+    'a new path of the image removes the reason, and only that',
+    $had && $saved && !$waits->hasRefusal($alone, 1) && isset($waits->forImage($alone)[2]) && $rows->sourceFailed($alone, 1, 1)
+);
 
 // A pull that stops after that check keeps its problems too. With none, or at
 // a new generation, the refusal is stored.

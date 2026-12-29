@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Exception\ImageProtected;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageCopyWaitManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\RemoteImageManager;
 use FOG\Router\HTTPResponseCodes;
@@ -928,6 +929,14 @@ class Image extends FOGController
         // tests/save-propagates-failure.test.php.
         if (!$saved) {
             return false;
+        }
+        if (in_array('path', $changed, true)) {
+            try {
+                (new ImageCopyWaitManager())->dropRefusals((int)$this->get('id'));
+            } catch (\PDOException $e) {
+                // The image is saved. The next pass writes the reason again.
+                self::logFault('Image path change: ' . $e->getMessage());
+            }
         }
         // isDirty(), not isPopulated(): isPopulated() is also true when
         // 'hosts' was merely lazy-loaded for reading, which would make an

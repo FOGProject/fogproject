@@ -1515,6 +1515,15 @@ abstract class FOGService extends FOGBase
             );
             return;
         }
+        // Nothing copies to a source, so nothing else takes back the reason
+        // from the time when another node was the source (#4338). Asked before
+        // the count: the last node of a group is a source too.
+        $sourceFailed = self::_sourceFailed($objType, $Obj, $myStorageNodeID);
+        if ($sourceFailed
+            && Image::isReplicationSource($myStorageGroupID, (int)$Obj->get('id'))
+        ) {
+            $showRefused((int)$myStorageNodeID, null);
+        }
         if ($groupOrNodeCount < $counttest) {
             self::outall(
                 ' * ' . _('Not syncing') . ' ' . $objType . ' '
@@ -1552,12 +1561,7 @@ abstract class FOGService extends FOGBase
         // replica. Skip the image for this cycle, before any delete or
         // transfer. Only a failure at the current generation blocks, until a
         // check passes.
-        if (self::_sourceFailed($objType, $Obj, $myStorageNodeID)) {
-            // Nothing copies to a source, so nothing else takes back the
-            // reason from the time when another node was the source (#4338).
-            if (Image::isReplicationSource($myStorageGroupID, (int)$Obj->get('id'))) {
-                $showRefused((int)$myStorageNodeID, null);
-            }
+        if ($sourceFailed) {
             $showWaiting();
             self::outall(
                 ' * ' . sprintf(

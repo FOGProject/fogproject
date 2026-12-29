@@ -196,6 +196,19 @@ class ImageCopyWaitManager extends FOGBase
         return $st->execute([$imageID, $nodeID]) ? $st->rowCount() : false;
     }
     /**
+     * Removes the refusals of an image whose path changed. Their text names
+     * the folder of the image, and nobody has asked about the new one yet.
+     *
+     * @param int $imageID The image.
+     *
+     * @return void
+     */
+    public function dropRefusals(int $imageID): void
+    {
+        $st = self::$DB->link()->prepare('DELETE FROM `imageCopyWaits` WHERE `icwImageID` = ? AND ' . self::refusalSql());
+        $st->execute([$imageID]);
+    }
+    /**
      * The waits and refusals of an image that the replicator still reports.
      *
      * A refusal shows only beside the problems that it belongs to. So a check
