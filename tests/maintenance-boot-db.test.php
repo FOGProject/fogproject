@@ -1149,11 +1149,22 @@ $reports = static function () use ($pdo, $warned): string {
 $say = static function (array $who, array $fields = [], array $env = []) use ($send, $tls): array {
     return $send('service/taskerror.php', $who + $fields + ['type' => 'warning', 'text' => 'check boot line'], $env + $tls);
 };
-$refused = static function (string $name, array $who, array $fields = [], array $env = []) use ($t, $say, $reports, $show): void {
+$refused = static function (
+    string $name,
+    array $who,
+    array $fields = [],
+    array $env = [],
+    string $answer = 'No Active Task found for Host'
+) use (
+    $t,
+    $say,
+    $reports,
+    $show
+): void {
     $before = $reports();
     $r = $say($who, $fields, $env);
-    $t->check("$name is refused and writes nothing" . $show($r), $before === $reports()
-        && '##' === trim($r['body']) && false !== strpos($r['log'], 'boot proof is missing or invalid'));
+    $t->check("$name writes nothing" . $show($r), $before === $reports());
+    $t->check("$name is refused" . $show($r), '##' === trim($r['body']) && false !== strpos($r['log'], $answer));
 };
 $setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '0']);
 $refused('a warning with an update proof while updates are off', $warned['a']['update']);
@@ -1169,7 +1180,11 @@ $refused('an error with the check boot proof', $checkBoot, ['type' => 'error']);
 $refused('a report with no type and the check boot proof', $checkBoot, ['type' => '']);
 $refused('a report with an unknown type and the check boot proof', $checkBoot, ['type' => 'state']);
 $refused('a warning with a wrong proof', ['fogtoken' => str_repeat('0', 64)] + $checkBoot);
-$refused('a warning with no proof', ['mac' => $checkBoot['mac']]);
+$refused('a warning with no proof', ['mac' => $checkBoot['mac']], [], [], 'boot proof is missing or invalid');
+// The lookup of the check boot fails: the machine gets the first refusal.
+$pdo->exec('ALTER TABLE tasks RENAME COLUMN taskStateChangedTime TO hiddenTime');
+$refused('a warning while its lookup fails', $checkBoot);
+$pdo->exec('ALTER TABLE tasks RENAME COLUMN hiddenTime TO taskStateChangedTime');
 $refused('a warning with the replaced update proof', $warned['a']['update']);
 $refused('a warning with the proof of another task', ['fogtoken' => $warned['b']['verify']['fogtoken']] + $checkBoot);
 $refused('a warning over HTTP', $checkBoot, [], ['MAINTENANCE_TLS' => '0']);

@@ -276,7 +276,11 @@ $t->check(
         // lftp reads -i as an unanchored regex, so the name is anchored and
         // escaped (the script text doubles the backslash for lftp). lftp
         // writes a name that starts with ~ as ./~name.
-        && false !== strpos($started[0], 'mirror -c --parallel=20 -R -i "^(\\\\./)?setup\\\\.exe$" --ignore-time -vvv --exclude ".srvprivate" --no-symlinks "')
+        && false !== strpos(
+            $started[0],
+            'mirror -c --parallel=20 -R -i "^(\\\\./)?setup\\\\.exe$" --ignore-time -vvv --exclude ".srvprivate" '
+                . '--exclude "(^|/)[.]fog-pools-[^/]*(/|$)" --no-symlinks "'
+        )
         && false !== strpos($started[0], '"' . $rmsn . '" "/opt/fog/snapins";exit')
 );
 list($started, $out) = runSnapin('setup.exe', [1 => $work . '/m/snaplink'], $goodTrees);

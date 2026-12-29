@@ -204,9 +204,8 @@ $checks->check('content: a running task still gets a file after the pinned node 
     && in_array('X-Accel-Redirect: /fog-internal-images/.chunks/fog-archived-guards/deploy/21/a.img', $lines, true));
 $db->exec("UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 1");
 
-// The default resolver checks the filesystem of the pool on this node, for the
-// Current copy and for an archive alike. Image 10 gets a pool on the real store
-// whose recorded UUID is not the mounted one.
+// Current and the historical generation check their own store. A wrong UUID
+// on Current must not block an archive still using the legacy FTP store.
 mkdir($store . '/path10');
 file_put_contents($store . '/path10/a.img', 'BBBB');
 $db->exec(
@@ -229,6 +228,12 @@ $db->prepare(
     . ' VALUES (31, 1, ?, ?, 1, ?)'
 )->execute([$store, $store, 'ffff-0000']);
 $db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 1, 31)');
+foreach ([['op' => 'manifest'], ['op' => 'file', 'path' => 'a.img']] as $query) {
+    $r = $ask($query);
+    $checks->check("content: the legacy archive still serves {$query['op']} after Current changes pool",
+        200 === $r['status']);
+}
+$db->exec('UPDATE imageArchive SET iaPathID = 31 WHERE iaImageID = 10 AND iaGeneration = 0');
 foreach (['Current' => $currentTask, 'archived' => []] as $copy => $readIo) {
     foreach ([['op' => 'manifest'], ['op' => 'file', 'path' => 'a.img']] as $query) {
         $r = $ask($query, $readIo);
@@ -237,7 +242,27 @@ foreach (['Current' => $currentTask, 'archived' => []] as $copy => $readIo) {
     }
 }
 $checks->check('content: each refused read logs why the pool was refused',
-    4 === substr_count((string)@file_get_contents($faultLog), 'FOG content: task 20: Filesystem UUID does not match'));
+    4 === substr_count((string)@file_get_contents($faultLog), 'FOG content: task 20: The disk of the storage pool '));
+// A computer at its boot has a web request and no user.
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$before = (string)file_get_contents($faultLog);
+$screens = [];
+foreach ([1, 2] as $try) {
+    try {
+        \FOG\Util\ArchiveUnicast::ready(20, 10, 1, 0, true);
+    } catch (DeployRefused $e) {
+        $screens[] = $e->getMessage();
+    }
+}
+$status = $ask(['op' => 'manifest'])['status'];
+unset($_SERVER['REQUEST_METHOD']);
+$added = substr((string)file_get_contents($faultLog), strlen($before));
+$checks->check('an archived deploy names no pool on the screen: ' . json_encode($screens),
+    array_fill(0, 2, 'The disk of the storage pool of the image is not mounted, or another disk is mounted there.') === $screens);
+$checks->check("the log has it once, also after a content request: $added",
+    503 === $status && 1 === substr_count($added, PHP_EOL)
+    && 1 === preg_match('/\] A computer was refused\. Storage node \S+: The disk of the storage pool ' . preg_quote($store, '/') . ' is not mounted/', $added));
+$db->exec('UPDATE imageArchive SET iaPathID = NULL WHERE iaImageID = 10 AND iaGeneration = 0');
 $db->exec('DELETE FROM imageOnNode WHERE ionImageID = 10');
 $db->exec('DELETE FROM storageNodePaths WHERE snpID = 31');
 $db->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = 4');
@@ -712,6 +737,24 @@ $db->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneratio
 $got = $create();
 $checks->check("a storage node without the manifest is refused with the reason, and no task is made (got: $got)",
     false !== strpos($got, 'no recorded checksums') && 0 === $bulkTaskCount());
+// The main server has a key of its own too (ADR 0063, D15), and it records
+// the manifest itself. Its record holds an address of this machine.
+$db->exec("UPDATE nfsGroupMembers SET ngmHostname = '127.0.0.1' WHERE ngmID = 1");
+$got = $create();
+$checks->check("the main server's node with a key is accepted without a manifest (got: $got)", '' === $got && 2 === $bulkTaskCount());
+$db->exec("UPDATE nodeIdentities SET niPendingKey = 'other', niPendingFingerprint = '" . str_repeat('f', 64) . "' WHERE niNodeID = 1");
+$got = $create();
+$checks->check("and with a key that waits for an admin (got: $got)", '' === $got && 2 === $bulkTaskCount());
+$db->exec("UPDATE nfsGroupMembers SET ngmHostname = '192.0.2.44' WHERE ngmID = 1");
+$got = $create();
+$checks->check("another machine with a key is still refused (got: $got)",
+    false !== strpos($got, 'no recorded checksums') && 0 === $bulkTaskCount());
+// The installer lets nginx bind any IPv6 address, so a bind cannot answer this.
+$db->exec("UPDATE nfsGroupMembers SET ngmHostname = '2001:db8::77' WHERE ngmID = 1");
+$got = $create();
+$checks->check("and so is one with an IPv6 address (got: $got)",
+    false !== strpos($got, 'no recorded checksums') && 0 === $bulkTaskCount());
+$db->exec("UPDATE nfsGroupMembers SET ngmHostname = '10.0.0.1' WHERE ngmID = 1");
 $db->exec('DELETE FROM nodeIdentities');
 $got = $create();
 $checks->check("the main server's node is accepted without a manifest (got: $got)", '' === $got && 2 === $bulkTaskCount());

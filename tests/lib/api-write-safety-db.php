@@ -115,6 +115,41 @@ function wsafeSeed(\PDO $pdo)
 }
 
 /**
+ * Makes the server refuse the value of one setting, when it comes to its row.
+ *
+ * A view takes the place of globalSettings, and the sum in it is out of range
+ * (1690). Not a subquery: MySQL then builds the whole view first, and every
+ * setting fails.
+ *
+ * @param \PDO   $pdo The scratch database.
+ * @param string $key The setting.
+ *
+ * @return void
+ */
+function wsafeBreakSetting(\PDO $pdo, $key)
+{
+    $pdo->exec('RENAME TABLE `globalSettings` TO `settingsBase`');
+    $pdo->exec(
+        'CREATE ALGORITHM = MERGE VIEW `globalSettings` AS SELECT `settingID`, `settingKey`, `settingDesc`, '
+        . 'IF(`settingKey` = ' . $pdo->quote($key) . ', `settingID` + 18446744073709551615, `settingValue`) '
+        . 'AS `settingValue`, `settingCategory` FROM `settingsBase`'
+    );
+}
+
+/**
+ * Undoes wsafeBreakSetting().
+ *
+ * @param \PDO $pdo The scratch database.
+ *
+ * @return void
+ */
+function wsafeMendSettings(\PDO $pdo)
+{
+    $pdo->exec('DROP VIEW `globalSettings`');
+    $pdo->exec('RENAME TABLE `settingsBase` TO `globalSettings`');
+}
+
+/**
  * The environment a child needs to reach the scratch database.
  *
  * @param string $database The scratch database.

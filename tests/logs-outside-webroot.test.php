@@ -5,19 +5,19 @@
  * The web server serves any file under the web tree, with no session, and
  * FOG's logs can carry bound values, credentials among them. So every log
  * FOG writes goes to FOGBase::webLogDir() (FOG_LOG_DIR/web, which the
- * installer creates as $servicelogs/web), never under BASEPATH.
+ * installer creates as $servicelogs/web), never under FOG_WEB_DIR.
  *
  * Static checks:
  *
  *   1. no PHP statement under packages/web or packages/service builds a log
- *      path from BASEPATH or WEBROOT, or names management/logs;
+ *      path from FOG_WEB_DIR, BASEPATH or WEBROOT, or names management/logs;
  *   2. no installer line names a .log file or management/logs under
  *      $webdirdest, except the rm that deletes the old copies;
  *   3. the installer deletes those old copies on upgrade: management/logs,
  *      fog_schema_update_error.log, lib/hooks/*.log and lib/events/*.log;
- *   4. the installer creates $servicelogs/web with mode 2750, so a root
- *      daemon's daily log file carries the web group and no other account
- *      can read it;
+ *   4. the installer creates $servicelogs/web with mode 2750, so each log
+ *      file carries the web group and no other account can read it (a root
+ *      daemon has its own folder, tests/service-log-links.test.php);
  *   5. FOGLogPaths::FOG_SUBDIRS does not name that directory, so the Log
  *      Viewer, which any signed-in account can use, never lists it.
  *
@@ -29,7 +29,7 @@ $root = $argv[1] ?? dirname(__DIR__);
 $failures = [];
 
 // A statement that names the web tree's root and a log target.
-$webRoot = '#\b(BASEPATH|WEBROOT)\b#';
+$webRoot = '#\b(FOG_WEB_DIR|BASEPATH|WEBROOT)\b#';
 $logTarget = '#\.log\b|management/logs#i';
 
 $scanned = 0;
@@ -172,8 +172,8 @@ foreach (array_keys($oldCopies) as $what) {
 }
 if (!$madeDir) {
     $failures[] = "the installer does not chmod 2750 \$servicelogs/$webSub,"
-        . ' so a root daemon that logs first locks the web user out of the'
-        . " day's log, or other accounts can read it";
+        . ' so other accounts can read the web logs, or a log does not carry'
+        . ' the web group';
 }
 
 // The Log Viewer offers every FOG_SUBDIRS entry to any signed-in account.

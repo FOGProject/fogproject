@@ -6,16 +6,17 @@
  * THE RISK. An edition has no files of its own. A capture would need them, a
  * multicast has no WIM engine, and a task that names the edition itself would
  * erase the disk of a computer and then find no file. So each other way to make
- * a task, a schedule or a boot PIN with an edition is refused by name, and the
- * refusal writes no row and cancels no task. The unicast deploys are in
- * wim-edition-tasks-db.
+ * a task or a schedule with an edition is refused by name, and the refusal
+ * writes no row and cancels no task. The unicast deploys are in
+ * wim-edition-tasks-db. A boot PIN is made for an edition (#3576), and names
+ * the edition; hostless-wim-deploy-db deploys with one.
  *
  *  1. The rule: ImagingEngine and Image::assertCapturable().
  *  2. A host and a group, by the model.
  *  3. The API: a task of a host and of a group, a direct write and a direct
- *     edit of a task, a schedule and a boot PIN.
+ *     edit of a task, and a schedule. A boot PIN is made.
  *  4. A schedule, and a schedule that runs.
- *  5. The computer: one that is not registered, and a boot PIN.
+ *  5. The computer: quick registration, and a deploy by hardware model.
  *  6. No reader and no task writes a storage group row for an edition.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
@@ -54,7 +55,6 @@ require_once __DIR__ . '/lib/boot-filter-input-fixture.php';
 
 use FOG\Boot\IpxeBootMenu;
 use FOG\Boot\Registration;
-use FOG\Items\BootPin;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -259,8 +259,45 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
     $refusedHttp('POST', "$base/scheduledtask", $plan);
     $refusedHttp('POST', "$base/scheduledtask", ['isGroupTask' => 1, 'hostID' => 1] + $plan);
     $refusedHttp('POST', "$base/scheduledtask", ['taskTypeID' => 8] + $plan, 400, WNT_MULTICAST);
-    // A boot PIN.
-    $refusedHttp('POST', "$base/image/2/pin", ['minutes' => 60]);
+    // A boot PIN names the edition that the person picked (#3576).
+    $seed();
+    $before = $tasks();
+    list($code, $answer) = $http('POST', "$base/image/2/pin", ['minutes' => 60]);
+    $t->check(
+        "POST $base/image/2/pin: a boot PIN of the edition is made, got $code " . substr($answer, 0, 200),
+        $code < 300 && 'image:2' === $one("SELECT GROUP_CONCAT(`bpScope`, ':', `bpTargetID`) FROM `bootPins`") && $before === $tasks()
+    );
+}
+// An edit of the task of a computer with no host record (#3576): 20 deploys
+// the WIM image 1, and 21 the Partclone image 3.
+$hostlessTasks = static function () use ($pdo) {
+    $row = $pdo->prepare(
+        'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskMAC`, `taskTokenHash`, `taskStateID`, `taskTypeID`, `taskImageID`,'
+        . " `taskNFSGroupID`, `taskNFSMemberID`) VALUES (?, 'no host', NULL, '02:00:00:00:92:99', ?, 1, 1, ?, 1, 1)"
+    );
+    $row->execute([20, str_repeat('a', 64), 1]);
+    $row->execute([21, str_repeat('b', 64), 3]);
+};
+$keep = 'The image of a WIM deploy to an unregistered computer cannot be changed.';
+$needsHost = 'A WIM task needs a registered host.';
+foreach (['/fog', '/fog/api/v1'] as $base) {
+    foreach ([
+        [20, ['imageID' => 3], $keep], [20, ['imageID' => 4], $keep], [20, ['typeID' => 2], $needsHost],
+        [21, ['imageID' => 1], $needsHost], [21, ['imageID' => 2], WNT_TEXT],
+    ] as list($id, $body, $text)) {
+        $seed();
+        $hostlessTasks();
+        $before = $world();
+        list($code, $answer) = $http('PUT', "$base/task/$id", $body);
+        $t->check(
+            "PUT $base/task/$id " . json_encode($body) . ": refused with its text and not stored, got $code " . substr($answer, 0, 300),
+            400 === $code && false !== strpos($answer, $text) && $before === $world()
+        );
+    }
+    $seed();
+    $hostlessTasks();
+    list($code, $answer) = $http('PUT', "$base/task/20", ['name' => 'renamed']);
+    $t->check("PUT $base/task/20, another field: saved, got $code " . substr($answer, 0, 200), 200 === $code);
 }
 $refusedHttp('POST', '/fog/api/v2/hosts/2/tasks', ['taskTypeId' => 2], 422);
 $refusedHttp('POST', '/fog/api/v2/groups/1/tasks', ['taskTypeId' => 2, 'conflicts' => 'replace'], 422);
@@ -400,11 +437,16 @@ $boot = new class extends IpxeBootMenu {
 };
 $seed();
 $before = $world();
+$byModel = new \ReflectionProperty(IpxeBootMenu::class, '_requireToken');
+if (PHP_VERSION_ID < 80100) {
+    $byModel->setAccessible(true);
+}
+$byModel->setValue($boot, true);
 $boot->falseTasking(false, new Image(2));
-$t->check("a computer that is not registered cannot deploy it: {$boot->reason}", WNT_TEXT === $boot->reason && $before === $world());
-$refused('a boot PIN', static function () {
-    return BootPin::issueForImage(2, 1, 60);
-});
+$t->check(
+    "a deploy by hardware model cannot deploy it: {$boot->reason}",
+    'A WIM task needs a registered host.' === $boot->reason && $before === $world()
+);
 
 // --------------------------------------------------- 6. no storage group row
 

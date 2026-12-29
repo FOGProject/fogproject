@@ -426,15 +426,15 @@ class SecureBootState
      * IpxeBootMenu. A path written in four places is a path that moves in
      * three.
      *
-     * @return string '' when BASEPATH is not defined (CLI tests, tooling)
+     * @return string '' when FOG_WEB_DIR is not defined (CLI tests, tooling)
      */
     public static function certPath()
     {
-        if (!defined('BASEPATH')) {
+        if (!defined('FOG_WEB_DIR')) {
             return '';
         }
 
-        return BASEPATH . 'service/secureboot' . DS . 'MOK.der';
+        return FOG_WEB_DIR . DS . 'service/secureboot' . DS . 'MOK.der';
     }
     /**
      * Canonicalize a SHA-256 fingerprint, or reject it.

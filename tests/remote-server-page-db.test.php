@@ -252,9 +252,12 @@ $expected = [
     'getversioninformation' => 'remoteserver.view',
     'comparesharedsettings' => 'remoteserver.view',
     'applysharedsettings' => 'settings.edit',
-    'getremoteimages' => 'remoteserver.view', 'getremotegroups' => 'remoteserver.view',
+    'getremoteimages' => 'remoteserver.view',
+    'getremotesnapins' => 'remoteserver.edit', 'picksnapin' => 'remoteserver.edit',
+    'getremotegroups' => 'remoteserver.view',
     'testserver' => 'remoteserver.view',
-    'pullgroup' => 'remoteserver.edit', 'applyexport' => 'remoteserver.edit', 'saveapplyschedule' => 'remoteserver.edit',
+    'pullgroup' => 'remoteserver.edit', 'applyexport' => 'remoteserver.edit',
+    'applyhostsnapins' => 'remoteserver.edit', 'saveapplyschedule' => 'remoteserver.edit',
     'bindexistinghost' => 'remoteserver.edit', 'releaseboundhost' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
     'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
     'pullnow' => 'remoteserver.edit', 'pullfirmware' => 'remoteserver.edit',
@@ -772,6 +775,72 @@ $t->check(
     403 === $status && $imagesBefore === $count('images') && 0 === $count('remoteImages')
 );
 $setPerms(['remoteserver.*', 'image.create']);
+// A plugin hides the storage group of the server, or its master node (#4165).
+$manager = FogTestHarness::getStatic('FOGBase', 'HookManager');
+$listeners = $manager->data;
+$hiding = '';
+$manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) use (&$hiding) {
+    /** @var string $hiding */
+    if ($hiding === $arguments['node'] . ':' . $arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+$node = (int)$pdo->query("SELECT ngmID FROM nfsGroupMembers WHERE ngmMemberName = 'master1'")->fetchColumn();
+$servers = $count('remoteServers');
+$add = ['name' => 'hidden', 'url' => RSP_URL];
+foreach (['storagegroup:1', "storagenode:$node"] as $what) {
+    $hiding = $what;
+    $missing = $call('addserverPost', $add + ['groupid' => 99]);
+    $got = $call('addserverPost', $add + ['groupid' => 1]);
+    $t->check("add: hidden $what: the answer of a missing group: " . json_encode($got), 409 === $got[0] && $got === $missing && $servers === $count('remoteServers'));
+    $pdo->exec('UPDATE remoteServers SET rsStorageGroupID = 2 WHERE rsID = 1');
+    $missing = $call('editserverPost', ['id' => 1, 'groupid' => 99]);
+    $got = $call('editserverPost', ['id' => 1, 'groupid' => 1]);
+    $t->check("edit: a change to a hidden $what: the answer of a missing group: " . json_encode($got), 409 === $got[0] && $got === $missing && 2 === (int)$server()['rsStorageGroupID']);
+    $pdo->exec('UPDATE remoteServers SET rsStorageGroupID = 1 WHERE rsID = 1');
+    foreach (['no group' => [], 'the same group' => ['groupid' => 1], 'an empty group' => ['groupid' => '']] as $name => $sent) {
+        list($status) = $call('editserverPost', $sent + ['id' => 1, 'name' => "with $name"]);
+        $t->check("edit: hidden $what: a new name saves with $name, got $status", 202 === $status && "with $name" === $server()['rsName'] && 1 === (int)$server()['rsStorageGroupID']);
+    }
+    $seen->reset();
+    $got = $call('pickPost', $pick);
+    $t->check("pick: hidden $what: refused before the source is asked: " . json_encode($got), 409 === $got[0]
+        && false !== strpos(json_encode($got[1]), 'is not on this machine') && [] === $seen->all() && 0 === $count('images') && 0 === $count('remoteImages'));
+    ob_start();
+    (new RspPage())->index();
+    $t->check("the form does not offer a hidden $what", false === strpos((string)ob_get_clean(), '<option value="1"'));
+    // The list and the images of the source (#4174).
+    list(, $body) = $call('getRemoteServerList');
+    $listed = array_column($body['data'], null, 'id')[1];
+    $isGroup = 'storagegroup:1' === $what;
+    $t->check("list: hidden $what: only a hidden group reads as none: " . json_encode([$listed['groupID'], $listed['group']]), $isGroup
+        ? 0 === $listed['groupID'] && '' === $listed['group']
+        : 1 === $listed['groupID'] && '' !== $listed['group']);
+    mkdir($root . '/win11');
+    $pdo->exec('UPDATE remoteServers SET rsStorageGroupID = NULL WHERE rsID = 1');
+    $missing = $call('getRemoteImages', [], ['id' => 1]);
+    $pdo->exec('UPDATE remoteServers SET rsStorageGroupID = 1 WHERE rsID = 1');
+    $got = $call('getRemoteImages', [], ['id' => 1]);
+    rmdir($root . '/win11');
+    $t->check("images: hidden $what: the rows of a server with no group: " . json_encode($got), 200 === $got[0] && $got === $missing);
+    // A stored message can name the folder of the master node.
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    $pdo->exec("INSERT INTO `remoteImages` (`riRemoteServerID`, `riRemoteImageID`, `riLocalImageID`, `riState`, `riMessage`) VALUES (1, 41, 901, 'failed', 'No space on /hidden')");
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    foreach ([$what => 'Ask an administrator for the reason.', '' => 'No space on /hidden'] as $hiding => $message) {
+        list(, $body) = $call('getRemoteImages', [], ['id' => 1]);
+        $link = $body['data'][0]['link'] ?? [];
+        $t->check("images: hidden '$hiding': the state, and the message '$message': " . json_encode($link), 'failed' === ($link['state'] ?? '') && $message === ($link['message'] ?? null));
+    }
+    $pdo->exec('DELETE FROM `remoteImages`');
+}
+$manager->data = $listeners;
+list(, $body) = $call('getRemoteServerList');
+$listed = array_column($body['data'], null, 'id')[1];
+$t->check('list: a group that the user can see is there', 1 === $listed['groupID'] && '' !== $listed['group']);
+ob_start();
+(new RspPage())->index();
+$t->check('the form offers a group that the user can see', false !== strpos((string)ob_get_clean(), '<option value="1"'));
 list($status) = $call('pickPost', ['path' => 'a/b'] + $pick);
 $t->check('pick: a path with a / is refused', 409 === $status && 0 === $count('images'));
 foreach (['dev', 'postdownloadscripts', 'postinitscripts', '.fog-pull', '.chunks', '..', ''] as $reserved) {
@@ -879,8 +948,8 @@ $t->check(
 $pdo->exec('DELETE FROM remoteImages');
 $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
 // The recovery partition option (#3578) and the Fast Startup option (#3790)
-// are copied for a WIM image only, each on its own. A source without an option
-// sends no key.
+// are copied each on its own: the first for a WIM image only, the second for
+// both engines (#4014). A source without an option sends no key.
 $deployOptions = ['wimRecovery' => 'imageWimRecovery', 'wimFastStartupOff' => 'imageWimFastStartupOff'];
 foreach ($deployOptions as $field => $column) {
     foreach ([
@@ -888,7 +957,9 @@ foreach ($deployOptions as $field => $column) {
         'a WIM image with the option on, sent as true' => [[$field => true] + $wimDef, 1],
         'a WIM image with the option off' => [[$field => '0'] + $wimDef, 0],
         'a WIM image from a source without the option' => [$wimDef, 0],
-        'a Partclone image with the option on' => [[$field => '1'] + $partcloneDef, 0],
+        'a Partclone image with the option on' => [[$field => '1'] + $partcloneDef, (int)('wimFastStartupOff' === $field)],
+        'a Partclone image with the option off' => [[$field => '0'] + $partcloneDef, 0],
+        'a Partclone image from a source without the option' => [$partcloneDef, 0],
     ] as $label => list($def, $stored)) {
         $imageDef = $def;
         list($status, $body) = $call('pickPost', $wimPick);
@@ -904,6 +975,27 @@ foreach ($deployOptions as $field => $column) {
         $pdo->exec('DELETE FROM remoteImages');
         $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
     }
+}
+// The boot entry cleanup (#3989) is copied for a Partclone image.
+foreach ([
+    'only dead entries' => [['cleanBootEntries' => 1] + $partcloneDef, 1],
+    'also other systems, sent as text' => [['cleanBootEntries' => '2'] + $partcloneDef, 2],
+    'off' => [['cleanBootEntries' => 0] + $partcloneDef, 0],
+    'a source without the option' => [$partcloneDef, 0],
+    'a value that this server does not know' => [['cleanBootEntries' => 3] + $partcloneDef, 0],
+    'a value that is not a number' => [['cleanBootEntries' => '2abc'] + $partcloneDef, 0],
+    'a list' => [['cleanBootEntries' => [1]] + $partcloneDef, 0],
+    'a WIM image' => [['cleanBootEntries' => 2] + $wimDef, 0],
+] as $label => list($def, $stored)) {
+    $imageDef = $def;
+    list($status, $body) = $call('pickPost', $wimPick);
+    $img = rpfRow($pdo, 'SELECT * FROM images WHERE imageID = ' . (int)($body['imageid'] ?? 0));
+    $t->check(
+        "pick, boot entry cleanup, $label: $stored ($status " . json_encode($img['imageCleanBootEntries'] ?? null) . ')',
+        202 === $status && (string)$stored === (string)($img['imageCleanBootEntries'] ?? '')
+    );
+    $pdo->exec('DELETE FROM remoteImages');
+    $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
 }
 $imageDef = $partcloneDef;
 // #3050: the grant's image row carries the architecture (by name), sector

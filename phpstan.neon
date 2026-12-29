@@ -46,12 +46,13 @@ parameters:
         min: 70400
         max: 80500
 
-    # build/phpstan/constants.stub.php defines these as '', but an install from
-    # a git checkout fills them in. Without this, a test of the value is
+    # build/phpstan/constants.stub.php defines these as '', but an install, or
+    # one from a git checkout, fills them in. Without this, a test of the value is
     # reported as always false.
     dynamicConstantNames:
         - FOG_COMMIT
         - FOG_COMMIT_TIME
+        - FOG_PLUGIN_APPROVED_DIR
         - FOG_VERSION
 
     paths:

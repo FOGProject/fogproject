@@ -307,6 +307,13 @@ $t->check('a 4 character prefix is allowed', null === M::ruleRefusal('sysproduct
 $t->check('a 3 character prefix is refused', null !== M::ruleRefusal('sysproduct', 'prefix', '20L'));
 $t->check('a 3 character suffix is refused', null !== M::ruleRefusal('sysproduct', 'suffix', '580'));
 $t->check('a 3 character contains is refused', null !== M::ruleRefusal('sysproduct', 'contains', 'T58'));
+foreach (['prefix' => '20L', 'suffix' => '580', 'contains' => 'T58'] as $mode => $short) {
+    $t->check(
+        "the refusal of a short $mode uses the words of the dialog, and the API values (#3901)",
+        'A pattern for Starts with (prefix), Ends with (suffix) or Contains needs at least 4 characters.'
+            === M::ruleRefusal('sysproduct', $mode, $short)
+    );
+}
 $t->check('an unknown source is refused', null !== M::ruleRefusal('sysuuid', 'exact', 'X1'));
 $t->check(
     'the serial number and the asset tag are sources',

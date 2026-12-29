@@ -352,7 +352,7 @@ fi
 # multipart upload whose filename has an apostrophe in it, and a raw body with
 # newlines, a backslash, a double quote and a $var in it.
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 node - "$SNIPPETS" "$WORK" <<'NODEEOF'

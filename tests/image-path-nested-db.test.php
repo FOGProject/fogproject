@@ -135,6 +135,43 @@ foreach (['office2', 'office/w10x', 'office/w1', 'w10'] as $path) {
     $t->check("a new image at $path is allowed ($got)", '' === $got && in_array($path, $paths(), true));
 }
 
+// ------------------------------------------- 1b. who reads the other image
+
+// The refusal and its code are the same for everyone. The name and the folder
+// of the other image are only for a user who may view it; else the log has them.
+require_once __DIR__ . '/lib/refusal-readers.php';
+refusalReaders();
+$seed();
+$head = 'A capture or a delete of';
+$full = [
+    'office/w10/x' => "400 The image path office/w10/x is inside office/w10, the folder of image Alone. $head that image would remove the files of this one. Use a path outside that folder.",
+    'office' => "400 The image path office contains office/w10, the folder of image Alone. $head this image would remove the files of that one. Use another path."
+];
+$unnamed = [
+    'office/w10/x' => "400 The image path office/w10/x is inside the folder of another image. $head that image would remove the files of this one. Use a path outside that folder.",
+    'office' => "400 The image path office contains the folder of another image. $head this image would remove the files of that one. Use another path."
+];
+foreach ([
+    'an administrator' => [1, [], false, true],
+    'a user without image.view' => [2, [], false, false],
+    'a site-limited user, the image in its site' => [3, [1], false, true],
+    'a site-limited user, the image outside it' => [3, [], false, false],
+    'a scope check that fails' => [3, [1], true, false]
+] as $who => list($user, RefusalScope::$images, RefusalScope::$broken, $named)) {
+    refusalSignIn($user);
+    foreach ($full as $path => $text) {
+        refusalLog();
+        $got = $save($new($path));
+        $log = refusalLog();
+        $t->check("$who, $path ($got)", ($named ? $text : $unnamed[$path]) === $got && $old === $paths());
+        $t->check(
+            "$who, $path: the log has the full text only when the answer does not ($log)",
+            $named === (false === strpos($log, substr($text, 4)))
+        );
+    }
+}
+refusalSignIn(1);
+
 // --------------------------------------------------- 2. a stored nested path
 
 foreach ([2 => 'Inner', 3 => 'Outer'] as $id => $name) {

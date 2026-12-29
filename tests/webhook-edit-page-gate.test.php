@@ -277,7 +277,7 @@ $t->check(
     && false === strpos($body, 'row mb-3 d-none" id="webhook-edit-resume-row"')
 );
 // The data format (ADR 0051), on both forms.
-$options = '<option value="v1" selected>API v1</option><option value="v2">API v2 (preview)</option></select>';
+$options = '<option value="v1" selected>API v1</option><option value="v2">API v2</option></select>';
 $t->check(
     'edit: the form has the data format, and the fill data its value',
     false !== strpos($body, 'id="webhook-edit-api-version"') && false !== strpos($body, $options)

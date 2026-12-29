@@ -56,6 +56,20 @@ $t->check('v1: a tinyint(1) column is boolean', 'boolean' === ($vp['type'] ?? ''
 $t->check('v1: a boolean default is false, not "0"', false === ($vp['default'] ?? null));
 $t->check('unversioned: a tinyint(1) column stays integer', 'integer' === ($op['type'] ?? ''));
 
+// The boot entry cleanup has three values, so it is no boolean (#3989).
+foreach (['v1' => $v1, 'unversioned' => $old] as $version => $doc) {
+    $cleanup = $doc['components']['schemas']['Image']['properties']['cleanBootEntries'];
+    $t->check(
+        "$version: cleanBootEntries is the integer 0, 1 or 2 (got " . json_encode($cleanup) . ')',
+        'integer' === ($cleanup['type'] ?? '') && [0, 1, 2] === ($cleanup['enum'] ?? null)
+    );
+}
+
+// So has the data state of an image (#4049).
+foreach (['v1' => $v1, 'unversioned' => $old] as $version => $doc) {
+    $t->check("$version: dataState is an integer", 'integer' === ($doc['components']['schemas']['Image']['properties']['dataState']['type'] ?? ''));
+}
+
 // A schema accepts null in either spelling: 3.0 `nullable: true`, or the
 // 3.1 type array that holds 'null'. The v1 document is 3.1, the unversioned
 // one 3.0, and a check that reads either asks through this.
@@ -230,9 +244,11 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
 // And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
 // (ADR 0054 D1).
-// The image transfer and paired server paths are v1-only, as are peer
-// approval and the metrics (ADR 0067 D1).
+// The image and snapin transfer and paired server paths are v1-only, as are
+// peer approval and the metrics (ADR 0067 D1).
 $v1Only = [
+    '/snapintransfer',
+    '/snapintransfer/{id}',
     '/imagetransfer',
     '/imagetransfer/{id}',
     '/imagetransfer/versions',
@@ -256,6 +272,18 @@ $t->check(
     array_keys($v1['paths']['/imagetransfer/versions'] ?? []) === ['get']
     && ($v1['paths']['/imagetransfer/versions']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
     && !isset($old['paths']['/imagetransfer/versions'])
+);
+foreach (['/snapintransfer' => 'get', '/snapintransfer/{id}' => 'post'] as $path => $method) {
+    $answers = $v1['paths'][$path][$method]['responses'] ?? [];
+    $t->check(
+        "$path names the codes of its 401 and 403",
+        false !== strpos(json_encode($answers['401'] ?? ''), 'auth.bearer_required')
+        && false !== strpos(json_encode($answers['403'] ?? ''), 'auth.tls_required')
+    );
+}
+$t->check(
+    'the snapin grant names the code of its 409',
+    false !== strpos(json_encode($v1['paths']['/snapintransfer/{id}']['post']['responses']['409'] ?? ''), 'snapintransfer.no_serving_node')
 );
 foreach (['/imagetransfer' => 'get', '/imagetransfer/{id}' => 'post'] as $path => $method) {
     $engines = array_values(array_filter(

@@ -409,7 +409,8 @@ $t->check(
     200 === $status && false === ($body['allowed'] ?? null) && '' === ($body['token'] ?? null)
 );
 $t->check('no toast text beside a refusal', [] === array_intersect_key($body, $toast));
-$t->check('with one refusal of code data', ['data'] === array_column($body['refusals'] ?? [], 'code'));
+// The second one is for a user with no image.delete (#3643).
+$t->check('with one refusal of code data', ['data', 'permission'] === array_column($body['refusals'] ?? [], 'code'));
 $t->check('and nothing changed', $before === $rows() && 0 === $allAudits());
 
 // ------------------------------------------------------------ 4. change
@@ -594,7 +595,6 @@ $t->check(
 foreach ([
     'state 1, Partclone' => [1, 'partclone', 'This image has no data. Capture it before you deploy it. For files that you copied by hand, make a new image with this path.'],
     'state 1, WIM' => [1, 'wim', 'This image has no data. Capture or import it before you deploy it.'],
-    'state 2' => [2, 'partclone', 'This image cannot be used now. Its imaging engine is being changed.'],
 ] as $what => list($state, $engine, $text)) {
     $seed('Win11', $state, $engine);
     foreach (['editor' => $editor, 'viewer' => ['image.view']] as $who => $can) {
@@ -608,6 +608,11 @@ foreach ([
     }
     $t->check("$what: the banner text is the rule of ImagingEngine", $text === ImagingEngine::dataRefusal(new Image(1), false));
 }
+$seed('Win11', 2);
+$t->check(
+    'state 2 has the card of tests/image-engine-job-page-db.test.php, and no banner',
+    null === efdParse($render($editor))->getElementById('image-no-data')
+);
 
 // ------------------------------------------------------------ 6. node names
 

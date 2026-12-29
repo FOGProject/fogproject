@@ -9,7 +9,7 @@
  *  - a new Image saved without wimFastStartupOff reads back 0;
  *  - each allowed value is stored as 0 or 1; any other value throws and
  *    stores nothing, on a new image and on an existing one;
- *  - the create page stores the box, on and off.
+ *  - the create page stores the box, on and off, for both engines (#4014).
  *
  * Needs FOG_TEST_DSN; skips without it.
  *
@@ -130,11 +130,11 @@ foreach ([2, -1, 'yes', '', null, [1]] as $i => $bad) {
 // ----- the create page
 
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'default')");
-foreach (['on' => '1', 'off' => '0'] as $box => $want) {
-    $name = "page-$box";
+foreach ([['wim', 'on', '1'], ['wim', 'off', '0'], ['partclone', 'on', '1'], ['partclone', 'off', '0']] as list($engine, $box, $want)) {
+    $name = "page-$engine-$box";
     $post = [
         'image' => $name, 'path' => $name, 'os' => '1', 'imagetype' => '1',
-        'imagepartitiontype' => '1', 'storagegroup' => '1', 'engine' => 'wim',
+        'imagepartitiontype' => '1', 'storagegroup' => '1', 'engine' => $engine,
         'imagemanage' => '0', 'compression' => '6',
     ];
     if ('on' === $box) {
@@ -148,6 +148,6 @@ foreach (['on' => '1', 'off' => '0'] as $box => $want) {
     } catch (EfdSent $sent) {
         $status = $sent->status . ' ' . json_encode($sent->body);
     }
-    $t->check("the create page with the box $box stores $want (answered $status)", $want === $option($name));
+    $t->check("the create page, $engine, with the box $box stores $want (answered $status)", $want === $option($name));
 }
 $t->finish();

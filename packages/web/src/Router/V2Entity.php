@@ -43,6 +43,7 @@ use FOG\Items\WebhookEndpoint;
 use FOG\Net\Ping;
 use FOG\Pages\HostManagement;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\WimEdition;
 use FOG\Webhook\Endpoints;
 
 /**
@@ -92,6 +93,8 @@ final class V2Entity extends FOGBase
         'multicastsession' => ['siteID' => self::CREATE_ONLY],
         // Plugin::getPlugins() writes it from the plugin's own files.
         'plugin' => ['icon' => self::READ_ONLY],
+        // The code of FOG finds a module by these (V2Routes::FIXED_LIST).
+        'module' => ['name' => self::READ_ONLY, 'shortName' => self::READ_ONLY, 'description' => self::READ_ONLY],
         // The list of the parent writes these links (V2Routes::LINKED_BY_LIST).
         'macaddressassociation' => ['hostID' => self::READ_ONLY, 'mac' => self::READ_ONLY, 'primary' => self::READ_ONLY],
         'snapinassociation' => ['hostID' => self::READ_ONLY, 'snapinID' => self::READ_ONLY],
@@ -100,16 +103,23 @@ final class V2Entity extends FOGBase
         'snapingroupassociation' => ['snapinID' => self::READ_ONLY, 'storagegroupID' => self::READ_ONLY],
     ];
     /**
-     * Text columns of one or two characters that hold on or off: class =>
-     * keys. v2 answers, takes and filters them as a boolean. A write stores 1
-     * or 0, as the web form does; '' is what a default leaves, and is off.
+     * Columns that hold on or off and are no tinyint(1), so their type does
+     * not say it: class => keys. v2 answers, takes and filters them as a
+     * boolean. A write stores 1 or 0, as the web form does; '' is what a
+     * default leaves in a text column, and is off. `newest` is a tinyint(1)
+     * with a second kind of on: 2 is a copy that is landing (ImageAssociation).
      */
     const FLAGS = [
         'host' => ['useAD'],
+        'image' => ['protected'],
+        'imageassociation' => ['newest'],
+        'ipxe' => ['success', 'failure'],
+        'module' => ['isDefault'],
         'plugin' => ['state', 'installed'],
-        'snapin' => ['reboot'],
+        'pxemenuoptions' => ['default'],
+        'snapin' => ['reboot', 'protected'],
         'storagenode' => ['isMaster', 'isEnabled'],
-        'task' => ['isForced', 'shutdown'],
+        'task' => ['isForced', 'shutdown', 'isDebug'],
         'scheduledtask' => ['isGroupTask', 'isActive', 'shutdown'],
     ];
     /**
@@ -143,6 +153,14 @@ final class V2Entity extends FOGBase
             ],
         ],
     ];
+    /**
+     * Columns that are tinyint(1), which V1Shape reads as on or off, and hold
+     * more than two values: class => key => the values. v2 answers, takes and
+     * filters them as a number. v1 has the boolean in a release, so the
+     * column keeps its type (#4049). A new column of this kind is not a
+     * tinyint(1), and needs no entry.
+     */
+    const NUMBERS = ['task' => ['diskselect' => [0, 1, 2]]];
     /**
      * Columns that no code reads or writes, so v2 does not have them.
      */
@@ -242,6 +260,18 @@ final class V2Entity extends FOGBase
      */
     const TAG_FIELD = 'etag';
     /**
+     * The writable fields and lists of ids that core classes got after the
+     * freeze of v2: class => v2 names. A PUT may leave one out, and then keeps
+     * its value. Without an entry here, a new column breaks every client that
+     * sends a PUT (ADR 0050). It does not help a create: a new field that a
+     * POST must hold needs a new version. tests/openapi-versioned-frozen.test.php fails
+     * until it has one. A plugin declares its own with `v2Added` in
+     * API_CLASS_POLICY.
+     *
+     * @var array<string, string[]>
+     */
+    const ADDED = [];
+    /**
      * The field tables built so far, by class.
      *
      * @var array
@@ -264,7 +294,8 @@ final class V2Entity extends FOGBase
      * parent (the table and column a declared foreign key points at),
      * required (a create must send it), computed (the answer is not the stored
      * value), schema (its JSON schema, when the column does not say it), flag
-     * (whether FLAGS has it) and names (its entry of NAMED, or null).
+     * (whether FLAGS has it), names (its entry of NAMED, or null) and numbers
+     * (its entry of NUMBERS, or null).
      *
      * A service class shows only the fields V2Service::SHOWN lists.
      *
@@ -299,13 +330,13 @@ final class V2Entity extends FOGBase
             V2Service::REQUIRED[$class] ?? (array)($vars['databaseFieldsRequired'] ?? []),
             RouteFieldPolicy::EXPLICIT_NONE[$class] ?? []
         );
+        $keys = array_keys((array)$vars['databaseFields']);
         $fields = [];
         foreach ((array)$vars['databaseFields'] as $key => $column) {
             if ((null !== $shown && !isset($shown[$key])) || in_array($key, self::HIDDEN[$class] ?? [], true)) {
                 continue;
             }
             $flag = in_array($key, self::FLAGS[$class] ?? [], true);
-            $names = self::NAMED[$class][$key] ?? null;
             $mode = $shown[$key] ?? self::MODES[$class][$key] ?? self::WRITABLE;
             $serverOwned = in_array($key, $server, true);
             if (in_array($key, $secret, true)) {
@@ -317,7 +348,12 @@ final class V2Entity extends FOGBase
                 $mode = self::READ_ONLY;
             }
             $definition = (string)self::columnType($table, (string)$column);
-            $name = self::_name($class, $key);
+            $numbers = self::NUMBERS[$class][$key] ?? null;
+            if (null !== $numbers) {
+                $definition = (string)preg_replace('/^tinyint\(1\)/i', 'tinyint(4)', $definition);
+            }
+            $names = self::NAMED[$class][$key] ?? self::_declaredValues($class, $key, $definition);
+            $name = self::_name($class, $key, $keys);
             if (isset($fields[$name])) {
                 // Only a plugin model can get here: a test pins the core names.
                 error_log(sprintf('FOG API v2: two fields of %s have the name %s. The second is %s.', $class, $name, strtolower($key)));
@@ -331,6 +367,7 @@ final class V2Entity extends FOGBase
                 'computed' => array_key_exists($key, $computed),
                 'flag' => $flag,
                 'names' => $names,
+                'numbers' => $numbers,
                 // A computed value with the type of its column is null when
                 // it is not shown. One with a schema of its own says it
                 // there. NULL is off in a flag, and has a name in a named
@@ -347,9 +384,9 @@ final class V2Entity extends FOGBase
         }
         // A computed value with no column of its own.
         foreach (array_diff_key($computed, (array)$vars['databaseFields']) as $key => $schema) {
-            $fields[self::_name($class, $key)] = [
+            $fields[self::_name($class, $key, $keys)] = [
                 'key' => $key, 'definition' => '', 'mode' => self::READ_ONLY, 'schema' => $schema, 'computed' => true,
-                'flag' => false, 'names' => null, 'nullable' => false, 'parent' => null, 'required' => false,
+                'flag' => false, 'names' => null, 'numbers' => null, 'nullable' => false, 'parent' => null, 'required' => false,
             ];
         }
         // Only where If-Match is read (V2Routes::hasTag()).
@@ -367,40 +404,111 @@ final class V2Entity extends FOGBase
                         . 'In the body of a PUT or a PATCH it works as an If-Match.',
                     'example' => '"9f2c1d5e7a8b4c3d9f2c1d5e7a8b4c3d"',
                 ],
-                'computed' => true, 'flag' => false, 'names' => null, 'nullable' => false, 'parent' => null, 'required' => false,
+                'computed' => true, 'flag' => false, 'names' => null, 'numbers' => null, 'nullable' => false, 'parent' => null, 'required' => false,
             ];
         }
 
         return self::$_fields[$class] = $fields;
     }
     /**
+     * The names a PUT must hold: every writable field and list of ids, but
+     * not one that was added after the freeze.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return string[]
+     */
+    public static function neededByPut($class)
+    {
+        $modes = array_map(
+            static function (array $item) {
+                return $item['mode'] ?? self::WRITABLE;
+            },
+            self::fields($class) + self::relations($class)
+        );
+
+        return array_values(
+            array_diff(
+                array_keys($modes, self::WRITABLE, true),
+                (self::ADDED + [$class => []])[$class],
+                Route::apiClassPolicy($class)['v2Added']
+            )
+        );
+    }
+    /**
+     * The names a plugin declares for the values of a column (v2Values), in
+     * the shape of NAMED. A declaration that cannot be read, written and
+     * filtered is logged and not used.
+     *
+     * @param string $class      The class.
+     * @param string $key        The model's key.
+     * @param string $definition The definition of the column.
+     *
+     * @return array|null
+     */
+    private static function _declaredValues($class, $key, $definition)
+    {
+        $map = Route::apiClassPolicy($class)['v2Values'][$key] ?? null;
+        if (null === $map) {
+            return null;
+        }
+        // PHP makes a number of the key '1', so a name cannot be one.
+        $valid = is_array($map) && [] !== $map && 1 === preg_match('/^(var)?char|^enum|text/i', $definition);
+        $seen = [];
+        foreach ($valid ? $map : [] as $name => $texts) {
+            $valid = $valid && is_string($name) && '' !== $name && is_array($texts) && [] !== $texts
+                && $texts === array_values(array_filter($texts, 'is_string')) && [] === array_intersect($texts, $seen);
+            $seen = array_merge($seen, (array)$texts);
+        }
+        if (!$valid) {
+            error_log(
+                sprintf(
+                    'FOG API v2: the v2Values of %s of %s is not used: each name is a word with a list of stored texts, no text has two names, and the column holds text.',
+                    $key,
+                    $class
+                )
+            );
+
+            return null;
+        }
+
+        return $map;
+    }
+    /**
      * The v2 name of a field: the one a plugin declares for it, else the one
-     * V2Name makes.
+     * V2Name makes. The id keeps its name, and a declaration cannot take the
+     * key or a name of another field, or the name of the tag.
      *
      * @param string $class The lowercased class.
      * @param string $key   The key of the model.
+     * @param array  $keys  Every key of the model.
      *
      * @return string
      */
-    private static function _name($class, $key)
+    private static function _name($class, $key, array $keys)
     {
-        $declared = Route::apiClassPolicy($class)['v2Fields'][$key] ?? null;
-        if (null === $declared) {
-            return V2Name::field($key);
+        $name = V2Name::field($key);
+        $all = Route::apiClassPolicy($class)['v2Fields'];
+        $declared = $all[$key] ?? null;
+        if (null === $declared || $name === $declared) {
+            return $name;
         }
-        if (is_string($declared) && V2Name::isFieldName($declared, $key)) {
+        $others = array_diff($keys, [$key]);
+        unset($all[$key]);
+        $taken = array_merge([self::TAG_FIELD], $others, array_map([V2Name::class, 'field'], $others), array_values($all));
+        if ('id' !== $key && is_string($declared) && V2Name::isFieldName($declared) && !in_array($declared, $taken, true)) {
             return $declared;
         }
         error_log(
             sprintf(
-                'FOG API v2: the v2Fields name of %s.%s is not used: %s does not have the letters of the key in camelCase.',
+                'FOG API v2: the v2Fields name of %s.%s is not used: %s is not camelCase, or another field has it. The id keeps its name.',
                 $class,
                 $key,
                 json_encode($declared)
             )
         );
 
-        return V2Name::field($key);
+        return $name;
     }
     /**
      * The declared foreign keys of a table: column => [table, column].
@@ -431,10 +539,14 @@ final class V2Entity extends FOGBase
      *
      * @param array $parent The table and its id column.
      * @param array $ids    The ids the client sent.
+     * @param array $had    The ids that the object had already.
+     * @param array $read   The ids that the first write of this request found
+     *                      there. A refusal now would come after that write.
+     * @param string $for   The lowercased class of the object.
      *
      * @return int|null
      */
-    public static function missing(array $parent, array $ids)
+    public static function missing(array $parent, array $ids, array $had = [], array $read = [], $for = '')
     {
         list($table, $column) = $parent;
         $marks = [];
@@ -453,14 +565,26 @@ final class V2Entity extends FOGBase
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $found = array_map('intval', array_column($rows, $column));
         $class = self::_classOf($table);
+        $kept = array_intersect($found, $read);
         if ('' !== $class) {
             $found = V2Scope::visibleIds($class, $found);
             $found = array_filter($found, static function ($id) use ($class) {
                 return self::_ownerInScope($class, $id);
             });
+            // A plugin that answers only this hook is not in visibleIds(). The
+            // write services ask it for these classes too, and answer a 404.
+            // They ask nothing for the others, so those stay accepted (#4165).
+            if ((in_array($class, Route::REFERENCE_SCOPE_FIELDS, true)
+                || ('storagegroup' === $class && isset(RouteEntityWrite::PLACED[$for])))
+                && FOGBase::$HookManager->hasListeners('OBJECT_SCOPE_CHECK')
+            ) {
+                $found = array_filter($found, static function ($id) use ($class, $had) {
+                    return in_array($id, $had, true) || Authorization::objectInScope($class, $id);
+                });
+            }
         }
 
-        return array_values(array_diff($marks, $found))[0] ?? null;
+        return array_values(array_diff($marks, $found, $kept))[0] ?? null;
     }
     /**
      * The class that a table holds, or ''.
@@ -639,7 +763,7 @@ final class V2Entity extends FOGBase
     {
         $ctx = RoutePrefixShim::_v1Context();
         $lists = self::_relatedValues($class, array_column($rows, 'id'), $only);
-        $rows = V2Service::shape($class, $rows);
+        $rows = V2Service::shape($class, $rows, $only);
         $out = [];
         foreach ($rows as $row) {
             // The one strip for every secret, a masked setting included. A
@@ -1068,7 +1192,7 @@ final class V2Entity extends FOGBase
                 }
                 $relation = self::fields($relations[$name]['class'])[V2Name::field($relations[$name]['value'])];
                 $missing = null !== $relation['parent'] && count($value)
-                    ? self::missing($relation['parent'], $value)
+                    ? self::missing($relation['parent'], $value, (array)($stored[$name] ?? []), (array)($read[$name] ?? []), $class)
                     : null;
                 if (null !== $missing) {
                     $errors[] = self::noReference($name, $missing);
@@ -1087,6 +1211,13 @@ final class V2Entity extends FOGBase
             if (self::READ_ONLY === $field['mode']
                 || (self::CREATE_ONLY === $field['mode'] && null !== $entity)
             ) {
+                // An object, sent back as it was read. This write can have
+                // changed the answer since.
+                foreach ([$stored, $read] as $shown) {
+                    if (is_object($value) && is_array($shown[$name] ?? null) && self::_same($shown[$name], $value)) {
+                        continue 2;
+                    }
+                }
                 $errors[] = self::fieldError($name, 'validation.invalid', _('The server sets this field. It cannot be changed.'));
                 continue;
             }
@@ -1111,7 +1242,14 @@ final class V2Entity extends FOGBase
                 $errors[] = self::fieldError($name, 'validation.invalid', $problem);
                 continue;
             }
-            if (null !== $field['parent'] && null !== $converted && null !== self::missing($field['parent'], [$converted])) {
+            if (null !== $field['parent'] && null !== $converted
+                && (null !== self::missing($field['parent'], [$converted], [], (array)($read[$name] ?? []), $class)
+                // An edition whose owner is hidden reads as a hidden image (#3571).
+                || ('images' === $field['parent'][0]
+                && in_array($class, RouteEntityWrite::GIVES_IMAGE, true)
+                && (int)$converted !== (int)($read[$name] ?? 0)
+                && !WimEdition::mayGive((int)$converted)))
+            ) {
                 $errors[] = self::noReference($name, $converted);
                 continue;
             }
@@ -1120,10 +1258,8 @@ final class V2Entity extends FOGBase
             $vars->{$field['key']} = $converted ?? (null === $field['schema'] ? '' : []);
         }
         if ($replace) {
-            foreach (array_merge(array_keys($fields), array_keys($relations)) as $name) {
-                if (!array_key_exists($name, $given)
-                    && self::WRITABLE === ($relations[$name]['mode'] ?? $fields[$name]['mode'] ?? self::WRITABLE)
-                ) {
+            foreach (self::neededByPut($class) as $name) {
+                if (!array_key_exists($name, $given)) {
                     $errors[] = self::fieldError($name, 'validation.required', _('PUT replaces the object, so it needs every writable field. Use PATCH to change some.'));
                 }
             }
@@ -1155,6 +1291,32 @@ final class V2Entity extends FOGBase
         }
 
         return $vars;
+    }
+    /**
+     * Whether a decoded JSON value is the one that was answered. The order of
+     * the members of an object says nothing.
+     *
+     * @param mixed $shown The answer, with objects as arrays.
+     * @param mixed $value The value the client sent.
+     *
+     * @return bool
+     */
+    private static function _same($shown, $value)
+    {
+        $value = is_object($value) ? get_object_vars($value) : $value;
+        if (!is_array($shown) || !is_array($value)) {
+            return $shown === $value;
+        }
+        if (count($shown) !== count($value)) {
+            return false;
+        }
+        foreach ($shown as $key => $part) {
+            if (!array_key_exists($key, $value) || !self::_same($part, $value[$key])) {
+                return false;
+            }
+        }
+
+        return true;
     }
     /**
      * The errors[] entry for a REFERENCES_BY_TYPE id that names no object, or
@@ -1290,7 +1452,14 @@ final class V2Entity extends FOGBase
             case V1Shape::BOOL:
                 return is_bool($value) ? ['', $value ? 1 : 0] : [_('This field takes true or false.'), null];
             case V1Shape::INT:
-                return is_int($value) ? ['', $value] : [_('This field takes a whole number.'), null];
+                if (!is_int($value)) {
+                    return [_('This field takes a whole number.'), null];
+                }
+                $values = $field['numbers']
+                    ?? OpenAPI::versionedFieldSchema($class, $field['key'], $definition)['enum']
+                    ?? null;
+
+                return null === $values || in_array($value, $values, true) ? ['', $value] : [self::_oneOf($values), null];
             case V1Shape::DATE:
                 return is_string($value) && $value === V1Shape::dateOut($value)
                     ? ['', $value]
@@ -1406,13 +1575,19 @@ final class V2Entity extends FOGBase
             $names[$relation['body']] = $name;
         }
         $v2 = '' === $class ? [] : self::fields($class) + self::relations($class);
+        foreach ($v2 as $name => $field) {
+            // A name that a plugin declared. V2Name makes the others.
+            if (isset($field['key']) && $name !== V2Name::field($field['key'])) {
+                $names[$field['key']] = $name;
+            }
+        }
         foreach (['errors', 'valid'] as $member) {
             foreach ((array)($problem[$member] ?? []) as $i => $entry) {
                 $old = (string)(is_array($entry) ? ($entry['field'] ?? '') : $entry);
                 if ('' === $old || isset($v2[$old])) {
                     continue;
                 }
-                $new = $names[$old] ?? self::_name($class, $old);
+                $new = $names[$old] ?? V2Name::field($old);
                 if (!is_array($entry)) {
                     $problem[$member][$i] = $new;
                     continue;

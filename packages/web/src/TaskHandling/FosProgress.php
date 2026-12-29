@@ -16,7 +16,6 @@ declare(strict_types=1);
 namespace FOG\TaskHandling;
 
 use FOG\Base\FOGBase;
-use FOG\Items\Image;
 use FOG\Items\Task;
 
 /**
@@ -58,7 +57,7 @@ class FosProgress extends FOGBase
      * each a non-negative integer, with bytes_done no more than bytes_total.
      * Optional: percent (0 to 100, else it is worked out from the bytes),
      * link_mbps (1 to 400000) and partition_bytes (the size of the partition
-     * a capture reads, recorded in the image). A JSON number that is a whole
+     * a capture reads, recorded on the task). A JSON number that is a whole
      * float, such as 12.0, counts as an integer.
      *
      * @param array $body the decoded JSON body
@@ -122,7 +121,7 @@ class FosProgress extends FOGBase
     }
     /**
      * Stores a report parse() accepted on the task, and on a capture adds
-     * the partition size to the image, as progress.php does.
+     * the partition size, as progress.php does.
      *
      * @param Task  $Task   the host's imaging task
      * @param array $report what parse() returned
@@ -146,24 +145,7 @@ class FosProgress extends FOGBase
         if (null === $report['partition_bytes'] || !$Task->isCapture()) {
             return;
         }
-        // Read again, so the save below writes only this column: the image that
-        // came with the task would write its whole old row (#3806).
-        $Image = new Image((int)$Task->getImage()->get('id'));
-        if (!$Image->wasFound()) {
-            return;
-        }
-        $size = (string)$report['partition_bytes'];
-        $parts = array_filter(
-            explode(':', trim((string)$Image->get('size'))),
-            function (string $part): bool {
-                return '' !== $part;
-            }
-        );
-        if (in_array($size, $parts, true)) {
-            return;
-        }
-        $parts[] = $size;
-        $Image->set('size', implode(':', $parts) . ':')->save();
+        $Task->addCapturedSize((string)$report['partition_bytes']);
     }
     /**
      * Seconds as HH:MM:SS, the form partclone writes.

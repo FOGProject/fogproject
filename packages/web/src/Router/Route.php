@@ -180,28 +180,35 @@ class Route extends FOGBase
      * IDEMPOTENT_POST_EXCLUDED, and tests/api-idempotency-coverage.test.php
      * fails a new one that is in neither.
      *
-     * @var array<string, true>
+     * The value is the class of the object that the ID in the path names. It
+     * is '' for a route with none. Idempotency checks that the caller may see
+     * that object before it sends a stored answer (#4143).
+     *
+     * @var array<string, string>
      */
     const IDEMPOTENT_POST_ROUTES = [
-        'join' => true,
-        'classimport' => true,
-        'snapinCreateWithFile' => true,
-        'uploadSnapinFiles' => true,
-        'pluginInstall' => true,
-        'imagerestore' => true,
-        'imageverify' => true,
-        'imagewimimport' => true,
-        'imagewimedition' => true,
-        'imageenginechange' => true,
-        'networkleaseimport' => true,
-        'webhooktest' => true,
-        'webhookredeliver' => true,
-        'agentenrollmentdecide' => true,
-        'agentseatremove' => true,
-        'savedfilters' => true,
-        'userpref' => true,
-        'settingsCacheFlush' => true,
-        'settingsCacheRefresh' => true,
+        'join' => '',
+        'classimport' => '',
+        'snapinCreateWithFile' => '',
+        'uploadSnapinFiles' => 'storagegroup',
+        'pluginInstall' => 'plugin',
+        'imagerestore' => 'image',
+        'imageverify' => 'image',
+        'imagewimimport' => 'image',
+        'imagewimedition' => 'image',
+        'imageenginechange' => 'image',
+        'imageengineretry' => 'image',
+        'imageenginecancel' => 'image',
+        'storagepoolcreate' => 'storagenode',
+        'networkleaseimport' => '',
+        'webhooktest' => 'webhookendpoint',
+        'webhookredeliver' => 'webhookdelivery',
+        'agentenrollmentdecide' => 'agentenrollment',
+        'agentseatremove' => 'host',
+        'savedfilters' => '',
+        'userpref' => '',
+        'settingsCacheFlush' => '',
+        'settingsCacheRefresh' => '',
     ];
     /**
      * The POST routes that do not read Idempotency-Key in the dispatcher,
@@ -221,6 +228,7 @@ class Route extends FOGBase
         'imagepin' => 'answers a boot PIN',
         'multicastsessionpin' => 'answers a boot PIN',
         'imagetransfergrant' => 'answers a transfer credential',
+        'snapintransfergrant' => 'answers a transfer credential',
         'webhookcreate' => 'answers the signing secret (ADR 0051)',
         'webhookrotate' => 'answers the signing secret (ADR 0051)',
         'agentpeerapproval' => 'read-only',
@@ -1352,14 +1360,20 @@ class Route extends FOGBase
      *                  today, so for a plugin class it is a 405 for
      *                  consistency.
      *
-     * Two more optional keys name the class on /api/v2 (ADR 0050):
+     * Four more optional keys describe the class on /api/v2 (ADR 0050):
      *
      *   v2Path         the path segment under /ext/, in kebab-case. The
      *                  default is the plural of the class name. Checked by
      *                  V2Routes, which knows the other paths.
      *   v2Fields       the model's key => its v2 name, for a key whose words
-     *                  run together. Checked by V2Entity, which knows the
+     *                  run together or that is spelled wrong. Checked by V2Entity, which knows the
      *                  model.
+     *   v2Added        the v2 names of the writable fields that a later
+     *                  release of the plugin added. A PUT may leave them
+     *                  out, so a client of the older release still works.
+     *   v2Values       the model's key => the name v2 uses for a value => the
+     *                  stored texts it stands for, for a column that holds a
+     *                  code. Checked by V2Entity.
      *
      * A class that declares nothing keeps the unmapped fallback: admin-only,
      * with the log line. A core class (a key of
@@ -1371,7 +1385,8 @@ class Route extends FOGBase
      * @param string $class The class name (any case).
      *
      * @return array ['adminOnly' => bool, 'readDeleteOnly' => bool,
-     *               'v2Path' => string, 'v2Fields' => array]
+     *               'v2Path' => string, 'v2Fields' => array,
+     *               'v2Added' => string[], 'v2Values' => array]
      */
     public static function apiClassPolicy($class)
     {
@@ -1409,13 +1424,15 @@ class Route extends FOGBase
                     'readDeleteOnly' => true === ($policy['readDeleteOnly'] ?? false),
                     'v2Path' => is_string($policy['v2Path'] ?? null) ? $policy['v2Path'] : '',
                     'v2Fields' => is_array($policy['v2Fields'] ?? null) ? $policy['v2Fields'] : [],
+                    'v2Added' => array_filter((array)($policy['v2Added'] ?? []), 'is_string'),
+                    'v2Values' => is_array($policy['v2Values'] ?? null) ? $policy['v2Values'] : [],
                 ];
             }
             self::$_classPolicies = $policies;
         }
         $class = strtolower(trim((string)$class));
         return self::$_classPolicies[$class]
-            ?? ['adminOnly' => false, 'readDeleteOnly' => false, 'v2Path' => '', 'v2Fields' => []];
+            ?? ['adminOnly' => false, 'readDeleteOnly' => false, 'v2Path' => '', 'v2Fields' => [], 'v2Added' => [], 'v2Values' => []];
     }
     /**
      * The classes whose create, update, join and import routes are refused.
@@ -2015,6 +2032,8 @@ class Route extends FOGBase
         // route class no unversioned route owns, and it is not in
         // $validClasses. Both handlers answer 404 unless the request is on
         // /api/v1, so the frozen unversioned answers do not change.
+        self::_registerRoute($r, 'GET', '/snapintransfer', [__CLASS__, 'snapinTransferList'], 'snapintransferlist');
+        self::_registerRoute($r, 'POST', '/snapintransfer/[i:id]', [__CLASS__, 'snapinTransferGrant'], 'snapintransfergrant');
         self::_registerRoute($r, 'GET', '/imagetransfer', [__CLASS__, 'imageTransferList'], 'imagetransferlist');
         self::_registerRoute($r, 'POST', '/imagetransfer/[i:id]', [__CLASS__, 'imageTransferGrant'], 'imagetransfergrant');
         self::_registerRoute(
@@ -2071,10 +2090,13 @@ class Route extends FOGBase
         self::_registerRoute($r, 'GET', '/image/[i:id]/wim', [__CLASS__, 'imageWim'], 'imagewim');
         self::_registerRoute($r, 'POST', '/image/[i:id]/wim', [__CLASS__, 'imageWimImport'], 'imagewimimport');
         self::_registerRoute($r, 'POST', '/image/[i:id]/wim/editions', [__CLASS__, 'imageWimEdition'], 'imagewimedition');
-        // Change the imaging engine of an image that has no data (#3691): ask
-        // what stops it, or do it.
+        // Change the imaging engine of an image (#3691): ask what stops it,
+        // or do it. For an image with data it is a job (#3643) that a user
+        // can retry or cancel.
         self::_registerRoute($r, 'GET', '/image/[i:id]/engine', [__CLASS__, 'imageEngine'], 'imageengine');
         self::_registerRoute($r, 'POST', '/image/[i:id]/engine', [__CLASS__, 'imageEngineChange'], 'imageenginechange');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/engine/retry', [__CLASS__, 'imageEngineRetry'], 'imageengineretry');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/engine/cancel', [__CLASS__, 'imageEngineCancel'], 'imageenginecancel');
         // The archive tier (#2331, S3). The archived generations of an
         // image: list them, ask for one to be deleted, or ask for one to be
         // restored as a new image. The service does the work. ImageArchive
@@ -2085,6 +2107,14 @@ class Route extends FOGBase
         self::_registerRoute($r, 'DELETE', '/image/[i:id]/generations/[i:gen]', [__CLASS__, 'imageGenerationDelete'], 'imagegenerationdelete');
         // Protect a generation from the trim, or name it (S5).
         self::_registerRoute($r, 'PATCH', '/image/[i:id]/generations/[i:gen]', [__CLASS__, 'imageGenerationUpdate'], 'imagegenerationupdate');
+        // The storage pools of a node (#4095). Not a class in $validClasses:
+        // the generic create, import and mass delete know none of the rules
+        // for a pool.
+        self::_registerRoute($r, 'GET', '/storagenode/[i:id]/pools', [__CLASS__, 'storagePools'], 'storagepools');
+        self::_registerRoute($r, 'GET', '/storagenode/[i:id]/pools/state', [__CLASS__, 'storagePoolState'], 'storagepoolstate');
+        self::_registerRoute($r, 'POST', '/storagenode/[i:id]/pools', [__CLASS__, 'storagePoolCreate'], 'storagepoolcreate');
+        self::_registerRoute($r, 'PATCH', '/storagenode/[i:id]/pools/[i:poolID]', [__CLASS__, 'storagePoolUpdate'], 'storagepoolupdate');
+        self::_registerRoute($r, 'DELETE', '/storagenode/[i:id]/pools/[i:poolID]', [__CLASS__, 'storagePoolDelete'], 'storagepooldelete');
         // Leases pushed by an external DHCP server (forum 18347). FOG never
         // connects to that server; a script there sends its leases. Its own
         // permission, network.leaseimport, so a script account needs nothing
@@ -2586,6 +2616,14 @@ class Route extends FOGBase
             // After the permission and scope gates, so a refused caller is
             // not told about a canonical path (#3216).
             self::_signalDuplicatePath();
+            // The add of a storage pool needs more than its permission in the
+            // map. Before the key: a stored answer must not go to a caller who
+            // cannot add a pool now, and a refusal must not be stored (#4095).
+            if ('storagepoolcreate' === (self::$matches['name'] ?? '')) {
+                self::_answer(static function () {
+                    RouteStoragePools::assertCanCreate((int)(self::$matches['params']['id'] ?? 0));
+                });
+            }
             // #3216: Idempotency-Key on every state-changing POST, not only
             // create and task (which call it themselves).
             if ('POST' === self::$reqmethod
@@ -3252,6 +3290,36 @@ class Route extends FOGBase
         $body = self::_handle(static function () use ($id) {
             return RouteImages::imageEngineChange($id);
         });
+        // A job: the change is not done yet.
+        self::printer(
+            $body,
+            isset($body['job']) ? HTTPResponseCodes::HTTP_ACCEPTED : HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * The handler of RouteImages::imageEngineRetry() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageEngineRetry($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageEngineRetry($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
+    }
+    /**
+     * The handler of RouteImages::imageEngineCancel() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageEngineCancel($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageEngineCancel($id);
+        });
         self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
     /**
@@ -3306,6 +3374,74 @@ class Route extends FOGBase
     {
         $body = self::_handle(static function () use ($id, $gen) {
             return RouteImages::imageGenerationUpdate($id, $gen);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteStoragePools::pools(). The five pool handlers use
+     * _answer(), because a 403 comes as the exception of Authorization.
+     *
+     * @param int $id the storage node
+     * @return void
+     */
+    public static function storagePools($id)
+    {
+        $body = self::_answer(static function () use ($id) {
+            return RouteStoragePools::pools((int)$id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteStoragePools::states().
+     *
+     * @param int $id the storage node
+     * @return void
+     */
+    public static function storagePoolState($id)
+    {
+        $body = self::_answer(static function () use ($id) {
+            return RouteStoragePools::states((int)$id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteStoragePools::create().
+     *
+     * @param int $id the storage node
+     * @return void
+     */
+    public static function storagePoolCreate($id)
+    {
+        $body = self::_answer(static function () use ($id) {
+            return RouteStoragePools::create((int)$id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_CREATED);
+    }
+    /**
+     * The handler of RouteStoragePools::update().
+     *
+     * @param int $id     the storage node
+     * @param int $poolID the pool
+     * @return void
+     */
+    public static function storagePoolUpdate($id, $poolID)
+    {
+        $body = self::_answer(static function () use ($id, $poolID) {
+            return RouteStoragePools::update((int)$id, (int)$poolID);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteStoragePools::delete().
+     *
+     * @param int $id     the storage node
+     * @param int $poolID the pool
+     * @return void
+     */
+    public static function storagePoolDelete($id, $poolID)
+    {
+        $body = self::_answer(static function () use ($id, $poolID) {
+            return RouteStoragePools::delete((int)$id, (int)$poolID);
         });
         self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
@@ -3458,6 +3594,21 @@ class Route extends FOGBase
         header('Cache-Control: no-store');
         self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, json_encode($approval));
     }
+    /** @return void */
+    public static function snapinTransferList()
+    {
+        $body = self::_handle([RouteSnapinTransfer::class, 'catalog']);
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+
+    /** @return void */
+    public static function snapinTransferGrant($id)
+    {
+        $body = self::_handle(static fn () => RouteSnapinTransfer::grant((int)$id));
+        header('Cache-Control: no-store');
+        self::printer($body, HTTPResponseCodes::HTTP_CREATED);
+    }
+
     /**
      * The handler of RouteImages::imageTransferList() (ADR 0066).
      *

@@ -14,6 +14,10 @@
  * Each type makes a round trip: delete over REST, the entry is there, the
  * rows are gone, restore on the page, the rows are identical.
  *
+ * A storage group that is deleted for good takes its folder in the script
+ * store with it, by hand and by age. One in Recently Deleted, a live one and
+ * a purge that rolls back keep it (#4185).
+ *
  * The guard inputs:
  *  - who asks: a caller without <node>.create, a bundle whose group grants
  *    are outside the caller's sites, no REST route that restores;
@@ -37,6 +41,14 @@ use FOG\Pages\RecycleBinManagement;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
+/** Points the script store of a child at a folder of the test. */
+function apiRouteRigHook()
+{
+    if ('' !== (string)getenv('SNAP_SCRIPT_ROOT')) {
+        \FOG\Util\FosScriptStore::useRoot((string)getenv('SNAP_SCRIPT_ROOT'));
+    }
+}
+
 if ('1' === getenv('SNAP_CHILD')) {
     $action = (string)getenv('BIN_ACTION');
     if ('' === $action) {
@@ -53,8 +65,13 @@ if ('1' === getenv('SNAP_CHILD')) {
             usleep(1000);
         }
     }
+    if ('' !== (string)getenv('BIN_LOG_DIR')) {
+        // The log of a child goes with its sandbox, and the test reads this one.
+        define('FOG_LOG_DIR', (string)getenv('BIN_LOG_DIR'));
+    }
     FogTestHarness::boot('recycle-bin-generic');
     apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
+    apiRouteRigHook();
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new FOGCore());
     FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
     $grants = explode(',', (string)(getenv('BIN_GRANTS') ?: '*'));
@@ -483,6 +500,100 @@ $status('removed plugin: purge needs *', 403, $page('purge', 'remitems[]=' . $wi
 $status('removed plugin: an administrator purges it', 200, $page('purge', 'remitems[]=' . $widget));
 $t->check('removed plugin: the entry is gone and the purge audited',
     0 === $count('SELECT COUNT(*) FROM deletedObjects WHERE doID=' . $widget) && 1 === $audits('synthwidget.purged', 5));
+
+// --- The script folder of a storage group (#4185) ---------------------------
+$work = sys_get_temp_dir() . '/recycle-bin-scripts-' . getmypid() . '-' . bin2hex(random_bytes(4));
+(mkdir($work . '/store', 0700, true) && mkdir($work . '/log/faults', 0700, true)) || exit(1);
+$dropWork = static function (string $path) use (&$dropWork): void {
+    $isFolder = is_dir($path) && !is_link($path);
+    foreach ($isFolder ? array_diff(scandir($path), ['.', '..']) : [] as $name) {
+        $dropWork($path . '/' . $name);
+    }
+    $isFolder ? rmdir($path) : @unlink($path);
+};
+$creator = getmypid();
+register_shutdown_function(static function () use ($dropWork, $work, $creator) {
+    if (getmypid() === $creator) {
+        @chmod($work . '/store', 0700);
+        $dropWork($work);
+    }
+});
+$store = $work . '/store';
+$faults = static function () use ($work): string {
+    return (string)@file_get_contents($work . '/log/faults/faults-web.log');
+};
+$onStore = ['SNAP_SCRIPT_ROOT' => $store, 'BIN_LOG_DIR' => $work . '/log'];
+/** A storage group with a script, that was deleted: its entry. */
+$binGroup = static function (int $id) use ($pdo, $db, $entry, $status, $store, $onStore): int {
+    $pdo->exec("INSERT INTO nfsGroups (ngID,ngName) VALUES ($id,'rt-storage-$id')");
+    mkdir("$store/$id/postinit", 0700, true);
+    mkdir("$store/$id/postdownload", 0700, true);
+    file_put_contents("$store/$id/postinit/fog.postinit", "script $id");
+    $status("storagegroup $id: REST DELETE", 200, wsafeRequest(__FILE__, $db, 'DELETE', "/fog/storagegroup/$id", '', $onStore));
+    return $entry('storagegroup', $id);
+};
+$hasScript = static function (int $id) use ($store): bool {
+    clearstatcache();
+    return "script $id" === @file_get_contents("$store/$id/postinit/fog.postinit");
+};
+$age = static function (int ...$doIDs) use ($pdo): void {
+    $pdo->exec("UPDATE deletedObjects SET doDeletedAt='2000-01-01 00:00:00' WHERE doID IN (" . implode(',', $doIDs) . ')');
+};
+$bin = $binGroup(50);
+$t->check('storagegroup: in Recently Deleted it keeps its scripts', $bin > 0 && $hasScript(50));
+$status('storagegroup: restore', 200, $page('restore', 'remitems[]=' . $bin, $onStore));
+$t->check('storagegroup: ...and has them after a restore',
+    1 === $count('SELECT COUNT(*) FROM nfsGroups WHERE ngID=50') && !$entry('storagegroup', 50) && $hasScript(50));
+
+$bin = $binGroup(51);
+file_put_contents($store . '/.import-pending', "51\n52\n");
+$pdo->exec("CREATE TRIGGER rt_purge BEFORE INSERT ON auditLog FOR EACH ROW BEGIN "
+    . "IF NEW.alType = 'storagegroup.purged' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'no audit'; END IF; END");
+$r = $page('purge', 'remitems[]=' . $bin, $onStore);
+$pdo->exec('DROP TRIGGER rt_purge');
+$t->check('storagegroup: a purge that rolls back keeps the entry and the folder (' . $r['status'] . ')',
+    200 !== $r['status'] && $entry('storagegroup', 51) === $bin && $hasScript(51));
+$status('storagegroup: purge', 200, $page('purge', 'remitems[]=' . $bin, $onStore));
+$t->check('storagegroup: a purge by hand removes the folder, and the id from the pending list',
+    !$entry('storagegroup', 51) && !file_exists($store . '/51') && $hasScript(50)
+    && "52\n" === (string)@file_get_contents($store . '/.import-pending'));
+
+$old = $binGroup(52);
+$young = $binGroup(53);
+$age($old);
+$pdo->exec("UPDATE globalSettings SET settingValue=1 WHERE settingKey='FOG_RECYCLEBIN_RETENTION_DAYS'");
+$status('storagegroup: the retention sweep', 200, $page('sweep', '', $onStore));
+$t->check('storagegroup: the sweep removes the folder of the old entry only', !$entry('storagegroup', 52) && !file_exists($store . '/52')
+    && $entry('storagegroup', 53) === $young && $hasScript(53));
+
+// A group that is live, or has a second entry, with the id of the entry.
+$pdo->exec("INSERT INTO nfsGroups (ngID,ngName) VALUES (53,'rt-live-again')");
+$status('storagegroup: purge the entry of a live group', 200, $page('purge', 'remitems[]=' . $young, $onStore));
+$t->check('storagegroup: the folder of a live group stays, by hand', !$entry('storagegroup', 53) && $hasScript(53));
+$insert->execute(['storagegroup', 53, 'rt-storage-53', '{}']);
+$age((int)$pdo->lastInsertId());
+$status('storagegroup: sweep the entry of a live group', 200, $page('sweep', '', $onStore));
+$t->check('storagegroup: ...and by age', !$entry('storagegroup', 53) && $hasScript(53));
+$bin = $binGroup(54);
+$insert->execute(['storagegroup', 54, 'rt-storage-54', '{}']);
+$age($bin);
+$status('storagegroup: sweep one of two entries', 200, $page('sweep', '', $onStore));
+$t->check('storagegroup: another entry in Recently Deleted keeps the folder', $entry('storagegroup', 54) > 0 && $hasScript(54));
+$pdo->exec("UPDATE globalSettings SET settingValue=0 WHERE settingKey='FOG_RECYCLEBIN_RETENTION_DAYS'");
+$t->check('storagegroup: no fault was logged', false === strpos($faults(), 'script folder'));
+
+if (function_exists('posix_geteuid') && 0 === posix_geteuid()) {
+    echo "NOTE root ignores the mode of a folder: a folder that cannot be removed is not tested\n";
+} else {
+    $bin = $binGroup(55);
+    chmod($store, 0500);
+    $status('storagegroup: purge with a store that is closed for changes', 200, $page('purge', 'remitems[]=' . $bin, $onStore));
+    chmod($store, 0700);
+    $log = $faults();
+    $t->check("storagegroup: the group is gone, and the error log names the folder: $log",
+        !$entry('storagegroup', 55) && 1 === $audits('storagegroup.purged', 55) && is_dir($store . '/55')
+        && false !== strpos($log, "could not clean up its script folder $store/55."));
+}
 
 // --- D11: a restored host is created again for a webhook -------------------
 $pdo->exec("INSERT INTO hosts (hostID,hostName) VALUES (504,'rt-webhook-host')");

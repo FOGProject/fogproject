@@ -2,7 +2,7 @@
     var enabledBadge = '<span class="badge text-bg-success"><i class="fas fa-circle-check"></i></span>',
         disabledBadge = '<span class="badge text-bg-danger"><i class="fas fa-circle-xmark"></i></span>';
 
-    $.registerListPage({
+    var table = $.registerListPage({
         order: [
             [0, 'asc']
         ],
@@ -10,6 +10,7 @@
             {data: 'mainlink'},
             {data: 'protected'},
             {data: 'isEnabled'},
+            {data: 'toReplicate'},
             {data: 'packtype'}
         ],
         rowId: 'id',
@@ -41,6 +42,16 @@
                 targets: 2
             },
             {
+                render: function(data, type, row) {
+                    if (row.toReplicate > 0) {
+                        return enabledBadge;
+                    } else {
+                        return disabledBadge;
+                    }
+                },
+                targets: 3
+            },
+            {
                 responsivePriority: 0,
                 render: function(data, type, row) {
                     if (data > 0) {
@@ -49,10 +60,11 @@
                         return disabledBadge;
                     }
                 },
-                targets: 3
+                targets: 4
             }
         ]
     });
+    $.registerItemSwitch(table);
 
     // Shared command-builder UI (fog.common.js), scoped to the create form.
     // wirePackTypes IS set:

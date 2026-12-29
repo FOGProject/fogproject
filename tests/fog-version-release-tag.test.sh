@@ -28,7 +28,7 @@ bad() {
     rc=1
 }
 
-tmp=$(mktemp -d)
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fx="$tmp/fixture"
 

@@ -198,7 +198,7 @@ class BootFileMirror extends FOGBase
                 return @disk_free_space($path);
             },
             'dir' => function (): string {
-                return BASEPATH . '/service/ipxe';
+                return FOG_WEB_DIR . '/service/ipxe';
             },
             'baseUrl' => function (): string {
                 // The master answers plain HTTP with a redirect to HTTPS, and
@@ -235,7 +235,7 @@ class BootFileMirror extends FOGBase
                 $ssh->host = $node['ip'];
                 // The node's own ssh port, not only FOG_SSH_PORT.
                 if (!$ssh->connect('', $node['port'])) {
-                    throw new \RuntimeException(_('Unable to connect to ssh'));
+                    throw new \RuntimeException($ssh->failureText(_('Unable to connect to ssh')));
                 }
                 try {
                     $ssh->sftp();

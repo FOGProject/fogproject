@@ -201,3 +201,11 @@ FOS paths in this table are relative to `Buildroot/board/FOG/FOS/rootfs_overlay/
 - Node and group selection, verification state, generation metadata and manifest generation feed the resolver or its authorization guards. Keep physical directory identity out of image metadata and peer transfers.
 - Custom hooks, external clients of legacy storage fields, third-party plugins and local scripts require deployment-specific compatibility review. The inventory covers the upstream trees identified above.
 - Runtime imaging, installer, migration and mount qualification remain pending. The findings here come from static source inspection.
+
+## Capture on a remote storage pool
+
+The configured storage account on a remote node must be able to run commands
+over SSH as well as use SFTP. FOG checks the installed capture capability and
+the filesystem UUID on the node before it creates a pinned capture. Checkout
+also checks the filesystem and confirms that the SFTP alias reaches the same
+directory. An SFTP-only storage account cannot capture to an additional pool.

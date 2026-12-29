@@ -52,11 +52,13 @@ use FOG\TaskHandling\BootToken;
 use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareCompliance;
 use FOG\Util\HardwareCatalogJson;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\PxeMenuOrder;
 use FOG\Util\StoragePaths;
+use FOG\Util\WimEdition;
 use FOG\Util\WinpeStore;
 use FOG\Util\ImagingEngine;
 
@@ -270,9 +272,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_carry = [];
     /**
-     * The audit row of the session boot PIN whose join runs now, with the
-     * PIN id and the MAC that its text names. Null when no such join runs,
-     * and as soon as _endPinRow() has written the result.
+     * The audit row of the boot PIN whose join or deploy runs now, with what
+     * its text names: the PIN id, the MAC, the word for the scope ('join' for
+     * a session PIN, 'deploy' for an image PIN) and the suffix. Null when no
+     * PIN runs, and as soon as _endPinRow() has written the result.
      *
      * @var array|null
      */
@@ -286,7 +289,9 @@ class IpxeBootMenu extends BootMenuBase
     private $_refusedReason = '';
     /**
      * While true, falseTasking() refuses when BootToken::issue() gives no
-     * token. Only the deploy by hardware model sets it (#3584).
+     * token, and the creation rule gets no boot token, so it refuses a WIM
+     * image (#3576). Only the deploy by hardware model sets it: it has no
+     * login and no boot PIN (#3584).
      *
      * @var bool
      */
@@ -924,7 +929,7 @@ class IpxeBootMenu extends BootMenuBase
          */
         $refindfile = $arch['refindBinary'];
         if ('refind_x64.efi' === $refindfile
-            && file_exists(BASEPATH . '/service/ipxe/refind.efi')
+            && file_exists(FOG_WEB_DIR . '/service/ipxe/refind.efi')
         ) {
             $refindfile = 'refind.efi';
         }
@@ -1907,6 +1912,11 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Prepare the native WinPE loader for an eligible live task.
      *
+     * The caller gives the renderer the boot token of a task with no host
+     * (#3576), as its second argument: iPXE posts it for fog.ini, and
+     * service/winpe/config.php writes it in that file. The task is made after
+     * the media is found, so the token is not known here.
+     *
      * @return callable|null
      */
     protected function _winpeTaskRenderer(): ?callable
@@ -1916,7 +1926,7 @@ class IpxeBootMenu extends BootMenuBase
             return null;
         }
         $mediaID = (int)$media->get('id');
-        return function (bool $verificationPending = false) use ($mediaID): void {
+        return function (bool $verificationPending = false, string $token = '') use ($mediaID): void {
             if ($verificationPending) {
                 $this->_printWimVerificationWait();
                 return;
@@ -1929,8 +1939,13 @@ class IpxeBootMenu extends BootMenuBase
             $lines = $this->_winpeLines($mediaID, true, [
                 'fogwinpe.ps1' => "$this->_booturl/winpe/fogwinpe.ps1",
                 'winpeshl.ini' => "$this->_booturl/winpe/winpeshl.ini",
-                'fog.ini' => "$this->_booturl/winpe/config.php",
+                'fog.ini' => "$this->_booturl/winpe/config.php" . ('' === $token ? '' : '##params'),
             ]);
+            if ('' !== $token) {
+                // Directly before the line of fog.ini, the last one. iPXE
+                // posts the list to that one URL, so the token is in no URL.
+                array_splice($lines, -1, 0, ['params', 'param ' . BootToken::FIELD . " $token"]);
+            }
             $lines[] = 'boot';
             $lines = array_map(static function (string $line): string {
                 return $line . ' || goto winpetaskfailed';
@@ -1950,8 +1965,9 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _printWimVerificationWait(): void
     {
-        $lines = [
-            'menu ' . self::_setSafe(_('Waiting for WIM image verification')),
+        $lines = array_merge(MenuBackground::current()->titleLines(
+            self::_setSafe(_('Waiting for WIM image verification'))
+        ), [
             'item --key r wimverifyretry ' . self::_setSafe(_('Retry deployment')),
             'item --key x wimverifyexit ' . self::_setSafe(_('Exit iPXE')),
             // An unattended deploy has nobody to choose: after the timeout
@@ -1961,7 +1977,7 @@ class IpxeBootMenu extends BootMenuBase
             . ' || goto wimverifyexit',
             'goto ${wimverifychoice}',
             ':wimverifyretry',
-        ];
+        ]);
         $retry = $this->_chainParams([], true, true);
         $retry[count($retry) - 1] .= ' || goto wimverifyerror';
         $this->_parseMe(['wimverifywait' => array_merge($lines, $retry, [
@@ -2311,16 +2327,20 @@ class IpxeBootMenu extends BootMenuBase
         );
     }
     /**
-     * Writes how the join of a session boot PIN ended to its audit row.
+     * Writes how the join of a session boot PIN, or the deploy of an image
+     * boot PIN, ended to its audit row.
      *
-     * Called where the join is decided, before the result is printed: a plugin
-     * on IPXE_EDIT can throw, and a screen can end the request. Does nothing
-     * when no boot PIN join runs. The first result counts: a later one is
-     * about the screen, not about the join.
+     * Called where the join or deploy is decided, before the result is
+     * printed: a plugin on IPXE_EDIT can throw, and a screen can end the
+     * request. Does nothing when no boot PIN runs. The first result counts: a
+     * later one is about the screen, not about the join or deploy.
      *
      * @param string $outcome one of the Audit outcomes
      * @param string $detail  why it was refused, or for Audit::ALLOWED the
-     *                        words between the PIN and the MAC
+     *                        words between the PIN and the MAC. An allowed
+     *                        image PIN always reads "used to deploy by host":
+     *                        falseTasking() serves both scopes and says
+     *                        "joined by host"
      *
      * @return void
      */
@@ -2329,17 +2349,22 @@ class IpxeBootMenu extends BootMenuBase
         if (null === $this->_pinRow) {
             return;
         }
-        list($header, $pinID, $mac) = $this->_pinRow;
+        list($header, $pinID, $mac, $word, $suffix) = $this->_pinRow;
         $this->_pinRow = null;
         if (Audit::DENIED === $outcome) {
-            $detail = "matched but the join was refused: $detail;";
+            $detail = "matched but the $word was refused: $detail;";
         } elseif (Audit::FAILED === $outcome) {
-            $detail = 'matched but the join failed;';
+            $detail = "matched but the $word failed;";
+        } elseif ('deploy' === $word) {
+            $detail = 'used to deploy by host';
         }
         // The text is set here and not given to markOutcome(), because
         // markOutcome() never replaces a text that is there. It saves the row.
         if ($header) {
-            $header->set('text', sprintf('pin=%d %s mac=%s', $pinID, $detail, $mac));
+            $header->set(
+                'text',
+                sprintf('pin=%d %s mac=%s%s', $pinID, $detail, $mac, $suffix)
+            );
         }
         Audit::restoreCurrent($header);
         Audit::markOutcome($outcome);
@@ -2472,6 +2497,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _noTaskType($id)
     {
+        $this->_endPinRow(Audit::FAILED, '');
         $this->_say(
             'fail',
             [
@@ -2810,7 +2836,7 @@ class IpxeBootMenu extends BootMenuBase
                 'authSource' => 'boot-pin'
             ]
         );
-        $this->_pinRow = [Audit::current(), $row['id'], $mac];
+        $this->_pinRow = [Audit::current(), $row['id'], $mac, 'join', ''];
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
@@ -3000,8 +3026,8 @@ class IpxeBootMenu extends BootMenuBase
         // `item --gap` line is drawn inside the menu and cannot be chosen.
         $Send['bootpinconfirm'] = array_merge(
             self::_archDetect(),
+            MenuBackground::current()->titleLines('Join this multicast session?'),
             [
-                'menu Join this multicast session?',
                 'item --gap Multicast session: '
                 . self::_nameSafe($session->get('name')),
                 'item --gap ' . self::_sessionImageText($session),
@@ -3160,31 +3186,42 @@ class IpxeBootMenu extends BootMenuBase
             $this->_pinImageConfirm($image);
             return;
         }
+        // Before the deploy: the change log rows of the task attach to this
+        // row. The deploy can still refuse or fail, so the row says only that
+        // it was asked for until _endPinRow() writes how it ended.
+        $suffix = $unattended ? ' unattended=1' : '';
         BootPin::audit(
             Audit::BOOTPIN_USED,
             BootPin::SCOPE_IMAGE,
             (int)$row['targetID'],
-            sprintf('pin=%d used to deploy by host mac=%s', $row['id'], $mac)
-            . ($unattended ? ' unattended=1' : ''),
+            sprintf('pin=%d matched, deploy requested by host mac=%s', $row['id'], $mac)
+            . $suffix,
             [
                 'createdBy' => (string)$requester->get('name'),
                 'authSource' => 'boot-pin'
             ]
         );
+        $this->_pinRow = [Audit::current(), $row['id'], $mac, 'deploy', $suffix];
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
-        if (null !== $generation) {
-            $this->_startPxeArchive($image, $generation, (string)$requester->get('name'));
-            return;
+        try {
+            if (null !== $generation) {
+                $this->_startPxeArchive($image, $generation, (string)$requester->get('name'));
+                return;
+            }
+            // An unattended PIN never asks for the target disk (#2640): nobody
+            // is at the console to answer, and the menu would time out.
+            $this->deployImagePin(
+                $image,
+                (string)$requester->get('name'),
+                !$unattended
+            );
+        } finally {
+            // No path said that a task exists, so the row must not read as a
+            // deploy. Does nothing when the result is already written.
+            $this->_endPinRow(Audit::FAILED, '');
         }
-        // An unattended PIN never asks for the target disk (#2640): nobody
-        // is at the console to answer, and the menu would time out.
-        $this->deployImagePin(
-            $image,
-            (string)$requester->get('name'),
-            !$unattended
-        );
     }
     /**
      * Loads the two records a matched image PIN stands for.
@@ -3276,8 +3313,13 @@ class IpxeBootMenu extends BootMenuBase
                 (int)$Image->get('id'),
                 $askDisk ? $this->_consoleDiskSelect($Image) : 0
             );
+            $this->_endPinRow(Audit::ALLOWED, 'used to deploy by host');
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
+            $this->_endPinRow(
+                DeployRefused::isRefusal($e) ? Audit::DENIED : Audit::FAILED,
+                $e->getMessage()
+            );
             // The message can carry the image name, which the PIN chose.
             // _setSafe(), not _nameSafe(): strip iPXE syntax only, so the
             // technician still reads the whole message (colons, accents).
@@ -3333,8 +3375,8 @@ class IpxeBootMenu extends BootMenuBase
         // _pinConfirm() gives: `menu` clears the screen.
         $Send['bootpinimageconfirm'] = array_merge(
             self::_archDetect(),
+            MenuBackground::current()->titleLines('Deploy this image?'),
             [
-                'menu Deploy this image?',
                 'item --gap Image: '
                 . self::_nameSafe($image->get('name')),
                 'item --gap OS: '
@@ -3396,8 +3438,16 @@ class IpxeBootMenu extends BootMenuBase
         /** @var Host|null $host */
         $host = self::$Host;
         if ($host && $host->isMaintenanceOnly()) {
+            $this->_endPinRow(Audit::DENIED, 'This host is reserved for firmware maintenance.');
             $this->_say('maintenanceonly', ['echo This host is reserved for firmware maintenance.']);
             return false;
+        }
+        if (!$host || !$host->isValid() || $host->get('pending')) {
+            $reason = self::_hostlessFirmwareRefusal();
+            if ('' !== $reason) {
+                $this->_printDeployRefused($reason);
+                return false;
+            }
         }
         $this->_kernel = str_replace(
             $this->_storage,
@@ -3435,15 +3485,29 @@ class IpxeBootMenu extends BootMenuBase
                 return false;
             }
         }
-        // A hostless or boot PIN deploy has no registered host, so the
-        // creation rule refuses a WIM image here, by name (#3029 U5).
+        // The task of an edition names the image that holds its file (#3571).
+        $edition = [];
+        if (!$mc && $Image instanceof Image) {
+            try {
+                $edition = WimEdition::forTask($Image);
+            } catch (DeployRefused $error) {
+                $this->_printDeployRefused($error->getMessage());
+                return false;
+            }
+            $Image = $edition['image'];
+            unset($edition['image']);
+        }
+        // A login or a boot PIN lets a WIM image pass here with no registered
+        // host: its boot token authorizes the task (#3576). A deploy by
+        // hardware model has neither, so the creation rule refuses it.
         $reason = null !== $archive ? '' : ImagingEngine::taskRefusal(
             $Image,
             (int)$TaskType->get('id'),
             (bool)$mc,
             false,
             false,
-            (bool)$TaskType->isCapture()
+            (bool)$TaskType->isCapture(),
+            !$mc && !$this->_requireToken
         );
         if ('' !== $reason) {
             $this->_printDeployRefused($reason);
@@ -3480,11 +3544,12 @@ class IpxeBootMenu extends BootMenuBase
         // The kernel line gets the host's kernel arguments whenever the host
         // is valid (see the _kernel build), for example a pending host that
         // takes Quick Image or joins a session. They are fixed at boot too.
+        $hostArgs = self::$Host->isValid() ? (string)self::$Host->get('kernelArgs') : '';
         $shutdownForced = self::_shutdownForced(
             $TaskType->get('kernelArgs'),
             self::_extraArgs(),
             $kargs,
-            self::$Host->isValid() ? (string)self::$Host->get('kernelArgs') : ''
+            $hostArgs
         );
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = null;
@@ -3519,7 +3584,9 @@ class IpxeBootMenu extends BootMenuBase
                 (string)self::$remoteaddr,
                 [],
                 null,
-                self::$Host
+                self::$Host,
+                false,
+                true
             );
             if ($scopeHit) {
                 list($StorageGroup, $StorageNode) = $scopeHit;
@@ -3546,27 +3613,60 @@ class IpxeBootMenu extends BootMenuBase
             $storageRoot = $archive['root'] ?? StoragePaths::resolve(
                 $Image,
                 $StorageNode,
-                FosTlsPin::isLocalHost((string)$StorageNode->get('ip'))
+                FosTlsPin::ownsHost((string)$StorageNode->get('ip'))
             )['path'];
         } catch (\PDOException $error) {
             self::logFault($error->getMessage());
             $this->_printDeployRefused(_('The server could not resolve the image storage.'));
             return false;
         } catch (\RuntimeException $error) {
-            $this->_printDeployRefused($error->getMessage());
+            $this->_printDeployRefused(StoragePaths::screenText($error, $StorageNode));
             return false;
+        }
+        // #2640: ask for the target disk when several qualify. Not on a
+        // multicast join or an mpa image, not for an unattended Boot PIN, and
+        // not when FOG_NONREG_DEVICE names the disk: that is the admin's
+        // explicit choice.
+        $askForDisk = $askDisk
+            && !$mc
+            && 1 === (int)$diskselConsole
+            && 'mpa' !== $Image->getImageType()->get('type')
+            && !$nondev;
+        $createdBy = null === $username
+            ? $this->_signedInName
+            : (string)$username;
+        // The creation rule let this WIM image through, and FOS cannot run
+        // it. Not for a session: an archived one follows its own settings, and
+        // the image can have another engine now.
+        if (!$mc && ImagingEngine::WIM === $Image->get('engine')) {
+            return $this->_wimFalseTasking(
+                $TaskType,
+                $Image,
+                $StorageNode,
+                $createdBy,
+                $shutdown || $shutdownForced,
+                ['diskselect' => $askForDisk ? 2 : 0] + $edition,
+                implode(' ', [$TaskType->get('kernelArgs'), self::_extraArgs(), $kargs, $hostArgs])
+            );
         }
         $osid = $Image->get('osID');
         $osfamily = $Image->getOSFamily();
         // A multicast session sent in one IP family (#2152): storage=,
         // storageip=, ftp= and the rendezvous check all use the node's
-        // literal of that family. Auto keeps the primary address.
+        // literal of that family. Auto keeps the primary address. With no
+        // session, it is the node's address in the client's network (#4182).
         try {
-            $storageip = self::sessionNodeAddress(
-                $StorageNode->get('id'),
-                $StorageNode->get('ip'),
-                $mc ? $mc->get('family') : null
-            );
+            $storageip = $mc
+                ? self::sessionNodeAddress(
+                    $StorageNode->get('id'),
+                    $StorageNode->get('ip'),
+                    $mc->get('family')
+                )
+                : self::nodeAddressForClient(
+                    (int)$StorageNode->get('id'),
+                    (string)$StorageNode->get('ip'),
+                    (string)self::$remoteaddr
+                );
         } catch (\Exception $e) {
             // The message can name a node or session; strip iPXE syntax so
             // it stays one echo line, as the deploy error paths do.
@@ -3638,9 +3738,7 @@ class IpxeBootMenu extends BootMenuBase
             $Image,
             $StorageNode,
             $mac,
-            null === $username
-                ? $this->_signedInName
-                : (string)$username,
+            $createdBy,
             $mc ?: null,
             // The first IP that boots the task owns its FOS secrets (#2607).
             (string)self::$remoteaddr,
@@ -3714,19 +3812,14 @@ class IpxeBootMenu extends BootMenuBase
                 'active' => in_array($diskcheck, ['warn', 'block'], true),
             ],
             [
-                // #2640: FOS asks for the target disk when several qualify.
-                // Not on a multicast join or an mpa image, not for an
-                // unattended Boot PIN, and not when FOG_NONREG_DEVICE names
-                // the disk: fdrive= below is the admin's explicit choice.
+                // With FOG_NONREG_DEVICE, fdrive= below names the disk.
                 'value' => 'diskselect=multi',
-                'active' => $askDisk
-                    && !$mc
-                    && 1 === (int)$diskselConsole
-                    && 'mpa' !== $imgType
-                    && !$nondev,
+                'active' => $askForDisk,
             ],
             // A false tasking is always a deploy, alone or in a session.
             self::cleanBootEntriesArg($Image),
+            self::cleanOrphanedBootEntriesArg($Image),
+            self::fastStartupOffArg($Image),
             [
                 'value' => 'debug',
                 'active' => $kdebug,
@@ -3752,6 +3845,126 @@ class IpxeBootMenu extends BootMenuBase
             );
         }
         $this->_printTasking($kernelArgsArray);
+        return true;
+    }
+    /**
+     * The first kernel argument that names the target disk, asks for it, or
+     * stops for a person, '' when there is none.
+     *
+     * WinPE has no kernel line. A registered host gets these arguments in the
+     * answer of service/hostinfo.php, but service/winpe/taskinfo.php does not
+     * send them. The deploy would then erase a disk that the admin did not
+     * choose, or not wait, so it is refused (#3576).
+     *
+     * @param string $args the kernel arguments of every source
+     *
+     * @return string
+     */
+    private static function _wimLostArgument(string $args): string
+    {
+        $found = preg_match(
+            '#(?:^|\s)(fdrive|diskselect|isdebug(?==yes)|mode(?==(?:only)?debug))=\S#i',
+            $args,
+            $match
+        );
+        return 1 === $found ? strtolower($match[1]) : '';
+    }
+    /**
+     * Boots WinPE for the WIM deploy of a computer with no host record
+     * (#3576).
+     *
+     * The WinPE script finds its task by the boot token alone, so with no
+     * saved token nothing boots. Every test runs before the task is made, so
+     * a refusal leaves no task behind.
+     *
+     * A copy that waits for its verification is a plain refusal: the retry of
+     * that wait screen loses the login and the image.
+     *
+     * @param TaskType    $TaskType    the task type, a unicast deploy
+     * @param Image       $Image       the image that holds the file
+     * @param StorageNode $StorageNode the node that serves it
+     * @param string      $createdBy   the owner of the task
+     * @param bool        $shutdown    shut down after the deploy. All of its
+     *                                 sources: WinPE has no kernel line
+     * @param array       $wim         the WIM fields of BootToken::issue()
+     * @param string      $args        the kernel arguments of every source
+     *
+     * @return bool false when it was refused
+     */
+    private function _wimFalseTasking(
+        TaskType $TaskType,
+        Image $Image,
+        StorageNode $StorageNode,
+        string $createdBy,
+        bool $shutdown,
+        array $wim,
+        string $args
+    ): bool {
+        $mac = self::_postedMac();
+        $argument = self::_wimLostArgument($args);
+        if ($this->_loginToMain()) {
+            $reason = _('A WIM deploy to an unregistered computer must start from the main FOG server.');
+        } elseif (1 !== preg_match('/\A[0-9a-f]{2}(:[0-9a-f]{2}){5}\z/', $mac)) {
+            $reason = _('This computer sent no valid network address.');
+        } elseif (self::_wantsDebug(self::_extraArgs())) {
+            // The task has no debug flag, so the deploy would not stop for
+            // the person before it erases the disk.
+            $reason = _('WIM images support only deploy and capture tasks.');
+        } elseif ('' !== $argument) {
+            $reason = sprintf(
+                // TRANSLATORS: %s is a kernel argument, for example fdrive.
+                _('A WIM deploy to an unregistered computer cannot use the kernel argument %s. Register the computer, or remove the argument.'),
+                $argument
+            );
+        } elseif (!$Image->get('isEnabled')) {
+            // taskinfo.php would refuse it too, after WinPE has started.
+            $reason = _('Image is not enabled');
+        } else {
+            $reason = $this->_winpeClientRefusal();
+        }
+        $winpe = '' === $reason ? $this->_winpeTaskRenderer() : null;
+        if (null === $winpe) {
+            $this->_printDeployRefused(
+                '' !== $reason
+                    ? $reason
+                    : _('No complete WinPE media is set to "Use for WIM imaging".')
+            );
+            return false;
+        }
+        list($web, $pin) = $this->_winpeWeb();
+        // The transport test compares the node with the one of the task.
+        $reason = ImagingEngine::wimTransportRefusal(
+            (new Task())->set('storagenodeID', (int)$StorageNode->get('id')),
+            $TaskType,
+            $Image,
+            $StorageNode,
+            $web,
+            $pin
+        );
+        if ('' !== $reason) {
+            $this->_printDeployRefused($reason);
+            return false;
+        }
+        // No boot address: WinPE takes no FOS secrets, so the task is never
+        // armed for them (#2607). The card that booted, not the first card of
+        // the machine: WinPE does not send a card with no cable.
+        $token = BootToken::issue(
+            $TaskType,
+            $Image,
+            $StorageNode,
+            $mac,
+            $createdBy,
+            null,
+            '',
+            $shutdown,
+            $wim
+        );
+        if (null === $token) {
+            $this->_printDeployRefused(_('The deploy task could not be saved.'));
+            return false;
+        }
+        $this->_endPinRow(Audit::ALLOWED, 'joined by host');
+        $winpe(false, $token);
         return true;
     }
     /**
@@ -3801,18 +4014,7 @@ class IpxeBootMenu extends BootMenuBase
         }
         // IpxeForm: iPXE sends "+" unescaped. The strings are whatever the
         // machine says, so their length is capped.
-        $read = function ($key) {
-            $value = IpxeForm::param($key, '');
-            return is_string($value) ? substr($value, 0, 255) : '';
-        };
-        $manufacturer = $read('manufacturer');
-        $sources = [
-            'sysproduct' => $read('product'),
-            'sysversion' => $read('sysversion'),
-            'mbproductname' => $read('mbproductname'),
-            'sysserial' => $read('sysserial'),
-            'caseasset' => $read('caseasset')
-        ];
+        [$manufacturer, $sources] = self::_reportedModelIdentity();
         // What the audit row says the machine reported.
         $reported = [];
         foreach (['manufacturer' => $manufacturer] + $sources as $name => $value) {
@@ -3864,6 +4066,16 @@ class IpxeBootMenu extends BootMenuBase
             }
             $model = new HardwareModel($modelID);
             $modelName = (string)$model->get('name');
+            $registration = self::_modelRegistrationRefusal($modelID);
+            if ('' !== $registration) {
+                $this->_refuseModelDeploy(
+                    $registration,
+                    $modelID,
+                    $modelName,
+                    $reported
+                );
+                return;
+            }
             $images = [];
             foreach (
                 HardwareCatalogJson::rows(
@@ -3944,6 +4156,55 @@ class IpxeBootMenu extends BootMenuBase
             );
             $this->_sessError($e);
         }
+    }
+    /**
+     * The machine identity carried by iPXE for model matching.
+     *
+     * @return array manufacturer and the five rule sources
+     */
+    private static function _reportedModelIdentity(): array
+    {
+        $read = static function (string $key): string {
+            $value = IpxeForm::param($key, '');
+            return is_string($value) ? substr($value, 0, 255) : '';
+        };
+        return [$read('manufacturer'), [
+            'sysproduct' => $read('product'),
+            'sysversion' => $read('sysversion'),
+            'mbproductname' => $read('mbproductname'),
+            'sysserial' => $read('sysserial'),
+            'caseasset' => $read('caseasset'),
+        ]];
+    }
+    /**
+     * Require registration when a hostless deployment reports a model with
+     * firmware minimums. Resolve the model with the native rule ordering.
+     *
+     * @return string the refusal, or an empty string when no minimum applies
+     */
+    private static function _hostlessFirmwareRefusal(): string
+    {
+        [$manufacturer, $sources] = self::_reportedModelIdentity();
+        if ('' === implode('', $sources)) {
+            return '';
+        }
+        $match = HardwareModelMatcher::match($manufacturer, $sources, HardwareModelAssignment::catalog());
+        return HardwareModelMatcher::MATCHED === $match['reason']
+            ? self::_modelRegistrationRefusal((int)$match['modelID'])
+            : '';
+    }
+    /**
+     * Describe the required registration for a matched model.
+     *
+     * @param int $modelID the model found by the server
+     *
+     * @return string the refusal, or an empty string when no minimum applies
+     */
+    private static function _modelRegistrationRefusal(int $modelID): string
+    {
+        return FirmwareCompliance::NO_REQUIREMENT !== FirmwareCompliance::forModel($modelID, null)['status']
+            ? _('Register this computer before deploying it. Its hardware model requires firmware verification.')
+            : '';
     }
     /**
      * Says why a deploy by hardware model was refused, and records it.
@@ -4038,8 +4299,6 @@ class IpxeBootMenu extends BootMenuBase
                     [
                         'param deploymodel 1',
                         'param imageID ${imageID}',
-                        'param sysversion ${smbios/1.6.0}',
-                        'param mbproductname ${smbios/2.5.0}',
                     ],
                     false
                 ),
@@ -5085,8 +5344,8 @@ class IpxeBootMenu extends BootMenuBase
         $this->_parseMe([
             'archivegenerationmenu' => array_merge(
                 self::_archDetect(),
+                MenuBackground::current()->titleLines(self::_setSafe(_('Select image generation'))),
                 [
-                    'menu ' . self::_setSafe(_('Select image generation')),
                     'item --gap ' . self::_nameSafe($image->get('name')),
                 ],
                 $details,
@@ -5172,6 +5431,7 @@ class IpxeBootMenu extends BootMenuBase
                 false,
                 $generation
             );
+            $this->_endPinRow(Audit::ALLOWED, 'used to deploy by host');
             $this->_chainBoot(false, true);
         } catch (\Exception $error) {
             $this->_pxeArchiveRefusal($error);
@@ -5183,6 +5443,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _queueHostlessArchive(Image $image, int $generation, string $owner, $type, string $extra): void
     {
+        $reason = self::_hostlessFirmwareRefusal();
+        if ('' !== $reason) {
+            throw new DeployRefused($reason);
+        }
         $nodes = (new ImageArchiveManager())->deploymentNodeIDs((int)$image->get('id'), $generation);
         $scope = self::scopeNode(
             $image,
@@ -5194,6 +5458,8 @@ class IpxeBootMenu extends BootMenuBase
             },
             self::$Host,
             // The archive is verified during preparation. Current is not a candidate.
+            true,
+            // One client reads it over NFS, so an extra address counts (#4182).
             true
         );
         $node = null !== $scope ? $scope[1] : self::$Host->resolveStorageTarget($image, $type, false, $generation)['node'];
@@ -5220,6 +5486,7 @@ class IpxeBootMenu extends BootMenuBase
             self::_wantsDebug($extra),
             $askDisk
         );
+        $this->_endPinRow(Audit::ALLOWED, 'used to deploy by host');
         $this->_bootPxeArchive($token);
     }
 
@@ -5296,6 +5563,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _pxeArchiveRefusal(\Exception $error): void
     {
+        $this->_endPinRow(
+            DeployRefused::isRefusal($error) ? Audit::DENIED : Audit::FAILED,
+            $error->getMessage()
+        );
         if ($error instanceof DeployRefused) {
             $message = $error->getMessage();
         } else {
@@ -5775,7 +6046,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _enrollSecureBootRefusal()
     {
-        if (!file_exists(BASEPATH . 'service/secureboot' . DS . 'MOK.der')) {
+        if (!file_exists(FOG_WEB_DIR . DS . 'service/secureboot' . DS . 'MOK.der')) {
             return [
                 'echo Secure Boot signing is not configured on this FOG '
                 . 'server.',
@@ -5980,7 +6251,7 @@ class IpxeBootMenu extends BootMenuBase
          * The attended item is unaffected: it only ever needed MOK.der,
          * checked separately inside _enrollSecureBootChoice().
          */
-        $authDir = BASEPATH . 'service/secureboot' . DS;
+        $authDir = FOG_WEB_DIR . DS . 'service/secureboot' . DS;
         if (!file_exists($authDir . 'PK.auth')
             || !file_exists($authDir . 'KEK.auth')
             || !file_exists($authDir . 'db.auth')
@@ -7412,7 +7683,6 @@ class IpxeBootMenu extends BootMenuBase
     private function _menuFrame($title = '', array $clear = [])
     {
         $ipxeGrabs = [
-            'FOG_IPXE_BG_FILE',
             'FOG_IPXE_HOST_CPAIRS',
             'FOG_IPXE_INVALID_HOST_COLOURS',
             'FOG_IPXE_MAIN_COLOURS',
@@ -7421,7 +7691,6 @@ class IpxeBootMenu extends BootMenuBase
             'FOG_IPXE_VALID_HOST_COLOURS',
         ];
         list(
-            $bgfile,
             $hostCpairs,
             $hostInvalid,
             $mainColors,
@@ -7429,29 +7698,52 @@ class IpxeBootMenu extends BootMenuBase
             $mainFallback,
             $hostValid
         ) = self::getSetting($ipxeGrabs);
+        // The server color replaces the picture and the colors of the
+        // graphical menu (#4175). The text console keeps the settings.
+        $background = MenuBackground::current();
+        $colors = $background->colors();
+        // The server line is in the picture, or an item of the menu. Only iPXE
+        // knows that it could not show the picture, so fog-server holds the
+        // text then. The label is free text: _setSafe() keeps the syntax of
+        // iPXE out, and # and ; start a comment and a command.
+        $server = self::_setSafe(str_replace(['#', ';'], '', $background->serverText()));
+        $drawn = '' !== $server && $background->isDrawn();
+        $serverItem = '' === $server ? [] : ["item --gap -- $server"];
+        if ($drawn) {
+            $serverItem = ['isset -- ${fog-server} && item --gap -- ${fog-server} ||'];
+        }
+        $registered = self::$Host->isValid();
+        $hostColors = array_merge(
+            [$registered ? $hostValid : $hostInvalid],
+            explode("\n", $hostCpairs)
+        );
         $Send['head'] = self::fastmerge(
             self::_archDetect(),
             [
                 'goto get_console',
                 ':console_set',
             ],
-            explode("\n", $mainColors),
-            explode("\n", $mainCpairs),
+            null === $colors
+            ? array_merge(explode("\n", $mainColors), explode("\n", $mainCpairs))
+            : $background->colorLines($registered),
+            $drawn ? ['clear fog-server ||'] : [],
             [
                 'goto MENU',
                 ':alt_console'
             ],
             explode("\n", $mainFallback),
+            // :MENU has no color lines then, so they are set here.
+            null === $colors ? [] : $hostColors,
+            $drawn ? ["set fog-server $server"] : [],
             [
                 'goto MENU',
                 ':get_console',
-                "console --picture $this->_booturl/ipxe/$bgfile --left 100 "
+                "console --picture $this->_booturl/ipxe/{$background->file()} --left 100 "
                 . "--right 80 && goto console_set || goto alt_console"
             ]
         );
-        $hostRegColor = self::$Host->isValid() ? $hostValid : $hostInvalid;
         $reg_string = 'NOT registered!';
-        if (self::$Host->isValid()) {
+        if ($registered) {
             $reg_string = (
                 self::$Host->get('pending') ?
                 'pending approval!' :
@@ -7464,15 +7756,15 @@ class IpxeBootMenu extends BootMenuBase
         $Send['menustart'] = self::fastmerge(
             [':MENU'],
             $forget,
-            [
-                // The title is the submenu's description; the top menu has
-                // none and keeps the bare command.
-                '' === $title ? 'menu' : "menu $title",
-                $hostRegColor,
-            ],
-            explode("\n", $hostCpairs),
+            // The title is the submenu's description; the top menu has none
+            // and keeps the bare command.
+            $background->titleLines((string)$title),
+            null === $colors ? $hostColors : [],
             [
                 "item --gap Host is $reg_string",
+            ],
+            $serverItem,
+            [
                 'item --gap -- -------------------------------------'
             ]
         );
@@ -7989,6 +8281,8 @@ class IpxeBootMenu extends BootMenuBase
                 'param sysserial ${serial}',
                 'param mbserial ${board-serial}',
                 'param caseasset ${asset}',
+                'param sysversion ${smbios/1.6.0}',
+                'param mbproductname ${smbios/2.5.0}',
             ],
             self::_memserialParams()
         );

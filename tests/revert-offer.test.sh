@@ -82,7 +82,7 @@ schemaNamedAppliedInDB() { [[ -n $FAKE_NAMED_NOW ]] && printf '%s\n' $FAKE_NAMED
 . "$root/lib/common/repoowner.sh"
 eval "$snippet"
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # offerRevert reads the RECORDED commit out of .fogsettings rather than the

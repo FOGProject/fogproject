@@ -77,6 +77,28 @@ function v2fSeed(\PDO $pdo)
 }
 
 /**
+ * Gives a child request a plugin that hides one object and answers
+ * OBJECT_SCOPE_CHECK only (#4165). apiRouteRigHook() calls it for
+ * SNAP_HIDE_OBJECT=<class>:<id>.
+ *
+ * @param string $node   The lowercased class.
+ * @param int    $hidden The object of it the caller may not see.
+ *
+ * @return void
+ */
+function v2fHideObject($node, $hidden)
+{
+    FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+        'OBJECT_SCOPE_CHECK',
+        static function ($arguments) use ($node, $hidden) {
+            if ($node === $arguments['node'] && (int)$hidden === (int)$arguments['id']) {
+                $arguments['allowed'] = false;
+            }
+        }
+    );
+}
+
+/**
  * Gives a child request a hook manager that answers as a plugin with a
  * boundary does, in the form the plugin guide prefers: SQL, and no ids. The
  * core sites bound hosts, groups and users only. apiRouteRigHook() calls it

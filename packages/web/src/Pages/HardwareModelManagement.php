@@ -34,6 +34,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Router\RouteQuery;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\FirmwareCompliance;
 use FOG\Util\HardwareCatalogJson;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
@@ -392,7 +393,8 @@ class HardwareModelManagement extends FOGPage
         return self::makeButton(
             'hardwaremodel-apply',
             _('Apply rules now'),
-            'btn btn-warning float-end'
+            // Amber: it can change the model of many hosts.
+            'btn btn-warning float-start'
         );
     }
     /**
@@ -769,6 +771,66 @@ class HardwareModelManagement extends FOGPage
         $rendered = self::formFields($fields);
         unset($fields);
         $this->renderGeneralForm('hardwaremodel', $rendered, $buttons);
+        $this->_firmwareMinimums();
+    }
+
+    private function _firmwareMinimums(): void
+    {
+        $id = (int)$this->obj->get('id');
+        $rows = FirmwareCompliance::minimums($id);
+        // What a computer reported needs host.view and the host scope, as on
+        // the Hosts tab.
+        $devices = self::canSeeHosts() ? FirmwareCompliance::knownDevices($id, self::_hostScope()) : [];
+        $names = FirmwareCompliance::deviceNames($devices);
+        echo '<section class="card mt-3"><div class="card-body">';
+        echo '<h3 class="h5">' . \Initiator::e(_('Firmware minimums')) . '</h3>';
+        if ($rows) {
+            echo '<table class="table table-sm"><thead><tr><th scope="col">' . \Initiator::e(_('Device'))
+                . '</th><th scope="col">' . \Initiator::e(_('Device GUID'))
+                . '</th><th scope="col">' . \Initiator::e(_('Minimum version'))
+                . '</th><th scope="col">' . \Initiator::e(_('Version format')) . '</th></tr></thead><tbody>';
+            foreach ($rows as $minimum) {
+                echo '<tr><td>' . \Initiator::e($names[$minimum['guid']] ?? '')
+                    . '</td><td>' . \Initiator::e($minimum['guid']) . '</td><td>' . \Initiator::e($minimum['version'])
+                    . '</td><td>' . \Initiator::e($minimum['versionFormat']) . '</td></tr>';
+            }
+            echo '</tbody></table>';
+        } else {
+            echo '<p>' . \Initiator::e(_('No firmware minimum is configured.')) . '</p>';
+        }
+        if (Authorization::can('hardwaremodel.edit') && Authorization::can('firmware.approve')) {
+            echo self::makeFormTag('', 'hardwaremodel-minimum-form', self::makeTabUpdateURL('hardwaremodel-minimums', $id), 'post', 'application/x-www-form-urlencoded', true);
+            if ($devices) {
+                echo '<label class="form-label" for="firmware-minimum-device">' . \Initiator::e(_('Device')) . '</label>'
+                    . '<select class="form-select mb-2" id="firmware-minimum-device"' . self::fogNoField() . '>'
+                    . '<option value="">' . \Initiator::e(_('Choose a device that a computer of this model reported')) . '</option>';
+                $set = array_column($rows, 'guid');
+                foreach ($devices as $device) {
+                    // One GUID of a device is enough. A GUID that has a minimum
+                    // comes first, so a second save changes that minimum.
+                    $guid = array_values(array_intersect($device['guids'], $set))[0] ?? $device['guids'][0];
+                    echo '<option value="' . \Initiator::e($guid) . '" data-format="' . \Initiator::e($device['versionFormat']) . '">'
+                        . \Initiator::e(sprintf(_('%s (newest installed version: %s)'), $device['name'], $device['version']))
+                        . '</option>';
+                }
+                echo '</select>';
+            }
+            echo '<label class="form-label" for="firmware-minimum-guid">' . \Initiator::e(_('Device GUID')) . '</label>'
+                . '<input class="form-control" id="firmware-minimum-guid" name="firmwareMinimumGuid" maxlength="36" required' . self::fogNoField() . '>';
+            echo '<label class="form-label mt-2" for="firmware-minimum-version">' . \Initiator::e(_('Minimum version')) . '</label>'
+                . '<input class="form-control" id="firmware-minimum-version" name="firmwareMinimumVersion"' . self::fogNoField() . '>';
+            echo '<label class="form-label mt-2" for="firmware-minimum-format">' . \Initiator::e(_('Version format')) . '</label>'
+                . '<select class="form-select" id="firmware-minimum-format" name="firmwareMinimumFormat"' . self::fogNoField() . '>'
+                . '<option value="">' . \Initiator::e(_('Choose the fwupd version format')) . '</option>';
+            foreach (FirmwareCompliance::versionFormats() as $format) {
+                echo '<option value="' . \Initiator::e($format) . '">' . \Initiator::e($format) . '</option>';
+            }
+            echo '</select><div class="form-check my-3"><input type="checkbox" class="form-check-input" id="firmware-minimum-remove" name="firmwareMinimumRemove" value="1"' . self::fogNoField() . '>'
+                . '<label class="form-check-label" for="firmware-minimum-remove">' . \Initiator::e(_('Remove minimum for this GUID')) . '</label></div>'
+                . '<div class="clearfix"><button class="btn btn-primary float-end" type="submit">'
+                . \Initiator::e(_('Save firmware minimum')) . '</button></div></form>';
+        }
+        echo '</div></section>';
     }
     /**
      * General tab post: the name, the description, the firmware policy and
@@ -861,29 +923,27 @@ class HardwareModelManagement extends FOGPage
         $mayAdd = self::mayPost('hardwaremodel', 'addrule');
         $mayEdit = self::mayPost('hardwaremodel', 'editrule');
         $mayRemove = self::mayPost('hardwaremodel', 'deleterule');
-        // Add is emitted first: of two bare float-end siblings the first
-        // lands rightmost, and the destructive button sits on the left.
         $buttons = '';
-        if ($mayAdd) {
-            $buttons .= self::makeButton(
-                'hardwaremodel-rule-add',
-                _('Add rule'),
-                'btn btn-primary float-end'
-            );
-        }
-        if ($mayEdit) {
-            $buttons .= self::makeButton(
-                'hardwaremodel-rule-edit',
-                _('Edit selected'),
-                'btn btn-secondary float-end'
-            );
-        }
-        $buttons .= self::_applyButton();
         if ($mayRemove) {
             $buttons .= self::makeButton(
                 'hardwaremodel-rule-remove',
                 _('Remove selected'),
                 'btn btn-danger float-start'
+            );
+        }
+        $buttons .= self::_applyButton();
+        if ($mayEdit) {
+            $buttons .= self::makeButton(
+                'hardwaremodel-rule-edit',
+                _('Edit selected'),
+                'btn btn-secondary float-start'
+            );
+        }
+        if ($mayAdd) {
+            $buttons .= self::makeButton(
+                'hardwaremodel-rule-add',
+                _('Add rule'),
+                'btn btn-primary float-end'
             );
         }
         $this->render(
@@ -1805,6 +1865,15 @@ class HardwareModelManagement extends FOGPage
             function (&$serverFault) {
                 global $tab;
                 switch ($tab) {
+                    case 'hardwaremodel-minimums':
+                        FirmwareCompliance::setMinimum(
+                            (int)$this->obj->get('id'),
+                            trim((string)filter_input(INPUT_POST, 'firmwareMinimumGuid')),
+                            '1' === filter_input(INPUT_POST, 'firmwareMinimumRemove')
+                                ? null : (string)filter_input(INPUT_POST, 'firmwareMinimumVersion'),
+                            (string)filter_input(INPUT_POST, 'firmwareMinimumFormat')
+                        );
+                        return;
                     case 'hardwaremodel-general':
                         $this->hardwaremodelGeneralPost();
                         break;
@@ -2084,27 +2153,26 @@ class HardwareModelManagement extends FOGPage
         ];
         $this->attributes = [[], [], [], [], [], []];
         // Assign model to selected (#3205) acts on the ticked hosts and
-        // writes the host, so it needs host.edit. It is the second button:
-        // only the rightmost one is primary.
+        // writes the host, so it needs host.edit.
         $canAssign = Authorization::can('host.edit');
         // Create rule posts to sub=addrule.
         $mayAdd = self::mayPost('hardwaremodel', 'addrule');
-        // Create is emitted first: of two bare float-end siblings the first
-        // lands rightmost, and the primary button is the rightmost one.
+        // Create rule needs a ticked row, but it makes a new rule, so it is
+        // on the right.
         $this->render(
             12,
             'hardwaremodel-unassigned-table',
-            ($mayAdd ? self::makeButton(
-                'hardwaremodel-create-rule',
-                _('Create rule from selected'),
-                'btn btn-primary float-end'
-            ) : '')
+            self::_applyButton()
             . ($canAssign ? self::makeButton(
                 'hardwaremodel-assign',
                 _('Assign model to selected'),
-                'btn btn-secondary float-end'
+                'btn btn-secondary float-start'
             ) : '')
-            . self::_applyButton(),
+            . ($mayAdd ? self::makeButton(
+                'hardwaremodel-create-rule',
+                _('Create rule from selected'),
+                'btn btn-primary float-end'
+            ) : ''),
             'display table table-bordered table-striped',
             false
         );

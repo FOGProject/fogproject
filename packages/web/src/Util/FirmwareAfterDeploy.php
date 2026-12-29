@@ -135,7 +135,9 @@ class FirmwareAfterDeploy extends FOGBase
             ]
         );
         if (count($active) > 0) {
-            throw new \Exception(_('Host is already a member of an active task'));
+            throw new \Exception(
+                Host::activeTaskMessage(new Task((int)reset($active)))
+            );
         }
         $runAt = self::runAt($now);
         if (null !== $runAt) {

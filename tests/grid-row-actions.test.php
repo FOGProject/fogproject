@@ -198,9 +198,9 @@ $t->check(
     false === strpos($pinJs, 'bootpin-reveal') && false === strpos($pinJs, '<button')
 );
 $t->check(
-    'Reveal PIN is a primary button below the rows, off until one revealable PIN is selected',
+    'Reveal PIN is a gray button on the left below the rows, off until one revealable PIN is selected',
     false !== strpos($pinPhp, "'bootpinReveal',")
-    && false !== strpos($pinPhp, "'btn btn-primary float-end'")
+    && 1 === preg_match("/'bootpinReveal',\s*_\('Reveal PIN'\),\s*'btn btn-secondary float-start'/", $pinPhp)
     && false !== strpos($pinJs, 'selected.count() === 1')
     && false !== strpos($pinJs, '!row.canReveal')
 );
@@ -295,8 +295,8 @@ $t->check(
     && false !== strpos($whEditJs, "closest('td.select-checkbox')")
 );
 $t->check(
-    'Redeliver selected is below the rows, primary, and posts remitems with the open webhookid',
-    1 === preg_match("/'webhookRedeliverSelected',\s*_\('Redeliver selected'\),\s*'btn btn-primary float-end'/", $whPhp)
+    'Redeliver selected is below the rows, gray on the left, and posts remitems with the open webhookid',
+    1 === preg_match("/'webhookRedeliverSelected',\s*_\('Redeliver selected'\),\s*'btn btn-secondary float-start'/", $whPhp)
     && 1 === preg_match('/webhookid: webhookID, remitems: \$\.getSelectedIds\(deliveries\)/', $whEditJs)
 );
 $logTable = (string)substr(
@@ -318,7 +318,7 @@ $hostPhp = $src('src/Pages/HostManagement.php');
 $pagePhp = $src('src/Base/FOGPage.php');
 $quickItems = rowActionsBody($hostPhp, '_quickTaskItems');
 // The loop behind it, shared with the group list.
-$quickLoop = rowActionsBody($render, 'quickTaskButtons');
+$quickLoop = rowActionsBody($render, 'quickTaskItems');
 $t->check(
     'the host list draws no quick task buttons into the grid header',
     false === strpos($hostListJs, 'extraButtons')
@@ -329,18 +329,18 @@ $t->check(
 $t->check(
     'the quick tasks are server-built buttons in the actionbox, read back by class',
     false !== strpos($hostListJs, "$('.btn-actionbox .quicktask')")
-    && 1 === preg_match("/'btn btn-outline-success quicktask',\s*' type=\"button\" disabled=\"disabled\"/", $quickLoop)
+    && 1 === preg_match("/'class' => 'quicktask',\s*'props' => 'disabled=\"disabled\"'/", $quickLoop)
 );
 $t->check(
     'the quick tasks keep host.task and the per-type grant',
-    1 === preg_match("/self::quickTaskButtons\(\s*'host\.task',/", $quickItems)
+    1 === preg_match("/self::quickTaskItems\(\s*'host\.task',/", $quickItems)
     && false !== strpos($quickLoop, 'Authorization::can($permission)')
     && false !== strpos($quickLoop, 'Authorization::canTaskType($typeId)')
 );
 $t->check(
-    'FOGPage puts the quick buttons in the actionbox, ahead of Queue Task, not in the modals',
-    1 === preg_match("/\\\$actionbox \.= \\\$queue\['quick'\] \?\? '';\s*\\\$actionbox \.= \\\$queue\['button'\];/", $pagePhp)
-    && false === strpos($pagePhp, "\$modals .= \$queue['quick']")
+    'FOGPage puts the tasks in one button of the actionbox, with Queue Task last',
+    false !== strpos($pagePhp, "\$actionbox .= self::makeActionGroup(\$queue['items'], 'right', 'success');")
+    && false !== strpos($hostPhp, 'array_merge($this->_quickTaskItems(), [self::queueTaskItem()])')
 );
 $recentJs = (string)substr($taskJs, (int)strpos($taskJs, 'function recentRunTarget'), 5200);
 $recentPhp = rowActionsBody($taskPhp, '_recentPane');

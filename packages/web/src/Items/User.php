@@ -413,6 +413,13 @@ class User extends FOGController
      */
     private static $_networkCache = [];
     /**
+     * Whether the last networkAllows() refused because it could not read the
+     * lists. It changes the text of a refusal only, never the answer.
+     *
+     * @var bool
+     */
+    private $_networksUnread = false;
+    /**
      * Forget the cached allowed networks (after a role write).
      *
      * @return void
@@ -463,7 +470,8 @@ class User extends FOGController
      *                         if the role said this"; such a call is not
      *                         cached.
      *
-     * @return array The entries, one address or CIDR each.
+     * @return array|null The entries, one address or CIDR each. Null when they
+     *                    could not be read.
      */
     public function allowedNetworks(array $overrides = [])
     {
@@ -492,6 +500,14 @@ class User extends FOGController
             )
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
+        // 1146 and 1054: the table or the column is not there yet, before the
+        // schema update that an administrator must be able to reach. No role
+        // can have a list then.
+        if (!empty(self::$DB->error)
+            && !in_array((int)self::$DB->errorCode, [1146, 1054], true)
+        ) {
+            return null;
+        }
         $entries = [];
         foreach ((array)$rows as $row) {
             $value = (string)($row['rAllowedNetworks'] ?? '');
@@ -530,7 +546,8 @@ class User extends FOGController
      * Whether this user may use the web UI and the API from an address.
      *
      * No list means unrestricted. An empty address with a list in force is
-     * refused, the same as FOGBase::hostKeySourceAllowed().
+     * refused, and so is a list that could not be read, the same as
+     * FOGBase::hostKeySourceAllowed().
      *
      * Loopback gets NO exception. A reverse proxy on the FOG server itself
      * makes every request arrive from 127.0.0.1, so an always-allowed
@@ -559,6 +576,10 @@ class User extends FOGController
     public function networkAllows($ip, array $overrides = [])
     {
         $list = $this->allowedNetworks($overrides);
+        $this->_networksUnread = null === $list;
+        if (null === $list) {
+            return false;
+        }
         if (!count($list)) {
             return true;
         }
@@ -567,6 +588,20 @@ class User extends FOGController
             return false;
         }
         return Role::networkListAllows($ip, $list);
+    }
+    /**
+     * The text for a refusal of networkAllows(): the database when that is
+     * the cause, else the text of the caller.
+     *
+     * @param string $denied The text when the address is not on the list.
+     *
+     * @return string
+     */
+    public function networkRefusalText($denied)
+    {
+        return $this->_networksUnread
+            ? _('The allowed networks could not be read from the database. Try again.')
+            : $denied;
     }
     /**
      * The domain that a person chose on the sign-in form, in one spelling.
@@ -652,6 +687,13 @@ class User extends FOGController
         $remember = false,
         $domain = null
     ) {
+        // The web form and the API answered before this. The logins from
+        // iPXE and FOS come here, and theirs is refused, not ended: a quick
+        // registration goes on without one.
+        if (self::$pluginsUnread) {
+            self::_auditLoginFailure($username);
+            return false;
+        }
         /**
          * Test the username for funky characters and return
          * immediately if found.
@@ -1050,7 +1092,9 @@ class User extends FOGController
         if (!$this->networkAllows(self::requestAddress())) {
             self::_auditLoginFailure((string)$this->get('name'), $this);
             throw new \Exception(
-                _('Your role does not allow sign-in from this network.')
+                $this->networkRefusalText(
+                    _('Your role does not allow sign-in from this network.')
+                )
             );
         }
         $this->_startSignIn();

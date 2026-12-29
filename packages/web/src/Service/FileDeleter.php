@@ -57,6 +57,13 @@ class FileDeleter extends FOGService
      */
     private $_nextEngineTick = 0;
     /**
+     * Is this a storage node install, as the last pass read it? The wait has
+     * no database connection to read it with. null before the first pass.
+     *
+     * @var bool|null
+     */
+    private $_onNode = null;
+    /**
      * Is the host lookup/ping enabled
      *
      * @var int
@@ -98,15 +105,7 @@ class FileDeleter extends FOGService
             $log,
             $zzz
         ) = self::getSetting($schedulerkeys);
-        static::$log = sprintf(
-            '%s%s',
-            self::$logpath ?
-            self::$logpath :
-            FOG_LOG_DIR . DS,
-            $log ?
-            $log :
-            'fogfiledeletequeue.log'
-        );
+        static::$log = self::serviceLogFile('FILEDELETEQUEUELOGFILENAME', $log);
         // GH-497: the log used to be deleted here on every start, which threw
         // away the run that led up to a restart -- exactly the one worth
         // reading -- and made `tail -f` useless across a service restart. The
@@ -309,6 +308,7 @@ class FileDeleter extends FOGService
      * Recently Deleted, or another image store in the folder. It asks for the
      * group and the store of the node, and for every other storage node record
      * and pool of the same machine (StoragePaths::folderNeededBy(), #3643).
+     * Then for a path that overlaps it on any storage node (userAnywhere()).
      *
      * @param string $path           the path, relative to the node's folder
      * @param int    $storagegroupID the node's group
@@ -318,7 +318,7 @@ class FileDeleter extends FOGService
      *
      * @throws \Exception when a read fails, so the caller keeps the folder
      *
-     * @return array|null as StoragePaths::folderNeededBy()
+     * @return array|null as StoragePaths::folderNeededBy() or userAnywhere()
      */
     private static function _folderUser(
         string $path,
@@ -333,7 +333,13 @@ class FileDeleter extends FOGService
             'id' => (int)$StorageNode->id, 'name' => $StorageNode->name, 'ip' => $ip,
             'storagegroupID' => $storagegroupID, 'ftppath' => $store
         ];
-        $look = static function () use ($path, $storagegroupID, $node, $exceptImageID, $ip, $store, &$binNeeds): ?array {
+        $poolRoot = (string)($StorageNode->poolRoot ?? '');
+        $look = static function () use ($path, $storagegroupID, $node, $exceptImageID, $ip, $store, $poolRoot, &$binNeeds): ?array {
+            // A queued delete that names a pool (#3128).
+            $named = '' === $poolRoot ? null : StoragePaths::poolFolderUser($node, $path, [$store, $poolRoot], $exceptImageID);
+            if (null !== $named) {
+                return $named;
+            }
             $used = Image::folderUsedAt($path, $storagegroupID, $ip, $store, true, $exceptImageID);
             return null === $used
                 ? StoragePaths::folderNeededBy($node, $store, $path, $exceptImageID, $binNeeds)
@@ -345,7 +351,46 @@ class FileDeleter extends FOGService
         }
         $binned = RecycleBin::itemNeedingAt('image', $path, $storagegroupID, $ip, $store, $binNeeds);
         // Again: a restore between the reads is in none of them.
-        return null !== $binned ? $binned + ['deleted' => true] : $look();
+        return null !== $binned
+            ? $binned + ['deleted' => true]
+            : $look() ?? self::userAnywhere('image', $path, $exceptImageID, $binNeeds);
+    }
+    /**
+     * Who can need an image folder or a snapin file through another storage
+     * node (#4176). Two nodes with different addresses can use one share, and
+     * nothing in the database says so. So only the paths are compared, for
+     * each image or snapin, whatever its storage group or pool is. The live
+     * ones come first, then those in Recently Deleted.
+     *
+     * Only a delete asks this. A capture keeps its rules.
+     *
+     * @param string $type          image or snapin
+     * @param string $path          the path, relative to the node's folder
+     * @param int    $exceptImageID an image that does not count, 0 for none
+     * @param array  $binNeeds      as deleteOnNode()
+     *
+     * @throws \Exception when a read fails, so the caller keeps the files
+     *
+     * @return array|null ['id' => int, 'name' => string, 'path' => string, as
+     *                    stored, 'deleted' => bool]
+     */
+    public static function userAnywhere(string $type, string $path, int $exceptImageID, array &$binNeeds): ?array
+    {
+        $look = static function () use ($type, $path, $exceptImageID): ?array {
+            return 'snapin' === $type ? Snapin::fileNamedAnywhere($path) : Image::pathOverlap($path, $exceptImageID);
+        };
+        $other = $look();
+        if (null === $other) {
+            $binned = RecycleBin::itemOverlapping($type, $path, $binNeeds);
+            if (null !== $binned) {
+                return $binned + ['deleted' => true];
+            }
+            // Again: a restore between the two reads is in neither.
+            $other = $look();
+        }
+        return null === $other ? null : [
+            'id' => $other['id'], 'name' => $other['name'], 'path' => $other['path'] ?? $other['file'], 'deleted' => false
+        ];
     }
     /**
      * The answer for an image folder that _folderUser() names a user of. It
@@ -353,6 +398,10 @@ class FileDeleter extends FOGService
      * delete, and a restore ends the row (#3158). And when the use can end: an
      * image that moves to another pool, one whose pool is not known, or an
      * image store in the folder ('retry').
+     *
+     * For one that only has a path that overlaps it, the log names the full
+     * folder: FOG cannot tell whether the files are shared (#4176), so an
+     * admin can delete it by hand after a check of the storage nodes.
      *
      * @param string $shown       the folder as the log line names it
      * @param object $StorageNode the node
@@ -367,11 +416,110 @@ class FileDeleter extends FOGService
             ? _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted still needs it.')
             : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.');
         $what = $other['id'];
+        if (isset($other['path'])) {
+            $text = $isBinned
+                ? _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted has the image path %5$s. It can use these files, because two storage nodes can use the same folder. The delete waits until that image is restored or deleted for good.')
+                : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) has the image path %5$s. It can use these files, because two storage nodes can use the same folder. Before you delete the folder by hand, check that the storage nodes of that image do not use the same folder.');
+            $shown = '/' === $shown[0] ? $shown : rtrim((string)$StorageNode->ftppath, '/') . '/' . $shown;
+        }
         if (isset($other['store'])) {
             $text = _('Not deleting image folder %1$s on %2$s: it holds the image store %4$s of the storage node %3$s.');
             $what = $other['store'];
         }
-        return self::_outcome(self::USED, sprintf($text, $shown, $StorageNode->name, $other['name'], $what), $isBinned || ($other['retry'] ?? false));
+        return self::_outcome(self::USED, sprintf($text, $shown, $StorageNode->name, $other['name'], $what, $other['path'] ?? ''), $isBinned || ($other['retry'] ?? false));
+    }
+    /**
+     * The answer when an image folder stays as a whole. A row that is done is
+     * not looked at again, so the log names the older copies that stay with it.
+     *
+     * @param string $queued         the folder, relative to the ftppath
+     * @param int    $storagegroupID the node's group
+     * @param object $StorageNode    the node
+     * @param int    $exceptImageID  as deleteOnNode()
+     * @param array  $binNeeds       as deleteOnNode()
+     * @param array  $other          the answer of _folderUser()
+     *
+     * @return array{result: string, text: string, retry: bool, touched: bool}
+     */
+    private static function _folderStays(
+        string $queued,
+        int $storagegroupID,
+        $StorageNode,
+        int $exceptImageID,
+        array &$binNeeds,
+        array $other
+    ): array {
+        $outcome = self::_folderUsed($queued, $StorageNode, $other);
+        // The copies of a live image that loses its files belong to it.
+        if (!$outcome['retry'] && $exceptImageID < 1) {
+            self::_logLeftCopies($queued, $storagegroupID, $StorageNode, $binNeeds);
+        }
+        return $outcome;
+    }
+    /**
+     * Opens the SSH session to a node.
+     *
+     * @param object $StorageNode the node
+     *
+     * @return bool
+     */
+    private static function _connect($StorageNode): bool
+    {
+        self::$FOGSSH->username = $StorageNode->user;
+        self::$FOGSSH->password = $StorageNode->pass;
+        self::$FOGSSH->host = $StorageNode->ip;
+        // A router row, not a StorageNode: resolve the node's own SSH port
+        // here.
+        return (bool)self::$FOGSSH->connect('', StorageNode::resolveSshPort($StorageNode->sshport ?? 0));
+    }
+    /**
+     * Names the older copies of a deleted image that stay with its folder, so
+     * an admin can find them (#4176). A copy counts when the ID in its name is
+     * the one of no image, also not of one in Recently Deleted. This only
+     * logs: a node that cannot be read changes nothing for the queue row.
+     *
+     * @param string $path           the image folder, relative to the ftppath
+     * @param int    $storagegroupID the node's group
+     * @param object $StorageNode    the node
+     * @param array  $binNeeds       as deleteOnNode()
+     *
+     * @return void
+     */
+    private static function _logLeftCopies(string $path, int $storagegroupID, $StorageNode, array &$binNeeds): void
+    {
+        $root = rtrim((string)$StorageNode->ftppath, '/') . '/';
+        $path = trim($path, '/');
+        $slash = strrpos($path, '/');
+        $parent = false === $slash ? '' : substr($path, 0, $slash + 1);
+        $ip = (string)$StorageNode->ip;
+        $left = [];
+        try {
+            if (!self::_connect($StorageNode)) {
+                return;
+            }
+            foreach ((array)self::$FOGSSH->listDir(rtrim($root . $parent, '/')) as $name) {
+                $copy = Image::keptName((string)$name, substr($path, strlen($parent)));
+                if ($copy && $copy['image'] > 0
+                    && null === Image::folderUsedAt($parent . $name, $storagegroupID, $ip, $root)
+                    && null === RecycleBin::itemNeedingAt('image', $parent . $name, $storagegroupID, $ip, $root, $binNeeds)
+                ) {
+                    $left[] = $root . $parent . $name;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Only a log line is lost.
+            unset($e);
+        }
+        self::$FOGSSH->disconnect();
+        if ($left) {
+            self::outall(
+                sprintf(
+                    _('Older copies that belong to no image any more stay on %1$s too: %2$s'),
+                    $StorageNode->name,
+                    implode(', ', $left)
+                )
+            );
+        }
     }
     /**
      * Says why an image folder must stay: it holds a kept copy of an image
@@ -495,7 +643,7 @@ class FileDeleter extends FOGService
     protected function waitUntilDue($nextrun)
     {
         parent::waitUntilDue($nextrun);
-        if (time() < $this->_nextEngineTick || NodeWrites::active()) {
+        if (time() < $this->_nextEngineTick || ($this->_onNode ?? NodeWrites::active())) {
             return;
         }
         // The wait released the database connection; the look needs it.
@@ -634,23 +782,39 @@ class FileDeleter extends FOGService
                         $filedelete->createdTime
                     )
                 );
-                $StorageNodes = Route::getList(
+                $targets = $queue->pendingTargets((int)$filedelete->id);
+                $StorageNodes = [] === $targets ? [] : Route::getList(
                     'storagenode',
-                    [
+                    null === $targets ? [
                         'storagegroupID' => $filedelete->storagegroupID,
                         'isEnabled' => 1
-                    ]
+                    ] : ['id' => array_column($targets, 'fdtNodeID')]
                 );
+                $byNode = null === $targets ? [] : array_column($targets, null, 'fdtNodeID');
                 // A node that still holds the file keeps the row queued (#3007).
-                $unfinished = false;
+                $unfinished = null !== $targets && count($targets) !== count($StorageNodes);
                 foreach ($StorageNodes as $StorageNode) {
+                    $target = $byNode[(int)$StorageNode->id] ?? null;
+                    if (null !== $targets && null === $target) {
+                        $unfinished = true;
+                        continue;
+                    }
+                    if (null !== $target && !(int)$StorageNode->isEnabled) {
+                        $queue->finishTarget((int)$filedelete->id, (int)$StorageNode->id);
+                        continue;
+                    }
                     $outcome = self::deleteOnNode(
                         (string)$filedelete->pathtype,
                         (string)$filedelete->path,
                         (int)$filedelete->storagegroupID,
                         $StorageNode,
-                        $binNeeds
+                        $binNeeds,
+                        0,
+                        $target
                     );
+                    if (null !== $target && !$outcome['retry']) {
+                        $queue->finishTarget((int)$filedelete->id, (int)$StorageNode->id);
+                    }
                     $unfinished = $unfinished || $outcome['retry'];
                 }
                 if ($unfinished) {
@@ -714,7 +878,8 @@ class FileDeleter extends FOGService
      *
      * An image folder is in use when another image needs it through any
      * storage node record or pool of the machine, or when it holds an image
-     * store (_folderUser()). A snapin file is asked for at this address only.
+     * store (_folderUser()). An image or a snapin of any storage node with the
+     * same path counts too, for two nodes can use one share (userAnywhere()).
      *
      * It needs no queue row and no running service. The caller decides which
      * node, and what the answer means for its own work.
@@ -760,8 +925,28 @@ class FileDeleter extends FOGService
         int $storagegroupID,
         $StorageNode,
         array &$binNeeds,
-        int $exceptImageID = 0
+        int $exceptImageID = 0,
+        ?array $target = null
     ): array {
+        $poolRoot = '';
+        if (null !== $target) {
+            $poolID = null === $target['fdtPoolID'] ? null : (int)$target['fdtPoolID'];
+            try {
+                $poolRoot = StoragePaths::deleteTargetPath(
+                    $StorageNode,
+                    $path,
+                    $poolID,
+                    (string)$target['fdtRoot'],
+                    $target['fdtUUID']
+                );
+            } catch (\RuntimeException $e) {
+                return self::_outcome(self::FAILED, $e->getMessage(), true);
+            }
+            $StorageNode = clone $StorageNode;
+            $StorageNode->ftppath = (string)$target['fdtRoot'];
+            // For _folderUser(). Empty for a target in the node's own folder.
+            $StorageNode->poolRoot = $poolRoot;
+        }
         switch ($pathtype) {
             case 'Image':
             case 'image':
@@ -830,11 +1015,12 @@ class FileDeleter extends FOGService
                 true
             );
         }
-        // Another snapin may name this file on this node (#2949),
-        // or another image use this folder. Deleting it would
-        // leave that one with no file. The queue row carries no
-        // object id, so every row counts as another one. The row
-        // is still completed: skipping is the answer.
+        // Another snapin may name this file (#2949), or another
+        // image use this folder, on this node or through another
+        // one (#4176). Deleting it would leave that one with no
+        // file. The queue row carries no object id, so every row
+        // counts as another one. The row is still completed:
+        // skipping is the answer.
         $live = static function () use ($queued, $storagegroupID, $StorageNode) {
             return Snapin::fileNamedByOtherAt(
                 $queued,
@@ -844,7 +1030,7 @@ class FileDeleter extends FOGService
                 trim((string)$StorageNode->snapinpath, '/')
             );
         };
-        $binned = null;
+        $binned = $anywhere = null;
         try {
             if ($isSnapin) {
                 $other = $live();
@@ -858,7 +1044,8 @@ class FileDeleter extends FOGService
                     $binNeeds
                 );
                 // Again: a restore between the two reads is in neither.
-                $other = $other ?? $binned ?? $live();
+                $other = $other ?? $binned ?? $live()
+                    ?? ($anywhere = self::userAnywhere('snapin', $queued, 0, $binNeeds));
             } else {
                 $other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds);
             }
@@ -879,7 +1066,23 @@ class FileDeleter extends FOGService
             );
         }
         if (null !== $other && !$isSnapin) {
-            return self::_folderUsed($queued, $StorageNode, $other);
+            return self::_folderStays($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds, $other);
+        }
+        if (null !== $anywhere) {
+            return self::_outcome(
+                self::USED,
+                sprintf(
+                    $anywhere['deleted']
+                        ? _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) in Recently Deleted names the file %5$s. It can use this file, because two storage nodes can use the same folder. The delete waits until that snapin is restored or deleted for good.')
+                        : _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) names the file %5$s. It can use this file, because two storage nodes can use the same folder. Before you delete the file by hand, check that the storage nodes of that snapin do not use the same folder.'),
+                    $filepath . '/' . $queued,
+                    $StorageNode->name,
+                    $anywhere['name'],
+                    $anywhere['id'],
+                    $anywhere['path']
+                ),
+                $anywhere['deleted']
+            );
         }
         if (null !== $binned) {
             // The row waits: a purge of that entry lets it
@@ -910,31 +1113,32 @@ class FileDeleter extends FOGService
             );
         }
         $deleteFile = rtrim($filepath, DS) . DS . ltrim($queued, '/');
-        $ip = $StorageNode->ip;
-        $user = $StorageNode->user;
-        $pass = $StorageNode->pass;
-        self::$FOGSSH->username = $user;
-        self::$FOGSSH->password = $pass;
-        self::$FOGSSH->host = $ip;
-        // A router row, not a StorageNode: resolve the node's
-        // own SSH port here.
-        $port = StorageNode::resolveSshPort(
-            $StorageNode->sshport ?? 0
-        );
         $touched = false;
         try {
-            if (!self::$FOGSSH->connect('', $port)) {
+            if (!self::_connect($StorageNode)) {
+                $why = self::$FOGSSH->failureText('');
                 return self::_outcome(
                     self::FAILED,
                     sprintf(
-                        "%s: %s.\n\t - %s.",
+                        "%s: %s.%s\n\t - %s.",
                         _('Failed to SSH to Storage Node Named'),
                         $StorageNode->name,
+                        '' === $why ? '' : "\n\t - " . $why,
                         _('Will retry on the next cycle')
                     ),
                     true
                 );
-            } elseif (!$isSnapin
+            }
+            if ('' !== $poolRoot && !self::$FOGSSH->matchesCapturePool($poolRoot, rtrim($folder, '/'), (string)$target['fdtUUID'])) {
+                throw new \RuntimeException(sprintf(_('Queued storage pool %s is unavailable or its UUID does not match.'), $poolRoot));
+            }
+            if (null !== $target
+                && null !== ($other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds))
+            ) {
+                self::$FOGSSH->disconnect();
+                return self::_folderStays($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds, $other);
+            }
+            if (!$isSnapin
                 && null !== ($marker = self::_missingMarker($StorageNode))
                 && self::$FOGSSH->isGone($deleteFile)
             ) {
@@ -976,6 +1180,11 @@ class FileDeleter extends FOGService
                 && null !== ($inside = self::_copyInside($storagegroupID, $StorageNode, $queued, $deleteFile, $binNeeds, $exceptImageID))
             ) {
                 $outcome = $inside;
+            } elseif (null !== $target
+                && null !== ($other = self::_folderUser($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds))
+            ) {
+                self::$FOGSSH->disconnect();
+                return self::_folderStays($queued, $storagegroupID, $StorageNode, $exceptImageID, $binNeeds, $other);
             } elseif (!self::_delete($deleteFile, $touched)) {
                 // This branch was unreachable until FOGSSH::delete()
                 // started answering with a bool: it returned $this,
@@ -1065,7 +1274,9 @@ class FileDeleter extends FOGService
      */
     public function serviceRun()
     {
-        // First, so a queue that is broken cannot skip it.
+        $this->_onNode = NodeWrites::active();
+
+        // Before the queue, so a queue that is broken cannot skip it.
         $this->_runEngineJobs();
         $this->_commonOutput();
         parent::serviceRun();

@@ -293,6 +293,7 @@ foreach (["pa\nss", "pa\rss", "pa\0ss", "pa\x7fss"] as $bad) {
 $service = dirname(__DIR__) . '/packages/web/src/Service/FOGService.php';
 eval(
     "namespace FOGTest2;\n"
+    . "use FOG\\Util\\ServiceLog;\n"
     . "class Task {\n"
     . "    public \$procRef = [];\n"
     . "    public \$procPipes = [];\n"

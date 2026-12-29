@@ -116,6 +116,8 @@ class MulticastSession
 }
 
 require_once __DIR__ . '/lib/stub-buckets.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/SyncPathRules.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/ServiceLog.php';
 require_once dirname(__DIR__) . '/packages/web/src/Service/FOGService.php';
 require_once dirname(__DIR__) . '/packages/web/src/Service/MulticastTask.php';
 

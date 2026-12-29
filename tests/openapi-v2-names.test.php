@@ -8,6 +8,7 @@
  *    core ones are pinned, so a rename is a visible change.
  *  - No two classes share a schema name, and every $ref resolves.
  *  - Every body and every enum is a named component.
+ *  - A null belongs to the property, not to the named schema.
  *  - ProblemCode holds the codes of the registry.
  *  - No vendor extension but x-fog-*.
  *  - info.x-fog-version and each tag description are there.
@@ -22,6 +23,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 use FOG\Router\ProblemCode;
 use FOG\Router\Route;
+use FOG\Router\V2Entity;
 use FOG\Router\V2Name;
 use FOG\Router\V2Routes;
 use FOG\Router\V2Service;
@@ -123,8 +125,8 @@ foreach ($doc['paths'] as $path => $item) {
         if ('PeerExportGroupMembershipPage' === substr((string)($operation['responses']['200']['content']['application/json']['schema']['$ref'] ?? ''), 21)) {
             $needed[] = 'host.view';
         }
-        // Its handler asks for a second permission (#3571).
-        if ('/images/{id}/actions/create-wim-edition' === $path) {
+        // Its handler asks for a second permission (#3571, #3643).
+        if (in_array($path, ['/images/{id}/actions/create-wim-edition', '/images/{id}/actions/retry-engine-change'], true)) {
             $needed[] = 'image.edit';
         }
         $open = [] === array_diff($needed, array_keys($scopes));
@@ -238,6 +240,10 @@ foreach ($secret as $path) {
     }
     $t->check("no other schema has $member: " . implode(',', $holders), [$noun] === $holders);
 }
+$nullable = array_keys(array_filter($schemas, static function ($schema) {
+    return in_array('null', (array)($schema['type'] ?? []), true);
+}));
+$t->check('no named schema can itself be null, the property says it: ' . implode(', ', $nullable), [] === $nullable);
 $t->check('x-fog-version is the release', FOG_VERSION === ($doc['info']['x-fog-version'] ?? null));
 foreach ($doc['tags'] as $tag) {
     $t->check("the tag $tag[name] has a description", '' !== (string)($tag['description'] ?? ''));
@@ -250,7 +256,8 @@ $names = array_merge($names, ['PeerExportGroupMembershipGroup', 'PeerExportGroup
     'PeerExportGroupMembershipHost', 'PeerExportGroupMembershipHostType']);
 $names = array_merge($names, ['PeerExportHostImageAssignment', 'PeerExportInventoryResponse', 'PeerInventoryObservation',
     'PeerInventoryObservationHardware', 'PeerInventoryObservationHost', 'PeerInventoryObservationHostType',
-    'PeerInventoryObservationPage', 'PeerInventoryObservationVersion', 'PeerImageAssignmentVersion']);
+    'PeerInventoryObservationPage', 'PeerInventoryObservationVersion', 'PeerImageAssignmentVersion',
+    'PeerSnapinAssignmentVersion', 'PeerExportHostSnapinHost', 'PeerExportHostSnapinHostType']);
 foreach (V2Routes::all() as $route) {
     if ('peerExport' === $route['op']) {
         $name = 'PeerExport' . ('groupassociation' === $route['class'] ? 'GroupMembership' : V2Routes::noun($route['class']));
@@ -272,9 +279,13 @@ foreach (V2Routes::all() as $route) {
 }
 $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'ImageVerificationFailuresItem', 'ImageVerificationFailuresItemProblem',
     'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued',
-    'HardwareModelRuleCondition',
+    'HardwareModelRuleCondition', 'HardwareModelRuleConditionInput',
+    'ImageCaptureFacts', 'ImageCaptureFactsDisk', 'ImageCaptureFactsDiskPartition',
+    'ImageCaptureFactsInput', 'ImageCaptureFactsDiskInput', 'ImageCaptureFactsDiskPartitionInput',
     'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated',
-    'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged']);
+    'FirmwareMinimum', 'FirmwareMinimumChange', 'FirmwareMinimumList',
+    'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged',
+    'ImageEngineDelete', 'ImageEngineJob', 'ImageEngineJobAnswer', 'ImageEngineCanceled']);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {
     $event = 'Event' . V2Name::pascal(str_replace('.', '-', $wire));
@@ -298,13 +309,37 @@ foreach ($schemas as $name => $schema) {
         $ref = (string)substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
         if ('' !== $ref && !isset($schemas[$ref]['enum']) && $ref !== $name . 'Data'
             && $ref !== $name . V2Name::pascal($field)
-            && !in_array($ref, ['ImageVerificationFailures', 'Page', 'PageLinks'], true)
+            && !in_array($ref, ['ImageCaptureFactsInput', 'ImageEngineJob', 'ImageVerificationFailures', 'Page', 'PageLinks'], true)
         ) {
             $wrong[] = "$name.$field is $ref";
         }
     }
 }
 $t->check('a field names its own component: ' . implode(', ', $wrong), [] === $wrong);
+// The live lists have no class. Their three schemas are pinned here: the
+// fields, what is required and the values of the enums.
+$boot = ['architecture', 'createdTime', 'downloadUrl', 'id', 'name', 'releaseName', 'size', 'tagName', 'type', 'version'];
+$enums = ['Architecture' => ['i386', 'x86_64', 'arm64'], 'Type' => ['release', 'development', 'experimental', 'other']];
+foreach (['AvailableKernel' => [$boot, ['id']], 'AvailableInitrd' => [$boot, ['id']], 'LogFile' => [['name', 'path'], ['path']]] as $noun => list($fields, $required)) {
+    $have = array_keys($schemas[$noun]['properties'] ?? []);
+    sort($have);
+    $t->check("$noun has its fields: " . implode(',', $have), $fields === $have);
+    $t->check("$noun requires " . implode(',', $required), $required === ($schemas[$noun]['required'] ?? null));
+    foreach ($schemas[$noun]['properties'] as $field => $property) {
+        // An enum lists its values, so it has no example.
+        $t->check("$noun.$field says what it is", '' !== (string)($property['description'] ?? '') && isset($property['example']) !== isset($property['$ref']));
+    }
+    foreach (['', 'List', 'Field', 'SortField'] as $suffix) {
+        $names[] = $noun . $suffix;
+        $t->check("no class may take $noun$suffix", V2Routes::isSchemaName($noun . $suffix));
+    }
+    if ('LogFile' !== $noun) {
+        foreach ($enums as $suffix => $values) {
+            $names[] = $noun . $suffix;
+            $t->check("$noun$suffix has its values", $values === ($schemas[$noun . $suffix]['enum'] ?? null));
+        }
+    }
+}
 $twice = array_keys(array_filter(array_count_values($names), static function ($count) {
     return $count > 1;
 }));
@@ -456,12 +491,15 @@ $wanted = array_map(static function ($path) {
 }, array_diff(array_keys(array_filter($doc['paths'], static function ($path) {
     return false === strpos($path, '{');
 }, ARRAY_FILTER_USE_KEY)), array_merge(
-    ['/openapi', '/server-information', '/ext/gadget', '/ext/widget-lists'],
+    // A live list has no class, so no object of one is ever missing.
+    ['/openapi', '/server-information', '/ext/gadget', '/ext/widget-lists', '/available-kernels', '/available-initrds'],
     array_map([\FOG\Router\V2PeerExport::class, 'pathOf'], array_keys(\FOG\Router\V2PeerExport::KEYS))
 )));
 $wanted = array_merge($wanted, [
     'ext_gadget2.not_found', 'ext_widget_list2.not_found', 'route.not_found', 'group_association.not_found', 'user_group_member.not_found',
     'role_user_group_association.not_found', 'role_user_association.not_found', 'multicast_session_association.not_found',
+    // The core code of the storage pool routes, which are not on v2 (#4095).
+    'storage_pool.not_found',
 ]);
 $found = array_filter($codes, static function ($code) {
     return '.not_found' === substr($code, -10);
@@ -509,6 +547,39 @@ $t->check(
     ['partclone-gzip', 'partimage', 'partclone-gzip-split', 'partclone-uncompressed', 'partclone-uncompressed-split', 'partclone-zstd', 'partclone-zstd-split'] === ($schemas['ImageFormat']['enum'] ?? null)
     && '#/components/schemas/ImageFormat' === ($schemas['Image']['properties']['format']['$ref'] ?? '')
     && !isset($schemas['ImagePatch']['properties']['format']['maxLength'])
+);
+$t->check(
+    'the boot entry cleanup of an image is 0, 1 or 2',
+    ['type' => 'integer', 'enum' => [0, 1, 2]] === ($schemas['ImageCleanBootEntries'] ?? null)
+    && '#/components/schemas/ImageCleanBootEntries' === ($schemas['ImagePatch']['properties']['cleanBootEntries']['$ref'] ?? '')
+);
+// A tinyint(1) reads as a boolean, so one that holds a third value lies (#4049).
+$t->check(
+    'the disk choice of a task is 0, 1 or 2',
+    ['type' => 'integer', 'enum' => [0, 1, 2]] === ($schemas['TaskDiskSelect'] ?? null)
+    && '#/components/schemas/TaskDiskSelect' === ($schemas['TaskPatch']['properties']['diskSelect']['$ref'] ?? '')
+);
+$t->check('the data state of an image is a number', 'integer' === ($schemas['Image']['properties']['dataState']['type'] ?? ''));
+// Each of these is on or off only, whatever its name says.
+$twoValues = ['Group.autoSpeedSplit', 'ModuleAssociation.state', 'Plugin.state', 'Snapin.packType'];
+$states = [];
+foreach (V2Routes::groups() as $classes) {
+    foreach (array_keys($classes) as $class) {
+        foreach (V2Entity::fields($class) as $name => $field) {
+            $where = V2Routes::noun($class) . '.' . $name;
+            if (null === $field['schema'] && 'Boolean' === V2Entity::filterKind($field)
+                && preg_match('/(state|stage|mode|type|kind|level|select|split|status|phase|policy)$/i', $name)
+                && !in_array($where, $twoValues, true)
+            ) {
+                $states[] = $where;
+            }
+        }
+    }
+}
+$t->check(
+    'a boolean named as a state or a choice has two values. Check what the code stores: add it to $twoValues, or make the column a tinyint(4): '
+    . implode(', ', $states),
+    [] === $states
 );
 $text = (string)($schemas['HardwareModelPatch']['properties']['firmwarePolicy']['description'] ?? '');
 $t->check(

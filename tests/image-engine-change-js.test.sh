@@ -41,7 +41,7 @@ const i18n = {
     loading: 'Checking the image and the storage nodes...',
     toWim: 'Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture or import before you can deploy it.',
     toPartclone: 'Change the imaging engine of {name} from {from} to {to}? This image has no data. You must capture before you can deploy it.',
-    reset: 'FOG resets the image manager, the compression, the WIM options, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.',
+    reset: 'FOG resets the image manager, the compression, the WIM compression, the recovery partition option, the boot entry cleanup, the sizes and the architecture to their defaults. It revokes the boot PINs of this image and stops the copies of this image that other FOG servers make now.',
     unsaved: 'Unsaved changes on this page are lost.',
     schedules: 'These schedules cannot run with the new engine. They stay, and FOG refuses them:',
     notChecked: 'Not checked, because they are disabled: %s. Old files can still be there. Delete them before you enable the node again.',
@@ -69,6 +69,7 @@ $.extend = Object.assign;
 // As fog.common.js does it.
 $.escapeHtml = str => (str ? String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : '');
 $.notifyFromAPI = res => { toasts.push(res); };
+$.reloadKeepingToasts = () => { reloads++; };
 // $.apiCall shows a toast for each answer, $.ajax shows none.
 $.apiCall = (method, url, data, done) => {
     calls.push({ method, url, data, done: (err, answer) => { $.notifyFromAPI(answer); done(err, answer); } });

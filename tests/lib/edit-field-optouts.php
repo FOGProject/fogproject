@@ -36,6 +36,12 @@
  */
 
 const RATCHET_OPTOUTS = [
+    'HardwareModel' => [
+        'firmwareMinimumGuid' => ['identifies the device policy in a separate table', 'tables: hardwareModelFirmwareMinimums'],
+        'firmwareMinimumVersion' => ['writes the minimum version for the selected device', 'tables: hardwareModelFirmwareMinimums'],
+        'firmwareMinimumFormat' => ['writes the fwupd version format for the selected device', 'tables: hardwareModelFirmwareMinimums'],
+        'firmwareMinimumRemove' => ['removes the selected device policy', 'tables: hardwareModelFirmwareMinimums'],
+    ],
     'Host' => [
         'key' => ['the product key is resolved against the stored one before it is written', 'columns: productKey'],
         'lastping' => ['server-owned, shown disabled, never posted', 'none'],

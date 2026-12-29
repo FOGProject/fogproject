@@ -297,6 +297,9 @@ $issueArchive = static function (int $imageID = 30) use ($hostlessMac): string {
         'Archive PXE fixture', 'x86_64', false, false, false
     );
 };
+$db->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)"
+    . " VALUES (91, 3, '/current-hostless', '/current-hostless', 0, 'ffff-0000')");
+$db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (30, 3, 91)');
 $raw = $issueArchive();
 $hostless = BootToken::taskFor([$hostlessMac], $raw);
 $checks->check(
@@ -365,6 +368,24 @@ $checks->check(
     && false !== strpos($menu->boot, 'hostless=1') && false === strpos($menu->boot, 'taskinfo=1')
     && false === strpos($menu->boot, 'shutdownforced=1')
 );
+// #4182: the archive arguments carry the node address in the client's network.
+(new \FOG\Managers\NetworkScopeManager())->add([
+    'name' => 'Site B', 'description' => '', 'vlan' => null, 'kind' => 'relay', 'interface' => '',
+    'network' => '10.0.2.0', 'prefix' => 24, 'rangeStart' => '', 'rangeEnd' => '', 'router' => '',
+    'dns' => '', 'leaseTime' => null, 'regProfileID' => null, 'storageNodeIDs' => [], 'enabled' => false,
+], 1);
+$db->exec("INSERT INTO nodeAddresses (naStorageNodeID, naAddress, naFamily) VALUES (3, '10.0.2.5', 4)");
+FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.2.50');
+ob_start();
+$resume->invoke($menu, $raw);
+ob_end_clean();
+$checks->check(
+    'a hostless archive boot images from the extra address in the scope of the client',
+    false !== strpos($menu->boot, 'storageip=10.0.2.5 ') && false !== strpos($menu->boot, 'storage=10.0.2.5:/')
+    && false !== strpos($menu->boot, 'ftp=10.0.2.5 ')
+    && 0 === preg_match('/(storage|storageip|ftp)=10\.0\.0\.1/', $menu->boot)
+);
+FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
 $checkRefusal('hostless deploy refuses an archive with no capture manifest', static function () use ($issueArchive): string {
     return $issueArchive(31);
 });
@@ -417,5 +438,27 @@ $checks->check(
     'with every address filtered, the task takes the posted one',
     false !== strpos($allFiltered, 'param archiveBoot ')
     && '02:bb:00:00:00:07' === (string)$db->query('SELECT taskMAC FROM tasks ORDER BY taskID DESC LIMIT 1')->fetchColumn()
+);
+// #4182: the holder is in the second storage group of the image, where only
+// the scope finds it. Only its extra address puts it in the scope.
+$db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (2, 'second group')");
+$db->exec('DELETE FROM imageGroupAssoc WHERE igaImageID = 30');
+$db->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (30, 1, 1), (30, 2, 0)');
+$db->exec('UPDATE nfsGroupMembers SET ngmGroupID = 2, ngmServeHttps = 0 WHERE ngmID = 3');
+$queued = [];
+foreach (['10.0.9.50', '10.0.2.50'] as $client) {
+    FogTestHarness::setStatic('FOGBase', 'remoteaddr', $client);
+    ob_start();
+    try {
+        $queue->invoke($menu, new Image(30), 0, 'Archive PXE fixture', new \FOG\Items\TaskType(1), '');
+        $queued[$client] = (int)$db->query('SELECT taskNFSMemberID FROM tasks ORDER BY taskID DESC LIMIT 1')->fetchColumn();
+    } catch (DeployRefused $refusal) {
+        $queued[$client] = 'refused';
+    }
+    ob_end_clean();
+}
+$checks->check(
+    'the scope finds the holder of a hostless archive by its extra address: ' . json_encode($queued),
+    ['10.0.9.50' => 'refused', '10.0.2.50' => 3] === $queued
 );
 $checks->finish();

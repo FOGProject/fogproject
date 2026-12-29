@@ -17,6 +17,8 @@ use FOG\Audit\SnapinStats;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
+use FOG\Exception\SnapinFileProtected;
 use FOG\Exception\SnapinSaveException;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
@@ -26,6 +28,7 @@ use FOG\Managers\SnapinManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\StoragePools;
 use FOG\Util\UploadLimit;
 
 /**
@@ -126,9 +129,11 @@ class SnapinManagement extends FOGPage
             _('Snapin Name'),
             _('Protected'),
             _('Enabled'),
+            _('Replicate'),
             _('Is Pack')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -379,7 +384,7 @@ class SnapinManagement extends FOGPage
         if ($storagegroup > 0) {
             $sgID = $storagegroup;
         } else {
-            $sgID = self::minId(Route::getIds('storagegroup', false));
+            $sgID = Snapin::defaultStorageGroupID();
         }
         $StorageGroup = new StorageGroup($sgID);
         $StorageGroups = (new StorageGroupManager())
@@ -848,6 +853,16 @@ class SnapinManagement extends FOGPage
                     'title' => _('Snapin Create Fail')
                 ]
             );
+        } catch (SnapinFileProtected $e) {
+            // #3910: a snapin in Recently Deleted needs the file.
+            $code = HTTPResponseCodes::HTTP_CONFLICT;
+            $hook = 'SNAPIN_ADD_FAIL';
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Snapin Create Fail')
+                ]
+            );
         } catch (\Exception $e) {
             // Legacy UI behavior: SSH/SFTP RuntimeExceptions and
             // InvalidArgumentException both map to HTTP 400 here.
@@ -1229,6 +1244,29 @@ class SnapinManagement extends FOGPage
             ),
             self::makeLabel(
                 $labelClass,
+                'allowRemotePull',
+                _('Allow remote snapin pull')
+                . '&nbsp;&nbsp;'
+                . self::makeInfoTooltip(
+                    'icon fas fa-circle-info fa-lg hand',
+                    'snapin-allow-remote-pull-info',
+                    _('Another FOG server whose token has the snapin transfer permission can download this file.')
+                )
+            ) => self::makeInput(
+                '',
+                'allowRemotePull',
+                '',
+                'checkbox',
+                'allowRemotePull',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                ($this->obj->get('allowRemotePull') ? 'checked' : '') . self::fogField('allowRemotePull')
+            ),
+            self::makeLabel(
+                $labelClass,
                 'toReplicate',
                 _('Snapin Replicate')
             ) => self::makeInput(
@@ -1573,15 +1611,19 @@ class SnapinManagement extends FOGPage
             // Scorecard row 62, edit page (row 22's rule): another snapin that names this
             // file in this group owns the bytes at $dest, and the rename
             // below would destroy them. Refuse before any node call, as the
-            // 409 a unique key gives. This snapin may re-upload its own name.
-            if (Snapin::fileNamedAtLocation(
-                $snapinfile,
-                (int)$this->obj->getStorageGroup()->get('id'),
-                $StorageNode,
-                (int)$this->obj->get('id')
-            )) {
-                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
-            }
+            // 409 a unique key gives. This snapin may re-upload its own name,
+            // unless a snapin in Recently Deleted needs that file (#3910).
+            $group = (int)$this->obj->getStorageGroup()->get('id');
+            $assertFileFree = function () use ($snapinfile, $group, $StorageNode): void {
+                Snapin::assertFileFree(
+                    $snapinfile,
+                    $group,
+                    $StorageNode,
+                    'file',
+                    (int)$this->obj->get('id')
+                );
+            };
+            $assertFileFree();
             // * We must remove the prexisting file to overwrite
             // * So the only way is to phsyically delete it
             // * unforutnately.
@@ -1592,10 +1634,10 @@ class SnapinManagement extends FOGPage
             if (!self::$FOGSSH->connect('', $StorageNode->sshPort())) {
                 throw new \Exception(
                     sprintf(
-                        '%s: %s: %s.',
+                        '%s: %s: %s',
                         _('Storage Node'),
                         $StorageNode->get('ip'),
-                        _('SSH Connection has failed')
+                        self::$FOGSSH->failureText(_('SSH Connection has failed') . '.')
                     )
                 );
             }
@@ -1629,7 +1671,14 @@ class SnapinManagement extends FOGPage
             $tmp = $dest . '.fogupload-' . $rand;
             $aside = null;
             try {
+                Snapin::assertNotFolder($dest);
                 self::$FOGSSH->put($src, $tmp);
+                // The transfer can take minutes, so ask again: a remote pick
+                // or another create can take the name in that time (#3089).
+                // The file at $dest is then not this snapin's, so it must not
+                // move aside.
+                $assertFileFree();
+                Snapin::takeBackDeletes([$snapinfile], $group, $StorageNode);
             } catch (\Throwable $e) {
                 try {
                     self::$FOGSSH->unlinkFile($tmp);
@@ -1653,6 +1702,9 @@ class SnapinManagement extends FOGPage
                 'tmp' => $tmp,
                 'dest' => $dest,
                 'old' => $aside,
+                'file' => $snapinfile,
+                'group' => $group,
+                'node' => $StorageNode,
                 'oldfile' => $this->obj->get('file'),
                 'nameChanged' => $snapinfile != $this->obj->get('file'),
                 'storagegroups' => $this->obj->get('storagegroups')
@@ -1672,6 +1724,7 @@ class SnapinManagement extends FOGPage
             ->set('runWithArgs', $runWithArgs)
             ->set('protected', $protected)
             ->set('isEnabled', $isEnabled)
+            ->set('allowRemotePull', (int)isset($_POST['allowRemotePull']))
             ->set('toReplicate', $toReplicate)
             ->set('hide', $hide)
             ->set('beforeSoftware', $beforeSoftware)
@@ -1889,8 +1942,16 @@ class SnapinManagement extends FOGPage
                         $this->snapinGeneralPost();
                         break;
                     case 'snapin-storagegroup':
-                        $this->snapinStoragegroupPost();
-                        break;
+                        $loaded = $this->obj;
+                        StoragePools::writePlaces([(int)$loaded->get('id')], function () use ($loaded): void {
+                            // A run after a deadlock starts from what was read.
+                            $this->obj = clone $loaded;
+                            $this->snapinStoragegroupPost();
+                            if (!$this->obj->save()) {
+                                throw new ServerFault(_('Snapin update failed!'));
+                            }
+                        }, 'snapin');
+                        return;
                     case 'snapin-host':
                         $this->snapinHostPost();
                 }
@@ -1938,7 +1999,16 @@ class SnapinManagement extends FOGPage
         $tmp = $pending['tmp'];
         $dest = $pending['dest'];
         try {
-            if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
+            // Another row can name the file since the last check. The file
+            // moved aside is then that row's, so it goes back and is not
+            // deleted (#3089).
+            $taken = Snapin::fileNamedAtLocation(
+                $pending['file'],
+                $pending['group'],
+                $pending['node'],
+                (int)$this->obj->get('id')
+            );
+            if ($taken || !self::$FOGSSH->sftp_rename($tmp, $dest)) {
                 // Put the original back; the row is saved, so the failure
                 // is still reported, naming the uploaded file -- and the
                 // original too, if putting it back failed as well.
@@ -2270,6 +2340,37 @@ class SnapinManagement extends FOGPage
     const OVERVIEW_RECENT_RUNS = 10;
 
     /**
+     * Dispatch anchor for sub=itemswitch. A GET never does the work.
+     *
+     * @return void
+     */
+    public function itemswitch()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Sets Enabled or Replicate of the posted snapins. See
+     * FOGPagePost::postItemSwitch().
+     *
+     * @return void
+     */
+    public function itemswitchPost()
+    {
+        $this->postItemSwitch();
+    }
+    /**
+     * The four buttons of the list that set Enabled and Replicate (#3843).
+     *
+     * FOGPage::process() draws them for a user whose post is accepted. Static,
+     * as massEditActions(): a public method that is not static is a sub.
+     *
+     * @return array ['button' => string, 'modal' => string]
+     */
+    public static function itemSwitchActions()
+    {
+        return ['button' => self::itemSwitchButtons(), 'modal' => ''];
+    }
+    /**
      * Snapins -> Overview: the snapins on the left, one snapin's summary on
      * the right. The shape of Images -> Overview (#2399).
      *
@@ -2338,7 +2439,11 @@ class SnapinManagement extends FOGPage
             'noRun' => _('None in the last year'),
             'noRate' => _('No runs'),
             'noRecent' => _('No run has completed on a host you can see.'),
-            'primary' => _('Primary')
+            'primary' => _('Primary'),
+            'enabledOn' => _('This snapin is enabled.'),
+            'enabledOff' => _('This snapin is disabled. FOG starts no new copy of it.'),
+            'replicateOn' => _('Replicated to the other nodes of the group.'),
+            'replicateOff' => _('Not replicated: Replicate is off for this snapin.')
         ];
         echo '<h3 class="h5 mb-3">';
         echo '<a href="?node=snapin&sub=edit&id=' . $snapinID . '">'
@@ -2392,6 +2497,8 @@ class SnapinManagement extends FOGPage
         echo '<h4 class="card-title">' . _('Storage') . '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
+        echo '<p class="mb-0" id="snapin-overview-enabled"></p>';
+        echo '<p class="mb-2" id="snapin-overview-replicate"></p>';
         echo '<table id="snapin-overview-groups" '
             . 'class="table table-sm table-striped mb-0">';
         echo '<thead><tr>';
@@ -2403,6 +2510,18 @@ class SnapinManagement extends FOGPage
             . _('FOG does not record the size of a snapin on each node.')
             . '</p>';
         echo '</div>';
+        // fog.snapin.overview.js binds the click, as in the image pane.
+        if (self::mayPost('snapin', 'itemswitch')) {
+            echo '<div class="card-footer">';
+            echo self::itemSwitchButtons(
+                '',
+                [
+                    'isEnabled' => (int)$this->obj->get('isEnabled'),
+                    'toReplicate' => (int)$this->obj->get('toReplicate')
+                ]
+            );
+            echo '</div>';
+        }
         echo '</div>';
         // 4. The last completed runs.
         echo '<div class="card card-primary card-outline">';
@@ -2790,6 +2909,8 @@ class SnapinManagement extends FOGPage
                     'lastRun' => $activity['last'],
                     'failureRate' => $activity['failureRate'],
                     'kinds' => $activity['kinds'],
+                    'enabled' => (bool)$this->obj->get('isEnabled'),
+                    'replicate' => (bool)$this->obj->get('toReplicate'),
                     'groups' => self::overviewGroups($snapinID),
                     'runs' => $activity['runs']
                 ]

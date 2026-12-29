@@ -728,10 +728,12 @@
     deleteSelected.on('click', function() {
         disableButtons(true);
         $.deleteSelected(table, function(err) {
-            // if we couldn't delete the items, enable the buttons
-            //   as the rows still exist and are selected
+            // if we couldn't delete the items, enable the buttons for the rows
+            // that are still selected. A search can have taken them away
+            // meanwhile.
             if (err) {
-                disableButtons(false);
+                onSelect(table.rows({selected: true}));
+                fogSyncActionBox(table);
             }
         });
     });

@@ -25,6 +25,27 @@ $(function() {
     nameInputSel: '#hardwaremodel',
     formSel: '#hardwaremodel-general-form'
   });
+  // A chosen device fills in its GUID and its version format.
+  $('#firmware-minimum-device').on('change', function() {
+    if (this.value) {
+      $('#firmware-minimum-guid').val(this.value);
+      $('#firmware-minimum-format').val($(this).find(':selected').data('format'));
+    }
+  });
+  $('#hardwaremodel-minimum-form').on('submit', function(ev) {
+    ev.preventDefault();
+    var form = $(this), button = form.find('button[type="submit"]');
+    if (button.prop('disabled')) {
+      return;
+    }
+    button.prop('disabled', true);
+    form.processForm(function(err) {
+      button.prop('disabled', false);
+      if (!err) {
+        $.reloadKeepingToasts();
+      }
+    });
+  });
 
   function e(value) {
     return $.escapeHtml(value === null || value === undefined ? '' : String(value));

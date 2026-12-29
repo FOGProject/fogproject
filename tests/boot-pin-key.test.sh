@@ -29,7 +29,7 @@ FUNCS="$REPO/lib/common/functions.sh"
 
 [[ -f $FUNCS ]] || { echo "ERROR: $FUNCS not found" >&2; exit 1; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 
 PASS=0
@@ -118,9 +118,12 @@ afterLine="$(grep -n '^    createAgentIntermediateCA$' <<<"$SSLCA_BODY" | head -
 [[ -n $callLine && -n $afterLine && $callLine -gt $afterLine ]] \
     && ok "E: and the call follows createAgentIntermediateCA" \
     || bad "E: and the call follows createAgentIntermediateCA"
-grep -q "define('FOG_PKI_DIR', '\${PKI_root_dir:-/etc/fog/pki}');" "$FUNCS" \
-    && ok "E: fogpaths.php carries FOG_PKI_DIR" \
-    || bad "E: fogpaths.php carries FOG_PKI_DIR"
+for root in "" "$WORK/other"; do
+    (PKI_root_dir="$root"; writeFogPaths "$WORK/fogpaths.php")
+    grep -qF "define('FOG_PKI_DIR', '${root:-/etc/fog/pki}');" "$WORK/fogpaths.php" \
+        && ok "E: fogpaths.php carries FOG_PKI_DIR, PKI_root_dir '$root'" \
+        || bad "E: fogpaths.php carries FOG_PKI_DIR, PKI_root_dir '$root'"
+done
 
 echo
 echo "$PASS passed, $FAIL failed"

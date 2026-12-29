@@ -2,7 +2,7 @@
 /**
  * Storage Sync -> Overview: the page, the list, the targets and the pane.
  *
- * SyncPathManagement::overview() renders the shared shell with two filters,
+ * SyncPathManagement::overview() renders the shared shell with its filters,
  * overviewItems() builds the list, overviewTargets() says which nodes the
  * service copies an item to, and overviewPaneData() is what the 10 minute poll
  * reads. The rules pinned:
@@ -11,21 +11,28 @@
  *     syncpath.view on all four subs.
  *   - The selected item travels as item= with kind=, never id=. The node
  *     filter is named storagenode, never node (the routing parameter).
- *   - A kind that is not syncpath or snapin answers 404.
+ *   - A kind that is not syncpath, snapin or image answers 404.
  *   - Snapins are listed only to a user who holds snapin.view, and kind=snapin
- *     takes the snapin list permission.
+ *     takes the snapin list permission. The images and the buttons of the page
+ *     are in tests/syncpath-overview-actions.test.php (#3844).
  *   - A sync item goes to every enabled member of every group that has an
  *     enabled master (nodesInEveryGroup), associated or not, and from the
  *     primary group's master to the master of each other associated group. A
  *     snapin goes only to the associated groups.
  *   - The group and node filters narrow the list, the table and the tiles.
- *   - An item that is disabled, or not set to replicate, has no target and no
- *     badge, and its pane says Storage Sync does not copy it.
+ *   - An item that is disabled has no target and no badge, and its pane says
+ *     Storage Sync does not copy it.
+ *   - A sync item that is enabled and not set to replicate is manual only
+ *     (#3848): it has the targets, the tiles and the badge of its recorded
+ *     states, and its pane says that the schedule skips it. A snapin with
+ *     Replicate off has no target, as before. The button Sync now is in
+ *     tests/syncpath-sync-now-pane.test.php.
  *   - The badge is the count of failed, offline and refused nodes; it is red
  *     for a failed or offline node, otherwise yellow. A pending state is not a
  *     problem.
- *   - The script polls with one setInterval of 10 minutes that guards on its
- *     own element and sends the filters and the kind.
+ *   - The script polls with a setInterval of 10 minutes that guards on its own
+ *     element and sends the filters and the kind. The faster poll of a Sync now
+ *     is in tests/syncpath-sync-now-js.test.sh.
  *
  * Usage: php tests/syncpath-overview-page.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -35,6 +42,7 @@ use FOG\Auth\Authorization;
 use FOG\Pages\SyncPathManagement;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require __DIR__ . '/lib/sync-now-fake-pdo.php';
 
 FogTestHarness::boot('syncpath-overview-page');
 
@@ -46,9 +54,12 @@ $root = dirname(__DIR__) . '/packages/web';
 //   group 1 "Default": master A(1), members B(2), C(3). Primary.
 //   group 2 "Branch":  master D(4), member E(5).
 //   group 3 "Extra":   master F(6), member G(7). Not associated.
-//   sync item 2 "Post-init scripts", snapin 2 "Agent", both in groups 1 and 2.
+//   sync item 2 "Drivers", snapin 2 "Agent", both in groups 1 and 2.
 //   sync item 3 "Off" is disabled.
+//   sync item 4 "Hand" is not set to replicate, and snapin 4 is not either. They
+//   are there when $world->manual is true.
 $world = new class {
+    public $manual = false;
     /** @var string[] */
     public $sql = [];
     public $states = [
@@ -91,6 +102,17 @@ $world = new class {
     }
 };
 $db = FogTestHarness::fakeDb();
+// What SyncNow reads for the pane of a sync item. No Sync now was asked for.
+$raw = new SyncNowFakePdo();
+$raw->nodes = [
+    [1, 'A', 1, 'Default', true], [2, 'B', 1, 'Default', false], [3, 'C', 1, 'Default', false],
+    [4, 'D', 2, 'Branch', true], [5, 'E', 2, 'Branch', false], [6, 'F', 3, 'Extra', true], [7, 'G', 3, 'Extra', false]
+];
+$raw->items = [
+    2 => ['spName' => 'Drivers', 'spPath' => 'drivers', 'spIsEnabled' => '1', 'groups' => [1 => '1', 2 => '0']],
+    4 => ['spName' => 'Hand', 'spPath' => 'hand', 'spIsEnabled' => '1', 'groups' => [1 => '1']]
+];
+$db->pdo = $raw;
 $db->responder = function ($sql, $binds) use ($world) {
     $world->sql[] = $sql;
     if (false !== strpos($sql, 'FROM `nfsGroupMembers` JOIN `nfsGroups`')) {
@@ -106,9 +128,12 @@ $db->responder = function ($sql, $binds) use ($world) {
     }
     if (false !== strpos($sql, 'FROM `syncPaths`')) {
         $rows = [
-            ['id' => '2', 'name' => 'Post-init scripts', 'en' => '1', 'rep' => '1'],
-            ['id' => '3', 'name' => 'Off', 'en' => '0', 'rep' => '1']
+            ['id' => '2', 'name' => 'Drivers', 'en' => '1', 'rep' => '1', 'path' => 'drivers'],
+            ['id' => '3', 'name' => 'Off', 'en' => '0', 'rep' => '1', 'path' => 'off']
         ];
+        if ($world->manual) {
+            $rows[] = ['id' => '4', 'name' => 'Hand', 'en' => '1', 'rep' => '0', 'path' => 'hand'];
+        }
         if (isset($binds[':item'])) {
             $rows = array_values(array_filter($rows, function ($r) use ($binds) {
                 return (int)$r['id'] === (int)$binds[':item'];
@@ -117,19 +142,22 @@ $db->responder = function ($sql, $binds) use ($world) {
         return $rows;
     }
     if (false !== strpos($sql, 'FROM `snapins`')) {
-        return [['id' => '2', 'name' => 'Agent', 'en' => '1', 'rep' => '1']];
+        $rows = [['id' => '2', 'name' => 'Agent', 'en' => '1', 'rep' => '1']];
+        return $world->manual ? [['id' => '4', 'name' => 'Skipped', 'en' => '1', 'rep' => '0']] : $rows;
     }
     if (false !== strpos($sql, 'FROM `syncPathGroupAssoc`')) {
         return [
             ['item' => '2', 'grp' => '1', 'prim' => '1'],
             ['item' => '2', 'grp' => '2', 'prim' => '0'],
-            ['item' => '3', 'grp' => '1', 'prim' => '1']
+            ['item' => '3', 'grp' => '1', 'prim' => '1'],
+            ['item' => '4', 'grp' => '1', 'prim' => '1']
         ];
     }
     if (false !== strpos($sql, 'FROM `snapinGroupAssoc`')) {
         return [
             ['item' => '2', 'grp' => '1', 'prim' => '1'],
-            ['item' => '2', 'grp' => '2', 'prim' => '0']
+            ['item' => '2', 'grp' => '2', 'prim' => '0'],
+            ['item' => '4', 'grp' => '1', 'prim' => '1']
         ];
     }
     if (false !== strpos($sql, 'FROM `syncStates`')) {
@@ -259,7 +287,8 @@ $t->check(
 );
 
 // 3. The list: the Example's badge, the filters, the kind label.
-$list = SyncPathManagement::overviewItems('', true, 0, 0);
+$kinds = ['syncpath', 'snapin'];
+$list = SyncPathManagement::overviewItems('', $kinds, 0, 0);
 $byKey = [];
 foreach ($list['items'] as $i) {
     $byKey[$i['kind'] . ':' . $i['id']] = $i;
@@ -269,8 +298,8 @@ $t->check(
     ['syncpath:2', 'syncpath:3', 'snapin:2'] === array_keys($byKey)
 );
 $t->check(
-    'the row reads "Sync item: Post-init scripts"',
-    'Sync item: Post-init scripts' === $byKey['syncpath:2']['name']
+    'the row reads "Sync item: Drivers"',
+    'Sync item: Drivers' === $byKey['syncpath:2']['name']
         && 'Snapin: Agent' === $byKey['snapin:2']['name']
 );
 $t->check(
@@ -286,7 +315,7 @@ $t->check(
     'a snapin with no recorded state has no problem',
     0 === $byKey['snapin:2']['problems']
 );
-$branch = SyncPathManagement::overviewItems('', true, 2, 0);
+$branch = SyncPathManagement::overviewItems('', $kinds, 2, 0);
 $bk = [];
 foreach ($branch['items'] as $i) {
     $bk[$i['kind'] . ':' . $i['id']] = $i;
@@ -299,7 +328,7 @@ $t->check(
     'a group filter drops the item that has no target in the group',
     !isset($bk['syncpath:3'])
 );
-$nodeOnly = SyncPathManagement::overviewItems('', true, 0, 3);
+$nodeOnly = SyncPathManagement::overviewItems('', $kinds, 0, 3);
 $t->check(
     'a node filter keeps the items that target the node, with the badge of that node',
     ['syncpath:2', 'snapin:2'] === array_map(
@@ -311,15 +340,15 @@ $t->check(
         && 1 === $nodeOnly['items'][0]['problems']
         && 'text-bg-warning' === $nodeOnly['items'][0]['badgeClass']
 );
-$noSnap = SyncPathManagement::overviewItems('', false, 0, 0);
+$noSnap = SyncPathManagement::overviewItems('', ['syncpath'], 0, 0);
 $t->check(
-    'without snapin.view the list holds no snapin',
+    'without the kind snapin the list holds no snapin',
     [] === array_filter($noSnap['items'], function ($i) {
         return 'snapin' === $i['kind'];
     })
 );
 $world->reset();
-SyncPathManagement::overviewItems('50%_a!', true, 0, 0);
+SyncPathManagement::overviewItems('50%_a!', $kinds, 0, 0);
 $t->check(
     'the search is a bound, escaped LIKE on both kinds',
     2 === $world->likeCount() && 2 === $world->escapedLikeCount()
@@ -364,7 +393,7 @@ $page->run('getOverviewSyncItems');
 $body = json_decode((string)$page::$body, true);
 $t->check(
     'the list sub reads group= from the request',
-    ['Sync item: Post-init scripts'] === array_column($body['items'], 'name')
+    ['Sync item: Drivers'] === array_column($body['items'], 'name')
 );
 
 // 5. The kind: unknown is 404, a snapin needs snapin.view.
@@ -379,16 +408,10 @@ $t->check(
     'the snapin kind takes the permission of the snapin list',
     'snapin.view' === Authorization::resolvePagePermission('snapin', 'list', false)
 );
+// The 403 itself is in tests/syncpath-overview-actions.test.php, through the dispatch.
 $src = file_get_contents($root . '/src/Pages/SyncPathManagement.php');
-$t->check(
-    'kind=snapin calls requirePagePermission(snapin, list) before any read',
-    1 === preg_match(
-        "/'snapin' === \\\$kind\) \{\s*Authorization::requirePagePermission\('snapin', 'list'\);/",
-        $src
-    )
-);
 
-// 6. The shell: item=, the two filters, no other change.
+// 6. The shell: item= and the filters.
 $_GET = ['item' => '2', 'kind' => 'syncpath'];
 setPerms(['syncpath.view', 'snapin.view']);
 $html = $page->run('overview');
@@ -430,7 +453,7 @@ $t->check(
 );
 $t->check(
     'the pane title links to the sync item\'s edit page, escaped',
-    false !== strpos($pane, '<a href="?node=syncpath&sub=edit&id=2">Sync item: Post-init scripts</a>')
+    false !== strpos($pane, '<a href="?node=syncpath&sub=edit&id=2">Sync item: Drivers</a>')
 );
 $_GET = ['item' => '3', 'kind' => 'syncpath'];
 $off = $page->run('overviewPane');
@@ -504,6 +527,52 @@ $t->check(
     false !== strpos($src, "'message' => \$r['message']")
 );
 
+// 7b. An item with Replicate off is manual only: the schedule skips it, and a
+// Sync now copies it (#3848).
+$world->manual = true;
+$world->states = [
+    [4, 2, 'insync', '2026-12-05 10:30:00', '2026-12-05 10:00:00', ''],
+    [4, 3, 'failed', '2026-12-05 10:30:00', '2026-12-05 09:00:00', 'Cannot connect to C']
+];
+$world->snapinStates = [[4, 2, 'failed', '2026-12-05 10:30:00', '2026-12-05 10:00:00', 'x']];
+$_GET = ['item' => '4', 'kind' => 'syncpath'];
+$hand = $page->run('overviewPane');
+$t->check(
+    'the pane of a manual only item says so, and has the tiles and the node table',
+    false !== strpos($hand, 'Manual only: the schedule skips this item. Use Sync now to copy it.')
+        && false === strpos($hand, 'Storage Sync does not copy this item')
+        && false !== strpos($hand, 'id="syncpath-overview-tile-insync"')
+        && false !== strpos($hand, 'id="syncpath-overview-nodes"')
+);
+$page->run('getOverview');
+$d = json_decode((string)$page::$body, true);
+$t->check(
+    'its data has the nodes that a Sync now can copy to, and their recorded states: '
+        . json_encode(array_column($d['rows'], 'state', 'name')),
+    ['B' => 'insync', 'C' => 'failed', 'E' => '', 'G' => ''] === array_column($d['rows'], 'state', 'name')
+        && 1 === $d['insync'] && 4 === $d['total'] && 1 === $d['problems']
+);
+$byKey = array_column(SyncPathManagement::overviewItems('', $kinds, 0, 0)['items'], 'problems', 'name');
+$t->check(
+    'the list has its badge, and a snapin with Replicate off has none: ' . json_encode($byKey),
+    1 === $byKey['Sync item: Hand'] && 0 === $byKey['Snapin: Skipped']
+);
+$t->check(
+    'a node filter keeps the manual only item, and not the snapin with Replicate off',
+    ['Sync item: Hand'] === array_values(array_intersect(
+        ['Sync item: Hand', 'Snapin: Skipped'],
+        array_column(SyncPathManagement::overviewItems('', $kinds, 0, 3)['items'], 'name')
+    ))
+);
+$_GET = ['item' => '4', 'kind' => 'snapin'];
+$skipped = $page->run('overviewPane');
+$t->check(
+    'the pane of a snapin with Replicate off stays as it was',
+    false !== strpos($skipped, 'Storage Sync does not copy this item: it is disabled or not set to replicate.')
+        && false === strpos($skipped, 'syncpath-overview-card') && false === strpos($skipped, 'Manual only')
+);
+$world->manual = false;
+
 // 8. The script.
 $js = file_get_contents($root . '/management/js/fog/syncpath/fog.syncpath.overview.js');
 $t->check(
@@ -512,7 +581,7 @@ $t->check(
         && false === strpos($js, 'function renderList')
 );
 $t->check(
-    'the poll is one setInterval of 10 minutes, not a setTimeout chain',
+    'the poll is a setInterval of 10 minutes, not a setTimeout chain',
     1 === preg_match('/PANE_POLL_MS = 600000,/', $js)
         && 1 === preg_match('/setInterval\(loadSyncOverview, PANE_POLL_MS\)/', $js)
         && false === strpos($js, 'setTimeout(loadSyncOverview')

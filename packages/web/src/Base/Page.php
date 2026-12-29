@@ -229,6 +229,12 @@ class Page extends FOGBase
         // are emitted by the page shell for a signed-in user, so the login
         // page has neither -- and no session to impersonate from.
         'js/fog/fog.impersonate.js',
+        // After fog.common.js: it uses fogPrefStore(). Fills the container
+        // of the page shell, which only a signed-in user has (#3974).
+        'js/fog/fog.notices.js',
+        // After fog.notices.js: Show again calls $.fogLoadNotices(). Fills
+        // "Saved for you" in the Preferences dialog of the page shell (#3975).
+        'js/fog/fog.savedprefs.js',
         'js/fog/theme.js'
     ];
     /**
@@ -349,6 +355,10 @@ class Page extends FOGBase
                 $filepaths = "js/fog/{$node}/fog.{$node}.js";
             } else {
                 $filepaths = "js/fog/{$node}/fog.{$node}.{$subset}.js";
+            }
+            // Both nodes show one page, on every sub that draws one (#4043).
+            if (in_array($node, ['service', 'module'], true)) {
+                $filepaths = 'js/fog/service/fog.service.overview.js';
             }
             $jscolorNodeSubArray = [
                 'about' => ['settings'],

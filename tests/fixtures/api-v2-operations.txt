@@ -33,7 +33,6 @@ DELETE /inventories/{id} Inventory_Delete
 DELETE /ipxe-entries/{id} IpxeEntry_Delete
 DELETE /key-sequences/{id} KeySequence_Delete
 DELETE /module-associations/{id} ModuleAssociation_Delete
-DELETE /modules/{id} Module_Delete
 DELETE /multicast-sessions/{id} MulticastSession_Delete
 DELETE /node-failures/{id} NodeFailure_Delete
 DELETE /notify-events/{id} NotifyEvent_Delete
@@ -69,6 +68,8 @@ GET /agent-wakes AgentWake_List
 GET /agent-wakes/{id} AgentWake_Get
 GET /architectures Architecture_List
 GET /architectures/{id} Architecture_Get
+GET /available-initrds AvailableInitrd_List
+GET /available-kernels AvailableKernel_List
 GET /bundle-associations BundleAssociation_List
 GET /bundle-associations/{id} BundleAssociation_Get
 GET /bundle-items BundleItem_List
@@ -95,6 +96,7 @@ GET /hardware-model-rules HardwareModelRule_List
 GET /hardware-model-rules/{id} HardwareModelRule_Get
 GET /hardware-models HardwareModel_List
 GET /hardware-models/{id} HardwareModel_Get
+GET /hardware-models/{id}/firmware-minimums HardwareModel_GetFirmwareMinimums
 GET /history-entries HistoryEntry_List
 GET /history-entries/{id} HistoryEntry_Get
 GET /hook-events HookEvent_List
@@ -202,6 +204,7 @@ GET /storage-groups StorageGroup_List
 GET /storage-groups/{id} StorageGroup_Get
 GET /storage-nodes StorageNode_List
 GET /storage-nodes/{id} StorageNode_Get
+GET /storage-nodes/{id}/log-files StorageNode_ListLogFiles
 GET /sync-path-associations SyncPathAssociation_List
 GET /sync-path-associations/{id} SyncPathAssociation_Get
 GET /sync-paths SyncPath_List
@@ -318,6 +321,7 @@ POST /hardware-model-bundle-associations HardwareModelBundleAssociation_Create
 POST /hardware-model-image-associations HardwareModelImageAssociation_Create
 POST /hardware-model-rules HardwareModelRule_Create
 POST /hardware-models HardwareModel_Create
+POST /hardware-models/{id}/firmware-minimums HardwareModel_SetFirmwareMinimum
 POST /hook-events HookEvent_Create
 POST /host-auto-logouts HostAutoLogout_Create
 POST /host-fact-states HostFactState_Create
@@ -334,17 +338,18 @@ POST /image-partition-types ImagePartitionType_Create
 POST /image-restores ImageRestore_Create
 POST /image-types ImageType_Create
 POST /images Image_Create
+POST /images/{id}/actions/cancel-engine-change Image_CancelEngineChange
 POST /images/{id}/actions/change-engine Image_ChangeEngine
 POST /images/{id}/actions/create-wim-edition Image_CreateWimEdition
 POST /images/{id}/actions/import-wim Image_ImportWim
 POST /images/{id}/actions/preview-engine Image_PreviewEngine
 POST /images/{id}/actions/read-wim Image_ReadWim
+POST /images/{id}/actions/retry-engine-change Image_RetryEngineChange
 POST /images/{id}/actions/verify Image_Verify
 POST /inventories Inventory_Create
 POST /ipxe-entries IpxeEntry_Create
 POST /key-sequences KeySequence_Create
 POST /module-associations ModuleAssociation_Create
-POST /modules Module_Create
 POST /multicast-sessions MulticastSession_Create
 POST /multicast-sessions/{id}/actions/cancel MulticastSession_Cancel
 POST /node-failures NodeFailure_Create

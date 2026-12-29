@@ -394,6 +394,53 @@ class FosTlsPin
     }
 
     /**
+     * Whether an address is on an interface of this machine, or is loopback.
+     *
+     * isLocalAddress() asks with a bind. That says yes to every address when
+     * the kernel may bind an address it does not own (ip_nonlocal_bind, which
+     * the installer sets for nginx with IPv6), so it cannot tell two machines
+     * apart there (#3882).
+     *
+     * @param string $ip the address to test
+     *
+     * @return bool
+     */
+    public static function ownsAddress(string $ip): bool
+    {
+        if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+            return false;
+        }
+        if (self::isLoopback($ip)) {
+            return true;
+        }
+        $interfaces = function_exists('net_get_interfaces') ? @net_get_interfaces() : false;
+        if (!is_array($interfaces)) {
+            return self::isLocalAddress($ip);
+        }
+        foreach ($interfaces as $interface) {
+            foreach ($interface['unicast'] ?? [] as $unicast) {
+                if (isset($unicast['address']) && @inet_pton($unicast['address']) === inet_pton($ip)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * ownsAddress() for a storage node, which can have a name. Ask this before
+     * a check of the node's folders on this disk.
+     *
+     * @param string $host an address, or a name that resolves to one
+     *
+     * @return bool
+     */
+    public static function ownsHost(string $host): bool
+    {
+        return self::ownsAddress(filter_var($host, FILTER_VALIDATE_IP) ? $host : gethostbyname($host));
+    }
+
+    /**
      * The base64 SHA-256 of the key a TLS server presents, or ''.
      *
      * Verification is off on purpose: this reads the key in order to pin

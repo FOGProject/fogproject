@@ -33,15 +33,32 @@ final class ApiVersion
      */
     const V2_SEGMENT = 'api/v2';
     /**
-     * The stability of v2: `preview`, or `stable` once it is frozen.
+     * The stability of v2. It is frozen: ADR 0050, "Amended 2026-12-27", says
+     * what may still change.
      */
-    const V2_STABILITY = 'preview';
+    const V2_STABILITY = 'stable';
     /**
      * Whether the request is on /api/v2.
      *
      * @var bool
      */
     private static $_v2 = false;
+    /**
+     * The versions this server has, oldest first, each with its stability.
+     *
+     * A client reads them on system/status, so a new version must be added
+     * here. There is no "latest" path on purpose: a script on it would get
+     * another contract on the day a new version is released (ADR 0050).
+     *
+     * @return array List of ['version' => 'v1', 'stability' => 'stable'].
+     */
+    public static function available()
+    {
+        return [
+            ['version' => 'v1', 'stability' => 'stable'],
+            ['version' => 'v2', 'stability' => self::V2_STABILITY]
+        ];
+    }
     /**
      * Records whether the request is on /api/v2.
      *

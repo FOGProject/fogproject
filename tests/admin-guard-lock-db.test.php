@@ -226,6 +226,9 @@ $t->check(
 );
 $t->check('a delete that cannot take the guard lock deletes nothing', 2 === $rows());
 $holder->query('SELECT RELEASE_LOCK(' . $holder->quote($lockName) . ')')->fetchColumn();
+// The full wait was tested above. From here on, a request that finds the lock
+// busy waits one second for it, not ten.
+$short = ['SNAP_LOCK_WAIT' => '1'];
 // Another database's guard lock does not block this one.
 $other = 'fog_admin_guard_' . md5($db . '_other');
 $holder->query('SELECT GET_LOCK(' . $holder->quote($other) . ', 30)')->fetchColumn();
@@ -454,7 +457,7 @@ foreach (['apionly' => ['1', $signIn], 'authsource' => ['ldap', 'This would leav
 $holder->query('SELECT GET_LOCK(' . $holder->quote($lockName) . ', 30)')->fetchColumn();
 foreach (['{"apionly":1}' => false, '{"authsource":"ldap"}' => false, '{"apionly":0}' => true, '{"display":"x"}' => true] as $body => $allowed) {
     $reset();
-    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', $body);
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', $body, $short);
     $t->check(
         "PUT user $body while the lock is busy: " . ($allowed ? 'stored' : '409 and unchanged') . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 160),
         $allowed ? $r['status'] < 300 : 409 === $r['status'] && 2 === $left()
@@ -556,7 +559,7 @@ $off = static function ($id = 20) use ($pdo) {
 };
 $holder->query('SELECT GET_LOCK(' . $holder->quote($lockName) . ', 60)')->fetchColumn();
 $reset();
-$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"disabled":1}');
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/20', '{"disabled":1}', $short);
 $t->check('a disable while the lock is busy: 409 and unchanged, got ' . $r['status'], 409 === $r['status'] && '0' === $off());
 $pdo->exec('UPDATE `users` SET `uDisabled` = 1 WHERE `uId` = 20');
 foreach (['{"disabled":1}', '{"disabled":1,"display":"x"}', '{"disabled":0}'] as $body) {
@@ -714,7 +717,7 @@ foreach ($links as list($class, $model, $table, $column, $group, $owner, $value,
     $was = $row($table, $column);
     $same = [(string)key($value) => $was[$valueColumn]];
     $holder->query('SELECT GET_LOCK(' . $holder->quote($lockName) . ', 60)')->fetchColumn();
-    $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/$class/1", json_encode($value));
+    $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/$class/1", json_encode($value), $short);
     $t->check(
         "PUT $class while the lock is busy: 409 and unchanged, got " . $r['status'] . ' ' . substr($r['body'], 0, 160),
         409 === $r['status'] && $was === $row($table, $column)

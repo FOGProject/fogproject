@@ -465,6 +465,10 @@ $expected = [
     // to its image and to the node that holds the archive.
     'imageArchive.iaImageID',
     'imageArchive.iaNodeID',
+    'imageArchive.iaPathID',
+    'fileDeleteTargets.fdtNodeID',
+    'fileDeleteTargets.fdtPoolID',
+    'fileDeleteTargets.fdtQueueID',
     'imageDeploySources.idsArchiveID',
     // The job that changes the engine of an image with data (named step
     // gh3643-image-engine-jobs, #3643). satellite, CASCADE: a job belongs to
@@ -479,6 +483,12 @@ $expected = [
     'contentTransfers.ctImageID',
     'contentTransfers.ctNodeID',
     'contentTransfers.ctAPITokenID',
+    // Snapin transfer grants (gh3089-snapin-transfer), the same three parents.
+    'snapinTransfers.sptSnapinID',
+    'snapinTransfers.sptNodeID',
+    'snapinTransfers.sptAPITokenID',
+    'remoteSnapins.rspServerID',
+    'remoteSnapins.rspLocalID',
     // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // goes with its server and its local image (satellite, CASCADE). A
     // server's storage group is config, SET NULL: the server stays, with none.
@@ -565,6 +575,7 @@ $expected = [
     // image must not delete the task.
     'tasks.taskWimEditionID',
     'hardwareModelFirmwareMinimums.hfmModelID',
+    'tasks.taskCapturePathID',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',
@@ -584,6 +595,20 @@ $expected = [
     // satellite of the host, CASCADE.
     'hostNetworkConnection.hncHostID',
     'nodeAddresses.naStorageNodeID',
+    // The marked shares of a node (gh3818-node-shares). `work` and CASCADE.
+    'nodeShares.nshNodeID',
+    // The SSH host key that FOG remembers for a node (gh3995-ssh-known-keys).
+    // `work` and CASCADE.
+    'nodeSshKnownKeys.nskNodeID',
+    // The last Sync now of an item on a node (gh3848-sync-now). `work`. The
+    // row goes with the item and the node, and it loses a deleted source.
+    'syncNow.snItemID',
+    'syncNow.snNodeID',
+    'syncNow.snSourceID',
+    // The newest copy of an image that waits for a node
+    // (gh4190-image-copy-waits). `work` and CASCADE both ways.
+    'imageCopyWaits.icwImageID',
+    'imageCopyWaits.icwNodeID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its
     // manager's schema(); see fog-plugins tests/foreign-keys.test.php,

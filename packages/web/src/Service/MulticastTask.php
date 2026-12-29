@@ -20,10 +20,12 @@ use FOG\Items\ImagePartitionType;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Router\Route;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 
 /**
  * Multicast task generator/finder
@@ -259,7 +261,7 @@ class MulticastTask extends FOGService
             $archive = null;
             if (null !== $session->archiveGeneration()) {
                 try {
-                    $archive = $session->archivedSource((int)$myStorageNodeID);
+                    $archive = $session->archivedSource((int)$myStorageNodeID, 0, true);
                     // The path only. A missing copy waits below, as a missing
                     // image does; startTask() checks where the path leads.
                     $fullPath = rtrim($archive['root'], '/') . '/' . $archive['path'];
@@ -267,7 +269,16 @@ class MulticastTask extends FOGService
                     // A normal wait: the next pass looks again.
                     continue;
                 } catch (DeployRefused $error) {
-                    if (!(new ImageArchiveManager())->deploymentFailed('session', (int)$Task->id)) {
+                    $failed = (new ImageArchiveManager())->deploymentFailed('session', (int)$Task->id);
+                    // A store that is not mounted can come back, so the
+                    // session waits as long as it does for a missing image.
+                    // A database fault says nothing about the store, and a
+                    // running sender has its files open.
+                    if (!$failed
+                        && ((int)$session->get('senderpid') > 0
+                        || $error->getPrevious() instanceof \PDOException
+                        || !$session->mayEndWithoutImage((int)$myStorageNodeID))
+                    ) {
                         self::_noteSession(_('Session %1$d (%2$s) cannot start: %3$s'), $Task, $error->getMessage());
                         continue;
                     }
@@ -275,7 +286,9 @@ class MulticastTask extends FOGService
                     // can never start. End it as a failed sender's session
                     // ends: its hosts, its port and its slot are released.
                     self::_noteSession(
-                        _('Session %1$d (%2$s): the archived generation could not be prepared; canceling the session'),
+                        $failed
+                            ? _('Session %1$d (%2$s): the archived generation could not be prepared; canceling the session')
+                            : _('Session %1$d (%2$s): the archived generation is still unavailable after the maximum wait; canceling the session'),
                         $Task
                     );
                     if (!MulticastSessionWrites::cancel($session)) {
@@ -304,13 +317,36 @@ class MulticastTask extends FOGService
                     self::outall(' | ' . $reason);
                     continue;
                 }
-                $fullPath = sprintf('%s/%s', $root, $Task->logpath);
+                // The clients read the partition files from the pool of the
+                // image (BootMenuBase::taskKernelArgs()), so send from it.
+                try {
+                    $placement = StoragePaths::placement($imageModel, new StorageNode((int)$myStorageNodeID), true);
+                } catch (\PDOException $error) {
+                    self::logFault($error->getMessage());
+                    continue;
+                } catch (\RuntimeException $error) {
+                    // No path: the session waits and ends as one whose image
+                    // is missing. A running sender stays listed, so the
+                    // manager sees when it stops.
+                    self::_noteSession(_('Session %1$d (%2$s) cannot start: %3$s'), $Task, $error->getMessage());
+                    if ((int)$session->get('senderpid') < 1
+                        && !$session->mayEndWithoutImage((int)$myStorageNodeID)
+                    ) {
+                        continue;
+                    }
+                    $placement = null;
+                }
+                $fullPath = null === $placement ? '' : sprintf(
+                    '%s/%s',
+                    $placement['managed'] ? rtrim($placement['path'], '/') : $root,
+                    $Task->logpath
+                );
             }
             // A missing path can be a mount that comes back, so the session
             // waits as long as its sender would. After that it goes on to the
             // manager, which ends it. See mayEndWithoutImage() for which
             // node may do that.
-            if (!file_exists($fullPath)
+            if ('' !== $fullPath && !file_exists($fullPath)
                 && !$session->mayEndWithoutImage((int)$myStorageNodeID)
             ) {
                 self::outall(
@@ -816,13 +852,12 @@ class MulticastTask extends FOGService
         // record of where the installer put the logs, not a second control
         // over it. This file has to land beside the other service logs or the
         // log viewer cannot reach it.
-        $filenam = self::getSetting('MULTICASTLOGFILENAME');
-        return $this->altLog = sprintf(
-            '%s%s.udpcast.%s',
-            rtrim(FOG_LOG_DIR, DS) . DS,
-            $filenam,
-            $this->getID()
+        $file = self::serviceLogFile(
+            'MULTICASTLOGFILENAME',
+            self::getSetting('MULTICASTLOGFILENAME'),
+            rtrim(FOG_LOG_DIR, DS) . DS
         );
+        return $this->altLog = $file . '.udpcast.' . $this->getID();
     }
     /**
      * The master node of the group this session streams from.
@@ -1690,7 +1725,7 @@ class MulticastTask extends FOGService
         $this->_MultiSess = new MulticastSession($this->getID());
         if (null !== $this->_MultiSess->archiveGeneration()) {
             try {
-                $archive = $this->_MultiSess->archivedSource($this->_intNodeID);
+                $archive = $this->_MultiSess->archivedSource($this->_intNodeID, 0, true);
                 $this->_strImage = self::_archiveDirectory($archive);
             } catch (DeployRefused $error) {
                 return false;

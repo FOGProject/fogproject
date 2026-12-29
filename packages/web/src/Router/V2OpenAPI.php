@@ -91,9 +91,12 @@ final class V2OpenAPI extends FOGBase
         'image' => [
             'engine' => 'The imaging engine of the image. It is set when the image is created, and an image '
                 . 'created without it uses partclone. A PUT or a PATCH that names a different engine is '
-                . 'refused with a 400. The action change-engine changes it when the image has no data. A wim '
-                . 'image is captured and deployed through WinPE: only a unicast deploy or capture of a '
-                . 'registered host, with no firmware-first step.',
+                . 'refused with a 400. The action change-engine changes it. An image with data needs '
+                . '`deleteData` in that request, which deletes the data first. A wim '
+                . 'image is captured and deployed through WinPE. A task for it that is made through the '
+                . 'API is only a unicast deploy or capture of a registered host, with no firmware-first '
+                . 'step. An unregistered computer deploys it from the boot menu, with a login or a boot '
+                . 'PIN.',
         ],
         'plugin' => [
             'icon' => 'The icon the plugin declares: Font Awesome classes, such as `fas fa-plug fa-fw`, or the '
@@ -101,6 +104,8 @@ final class V2OpenAPI extends FOGBase
         ],
         'task' => [
             'imageId' => 'The image that was deployed, also when it uses the WIM file of another image.',
+            'diskSelect' => 'Whether the person at the client chooses the disk of a deploy. 0 is off. 1 always '
+                . 'asks. 2 asks only when more than one disk fits.',
         ],
         'webhookendpoint' => [
             'apiVersion' => 'The version of the event bodies this webhook gets. `v2` is the bodies '
@@ -142,7 +147,9 @@ final class V2OpenAPI extends FOGBase
      */
     const SECRET_TEXT = ' No other operation answers this secret. Send an Idempotency-Key: the same request with '
         . 'the same key gets the same secret again for 24 hours, and only for the same user or OAuth client with the '
-        . 'same scopes. The server keeps the answer encrypted.';
+        . 'same scopes, permissions and sites. After a change of one of them, or when the object was deleted, the key answers 422. The server keeps the '
+        . 'answer encrypted. A repeat can get a replayed 5xx, or a 409 that does not end. Then the secret has possibly '
+        . 'changed, and its value is lost. Read the object, then make a new secret with a new key.';
     /**
      * What the Remote FOG export says about the records of a class that it
      * leaves out (ADR 0055, D10).
@@ -188,9 +195,14 @@ final class V2OpenAPI extends FOGBase
     /**
      * The document.
      *
+     * The display form is the 3.0.3 spelling, for Swagger UI: see
+     * OpenAPI::OAS_VERSION for what a 3.1 document costs it.
+     *
+     * @param bool $forDisplay Use the 3.0.3 form, with no `webhooks`.
+     *
      * @return array
      */
-    public static function document()
+    public static function document(bool $forDisplay = false)
     {
         $paths = [];
         $schemas = self::_sharedSchemas();
@@ -201,58 +213,117 @@ final class V2OpenAPI extends FOGBase
             if ('list' === $route['op']) {
                 self::_classSchemas($route['class'], $schemas);
             }
+            if ('liveList' === $route['op']) {
+                self::_liveSchemas($route['route'], $schemas);
+            }
         }
         $schemas += self::_bootPinSchemas();
         $webhooks = self::_webhooks($schemas);
+        $schemas = self::_openAnswers($schemas, $paths, $webhooks);
         ksort($schemas);
 
-        return OpenAPI::to31(
-            [
-                'openapi' => OpenAPI::OAS_VERSION_V1,
-                'info' => [
-                    'title' => 'FOG Project API',
-                    'version' => '2.0.0',
-                    'x-fog-stability' => ApiVersion::V2_STABILITY,
-                    'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
-                    'description' => 'Version 2 of the FOG API. It is a '
-                        . 'preview: it can change without a deprecation '
-                        . 'period. Version 1 stays supported.',
-                    'license' => ['name' => 'GPL-3.0', 'identifier' => 'GPL-3.0-only'],
-                ],
-                'servers' => [['url' => V2Router::base()]],
-                'security' => [['bearerAuth' => []], ['clientCredentials' => []]],
-                'x-fog-paging' => [
-                    'defaultLimit' => V2Handler::LIMIT_DEFAULT,
-                    'maxLimit' => V2Handler::LIMIT_MAX,
-                ],
-                'tags' => array_values($tags),
-                'paths' => $paths,
-                'webhooks' => $webhooks,
-                'components' => [
-                    'securitySchemes' => [
-                        'bearerAuth' => [
-                            'type' => 'http',
-                            'scheme' => 'bearer',
-                            'description' => 'A fog_ API token.',
-                        ],
-                        'clientCredentials' => [
-                            'type' => 'oauth2',
-                            'description' => 'The token endpoint is on version 1. Version 2 takes the tokens it issues.',
-                            'flows' => [
-                                'clientCredentials' => [
-                                    'tokenUrl' => OpenAPI::tokenUrl(),
-                                    // Never [] in the JSON: it is a map.
-                                    'scopes' => (object)self::_scopes(),
-                                ],
+        $doc = [
+            'openapi' => OpenAPI::OAS_VERSION_V1,
+            'info' => [
+                'title' => 'FOG Project API',
+                'version' => '2.0.0',
+                'x-fog-stability' => ApiVersion::V2_STABILITY,
+                'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
+                'description' => 'Version 2 of the FOG API. It is '
+                    . 'stable: it changes by additions. A client must '
+                    . 'accept a field, and a value of an enum, that it does '
+                    . 'not know. The release notes name each bug fix that '
+                    . 'changes an answer. Version 1 stays supported.',
+                'license' => ['name' => 'GPL-3.0', 'identifier' => 'GPL-3.0-only'],
+            ],
+            'servers' => [['url' => V2Router::base()]],
+            'security' => [['bearerAuth' => []], ['clientCredentials' => []]],
+            'x-fog-paging' => [
+                'defaultLimit' => V2Handler::LIMIT_DEFAULT,
+                'maxLimit' => V2Handler::LIMIT_MAX,
+            ],
+            'tags' => array_values($tags),
+            'paths' => $paths,
+            'webhooks' => $webhooks,
+            'components' => [
+                'securitySchemes' => [
+                    'bearerAuth' => [
+                        'type' => 'http',
+                        'scheme' => 'bearer',
+                        'description' => 'A fog_ API token.',
+                    ],
+                    'clientCredentials' => [
+                        'type' => 'oauth2',
+                        'description' => 'The token endpoint is on version 1. Version 2 takes the tokens it issues.',
+                        'flows' => [
+                            'clientCredentials' => [
+                                'tokenUrl' => OpenAPI::tokenUrl(),
+                                // Never [] in the JSON: it is a map.
+                                'scopes' => (object)self::_scopes(),
                             ],
                         ],
                     ],
-                    'parameters' => self::_parameters(),
-                    'headers' => self::_headers(),
-                    'schemas' => $schemas,
                 ],
-            ]
-        );
+                'parameters' => self::_parameters(),
+                'headers' => self::_headers(),
+                'schemas' => $schemas,
+            ],
+        ];
+        if (!$forDisplay) {
+            return OpenAPI::to31($doc);
+        }
+        $doc['openapi'] = OpenAPI::OAS_VERSION;
+        unset($doc['webhooks'], $doc['info']['license']['identifier']);
+
+        return self::_to30($doc);
+    }
+    /**
+     * Gives each schema of a document its OpenAPI 3.0 form.
+     *
+     * The generator writes 3.0, `nullable` included, but for `const` and the
+     * keywords beside a $ref, which 3.0 ignores.
+     *
+     * @param array $node  The document, or a part of it.
+     * @param bool  $named Whether the keys are names (of properties, schemas
+     *                     or headers), so a key such as `type` is no keyword.
+     *
+     * @return array
+     */
+    private static function _to30(array $node, bool $named = false)
+    {
+        foreach ($node as $key => $value) {
+            if (!is_array($value)) {
+                continue;
+            }
+            // Data, not schemas.
+            if (!$named && (in_array($key, ['enum', 'example', 'examples', 'default'], true)
+                || 0 === strpos((string)$key, 'x-'))
+            ) {
+                continue;
+            }
+            $node[$key] = self::_to30(
+                $value,
+                !$named && in_array($key, ['properties', 'schemas', 'parameters', 'headers', 'paths', 'responses', 'content'], true)
+            );
+        }
+        if ($named) {
+            return $node;
+        }
+        if ('deepObject' === ($node['style'] ?? null)) {
+            // Without an example, Swagger UI fills in a made-up value for each
+            // filter, and a try of a list then finds nothing.
+            $node['example'] = (object)[];
+        }
+        if (array_key_exists('const', $node)) {
+            $node['enum'] = [$node['const']];
+            unset($node['const']);
+        }
+        if (isset($node['$ref']) && 1 < count($node)) {
+            $node['allOf'] = [['$ref' => $node['$ref']]];
+            unset($node['$ref']);
+        }
+
+        return $node;
     }
     /**
      * Every scope an OAuth client can hold, with what it allows. The list of
@@ -290,8 +361,9 @@ final class V2OpenAPI extends FOGBase
             Authorization::tokenScopeFor($route['route']),
             // V2PeerExport::read() asks for it: a membership names a host.
             'peerExport' === $route['op'] && 'groupassociation' === $route['class'] ? 'host.view' : null,
-            // RouteImages::imageWimEdition() asks for it: it reads the file.
-            'createWimEdition' === $route['op'] ? 'image.edit' : null,
+            // RouteImages asks for it: imageWimEdition() reads the file, and
+            // imageEngineRetry() changes the engine.
+            in_array($route['op'], ['createWimEdition', 'retryEngineChange'], true) ? 'image.edit' : null,
         ];
         $needed = array_values(array_unique(array_filter($needed)));
         $security = [['bearerAuth' => []]];
@@ -313,13 +385,17 @@ final class V2OpenAPI extends FOGBase
     {
         $class = $route['class'];
         $op = $route['op'];
+        $live = 'liveList' === $op ? V2LiveList::LISTS[$route['route']] : null;
         $name = 'peerExport' === $op && 'groupassociation' === $class
             ? 'GroupMembership' : V2Routes::noun($class);
+        if (null !== $live) {
+            $name = $live['schema'];
+        }
         $parameters = [];
         if (false !== strpos($route['path'], '{id}')) {
             $parameters[] = 'Id';
         }
-        if ('list' === $op || 'peerExport' === $op) {
+        if ('list' === $op || 'peerExport' === $op || 'liveList' === $op) {
             array_push($parameters, 'Limit', 'Cursor');
         } elseif ('get' === $op) {
             $parameters[] = 'IfNoneMatch';
@@ -339,6 +415,9 @@ final class V2OpenAPI extends FOGBase
         if ('list' === $op || 'get' === $op) {
             $parameters = array_merge($parameters, self::_fieldParameters($class, $op, $schemas));
         }
+        if (null !== $live) {
+            $parameters = array_merge($parameters, self::_liveParameters($route['route'], $schemas));
+        }
         $permission = Authorization::resolveApiPermission($route['route'], $class);
         $operation = [
             'operationId' => self::_operationId($route, $name),
@@ -355,6 +434,14 @@ final class V2OpenAPI extends FOGBase
         }
         if (isset(V2Routes::ACTIONS[$route['path']])) {
             $operation['description'] = V2Routes::ACTIONS[$route['path']]['why'];
+        }
+        if (null !== $live) {
+            $operation['description'] = $live['description'];
+        }
+        // Image::assertNoneChanging() refuses it (#3643).
+        if ('delete' === $op && 'image' === $class) {
+            $operation['description'] = 'While FOG changes the imaging engine of the image (`dataState` is 2), '
+                . 'the answer is a 409 and nothing is deleted.';
         }
         if ('startTask' === $op
             || (in_array($class, ['task', 'scheduledtask'], true) && in_array($op, ['create', 'replace', 'patch'], true))
@@ -382,6 +469,13 @@ final class V2OpenAPI extends FOGBase
                     'description' => 'Request image references on each page after the host export advertises imageAssignments. '
                         . 'The same token must be allowed to pull the image. An unavailable reference is omitted.',
                 ];
+                $parameters[] = [
+                    'name' => 'snapinAssignments', 'in' => 'query',
+                    'schema' => ['$ref' => '#/components/schemas/PeerSnapinAssignmentVersion'],
+                    'description' => 'Request ordered Snapin references after the host export advertises snapinAssignments. '
+                        . 'The same token must be allowed to pull every assigned Snapin: one that it may not pull omits the '
+                        . 'list of that host. The page then also holds the hosts that this server bound to another server.',
+                ];
             }
             if ('inventory' === $class) {
                 $operation['description'] .= ' With observations=1, reads hardware collected by this server'
@@ -405,6 +499,7 @@ final class V2OpenAPI extends FOGBase
             'patch' => $name . 'Patch',
             'startTask' => $name . 'TaskStart',
             'removeAgentSeat' => 'AgentSeatRemoval',
+            'setFirmwareMinimum' => 'FirmwareMinimumChange',
             'importWim' => 'ImageWimImport',
             'createWimEdition' => 'ImageWimEditionCreate',
             'changeEngine' => 'ImageEngineChange',
@@ -414,6 +509,9 @@ final class V2OpenAPI extends FOGBase
                 'required' => true,
                 'content' => self::_json(['$ref' => '#/components/schemas/' . $bodies[$op]]),
             ];
+        }
+        if ('setFirmwareMinimum' === $op) {
+            $operation['description'] = 'Requires hardwaremodel.edit and firmware.approve. A null version removes the minimum for that GUID.';
         }
         if ('uploadSnapinFiles' === $op) {
             $operation['description'] = 'Name the multipart field `snapinFiles[]` to send several files, one part '
@@ -453,6 +551,8 @@ final class V2OpenAPI extends FOGBase
                 return $name . '_StartTask';
             case 'uploadSnapinFiles':
                 return $name . '_UploadSnapinFiles';
+            case 'liveList':
+                return V2LiveList::LISTS[$route['route']]['operationId'];
         }
         // An action is named by the last segment of its path.
         $action = false === strpos($route['path'], '/actions/')
@@ -475,6 +575,7 @@ final class V2OpenAPI extends FOGBase
         $texts = [
             'openapi' => 'Get this document.',
             'list' => 'List ' . $path . '.',
+            'liveList' => 'List ' . $path . '.',
             'peerExport' => 'Export a page of source-owned records.',
             'get' => 'Get one object of ' . $path . '.',
             'create' => 'Create an object in ' . $path . '.',
@@ -490,12 +591,16 @@ final class V2OpenAPI extends FOGBase
             'importWim' => 'Import one index of the WIM file in the folder of an image.',
             'createWimEdition' => 'Make another image from the WIM file of an image.',
             'previewEngine' => 'Check if the imaging engine of an image can change.',
-            'changeEngine' => 'Change the imaging engine of an image that has no data.',
+            'changeEngine' => 'Change the imaging engine of an image.',
+            'retryEngineChange' => 'Try the stopped imaging engine change of an image again.',
+            'cancelEngineChange' => 'Cancel the imaging engine change of an image.',
             'install' => 'Install a plugin.',
             'rotateSecret' => 'Make a new signing secret for a webhook.',
             'approve' => 'Approve the sign-up of an agent.',
             'deny' => 'Deny the sign-up of an agent.',
             'removeAgentSeat' => 'Remove the agent of one operating system from a host.',
+            'getFirmwareMinimums' => 'List the firmware minimum versions for a hardware model.',
+            'setFirmwareMinimum' => 'Set or remove the minimum version for one device GUID.',
             'uploadSnapinFiles' => 'Put snapin files on the master node of the storage group.',
             'serverInformation' => 'Get the version and the facts of the server that answers.',
         ];
@@ -561,6 +666,12 @@ final class V2OpenAPI extends FOGBase
             case 'list':
                 $out = ['200' => ['description' => 'One page.', 'content' => $ref($name . 'List')]];
                 break;
+            case 'liveList':
+                $out = ['200' => ['description' => 'One page.', 'content' => $ref($name . 'List')]];
+                if ('' !== $class) {
+                    $errors[] = '404';
+                }
+                break;
             case 'peerExport':
                 $page = 'inventory' === $class ? 'PeerExportInventoryResponse' : 'PeerExport' . $name . 'Page';
                 $out = ['200' => ['description' => 'One export page.', 'content' => $ref($page)]];
@@ -591,6 +702,14 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'removeAgentSeat':
                 $out = ['204' => ['description' => 'The agent is removed.']];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'getFirmwareMinimums':
+                $out = ['200' => ['description' => 'The configured minimum versions.', 'content' => $ref('FirmwareMinimumList')]];
+                $errors[] = '404';
+                break;
+            case 'setFirmwareMinimum':
+                $out = ['204' => ['description' => 'The device minimum has been updated.']];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'replace':
@@ -643,7 +762,15 @@ final class V2OpenAPI extends FOGBase
                 array_push($errors, '400', '404', '409');
                 break;
             case 'changeEngine':
-                $out = ['200' => ['description' => 'The engine is changed.', 'content' => $ref('ImageEngineChanged')]];
+            case 'retryEngineChange':
+                $out = ['202' => ['description' => 'FOG deletes the data later, and then changes the engine. The action preview-engine shows the progress.', 'content' => $ref('ImageEngineJobAnswer')]];
+                if ('changeEngine' === $op) {
+                    $out = ['200' => ['description' => 'The engine is changed.', 'content' => $ref('ImageEngineChanged')]] + $out;
+                }
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'cancelEngineChange':
+                $out = ['200' => ['description' => 'The change is canceled.', 'content' => $ref('ImageEngineCanceled')]];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'install':
@@ -670,6 +797,11 @@ final class V2OpenAPI extends FOGBase
             '500' => 'An internal error. The body holds the request id, not the cause.',
             '503' => 'The API is off, or the server is busy.',
         ];
+        if ('liveList' === $op) {
+            $texts['503'] .= '' === $class
+                ? ' Or GitHub did not give the FOS releases (`upstream.unavailable`). The list is never empty for that.'
+                : ' Or the storage node does not answer (`storagenode.unavailable`). The list is never empty for that.';
+        }
         if ('delete' === $op && !$read) {
             $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
                 . 'request has an If-Match (`request.if_match_refused`): no operation gives the tag of this object.';
@@ -700,10 +832,11 @@ final class V2OpenAPI extends FOGBase
             ) {
                 $headers['Retry-After'] = 'RetryAfter';
             }
-            // Idempotency stores every answer below 500 that comes after the
-            // sign-in and the rate limit, and sends it again. The 404 of a
-            // missing object is stored only when the object went away while the
-            // request ran (#3769).
+            // Idempotency stores the answers that come after the sign-in and
+            // the rate limit, and sends them again. A 403, a 404 and a 5xx are
+            // stored only when the request changed something first (#4158).
+            // Version 2 is frozen, so its 5xx gets no new header here. The
+            // text of the IdempotencyKey parameter names it.
             if ($keyed && $status < 500 && 401 !== $status && 429 !== $status) {
                 $headers['Idempotent-Replayed'] = 'IdempotentReplayed';
             }
@@ -731,28 +864,91 @@ final class V2OpenAPI extends FOGBase
         $noun = V2Routes::noun($class);
         $readable = V2Entity::readable($class);
         $out = [
-            self::_listParameter(
-                'fields',
-                'The fields to answer, separated by commas. The id is always there.',
-                self::_enum(
-                    $schemas,
-                    $noun . 'Field',
-                    array_merge($readable, array_keys(V2Entity::relations($class))),
-                    true
-                )
+            self::_fieldsParameter(
+                $schemas,
+                $noun,
+                array_merge($readable, array_keys(V2Entity::relations($class))),
+                'id'
             )
         ];
         if ('list' !== $op) {
             return $out;
         }
-        $sortable = V2Entity::sortable($class);
-        $out[] = self::_listParameter(
+        $out[] = self::_sortParameter(
+            $schemas,
+            $noun,
+            V2Entity::sortable($class),
+            sprintf(
+                'The default is id. '
+                    . 'A long text sorts by its first %d characters, and a text that is null as an empty one.',
+                FOGManagerController::SORT_TEXT_LENGTH
+            )
+        );
+        $out[] = self::_filterParameter(self::_filterProperties(V2Entity::fields($class), V2Entity::filterable($class)));
+
+        return $out;
+    }
+    /**
+     * The fields, sort and filter parameters of a live list.
+     *
+     * @param string $route   The key of V2LiveList::LISTS.
+     * @param array  $schemas The components, which gain the enums.
+     *
+     * @return array
+     */
+    private static function _liveParameters($route, array &$schemas)
+    {
+        $list = V2LiveList::LISTS[$route];
+        $fields = V2LiveList::fields($route);
+        $names = array_keys($fields);
+
+        return [
+            self::_fieldsParameter($schemas, $list['schema'], $names, $list['key']),
+            self::_sortParameter(
+                $schemas,
+                $list['schema'],
+                $names,
+                sprintf('The default is %s. A text sorts without case.', $list['key'])
+            ),
+            self::_filterParameter(self::_filterProperties($fields, $names)),
+        ];
+    }
+    /**
+     * The `fields` parameter.
+     *
+     * @param array  $schemas The components, which gain the enum.
+     * @param string $noun    The noun of the schemas.
+     * @param array  $names   The names it takes.
+     * @param string $key     The field that is always in the answer.
+     *
+     * @return array
+     */
+    private static function _fieldsParameter(array &$schemas, $noun, array $names, $key)
+    {
+        return self::_listParameter(
+            'fields',
+            sprintf('The fields to answer, separated by commas. The %s is always there.', $key),
+            self::_enum($schemas, $noun . 'Field', $names, true)
+        );
+    }
+    /**
+     * The `sort` parameter.
+     *
+     * @param array  $schemas  The components, which gain the enum.
+     * @param string $noun     The noun of the schemas.
+     * @param array  $sortable The names it takes.
+     * @param string $note     The default sort, and how a value sorts.
+     *
+     * @return array
+     */
+    private static function _sortParameter(array &$schemas, $noun, array $sortable, $note)
+    {
+        return self::_listParameter(
             'sort',
             sprintf(
-                'The fields to sort by, separated by commas, at most %d. A leading - sorts down. The default is id. '
-                    . 'A long text sorts by its first %d characters, and a text that is null as an empty one.',
+                'The fields to sort by, separated by commas, at most %d. A leading - sorts down. %s',
                 Route::SORT_MAX_KEYS,
-                FOGManagerController::SORT_TEXT_LENGTH
+                $note
             ),
             self::_enum(
                 $schemas,
@@ -769,7 +965,17 @@ final class V2OpenAPI extends FOGBase
                 true
             )
         );
-        $out[] = [
+    }
+    /**
+     * The `filter` parameter.
+     *
+     * @param array $properties What a filter on each field takes.
+     *
+     * @return array
+     */
+    private static function _filterParameter(array $properties)
+    {
+        return [
             'name' => 'filter',
             'in' => 'query',
             'style' => 'deepObject',
@@ -781,26 +987,24 @@ final class V2OpenAPI extends FOGBase
                 . 'In a like, * matches any text. All tests must match.',
             'schema' => [
                 'type' => 'object',
-                'properties' => self::_filterProperties($class),
+                'properties' => $properties,
                 'additionalProperties' => false,
             ],
         ];
-
-        return $out;
     }
     /**
      * What a filter on each field takes: a value for the equal test, or the
-     * operators with their values. V2Handler::_filter() holds the rules.
+     * operators with their values. V2Handler::filterTests() holds the rules.
      *
-     * @param string $class The lowercased class.
+     * @param array $fields The field table.
+     * @param array $valid  The names a filter may use.
      *
      * @return array
      */
-    private static function _filterProperties($class)
+    private static function _filterProperties(array $fields, array $valid)
     {
-        $fields = V2Entity::fields($class);
         $properties = [];
-        foreach (V2Entity::filterable($class) as $name) {
+        foreach ($valid as $name) {
             $properties[$name] = ['$ref' => '#/components/schemas/' . V2Entity::filterKind($fields[$name]) . 'Filter'];
         }
 
@@ -934,6 +1138,61 @@ final class V2OpenAPI extends FOGBase
         return $schema;
     }
     /**
+     * Adds the schemas of a live list: the object and its page.
+     *
+     * @param string $route   The key of V2LiveList::LISTS.
+     * @param array  $schemas The components.
+     *
+     * @return void
+     */
+    private static function _liveSchemas($route, array &$schemas)
+    {
+        $list = V2LiveList::LISTS[$route];
+        $name = $list['schema'];
+        $properties = [];
+        foreach ($list['fields'] as $field => $spec) {
+            list($kind, $text, $example) = $spec;
+            $said = ['description' => $text, 'example' => $example];
+            $types = [
+                'int' => ['type' => 'integer'],
+                'text' => ['type' => 'string'],
+                'date' => ['type' => 'string', 'format' => 'date-time'],
+            ];
+            // The enum names its values, so it needs no example, and fog-sdk
+            // refuses one beside a $ref.
+            $properties[$field] = 'enum' === $kind
+                ? self::_openEnum($schemas, $name . ucfirst($field), $spec[3]) + ['description' => $text]
+                : $types[$kind] + $said;
+            if ('downloadUrl' === $field) {
+                $properties[$field]['format'] = 'uri';
+            }
+            // The id is a number of GitHub, which can pass 32 bits.
+            if ('id' === $field) {
+                $properties[$field]['format'] = 'int64';
+            }
+        }
+        $schemas[$name] = self::_object($properties, [$list['key']]) + ['description' => self::EVERY_PROPERTY];
+        $schemas[$name . 'List'] = self::_pageOf($name);
+    }
+    /**
+     * The page of a list of objects.
+     *
+     * @param string $name The schema of an object.
+     *
+     * @return array
+     */
+    private static function _pageOf($name)
+    {
+        return self::_object(
+            [
+                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $name]],
+                'page' => ['$ref' => '#/components/schemas/Page'],
+                'links' => ['$ref' => '#/components/schemas/PageLinks'],
+            ],
+            ['data', 'page', 'links']
+        );
+    }
+    /**
      * Adds the schemas of a class: the object, its page and its request
      * bodies.
      *
@@ -945,7 +1204,7 @@ final class V2OpenAPI extends FOGBase
     private static function _classSchemas($class, array &$schemas)
     {
         $name = V2Routes::noun($class);
-        $read = $create = $update = $replaced = [];
+        $read = $create = $update = [];
         $hidden = RouteFieldPolicy::_hiddenValueFields($class);
         foreach (V2Entity::fields($class) as $field => $def) {
             $schema = $def['schema'] ?? self::_fieldSchema($class, $field, $def);
@@ -1034,9 +1293,6 @@ final class V2OpenAPI extends FOGBase
                 // Not the v1 text: v1 ignores another value, v2 refuses it.
                 $update[$field] = ['readOnly' => true, 'description' => self::CREATE_ONLY_TEXT] + $update[$field];
             }
-            if (V2Entity::WRITABLE === $def['mode']) {
-                $replaced[] = $field;
-            }
         }
         foreach (V2Entity::relations($class) as $field => $relation) {
             $list = [
@@ -1055,20 +1311,12 @@ final class V2OpenAPI extends FOGBase
                 continue;
             }
             $read[$field] = $create[$field] = $update[$field] = $list;
-            $replaced[] = $field;
         }
         $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
-        $schemas[$name . 'List'] = self::_object(
-            [
-                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $name]],
-                'page' => ['$ref' => '#/components/schemas/Page'],
-                'links' => ['$ref' => '#/components/schemas/PageLinks'],
-            ],
-            ['data', 'page', 'links']
-        );
+        $schemas[$name . 'List'] = self::_pageOf($name);
         $ops = V2Routes::operations($class);
         if (in_array('replace', $ops, true)) {
-            $schemas[$name . 'Replace'] = self::_object($update, $replaced);
+            $schemas[$name . 'Replace'] = self::_object($update, V2Entity::neededByPut($class));
             $schemas[$name . 'Patch'] = self::_object($update, []);
         }
         if (isset(V2Service::SECRETS[$class])) {
@@ -1177,6 +1425,9 @@ final class V2OpenAPI extends FOGBase
                 $own['default'] = V2Entity::shown($def, $schema['default']);
             }
             $schema = $own;
+        }
+        if (null !== $def['numbers']) {
+            $schema['enum'] = $def['numbers'];
         }
         if (isset(self::TEXTS[$class][$name])) {
             $schema['description'] = self::TEXTS[$class][$name];
@@ -1358,6 +1609,86 @@ final class V2OpenAPI extends FOGBase
         return self::_object($properties, ['taskTypeId']);
     }
     /**
+     * Opens the schemas of answers. A new field of an answer is no break
+     * (ADR 0050), but a client that checks an answer against a closed schema
+     * would refuse it. A request stays closed: an unknown field is a 422. A
+     * closed schema that both use gets a copy for the request, <Name>Input.
+     *
+     * @param array $schemas The components.
+     * @param array $paths   The paths, which get the names of the copies.
+     * @param array $answers The webhooks: what they send is read like an answer.
+     *
+     * @return array The components.
+     */
+    private static function _openAnswers(array $schemas, array &$paths, array $answers)
+    {
+        $prefix = '#/components/schemas/';
+        $find = static function ($node, array &$found) use (&$find, $schemas, $prefix) {
+            foreach ((array)$node as $key => $value) {
+                if (is_array($value)) {
+                    $find($value, $found);
+                } elseif ('$ref' === $key) {
+                    $name = substr((string)$value, strlen($prefix));
+                    if (isset($schemas[$name]) && !isset($found[$name])) {
+                        $found[$name] = true;
+                        $find($schemas[$name], $found);
+                    }
+                }
+            }
+        };
+        $sent = $answered = [];
+        $find($answers, $answered);
+        foreach ($paths as $item) {
+            // A filter is a request too, and is in the parameters.
+            $find(array_column($item, 'parameters'), $sent);
+            $find(array_column($item, 'requestBody'), $sent);
+            $find(array_column($item, 'responses'), $answered);
+        }
+        $copies = [];
+        foreach (array_keys(array_intersect_key($sent, $answered)) as $name) {
+            if (false === ($schemas[$name]['additionalProperties'] ?? null)) {
+                $copies[$prefix . $name] = self::_component($schemas, $name . 'Input', $schemas[$name])['$ref'];
+                $sent[substr($copies[$prefix . $name], strlen($prefix))] = true;
+                unset($sent[$name]);
+            }
+        }
+        $rename = static function (array $node) use (&$rename, $copies) {
+            foreach ($node as $key => $value) {
+                if (is_array($value)) {
+                    $node[$key] = $rename($value);
+                } elseif ('$ref' === $key) {
+                    $node[$key] = $copies[$value] ?? $value;
+                }
+            }
+
+            return $node;
+        };
+        foreach ($paths as $path => $item) {
+            foreach ($item as $method => $operation) {
+                foreach (['parameters', 'requestBody'] as $part) {
+                    if (isset($operation[$part])) {
+                        $paths[$path][$method][$part] = $rename($operation[$part]);
+                    }
+                }
+            }
+        }
+        $open = static function (array $schema) use (&$open) {
+            if (false === ($schema['additionalProperties'] ?? null)) {
+                unset($schema['additionalProperties']);
+            }
+            if (isset($schema['properties'])) {
+                $schema['properties'] = array_map($open, $schema['properties']);
+            }
+            if (isset($schema['items'])) {
+                $schema['items'] = $open($schema['items']);
+            }
+
+            return $schema;
+        };
+
+        return array_map($rename, array_intersect_key($schemas, $sent)) + array_map($open, array_diff_key($schemas, $sent));
+    }
+    /**
      * A closed object schema.
      *
      * @param array $properties The properties.
@@ -1426,6 +1757,19 @@ final class V2OpenAPI extends FOGBase
                 ],
                 ['tasks']
             ),
+            'FirmwareMinimumChange' => self::_object([
+                'guid' => ['type' => 'string', 'format' => 'uuid'],
+                'version' => ['type' => 'string', 'nullable' => true],
+                'versionFormat' => ['type' => 'string', 'description' => 'The fwupd VersionFormat. Required when setting a version.'],
+            ], ['guid', 'version']),
+            'FirmwareMinimumList' => self::_object([
+                'minimums' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/FirmwareMinimum']],
+            ], ['minimums']),
+            'FirmwareMinimum' => self::_object([
+                'guid' => ['type' => 'string', 'format' => 'uuid'],
+                'version' => ['type' => 'string'],
+                'versionFormat' => ['type' => 'string'],
+            ], ['guid', 'version', 'versionFormat']),
             'AgentSeatRemoval' => self::_object(
                 [
                     'os' => [
@@ -1501,14 +1845,50 @@ final class V2OpenAPI extends FOGBase
                 [
                     'from' => $engine + ['description' => 'The engine of the image now.'],
                     'to' => $engine + ['description' => 'The engine after the change.'],
-                    'allowed' => ['type' => 'boolean', 'description' => 'Whether the engine can change now.'],
+                    'allowed' => ['type' => 'boolean', 'description' => 'True when the change can run. When hasData is true, the POST also needs deleteData.'],
                     'token' => $text + ['description' => 'Identifies the state that the preview saw. Send it with the change. Do not parse it. Empty when `allowed` is false.'],
                     'refusals' => ['type' => 'array', 'description' => 'Everything that stops the change.', 'items' => ['$ref' => '#/components/schemas/ImageEngineRefusal']],
                     'warnings' => ['type' => 'array', 'description' => 'What to check before the next capture. A warning stops nothing.', 'items' => $text],
                     'schedules' => ['type' => 'array', 'description' => 'The names of the active schedules that cannot run with the new engine.', 'items' => $text],
                     'notChecked' => ['type' => 'array', 'description' => 'The disabled storage nodes that FOG did not check. Old files can still be there. Delete them before you enable the node again.', 'items' => $text],
+                    'hasData' => ['type' => 'boolean', 'description' => 'True when the image has files or archived generations.'],
+                    'willDelete' => ['type' => 'array', 'description' => 'The folders that a change with `deleteData` deletes. Empty without the delete permission, and while `job` is there.', 'items' => ['$ref' => '#/components/schemas/ImageEngineDelete']],
+                    'generations' => ['type' => 'array', 'description' => 'The archived generations that a change with `deleteData` deletes. Empty without the delete permission, and while `job` is there.', 'items' => ['type' => 'integer', 'minimum' => 1]],
+                    'job' => ['$ref' => '#/components/schemas/ImageEngineJob', 'nullable' => true, 'description' => 'The change that deletes the data of the image now. null when there is none.'],
                 ],
-                ['from', 'to', 'allowed', 'token', 'refusals', 'warnings', 'schedules', 'notChecked']
+                ['from', 'to', 'allowed', 'token', 'refusals', 'warnings', 'schedules', 'notChecked', 'hasData', 'willDelete', 'generations', 'job']
+            ),
+            'ImageEngineDelete' => self::_object(
+                [
+                    'node' => $text + ['description' => 'The name of the storage node.'],
+                    'folder' => $text + ['description' => 'The full path of the folder on it.'],
+                    'outside' => ['type' => 'boolean', 'description' => 'True when the storage node is in no storage group of the image.'],
+                ],
+                ['node', 'folder', 'outside']
+            ),
+            'ImageEngineJob' => self::_object(
+                [
+                    'from' => $engine + ['description' => 'The engine of the image now.'],
+                    'to' => $engine + ['description' => 'The engine after the change.'],
+                    'state' => $text + ['description' => '`queued`, `files`, `archives`, `settling` or `failed`. A client must accept a state it does not know.', 'example' => 'files'],
+                    'started' => ['type' => 'boolean', 'description' => 'True when FOG started to delete, so files can be gone.'],
+                    'message' => $text + ['description' => 'What FOG does now, or why it waits or stopped.'],
+                    'needsHelp' => ['type' => 'boolean', 'description' => 'True when the change stopped. Retry it or cancel it.'],
+                    'createdBy' => $text + ['nullable' => true, 'description' => 'The user who started it. null when FOG has no record of it.'],
+                    'created' => $text + ['format' => 'date-time', 'nullable' => true, 'description' => 'When it started. null when it is not known.'],
+                    'updated' => $text + ['format' => 'date-time', 'nullable' => true, 'description' => 'When FOG last changed it. null when it is not known.'],
+                    'canRetry' => ['type' => 'boolean', 'description' => 'Whether retry-engine-change can run now.'],
+                    'canCancel' => ['type' => 'boolean', 'description' => 'Whether cancel-engine-change can run now.'],
+                ],
+                ['from', 'to', 'state', 'started', 'message', 'needsHelp', 'createdBy', 'created', 'updated', 'canRetry', 'canCancel']
+            ),
+            'ImageEngineJobAnswer' => self::_object(['job' => ['$ref' => '#/components/schemas/ImageEngineJob']], ['job']),
+            'ImageEngineCanceled' => self::_object(
+                [
+                    'state' => ['type' => 'integer', 'description' => 'The new `dataState` of the image.'],
+                    'deleted' => ['type' => 'boolean', 'description' => 'True when files can be gone.'],
+                ],
+                ['state', 'deleted']
             ),
             'ImageEngineRefusal' => self::_object(
                 [
@@ -1521,6 +1901,7 @@ final class V2OpenAPI extends FOGBase
                 [
                     'engine' => $engine + ['description' => 'The new engine.'],
                     'token' => $text + ['minLength' => 1, 'description' => 'The `token` of the preview-engine answer. The change is refused with a 409 when the image or a storage node changed after the preview.'],
+                    'deleteData' => ['type' => 'boolean', 'default' => false, 'description' => 'True deletes the data of the image: its files on every storage node, and its archived generations. Send it only when `hasData` is true.'],
                 ],
                 ['engine', 'token']
             ),
@@ -1654,13 +2035,31 @@ final class V2OpenAPI extends FOGBase
                 'id' => ['type' => 'integer', 'minimum' => 1],
                 'generation' => ['type' => 'integer', 'minimum' => 0],
             ], ['id', 'generation']) + [
-                'nullable' => true,
-                'description' => 'An image ID in the source server namespace and its current generation. '
-                    . 'Null means the host explicitly has no image assignment.',
+                'description' => 'An image ID in the source server namespace and its current generation.',
             ];
+            // The null belongs to the property: an SDK generator makes no type
+            // of a named object that can itself be null.
             $schemas[$record]['properties']['imageAssignment'] = [
                 '$ref' => '#/components/schemas/PeerExportHostImageAssignment',
+                'nullable' => true,
+                'description' => 'null means the host explicitly has no image assignment.',
             ];
+            $schemas['PeerSnapinAssignmentVersion'] = ['type' => 'integer', 'enum' => [1]];
+            $schemas[$record . 'Page']['properties']['snapinAssignments'] = [
+                '$ref' => '#/components/schemas/PeerSnapinAssignmentVersion',
+            ];
+            $schemas[$record]['properties']['snapinAssignmentIds'] = [
+                'type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1],
+                'description' => 'Source Snapin IDs in run order. An empty list means no assignments. '
+                    . 'The list is omitted when it is unavailable or incomplete.',
+            ];
+            $schemas['PeerExportHostSnapinHostType'] = ['type' => 'string', 'enum' => ['host']];
+            $schemas['PeerExportHostSnapinHost'] = self::_object([
+                'serverId' => $page['serverId'],
+                'type' => ['$ref' => '#/components/schemas/PeerExportHostSnapinHostType'],
+                'id' => ['type' => 'integer', 'minimum' => 1],
+            ], ['serverId', 'type', 'id']);
+            $schemas[$record]['properties']['snapinHost'] = ['$ref' => '#/components/schemas/PeerExportHostSnapinHost'];
         }
         if ('inventory' === $class) {
             $hardware = array_intersect_key($fields, V2PeerExport::hardwareFields());
@@ -1683,8 +2082,9 @@ final class V2OpenAPI extends FOGBase
             $page['inventoryObservations'] = $observationVersion;
             $page['data']['items'] = ['$ref' => '#/components/schemas/PeerInventoryObservation'];
             $schemas['PeerInventoryObservationPage'] = self::_object($page, array_keys($page));
+            // Not oneOf: a page is open, so an empty one fits both.
             $schemas['PeerExportInventoryResponse'] = [
-                'oneOf' => [
+                'anyOf' => [
                     ['$ref' => '#/components/schemas/' . $record . 'Page'],
                     ['$ref' => '#/components/schemas/PeerInventoryObservationPage'],
                 ],
@@ -1728,7 +2128,10 @@ final class V2OpenAPI extends FOGBase
             ],
             'IdempotencyKey' => $header(
                 'Idempotency-Key',
-                'Makes a retry safe: the same key and request answers the first answer again for 24 hours.'
+                'Makes a retry safe: the same key and request answers the first answer again for 24 hours. A caller with other permissions, sites or token scopes gets a 422. '
+                . 'A repeat gets a 409 while the first request runs. It also gets one when that request changed something and ended without an answer. '
+                . 'A 5xx with `Idempotent-Replayed` comes from a request that had changed something. Read the object, then use a new key. '
+                . 'After any other 5xx, repeat the request with the same key.'
             ),
             'IfMatch' => $header('If-Match', 'The `etag` field of the version to change, as it is in the body. Another version answers 412, and so does a weak tag. A web server can change the ETag header when it compresses an answer, so do not send that one.'),
             'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),
@@ -1750,7 +2153,7 @@ final class V2OpenAPI extends FOGBase
             'Location' => $header('The path of the new object.'),
             'CacheControl' => $header('`no-store`: the answer holds a secret.'),
             'RequestId' => $header('The id of this request, for support.'),
-            'Stability' => $header('`preview`: version 2 can change without notice.'),
+            'Stability' => $header('`stable`: version 2 changes by additions, and the release notes name each bug fix that changes an answer.'),
             'WWWAuthenticate' => $header('`Bearer`. With `error="invalid_token"` when a token was sent and refused (RFC 6750 section 3).'),
             'RetryAfter' => [
                 'description' => 'Seconds to wait before the same request is tried again.',

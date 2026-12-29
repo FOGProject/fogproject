@@ -332,14 +332,40 @@ _removeFogShares() {
     return $st
 }
 
+# The authorized_keys file with the line of the pool read key (#3995).
+_poolReadKeysFile() {
+    local file
+    file="$(getent passwd "${SVC_user}" | cut -d: -f6)/.ssh/authorized_keys"
+    grep -q '/bin/fog-pool-read"' "$file" 2>/dev/null && echo "$file"
+    return 0
+}
+# The line first: without it the key cannot sign in. A line that stays does not
+# stop the uninstall, because the script that it starts is gone. $poolReadLeft
+# then names its file.
+_removePoolRead() {
+    local file
+    poolReadLeft=""
+    file=$(_poolReadKeysFile)
+    if [[ -n $file ]]; then
+        _writePoolReadLine "${file%/.ssh/authorized_keys}" "" || poolReadLeft="$file"
+    fi
+    rm -f "$fogprogramdir/bin/fog-pool-read" >>$error_log 2>&1
+}
+
 # Print the exports files of the additional image storage pools, one per line:
 # the active file, and the copy that suspendManagedStoragePoolExports sets
 # aside. Only a file that the installer wrote: an administrator can manage the
 # pool exports by hand, under the same name.
 _fogPoolExports() {
-    local f="${nfsfogexports%.exports}-pools.exports"
-    _installerOwnsPoolExports "$f" && echo "$f"
-    _installerOwnsPoolExports "$f.inactive" && echo "$f.inactive"
+    local f suffix
+    for suffix in pools pools-v4; do
+        f="${nfsfogexports%.exports}-$suffix.exports"
+        _installerOwnsPoolExports "$f" && echo "$f"
+        _installerOwnsPoolExports "$f.inactive" && echo "$f.inactive"
+        if [[ $suffix == pools-v4 && -L $f ]] && _installerOwnsPoolAliasLink "$f"; then
+            echo "$f"
+        fi
+    done
     return 0
 }
 
@@ -355,6 +381,10 @@ _applyExports() {
 
 uninstallFOG() {
     local reply st plan_db plan_images plan_snapins plan_ssl plan_user treeWhere poolExports
+    # A storage node uses the database of the main server. It has no right to
+    # dump that database, and it must never drop it (#3971).
+    local onNode=0 dbWhere=""
+    [[ ${FOG_install_type} == [Ss] ]] && onNode=1 && dbWhere=" (on the main server)"
 
     # Without .fogsettings we cannot know where anything was put -- which
     # docroot, which storage location, which database. Guessing here would mean
@@ -388,6 +418,7 @@ uninstallFOG() {
     _ifPresent "$fogprogramdir/reporting"
     _ifPresent "$fogprogramdir/utils"
     _ifPresent "$fogprogramdir/lib"
+    _ifPresent "$fogprogramdir/lib/web" "$fogprogramdir/lib/web (the code of the root services, with the database password)"
     _ifPresent "$fogprogramdir/php.loc"
     _ifPresent "$fogprogramdir/.fogsettings"
     _ifPresent "$fogprogramdir/.fogsettings.pub"
@@ -417,6 +448,8 @@ uninstallFOG() {
     _fogPoolExports | sed 's/^/     /'
     _fogShareFiles
     _ifPresent "$fogprogramdir/bin/fog-share"
+    _ifPresent "$fogprogramdir/bin/fog-pool-read"
+    _poolReadKeysFile | sed 's/^/     the fog-pool-read line in /'
     # $etcconf is FOG's own vhost on most distros (fog.conf / 001-fog.conf) but
     # on Alpine it is /etc/nginx/http.d/default.conf -- the distro's default
     # config. Deleting that would leave nginx with no server block at all, so
@@ -442,7 +475,8 @@ uninstallFOG() {
 
     plan_db="KEPT"; plan_images="KEPT"; plan_snapins="KEPT"
     plan_ssl="KEPT"; plan_user="KEPT"
-    [[ $purgedb == 1 ]] && plan_db="DROPPED"
+    # Never on a storage node: --purge-db is refused there, below.
+    [[ $purgedb == 1 && $onNode -eq 0 ]] && plan_db="DROPPED"
     [[ $purgeimages == 1 ]] && plan_images="DELETED"
     [[ $purgesnapins == 1 ]] && plan_snapins="DELETED"
     [[ $purgessl == 1 ]] && plan_ssl="DELETED"
@@ -450,7 +484,7 @@ uninstallFOG() {
 
     echo "   Your data:"
     echo
-    printf '     %-42s %s\n' "database '${DB_name}'" "$plan_db"
+    printf '     %-42s %s\n' "database '${DB_name}'" "${plan_db}${dbWhere}"
     printf '     %-42s %s\n' "images in ${STORAGE_image_share_path}" "$plan_images"
     printf '     %-42s %s\n' "snapins in $snapindir" "$plan_snapins"
     printf '     %-42s %s\n' "PKI tree in $(_pkiRootPath)" "$plan_ssl"
@@ -474,6 +508,13 @@ uninstallFOG() {
     # must not remove stops the uninstall here, not halfway through.
     if [[ $purgessl == 1 ]] && ! _purgeSslCheck; then
         echo "   --purge-ssl cannot remove that path, so nothing was changed."
+        echo
+        exit 1
+    fi
+    # The same for --purge-db on a storage node. --purge-all sets it too.
+    if [[ $purgedb == 1 && $onNode -eq 1 ]]; then
+        echo " * Refusing --purge-db: a storage node cannot remove the database of the main server."
+        echo "   Use the other --purge-* options. Nothing was changed."
         echo
         exit 1
     fi
@@ -512,11 +553,28 @@ uninstallFOG() {
         echo
     fi
 
+    local aliasName aliasPrefix
+    if ! aliasName=$(_storagePoolAliasName); then
+        echo 'FOG uninstall could not determine the reserved storage pool alias name.' >&2
+        exit 1
+    fi
+    aliasPrefix="${STORAGE_image_share_path%/}/$aliasName"
+    local -a aliasPaths=("$aliasPrefix"*)
+    if [[ -d /etc/fog/storage-pool-aliases || -e ${aliasPaths[0]} ]]; then
+        if ! _removePoolAliases "$aliasPrefix"; then
+            echo 'FOG uninstall stopped before deleting image data. Resolve the NFS pool alias mount error and retry.' >&2
+            exit 1
+        fi
+    fi
+
     # Always dump the database first, whatever the purge flags say. It is cheap
     # next to the cost of being wrong, and it is the only part of this that
-    # cannot be reconstructed from the FOG sources.
+    # cannot be reconstructed from the FOG sources. A storage node has no
+    # database of its own to dump.
     dots "Backing up database"
-    if [[ -d ${DB_backup_path} ]]; then
+    if [[ $onNode -eq 1 ]]; then
+        echo "Skipped (this is a storage node, the database is on the main server)"
+    elif [[ -d ${DB_backup_path} ]]; then
         $sqldump ${DB_host:+-h ${DB_host}} -u "${DB_user}" \
             -p"${DB_password}" "${DB_name}" \
             > "${DB_backup_path%/}/fog_uninstall_${DB_name}_${timestamp}.sql" 2>>$error_log
@@ -550,6 +608,8 @@ uninstallFOG() {
     # this file about the CA that used to live under snapins/.
     # utils/ and lib/ are the utility scripts installUtilities() copies in
     # (GH-314); they are installer-owned like everything else on this line.
+    # lib/web is the code folder of the root services (#3929). It holds the
+    # database password too, so it must not stay.
     rm -rf "$servicedst" "$servicelogs" "$fogprogramdir/cache" \
         "$fogprogramdir/reporting" "$fogprogramdir/utils" \
         "$fogprogramdir/lib" >>$error_log 2>&1
@@ -589,8 +649,19 @@ uninstallFOG() {
     rm -f /etc/nfs.conf.d/fog-nfs.conf /usr/etc/nfs.conf.d/fog-nfs.conf >>$error_log 2>&1
     rm -f "$nfsfogexports" >>$error_log 2>&1
     while IFS= read -r poolExports; do
+        if [[ -L $poolExports ]] && _installerOwnsPoolAliasLink "$poolExports"; then
+            if rm -f "$poolExports" >>$error_log 2>&1; then
+                rm -f -- /run/fog-pool-aliases/exports >>$error_log 2>&1 || st=1
+                rmdir /run/fog-pool-aliases 2>/dev/null || :
+            else
+                st=1
+            fi
+            continue
+        fi
         rm -f "$poolExports" >>$error_log 2>&1 || st=1
     done < <(_fogPoolExports)
+    # Before the shares, which remove the bin folder when it is empty.
+    _removePoolRead || st=1
     _removeFogShares || st=1
     # After the shares: /etc/fog has the definitions of the ones that are off.
     _removeEtcFog /etc/fog || st=1
@@ -607,6 +678,9 @@ uninstallFOG() {
         rm -rf "${tftpdirdst:?}"/* >>$error_log 2>&1
     fi
     errorStat $st
+    if [[ -n $poolReadLeft ]]; then
+        echo " * The line with fog-pool-read in $poolReadLeft was not removed. Remove it by hand."
+    fi
     if [[ -n $fogShareText ]]; then echo "$fogShareText" | sed 's/^/     /'; fi
 
     echo " * Restoring pre-FOG configuration files"
@@ -628,6 +702,13 @@ uninstallFOG() {
         errorStat $?
     fi
     if [[ $purgeimages == 1 ]]; then
+        # Read the mount table each time. A bind whose disk has died fails an -e
+        # test, and rm would then go into it.
+        local aliasMounts
+        if ! aliasMounts=$(_poolAliasMountTable "$aliasPrefix") || [[ -n $aliasMounts ]]; then
+            printf 'FOG cannot purge the image store while pool alias mounts remain or cannot be checked:\n%s\n' "$aliasMounts" >&2
+            exit 1
+        fi
         dots "Removing images"
         rm -rf "${STORAGE_image_share_path:?}" >>$error_log 2>&1
         errorStat $?
@@ -667,7 +748,11 @@ uninstallFOG() {
     echo
     echo " * FOG has been uninstalled."
     echo
-    [[ $plan_db == KEPT ]] && echo "   Database '${DB_name}' was kept."
+    if [[ $onNode -eq 1 ]]; then
+        echo "   Database '${DB_name}' is on the main server and was kept."
+    elif [[ $plan_db == KEPT ]]; then
+        echo "   Database '${DB_name}' was kept."
+    fi
     [[ $plan_images == KEPT ]] && echo "   Images in ${STORAGE_image_share_path} were kept."
     [[ $plan_ssl == KEPT ]] && echo "   The PKI tree in $(_pkiRootPath), every CA certificate and key, was kept."
     echo "   Reinstalling over what remains will pick it all back up."

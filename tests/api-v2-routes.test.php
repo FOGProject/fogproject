@@ -51,10 +51,12 @@ const V2R_DECISIONS = [
         'webhookdeliveries', 'webhookredeliver',
         'imageintegrity', 'imageverify', 'imagegenerations', 'imagerestore',
         'imagegenerationdelete', 'imagegenerationupdate', 'imagewim', 'imagewimimport', 'imagewimedition',
-        'imageengine', 'imageenginechange',
+        'imageengine', 'imageenginechange', 'imageengineretry', 'imageenginecancel',
         'uploadSnapinFiles', 'pluginInstall', 'webhookcreate', 'webhookrotate',
         'imagepin', 'bootpinrevoke', 'agenttokens', 'agenttokenmint', 'agenttokenrevoke',
         'agentenrollments', 'agentenrollmentdecide', 'agentseatremove',
+        // The live lists (V2LiveList).
+        'kernelUpdate', 'initrdUpdate', 'logfiles',
     ],
     'rule' => [
         // POST /boot-pins, with the permission of imagepin.
@@ -66,12 +68,13 @@ const V2R_DECISIONS = [
         'export', 'metrics', 'openapiForUi', 'oauthtoken',
         'agentenroll', 'agentfeatures', 'agentidentitycheck', 'agentrejoinstart', 'agentpoll',
         'agentrenew', 'agentresult', 'agentpayload', 'fostaskprogress',
-        'imagetransferlist', 'imagetransfergrant', 'peerversioninformation', 'peersharedsettings', 'agentpeerapproval',
+        'imagetransferlist', 'imagetransfergrant', 'snapintransferlist', 'snapintransfergrant', 'peerversioninformation', 'peersharedsettings', 'agentpeerapproval',
         'peerfirmwarecache',
         'networkleaseimport', 'userprefs', 'userpref', 'savedfilters', 'savedfilter',
-        'savedfiltertargets', 'unisearch', 'kernelUpdate', 'initrdUpdate', 'bandwidth',
-        'logfiles', 'classexport', 'classimport',
+        'savedfiltertargets', 'unisearch', 'bandwidth',
+        'classexport', 'classimport',
         'settingsCacheView', 'settingsCacheFlush', 'settingsCacheRefresh',
+        'storagepools', 'storagepoolstate', 'storagepoolcreate', 'storagepoolupdate', 'storagepooldelete',
     ],
 ];
 /** Files that read Problem::$strict, and how many times. ADR 0050, "How it is built". */
@@ -79,13 +82,14 @@ const V2R_STRICT = [
     'OpenAPI.php' => 1,
     'Problem.php' => 2,
     'Route.php' => 4,
-    'RouteEntityWrite.php' => 2,
+    'RouteEntityWrite.php' => 3,
     'RouteFieldPolicy.php' => 1,
     'RouteImages.php' => 1,
     'RoutePreferences.php' => 1,
     'RoutePrefixShim.php' => 3,
     'RouteQuery.php' => 3,
     'RouteRead.php' => 1,
+    'RouteSnapinTransfer.php' => 1,
     'RouteWebhooks.php' => 3,
     'ApiVersion.php' => 1,
 ];
@@ -227,7 +231,7 @@ foreach (array_keys(V2Routes::ACTIONS) as $path) {
 foreach (Route::$readOnlyClasses as $class) {
     $t->check("$class is read-only", isset($verbs[$class]) && ['GET'] === array_values(array_unique($verbs[$class])));
 }
-foreach (V2Routes::LINKED_BY_LIST as $class) {
+foreach (array_merge(V2Routes::LINKED_BY_LIST, V2Routes::FIXED_LIST) as $class) {
     $t->check("$class changes and is not made or deleted", ['GET', 'PATCH', 'PUT'] === (static function (array $v) {
         $v = array_values(array_unique($v));
         sort($v);

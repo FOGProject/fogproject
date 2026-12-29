@@ -16,7 +16,10 @@
     // disappear) without a full page reload. Only the inner HTML of
     // .plugin-options is replaced; the parent <ul data-lte-toggle="treeview">
     // is left intact so AdminLTE's delegated treeview handler keeps working.
-    function refreshSidebar() {
+    // The parts of the page shell that depend on the plugins: the sidebar, and
+    // the notice of a plugin that needs a database update.
+    function refreshShell() {
+        $.fogLoadNotices(true);
         $.get('../management/index.php?node=plugin&sub=sidebar')
             .done(function(html) {
                 $('.plugin-options').html(html);
@@ -76,8 +79,14 @@
                     if (type !== 'display') {
                         return data;
                     }
+                    // The plugin works on the web pages, so this is a note
+                    // under the name and never replaces a badge beside it.
+                    // Text, not a tooltip: it holds a command to copy.
+                    var note = row.unapproved
+                        ? '<div class="small text-wrap"><i class="fas fa-user-shield text-warning"></i> ' + esc(row.unapproved) + '</div>'
+                        : '';
                     if (row.needsupdate > 0) {
-                        return data + ' <span class="badge text-bg-warning"><i class="fas fa-triangle-exclamation"></i> Update available</span>';
+                        return data + ' <span class="badge text-bg-warning"><i class="fas fa-triangle-exclamation"></i> Update available</span>' + note;
                     }
                     // Not a button: there is nothing the admin can do to this
                     // plugin from here. It states why activating it will be
@@ -92,12 +101,12 @@
                         return data + ' <span class="badge text-bg-danger" title="The plugin directory is gone. It cannot be activated. Use Forget to remove the row."><i class="fas fa-link-slash"></i> Missing</span>';
                     }
                     if (row.retired) {
-                        return data + ' <span class="badge text-bg-danger" title="'+$.escapeHtml(row.name + ' ' + row.retired)+'"><i class="fas fa-ban"></i> Retired</span>';
+                        return data + ' <span class="badge text-bg-danger" title="'+$.escapeHtml(row.name + ' ' + row.retired)+'"><i class="fas fa-ban"></i> Retired</span>' + note;
                     }
                     if (row.incompatible) {
-                        return data + ' <span class="badge text-bg-danger" title="'+$.escapeHtml(row.incompatible)+'"><i class="fas fa-ban"></i> Incompatible</span>';
+                        return data + ' <span class="badge text-bg-danger" title="'+$.escapeHtml(row.incompatible)+'"><i class="fas fa-ban"></i> Incompatible</span>' + note;
                     }
-                    return data;
+                    return data + note;
                 },
                 responsivePriority: -1,
                 targets: 0
@@ -169,13 +178,13 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
     deactivateBtn.on('click', function(e) {
@@ -190,13 +199,13 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
     installBtn.on('click', function(e) {
@@ -211,13 +220,13 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
     // Apply pending schema migrations to all selected plugins.
@@ -233,12 +242,13 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
+            refreshShell();
         });
     });
     // ---- Upload a plugin archive -------------------------------------
@@ -296,6 +306,7 @@
                     }
                     $.hideModal(uploadModalEl);
                     table.draw(false);
+                    refreshShell();
                 }
             );
             return;
@@ -360,13 +371,13 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
             table.draw(false);
             table.rows({selected: true}).deselect();
-            refreshSidebar();
+            refreshShell();
         });
     });
 
@@ -380,7 +391,7 @@
                 btnpressed: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableButtons(false);
+            disableButtons(!table.rows({selected: true}).count());
             if (err) {
                 return;
             }
@@ -388,7 +399,7 @@
             // server rather than repainting the current page in place.
             table.rows({selected: true}).deselect();
             table.draw(false);
-            refreshSidebar();
+            refreshShell();
         });
     });
 })(jQuery);

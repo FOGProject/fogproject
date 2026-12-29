@@ -22,6 +22,9 @@
   function disableActions(disable) {
     enableBtn.prop('disabled', disable);
     disableBtn.prop('disabled', disable);
+    if (table) {
+      fogSyncActionBox(table);
+    }
   }
   disableActions(true);
 
@@ -134,8 +137,9 @@
         // failure the selection is still live, so the buttons come back.
         table.ajax.reload(null, false);
         if (err) {
-          disableActions(false);
-          $('#deleteSelected').prop('disabled', false);
+          var none = !table.rows({selected: true}).count();
+          disableActions(none);
+          $('#deleteSelected').prop('disabled', none);
         }
       }
     );

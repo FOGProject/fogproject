@@ -334,7 +334,28 @@ $assignmentReader = static function (array $row, string $path) use ($reader): st
     return (string)json_encode($result);
 };
 $arm(['imageAssignments' => true]);
+RemoteApplySchedule::runDue($reader);
+$t->check('a source without image assignments is recorded and asks no review: ' . json_encode($status()),
+    'success' === $status()['status'] && true === ($status()['summary']['imageAssignmentsUnsupported'] ?? null));
+// Page one does not announce the capability, page two does: the images stay unrequested.
+$paths = [];
+$later = RemoteApply::fetch(static function (string $path) use (&$paths, $read): string {
+    $result = json_decode($read($path), true);
+    if (0 === strpos($path, '/api/v2' . V2PeerExport::pathOf('host') . '?')) {
+        $paths[] = $path;
+        $second = false !== strpos($path, 'cursor=');
+        $result['data'] = [$result['data'][(int)$second]];
+        $result['page'] = ['returned' => 1, 'total' => 2, 'nextCursor' => $second ? null : 'next'];
+        $result += $second ? ['imageAssignments' => 1] : [];
+    }
+    return (string)json_encode($result);
+}, '', RemoteApply::FETCH_SECONDS, true);
+$t->check('a capability announced on a later page only is not accepted: ' . json_encode($paths),
+    !isset($later['imageAssignments']) && 2 === count($paths) && !preg_grep('/imageAssignments=1/', $paths)
+    && true === ($later['imageAssignmentsUnsupported'] ?? null));
+$due();
 RemoteApplySchedule::runDue($assignmentReader);
+$t->check('a source with image assignments clears the line', false === ($status()['summary']['imageAssignmentsUnsupported'] ?? null));
 $assigned = static fn (): array => $pdo->query("SELECT raoSourceID FROM remoteApplyObjects
     JOIN hosts ON hostID=raoLocalID WHERE raoType='host' AND hostImage=404 ORDER BY raoSourceID")->fetchAll(\PDO::FETCH_COLUMN);
 $t->check('scheduled Apply assigns the verified image only to the selected host: ' . json_encode($status()),

@@ -67,6 +67,11 @@ $t->check(
     'settings.view' === Authorization::resolvePagePermission('network', 'netreservations', false)
 );
 $t->check(
+    'the list sub getnetreservations needs settings.view, and checks authorization and CSRF first',
+    'settings.view' === Authorization::resolvePagePermission('network', 'getnetreservations', false)
+    && 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', methodBody($pageSrc, 'getnetreservations'))
+);
+$t->check(
     'Authorization.php does not name the sub, so no override was added',
     false === stripos($src('src/Auth/Authorization.php'), 'netreservations')
 );
@@ -92,7 +97,11 @@ $post = methodBody($pageSrc, 'netreservationsPost');
 $t->check('the write checks authorization and CSRF first', 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', $post));
 $t->check(
     'the write checks settings.edit itself, before it reads anything',
-    strpos($post, "Authorization::can('settings.edit')") < strpos($post, 'filter_input(')
+    // Both are found: a bare strpos() < strpos() passes when the first is
+    // missing, because false < int is true.
+    false !== strpos($post, "Authorization::refuses('settings.edit')")
+    && false !== strpos($post, 'filter_input(')
+    && strpos($post, "Authorization::refuses('settings.edit')") < strpos($post, 'filter_input(')
     && false !== strpos($post, 'HTTP_FORBIDDEN')
 );
 $t->check(
@@ -103,21 +112,26 @@ $t->check(
     && false !== strpos($post, '$manager->edit($id, $values,')
 );
 $view = methodBody($pageSrc, '_reservationsView');
+$rowsSrc = methodBody($pageSrc, '_reservationRows');
+$tableSrc = methodBody($pageSrc, '_reservationsTable');
+// tests/network-tables-js.test.sh proves that the script escapes the text
+// columns.
 $t->check(
-    'every value of a row goes through $e(): client, address, hostname, family, host name, message, state',
-    false !== strpos($view, "\$e(\$r['client'])")
-    && false !== strpos($view, "\$e(\$r['address'])")
-    && false !== strpos($view, "\$e(\$r['hostname'])")
-    && false !== strpos($view, "\$e(\$r['family'])")
-    && false !== strpos($view, "\$e(\$r['hostName'])")
-    && false !== strpos($view, "\$e(\$r['message'])")
-    && false !== strpos($view, "\$e(\$this->_netStateLabel(\$r['state']))")
+    'the FOG host is HTML: the host name is used once, through $e()',
+    false !== strpos($rowsSrc, "\$e(\$r['hostName'])")
+    && 1 === substr_count($rowsSrc, "\$r['hostName']")
+    && false !== strpos($rowsSrc, "\$e(_('Not in your sites'))")
 );
 $t->check(
-    'and no client, address, message or host name is used outside $e(); hostname once, in the empty test',
-    0 === preg_match_all("/(?<!\\\$e\()\\\$r\['(client|address|message|hostName)'\]/", $view)
-    && 1 === preg_match_all("/(?<!\\\$e\()\\\$r\['hostname'\]/", $view)
-    && false !== strpos($view, "'' === \$r['hostname']")
+    'and the script puts no other column on the page unescaped',
+    1 === preg_match_all("/data: '(\w+)'/", $src('management/js/fog/network/fog.network.netreservations.js'), $m)
+    && ['host'] === $m[1]
+);
+$t->check(
+    'getnetreservations() answers with the rows, and the page draws the table with no row of its own',
+    false !== strpos(methodBody($pageSrc, 'getnetreservations'), "['data' => \$this->_reservationRows()]")
+    && false !== strpos($view, '$this->_reservationsTable($canEdit, $canGroup)')
+    && false === strpos($view, '->listing()')
 );
 
 // ---- A reservation in a scope's subnet (#2313) -----------------------------
@@ -127,8 +141,8 @@ $t->check(
 );
 $t->check(
     'the page shows a Network column, derived from the address by scopeForAddress()',
-    false !== strpos($view, '_reservationNetwork(')
-    && false !== strpos($view, "\$e(_('Network'))")
+    false !== strpos($rowsSrc, '_reservationNetwork(')
+    && false !== strpos($tableSrc, "_('Network')")
     && false !== strpos(methodBody($pageSrc, '_reservationNetwork'), 'NetworkReservations::networkOf(')
 );
 $errText = methodBody($pageSrc, '_netReservationError');
@@ -160,7 +174,7 @@ $t->check(
 );
 $t->check(
     'the card holds the table and both modals',
-    false !== strpos($view, 'id="reservationsTable"')
+    false !== strpos($tableSrc, "'reservationsTable',")
     && false !== strpos($view, "\$modals['form'] . \$modals['delete']")
 );
 $leasePage = methodBody($pageSrc, 'netleases');

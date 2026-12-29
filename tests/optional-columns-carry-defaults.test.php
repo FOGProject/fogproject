@@ -250,6 +250,10 @@ $storageRequired = [
     'contenttransfers' => [
         'cttokenhash' => true, 'ctgeneration' => true, 'ctexpires' => true
     ],
+    // SnapinTransfer::mint() always writes the file identity and expiry.
+    'snapintransfers' => [
+        'spttokenhash' => true, 'spthash' => true, 'sptsize' => true, 'sptexpires' => true
+    ],
     // Two more raw-SQL stores, not models (#2974, ADR 0059):
     // NodeIdentity::enroll() writes nodeIdentities with one INSERT that
     // always names the key and its fingerprint, and NodeIdentity's nonce
@@ -269,6 +273,41 @@ $storageRequired = [
         'iejplaces' => true, 'iejcreatedby' => true, 'iejcreated' => true,
         'iejupdated' => true
     ],
+    // Another raw-SQL store, not a model: NodeShares::_replace() writes it
+    // with one INSERT that always names these columns (#3818). A share without
+    // its access, its rev or its state would show a false state on the page,
+    // and nobody may switch one without its machine. So they stay bare on
+    // purpose.
+    'nodeshares' => [
+        'nshname' => true, 'nshkind' => true, 'nshaccess' => true,
+        'nshpath' => true, 'nshwho' => true, 'nshstate' => true,
+        'nshrev' => true, 'nshreported' => true, 'nshmachine' => true
+    ],
+    // Another raw-SQL store, not a model: SyncNow::request() writes it with
+    // one INSERT that always names these columns (#3848). A request without
+    // its path could copy another folder than the user saw, and without its
+    // times it would have no order and no end. So they stay bare on purpose.
+    'syncnow' => [
+        'snpath' => true, 'snstate' => true, 'sntime' => true, 'snseen' => true
+    ],
+    // Another raw-SQL store, not a model: SshKnownKeys::remember() writes it
+    // with one INSERT that always names these columns (ADR 0070). A row
+    // without the key of the server would refuse the right one. So they stay
+    // bare on purpose.
+    'nodesshknownkeys' => [
+        'nskaddress' => true, 'nsktype' => true, 'nskalgo' => true,
+        'nskfingerprint' => true, 'nsktime' => true
+    ],
+    // Another raw-SQL store, not a model: ImageCopyWaitManager::store() writes
+    // it with one INSERT that always names these columns (#4190). A wait
+    // without its times has no age, and one without its reason says nothing.
+    // So they stay bare on purpose.
+    'imagecopywaits' => [
+        'icwreason' => true, 'icwsince' => true, 'icwlastreport' => true
+    ],
+    // The target insert always names the captured SFTP root. There is no
+    // default path that a delayed image delete can safely use.
+    'filedeletetargets' => ['fdtroot' => true],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [

@@ -350,8 +350,10 @@ class Role extends FOGController
         );
         if (!$allowed) {
             throw new \Exception(
-                // One literal, so xgettext can extract it.
-                _('This change would lock you out: your current address is not in the allowed networks of a role you hold.')
+                self::$FOGUser->networkRefusalText(
+                    // One literal, so xgettext can extract it.
+                    _('This change would lock you out: your current address is not in the allowed networks of a role you hold.')
+                )
             );
         }
     }

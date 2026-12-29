@@ -355,7 +355,10 @@ $ruleID = (int)$pdo->query('SELECT MAX(`hwrID`) FROM `hardwareModelRules`')->fet
 $t->check("addrule stores the posted conditions (status $status)", 201 === $status && $text === $stored($ruleID)['hwrConditions']);
 list($status, $body) = $run('addrulePost', $tag + $post + ['conditions' => json_encode([$product])]);
 $t->check("addrule: the same rule in the other order is 409 (status $status, " . json_encode($body) . ')', 409 === $status && 1 === $count());
-$t->check('the refusal names no internal field', false === strpos((string)json_encode($body), 'conditionsKey'));
+$t->check(
+    'the refusal says that the rule exists, and names no field (#3901), got ' . json_encode($body),
+    'This rule already exists for this manufacturer' === ($body['error'] ?? '')
+);
 // false is what filter_input() gives for a field that was sent as an array.
 foreach (['[', 'null', '"x"', '5', '', false, '{"source":"caseasset","mode":"prefix","pattern":"SALE"}'] as $sent) {
     list($status) = $run('addrulePost', ['pattern' => 'OTHER', 'conditions' => $sent] + $post);

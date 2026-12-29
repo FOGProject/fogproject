@@ -21,6 +21,7 @@ use FOG\Util\ImageGenerations;
 /**
  * The main server's writes: the manager calls ImageVerify made before the
  * seam. The node report endpoint calls them too, after it checked a report.
+ * archived(), broken() and drop() work by the ID of the row, not by its pool.
  *
  * @category DbArchiveWrites
  * @package  FOGProject
@@ -33,7 +34,7 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function archived($id, $bytes, $imageID, ?callable $onOk = null)
+    public function archived($id, $bytes, $imageID, ?callable $onOk = null, ?int $poolID = null)
     {
         $archives = new ImageArchiveManager();
         $archives->markArchived($id, $bytes);
@@ -47,7 +48,7 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function broken($id)
+    public function broken($id, ?int $poolID = null)
     {
         (new ImageArchiveManager())->markBroken($id);
     }
@@ -55,9 +56,9 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function brokenArchived($imageID, $generation)
+    public function brokenArchived($imageID, $generation, ?int $nodeID = null, ?int $poolID = null)
     {
-        (new ImageArchiveManager())->markBrokenArchived($imageID, $generation);
+        (new ImageArchiveManager())->markBrokenArchived($imageID, $generation, $nodeID, $poolID);
     }
 
     /**
@@ -74,41 +75,48 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function stats(array $nodeIDs, array $stats)
+    public function stats(array $nodeIDs, array $stats, ?int $poolID = null)
     {
-        (new ImageArchiveManager())->writeStats($nodeIDs, $stats);
+        (new ImageArchiveManager())->writeStats($nodeIDs, $stats, $poolID);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function restoreMove($id, $from, $to, $message = '')
+    public function restoreMove($id, $from, $to, $message = '', ?int $nodeID = null, ?int $poolID = null)
     {
-        return (new ImageRestoreManager())->move($id, $from, $to, $message);
+        return (new ImageRestoreManager())->move($id, $from, $to, $message, $nodeID, $poolID);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state, ?int $poolID = null): bool
     {
-        return (new ImageArchiveManager())->deploymentPrepared($sourceID, $nodeID, $state);
+        return (new ImageArchiveManager())->deploymentPrepared($sourceID, $nodeID, $state, $poolID);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function restoreFail($id, $message)
+    public function restoreFail($id, $message, ?int $nodeID = null, ?int $poolID = null)
     {
-        (new ImageRestoreManager())->fail($id, $message);
+        (new ImageRestoreManager())->fail($id, $message, $nodeID, $poolID);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function finishPlace($id, $newImageID, $generation, array $files, $checked)
-    {
-        (new ImageRestoreManager())->finishPlace($id, $newImageID, $generation, $files, $checked);
+    public function finishPlace(
+        $id,
+        $newImageID,
+        $generation,
+        array $files,
+        $checked,
+        ?int $nodeID = null,
+        ?int $poolID = null
+    ) {
+        (new ImageRestoreManager())->finishPlace($id, $newImageID, $generation, $files, $checked, $nodeID, $poolID);
     }
 
     /**

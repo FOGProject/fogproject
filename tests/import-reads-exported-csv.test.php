@@ -306,8 +306,9 @@ if (getenv('FOG_TEST_DSN')) {
         }
     }
     // The boot entry cleanup (#3567): a blank cell is off, and so is a file
-    // from before the column.
-    foreach (['' => '0', '0' => '0', '1' => '1'] as $cell => $want) {
+    // from before the column. A value that is not 0, 1 or 2 fails the row
+    // (#3989).
+    foreach (['' => '0', '0' => '0', '1' => '1', '2' => '2', '3' => null] as $cell => $want) {
         $name = 'impclean' . $cell;
         $r = $importImage(
             'name,path,osID,imageTypeID,cleanBootEntries',
@@ -316,10 +317,13 @@ if (getenv('FOG_TEST_DSN')) {
             'imageCleanBootEntries'
         );
         $t->check(
-            "a cleanBootEntries cell of '$cell' imports as $want, got " . json_encode($r),
-            null !== $r && $want === (string)$r
+            "a cleanBootEntries cell of '$cell' imports as " . json_encode($want) . ', got ' . json_encode($r),
+            $want === (null === $r ? null : (string)$r)
         );
     }
+    $id = (int)$pdo->query("SELECT `imageID` FROM `images` WHERE `imageName` = 'impclean2'")->fetchColumn();
+    $line = \FOG\Router\Route::importExportPage('image', 'export')->exportRow($id);
+    $t->check('an export carries cleanBootEntries 2', '2' === (string)($line['cleanBootEntries'] ?? ''));
     $r = $pdo->query("SELECT `imageCleanBootEntries` FROM `images` WHERE `imageName` = 'impeng1'")->fetchColumn();
     $t->check('an image file with no cleanBootEntries column imports as 0, got ' . json_encode($r), '0' === (string)$r);
 } else {

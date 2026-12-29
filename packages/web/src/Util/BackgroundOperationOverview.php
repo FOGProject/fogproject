@@ -22,6 +22,7 @@ class BackgroundOperationOverview
         'chunk-index' => ChunkIndexOverview::class,
         'image-archive' => ImageArchiveOverview::class,
         'image-restore' => ImageRestoreOverview::class,
+        'storage-node-image-replication' => ImageReplicationOverview::class,
     ];
 
     /**
@@ -81,7 +82,9 @@ class BackgroundOperationOverview
         $defaults = [
             'source' => null,
             'sourceGroup' => null,
+            'configuredSource' => null,
             'destination' => null,
+            'configuredPool' => null,
             'group' => null,
             'image' => null,
             'targetImage' => null,

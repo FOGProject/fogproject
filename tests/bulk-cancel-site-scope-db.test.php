@@ -725,6 +725,21 @@ foreach ($one as $what => $spec) {
 }
 
 $database = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+// An action that is not there: the answer must not tell a hidden enrollment
+// from a missing one.
+bcsSeed($pdo);
+$enrollments = $pdo->query('SELECT * FROM `agentEnrollment` ORDER BY 1')->fetchAll(\PDO::FETCH_ASSOC);
+foreach (['hidden' => 2, 'missing' => 99, 'visible' => 1] as $which => $id) {
+    $run = bcsRun($database, $restRow(2, 'restdecide', '', $id, ['action' => 'nosuchaction']));
+    $t->check(
+        "REST agent enrollment, made-up action, $which: 404 unknown action [" . substr($run['out'], 0, 200) . ']',
+        404 === ($run['result']['status'] ?? 0) && false !== strpos((string)$run['result']['error'], 'unknown action')
+    );
+}
+$t->check(
+    'REST agent enrollment: a made-up action changes no row',
+    $enrollments === $pdo->query('SELECT * FROM `agentEnrollment` ORDER BY 1')->fetchAll(\PDO::FETCH_ASSOC)
+);
 foreach ($cases as $name => list($spec, $refused, $changes, $keeps)) {
     bcsSeed($pdo);
     foreach ($spec['sql'] ?? [] as $sql) {

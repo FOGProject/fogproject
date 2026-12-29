@@ -29,12 +29,14 @@ use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\RemotePull;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
+use FOG\Util\Notices;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
 use FOG\Util\UpdateInformation;
@@ -67,6 +69,20 @@ class FOGConfigurationPage extends FOGPage
      * @var string
      */
     const DB_IMPORT_MAX = '10M';
+    /**
+     * The address of the MAC vendor list.
+     *
+     * @var string
+     */
+    const MACLIST_URL = 'https://standards-oui.ieee.org/oui/oui.txt';
+    /**
+     * Seconds the download of the MAC vendor list may take. The import comes
+     * after it in the same request, and the web server ends that request at
+     * 600 seconds.
+     *
+     * @var int
+     */
+    const MACLIST_TIMEOUT = 90;
     /**
      * The settings the retired iPXE Menu Configuration page saved (#3040).
      * settingsPost() fires PXEMENU_POST when a save includes one of them, so
@@ -139,7 +155,7 @@ class FOGConfigurationPage extends FOGPage
             if (!$StorageNode) {
                 continue;
             }
-            $id = str_replace(' ', '_', $StorageNode->name);
+            $id = 'nodekernvers-' . (int)$StorageNode->id;
             $url = filter_var(
                 sprintf(
                     '%s://%s/%s/status/kernelvers.php',
@@ -156,7 +172,7 @@ class FOGConfigurationPage extends FOGPage
             echo '<a data-bs-toggle="collapse" data-bs-parent="#nodekernvers" href="#'
                 . $id
                 . '">';
-            echo $StorageNode->name;
+            echo \Initiator::e($StorageNode->name);
             echo '</a>';
             echo '</h4>';
             echo '</div>';
@@ -174,9 +190,8 @@ class FOGConfigurationPage extends FOGPage
                 continue;
             }
             echo '<div class="kernvers" urlcall="'
-                . $url
+                . \Initiator::e($url)
                 . '">';
-            echo '</dl>';
             echo '</div>';
             echo '</div>';
             echo '</div>';
@@ -289,8 +304,8 @@ class FOGConfigurationPage extends FOGPage
     /**
      * The installed FOS files beside the FOS Release and Latest builds.
      *
-     * The browser fills the last two columns from the FOS catalog. The backup
-     * copies are in a closed section of their own.
+     * The rows are JSON on the table, and fog.about.home.js draws them. The
+     * browser fills FOS Release and Latest from the FOS catalog.
      *
      * @return string
      */
@@ -299,53 +314,82 @@ class FOGConfigurationPage extends FOGPage
         $directory = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
         // Not read-only: after an update the rows are old, and this view must
         // show the release tags.
-        $rows = UpdateInformation::installedFos($directory, false);
-        if (!$rows) {
-            return '<p class="text-body-secondary mb-0">'
-                . _('No readable FOS boot files found in the configured boot directory.') . '</p>';
-        }
-        $backups = self::backupBootFiles(array_column($rows, 'name'));
-        $unavailable = '<span class="text-body-secondary">' . _('Unavailable') . '</span>';
-        $active = '';
-        $old = '';
-        foreach ($rows as $row) {
-            $file = '<th scope="row">' . \Initiator::e($row['name']) . '</th><td>'
-                . ($row['role'] === self::BOOT_ROLE_KERNEL ? _('FOS Kernel') : _('FOS Init')) . '</td>';
-            $version = $row['kernelVersion'] !== '' ? \Initiator::e($row['kernelVersion']) : $unavailable;
-            $tag = $row['releaseTag'] !== '' ? \Initiator::e($row['releaseTag']) : $unavailable;
-            if (in_array($row['name'], $backups, true)) {
-                $old .= '<tr>' . $file . '<td>' . $version . '</td><td>' . $tag . '</td></tr>';
+        $files = UpdateInformation::installedFos($directory, false);
+        $backupNames = self::backupBootFiles(array_column($files, 'name'));
+        $rows = [];
+        $backups = [];
+        foreach ($files as $file) {
+            if (in_array($file['name'], $backupNames, true)) {
+                $backups[] = $file;
                 continue;
             }
-            // A kernel names its builder after the version. That does not fit
-            // here, and the storage node table still shows all of it.
-            $version = explode(' ', $row['kernelVersion'])[0];
-            $arch = self::FOS_FILES[$row['role']][self::fosFileOf($row['name'])] ?? '';
-            $published = $arch !== ''
-                ? _('Checking…')
-                : '<span class="text-body-secondary">' . _('Not a FOS release file') . '</span>';
-            $active .= '<tr data-fos-role="' . $row['role'] . '" data-fos-arch="' . $arch
-                . '" data-version="' . \Initiator::e($version) . '" data-tag="' . \Initiator::e($row['releaseTag']) . '">' . $file
-                . '<td>' . ($version !== '' ? \Initiator::e($version) : $unavailable)
-                . '<div>' . _('Release tag') . ': ' . $tag . '</div></td>'
-                . '<td class="fos-release">' . $published . '</td>'
-                . '<td class="fos-latest">' . $published . '</td></tr>';
+            $rows[$file['name']] = [
+                'name' => $file['name'],
+                'role' => $file['role'],
+                // A kernel names its builder after the version. That does not fit
+                // here, and the storage node table still shows all of it.
+                'version' => explode(' ', $file['kernelVersion'])[0],
+                'tag' => $file['releaseTag'],
+                // Empty for a file that is not a FOS release file.
+                'arch' => self::FOS_FILES[$file['role']][self::fosFileOf($file['name'])] ?? '',
+                'backup' => false,
+                'backups' => []
+            ];
         }
-        $table = static function (array $columns, string $body): string {
-            $head = '';
-            foreach (array_merge([_('File'), _('Role')], $columns) as $column) {
-                $head .= '<th scope="col">' . $column . '</th>';
+        // Newest first, then by name.
+        usort($backups, static function (array $a, array $b): int {
+            return $b['mtime'] <=> $a['mtime'] ?: strcmp($a['name'], $b['name']);
+        });
+        foreach ($backups as $file) {
+            $backup = [
+                'name' => $file['name'],
+                'version' => $file['kernelVersion'],
+                'tag' => $file['releaseTag']
+            ];
+            $of = self::fosFileOf($file['name']);
+            if (isset($rows[$of])) {
+                $rows[$of]['backups'][] = $backup;
+                continue;
             }
-            return '<div class="table-responsive"><table class="table table-striped"><thead><tr>'
-                . $head . '</tr></thead><tbody>' . $body . '</tbody></table></div>';
-        };
-        return '<div id="fog-fos-versions" aria-live="polite" data-unavailable="' . \Initiator::e(_('Unavailable'))
-            . '" data-missing="' . \Initiator::e(_('Not published'))
-            . '" data-tag-label="' . \Initiator::e(_('Release tag'))
-            . '" data-update="' . \Initiator::e(_('Update available')) . '">'
-            . $table([_('Installed'), _('FOS Release'), _('Latest')], $active) . '</div>'
-            . ($old === '' ? '' : '<details><summary>' . _('Backup boot files') . '</summary>'
-                . $table([_('Version'), _('Release tag')], $old) . '</details>');
+            // Its file is gone, so the backup has a row of its own.
+            $rows[$file['name']] = $backup
+                + ['role' => $file['role'], 'arch' => '', 'backup' => true, 'backups' => []];
+        }
+        $head = '';
+        foreach ([_('File'), _('Role'), _('Installed'), _('FOS Release'), _('Latest'), _('Backups')] as $column) {
+            $head .= '<th scope="col">' . $column . '</th>';
+        }
+        $texts = '';
+        foreach ([
+            self::BOOT_ROLE_KERNEL => _('FOS Kernel'),
+            self::BOOT_ROLE_INIT => _('FOS Init'),
+            'release' => _('FOS Release'),
+            'latest' => _('Latest'),
+            'checking' => _('Checking…'),
+            'unavailable' => _('Unavailable'),
+            'missing' => _('Not published'),
+            'other' => _('Not a FOS release file'),
+            'tag-label' => _('Release tag'),
+            'update' => _('Update available'),
+            'backup' => _('Backup'),
+            'no-backup' => _('No backup'),
+            'empty' => _('No readable FOS boot files found in the configured boot directory.')
+        ] as $key => $text) {
+            $texts .= ' data-' . $key . '="' . \Initiator::e($text) . '"';
+        }
+        // JSON_HEX_AMP: e() keeps an entity that is there already, so a file
+        // name with "&lt;" in it would change.
+        $json = json_encode(array_values($rows), JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE);
+        return '<div id="fog-fos-versions"' . $texts . '>'
+            // The table is not a live region: each redraw would be read out.
+            . '<p class="visually-hidden" id="fog-fos-status" aria-live="polite"></p>'
+            . '<table id="fos-files-table" class="display table table-bordered table-striped" data-rows="'
+            . \Initiator::e($json) . '"><thead><tr>' . $head . '</tr></thead><tbody></tbody></table>'
+            . ($backups ? '<p class="form-text">' . sprintf(
+                _('A backup is the file from before an update. To go back to it, open %s, tab Local files.'),
+                '<a href="?node=kernels&amp;sub=kernel">' . \Initiator::e(_('Kernels & Inits')) . '</a>'
+            ) . '</p>' : '')
+            . '</div>';
     }
 
     /**
@@ -359,7 +403,8 @@ class FOGConfigurationPage extends FOGPage
      *
      * @param array $args the verb and its arguments, each escaped separately.
      *
-     * @return array{ok:bool,out:string} the helper's combined output.
+     * @return array{ok:bool,out:string} the helper's combined output, without
+     *                                   sudo's host name warning.
      */
     private static function _pkiRun(array $args)
     {
@@ -381,7 +426,10 @@ class FOGConfigurationPage extends FOGPage
         $out = [];
         $ret = 1;
         exec($cmd . ' 2>&1', $out, $ret);
-        return ['ok' => 0 === $ret, 'out' => trim(implode("\n", $out))];
+        return [
+            'ok' => 0 === $ret,
+            'out' => NodeCertIssuer::withoutSudoWarning(implode("\n", $out))
+        ];
     }
     /**
      * This server's PKI as the helper reports it, or null when the helper is
@@ -1756,6 +1804,7 @@ class FOGConfigurationPage extends FOGPage
                 $res['out'] ?: _('That certificate was refused')
             );
         }
+        Notices::forgetCertificate($_SESSION);
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_SUCCESS,
             [
@@ -1867,6 +1916,7 @@ class FOGConfigurationPage extends FOGPage
                 $res['out'] ?: _('That certificate was refused')
             );
         }
+        Notices::forgetCertificate($_SESSION);
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_SUCCESS,
             [
@@ -2136,6 +2186,7 @@ class FOGConfigurationPage extends FOGPage
                 $res['out'] ?: _('That certificate was refused')
             );
         }
+        Notices::forgetCertificate($_SESSION);
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_SUCCESS,
             [
@@ -2390,8 +2441,8 @@ class FOGConfigurationPage extends FOGPage
         $this->title = _('MAC Address Manufacturer Listing');
         $modalupdatebtn = self::makeButton(
             'updatemacsConfirm',
-            _('Confirm'),
-            'btn btn-outline-secondary float-end'
+            _('Update MAC List'),
+            'btn btn-primary float-end'
         );
         $modalupdatebtn .= self::makeButton(
             'updatemacsCancel',
@@ -2400,8 +2451,8 @@ class FOGConfigurationPage extends FOGPage
         );
         $modaldeletebtn = self::makeButton(
             'deletemacsConfirm',
-            _('Confirm'),
-            'btn btn-outline-secondary float-end'
+            _('Delete MAC List'),
+            'btn btn-danger float-end'
         );
         $modaldeletebtn .= self::makeButton(
             'deletemacsCancel',
@@ -2424,7 +2475,11 @@ class FOGConfigurationPage extends FOGPage
         $modalupdate = self::makeModal(
             'updatemacsmodal',
             _('Update MAC Listing'),
-            _('Confirm that you would like to update the MAC vendor listing'),
+            _('Confirm that you would like to update the MAC vendor listing')
+            . self::_macListProgress(
+                'updatemacs',
+                _('FOG downloads the list and imports it. This can take a minute or two. Keep this page open.')
+            ),
             $modalupdatebtn,
             '',
             'primary'
@@ -2432,11 +2487,23 @@ class FOGConfigurationPage extends FOGPage
         $modaldelete = self::makeModal(
             'deletemacsmodal',
             _('Delete MAC Listings'),
-            _('Confirm that you would like to delete the MAC vendor listing'),
+            _('Confirm that you would like to delete the MAC vendor listing')
+            . self::_macListProgress(
+                'deletemacs',
+                _('FOG deletes the list.')
+            ),
             $modaldeletebtn,
             '',
-            'warning'
+            // The type of the dialog colors its Confirm button, whatever the
+            // button's own class says.
+            'danger'
         );
+        // What the script says when the server gave no answer it can read.
+        $noanswer = '<div id="maclistNoAnswer" class="d-none" data-title="'
+            . \Initiator::e(_('No answer from the server'))
+            . '">'
+            . _('The server gave no answer. Reload this page to see the count.')
+            . '</div>';
         echo $this->_box(
             $this->title,
             _('Current Records')
@@ -2447,104 +2514,273 @@ class FOGConfigurationPage extends FOGPage
             [
                 'help' => _('Import known mac address makers')
                 . '<br>'
-                . '<a href="http://standards-oui.ieee.org/oui.txt">'
-                . 'http://standards-oui.ieee.org/oui.txt'
+                . '<a href="' . self::MACLIST_URL . '">'
+                . self::MACLIST_URL
                 . '</a>',
-                'footer' => $buttons . $modalupdate . $modaldelete
+                'footer' => $buttons . $modalupdate . $modaldelete . $noanswer
             ]
         );
     }
     /**
-     * Safes the data for real for the mac address stuff.
+     * The part of a MAC list dialog that shows a running request and the
+     * reason of a failed one. fog.about.maclist.js shows and hides it.
+     *
+     * @param string $id   The id of the button that opens the dialog.
+     * @param string $text What the dialog says while the request runs.
+     *
+     * @return string
+     */
+    private static function _macListProgress($id, $text)
+    {
+        return '<div role="status">'
+            . '<div id="' . $id . 'Progress" class="mt-3 d-none">'
+            . '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> '
+            . $text
+            . '</div>'
+            . '</div>'
+            . '<div id="' . $id . 'Reason" class="mt-3 text-danger d-none"></div>';
+    }
+    /**
+     * Updates or deletes the MAC vendor list, and says what happened.
      *
      * @return void
      */
     public function maclistPost()
     {
         self::checkAuthAndCSRF();
-        if (isset($_POST['update'])) {
-            $url = 'https://standards-oui.ieee.org/oui/oui.txt';
-            $data = self::$FOGURLRequests->process($url);
-            $data = is_array($data) ? array_shift($data) : $data;
-            $items = [];
-            $start = 18;
-            $imported = 0;
-            $pat = '#^([0-9a-fA-F]{2}[:\-]){2}([0-9a-fA-F]{2}).*$#';
-            foreach (preg_split("/((\r?\n)|(\n?\r))/", (string)$data) as $line) {
-                $line = trim($line);
-                if (!preg_match($pat, $line)) {
-                    continue;
-                }
-                $mac = trim(
-                    substr(
-                        $line,
-                        0,
-                        8
-                    )
-                );
-                $mak = trim(
-                    substr(
-                        $line,
-                        $start,
-                        strlen($line) - $start
-                    )
-                );
-                if (strlen($mac) != 8
-                    || strlen($mak) < 1
-                ) {
-                    continue;
-                }
-                $items[] = [
-                    $mac,
-                    $mak
-                ];
-            }
-            if (count($items) > 0) {
-                // Build the refreshed list in a side table and swap it in
-                // atomically, rather than truncating up front. The live table
-                // keeps serving lookups for the whole import, and a failed or
-                // empty download leaves it untouched instead of wiping it. A
-                // fresh side table also sidesteps the install-dependent unique
-                // index on the live table (present only on upgraded installs).
-                $OUITable = self::getClass('OUI', '', true);
-                $OUITable = $OUITable['databaseTable'];
-                $tmpTable = $OUITable . '_temp';
-                self::$DB->query("DROP TABLE IF EXISTS `$tmpTable`");
-                self::$DB->query("CREATE TABLE `$tmpTable` LIKE `$OUITable`");
-                list(
-                    $first_id,
-                    $affected_rows
-                ) = (new OUIManager())
-                ->insertBatch(
-                    [
-                        'prefix',
-                        'name'
-                    ],
-                    $items,
-                    $tmpTable
-                );
-                $imported += $affected_rows;
-                if ($imported > 0) {
-                    $oldTable = $OUITable . '_old';
-                    self::$DB->query("DROP TABLE IF EXISTS `$oldTable`");
-                    self::$DB->query(
-                        "RENAME TABLE `$OUITable` TO `$oldTable`, "
-                        . "`$tmpTable` TO `$OUITable`"
-                    );
-                    self::$DB->query("DROP TABLE IF EXISTS `$oldTable`");
-                } else {
-                    self::$DB->query("DROP TABLE IF EXISTS `$tmpTable`");
-                }
-                unset($items);
-            }
-            unset($first_id);
+        // A failure answers with this count: the live table is as it was.
+        $count = self::getMACLookupCount();
+        $update = isset($_POST['update']);
+        if (!$update && !isset($_POST['clear'])) {
+            $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
+                ['count' => $count]
+            ));
         }
-        if (isset($_POST['clear'])) {
-            self::clearMACLookupTable();
+        $error = '';
+        try {
+            if (!self::_lockMacList()) {
+                $error = _('Another update of the list runs now. Try again when it is done.');
+            } else {
+                // jsonSend() exits, and exit skips a finally. So the answer
+                // goes out after this block.
+                try {
+                    if ($update) {
+                        $error = self::_updateMacList();
+                    } else {
+                        self::clearMACLookupTable();
+                        self::_throwMacListError();
+                    }
+                    if ('' === $error) {
+                        $count = self::getMACLookupCount();
+                    }
+                } finally {
+                    self::$DB->query(
+                        "SELECT RELEASE_LOCK(CONCAT('fog_maclist.', DATABASE()))"
+                    );
+                }
+            }
+        } catch (\Exception $e) {
+            // The text of the database driver is for the log only.
+            error_log('MAC vendor list: ' . self::stripQueryDebug($e->getMessage()));
+            $error = $update
+                ? _('The database could not save the list. The old list stays. The PHP error log has the cause.')
+                : _('The database could not delete the list. The PHP error log has the cause.');
+        }
+        if ('' !== $error) {
+            Audit::markOutcome(Audit::FAILED, $error);
+            // 500 for each reason: a proxy can replace the body of a 502 or
+            // a 504.
+            $this->jsonSend(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, json_encode(
+                [
+                    'title' => $update
+                        ? _('MAC vendor list not updated')
+                        : _('MAC vendor list not deleted'),
+                    'error' => $error,
+                    'count' => $count
+                ]
+            ));
         }
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            ['count' => self::getMACLookupCount()]
+            [
+                'title' => $update
+                    ? _('MAC vendor list updated')
+                    : _('MAC vendor list deleted'),
+                'msg' => $update
+                    ? sprintf(_('FOG imported %s makers.'), number_format($count))
+                    : _('The MAC vendor list is empty now.'),
+                'count' => $count
+            ]
         ));
+    }
+    /**
+     * Throws when the database refused the last statement. query() does not.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private static function _throwMacListError()
+    {
+        if (self::$DB->error) {
+            throw new \Exception((string)self::$DB->error);
+        }
+    }
+    /**
+     * Runs one statement on the MAC vendor list.
+     *
+     * @param string $sql The statement.
+     *
+     * @throws \Exception when the database refuses it
+     *
+     * @return void
+     */
+    private static function _queryMacList($sql)
+    {
+        self::$DB->query($sql);
+        self::_throwMacListError();
+    }
+    /**
+     * Takes the lock of the MAC vendor list for this database, without
+     * waiting. Two updates write in one side table, so only one may run.
+     *
+     * @throws \Exception when the database gives no answer about the lock
+     *
+     * @return bool false when another update or delete holds it
+     */
+    private static function _lockMacList()
+    {
+        self::_queryMacList(
+            "SELECT GET_LOCK(CONCAT('fog_maclist.', DATABASE()), 0) AS `l`"
+        );
+        $lock = self::$DB->fetch()->get('l');
+        self::_throwMacListError();
+        // 1 is taken, 0 is held elsewhere, NULL is an error.
+        if (null === $lock) {
+            throw new \Exception('GET_LOCK() returned NULL');
+        }
+        return 1 === (int)$lock;
+    }
+    /**
+     * Downloads the MAC vendor list and imports it.
+     *
+     * @throws \Exception when the database refuses a statement
+     *
+     * @return string why the site gave no list, or '' after an import
+     */
+    private static function _updateMacList()
+    {
+        $data = false;
+        $status = 0;
+        self::$FOGURLRequests->process(
+            self::MACLIST_URL,
+            'GET',
+            null,
+            false,
+            false,
+            static function ($output, $httpCode) use (&$data, &$status) {
+                $data = $output;
+                $status = (int)$httpCode;
+            },
+            false,
+            self::MACLIST_TIMEOUT
+        );
+        // curl gives false for an answer that stops in the middle too, and
+        // the status of that one can be 200. So this check comes first.
+        if (false === $data) {
+            return _('The site standards-oui.ieee.org did not answer. The old list stays.');
+        }
+        if (HTTPResponseCodes::HTTP_SUCCESS !== $status) {
+            return sprintf(
+                _('The site standards-oui.ieee.org answered with the error %d. The old list stays.'),
+                $status
+            );
+        }
+        $items = self::_parseMacList((string)$data);
+        if (count($items) < 1) {
+            return _('The answer of the site had no list in it. The old list stays.');
+        }
+        self::_storeMacList($items);
+        return '';
+    }
+    /**
+     * Reads the makers out of the MAC vendor list.
+     *
+     * @param string $data The text of the list.
+     *
+     * @return array one [prefix, maker] for each line that has both
+     */
+    private static function _parseMacList($data)
+    {
+        $items = [];
+        $start = 18;
+        $pat = '#^([0-9a-fA-F]{2}[:\-]){2}([0-9a-fA-F]{2}).*$#';
+        foreach (preg_split("/((\r?\n)|(\n?\r))/", $data) as $line) {
+            $line = trim($line);
+            if (!preg_match($pat, $line)) {
+                continue;
+            }
+            $mac = trim(
+                substr(
+                    $line,
+                    0,
+                    8
+                )
+            );
+            $mak = trim(
+                substr(
+                    $line,
+                    $start,
+                    strlen($line) - $start
+                )
+            );
+            if (strlen($mac) != 8
+                || strlen($mak) < 1
+            ) {
+                continue;
+            }
+            $items[] = [
+                $mac,
+                $mak
+            ];
+        }
+        return $items;
+    }
+    /**
+     * Replaces the MAC vendor list.
+     *
+     * Builds the refreshed list in a side table and swaps it in atomically,
+     * rather than truncating up front. The live table keeps serving lookups
+     * for the whole import, and a failure leaves it untouched. A fresh side
+     * table also sidesteps the install-dependent unique index on the live
+     * table (present only on upgraded installs).
+     *
+     * @param array $items The makers, from _parseMacList().
+     *
+     * @throws \Exception when the database refuses a statement
+     *
+     * @return void
+     */
+    private static function _storeMacList(array $items)
+    {
+        $OUITable = self::getClass('OUI', '', true);
+        $OUITable = $OUITable['databaseTable'];
+        $tmpTable = $OUITable . '_temp';
+        $oldTable = $OUITable . '_old';
+        try {
+            self::_queryMacList("DROP TABLE IF EXISTS `$tmpTable`");
+            self::_queryMacList("CREATE TABLE `$tmpTable` LIKE `$OUITable`");
+            (new OUIManager())->insertBatch(['prefix', 'name'], $items, $tmpTable);
+            self::_queryMacList("DROP TABLE IF EXISTS `$oldTable`");
+            self::_queryMacList(
+                "RENAME TABLE `$OUITable` TO `$oldTable`, "
+                . "`$tmpTable` TO `$OUITable`"
+            );
+        } catch (\Exception $e) {
+            self::$DB->query("DROP TABLE IF EXISTS `$tmpTable`");
+            throw $e;
+        }
+        // The new list is live. If this fails, the next update drops it.
+        self::$DB->query("DROP TABLE IF EXISTS `$oldTable`");
     }
     /**
      * Gets the osid information
@@ -2672,6 +2908,9 @@ class FOGConfigurationPage extends FOGPage
             'FOG_DISKSELECT_CONSOLE' => true,
             // Archived generations in the boot menu (#3129): a 1/0 flag.
             'FOG_PXE_ARCHIVE_DEPLOY' => true,
+            // The server color and name in the boot menu (#4175).
+            'FOG_IPXE_USE_SERVER_COLOR' => true,
+            'FOG_IPXE_SHOW_SERVER' => true,
             // The fog-agent reports the machine name (schema 549): a 1/0 flag.
             'FOG_AGENT_NAME_FROM_CLIENT' => true,
             // The REST API rate limit switch (schema 553): a 1/0 flag.
@@ -3877,6 +4116,7 @@ class FOGConfigurationPage extends FOGPage
                     }
                 }
                 Setting::assertRoleSetting($name, $set ?? '', $val);
+                Setting::assertLogFileName($name, (string)($set ?? ''), $val);
                 switch ($name) {
                     case 'FOG_API_TOKEN':
                         // Stored as its hash (#3169). The field renders
@@ -4104,7 +4344,7 @@ class FOGConfigurationPage extends FOGPage
                         }
                         $dest = sprintf(
                             '%s%smanagement%sother%s%s',
-                            BASEPATH,
+                            FOG_WEB_DIR,
                             DS,
                             DS,
                             DS,
@@ -5275,6 +5515,8 @@ class FOGConfigurationPage extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Import failed!'));
                 }
+                // The settings are now those of the imported database.
+                self::clearSettingsCache();
                 $code = HTTPResponseCodes::HTTP_ACCEPTED;
                 $hook = 'CONFIG_IMPORT_SUCCESS';
                 $msg = json_encode(

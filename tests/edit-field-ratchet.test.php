@@ -105,12 +105,12 @@ const RECORD = [
     // The Hardware Models page declares every General input from the start
     // (#2651).
     'HardwareModel' => [0, 'edit', []],
+    'HardwareManufacturer' => [0, 'edit', []],
     // Image 13 -> 0, Printer 10 -> 0 and Snapin 20 -> 0 (#2748 slice 3a).
     'Image' => [0, 'edit', []],
     // Ipxe 13 -> 0 and StorageNode 30 -> 0 (#2748 slice 3b). StorageNode keeps
     // its two unrendered tabs: neither holds an input (RATCHET_UNRENDERED).
     'Ipxe' => [0, 'edit', []],
-    'Module' => [0, 'edit', []],
     'Printer' => [0, 'edit', []],
     'RegProfile' => [0, 'edit', []],
     // Role 6 -> 7 -> 0 and User 9 -> 0 (#2748 slice 4c). The 7 is the tasktype[]
@@ -805,7 +805,7 @@ function ratchetScanPlans()
                     '/^_wimEditions$/' => 'the WIM File tab: its input posts to'
                         . ' sub=createwimedition, and the tab holds no form'
                 ],
-                ['_wimCompressSelect' => ['$extra']],
+                ['_wimCompressSelect' => ['$extra'], '_cleanBootEntriesSelect' => ['$extra']],
                 'FOG\\Pages\\ImageManagement'
             ],
             ['edit', 'imageGeneral', 'imageHosts', 'imageStoragegroups', 'imageIntegrity',
@@ -862,15 +862,6 @@ function ratchetScanPlans()
                 'FOG\\Pages\\BundleManagement'
             ],
             ['edit', 'bundleGeneral', '_fieldsFor']
-        ],
-        'Module' => [
-            [
-                ['edit'],
-                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
-                [],
-                'FOG\\Pages\\ModuleManagement'
-            ],
-            ['edit', 'moduleGeneral']
         ],
         'Site' => [
             [
@@ -1326,8 +1317,16 @@ function ratchetRender($class, $model, $full, $mode = 'edit', array $overrides =
     // iPXE menu password, a node's extra addresses).
     $rows = (array)($overrides['@rows'] ?? []);
     unset($overrides['@rows']);
-    if ($rows) {
-        FogTestHarness::getStatic('FOGBase', 'DB')->responder = function ($sql) use ($rows) {
+    // The Storage Pools tab loads the node again, through StoragePools.
+    $stored = 'StorageNode' !== $class ? [] : [
+        'ngmID' => 1, 'ngmMemberName' => 'node', 'ngmHostname' => '192.0.2.1', 'ngmGroupID' => 1,
+        'ngmRootPath' => '/images', 'ngmFTPPath' => '/images', 'ngmUser' => 'fogproject', 'ngmPass' => 'x'
+    ];
+    if ($rows || $stored) {
+        FogTestHarness::getStatic('FOGBase', 'DB')->responder = function ($sql) use ($rows, $stored) {
+            if ($stored && 1 === preg_match('/ FROM `nfsGroupMembers` .* WHERE `ngmID`=:/s', $sql)) {
+                return $stored;
+            }
             foreach ($rows as $table => $answer) {
                 if (false !== strpos($sql, '`' . $table . '`')) {
                     return $answer;
@@ -1847,6 +1846,14 @@ $classes = ratchetDerive();
 // renderEditTabs(). A scan that silently finds nothing, or the wrong pages,
 // cannot pass all of these.
 $viaTabs = ratchetDerive('edit', 'renderEditTabs');
+// ModuleManagement saves only the hosts of a module and draws no edit form
+// (#4043), so it has no input to count. edit-field-module-db.test.php sends the
+// fields of its old form and proves that they write nothing.
+$t->check(
+    'Module still saves through handleEditPost(), and still has no edit tabs',
+    array_key_exists('Module', $classes) && !array_key_exists('Module', $viaTabs)
+);
+unset($classes['Module']);
 $t->check(
     'the class set (editPost calls handleEditPost) equals the set whose'
     . ' edit() calls renderEditTabs',
@@ -2169,7 +2176,6 @@ foreach ($classes as $class => $model) {
         'Ipxe' => ['name', 'description', 'params', 'args', 'regMenu', 'default',
             'hotkey', 'keysequence', 'order', 'submenu', 'parent'],
         'Bundle' => ['name', 'description'],
-        'Module' => ['name', 'description', 'shortName', 'isDefault'],
         'Site' => ['name', 'description'],
         'StorageGroup' => ['name', 'description', 'trustedcidrs'],
         'SyncPath' => ['name', 'path', 'isEnabled', 'toReplicate'],

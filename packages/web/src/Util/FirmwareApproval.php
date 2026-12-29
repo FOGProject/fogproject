@@ -708,6 +708,15 @@ class FirmwareApproval extends FOGBase
         }
         return $out;
     }
+    /**
+     * The offer rows of a reported device, for a JOIN on `hostFirmware`.
+     *
+     * @var string
+     */
+    private const OFFER_JOIN =
+        '`firmwareOffer` ON `firmwareOffer`.`foHostID` = '
+        . '`hostFirmware`.`hfHostID` AND `firmwareOffer`.`foDeviceID` = '
+        . '`hostFirmware`.`hfDeviceID`';
     private const HOST_DEVICE_FROM =
         ' FROM `hostFirmware` '
         . 'LEFT JOIN `hosts` ON `hosts`.`hostID` = '
@@ -716,9 +725,19 @@ class FirmwareApproval extends FOGBase
         . '`hosts`.`hostHardwareModelID` '
         . 'LEFT JOIN `inventory` ON `inventory`.`iHostID` = '
         . '`hostFirmware`.`hfHostID` '
-        . 'LEFT JOIN `firmwareOffer` ON `firmwareOffer`.`foHostID` = '
-        . '`hostFirmware`.`hfHostID` AND `firmwareOffer`.`foDeviceID` = '
-        . '`hostFirmware`.`hfDeviceID`';
+        . 'LEFT JOIN ' . self::OFFER_JOIN;
+
+    /**
+     * The Reported column of both grids. Its type makes it a date, shown in
+     * the time zone and the format of the viewer.
+     *
+     * @var array
+     */
+    private const REPORTED_COLUMN = [
+        'db' => 'date',
+        'dt' => 'date',
+        'typeFrom' => ['hostFirmware', 'hfDate']
+    ];
 
     /**
      * The Firmware page's Host devices rows: one per reported device and
@@ -800,26 +819,21 @@ class FirmwareApproval extends FOGBase
     /**
      * The Host devices grid, with filtering and ordering before pagination.
      *
+     * A `hostID` in the request keeps the devices of that one host, inside
+     * the site limit. One that is not digits only gives no row.
+     *
      * @return array DataTables response
      */
     public static function hostDeviceGrid(?string $scope, array $request): array
     {
-        $columns = [];
-        foreach ([
+        $columns = self::_gridColumns([
             'id', 'hostID', 'host', 'manufacturer', 'model',
             'hardwareModel', 'device', 'vendor', 'installed', 'offered',
-            'decision', 'date', 'policy',
-        ] as $key) {
-            $columns[] = ['db' => $key, 'dt' => $key];
-        }
-        $assetSelect = '';
-        foreach (Host::assetGridColumns($request) as $column) {
-            if ($column['dt'] === 'hardwareModel') {
-                continue;
-            }
-            $assetSelect .= ", `{$column['db']}` AS `{$column['dt']}`";
-            $columns[] = ['db' => $column['dt'], 'dt' => $column['dt']];
-        }
+            'decision',
+        ]);
+        $columns[] = self::REPORTED_COLUMN;
+        $columns[] = ['db' => 'policy', 'dt' => 'policy'];
+        $assetSelect = self::_assetSelect($request, $columns);
 
         // FOS records newline-separated GUIDs. Match a whole GUID and the
         // exact version. As in stateFor(), an exclusion takes precedence.
@@ -833,6 +847,195 @@ class FirmwareApproval extends FOGBase
             . " WHEN EXISTS (SELECT 1 $matchingDecision AND `fdState` = 'excluded') THEN 'excluded'"
             . " WHEN EXISTS (SELECT 1 $matchingDecision AND `fdState` = 'approved') THEN 'approved'"
             . " ELSE '' END";
+
+        $where = null === $scope ? [] : ['(' . str_replace('%', '%%', $scope) . ')'];
+        $oneHost = array_key_exists('hostID', $request);
+        if ($oneHost) {
+            $hostID = $request['hostID'];
+            $where[] = is_scalar($hostID) && preg_match('/\A[0-9]+\z/', (string)$hostID)
+                ? '`hostFirmware`.`hfHostID` = ' . (int)$hostID
+                : '1 = 0';
+        }
+
+        // Keep the scope inside the derived table so it restricts both counts
+        // as well as the data. The row id breaks ties between offered releases.
+        $from = "(SELECT CONCAT(`hfID`, ':', COALESCE(`foID`, 0)) AS `id`, "
+            . '`hfHostID` AS `hostID`, ' . self::_hostSelect() . ', '
+            . "`hfName` AS `device`, `hfVendor` AS `vendor`, `hfVersion` AS `installed`, "
+            . "COALESCE(`foVersion`, '') AS `offered`, $decision AS `decision`, "
+            . "`hfDate` AS `date`$assetSelect"
+            . self::HOST_DEVICE_FROM
+            . ([] === $where ? '' : ' WHERE ' . implode(' AND ', $where))
+            . ') AS `%s`';
+
+        return FOGManagerController::complex(
+            $request,
+            'firmwareDevices',
+            'id',
+            $columns,
+            "SELECT `%s` FROM $from %s %s %s",
+            "SELECT COUNT(`%s`) FROM $from %s",
+            "SELECT COUNT(`%s`) FROM $from",
+            ($request['offeredOnly'] ?? '') === 'true' ? "`offered` <> ''" : null,
+            null,
+            $oneHost ? 'device' : 'host'
+        );
+    }
+    /**
+     * The By host grid: one row for each host, with its device counts.
+     *
+     * It starts at `hosts`, so a host that never reported firmware lists. A
+     * pending host lists only when it has reported. `updates` counts the
+     * devices with an offered release, so two releases for one device count
+     * once.
+     *
+     * Device, vendor, installed and offered hold no value: they let the
+     * search box and the Filter button find a host by one of its devices.
+     *
+     * @param string|null $scope   a WHERE fragment on `hosts`.`hostID` from
+     *                             RouteQuery::_requestScopeWhere(), or null
+     *                             for no limit
+     * @param array       $request the DataTables request
+     *
+     * @return array DataTables response
+     */
+    public static function hostGrid(?string $scope, array $request): array
+    {
+        $columns = self::_gridColumns([
+            'id', 'host', 'manufacturer', 'model', 'hardwareModel', 'policy',
+        ]);
+        $columns[] = ['db' => 'id', 'dt' => 'hostID'];
+        foreach (['devices', 'updates'] as $key) {
+            $columns[] = [
+                'db' => $key,
+                'dt' => $key,
+                'typeFrom' => ['hosts', 'hostID'],
+                'formatter' => static function ($count) {
+                    return (int)$count;
+                }
+            ];
+        }
+        $columns[] = [
+            'db' => 'updates',
+            'dt' => 'updatesText',
+            'nosearch' => true,
+            'formatter' => static function ($updates, $row) {
+                return self::_updatesText((int)$row['devices'], (int)$updates);
+            }
+        ];
+        $columns[] = self::REPORTED_COLUMN;
+        // An offer with no version is not an offered release.
+        $offers = self::OFFER_JOIN . " AND `foVersion` <> ''";
+        $reported = '`id` IN (SELECT `hfHostID` FROM `hostFirmware` WHERE (%s))';
+        foreach (['device' => 'hfName', 'vendor' => 'hfVendor', 'installed' => 'hfVersion'] as $key => $column) {
+            $columns[] = ['dt' => $key, 'sqlfilter' => [
+                'table' => 'hostFirmware',
+                'column' => $column,
+                'match' => $reported
+            ]];
+        }
+        $columns[] = ['dt' => 'offered', 'sqlfilter' => [
+            'table' => 'firmwareOffer',
+            'column' => 'foVersion',
+            'match' => '`id` IN (SELECT `hfHostID` FROM `hostFirmware` INNER JOIN '
+                . $offers . ' WHERE (%s))'
+        ]];
+        $assetSelect = self::_assetSelect($request, $columns);
+
+        // The scope is inside the derived table, as in hostDeviceGrid().
+        $from = '(SELECT `hosts`.`hostID` AS `id`, ' . self::_hostSelect() . ', '
+            . 'COALESCE(`reported`.`devices`, 0) AS `devices`, '
+            . 'COALESCE(`reported`.`updates`, 0) AS `updates`, '
+            . "`reported`.`date` AS `date`$assetSelect FROM `hosts`"
+            . Host::ASSET_JOINS
+            . ' LEFT JOIN (SELECT `hfHostID`, COUNT(DISTINCT `hfID`) AS `devices`, '
+            . 'COUNT(DISTINCT CASE WHEN `foID` IS NOT NULL THEN `hfID` END) AS `updates`, '
+            . 'MAX(`hfDate`) AS `date` FROM `hostFirmware` LEFT JOIN ' . $offers
+            . ' GROUP BY `hfHostID`) AS `reported` ON `reported`.`hfHostID` = `hosts`.`hostID`'
+            . ' WHERE (`hosts`.`hostPending` <> 1 OR `reported`.`hfHostID` IS NOT NULL)'
+            . (null === $scope ? '' : ' AND (' . str_replace('%', '%%', $scope) . ')')
+            . ') AS `%s`';
+
+        return FOGManagerController::complex(
+            $request,
+            'firmwareHosts',
+            'id',
+            $columns,
+            "SELECT `%s` FROM $from %s %s %s",
+            "SELECT COUNT(`%s`) FROM $from %s",
+            "SELECT COUNT(`%s`) FROM $from",
+            ($request['offeredOnly'] ?? '') === 'true' ? '`updates` > 0' : null,
+            null,
+            'host'
+        );
+    }
+    /**
+     * The text of the Updates cell of one host.
+     *
+     * It never says that a host is up to date: no offer can also mean that
+     * the update list was not read.
+     *
+     * @param int $devices how many devices the host reported
+     * @param int $updates how many of them have an offered release
+     *
+     * @return string
+     */
+    private static function _updatesText(int $devices, int $updates): string
+    {
+        if ($devices < 1) {
+            return _('No firmware report');
+        }
+        if ($updates < 1) {
+            return _('No update offered');
+        }
+        return sprintf(
+            ngettext('%d update offered', '%d updates offered', $updates),
+            $updates
+        );
+    }
+    /**
+     * Grid columns whose output key is also their SQL alias.
+     *
+     * @param array $keys the keys
+     *
+     * @return array
+     */
+    private static function _gridColumns(array $keys): array
+    {
+        return array_map(static function ($key) {
+            return ['db' => $key, 'dt' => $key];
+        }, $keys);
+    }
+    /**
+     * Adds the asset columns the request uses to a grid.
+     *
+     * The hardware model is not one of them: both grids always show it.
+     *
+     * @param array $request the DataTables request
+     * @param array $columns the grid columns, added to in place
+     *
+     * @return string the SELECT items, each with a leading comma
+     */
+    private static function _assetSelect(array $request, array &$columns): string
+    {
+        $select = '';
+        foreach (Host::assetGridColumns($request) as $column) {
+            if ($column['dt'] === 'hardwareModel') {
+                continue;
+            }
+            $select .= ", `{$column['db']}` AS `{$column['dt']}`";
+            $columns[] = ['db' => $column['dt'], 'dt' => $column['dt']];
+        }
+        return $select;
+    }
+    /**
+     * The SELECT items that describe the host, the same in both grids: host,
+     * manufacturer, model, hardwareModel and policy.
+     *
+     * @return string
+     */
+    private static function _hostSelect(): string
+    {
         $globalPolicy = self::mode();
         $policy = 'CASE `hwmFirmwarePolicy`';
         $labels = self::policyLabels();
@@ -846,32 +1049,10 @@ class FirmwareApproval extends FOGBase
         $blank = bin2hex(_('(blank)'));
         $hardwareModel = Host::ASSET_COLUMNS['hardwareModel'];
 
-        // Keep the scope inside the derived table so it restricts both counts
-        // as well as the data. The row id breaks ties between offered releases.
-        $from = "(SELECT CONCAT(`hfID`, ':', COALESCE(`foID`, 0)) AS `id`, "
-            . "`hfHostID` AS `hostID`, COALESCE(`hostName`, '') AS `host`, "
+        return "COALESCE(`hostName`, '') AS `host`, "
             . "COALESCE(NULLIF(TRIM(`iSysman`), ''), CONVERT(X'$blank' USING utf8mb4)) AS `manufacturer`, "
             . "COALESCE(NULLIF(TRIM(`iSysproduct`), ''), CONVERT(X'$blank' USING utf8mb4)) AS `model`, "
-            . "COALESCE(`$hardwareModel`, '') AS `hardwareModel`, "
-            . "`hfName` AS `device`, `hfVendor` AS `vendor`, `hfVersion` AS `installed`, "
-            . "COALESCE(`foVersion`, '') AS `offered`, $decision AS `decision`, "
-            . "`hfDate` AS `date`, $policy AS `policy`$assetSelect"
-            . self::HOST_DEVICE_FROM
-            . ($scope === null ? '' : ' WHERE (' . str_replace('%', '%%', $scope) . ')')
-            . ') AS `%s`';
-
-        return FOGManagerController::complex(
-            $request,
-            'firmwareDevices',
-            'id',
-            $columns,
-            "SELECT `%s` FROM $from %s %s %s",
-            "SELECT COUNT(`%s`) FROM $from %s",
-            "SELECT COUNT(`%s`) FROM $from",
-            ($request['offeredOnly'] ?? '') === 'true' ? "`offered` <> ''" : null,
-            null,
-            'host'
-        );
+            . "COALESCE(`$hardwareModel`, '') AS `hardwareModel`, $policy AS `policy`";
     }
 
     /**

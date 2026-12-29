@@ -122,7 +122,7 @@ class ImageEngineJob extends FOGBase
         return WimImport::guard(static function () use ($imageID, $engine, $token) {
             // Before the lock too: a job that runs holds it for long.
             self::_assertNotBusy(self::_jobOf($imageID));
-            ImageEngineChange::locked($imageID, $engine, $token, static function (Image $Image) use ($imageID, $token): void {
+            return ImageEngineChange::locked($imageID, $engine, $token, static function (Image $Image) use ($imageID, $token): array {
                 self::_assertNotBusy(self::_jobOf($imageID));
                 $look = ImageEngineChange::look($Image, true);
                 if (!$look['preview']['allowed']) {
@@ -135,11 +135,12 @@ class ImageEngineJob extends FOGBase
                 if (!hash_equals($look['preview']['token'], $token)) {
                     throw ImageEngineChange::changed();
                 }
-                self::$DB->retryTransaction(static function () use ($Image, $look, $token): void {
+                return self::$DB->retryTransaction(static function () use ($imageID, $Image, $look, $token): array {
                     self::_insert($Image, $look['folders'], $token);
+                    // Here, because another user can cancel right after it.
+                    return self::_view($imageID);
                 });
             });
-            return self::_view($imageID);
         }, self::LABEL);
     }
     /**
@@ -171,6 +172,8 @@ class ImageEngineJob extends FOGBase
      * place. A clean place that nobody asks any more stays clean: its node can
      * have another address, and the job would wait for the old one for ever.
      *
+     * As in the start, a user cannot delete on a node that they may not see.
+     *
      * The caller makes the four checks of request().
      *
      * @param int $imageID The image.
@@ -189,26 +192,28 @@ class ImageEngineJob extends FOGBase
                 throw ImageEngineChange::refuse(_('Another process writes the files of this image. Try again.'));
             }
             try {
-                self::$DB->retryTransaction(static function () use ($imageID, $Image): void {
+                return self::$DB->retryTransaction(static function () use ($imageID, $Image): array {
                     $job = self::_stopped($imageID, ' FOR UPDATE');
                     $places = $job['iejPlaces'];
                     // It reads the database only.
-                    $asked = ImageEngineChange::survey($Image)['keys'];
+                    $survey = ImageEngineChange::survey($Image);
                     foreach ($places as $key => $place) {
-                        if (self::PLACE_CLEAN === $place['state'] && in_array($key, $asked, true)) {
+                        if (self::PLACE_CLEAN === $place['state'] && in_array($key, $survey['keys'], true)) {
                             $places[$key]['state'] = self::PLACE_DELETE;
                         }
                     }
+                    self::_assertSeesData($imageID, $places, $survey['nodeIDs']);
                     self::_run(
                         'UPDATE `imageEngineJobs` SET `iejPlaces` = ?, `iejCleaned` = NULL, `iejReason` = NULL,'
                         . ' `iejState` = ?, `iejUpdated` = ? WHERE `iejID` = ?',
                         [self::_encode($places), self::QUEUED, self::storageNow(), $job['iejID']]
                     );
+                    // Here, because another user can cancel right after it.
+                    return self::_view($imageID);
                 });
             } finally {
                 $free();
             }
-            return self::_view($imageID);
         }, self::LABEL);
     }
     /**
@@ -554,7 +559,7 @@ class ImageEngineJob extends FOGBase
                 );
             case 'used':
                 return sprintf(
-                    _('Another image, or an image in Recently Deleted, needs %1$s on %2$s, so FOG did not delete it. Correct that, then retry.'),
+                    _('Another image, or an image in Recently Deleted, needs %1$s on %2$s, so FOG did not delete it. FOG also counts a path of another storage node, because two storage nodes can use the same folder. Correct that, then retry.'),
                     $what,
                     $node
                 );
@@ -715,7 +720,13 @@ class ImageEngineJob extends FOGBase
                     $code = 'data_back';
                     if (self::PLACE_CLEAN !== $was) {
                         // The text for 'new_data' has the admin remove them.
-                        $isNeeded = '' !== ImageEngineChange::userOf($Image, $asked['node'], $store, $folder, $binNeeds);
+                        try {
+                            $isNeeded = '' !== ImageEngineChange::userOf($Image, $asked['node'], $store, $folder, $binNeeds);
+                        } catch (\Exception $e) {
+                            // Nobody can tell, so nobody may remove them.
+                            self::logFault(sprintf('Engine change of image %d: %s', $job['iejImageID'], $e->getMessage()));
+                            $isNeeded = true;
+                        }
                         $code = $isNeeded ? 'used' : 'new_data';
                     }
                     $seen['stop'] = $seen['stop'] ?? self::_reason($code, $nodeID, $folder);
@@ -1394,6 +1405,40 @@ class ImageEngineJob extends FOGBase
         return (int)($row['age'] ?? 0) > self::BUSY_SECONDS
             ? _('FOG was deleting files of this image and has not finished. If the FOGFileDeleter service is stopped, start it.')
             : _('FOG deletes files of this image now. Try again in a minute.');
+    }
+    /**
+     * Refuses when the job would delete on a storage node that the user may
+     * not see. Two nodes can be one place, and then one of them is enough.
+     *
+     * The nodes that have the place now count: a node can have moved since the
+     * start. When none has it, the nodes of the start that still exist count.
+     *
+     * @param int     $imageID The image.
+     * @param array[] $places  The places of the job.
+     * @param array[] $now     The key of a place => the IDs of its nodes now.
+     *
+     * @throws \Exception 409
+     *
+     * @return void
+     */
+    private static function _assertSeesData(int $imageID, array $places, array $now): void
+    {
+        $known = array_map('intval', array_column(self::_rows('SELECT `ngmID` FROM `nfsGroupMembers`'), 'ngmID'));
+        $nodes = [];
+        foreach ($places as $key => $place) {
+            $nodeIDs = $now[$key] ?? array_intersect($place['nodeIDs'], $known);
+            if (self::PLACE_DELETE === $place['state'] && [] !== $nodeIDs) {
+                $nodes[] = $nodeIDs;
+            }
+        }
+        foreach ((new ImageArchiveManager())->forImage($imageID) as $row) {
+            $nodes[] = [$row['nodeID']];
+        }
+        foreach ($nodes as $nodeIDs) {
+            if ([] === array_filter($nodeIDs, [ImageEngineChange::class, 'mayNameNode'])) {
+                throw ImageEngineChange::refuse(ImageEngineChange::hiddenDataText());
+            }
+        }
     }
     /**
      * Reads the job of an image, when it is stopped.

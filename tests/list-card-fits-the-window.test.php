@@ -90,7 +90,7 @@ if ('' !== $sizer) {
 
     // The height must still be a window-relative budget. If this stops being
     // computed from innerHeight the checks above are measuring nothing.
-    if (!preg_match('#avail\s*=\s*window\.innerHeight\s*-\s*bodyRect\.top\s*-\s*belowBody#', $sizer)) {
+    if (!preg_match('#avail\s*=\s*window\.innerHeight\s*-\s*fogTopUnscrolled\(body\[0\]\)\s*-\s*belowBody#', $sizer)) {
         $fails[] = 'the available height is no longer window.innerHeight minus '
             . 'the body top minus belowBody: the reference checks above no '
             . 'longer describe what the code computes';

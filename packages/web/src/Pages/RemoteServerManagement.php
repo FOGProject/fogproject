@@ -35,13 +35,17 @@ use FOG\Net\FirmwareCache;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Service\RemoteHostSnapinApply;
+use FOG\Service\RemoteSnapinSource;
 use FOG\Service\RemoteApply;
 use FOG\Service\RemoteApplySchedule;
 use FOG\Service\RemotePull;
+use FOG\Service\RemoteSnapinPick;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
 use FOG\Util\SharedSettings;
+use FOG\Util\StoragePools;
 use FOG\Util\TokenIssueForm;
 use FOG\Util\UpdateInformation;
 
@@ -153,7 +157,7 @@ class RemoteServerManagement extends FOGPage
         $labelClass = 'col-sm-3 col-form-label';
         $groups = [];
         foreach ((array)Route::getIds('storagegroup') as $groupID) {
-            if (null !== RemotePull::localMaster((int)$groupID)) {
+            if (null !== self::_seenMaster((int)$groupID)) {
                 $names = Route::getIds('storagegroup', ['id' => $groupID], 'name');
                 $groups[(int)$groupID] = (string)array_shift($names);
             }
@@ -217,7 +221,23 @@ class RemoteServerManagement extends FOGPage
                     'schedule-enabled' => _('Enable scheduled Apply'),
                     'schedule-interval' => _('Interval in minutes'),
                     'schedule-hosts' => _('Hosts, MAC addresses, and inventory'),
+                    'schedule-snapins' => _('Host Snapin assignments'),
+                    'schedule-snapinChanges' => _('Snapin assignment changes'),
+                    'schedule-snapinPending' => _('Snapin assignments to review'),
+                    'schedule-snapinWithheld' => _('Hosts with Snapin assignments not shared'),
+                    'schedule-snapins-unsupported' => _('The source does not offer host Snapin assignments.'),
                     'apply-image-assignments' => _('Apply host image assignments'),
+                    'may-apply-host-snapins' => self::mayPost('remoteserver', 'applyhostsnapins')
+                        && Authorization::can('host.edit') && Authorization::can('snapin.view') ? '1' : '',
+                    'apply-host-snapins' => _('Apply host Snapin assignments'),
+                    'host-snapins-choose' => _('Choose a bound host'),
+                    'host-snapins-preview' => _('Preview assignments'),
+                    'host-snapins-add' => _('Add'),
+                    'host-snapins-remove' => _('Remove'),
+                    'host-snapins-enabled' => _('This enabled Snapin can run on this host with the next deployment. Confirm this assignment.'),
+                    'host-snapins-pending' => _('Some Snapins need a confirmed, unchanged local Pick before they can be assigned.'),
+                    'host-snapins-empty' => _('There are no changes to apply.'),
+                    'host-snapins-none' => _('The source shared no Snapin list of a host that is bound here.'),
                     'schedule-groups' => _('Groups'),
                     'schedule-group-ids' => _('Source group IDs'),
                     'schedule-group-help' => _('Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts.'),
@@ -233,6 +253,7 @@ class RemoteServerManagement extends FOGPage
                     'schedule-pending' => _('Pending'),
                     'schedule-missing' => _('No longer visible'),
                     'schedule-unshared' => _('Image assignments not shared'),
+                    'schedule-images-unsupported' => self::_imagesUnsupported(),
                     'schedule-state-off' => _('Off'),
                     'schedule-state-waiting' => _('Waiting'),
                     'schedule-state-due' => _('Due'),
@@ -278,6 +299,29 @@ class RemoteServerManagement extends FOGPage
                     // pickPost() and pullgroupPost() check.
                     'may-pull' => self::mayPost('remoteserver', 'pick')
                         && Authorization::can('image.create') ? '1' : '',
+                    'may-pick-snapin' => self::mayPost('remoteserver', 'picksnapin')
+                        && Authorization::can('snapin.create') ? '1' : '',
+                    'show-snapins' => _('Show source snapins'),
+                    'pick-snapin' => _('Pick snapin'),
+                    'snapin-file' => _('Local file name'),
+                    'snapin-kind' => _('Snapin type'),
+                    'normal-snapin' => _('Normal Snapin'),
+                    'snapin-pack' => _('Snapin Pack'),
+                    'snapin-run-with' => _('Run with'),
+                    'snapin-run-with-args' => _('Run with arguments'),
+                    'snapin-args' => _('Snapin arguments'),
+                    'snapin-os' => _('Operating system'),
+                    'snapin-any' => _('Any'),
+                    'snapin-choose' => _('Choose'),
+                    'snapin-close' => _('Close'),
+                    'snapin-no-args' => _('The source has arguments. Enter local values or confirm that none are needed.'),
+                    'snapin-next' => _('Next page'),
+                    'snapin-pick-queued' => _('Queued'),
+                    'snapin-pick-running' => _('Downloading'),
+                    'snapin-pick-cleanup' => _('Finishing'),
+                    'snapin-pick-complete' => _('Picked'),
+                    'snapin-pick-failed' => _('Failed'),
+                    'snapin-pick-changed' => _('Changed on the remote server. Delete the local snapin to pick it again.'),
                     'may-pull-group' => self::mayPost('remoteserver', 'pullgroup')
                         && Authorization::can('group.create')
                         && Authorization::can('host.create') ? '1' : '',
@@ -294,6 +338,7 @@ class RemoteServerManagement extends FOGPage
                     // The same buttons, while their list is open (#3042).
                     'hide-images' => _('Hide source images'),
                     'hide-groups' => _('Hide source groups'),
+                    'toggle-menu' => _('Toggle Dropdown'),
                     'test' => _('Test'),
                     'side-source' => _('On the source server'),
                     'side-here' => _('On this server'),
@@ -479,7 +524,9 @@ class RemoteServerManagement extends FOGPage
         echo '</div>';
     }
     /**
-     * Serves the servers as one JSON list. No token cipher is in it.
+     * Serves the servers as one JSON list. No token cipher is in it. A storage
+     * group that the user cannot see reads as none (#4174). An edit that sends
+     * no group keeps it.
      *
      * @return void
      */
@@ -492,12 +539,13 @@ class RemoteServerManagement extends FOGPage
         }
         $data = [];
         foreach (RemotePull::rows('SELECT * FROM `remoteServers` ORDER BY `rsName`') as $row) {
+            $groupID = self::_seenGroup((int)$row['rsStorageGroupID']);
             $data[] = [
                 'id' => (int)$row['rsID'],
                 'name' => (string)$row['rsName'],
                 'url' => (string)$row['rsURL'],
-                'groupID' => (int)$row['rsStorageGroupID'],
-                'group' => $groups[(int)$row['rsStorageGroupID']] ?? '',
+                'groupID' => $groupID,
+                'group' => $groups[$groupID] ?? '',
                 'receiveBandwidth' => (int)($row['rsReceiveBandwidth'] ?? 0),
                 'enabled' => (int)$row['rsEnabled'],
                 'peerApprovalPull' => Authorization::can('*') ? (int)($row['rsPeerApprovalPull'] ?? 0) : 0,
@@ -843,6 +891,45 @@ class RemoteServerManagement extends FOGPage
      *
      * @return void
      */
+    public function getRemoteSnapins()
+    {
+        header('Content-type: application/json');
+        try {
+            $peer = (int)self::requestParam('id', 0);
+            $after = max(0, (int)self::requestParam('after', 0));
+            echo json_encode(RemoteSnapinPick::catalog($peer, $after) + [
+                'picks' => RemoteSnapinPick::status($peer), 'groups' => RemoteSnapinPick::groups(),
+            ]);
+        } catch (\Exception $error) {
+            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The snapin catalog is unavailable.')) : $error, _('Remote snapins'));
+        }
+    }
+
+    public function pickSnapin()
+    {
+        $this->_postOnlyRefusal();
+    }
+
+    public function pickSnapinPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $fields = [];
+            foreach (['name', 'file', 'group', 'type', 'run', 'args', 'rwa', 'os', 'noArgs', 'sourceName', 'sourceHash'] as $field) {
+                $fields[$field] = self::requestParam($field, '');
+            }
+            $result = RemoteSnapinPick::queue(
+                (int)self::requestParam('id', 0),
+                (int)self::requestParam('source', 0),
+                $fields
+            );
+            self::_sendDone(_('Snapin pick status updated.'), _('Remote snapins'), $result);
+        } catch (\Exception $error) {
+            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The snapin pick could not be saved.')) : $error, _('Remote snapins'));
+        }
+    }
+
     public function getRemoteImages()
     {
         header('Content-type: application/json');
@@ -851,13 +938,19 @@ class RemoteServerManagement extends FOGPage
             $token = self::_readyToken($row);
             $listed = self::_list($row, $token);
             $links = [];
+            // A stored message can name the folder of the master node (#4174).
+            $isHidden = null !== StoragePools::hiddenGroup([(int)$row['rsStorageGroupID']]);
             foreach (RemotePull::rows(
                 'SELECT * FROM `remoteImages` WHERE `riRemoteServerID` = :s',
                 [':s' => (int)$row['rsID']]
             ) as $link) {
+                // Not empty: the page reads a paused pull from the message.
+                if ($isHidden && '' !== (string)$link['riMessage']) {
+                    $link['riMessage'] = _('Ask an administrator for the reason.');
+                }
                 $links[(int)$link['riRemoteImageID']] = $link;
             }
-            $master = RemotePull::localMaster((int)$row['rsStorageGroupID']);
+            $master = self::_seenMaster((int)$row['rsStorageGroupID']);
             $root = null === $master ? '' : ImagePull::rootOf($master);
             $data = [];
             foreach ($listed as $item) {
@@ -1088,7 +1181,9 @@ class RemoteServerManagement extends FOGPage
             $row = self::_serverRow((int)self::requestParam('id', 0));
             $name = trim((string)self::requestParam('name', (string)$row['rsName']));
             $url = rtrim(trim((string)self::requestParam('url', (string)$row['rsURL'])), '/');
-            $groupID = (int)self::requestParam('groupid', (int)$row['rsStorageGroupID']);
+            // The form sends an empty group when its list does not have the
+            // stored one: that is no change (#4165).
+            $groupID = (int)self::requestParam('groupid', 0) ?: (int)$row['rsStorageGroupID'];
             $enabled = (int)(1 === (int)self::requestParam('enabled', (int)$row['rsEnabled']));
             // Only a field that changed is checked: a server whose host no
             // longer resolves, or whose group is gone, can still be renamed
@@ -1497,7 +1592,8 @@ class RemoteServerManagement extends FOGPage
             }
             $row = self::_serverRow((int)self::requestParam('id', 0));
             $token = self::_readyToken($row);
-            $master = RemotePull::localMaster((int)$row['rsStorageGroupID']);
+            // Before the source is asked: a pick puts an image in this group.
+            $master = self::_seenMaster((int)$row['rsStorageGroupID']);
             if (null === $master) {
                 throw new \Exception(
                     _('The master node of the storage group is not on this machine.'),
@@ -1595,11 +1691,22 @@ class RemoteServerManagement extends FOGPage
                     // The recovery partition option (#3578) and the Fast
                     // Startup option (#3790) are copied here only. What a
                     // deploy does is a choice of the server that deploys, so
-                    // no later pull changes them.
-                    foreach (['wimRecovery', 'wimFastStartupOff'] as $key) {
-                        if (ImagingEngine::WIM === $Image->get('engine') && 1 === (int)($definition[$key] ?? 0)) {
+                    // no later pull changes them. Only a WIM image has a
+                    // recovery partition; both engines have the other (#4014).
+                    $options = ImagingEngine::WIM === $Image->get('engine')
+                        ? ['wimRecovery', 'wimFastStartupOff']
+                        : ['wimFastStartupOff'];
+                    foreach ($options as $key) {
+                        if (1 === (int)($definition[$key] ?? 0)) {
                             $Image->set($key, 1);
                         }
+                    }
+                    // The boot entry cleanup (#3989) too. A WIM deploy has
+                    // none. Any other value than 1 or 2 stays off here.
+                    if (ImagingEngine::PARTCLONE === $Image->get('engine')
+                        && in_array($definition['cleanBootEntries'] ?? 0, [1, '1', 2, '2'], true)
+                    ) {
+                        $Image->set('cleanBootEntries', (int)$definition['cleanBootEntries']);
                     }
                     if (!self::savePlainInsert($Image, _('Add image failed!'))) {
                         throw new \Exception(_('Add image failed!'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
@@ -1818,8 +1925,8 @@ class RemoteServerManagement extends FOGPage
                     }
                 }
             }
-            $groupID = (int)$row['rsStorageGroupID'];
-            $master = RemotePull::localMaster($groupID);
+            $groupID = self::_seenGroup((int)$row['rsStorageGroupID']);
+            $master = self::_seenMaster($groupID);
             if (null === $master) {
                 $add(
                     'fail',
@@ -2051,7 +2158,7 @@ class RemoteServerManagement extends FOGPage
         try {
             $row = self::_serverRow((int)self::requestParam('id', 0));
             self::_refuseWithout('storagenode.edit');
-            $master = RemotePull::localMaster((int)$row['rsStorageGroupID']);
+            $master = self::_seenMaster((int)$row['rsStorageGroupID']);
             if (null === $master) {
                 throw new \Exception(
                     _('The master node of the storage group is not on this machine.'),
@@ -2509,7 +2616,7 @@ class RemoteServerManagement extends FOGPage
         }
         $limit = self::niceDate('now')->modify('+365 days')->format('Y-m-d H:i:s');
         $cap = APIToken::expiryLimit();
-        if (null !== $cap && strtotime($cap) < strtotime($limit)) {
+        if (null !== $cap && APIToken::LIMIT_UNREAD !== $cap && strtotime($cap) < strtotime($limit)) {
             $limit = $cap;
         }
         $sites = self::_replicationSites();
@@ -2723,6 +2830,83 @@ class RemoteServerManagement extends FOGPage
         };
     }
 
+    public function applyhostsnapins()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** Read a preview or apply only the reviewed assignments of one host. */
+    public function applyhostsnapinsPost()
+    {
+        self::checkAuthAndCSRF();
+        set_time_limit(0);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-Type: application/json');
+        $title = _('Apply host Snapin assignments');
+        try {
+            RemoteHostSnapinApply::authorize();
+            $peer = (int)self::requestParam('id', 0);
+            $host = (int)self::requestParam('source', 0);
+            $review = (string)self::requestParam('review', '');
+            $confirmed = json_decode((string)self::requestParam('confirmed', '[]'), true);
+            if ($peer < 1 || $host < 0 || !is_array($confirmed) || ($review !== '' && !preg_match('/^[0-9a-f]{64}$/D', $review))) {
+                throw new \RuntimeException(_('The Snapin assignment request is invalid.'), 400);
+            }
+            $result = RemoteApplySchedule::withPeer($peer, static function (callable $held) use ($peer, $host, $review, $confirmed): array {
+                $row = self::_serverRow($peer);
+                $server = RemoteApply::expected($peer);
+                if ($server === '' || (int)$row['rsEnabled'] !== 1 || self::_stateOf($row) !== RemoteServer::STATE_READY) {
+                    throw new \RuntimeException(_('Apply a verified export from this pairing first.'), 409);
+                }
+                $token = self::_readyToken($row);
+                $records = RemoteHostSnapinApply::fetch(self::_applyReader($row, $token), $server);
+                if ($host === 0) {
+                    $withheld = RemoteHostSnapinApply::withheld($records, $server);
+                    return [
+                        'hosts' => RemoteHostSnapinApply::hosts($records),
+                        'withheld' => $withheld < 1 ? '' : sprintf(
+                            ngettext(
+                                'The source did not share the Snapin list of %d host. Check there that each Snapin of the host allows remote pull and has a hash, and check the token permissions.',
+                                'The source did not share the Snapin lists of %d hosts. Check there that each Snapin of these hosts allows remote pull and has a hash, and check the token permissions.',
+                                $withheld
+                            ),
+                            $withheld
+                        ),
+                    ];
+                }
+                if (!array_key_exists($host, $records) || $records[$host] === null) {
+                    throw new \RuntimeException(_('The source did not share the complete Snapin assignment list for this host.'), 409);
+                }
+                $record = $records[$host];
+                $source = new RemoteSnapinSource($row);
+                $catalog = RemoteHostSnapinApply::catalog([$source, 'catalog'], $record['assignments']);
+                $pair = self::_applyPairLock($peer, $row);
+                return RemoteHostSnapinApply::take(
+                    $peer,
+                    $server,
+                    $host,
+                    $record['origin'],
+                    $record['assignments'],
+                    $catalog,
+                    static function () use ($held, $pair): string {
+                        $held();
+                        return $pair();
+                    },
+                    $review,
+                    $confirmed
+                );
+            });
+            if (isset($result['applied'])) {
+                self::_sendDone(_('Host Snapin assignments applied.'), $title, $result);
+            }
+            static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
+        } catch (\Exception $error) {
+            self::sendFail($error, $title);
+        }
+    }
+
     /** @return void Read the paired source, then apply its complete export. */
     public function applyexportPost()
     {
@@ -2786,11 +2970,14 @@ class RemoteServerManagement extends FOGPage
                 Audit::markOutcome(Audit::ALLOWED, 'confirmed a new certificate for server ID ' . $snapshot['serverId']);
             }
             $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
+            if (!empty($result['imageAssignmentsUnsupported'])) {
+                $lines[] = self::_imagesUnsupported();
+            }
             if ($result['unshared'] > 0) {
                 $lines[] = sprintf(
                     ngettext(
-                        'The source did not share the image assignment of %d host. Check there that the image is enabled and allows remote pull, and check the token permissions.',
-                        'The source did not share the image assignment of %d hosts. Check there that the image is enabled and allows remote pull, and check the token permissions.',
+                        'The source did not share the image assignment of %d host. Check there that the image is enabled, allows remote pull, and is not a WIM edition image, and check the token permissions.',
+                        'The source did not share the image assignment of %d hosts. Check there that the image is enabled, allows remote pull, and is not a WIM edition image, and check the token permissions.',
                         $result['unshared']
                     ),
                     $result['unshared']
@@ -2830,6 +3017,12 @@ class RemoteServerManagement extends FOGPage
         }
     }
 
+    /** @return string The line of the report and of the schedule card. */
+    private static function _imagesUnsupported(): string
+    {
+        return _('The source server does not support image assignments. Update it to use this option.');
+    }
+
     /** @return never Schedule configuration is POST only. */
     public function saveapplyschedule()
     {
@@ -2856,6 +3049,7 @@ class RemoteServerManagement extends FOGPage
                     'interval' => $interval, 'site' => $site,
                     'hosts' => '1' === (string)self::requestParam('hosts', ''),
                     'imageAssignments' => '1' === (string)self::requestParam('imageAssignments', ''),
+                    'snapinAssignments' => '1' === (string)self::requestParam('snapinAssignments', ''),
                     'groups' => '1' === (string)self::requestParam('groups', ''),
                     'groupIds' => array_map(static fn (string $id) => filter_var($id, FILTER_VALIDATE_INT), $groups),
                 ]
@@ -3395,12 +3589,36 @@ class RemoteServerManagement extends FOGPage
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        if ($checkGroup && null === RemotePull::localMaster($groupID)) {
+        if ($checkGroup && null === self::_seenMaster($groupID)) {
             throw new \Exception(
                 _('The master node of this storage group is not on this machine.'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+    }
+    /**
+     * RemotePull::localMaster() for the user. A group that the user cannot see,
+     * or whose master node the user cannot see, reads as a missing one (#4165).
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return object|null
+     */
+    private static function _seenMaster(int $groupID)
+    {
+        return null === StoragePools::hiddenGroup([$groupID]) ? RemotePull::localMaster($groupID) : null;
+    }
+    /**
+     * The storage group, or 0 when the user cannot see it: a server whose group
+     * was deleted has none (#4174).
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int
+     */
+    private static function _seenGroup(int $groupID): int
+    {
+        return 'storagegroup' === (StoragePools::hiddenGroup([$groupID])[0] ?? '') ? 0 : $groupID;
     }
     /**
      * A request to a source: pinned to the confirmed pin, with the Bearer

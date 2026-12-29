@@ -55,7 +55,7 @@ fi
 mount -t tmpfs none /opt >/dev/null 2>&1 \
     || { echo "SKIP: could not place a tmpfs over /opt"; exit 0; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 PASS=0; FAIL=0
 ok()    { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
@@ -134,7 +134,7 @@ if [[ $hmac != "$want" ]]; then echo '{"error":"bad signature"}'; exit 0; fi
 case "$STUB_MODE" in
     refuse) echo '{"error":"no storage node is registered at this address"}'; exit 0 ;;
 esac
-d="$(mktemp -d)"
+d="$(mktemp -d)" || exit 1
 printf '%s' "$csr" | openssl base64 -d -A > "$d/req.csr"
 if [[ $STUB_MODE == mismatch ]]; then
     openssl req -new -newkey rsa:2048 -nodes -subj "/CN=other" -keyout "$d/o.key" -out "$d/req.csr" >/dev/null 2>&1
@@ -426,9 +426,45 @@ _installCertRenewalJob "$WORK/noderoot"; rc=$?
 check "$rc" "0" "(e) node: _installCertRenewalJob returns 0"
 grep -qx "ExecStart=$PKI/renewal-helper --zone web --if-due" "$WORK/noderoot/etc/systemd/system/fog-cert-renew.service" 2>/dev/null \
     && ok "(e) node: the daily job is installed" || bad "(e) node: no daily job"
-grep -q 'install .*-m 0644 \.\./packages/pki/node-cert-request\.sh' "$FUNCS" \
+grep -q '_installScript 0644 \.\./packages/pki/node-cert-request\.sh' "$FUNCS" \
     && ok "(e) the installer copies node-cert-request.sh next to renewal-helper" \
     || bad "(e) the installer does not copy node-cert-request.sh"
+
+# --- (i) Alpine: php84 and no plain php -----------------------------------------
+mkdir "$WORK/alpine"
+ln -s "$REALPHP" "$WORK/alpine/php84"
+ln -s "$REALPHP" "$WORK/alpine/php82"
+(
+    . "$LIB"
+    unset php_apk; PATH="$WORK/alpine"; hash -r
+    [[ $(_nodeCertPhp) == */php84 ]]
+) && ok "(i) with no plain php, the newest php8x is used" || bad "(i) php84 was not found"
+(
+    . "$LIB"
+    php_apk=82; PATH="$WORK/alpine"; hash -r
+    [[ $(_nodeCertPhp) == */php82 ]]
+) && ok "(i) the name that the installer chose comes first" || bad "(i) php_apk was not used"
+(
+    . "$LIB"
+    unset php_apk; DB_password="$TESTPW"
+    want="$(_nodeCertHmac web 'Zm9vL2Jhcis9')"
+    PATH="$WORK/alpine"; hash -r
+    [[ ${#want} -eq 64 && $(_nodeCertHmac web 'Zm9vL2Jhcis9') == "$want" ]]
+) && ok "(i) the HMAC is the same with php84" || bad "(i) no HMAC with php84"
+(
+    . "$LIB"
+    unset php_apk; PATH="$WORK/none"; hash -r
+    ! _nodeCertPhp
+) && ok "(i) no php at all is a failure" || bad "(i) no php at all gave a name"
+(
+    . "$FUNCS" >/dev/null 2>&1
+    unset php_apk; error_log=/dev/null
+    want="$(_fogHmacHex "$TESTPW" data)"
+    PATH="$WORK/alpine"; hash -r
+    [[ ${#want} -eq 64 && $(_fogHmacHex "$TESTPW" data) == "$want" ]]
+) && ok "(i) the installer signs the SSH key request with php84" || bad "(i) no SSH key signature with php84"
+grep -nE '(^|[^_"[:alnum:]])php +(-r|"\$script")|command -v php ' "$LIB" >/dev/null \
+    && bad "(i) the library still calls plain php" || ok "(i) the library never calls plain php"
 
 echo
 echo "passed: $PASS, failed: $FAIL"

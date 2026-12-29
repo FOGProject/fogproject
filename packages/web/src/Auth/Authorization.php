@@ -188,6 +188,10 @@ class Authorization extends FOGBase
         // Disk Health reads `hostDiskHealth`, the table behind the host's
         // own Disk Health tab, gated on host.view (#2354). Same reasoning.
         'disk_health' => 'host',
+        // Performance Report reads `hostPerfTests`, the table behind the
+        // host's own Performance tab, gated on host.view (#4090). Same
+        // reasoning.
+        'performance_report' => 'host',
         // Image Integrity reads `imageVerifications`, the table behind the
         // image's own Integrity tab, gated on image.view (#2429). Same
         // reasoning.
@@ -266,7 +270,7 @@ class Authorization extends FOGBase
         ],
         // The Firmware page (#2457, phase 3). Every sub is listed: without an
         // entry, _subToAction() maps a sub to firmware.view or firmware.edit,
-        // which no role can hold. Reading the page and its grid takes
+        // which no role can hold. Reading the page and its grids takes
         // host.view, as the Firmware tab does. approve, exclude and clear
         // take firmware.approve on both verbs, as requestpin maps to
         // task.task on both: one approval flashes the whole fleet.
@@ -275,6 +279,7 @@ class Authorization extends FOGBase
             'list' => 'host.view',
             'getfirmwarelist' => 'host.view',
             'gethostdevicelist' => 'host.view',
+            'gethostfirmwarelist' => 'host.view',
             'approve' => 'firmware.approve',
             'exclude' => 'firmware.approve',
             'clear' => 'firmware.approve',
@@ -295,11 +300,14 @@ class Authorization extends FOGBase
             'comparesharedsettings' => 'remoteserver.view',
             'applysharedsettings' => 'settings.edit',
             'getremoteimages' => 'remoteserver.view',
+            'getremotesnapins' => 'remoteserver.edit',
+            'picksnapin' => 'remoteserver.edit',
             'getremotegroups' => 'remoteserver.view',
             // Test reads only, as the lists do: same node.
             'testserver' => 'remoteserver.view',
             'pullgroup' => 'remoteserver.edit',
             'applyexport' => 'remoteserver.edit',
+            'applyhostsnapins' => 'remoteserver.edit',
             'saveapplyschedule' => 'remoteserver.edit',
             'bindexistinghost' => 'remoteserver.edit',
             'releaseboundhost' => 'remoteserver.edit',
@@ -395,6 +403,13 @@ class Authorization extends FOGBase
             'deleterule' => 'hardwaremodel.delete',
             'deletealias' => 'hardwaremodel.delete'
         ],
+        // The Shares tab of a storage node (#3818). Without this the POST
+        // resolves to storagenode.edit. The handler also asks for
+        // storagenode.view. The same permission on both verbs: a GET does
+        // nothing.
+        'storagenode' => [
+            'switchshare' => 'nodeshare.switch'
+        ],
         // The WinPE Boot Media page (#2914). Uploading a file is create (a
         // new set) or edit (a replaced file), so the subs that write take
         // the same verb a REST class would. Every sub the page adds is
@@ -403,12 +418,19 @@ class Authorization extends FOGBase
             '' => 'winpe.view',
             'list' => 'winpe.view',
             'getwinpelist' => 'winpe.view',
+            // The Overview page (#3842).
+            'overview' => 'winpe.view',
+            'overviewpane' => 'winpe.view',
+            'getoverview' => 'winpe.view',
+            'getoverviewmedia' => 'winpe.view',
             'add' => 'winpe.create',
+            'addmodal' => 'winpe.create',
             'edit' => [
                 'GET' => 'winpe.view',
                 'POST' => 'winpe.edit'
             ],
             'delete' => 'winpe.delete',
+            'deletemulti' => 'winpe.delete',
             // The box WIM imaging readiness and its button (#3670). The
             // button is POST only, anchored on the base method, and
             // wimturnonPost() also asks for storagenode.edit.
@@ -498,6 +520,13 @@ class Authorization extends FOGBase
             // base method. image.edit for the preview too, as for readwim.
             'enginepreview' => 'image.edit',
             'changeengine' => 'image.edit',
+            // The same for an image with data (#3643). A start and a retry
+            // delete its files, so both also ask for the other permission:
+            // changeenginePost() for image.delete, retryenginePost() for
+            // image.edit.
+            'retryengine' => 'image.delete',
+            'cancelengine' => 'image.edit',
+            'enginestatus' => 'image.view',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
             // restoring makes a new image; deleting removes history.
@@ -806,6 +835,8 @@ class Authorization extends FOGBase
         // new imagetransfer.pull node, and both answer 404 off /api/v1.
         'imagetransferlist' => 'imagetransfer.pull',
         'imagetransfergrant' => 'imagetransfer.pull',
+        'snapintransferlist' => 'snapintransfer.pull',
+        'snapintransfergrant' => 'snapintransfer.pull',
         'peerversioninformation' => 'imagetransfer.pull',
         'peerfirmwarecache' => 'imagetransfer.pull',
         'peersharedsettings' => 'imagetransfer.pull',
@@ -824,12 +855,24 @@ class Authorization extends FOGBase
         // it opens an SSH session to each storage node.
         'imageengine' => 'image.edit',
         'imageenginechange' => 'image.edit',
+        // An image with data (#3643). RouteImages also asks for the other of
+        // the two permissions, for a change with deleteData and for a retry.
+        'imageengineretry' => 'image.delete',
+        'imageenginecancel' => 'image.edit',
         // The archive tier (#2331, S3): list, restore as a new image, delete.
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',
         'imagegenerationdelete' => 'image.delete',
         // Protect or label a generation (S5).
         'imagegenerationupdate' => 'image.edit',
+        // Storage pools (#4095). The state signs in to the node, so it needs
+        // the edit permission. StoragePools also asks for full access to add
+        // and to remove a pool.
+        'storagepools' => 'storagenode.view',
+        'storagepoolstate' => 'storagenode.edit',
+        'storagepoolcreate' => 'storagenode.edit',
+        'storagepoolupdate' => 'storagenode.edit',
+        'storagepooldelete' => 'storagenode.edit',
         // Leases an external DHCP server pushes (forum 18347). Its own narrow
         // permission, so the account of a script on that server needs
         // nothing broader.
@@ -1236,6 +1279,7 @@ class Authorization extends FOGBase
             'role' => _('Roles'),
             'apitoken' => _('API Tokens (issue, disable and delete the API credentials of users)'),
             'storagenode' => _('Storage Nodes'),
+            'nodeshare' => _('Shares of Storage Nodes (turn on or off a share that was marked for the web page on the node)'),
             'storagegroup' => _('Storage Groups'),
             'syncpath' => _('Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)'),
             'ipxe' => _('iPXE Menu'),
@@ -1243,6 +1287,7 @@ class Authorization extends FOGBase
             'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
             'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
             'imagetransfer' => _('Image Transfer (pull image bytes to an independent FOG server)'),
+            'snapintransfer' => _('Snapin Transfer (pull snapin bytes to an independent FOG server)'),
             'agentpeer' => _('Agent enrollment checks for an explicitly paired FOG server'),
             'firmware' => _('Firmware (one approval flashes the whole fleet)'),
             'bootpin' => _('Image Boot PINs (read an issued PIN again)'),
@@ -1298,6 +1343,7 @@ class Authorization extends FOGBase
             'pki' => _('PKI'),
             // ADR 0067 D4: the counts are not narrowed to a site.
             'metrics.view' => _('View metrics (reads the totals of all sites)'),
+            'switch' => _('Turn on and off'),
             'start' => _('Start')
         ];
     }
@@ -1461,6 +1507,7 @@ class Authorization extends FOGBase
             // it, as for `software`: only a holder of '*' has it until an
             // administrator grants it.
             'imagetransfer' => ['pull'],
+            'snapintransfer' => ['pull'],
             'agentpeer' => ['read'],
             // Approve, exclude or clear a firmware release (#2457, phase 3).
             // One approval flashes the whole fleet, so it is its own grant.
@@ -1491,6 +1538,12 @@ class Authorization extends FOGBase
             // site.* permission on upgrade.
             'site' => ['view', 'create', 'edit', 'delete'],
             'storagenode' => ['view', 'create', 'edit', 'delete'],
+            // Turn a share that root marked on a node on or off (#3818, ADR
+            // 0068). "on" opens a folder to the network, so it is its own
+            // node, not an action of storagenode: a role that holds
+            // storagenode.* must not gain it on upgrade. No schema step seeds
+            // it: only a holder of '*' has it until an administrator grants it.
+            'nodeshare' => ['switch'],
             'storagegroup' => ['view', 'create', 'edit', 'delete'],
             'ipxe' => ['view', 'create', 'edit', 'delete'],
             // The post-download and post-init script editor (#2322). A script
@@ -2142,6 +2195,10 @@ class Authorization extends FOGBase
         $rawSub = (string)$sub;
         $node = strtolower(trim((string)$node));
         $sub = strtolower(trim((string)$sub));
+        // A request can name the handler itself (sub=approvePost). It needs
+        // the permission of the sub it handles (approve), not the default
+        // answer for a name that the maps below do not hold.
+        $sub = (string)preg_replace('/(?<=.)(?:ajax|post)+$/', '', $sub);
         // The shared grid can be opened with a supported view grant.
         if ('recyclebin' === $node && in_array($sub, ['', 'index', 'list', 'recyclebinlist'], true)) {
             foreach (\FOG\Items\RecycleBin::types() as $type) {
@@ -3247,7 +3304,8 @@ class Authorization extends FOGBase
         if (self::_isUnrestricted($userID) || self::_hasNoPrincipal($userID)) {
             return false;
         }
-        return null !== self::scopedObjectIDs($node, $userID)
+        return self::$pluginsUnread
+            || null !== self::scopedObjectIDs($node, $userID)
             || self::$HookManager->hasListeners('OBJECT_SCOPE_CHECK');
     }
     /**
@@ -3301,6 +3359,13 @@ class Authorization extends FOGBase
         // statements of who may see what.
         if (self::_hasNoPrincipal($userID)) {
             return true;
+        }
+        // A listener that would deny may be missing, so nothing is allowed.
+        // Requests that need a sign-in ended before this. A boot PIN and a
+        // content transfer name a user without one, and ask about one object.
+        // The list methods do not test this: no such request lists.
+        if (self::$pluginsUnread) {
+            return false;
         }
         if (null === $userID) {
             $userID = (
@@ -4424,16 +4489,13 @@ class Authorization extends FOGBase
             }
             $sql .= ' WHERE `uType` IN (' . implode(',', $names) . ')';
         }
-        $db = self::$DB->query(self::guardSql($sql), [], $params);
         // A failed read of the special user types counted them as
-        // administrators: refuse (#3351).
-        if ($db->error) {
-            self::refuseGuardUnreadable('users');
-        }
-        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // administrators (#3351), and a read that broke at the fetch counted
+        // as no users at all, so nobody was left to protect. _guardRows()
+        // looks after the fetch and refuses both.
+        $rows = self::_guardRows('users', $sql, $params);
         $ids = [];
-        // A failed fetch reads as no rows; see rolesHolding() (#2658).
-        foreach ($rows ?: [] as $row) {
+        foreach ($rows as $row) {
             $ids[] = (int)$row['uID'];
         }
         return $ids;

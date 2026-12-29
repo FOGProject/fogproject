@@ -31,7 +31,7 @@ UNINST="$REPO/lib/common/uninstall.sh"
 
 [[ -f $FUNCS && -f $UNINST ]] || { echo "ERROR: functions.sh or uninstall.sh not found" >&2; exit 1; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'command rm -rf "$WORK"' EXIT
 
 PASS=0
@@ -155,6 +155,11 @@ uninstall
 listed "$POOLS" "only the pools file: in the list"
 unlisted "$POOLS.inactive" "only the pools file: no inactive copy is named"
 gone "$POOLS" "only the pools file: removed"
+newserver reserved-only
+printf '%s\n# Reserved: %s fsid=2\n' "$MARKER" "$T/pool" > "$POOLS"
+uninstall
+finished "a file with only reserved IDs"
+gone "$POOLS" "a file with only reserved IDs: removed"
 newserver inactive
 poolfile "$MARKER" "$POOLS.inactive"
 uninstall
@@ -214,6 +219,36 @@ unlisted "$POOLS" "no pools: the list does not name them"
 poolfile "$MARKER" "$POOLS"
 uninstall
 is "$(grep -vxF "     $POOLS" "$OUT")" "$(cat "$T/without")" "a pools file adds its own line and nothing else"
+
+# --- 5. a busy NFSv4 alias blocks the real purge caller ------------------------
+newserver busy-alias
+poolfile "$MARKER" "$POOLS"
+mkdir "$T/images/.fog-pools-7"
+printf 'keep this image\n' > "$T/images/legacy-image"
+purgeimages=1
+_removePoolAliases() {
+    printf 'busy mount: %s7/dev\n' "$1" >&2
+    return 1
+}
+uninstall
+unset -f _removePoolAliases
+is "$rc" 1 "busy alias: uninstall stops"
+grep -Fq "$T/images/.fog-pools-7/dev" "$OUT" &&
+    ok "busy alias: the remaining mount is named" || bad "busy alias: no mount diagnostic"
+there "$T/images/legacy-image" "busy alias: purge deletes nothing from the image store"
+there "$T/pool/image" "busy alias: the pool source stays"
+there "$POOLS" "busy alias: the regular export file stays for retry"
+gone "$CALLS" "busy alias: uninstall stops before its final export reload"
+
+# A failed disk can leave a mount-table entry whose path cannot be opened.
+newserver dead-alias
+purgeimages=1
+printf 'keep this image\n' > "$T/images/legacy-image"
+_poolAliasMountTable() { printf '%s7\n' "$1"; }
+uninstall
+unset -f _poolAliasMountTable
+is "$rc" 1 "dead alias: uninstall stops even when it cannot see the mountpoint"
+there "$T/images/legacy-image" "dead alias: the mount-table guard blocks the purge"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1

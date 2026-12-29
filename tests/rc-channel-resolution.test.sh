@@ -81,7 +81,7 @@ done
 . "$root/lib/common/repoowner.sh"
 eval "$snippet"
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # A bare repository standing in for origin, and a working clone of it standing

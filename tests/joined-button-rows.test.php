@@ -52,16 +52,30 @@ $check(
 );
 
 // The Remote FOG Servers cards are drawn in the browser, and their click
-// handlers find the buttons by class.
+// handlers find the buttons by class. remote-server-buttons-js.test.sh draws them.
 $remote = (string)file_get_contents(
     "$web/management/js/fog/remoteserver/fog.remoteserver.list.js"
 );
-foreach (['show-groups', 'pull-firmware', 'edit', 'test-run'] as $name) {
+foreach ([
+    ['start', 'secondary', ['edit', 'test-run']],
+    ['end', 'primary', ['show-images', 'show-groups', 'show-snapins']],
+    ['end', 'secondary', ['pull-firmware', 'host-snapins']]
+] as [$side, $color, $names]) {
+    $handlers = [];
+    if (preg_match("/actionGroup\('$side', '$color', \[(.*?)\]\)/s", $remote, $group)) {
+        preg_match_all("/handler: 'remoteserver-([a-z-]+)'/", $group[1], $found);
+        $handlers = $found[1];
+    }
     $check(
-        "Remote FOG Servers: $name floats right and keeps its handler class",
-        false !== strpos($remote, "class=\"btn btn-secondary float-end remoteserver-$name\"")
+        "Remote FOG Servers: the $color group at the $side holds " . implode(', ', $names),
+        $names === $handlers
     );
 }
+$check(
+    'Remote FOG Servers: a group and a button alone both float, so the rule joins them',
+    false !== strpos($remote, "'<div class=\"btn-group float-' + side")
+        && false !== strpos($remote, "buttonOpen + ' float-' + side")
+);
 
 $css = (string)file_get_contents("$web/management/css/fog-default-ui.min.css");
 $check(
@@ -75,6 +89,14 @@ $check(
 $check(
     'the built stylesheet outlines two grays in one run',
     1 === preg_match('/:has\(>\s*\.btn-secondary[^{]*~\s*\.btn-secondary[^{]*\{[^}]*--bs-btn-bg:\s*transparent/', $css)
+);
+$check(
+    'the built stylesheet outlines the grays of two split buttons in one run, the first and the second',
+    1 === preg_match(
+        '/\.btn-group\.float-start:not\([^)]*\):has\(~[^{]*~\s*\.btn-group\.float-start[^{]*>\s*\.btn-secondary,'
+        . '[^{]*\)\s*~\s*\.btn-group\.float-start[^{]*\{[^}]*--bs-btn-bg:\s*transparent/',
+        $css
+    )
 );
 
 exit($failed > 0 ? 1 : 0);

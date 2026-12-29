@@ -102,6 +102,25 @@ class ImageChunker
      * @var string
      */
     const CHUNK_DIR = '.chunks';
+
+    // The installer reads this declaration from the shipped file.
+    public const POOL_ALIAS_PREFIX = '.fog-pools-';
+
+    /**
+     * Whether a file or directory path crosses the reserved NFS alias space.
+     *
+     * @param string $path Absolute or relative path.
+     * @return bool
+     */
+    public static function isPoolAliasPath(string $path): bool
+    {
+        foreach (explode('/', str_replace('\\', '/', $path)) as $part) {
+            if (0 === strpos($part, self::POOL_ALIAS_PREFIX)) {
+                return true;
+            }
+        }
+        return false;
+    }
     /**
      * The folder of the index files, below CHUNK_DIR.
      *
@@ -446,13 +465,14 @@ class ImageChunker
      * (a capture, a replication), so no index is written and the next pass
      * tries again. That is not an error.
      *
-     * @param string $imagePath The image path, relative to the root.
-     * @param string $file      The file, relative to the image folder.
+     * @param string        $imagePath The image path, relative to the root.
+     * @param string        $file      The file, relative to the image folder.
+     * @param callable|null $isCurrent The worker's final placement check.
      *
      * @return array|null The header; null on a refusal, an error, or a file
      *                    that changed during the read
      */
-    public function indexFile(string $imagePath, string $file): ?array
+    public function indexFile(string $imagePath, string $file, ?callable $isCurrent = null): ?array
     {
         $rel = self::_relPath($imagePath, $file);
         $realRoot = $this->_realRoot();
@@ -552,7 +572,15 @@ class ImageChunker
             }
             fclose($out);
             $out = null;
-            // The folders again, right before the rename.
+            if ($this->parentGone() || (null !== $isCurrent && !$isCurrent())) {
+                return null;
+            }
+            // The parent can take time to answer. Check the source and its
+            // index directory again before publishing the temporary file.
+            clearstatcache(true);
+            if ($this->_realRoot() !== $realRoot || $this->_imageStat($src) !== $before) {
+                return null;
+            }
             if (null === $this->_indexDir($rel['dirs'], false)
                 || !$this->_parentOk($idx)
             ) {
@@ -832,7 +860,7 @@ class ImageChunker
         }
         $names = [];
         while (false !== ($name = readdir($dh))) {
-            if ('.' !== $name && '..' !== $name) {
+            if ('.' !== $name && '..' !== $name && !self::isPoolAliasPath($name)) {
                 $names[] = $name;
             }
         }
@@ -920,7 +948,7 @@ class ImageChunker
             }
             $kept = [];
             foreach (explode('/', $text) as $part) {
-                if ('..' === $part) {
+                if ('..' === $part || self::isPoolAliasPath($part)) {
                     return null;
                 }
                 if ('' !== $part && '.' !== $part) {
@@ -952,7 +980,7 @@ class ImageChunker
     private function _realRoot(): ?string
     {
         $real = realpath($this->_root);
-        return false === $real || !is_dir($real) ? null : $real;
+        return false === $real || !is_dir($real) || self::isPoolAliasPath($real) ? null : $real;
     }
     /**
      * The size and mtime of an image file, after clearstatcache(). The file

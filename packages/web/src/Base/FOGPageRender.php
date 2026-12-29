@@ -105,6 +105,11 @@ trait FOGPageRender
      *                          bundle is outside the user's sites.
      *                          Presentation only: the server refuses the
      *                          add, remove and edit either way.
+     * @param bool   $allowAdd  whether the tab has "Add selected". False for a
+     *                          user who may see the rows and not change them,
+     *                          together with $allowRemove (#4043).
+     * @param string $action    the address the buttons post to; '' for the
+     *                          tab's own address on this node.
      *
      * @return void
      */
@@ -119,7 +124,9 @@ trait FOGPageRender
         $noun = '',
         $allowRemove = true,
         $assocHeader = '',
-        $locked = false
+        $locked = false,
+        $allowAdd = true,
+        $action = ''
     ) {
         $this->headerData = [
             $colHeader,
@@ -130,15 +137,16 @@ trait FOGPageRender
             ['width' => 16]
         ];
         $props = ' method="post" action="'
-            . self::makeTabUpdateURL(
-                $tabSlug,
-                $this->obj->get('id')
+            . (
+                '' !== $action
+                ? $action
+                : self::makeTabUpdateURL($tabSlug, $this->obj->get('id'))
             )
             . '" ';
 
         // A locked add carries data-add-locked, which only the assoc tab's
         // script reads, so a row selection does not enable the button again.
-        $buttons = self::makeButton(
+        $buttons = !$allowAdd ? '' : self::makeButton(
             "$tabSlug-send",
             _('Add selected'),
             $sendClass,
@@ -672,6 +680,36 @@ trait FOGPageRender
     }
 
     /**
+     * Lists one history tab's rows into Route's data, with the tab's own total.
+     *
+     * Route::listem() sets recordsTotal to every row the user can see, so a
+     * new host's tab said "filtered from 465 total entries" (#4078). The cap
+     * is the count for the same filter without the search. It can only lower
+     * the total.
+     *
+     * @param string $route  the Route resource to list (e.g. 'tasklog')
+     * @param array  $filter the tab's own filter, with no search in it
+     * @param bool   $assets true for the grid that also shows asset columns
+     *
+     * @return void
+     */
+    private function _listHistory($route, array $filter, bool $assets = false)
+    {
+        // true: the count ignores the request, so it has no search.
+        Route::count($route, $filter, true);
+        $total = (int)Route::$data['total'];
+        if ($assets) {
+            Route::listemGrid($route, $filter);
+        } else {
+            Route::listem($route, $filter);
+        }
+        Route::$data['recordsTotal'] = min(
+            (int)Route::$data['recordsTotal'],
+            $total
+        );
+    }
+
+    /**
      * Streams a Login/Image history datatable payload as JSON.
      *
      * Shared by the host and group Login/Image history AJAX endpoints, which
@@ -686,11 +724,11 @@ trait FOGPageRender
     protected function renderHistoryData($scope, $route, bool $assets = false)
     {
         header('Content-type: application/json');
-        if ($assets) {
-            Route::listemGrid($route, ['hostID' => $scope ?: [-1]]);
-        } else {
-            Route::listem($route, ['hostID' => $scope]);
-        }
+        $this->_listHistory(
+            $route,
+            ['hostID' => $assets ? ($scope ?: [-1]) : $scope],
+            $assets
+        );
         echo Route::getData();
         exit;
     }
@@ -732,12 +770,11 @@ trait FOGPageRender
             ));
         }
 
-        $where = ['jobID' => $snapinJobs, 'stateID' => $checkStates];
-        if ($assets) {
-            Route::listemGrid('snapintask', $where);
-        } else {
-            Route::listem('snapintask', $where);
-        }
+        $this->_listHistory(
+            'snapintask',
+            ['jobID' => $snapinJobs, 'stateID' => $checkStates],
+            $assets
+        );
 
         echo Route::getData();
         exit;
@@ -1536,7 +1573,7 @@ trait FOGPageRender
      * a tab-update form tag, a single card with the pre-rendered fields in the
      * body, and a footer holding the action buttons plus the delete modal.
      *
-     * @param string $idBase   id base (e.g. 'module' -> 'module-general-form')
+     * @param string $idBase   id base (e.g. 'site' -> 'site-general-form')
      * @param string $rendered pre-rendered form fields (self::formFields(...))
      * @param string $buttons  the footer action buttons markup
      * @param string $enctype  form enctype, default urlencoded
@@ -1854,25 +1891,27 @@ trait FOGPageRender
     }
 
     /**
-     * The one-click task buttons of a list, for the actionbox below the rows.
+     * The one-click tasks of a list, for makeActionGroup().
      *
-     * The host list and the group list both use it. Every button starts
-     * disabled; the list's script enables it for the ticked rows.
+     * The host, group and image lists use it. Every action starts disabled;
+     * the list's script enables it for the ticked rows.
      *
      * @param string $permission what the create behind the buttons needs,
      *                           'host.task' or 'group.task'
      * @param int[]  $typeIds    TaskType ids, in the order they should appear
+     * @param array  $hints      TaskType id => what to select, for a task that
+     *                           does not take every selection
      *
-     * @return string '' when the user may not task
+     * @return array empty when the user may not task
      */
-    protected static function quickTaskButtons($permission, array $typeIds)
+    protected static function quickTaskItems($permission, array $typeIds, array $hints = [])
     {
         // A user without it would be shown buttons that can only be refused.
         if (!Authorization::can($permission)) {
-            return '';
+            return [];
         }
 
-        $items = '';
+        $items = [];
         foreach ($typeIds as $typeId) {
             $TaskType = new TaskType($typeId);
             // A server whose taskTypes row was deleted simply loses that
@@ -1890,25 +1929,33 @@ trait FOGPageRender
             // exactly what the first cut of this did. The accordion above
             // reads properties because ITS objects come from
             // Route::getList(), which hands back plain decoded objects.
-            // Outline green, not solid. These sit touching Queue Task (solid
-            // btn-success) in one btn-group, and four touching solid greens
-            // read as one wide button. Outline keeps them in the tasking
-            // color family while each one-click task reads as its own
-            // button. Queue Task stays solid: gray would put it against the
-            // gray Edit groups beside it, the case its own comment avoids.
-            $items .= self::makeButton(
-                'quicktask-' . (int)$TaskType->get('id'),
-                '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
-                . '"></i> ' . \Initiator::e($TaskType->get('name')),
-                'btn btn-outline-success quicktask',
-                ' type="button" disabled="disabled"'
-                . ' data-type="' . (int)$TaskType->get('id') . '"'
-                . ' data-access="' . \Initiator::e($TaskType->get('access'))
-                . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
-            );
+            $items[] = [
+                'id' => 'quicktask-' . (int)$TaskType->get('id'),
+                'text' => '<i class="fas fa-fw fa-' . \Initiator::e($TaskType->get('icon'))
+                    . '"></i> ' . \Initiator::e($TaskType->get('name')),
+                'class' => 'quicktask',
+                'props' => 'disabled="disabled"'
+                    . ' data-type="' . (int)$TaskType->get('id') . '"'
+                    . ' data-access="' . \Initiator::e($TaskType->get('access'))
+                    . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
+                    . (isset($hints[$typeId]) ? ' data-hint="' . \Initiator::e($hints[$typeId]) . '"' : '')
+            ];
         }
 
         return $items;
+    }
+    /**
+     * The Queue Task action of a list, after its one-click tasks.
+     *
+     * @return array
+     */
+    protected static function queueTaskItem()
+    {
+        return [
+            'id' => 'queueTask',
+            'text' => '<i class="fas fa-fw fa-list-check"></i> ' . _('Queue Task'),
+            'props' => 'disabled'
+        ];
     }
 
     /**
@@ -2965,8 +3012,8 @@ trait FOGPageRender
      * form having wiped the page.
      *
      * @param string $slug  id prefix for the form and its fields
-     * @param string $start current lower bound, 'Y-m-d H:i:s'
-     * @param string $end   current upper bound, 'Y-m-d H:i:s'
+     * @param string $start current lower bound, FOG's clock, 'Y-m-d H:i:s'
+     * @param string $end   current upper bound, FOG's clock, 'Y-m-d H:i:s'
      * @param string $extra already-escaped markup for report-specific
      *                      controls, dropped in before the submit button
      *
@@ -3001,11 +3048,14 @@ trait FOGPageRender
                 \Initiator::e($slug),
                 \Initiator::e($key),
                 \Initiator::e($key),
+                // In the zone of the viewer, because ReportWindow reads it
+                // back in that zone.
                 // datetime-local wants the ISO 'T' separator; a space-
                 // separated value is simply ignored by the control, which
                 // then renders blank and posts nothing.
                 \Initiator::e(
-                    str_replace(' ', 'T', 'start' === $key ? $start : $end)
+                    self::toDisplay('start' === $key ? $start : $end)
+                        ->format('Y-m-d\TH:i:s')
                 )
             );
             echo '</div>';
@@ -3082,15 +3132,19 @@ trait FOGPageRender
      *                     bad news rather than progress. An optional `id`
      *                     is set (escaped) on the value's <h3>, so a live
      *                     page can update the number from script. A tile
-     *                     with no `id` renders exactly as before.
-     * @param int   $cols  bootstrap columns each tile occupies at md and up
+     *                     with no `id` renders exactly as before. An optional
+     *                     `href` (escaped here) makes the whole card a link:
+     *                     the label is the link, and stretched-link spreads
+     *                     its click area over the card.
+     * @param int   $cols bootstrap columns each tile occupies at md and up
      *
      * @return string
      */
     public static function renderStatTiles(array $tiles, $cols = 3)
     {
         ob_start();
-        echo '<div class="row">';
+        // row-gap-3: the tiles that wrap to a second row keep the gap of the cards.
+        echo '<div class="row row-gap-3">';
         foreach ($tiles as $tile) {
             $value = $tile['value'] ?? 0;
             $warn = !empty($tile['warn']) && (float)$value > 0;
@@ -3099,6 +3153,14 @@ trait FOGPageRender
             $idAttr = (isset($tile['id']) && '' !== (string)$tile['id'])
                 ? ' id="' . \Initiator::e((string)$tile['id']) . '"'
                 : '';
+            $label = \Initiator::e((string)($tile['label'] ?? ''));
+            if (isset($tile['href']) && '' !== (string)$tile['href']) {
+                $label = sprintf(
+                    '<a class="stretched-link" href="%s">%s</a>',
+                    \Initiator::e((string)$tile['href']),
+                    $label
+                );
+            }
             printf(
                 '<div class="col-sm-6 col-md-%d">'
                 . '<div class="card %s card-outline">'
@@ -3127,7 +3189,7 @@ trait FOGPageRender
                         )
                         : (string)$value
                 ),
-                \Initiator::e((string)($tile['label'] ?? ''))
+                $label
             );
         }
         echo '</div>';
@@ -3247,7 +3309,7 @@ trait FOGPageRender
             . ' data-selected="' . (int)$o['selected']
             . '" data-i18n="'
             . \Initiator::e((string)json_encode($o['i18n'])) . '">';
-        echo '<div class="row">';
+        echo '<div class="row row-gap-3">';
         // The list.
         echo '<div class="col-lg-3">';
         echo '<div class="card card-primary card-outline">';
@@ -3312,6 +3374,75 @@ trait FOGPageRender
         echo '</div>';
 
         return ob_get_clean();
+    }
+    /**
+     * The buttons that post to sub=itemswitch (#3843).
+     *
+     * $.itemSwitch() of fog.common.js reads the field, the value and the
+     * question from each button, so the text is translated here.
+     *
+     * A list draws one split button for each field, off until a row is
+     * selected: Enable with Disable in its menu, and Replicate on with Replicate
+     * off in its menu. An Overview gives
+     * the current values and gets one visible button for each field: the one
+     * that changes it. $.itemSwitchState() swaps the two after a refresh.
+     *
+     * @param string     $offText More text for the question before Disable.
+     * @param array|null $current null for a list, or field => current value.
+     *                            A field that is not in it gets no button.
+     * @param string     $node    The page that the buttons post to, for a page
+     *                            that shows the items of several pages. Each
+     *                            node gets its own IDs. Empty: this page.
+     *
+     * @return string
+     */
+    protected static function itemSwitchButtons($offText = '', $current = null, $node = '')
+    {
+        $question = _('No new copy starts. A copy that runs now can continue to its end. The files on the storage nodes stay.');
+        $html = '';
+        $main = [];
+        foreach (
+            [
+                ['isEnabled', 1, _('Enable'), ''],
+                ['isEnabled', 0, _('Disable'), trim($question . ' ' . $offText)],
+                ['toReplicate', 1, _('Replicate on'), ''],
+                ['toReplicate', 0, _('Replicate off'), $question]
+            ] as list($field, $value, $label, $confirm)
+        ) {
+            if (null !== $current && !isset($current[$field])) {
+                continue;
+            }
+            $id = ('' === $node ? '' : $node . '-') . 'itemswitch-' . $field . '-' . $value;
+            $props = 'data-field="' . $field . '" data-value="' . $value . '"'
+                . ('' === $node ? '' : ' data-node="' . $node . '"')
+                . ('' === $confirm ? '' : ' data-confirm="' . \Initiator::e($confirm) . '"');
+            if (null !== $current) {
+                $hidden = $value === (int)$current[$field];
+                $html .= self::makeButton(
+                    $id,
+                    $label,
+                    'btn btn-secondary float-start item-switch' . ($hidden ? ' d-none' : ''),
+                    'type="button" ' . $props
+                );
+                continue;
+            }
+            // The first value of a field is the button, the second its menu.
+            if (1 === $value) {
+                $main = [$id, $label, $props];
+                continue;
+            }
+            $html .= self::makeSplitButton(
+                $main[0],
+                $main[1],
+                [['id' => $id, 'text' => $label, 'props' => $props, 'class' => 'item-switch']],
+                'left',
+                'secondary',
+                $main[2] . ' disabled',
+                'disabled',
+                'item-switch'
+            );
+        }
+        return $html;
     }
     /**
      * One chart, with its data alongside it.

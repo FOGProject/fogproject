@@ -23,6 +23,7 @@ use FOG\Assign\InstalledSoftwareRemoval;
 use FOG\Assign\Resolver;
 use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
+use FOG\Audit\PerformanceStats;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
@@ -390,7 +391,7 @@ class HostManagement extends FOGPage
                 )
                 . '</div>';
         };
-        echo '<div class="row">';
+        echo '<div class="row row-gap-3">';
         // Offline hosts.
         echo '<div class="col-md-6">';
         echo '<div class="card card-primary card-outline">';
@@ -1061,21 +1062,21 @@ class HostManagement extends FOGPage
         // Approve posts to sub=pending, Delete selected to sub=deletemulti.
         $buttons = '';
         if (Authorization::can(
-            Authorization::resolvePagePermission('host', 'pending', true)
-        )) {
-            $buttons .= self::makeButton(
-                'approve',
-                _('Approve selected'),
-                'btn btn-primary float-end'
-            );
-        }
-        if (Authorization::can(
             Authorization::resolvePagePermission('host', 'deletemulti', true)
         )) {
             $buttons .= self::makeButton(
                 'delete',
                 _('Delete selected'),
                 'btn btn-danger float-start'
+            );
+        }
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'pending', true)
+        )) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-secondary float-start'
             );
         }
 
@@ -1248,22 +1249,17 @@ class HostManagement extends FOGPage
             Authorization::resolvePagePermission('host', 'pendingMacs', true)
         )) {
             $buttons .= self::makeButton(
-                'approve',
-                _('Approve selected'),
-                'btn btn-primary float-end'
-            );
-            // Select All can only select the page the browser holds; this
-            // approves every row matching the grid's filter, on the server.
-            $buttons .= self::makeButton(
-                'approveAll',
-                _('Approve all matching'),
-                'btn btn-secondary float-end'
-            );
-            $buttons .= self::makeButton(
                 'delete',
                 _('Delete selected'),
                 'btn btn-danger float-start'
             );
+            // Select All can only select the page the browser holds;
+            // approveAll approves every row matching the grid's filter, on
+            // the server, so it needs no ticked row.
+            $buttons .= self::makeActionGroup([
+                ['id' => 'approve', 'text' => _('Approve selected')],
+                ['id' => 'approveAll', 'text' => _('Approve all matching')]
+            ], 'left');
         }
 
         $modalApprovalBtns = self::makeButton(
@@ -1493,14 +1489,14 @@ class HostManagement extends FOGPage
         $buttons = '';
         if (self::mayPost('host', 'pendingAgents')) {
             $buttons .= self::makeButton(
-                'approve',
-                _('Approve selected'),
-                'btn btn-primary float-end'
-            );
-            $buttons .= self::makeButton(
                 'deny',
                 _('Deny selected'),
                 'btn btn-danger float-start'
+            );
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-secondary float-start'
             );
         }
 
@@ -1741,18 +1737,18 @@ class HostManagement extends FOGPage
         ];
 
         $buttons = '';
-        if (self::mayPost('host', 'createAgentToken')) {
-            $buttons .= self::makeButton(
-                'mint',
-                _('Create token'),
-                'btn btn-primary float-end'
-            );
-        }
         if (self::mayPost('host', 'deleteAgentTokens')) {
             $buttons .= self::makeButton(
                 'revoke',
                 _('Revoke selected'),
                 'btn btn-danger float-start'
+            );
+        }
+        if (self::mayPost('host', 'createAgentToken')) {
+            $buttons .= self::makeButton(
+                'mint',
+                _('Create token'),
+                'btn btn-primary float-end'
             );
         }
 
@@ -3955,13 +3951,19 @@ class HostManagement extends FOGPage
         );
 
         // MAC Address Table
-        // Two float-end siblings, not one group around both: the split button
-        // is a group itself, and the stylesheet joins siblings only. The first
-        // emitted lands rightmost.
-        $buttons = self::makeSplitButton(
-            'macaddress-table-update-image',
-            _('Mark selected image ignore'),
+        $buttons = self::makeButton(
+            'macaddress-table-delete',
+            _('Delete selected'),
+            'btn btn-danger float-start',
+            $props
+        );
+        $buttons .= self::makeActionGroup(
             [
+                [
+                    'id' => 'macaddress-table-update-image',
+                    'text' => _('Mark selected image ignore'),
+                    'props' => $props
+                ],
                 [
                     'id' => 'macaddress-table-update-unimage',
                     'text' => _('Unmark selected image ignore'),
@@ -3988,25 +3990,12 @@ class HostManagement extends FOGPage
                     'props' => $props
                 ]
             ],
-            'right',
-            'primary',
-            $props
+            'left'
         );
-        // Secondary, not primary: this sits immediately LEFT of the primary
-        // split button, and two blues touching read as one wide button. The
-        // split button acts on the selected rows and stays the primary;
-        // adding a new address supports it. Same relationship as "Create New
-        // X" sitting left of "Add selected" on association tabs.
         $buttons .= self::makeButton(
             'macaddress-add',
             _('Add New MAC Address'),
-            'btn btn-secondary float-end'
-        );
-        $buttons .= self::makeButton(
-            'macaddress-table-delete',
-            _('Delete selected'),
-            'btn btn-danger float-start',
-            $props
+            'btn btn-primary float-end'
         );
         $this->headerData = [
             _('MAC Address'),
@@ -7636,6 +7625,23 @@ class HostManagement extends FOGPage
             '<span id="host-perftest-empty" class="d-none">%s</span>',
             \Initiator::e(_('No performance tests have run for this host.'))
         );
+        // The report with the model of this host chosen (#4090). A host
+        // with an unknown model is not compared, so it gets no link.
+        $Inv = $this->obj->get('inventory');
+        $model = PerformanceStats::modelKey(
+            (int)$this->obj->get('hardwareModelID'),
+            (string)$Inv->get('sysman'),
+            (string)$Inv->get('sysproduct')
+        );
+        if ('' !== $model) {
+            printf(
+                '<p><a href="../management/index.php?node=report&sub=file'
+                . '&f=%s&model=%s">%s</a></p>',
+                rawurlencode(base64_encode('performance report')),
+                rawurlencode($model),
+                \Initiator::e(_('Compare with this model'))
+            );
+        }
         $this->renderHistoryTab(
             [
                 _('Date'),
@@ -9982,21 +9988,17 @@ class HostManagement extends FOGPage
         return $html . '</select>';
     }
     /**
-     * The Set hardware model button and its modal for the host list (#3205).
+     * The Set hardware model action and its modal for the host list (#3205).
      * Drawn only for a holder of host.edit, the verb the write needs.
      *
-     * @return array ['button' => string, 'modal' => string]
+     * @return array ['items' => array, 'modal' => string]
      */
     public function hardwareModelActions()
     {
         if (!Authorization::can('host.edit')) {
-            return ['button' => '', 'modal' => ''];
+            return ['items' => [], 'modal' => ''];
         }
-        $button = self::makeButton(
-            'setHardwareModel',
-            _('Set hardware model'),
-            'btn btn-secondary float-start'
-        );
+        $item = ['id' => 'setHardwareModel', 'text' => _('Set hardware model'), 'props' => 'disabled'];
         $modal = self::makeModal(
             'setHardwareModelModal',
             '<h4 class="card-title">' . _('Set hardware model')
@@ -10021,7 +10023,7 @@ class HostManagement extends FOGPage
             '',
             'secondary'
         );
-        return ['button' => $button, 'modal' => $modal];
+        return ['items' => [$item], 'modal' => $modal];
     }
     /**
      * Sets the hardware model of the selected hosts (#3205).
@@ -10567,7 +10569,7 @@ class HostManagement extends FOGPage
         echo '</div>';
     }
     /**
-     * The Mass Edit control for the host list: one button, one modal.
+     * The Mass Edit control for the host list: one action, one modal.
      *
      * Picked up by FOGPage::process() through method_exists, the same seam
      * queueTaskActions() uses, so the generic list toolbar does not learn a
@@ -10578,22 +10580,13 @@ class HostManagement extends FOGPage
      * several hundred host ids do not go in a query string. Rendering it
      * with the page would mean rendering it before anything is ticked.
      *
-     * @return array ['button' => string, 'modal' => string]
+     * @return array ['items' => array, 'modal' => string]
      */
     public static function massEditActions()
     {
-        // Left half of the toolbar, immediately right of "Delete selected".
-        // Both act ON the rows already ticked, which is the distinction the
-        // toolbar is split on -- the right-hand group brings something new
-        // into existence instead. Secondary rather than danger because it
-        // edits records rather than removing them, and deliberately not the
-        // green Queue Task shares a group with: this changes records, it
-        // does not start work on machines.
-        $button = self::makeButton(
-            'massEditSelected',
-            _('Mass edit'),
-            'btn btn-secondary float-start'
-        );
+        // The list calls it Edit: it is the first action of the button that
+        // holds everything that edits the ticked rows.
+        $item = ['id' => 'massEditSelected', 'text' => _('Edit'), 'props' => 'disabled'];
 
         $modal = self::makeModal(
             'massEditModal',
@@ -10617,11 +10610,11 @@ class HostManagement extends FOGPage
             'modal-lg'
         );
 
-        return ['button' => $button, 'modal' => $modal];
+        return ['items' => [$item], 'modal' => $modal];
     }
 
     /**
-     * The Queue Task control for the host list: one button, one modal.
+     * The task actions for the host list, and the Queue Task modal.
      *
      * Called by FOGPage::process() when the page defines it, the same way
      * addModal() is picked up, so the generic list toolbar stays generic.
@@ -10635,7 +10628,7 @@ class HostManagement extends FOGPage
      * `ttIsAccess = 'group'`) and Capture only when exactly one is (it is
      * `ttIsAccess = 'host'`).
      *
-     * @return array ['button' => string, 'modal' => string]
+     * @return array ['items' => array, 'modal' => string]
      */
     public function queueTaskActions()
     {
@@ -10670,20 +10663,6 @@ class HostManagement extends FOGPage
             }
         );
 
-        // Green, not gray. Tasking is a genuinely different operation from
-        // the two edit actions beside it -- it starts work on machines
-        // rather than changing a record -- and the convention for that is
-        // btn-success, the same reason image replication's Resume Reload is
-        // green next to a blue Create. It also stops the toolbar reading as
-        // two identical gray buttons: the cluster is now
-        // [Queue Task (success)][Add to group (secondary)][Add (primary)],
-        // three distinguishable actions with the commit still rightmost.
-        $button = self::makeButton(
-            'queueTask',
-            _('Queue Task'),
-            'btn btn-success'
-        );
-
         $modal = self::queueTaskModal(
             _('Queue task on selected hosts')
             . '<span class="queue-task-name"></span>',
@@ -10697,9 +10676,8 @@ class HostManagement extends FOGPage
         );
 
         return [
-            'button' => $button,
-            'modal' => $modal,
-            'quick' => $this->_quickTaskItems()
+            'items' => array_merge($this->_quickTaskItems(), [self::queueTaskItem()]),
+            'modal' => $modal
         ];
     }
     /**
@@ -10878,15 +10856,19 @@ class HostManagement extends FOGPage
      * construction. 'host' shows only for one selected row (Capture),
      * 'group' only for two or more (Multi-Cast), 'both' for any (Deploy).
      *
-     * @return string
+     * @return array
      */
     private function _quickTaskItems()
     {
         // ?node=host&sub=deployMulti resolves to host.task
         // (Authorization::_subToAction maps the 'deploy' prefix).
-        return self::quickTaskButtons(
+        return self::quickTaskItems(
             'host.task',
-            [TaskType::DEPLOY, TaskType::CAPTURE, TaskType::MULTICAST]
+            [TaskType::DEPLOY, TaskType::CAPTURE, TaskType::MULTICAST],
+            [
+                TaskType::CAPTURE => _('Select one host only'),
+                TaskType::MULTICAST => _('Select two or more hosts')
+            ]
         );
     }
     /**

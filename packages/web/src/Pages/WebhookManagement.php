@@ -75,7 +75,7 @@ class WebhookManagement extends FOGPage
     {
         return [
             'v1' => _('API v1'),
-            'v2' => _('API v2 (preview)')
+            'v2' => _('API v2')
         ];
     }
     /**
@@ -188,7 +188,7 @@ class WebhookManagement extends FOGPage
                 . '>' . \Initiator::e($label) . '</option>';
         }
         $body .= '</select><small class="form-text text-muted">'
-            . _('The field names in the data FOG sends. API v2 is a preview and can change.')
+            . _('The field names in the data FOG sends.')
             . '</small></div></div>';
         $body .= '<div class="row mb-3"><div class="col-sm-9 offset-sm-3">'
             . '<div class="form-check">'
@@ -255,7 +255,7 @@ class WebhookManagement extends FOGPage
             []
         ];
 
-        // Destructive left, commit right, the primary is the rightmost.
+        // Left: what acts on the ticked rows, Delete first. Right: Create.
         $buttons = '';
         if ($mayDelete) {
             $buttons .= self::makeButton(
@@ -264,24 +264,25 @@ class WebhookManagement extends FOGPage
                 'btn btn-danger float-start'
             );
         }
+        // A holder of webhook.view without webhook.edit has no edit page, so
+        // the delivery log stays reachable here: read only, one endpoint,
+        // below the rows (rule R2). A holder of webhook.edit gets the log as
+        // the Deliveries tab of the edit page, so the button is not drawn for
+        // them.
+        if (!$mayEdit) {
+            $buttons .= self::makeButton(
+                'webhookViewDeliveries',
+                _('View deliveries'),
+                'btn btn-secondary float-start',
+                ' type="button" disabled="disabled" data-hint="'
+                    . \Initiator::e(_('Select one webhook')) . '"'
+            );
+        }
         if ($mayCreate) {
             $buttons .= self::makeButton(
                 'webhookCreate',
                 _('Create Webhook'),
                 'btn btn-primary float-end'
-            );
-        }
-        // A holder of webhook.view without webhook.edit has no edit page, so
-        // the delivery log stays reachable here: read only, one endpoint,
-        // below the rows (rule R2). A holder of webhook.edit gets the log as
-        // the Deliveries tab of the edit page, so the button is not drawn for
-        // them. The primary is the rightmost, so this one sits left of Create.
-        if (!$mayEdit) {
-            $buttons .= self::makeButton(
-                'webhookViewDeliveries',
-                _('View deliveries'),
-                'btn btn-secondary float-end',
-                ' type="button" disabled="disabled"'
             );
         }
 
@@ -638,9 +639,8 @@ class WebhookManagement extends FOGPage
             . self::makeButton(
                 'webhook-rotate',
                 _('Rotate secret'),
-                // A different operation, as Reset token is: warning, not the
-                // primary.
-                'btn btn-warning float-end'
+                // Amber: the old secret stops working after 24 hours.
+                'btn btn-warning float-start'
             )
             . '</div>';
         echo '</div>';
@@ -657,14 +657,13 @@ class WebhookManagement extends FOGPage
             . self::_deliveriesTable(true)
             // Below the rows (rule R2). The script keeps it off until a dead
             // or delivered delivery is selected.
-            . '<div class="clearfix mt-2">'
-            . self::makeButton(
+            . self::actionBox(self::makeButton(
                 'webhookRedeliverSelected',
                 _('Redeliver selected'),
-                'btn btn-primary float-end',
+                'btn btn-secondary float-start',
                 ' type="button" disabled="disabled"'
-            )
-            . '</div></div>';
+            ))
+            . '</div>';
         echo '</div>';
     }
     /**

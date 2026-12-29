@@ -428,6 +428,9 @@ $t->check(
     $doID > 0 && 1 === count($held) && 801 === (int)$held[0]['fdqStorageGroupID']
     && 1 === (int)$held[0]['fdqState'] && $doID === (int)$held[0]['fdqHoldDoID'] && 'Image' === $held[0]['fdqPathType']
 );
+$t->check('image 901: the held delete records the group node before deleting the image',
+    1 === $count("SELECT COUNT(*) FROM fileDeleteQueue q JOIN fileDeleteTargets t ON q.fdqID=t.fdtQueueID"
+        . " WHERE q.fdqHoldDoID=$doID AND q.fdqTargetsBound=1 AND t.fdtNodeID=8201 AND t.fdtPoolID IS NULL"));
 $t->check(
     'image 901: the image, its group link and its archive rows are gone; its hosts are cleared and its task canceled',
     0 === $count('SELECT COUNT(*) FROM images WHERE imageID=901')
@@ -451,6 +454,9 @@ $t->check(
 );
 $r = $page('restore', 'remitems[]=' . $doID);
 $status('image 901: restore', 200, $r);
+$t->check('image 901: restoring the image releases its queued deletion targets',
+    0 === $count("SELECT COUNT(*) FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID=t.fdtQueueID"
+        . " WHERE q.fdqPathName='u4img'"));
 $diff = [];
 foreach ($saved as $table => $where) {
     if ($rows($table, $where) !== $before[$table]) {
@@ -540,6 +546,41 @@ $t->check(
     && false !== strpos($r['body'], 'Snapin tasks and jobs that the delete canceled stay canceled.')
 );
 
+// --- A shared snapin or image comes back not shared (#3089) ----------------
+// The person who restores it did not choose to share it. The note is only for
+// one that was shared.
+$pdo->exec("INSERT INTO snapins (sID,sName,sFilePath,sAllowRemotePull) VALUES (954,'u4-remote','u4r.exe',1),(955,'u4-local','u4l.exe',0)");
+$pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID,imageOSID,imageAllowRemotePull)"
+    . " VALUES (908,'u4-remote','u4remote',1,1,1,1),(909,'u4-local','u4local',1,1,1,0)");
+$unshared = 'It is not shared with other FOG servers any more.';
+foreach (['snapin' => 955, 'image' => 909] as $type => $id) {
+    $status("$type $id: one that is not shared is deleted", 200, $pageDelete($type, $id, 'mass', 0));
+    $r = $page('restore', 'remitems[]=' . $entry($type, $id));
+    $status("$type $id: restore", 200, $r);
+    $t->check("$type $id: no note on sharing", false === strpos($r['body'], $unshared));
+}
+$pdo->exec("INSERT INTO snapinTransfers (sptTokenHash,sptSnapinID,sptNodeID,sptAPITokenID,sptHash,sptSize,sptExpires)"
+    . " VALUES ('u4',954,8201,1,'',0,'2099-01-01 00:00:00')");
+foreach (['snapin' => [954, 'snapins', 'sID', 'sAllowRemotePull'], 'image' => [908, 'images', 'imageID', 'imageAllowRemotePull']] as $type => [$id, $table, $key, $flag]) {
+    $status("$type $id: a shared one is deleted", 200, $pageDelete($type, $id, 'mass', 0));
+    $r = $page('restore', 'remitems[]=' . $entry($type, $id), ['BIN_GRANTS' => $type . '.create']);
+    $status("$type $id: a user with only $type.create restores it", 200, $r);
+    $t->check(
+        "$type $id: it is back, and it is not shared with other FOG servers",
+        1 === $count("SELECT COUNT(*) FROM $table WHERE $key=$id") && 0 === $count("SELECT $flag FROM $table WHERE $key=$id")
+    );
+    $t->check(
+        "$type $id: the answer does not call a transfer grant a sign-in credential (" . $r['body'] . ')',
+        false === strpos($r['body'], 'sign-in credential')
+    );
+    $label = 'snapin' === $type ? 'Allow remote snapin pull' : 'Allow remote pull';
+    $t->check(
+        "$type $id: the note says that it is not shared any more, and names the box",
+        false !== strpos($r['body'], $unshared . ' Turn on \"' . $label . '\" again')
+    );
+}
+$t->check('snapin 954: its transfer grant is gone', 0 === $count('SELECT COUNT(*) FROM snapinTransfers'));
+
 // --- Edge: a new image on the same path ------------------------------------
 $status('image 905: deleted with its files', 200, $pageDelete('image', 905));
 $pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID) VALUES (906,'u4-new','u4same',1,1)");
@@ -562,7 +603,7 @@ $pdo->exec("INSERT INTO nfsGroupMembers (ngmID,ngmMemberName,ngmGroupID,ngmRootP
     . "ngmIsEnabled,ngmHostname,ngmUser,ngmPass) VALUES "
     . "(8202,'u4-twin',802,'/images','/images/','/opt/fog/snapins/','0','192.0.2.20','fogproject','x'),"
     . "(8203,'u4-far',803,'/images','/images','/opt/fog/snapins','0','192.0.2.21','fogproject','x')");
-$nextID = 920;
+$nextID = 2000; // past the images and snapins of the fixtures
 /** Adds an image or a snapin with this path on this group, 0 for no row. */
 $add = static function ($type, $path, $group) use ($pdo, &$nextID) {
     $id = $nextID++;
@@ -604,19 +645,24 @@ $states = static function () use ($pdo) {
 };
 foreach (
     [
-        // label, type, path, the other path, its group, with files, kept
-        ['images, both with files', 'image', 'u4pair', 'u4pair', 801, 1, true],
-        ['images, the other with no file delete', 'image', 'u4pair', 'u4pair', 801, 0, true],
-        ['images, another spelling', 'image', 'u4pair', '/U4Pair//', 801, 0, true],
-        ['images, a folder inside it', 'image', 'u4pair', 'u4pair/sub', 801, 0, true],
-        ['images, a group at the same place', 'image', 'u4pair', 'u4pair', 802, 0, true],
-        ['images, a longer name', 'image', 'u4pair', 'u4pair2', 801, 0, false],
-        ['images, another place', 'image', 'u4pair', 'u4pair', 803, 0, false],
-        ['images, no group row is the lowest group', 'image', 'u4pair', 'u4pair', 0, 0, false],
-        ['snapins, both with files', 'snapin', 'u4pair.exe', 'u4pair.exe', 801, 1, true],
-        ['snapins, the other with no file delete', 'snapin', 'u4pair.exe', 'U4pair.exe', 801, 0, true],
-        ['snapins, a group at the same place', 'snapin', 'u4pair.exe', 'u4pair.exe', 802, 0, true],
-        ['snapins, another place', 'snapin', 'u4pair.exe', 'u4pair.exe', 803, 0, false]
+        // label, type, path, the other path, its group, with files, why it is kept or ''
+        ['images, both with files', 'image', 'u4pair', 'u4pair', 801, 1, 'still needs it.'],
+        ['images, the other with no file delete', 'image', 'u4pair', 'u4pair', 801, 0, 'still needs it.'],
+        ['images, another spelling', 'image', 'u4pair', '/U4Pair//', 801, 0, 'still needs it.'],
+        ['images, a folder inside it', 'image', 'u4pair', 'u4pair/sub', 801, 0, 'still needs it.'],
+        ['images, a group at the same place', 'image', 'u4pair', 'u4pair', 802, 0, 'still needs it.'],
+        ['images, a longer name', 'image', 'u4pair', 'u4pair2', 801, 0, ''],
+        // Nodes with two addresses can use one share (#4176).
+        ['images, another place', 'image', 'u4pair', 'u4pair', 803, 0, 'has the image path u4pair.'],
+        ['images, another place, both with files', 'image', 'u4pair', 'u4pair', 803, 1, 'has the image path u4pair.'],
+        ['images, a folder around it, another place', 'image', 'u4pair/sub', 'u4pair', 803, 0, 'has the image path u4pair.'],
+        ['images, no group row is the lowest group', 'image', 'u4pair', 'u4pair', 0, 0, 'has the image path u4pair.'],
+        ['snapins, both with files', 'snapin', 'u4pair.exe', 'u4pair.exe', 801, 1, 'still needs it.'],
+        ['snapins, the other with no file delete', 'snapin', 'u4pair.exe', 'U4pair.exe', 801, 0, 'still needs it.'],
+        ['snapins, a group at the same place', 'snapin', 'u4pair.exe', 'u4pair.exe', 802, 0, 'still needs it.'],
+        ['snapins, another place', 'snapin', 'u4pair.exe', 'U4pair.exe', 803, 0, 'names the file U4pair.exe.'],
+        ['snapins, another place, both with files', 'snapin', 'u4pair.exe', 'u4pair.exe', 803, 1, 'names the file u4pair.exe.'],
+        ['snapins, another name', 'snapin', 'u4pair.exe', 'sub/u4pair.exe', 803, 0, '']
     ] as list($label, $type, $path, $path2, $group2, $files2, $kept)
 ) {
     list($b, $run) = $pair($label, $type, $path, $path2, $group2, $files2);
@@ -629,7 +675,7 @@ foreach (
     $t->check(
         "$label: the files stay, the row waits, and the log names the entry (" . json_encode($run) . ')',
         [] === $run['deleted'] && '1' === (string)$states()[0]
-        && false !== strpos($run['log'], "u4-$type-$b (id $b) in Recently Deleted still needs it.")
+        && false !== strpos($run['log'], "u4-$type-$b (id $b) in Recently Deleted $kept")
     );
     $status("$label: purge the second", 200, $page('purge', 'remitems[]=' . $entry($type, $b)));
     $run = $deleter();
@@ -638,6 +684,32 @@ foreach (
         in_array($file, $run['deleted'], true) && ['4'] === array_values(array_unique(array_map('strval', $states())))
     );
 }
+// One item on two machines, with its files. Its own entry holds both rows, and
+// does not keep the files after the purge (#4176).
+$pdo->exec("UPDATE nfsGroupMembers SET ngmIsEnabled='1' WHERE ngmID=8203");
+foreach (['image' => ['u4own', '/images/'], 'snapin' => ['u4own.exe', '/opt/fog/snapins/']] as $type => list($path, $root)) {
+    $label = "$type on two machines";
+    $pdo->exec('DELETE FROM fileDeleteQueue');
+    $a = $add($type, $path, 801);
+    $pdo->exec('image' === $type
+        ? "INSERT INTO imageGroupAssoc (igaImageID,igaStorageGroupID,igaPrimary) VALUES ($a,803,0)"
+        : "INSERT INTO snapinGroupAssoc (sgaSnapinID,sgaStorageGroupID,sgaPrimary) VALUES ($a,803,0)");
+    $status("$label: the delete, with its files", 200, $pageDelete($type, $a));
+    $age();
+    $run = $deleter();
+    $t->check(
+        "$label: in Recently Deleted both rows are held (" . json_encode($run) . ')',
+        [] === $run['deleted'] && ['1', '1'] === array_map('strval', $states())
+    );
+    $status("$label: purge", 200, $page('purge', 'remitems[]=' . $entry($type, $a)));
+    $run = $deleter();
+    sort($run['deleted']);
+    $t->check(
+        "$label: after the purge the files go on both (" . json_encode($run) . ')',
+        ["192.0.2.20 $root$path", "192.0.2.21 $root$path"] === $run['deleted'] && ['4', '4'] === array_map('strval', $states())
+    );
+}
+$pdo->exec("UPDATE nfsGroupMembers SET ngmIsEnabled='0' WHERE ngmID=8203");
 // Its only storage group is gone: a restore puts it on the lowest group.
 $pdo->exec('UPDATE nfsGroupMembers SET ngmGroupID=1 WHERE ngmID=8202');
 list($b, $run) = $pair('images, its group is gone', 'image', 'u4pair', 'u4pair', 804, 0, 804);

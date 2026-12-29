@@ -17,7 +17,8 @@
  *    src/Managers, the ORM of the main server) is out of reach of this test;
  *  - a file with fewer NodeWrites::route() calls than its entry requires;
  *  - a manager method that writes and does not ask NodeWrites first
- *    (ImageVerificationManager, FileHashManager, SyncStateManager);
+ *    (ImageVerificationManager, ImageCopyWaitManager, FileHashManager,
+ *    SyncStateManager);
  *  - the TaskScheduler without its storage-node gate.
  * The test reads the source, so it proves the shape and not the path: a
  * dynamic table name would pass it. The behavior is pinned by
@@ -54,6 +55,8 @@ const MASTER_ONLY = [
     'web/src/Service/RemotePull.php' => 'remoteServers, remoteImages: the main server pulls',
     'web/src/Service/RemoteApply.php' => 'manual export apply: apply() refuses a storage node before opening its write transaction',
     'web/src/Service/RemoteApplySchedule.php' => 'scheduled export apply runs only on the main server',
+    'web/src/Service/RemoteHostSnapinApply.php' => 'manual host Snapin apply refuses storage nodes before opening the assignment transaction',
+    'web/src/Service/RemoteSnapinPick.php' => 'a manual pick and its worker publish only on the main server and local storage master',
     'web/src/Service/WebhookSender.php' => 'webhook tables: the main server sends',
 ];
 /**
@@ -84,23 +87,32 @@ const WIDENED = [
     'web/src/TaskHandling/FosProgress.php' => [2, false, 'FOS progress route (/fos/v1/task/progress), main server (web=)'],
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
-    'web/src/TaskHandling/TaskQueue.php' => [14, false, 'FOS check-in and check-out, main server (web=)'],
+    'web/src/TaskHandling/TaskQueue.php' => [18, false, 'FOS check-in and check-out on the main server (web=), including pending and decided firmware verification in the task log'],
     'web/src/Util/FirmwareAfterDeploy.php' => [3, false, 'the firmware task or schedule after a deploy, and its mark, from TaskQueue, TaskError and TaskScheduler, main server'],
+    'web/src/Util/FirmwareCompliance.php' => [3, false, 'the hardware model minimum writer refuses storage nodes before opening the audit transaction'],
+    'web/src/Util/FirmwareObservation.php' => [1, false, 'the task observation and its refusal, under a main-server task lock'],
     'web/src/Net/ContentToken.php' => [1, false, 'stores read, report and upload token hashes in hostinfo.php, main server'],
+    'web/src/Net/UploadToken.php' => [2, false, 'binds an upload token to an address and marks a later call in hostinfo.php, main server'],
+    'web/src/Net/SnapinTransfer.php' => [1, false, 'mint(): the API route that grants a snapin transfer, main server'],
     'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
     'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],
     'web/src/Net/NodeRegisterEndpoint.php' => [4, false, 'noderegister.php, main server'],
     'web/src/Net/NodeReportEndpoint.php' => [1, false, 'nodereport.php, main server'],
     'web/src/Net/NodeReportOps.php' => [8, false, 'nodereport.php, main server: the writes a node asks for'],
+    'web/src/Net/NodeShares.php' => [4, false, 'main server: nodereport.php, the storage node page, and the share worker, which sends a report on a node (#3818)'],
+    'web/src/Net/NodeSshHostKeys.php' => [1, false, 'main server: nodereport.php and maintenance/main_node_key.php (#3995)'],
+    'web/src/Net/SshKnownKeys.php' => [12, false, 'main server: FOGSSH and the storage node page. On a node at() reads no table and names no record, so check() and remember() write nothing (ADR 0070; tests/fogssh-host-key.test.php)'],
     'web/src/Net/NodeCreds.php' => [1, false, 'nodereport.php, main server: nodeCreds mints the ngmKey of the asking node (ADR 0063)'],
     'web/src/Boot/FosTlsPin.php' => [1, false, 'nodecert.php, main server: saves the pin of a node'],
     'web/src/Agent/Snapins.php' => [9, false, 'the agent API, main server; markInProgress() runs through ContentEndpoint snapinStart on a node'],
     // The rules that the services, the pages and the endpoints share.
+    'web/src/Util/CaptureFacts.php' => [1, false, 'record(): the FOS check-out of a capture, main server'],
+    'web/src/Util/SyncNow.php' => [5, false, 'main server: nodereport.php; the replicator and the verify service of a node send the signed operation syncNow (#3848)'],
     'web/src/Util/ImageSource.php' => [8, false, 'handBack() and handBackVerified(): the replicator of the main server (checked below); promote(), landed(), revert(): the FOS check-out and the pull, main server; confirmLanding(), usePrimaryCopy(): the web UI'],
     'web/src/Util/DeployPolicy.php' => [1, false, 'warnIfUnverified(): the task log line of a FOS check-in, main server; the multicast daemon passes no task'],
     'web/src/Util/ImageIntegrity.php' => [2, false, 'request(): the web UI and the REST API, main server'],
     'web/src/Util/ImageGenerations.php' => [4, false, 'restore(): the web UI and the REST API, main server'],
-    'web/src/Util/StoragePaths.php' => [3, false, 'a schema step, noderegister.php and the node maintenance script, main server'],
+    'web/src/Util/StoragePaths.php' => [11, false, 'schema, node registration and maintenance, queue target lifecycle on the main server; changePool() (its two updates count since they have backticks), changeDefault(), assignImage() and removePool() refuse a storage node'],
     'web/src/Util/StoredSecret.php' => [2, false, 'the sweep: the schema updater, plugin installs and the REST API, main server'],
     'web/src/Util/HardwareModelAssignment.php' => [1, false, 'the inventory reports of FOS and the agent API, main server'],
     'web/src/Util/WimImport.php' => [1, false, 'the image page and the API, main server'],
@@ -159,7 +171,7 @@ foreach ([
 }
 sort($files);
 $fail = [];
-$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(|(?:->|::)\s*(?:createImagePackage|addMAC|addPendMAC|addUnreservedMacs|addSnapin|setAD|taskCheckIn|expireTaskCheckin|leaveMulticastSession|recordState|recordStates)\s*\(/i';
+$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(|(?:->|::)\s*(?:createImagePackage|addMAC|addPendMAC|addUnreservedMacs|addSnapin|setAD|taskCheckIn|expireTaskCheckin|leaveMulticastSession|recordState|recordStates|addCapturedSize)\s*\(/i';
 // The methods of src/Items that save, as a write: the call is a write at its
 // call site, not only inside the model (which the scan does not read).
 $counts = [];
@@ -224,6 +236,7 @@ foreach (array_merge(array_keys(ROUTED), array_keys(MASTER_ONLY), array_keys(WID
 // The managers a node calls: each method that writes asks NodeWrites first.
 foreach ([
     'web/src/Managers/ImageVerificationManager.php',
+    'web/src/Managers/ImageCopyWaitManager.php',
     'web/src/Managers/FileHashManager.php',
     'web/src/Managers/SyncStateManager.php',
 ] as $short) {

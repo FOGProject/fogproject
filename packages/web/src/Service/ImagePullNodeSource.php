@@ -229,8 +229,8 @@ class ImagePullNodeSource implements ImagePullSource
     {
     }
     /**
-     * Nothing to write: the row of the node keeps its last result, and the
-     * log has the reason.
+     * Nothing to write here: the log has the reason. The row of the node keeps
+     * its last result, or has the refusal of ImagePull::showRefused().
      *
      * @param string $message Why, one line.
      *

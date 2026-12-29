@@ -152,6 +152,10 @@ if [[ -z ${FOG_packages} ]]; then
     # dead on every current release. FOG already knows how to drive Kea (GH-730).
     FOG_packages="${FOG_packages} kea kea-dhcp4"
 fi
+
+# Alpine splits the mount tooling into separate packages. Add it on every
+# run, including upgrades that reuse the saved package list.
+FOG_packages="$FOG_packages findmnt mount umount"
 [[ -z $packageinstaller ]] && packageinstaller="apk add"
 [[ -z $packagelist ]] && packagelist="apk info"
 # This was "apk update && apk upgrade". These are run as $packageupdater with
@@ -232,4 +236,7 @@ fi
 # what the Debian paths want, and the two must not be conflated.
 [[ -z $phpfpm ]] && phpfpm="php-fpm${php_apk}"
 [[ -z ${WEB_server_engine} ]] && WEB_server_engine="nginx"
-FOG_packages="${FOG_packages} ${WEB_server_engine}"
+# findmnt: BusyBox does not have it, and fog-pool-read names the disk of a
+# storage folder with it (#3995). Here and not in the list above, because an
+# upgrade reuses the recorded list.
+FOG_packages="${FOG_packages} findmnt ${WEB_server_engine}"

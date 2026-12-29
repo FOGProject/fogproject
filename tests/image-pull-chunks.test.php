@@ -56,6 +56,11 @@ require_once $script;
  */
 class ChunkPull extends ImagePull
 {
+    protected function copySpaceRefusal($node, int $imageID): ?array
+    {
+        return null;
+    }
+
     public function receiverRoot($node, int $imageID): string
     {
         return (string)$node->ftppath;
@@ -78,6 +83,15 @@ class ChunkPull extends ImagePull
     protected function remoteKeep(string $root): array
     {
         return [];
+    }
+    // Recently Deleted (#3834) needs a database: see
+    // tests/node-copy-keeps-deleted-items-db.test.php.
+    protected function folderRefusal($node, int $imageID, string $path, array $nested): ?string
+    {
+        return null;
+    }
+    protected function showRefused(int $imageID, int $nodeID, int $generation, ?string $why): void
+    {
     }
     protected function eligible(int $nodeID, int $imageID): bool
     {

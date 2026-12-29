@@ -585,7 +585,7 @@ if (false === strpos($replicator, "'createdBy' => Audit::MACHINE_ACTOR")) {
  *
  * A restore, delete or update request each writes one row at the web page
  * and at the API route, as the real user, with the permission the route
- * required. Listing writes none.
+ * required. Listing writes none. The changes of a storage pool are here too.
  */
 foreach ([
     ['packages/web/src/Pages/ImageManagement.php', 'public function restoregenerationPost(', 'restoreAuditRow('],
@@ -606,6 +606,22 @@ foreach ([
     // log names both engines.
     ['packages/web/src/Pages/ImageManagement.php', 'public function changeenginePost(', 'ImageEngineChange::auditRow('],
     ['packages/web/src/Router/Route.php', 'public static function imageEngineChange(', 'ImageEngineChange::auditRow('],
+    // The same for an image with data (#3643): the start, the retry and
+    // the cancel.
+    ['packages/web/src/Pages/ImageManagement.php', 'public function changeenginePost(', 'Audit::IMAGE_ENGINE_DELETE_REQUESTED'],
+    ['packages/web/src/Pages/ImageManagement.php', 'public function retryenginePost(', 'Audit::IMAGE_ENGINE_DELETE_RETRIED'],
+    ['packages/web/src/Pages/ImageManagement.php', 'public function cancelenginePost(', 'Audit::IMAGE_ENGINE_DELETE_CANCELED'],
+    ['packages/web/src/Router/Route.php', 'public static function imageEngineChange(', 'Audit::IMAGE_ENGINE_DELETE_REQUESTED'],
+    ['packages/web/src/Router/Route.php', 'public static function imageEngineRetry(', 'Audit::IMAGE_ENGINE_DELETE_RETRIED'],
+    ['packages/web/src/Router/Route.php', 'public static function imageEngineCancel(', 'Audit::IMAGE_ENGINE_DELETE_CANCELED'],
+    // The storage pools of a node (#4096): the three writing subs of the page
+    // call StoragePools, which writes the row in the same transaction.
+    ['packages/web/src/Pages/StorageNodeManagement.php', 'public function pooladdPost(', '$id', 'StoragePools::add('],
+    ['packages/web/src/Pages/StorageNodeManagement.php', 'public function pooleditPost(', '$id', 'StoragePools::edit('],
+    ['packages/web/src/Pages/StorageNodeManagement.php', 'public function poolremovePost(', '$id', 'StoragePools::remove('],
+    ['packages/web/src/Util/StoragePools.php', 'public static function add(', 'Audit::STORAGENODE_POOL_ADDED', 'self::_audit('],
+    ['packages/web/src/Util/StoragePools.php', 'public static function edit(', 'Audit::STORAGENODE_POOL_CHANGED', 'self::_audit('],
+    ['packages/web/src/Util/StoragePools.php', 'public static function remove(', 'Audit::STORAGENODE_POOL_REMOVED', 'self::_audit('],
 ] as $entry) {
     list($path, $sig, $row) = $entry;
     $recorder = isset($entry[3]) ? $entry[3] : 'Audit::record(';

@@ -19,7 +19,7 @@ use FOG\Util\ImagingEngine;
 /**
  * The fog.ini that iPXE injects into WinPE for a WIM task (#3029 phase 2).
  *
- * service/winpe/config.php serves it, with no login and no input. A WIM
+ * service/winpe/config.php serves it, with no login. A WIM
  * task's boot lines fetch it as `initrd -n fog.ini <url>`, so wimboot puts it
  * in X:\Windows\System32. It tells the FOG WinPE script where the server is
  * and how to pin it:
@@ -29,12 +29,19 @@ use FOG\Util\ImagingEngine;
  *     pin=<base64 SHA-256 of the SubjectPublicKeyInfo>
  *     protocol=1
  *     ip=<the address this request arrived on>
+ *     fogtoken=<the boot token this request posted>
  *
  * web and pin come from FosTlsPin::kernelWeb(), the function that builds
  * FOS's web= and fogpin= kernel arguments, so the two cannot drift. Every
  * tasked host's boot script already prints both in clear, and the file
- * holds no host, task or token data. ip= is the address iPXE just
+ * holds no host or task data. ip= is the address iPXE just
  * connected to (see body()).
+ *
+ * fogtoken= is the one input (#3576). A computer with no host record has a
+ * boot token for its task (BootToken), and fog.ini is the only file the
+ * server makes for each boot, so iPXE posts the token here and gets it back
+ * in the file. The token is not looked up and not logged: a caller learns
+ * nothing that it did not send. service/winpe/taskinfo.php checks it.
  *
  * Fails closed: when no https address with a pin can be given (no key, a
  * pin read that fails, two node rows with two pins), the answer is a 503
@@ -159,14 +166,19 @@ final class WinpeConfig
      * just connected to it. The pin, not the address, authenticates the
      * server. No ip= line when there is no valid address.
      *
-     * @param string $web  the web address the boot menu would give FOS
-     * @param array  $io   kernelWeb() seams: isLocal, localPin, nodePins
-     * @param string $addr the address the request arrived on, address()'s
-     *                     form
+     * fogtoken= is last, and only for a value postedToken() accepts. A
+     * refused body never has it.
+     *
+     * @param string $web   the web address the boot menu would give FOS
+     * @param array  $io    kernelWeb() seams: isLocal, localPin, nodePins
+     * @param string $addr  the address the request arrived on, address()'s
+     *                      form
+     * @param string $token the boot token the request posted, postedToken()'s
+     *                      form
      *
      * @return array [int status, string body]
      */
-    public static function body(string $web, array $io = [], string $addr = ''): array
+    public static function body(string $web, array $io = [], string $addr = '', string $token = ''): array
     {
         // LF line ends: every machine reply passes Initiator::sanitizeOutput(),
         // which keeps one whitespace character of a run, so a CRLF would
@@ -176,18 +188,38 @@ final class WinpeConfig
             return [503, "error=no https address with a TLS pin\n"];
         }
         $ip = self::address($addr);
+        $token = self::postedToken($token);
         return [
             200,
             "[fog]\n"
             . "web={$values['web']}\n"
             . "pin={$values['pin']}\n"
             . "protocol={$values['protocol']}\n"
-            . ('' === $ip ? '' : "ip=$ip\n"),
+            . ('' === $ip ? '' : "ip=$ip\n")
+            . ('' === $token ? '' : "fogtoken=$token\n"),
         ];
     }
 
     /**
-     * Answers service/winpe/config.php. It reads no request value.
+     * A posted boot token, or '' when the value is not exactly one.
+     *
+     * BootToken issues 64 lowercase hex characters. Nothing is trimmed and no
+     * case is changed, so what WinPE reads is what BootToken issued.
+     *
+     * @param mixed $raw the posted value; null when there is none, false for
+     *                   an array
+     *
+     * @return string
+     */
+    public static function postedToken($raw): string
+    {
+        return is_string($raw) && 1 === preg_match('/\A[0-9a-f]{64}\z/', $raw) ? $raw : '';
+    }
+
+    /**
+     * Answers service/winpe/config.php. The boot token of a POST is the only
+     * request value it reads. Not BootToken::posted(): that reads the URL
+     * too, and a token must never be in one.
      *
      * @return void
      */
@@ -198,7 +230,8 @@ final class WinpeConfig
         list($code, $body) = self::body(
             self::requestWeb(),
             [],
-            (string)($_SERVER['SERVER_ADDR'] ?? '')
+            (string)($_SERVER['SERVER_ADDR'] ?? ''),
+            self::postedToken(filter_input(INPUT_POST, 'fogtoken'))
         );
         http_response_code($code);
         header('Content-Type: text/plain; charset=utf-8');

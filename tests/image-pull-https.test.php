@@ -60,6 +60,11 @@ require_once $script;
  */
 class TestPull extends ImagePull
 {
+    protected function copySpaceRefusal($node, int $imageID): ?array
+    {
+        return null;
+    }
+
     public function receiverRoot($node, int $imageID): string
     {
         return (string)$node->ftppath;
@@ -97,6 +102,15 @@ class TestPull extends ImagePull
         // Later than any file the test writes, so _store keeps their rows. Not
         // self::$clock: real files get real ctimes, which pass a fixed clock.
         return PHP_INT_MAX;
+    }
+    // Recently Deleted (#3834) needs a database: see
+    // tests/node-copy-keeps-deleted-items-db.test.php.
+    protected function folderRefusal($node, int $imageID, string $path, array $nested): ?string
+    {
+        return null;
+    }
+    protected function showRefused(int $imageID, int $nodeID, int $generation, ?string $why): void
+    {
     }
     protected function eligible(int $nodeID, int $imageID): bool
     {

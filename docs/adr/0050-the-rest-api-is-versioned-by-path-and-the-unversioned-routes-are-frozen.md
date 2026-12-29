@@ -57,6 +57,322 @@ an exact match does not beat the other modes any more. The old sentence would
 make the frozen document false. A cursor sort on `order` is refused, because
 the column can be null.
 
+Amended 2026-12-27: **v2 is frozen.** See the next section.
+
+Amended 2026-12-27 (#4049): `dataState` of an image changes from boolean to
+integer in the v1 document and answer. It has three values. This breaks the
+rule of section 5 for v1, and the maintainer approved it on 2026-12-27: the
+column is new in 1.9, so no release has sent the field.
+
+Amended 2026-12-27: v2 lists the kernels and initrds of the FOS releases and the
+log files of a storage node. See "Three live lists".
+
+Amended 2026-12-28 (#4164): `POST /api/v2/images` refuses input that v2 accepted.
+The answer is a 422 on `storageGroupIds` when a plugin hides from the caller a
+storage group of the image, or the master node of its primary group. The same
+rule holds for the default group, when the body names none. This is a security
+fix: a caller could place an image on a storage node that the caller may not see.
+v1 and the unversioned route refuse it too. #4165 below gives their answers. The
+operation documents a 422 already, so the document does not change. The answer
+does not name the node. Approved by the maintainer on 2026-12-28.
+
+Amended 2026-12-28 (#4165): v1 and v2 refuse more writes that they accepted. Each
+one matters only when a plugin hides a record from the caller. It is a security
+correction that only refuses more. Approved by the maintainer on 2026-12-28, for
+v2 too, for exactly these writes:
+
+- move, add or import an image or a snapin into a hidden storage group;
+- remove one from a storage group when it would fall to a hidden default group;
+- restore one to a hidden default group;
+- delete a storage group when its images or snapins would fall to a hidden
+  default group.
+
+The rules:
+
+- A write that puts an image or a snapin in a storage group, or makes a group its
+  primary one, is refused when the caller cannot see that group or its master
+  node. It covers a create, an edit, the associations, the v1 bulk update, the
+  upload of a snapin, the restore of a copy, and an import. A create checks every
+  group that it names.
+- An item that loses its last group goes to the default group, so the rule covers
+  that too. It covers the delete of an association. The delete of a storage group
+  is refused with a 409 when it would move an item to a hidden default group. The
+  item can be hidden too, so the text names no item and gives no count.
+- A node that is disabled or deleted can make a hidden node the master of a group.
+  That is failover and not a choice of the user, so nothing is refused. A hidden
+  master node that is disabled refuses nothing either.
+- An image or a snapin that comes back from Recently Deleted to the groups it had
+  is not refused, also when a master node is hidden: that is no new place. It is
+  refused when none of its groups came back and the default group is hidden.
+- v1 answers a hidden group that the body names as a group that does not exist:
+  a 422 on `storagegroups` or `storagegroupID`. The unversioned routes answer their
+  400. When only the master node is hidden, or the body does not name the group,
+  both answer a 404 with the code `storage_pool.not_found`. A named group is
+  checked with the other lists of the body, before the write. So a second error
+  in the request does not tell a hidden group from a missing one. A bulk update
+  answers a hidden item as a missing one too.
+- v2 answers a 422 on `storageGroupIds`, or on `sourceImageId` of an image restore.
+- A v2 `PUT` can write twice, when another user changes the object at the same
+  time. The second write does not refuse a storage group: a hidden group that the
+  other user took away stays away. Another reference, such as the image of a host,
+  is still checked there, and can answer a 404 as before.
+
+Two more changes on v2 are not in the approval above. Approved by the maintainer
+on 2026-12-28.
+
+- An association cannot make a hidden group the primary one when the item is in
+  that group already. The answer is a 422 on `primary`. v2 accepted this.
+- A plugin can hide an object through `OBJECT_SCOPE_CHECK` alone. v2 refused such a
+  host, group, user, user group, task or image in a field already, with a 404. Only
+  the answer changes: it is the 422 of an ID that does not exist. v2 still accepts
+  such an object of another class, for example a snapin of a host.
+
+A write that does not change the groups still works. The user can still remove a
+visible group. When it was the primary one, another group of the item takes its
+place, also a hidden one. In the documents, only the text of some answers changes.
+
+Amended 2026-12-28 (#4143): a stored `Idempotency-Key` answer goes only to a
+caller with the same access. See the amendment below.
+
+Amended 2026-12-28 (#4158): after a committed change, a repeat with the same
+`Idempotency-Key` never runs the change again. See the next section.
+
+## Amended 2026-12-28 — a key stays after a change (#4158)
+
+A request can fail after its change was committed. The 5xx deleted the key, and
+a repeat ran the change again. These rules hold for the unversioned routes, v1
+and v2:
+
+- **After a committed change the answer is stored, whatever its status.** That
+  includes a 5xx, a 401, a 403 and a 404. The repeat gets it with
+  `Idempotent-Replayed: true`. The client reads the object, then uses a new key.
+- **A request that changed something and ended without an answer keeps its
+  key.** The repeat gets the 409 `idempotency.in_progress` for 24 hours. Its
+  text says that the first request still runs, or ended without an answer.
+- **When nothing was committed, the key is deleted, as before.** The client can
+  repeat the request with the same key.
+- **The database layer records the change.** `PDODB::sawStatement()` sees each
+  statement of a request that owns a key. A call in each handler was tried
+  first. It needed about 35 calls, and some were wrong.
+- **Rows that a refusal also writes do not count.**
+  `PDODB::UNWATCHED_TABLES` lists their tables. The names of events that FOG
+  records by itself do not count either. A request that creates such a name does.
+  A statement whose table is not clear counts as a change. A stored 5xx is safer
+  than a second run.
+- **Work that a failure undid still counts.** Examples are the session of a
+  failed multicast and a failed plugin install. The undo is more than one
+  statement and can be incomplete. A rollback of the database is complete, and
+  does not count.
+- **A lost connection during a write counts as a change.** So does a COMMIT that
+  fails. The server may have done the work.
+
+Changes outside the database (a file, a TFTP copy, a message to a host) are not
+recorded. No documented key or status code is removed.
+
+## Amended 2026-12-28 — a stored answer needs the same access (#4143)
+
+The key is read before the handler runs, so a check inside a handler did not
+guard a replay. A caller who lost a permission still got the stored answer.
+These rules hold for the unversioned routes, v1 and v2:
+
+- **The request hash covers the access of the caller.** That is the scope list
+  of the token, the permissions and the sites. After a change of one of them the key
+  answers 422 `idempotency.key_reused`, and nothing runs. When the access is
+  back, so is the answer. If the access cannot be read, the answer is a 503.
+- **The object of the path is checked again.** If the caller may not see it now,
+  the replay is the refusal of a new request.
+- **Three v2 creates also check the new object.** They are a boot PIN, an image
+  restore and a webhook. The replay is a 422 when the caller may not see the
+  object, and also when it was deleted. If it cannot be read, the answer is a
+  503.
+- **A row whose hash has no access answers 422.** The release that adds this rule
+  finds such rows for up to 24 hours. Their requests do not run again.
+- **A 401, a 403 or a 404 of a request that changed nothing is not stored.** The
+  caller can get the access later.
+
+This is a security fix. No documented key or status code is removed.
+
+## Amended 2026-12-27 — v2 is frozen
+
+The maintainer approved the freeze on 2026-12-27. Both conditions of the freeze
+rule are met: `tests/openapi-contract-v2.test.php` walks every operation of the
+v2 document, so every group that `V2Routes` names, and the maintainer approves.
+v2 is frozen from the commit that adds this section.
+
+Every v2 answer sends `FOG-API-Stability: stable`. `x-fog-stability` in the v2
+document and `apiVersions` in `system/status` say `stable` too. v1 stays
+supported beside it.
+
+### The change policy of a frozen v2
+
+For v2 this replaces the table of section 5.
+
+**Allowed without an approval:**
+
+- a new route;
+- a new optional request field or query parameter;
+- a new response field. The document leaves the schemas of answers open for it;
+- a new problem `code`, and a new optional header;
+- a new enum value. Every enum of v2 is open, and `info.description` says so. A
+  client, and each SDK, must accept a value it does not know;
+- a looser validation rule;
+- a server fix that makes v2 do what its document says;
+- a 5xx that becomes the documented 4xx.
+
+**Allowed as a document fix.** The document is wrong, and the server has always
+sent something else. An example is a field documented as a string that the
+server always sends as an integer. Correct the document to match the server,
+generate the SDKs again, and put it in the release notes. The wire does not
+change, so no client that reads the wire breaks.
+
+**Needs the approval of the maintainer.** It is recorded here as an amendment
+with the reason, and it gets a release note:
+
+- a change on the wire to fix a bug: the type of a field, the meaning of a
+  field, or a status code that a client may rely on. A status code that the
+  operation did not document is one too. Prefer a new field, and
+  deprecate the old one, when that fixes the bug;
+- a security fix that must refuse input v2 accepted, or hide a value it
+  answered. It cannot wait for a new version.
+
+**Needs a v3:**
+
+- removing a route or a field;
+- renaming a field;
+- a new required request field;
+- a stricter validation rule on existing input, but not the security fix above.
+
+### What holds the policy
+
+- `tests/openapi-versioned-frozen.test.php` compares the v1 and the v2 document
+  with a captured copy, and fails on a change that is not an addition. The
+  unversioned document had such a test, and v1 had none. A captured copy changes
+  only for an addition, or for a change this policy allows.
+- **An addition is frozen from the pull request that adds it.** The test also
+  fails while the captured copy does not hold it, so the capture is a part of the
+  addition and no step of a release. The copy is text with a line for each
+  operation and each field, so git merges the additions of two pull requests.
+- The test reads the document. A change on the wire that the document does not
+  show is for the contract walk and the review.
+- **A new writable field needs an entry in `V2Entity::ADDED`.** `PUT` names every
+  writable field, so a new one would break every client that sends a `PUT`. A
+  field with an entry can be left out and keeps its value. It does not help a
+  create: a new field that a `POST` must hold needs a v3. A plugin lists its
+  own fields as `v2Added` in `API_CLASS_POLICY`.
+
+### Plugins
+
+A plugin adds its routes only on a server where it is on, so the captured
+document of core has none. The freeze covers them in three parts:
+
+- **Core owns how `/ext/` works:** the paths, lists, errors, `PUT` and `ETag`.
+  The freeze of core covers it.
+- **fog-plugins owns the fields of the plugins in it.** They follow this policy. A
+  test there turns every plugin on, builds the document and compares the `/ext/`
+  part with a captured copy. The fields are frozen when that test merges, before
+  FOG 1.9 is released (FOGProject/fog-plugins#102).
+- **The author of another plugin owns its fields.** FOG cannot hold them.
+
+To capture the plugins in core was rejected: a plugin has its own releases, so
+each change of one would need a pull request here too.
+
+### Changed after the freeze, before the release
+
+FOG 1.9 is the first release with v2, so no released client used these. The
+maintainer approved each one:
+
+- **A client module is not made, renamed or deleted** (2026-12-27, #4044). The
+  modules are a fixed list in the code of FOG and of the client. A new row does
+  nothing, a rename breaks the settings of the module, and a delete drops its host
+  links. `/modules` keeps `GET`, `PUT` and `PATCH`, and only `isDefault` can
+  change. `/module-associations` and v1 do not change.
+- **`dataState` of an image and `diskSelect` of a task are a number** (2026-12-27,
+  #4049). They have the values 0, 1 and 2, and the document said boolean, so the
+  server answered a number for 2 that the document did not allow, and a client
+  could not write a 2 to `diskSelect`. `dataState` is a number in v1 too: its column is new in
+  1.9. `diskselect` of v1 is in FOG 1.8, so its type stays.
+
+A third field of that kind, `newest` of an image association, is on for 1 and 2.
+It is a boolean in v2, and the server now answers `true` for both. That makes v2
+do what its document says, so it needed no approval.
+
+**A `tinyint(1)` column is a boolean in v1 and v2. A column with more than two
+values must not be one.** `taskDiskSelect` is the one exception, because v1 has it
+in a release: `V2Entity::NUMBERS` makes it a number in v2.
+`tests/openapi-v2-names.test.php` stops a boolean field
+whose name says that it is a state, a mode or a choice.
+
+### Changed on the day of the freeze
+
+The review before the freeze found three breaks of the rules, which could not
+be corrected later:
+
+- Seven on or off fields were numbers or text, against "A flag is a boolean": `protected`
+  of an image and of a snapin, `isDefault` of a module, `isDebug` of a task and
+  `default` of a boot menu item, `success` and `failure` of an iPXE entry. They
+  are booleans now. `isDd` of a multicast
+  session is no flag: it holds the id of the image type.
+- The schema of each answer was closed, so a new field broke a client that checks
+  an answer. Only a request is closed now. A schema that both used has a copy
+  for the request, `<Name>Input`.
+- The Remote FOG puller refused an export with a field it did not know. It leaves
+  such a field out now.
+
+## Amended 2026-12-28 — a deploy that no storage node can serve is refused (#4172)
+
+Approved by the maintainer on 2026-12-28: version 2 refuses a deploy or a multicast
+(tasks and sessions) that no storage node can serve, because the pool is off or its
+disk is not mounted. The change policy of a frozen v2 needs the approval, because a
+status code changes that a client may rely on.
+
+| Request on `/api/v2` | Before | Now |
+|---|---|---|
+| `POST /hosts/{id}/tasks` and `POST /groups/{id}/tasks`, a deploy or a multicast deploy | 201 | 422 |
+| `POST /multicast-sessions`, and `PUT` or `PATCH` of one that changes its image | 201, 200 | 422 |
+
+- A node can serve only when this task may use it. For a multicast that is the master
+  of the storage group, because it sends. With a location it is a node inside the
+  limits of that location.
+- **Reason:** the task could never run. The computer started, and its boot refused the
+  task. The refusal now comes before a task is made or replaced.
+- Each of these operations documented a 422 already. The document does not change.
+- The unversioned routes and `/api/v1` answer 400 for the same refusal. It follows the
+  state of the server and not the input, and the status is documented already. Storage
+  pools are new in 1.9, so no request that works on a released version changes.
+
+**`DELETE /storagenode/{id}/pools/{poolID}` can answer 409 for one more reason:** the
+pool has the whole upload of a failed capture. Before, the pool was removed and the
+upload stayed on the disk, where nothing deleted it. The operation documented a 409
+already. Storage pools have no route on `/api/v2`. Nothing is deleted when it refuses.
+The approval above is not about this route.
+
+## Amended 2026-12-27 — Three live lists
+
+The maintainer asked for them. They are new routes and new problem codes, which
+the change policy of a frozen v2 allows. v1 does not change.
+
+- `GET /available-kernels` and `GET /available-initrds` list the files of the
+  newest 100 FOS releases. FOG reads them from GitHub and keeps them for 15
+  minutes. v1 reads its own list, as before.
+- `GET /storage-nodes/{id}/log-files` lists the log files of a node. It answers
+  their names and never their content. The node reports names only, so another
+  folder in a log directory can be in the list. An external node keeps no FOG
+  logs, so its list is empty.
+- **A live list has no table.** It takes `limit`, `cursor`, `filter`, `sort`
+  and `fields` as every list does, and the server applies them in memory. It has
+  no `GET` of one object and no `etag`.
+- **The key of a log file is `path`, not `id`.** A node gives no id, and the
+  path is what names the file.
+- **A source that does not answer gives a 503, never an empty list.** The codes
+  are `upstream.unavailable` and `storagenode.unavailable`.
+- Text sorts and compares without case. An accent counts, which it does not in a
+  list of a table. Two paths that differ only in case are two rows, and case
+  decides which one is first.
+- A filter with an unknown value of `architecture` or `type` is a 422. The other
+  fields whose values FOG names do the same.
+- The three lists need `settings.view`, as their v1 routes do. A node that the
+  caller cannot see answers 404.
+
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 
 This closes the open points of the v2 preview, amended below on the same day.
@@ -101,9 +417,13 @@ route that is not in it.
 | `POST /image/{id}/wim/editions` | `POST /images/{id}/actions/create-wim-edition` |
 | `GET /image/{id}/engine` | `POST /images/{id}/actions/preview-engine`. It asks the storage nodes if they hold data of the image, and the server stores no answer, so it is an action and not a resource |
 | `POST /image/{id}/engine` | `POST /images/{id}/actions/change-engine` |
+| `POST /image/{id}/engine/retry` | `POST /images/{id}/actions/retry-engine-change` |
+| `POST /image/{id}/engine/cancel` | `POST /images/{id}/actions/cancel-engine-change` |
 | `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
 | `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
-| `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract |
+| `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract. `apiVersions` stays on the public v1 route, because a client asks before it picks a version |
+| `/logfiles/{id}` | `GET /storage-nodes/{id}/log-files`. Added 2026-12-27 |
+| `/availablekernels`, `/availableinitrds` | `GET /available-kernels`, `GET /available-initrds`. They answer data and a GitHub URL, not HTML and links into the web interface. Added 2026-12-27 |
 
 **Covered by a v2 rule**
 
@@ -132,10 +452,9 @@ route that is not in it.
 | `/unisearch` | One search box over many classes. The answer holds translated labels, and plugins shape it for the page. A client filters the resource it wants |
 | `/settings/cache`, `/flush`, `/refresh` | A cache inside this PHP server. The contract is for any server, so it cannot name one |
 | `/bandwidth/{dev}` | A 0.2 second sample of one node's network card, for the dashboard. It is public on v1; v2 has no open route |
-| `/logfiles/{id}` | The files the log viewer page can open |
-| `/availablekernels`, `/availableinitrds` | A relay of GitHub releases that answers HTML and links into the web interface |
 | `/network/leases/import` | A push from a script on a DHCP server, with a size limit before the parse. No API route reads the rows back |
 | `/{class}/export`, `/{class}/import` | The CSV format of the web interface. v2 reads and writes the same objects as JSON |
+| `/storagenode/{id}/pools`, `/storagenode/{id}/pools/state`, `/storagenode/{id}/pools/{poolID}` | The storage pools are new (#3995), and their first step is v1 only (#4095) |
 | `/system/openapi/ui` | The v1 document in the form its page draws |
 | `/ext/*` routes a plugin registers | The plugin owns their format |
 
@@ -193,8 +512,12 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
   their answer encrypted by `SecretBox`, whose key file is not in the
   database, for the same 24 hours.
   - The same secret goes only to the same caller: the request hash also covers
-    the OAuth client id or the user id, and the scope list of the token.
-    Another client of the same user gets the 422 `idempotency.key_reused`.
+    the OAuth client id or the user id. Another client of the same user gets the
+    422 `idempotency.key_reused`.
+  - Amended 2026-12-28 (#4143): the request hash of every `POST` covers the
+    access of the caller, on every version. For example, the preview of an
+    engine change shows more to a caller with `image.delete`. A caller without
+    it does not get the stored answer. See the amendment of #4143 above.
   - A server with no key file answers 503 before the operation runs. An answer
     that cannot be sealed is not stored.
   - v1 still ignores the header on its routes that answer a secret.
@@ -324,9 +647,10 @@ data. The create of a host, an image or a snapin then stays one request.
   never lost to a declaration. If two defaults are equal, the first class by name
   keeps it, and the other gets its lowercased class name.
 - A field of a plugin follows `V2Name`. A run-together name has no word breaks to
-  find, so a plugin can declare `v2Fields`: the model's key and the same letters
-  with the breaks. A declaration that changes a letter is logged and not used,
-  because the name is not a translation.
+  find, so a plugin can declare `v2Fields`: the model's key and its v2 name. It is also
+  for a key that is spelled wrong (`userNamAttr` is `userNameAttr`), because the
+  freeze holds a wrong name until v3. A declaration that is not camelCase, or that
+  another field has, is logged and not used.
 
 ### The values of a field
 
@@ -334,11 +658,12 @@ The column of some fields holds a text that a client cannot read without the
 source. v2 answers a value that says what it is. The stored values do not
 change, and v1 answers them as before.
 
-- **A flag is a boolean.** `V2Entity::FLAGS` lists the text columns that hold
-  on or off. The empty text, `0` and `NULL` are `false`, and any other text is
+- **A flag is a boolean.** `V2Entity::FLAGS` lists the columns that hold on or
+  off and are no `tinyint(1)`. The empty text, `0` and `NULL` are `false`, and any other text is
   `true`. A write stores `1` or `0`, as the web form does. A filter finds every
   stored spelling of a value.
-- **A code has a name.** `V2Entity::NAMED` lists the fields.
+- **A code has a name.** `V2Entity::NAMED` lists the fields. A plugin declares its
+  own with `v2Values` in `API_CLASS_POLICY`.
 
   | Field | Stored | v2 |
   |---|---|---|
@@ -388,6 +713,8 @@ server, in any language, implements the v2 contract.
 date is decided. v2 adds no `Deprecation` header to a v1 answer.
 
 ### Stability
+
+Superseded 2026-12-27: v2 is frozen, see above. This was the state before.
 
 - v2 is a **preview**. Every v2 answer sends `FOG-API-Stability: preview`, and
   the v2 document sets `x-fog-stability: preview` in `info`.
@@ -496,8 +823,9 @@ server changes a body.
   `nfsLastMemberId`, `computerDn`.
 - A run-together v1 name is split at its words: `storagegroupID` is
   `storageGroupId`, `lastcheckin` is `lastCheckin`.
-- The name changes in case and word breaks only. It is not a translation of
-  the v1 name, so a reader can map one to the other.
+- The name of a core field changes in case and word breaks only. It is not a
+  translation of the v1 name, so a reader can map one to the other. A plugin can
+  declare a corrected name ("Plugin paths and names").
 - A list of ids of a related resource ends in `Ids`: `snapinIds`.
 - A path segment is the plural noun in kebab-case.
 - An enum value keeps its spelling, except in the two fields that "The values of
@@ -895,7 +1223,18 @@ the PHP error log.
 The OpenAPI document marks a deprecated operation, parameter or property
 with `deprecated: true`, and names its replacement in the description.
 
+**There is no `/api/latest`** (amended 2026-12-26, #4020). A script on such a
+path would get another contract on the day a new version is released, with no
+change of its own. A client asks instead: the public `system/status` and
+`system/info` answers list the versions in `apiVersions`, each with its
+stability (`stable` or `preview`; other values can be added).
+`ApiVersion::available()` is the list. It needs no login, but both routes
+redirect instead while the API is off or a schema update waits.
+
 ### 5. Breaking versus additive
+
+This is the table of v1. A frozen v2 has its own policy, see "The change policy
+of a frozen v2".
 
 | Additive (any 1.x release, no new version) | Breaking (needs `v2`) |
 |---|---|
@@ -1066,7 +1405,8 @@ shapes. The build fixed these points.
   422. An empty datetime operand is 422. A `date` column takes `YYYY-MM-DD`.
 - **Idempotency.** On v1 and v2 the request fingerprint carries the version. A key
   reused across the unversioned prefix and v1 is 422
-  `idempotency.key_reused`. An unversioned key keeps its old fingerprint. A
+  `idempotency.key_reused`. An unversioned fingerprint carries no version. Every
+  fingerprint covers the access of the caller (amended 2026-12-28, #4143). A
   replay of a create rebuilds `Location`.
 - **OpenAPI (P3-9).** The server serves two documents. The one under
   `/api/v1` has the v1 server only and the v1 schemas. It types a boolean

@@ -116,6 +116,29 @@ class UploadLimit
             : (new UploadException($error))->getMessage();
     }
     /**
+     * Is the server at fault for this upload error?
+     *
+     * The sender can fix a file that is too large, cut off or missing (400).
+     * For any other code the server could not store the file (500).
+     *
+     * @param int $error the $_FILES error code, not UPLOAD_ERR_OK
+     *
+     * @return bool
+     */
+    public static function isServerFault(int $error): bool
+    {
+        return !in_array(
+            $error,
+            [
+                UPLOAD_ERR_INI_SIZE,
+                UPLOAD_ERR_FORM_SIZE,
+                UPLOAD_ERR_PARTIAL,
+                UPLOAD_ERR_NO_FILE,
+            ],
+            true
+        );
+    }
+    /**
      * The "Max Size" line under a file field, or nothing when there is no
      * limit.
      *

@@ -114,7 +114,10 @@
 
   // Reload the settings body fragment after a save so derived values and any
   // server-side normalization are reflected, then restore the view state.
+  // Runs after a save. A notice above the page can ask for this setting, so
+  // the notices are checked again too.
   function reloadSettings() {
+    $.fogLoadNotices(true);
     $.get(contentUrl, function(html) {
       $('#settings-content').html(html);
       initSettings();

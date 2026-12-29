@@ -20,7 +20,10 @@
  *     pane request; selection matches id and kind) and `badgeClass` (one of
  *     text-bg-danger, text-bg-warning, text-bg-secondary; with the badge
  *     value 0 no badge shows).
- * The returned object has selectedId(), selectedKind() and filters().
+ * The returned object has selectedId(), selectedKind() and filters(). After the
+ * page changed an item, reload() loads the list and the open pane again, and
+ * select(id, kind) opens that item and loads the list again. When the item is not
+ * in the list, select() first clears the search and the filters that can hide it.
  *
  * Each page keeps its own pane code and its own poll. It passes onPane(id),
  * called after a pane's HTML is inserted, and uses the returned selectedId()
@@ -54,7 +57,9 @@
                 },
                 filters: function() {
                     return {};
-                }
+                },
+                reload: function() {},
+                select: function() {}
             };
         }
         var prefix = root.attr('id'),
@@ -338,7 +343,25 @@
             selectedKind: function() {
                 return selectedKind;
             },
-            filters: filterValues
+            filters: filterValues,
+            // loadList(true) keeps the scroll position of the list.
+            reload: function() {
+                loadList(true);
+                if (selectedId) {
+                    loadPane(selectedId);
+                }
+            },
+            select: function(id, kind) {
+                var shown = $('#' + prefix + '-list a[data-id="' + id + '"]').filter(function() {
+                    return ($(this).attr('data-kind') || '') === (kind || '');
+                });
+                if (!shown.length) {
+                    $('#' + prefix + '-search').val('');
+                    filterSelects().val('0');
+                }
+                selectItem(id, kind);
+                loadList(true);
+            }
         };
     };
 

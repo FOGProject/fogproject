@@ -190,7 +190,7 @@ $db->responder = static function ($sql) {
 };
 foreach (
     [
-        '_modules' => [(object)['id' => 1, 'name' => 'Snapinclient', 'isDefault' => 1]],
+        '_modules' => [(object)['id' => 1, 'name' => 'Snapinclient', 'shortName' => 'snapinclient', 'isDefault' => 1]],
         '_moduleName' => ['snapinclient' => 1],
         '_modNames' => ['snapinclient' => 'x']
     ] as $name => $value
@@ -242,7 +242,7 @@ $rows = [
     ['about', 'settings', 'FOGConfigurationPage', 'settings', [], 'id="settings-cache-flush"', ['settings.edit'], ['settings.view']],
     ['about', 'settings', 'FOGConfigurationPage', 'settings', [], 'id="settings-cache-refresh"', ['settings.edit'], ['settings.view']],
     ['about', 'settings', 'FOGConfigurationPage', 'settings', [], '<fieldset>', ['settings.edit'], ['settings.view']],
-    ['service', 'list', 'ServiceConfigurationPage', '_renderModuleTab', ['snapinclient', 'snapinclient', 'sc', 'X'], 'id="snapinclient-update"', ['service.edit'], ['service.view']],
+    ['service', 'list', 'ServiceConfigurationPage', '_renderModuleTab', ['snapinclient', 'sc', 'X'], 'id="snapinclient-update"', ['service.edit'], ['service.view']],
     ['network', 'netsettings', 'NetworkManagement', '_netSettingsView', [['DHCP_enabled' => 'yes', 'DHCP_engine' => 'kea'], [], [], ''], '<button type="submit"', ['settings.edit'], ['settings.view']],
     ['host', 'edit', 'HostManagement', '_legacyClientVouchPanel', [], 'id="approve-client"', ['host.edit'], ['host.view', 'host.create']],
 ];
@@ -400,18 +400,24 @@ foreach ([[['storagenode.view', 'storagenode.edit'], true], [['*'], false]] as l
 }
 
 // The sidebar offers no new storage node without full access, and the built
-// menu keeps Import, so the import post answers with the real reason.
+// menu keeps Import, so the import post answers with the real reason. With
+// full access Import is a part of the joined entry (#4220).
 foreach ([[['storagenode.view', 'storagenode.create'], false], [['*'], true]] as list($perms, $want)) {
     $as('storagenode', 'list', $perms);
     ob_start();
     FogTestHarness::callStatic('FOGPage', '_renderMenuNode', ['storagenode', ['Storage Nodes', 'fa']]);
     $html = ob_get_clean();
-    foreach (['add', 'import'] as $sub) {
-        $t->check(
-            implode(' ', $perms) . ": storage node menu $sub",
-            $want === (false !== strpos($html, "node=storagenode&sub=$sub\""))
-        );
-    }
+    $t->check(
+        implode(' ', $perms) . ': storage node menu add',
+        $want === (false !== strpos($html, 'node=storagenode&sub=add"'))
+    );
+    $t->check(
+        implode(' ', $perms) . ': storage node menu import, in the joined entry',
+        false !== strpos($html, 'node=storagenode&sub=export"')
+        && $want === (false !== strpos($html, '<p>Import & Export</p>'))
+        && $want === (false === strpos($html, '<p>Export Storage Node</p>'))
+        && false === strpos($html, 'node=storagenode&sub=import"')
+    );
     $t->check(
         implode(' ', $perms) . ': the built menu keeps Import',
         isset(FogTestHarness::callStatic('FOGPage', '_buildSubMenuItems', ['storagenode'])['import'])

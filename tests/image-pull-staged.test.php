@@ -139,6 +139,11 @@ PHP
  */
 class StagedPull extends ImagePull
 {
+    protected function copySpaceRefusal($node, int $imageID): ?array
+    {
+        return null;
+    }
+
     public function receiverRoot($node, int $imageID): string
     {
         return (string)$node->ftppath;
@@ -169,6 +174,15 @@ class StagedPull extends ImagePull
     {
         // A constant clock: pullNode() called alone has no pass start.
         return 0;
+    }
+    // Recently Deleted (#3834) needs a database: see
+    // tests/node-copy-keeps-deleted-items-db.test.php.
+    protected function folderRefusal($node, int $imageID, string $path, array $nested): ?string
+    {
+        return null;
+    }
+    protected function showRefused(int $imageID, int $nodeID, int $generation, ?string $why): void
+    {
     }
     protected function eligible(int $nodeID, int $imageID): bool
     {

@@ -45,6 +45,11 @@ final class ImagingEngine
     const WIM_COMPRESS_LEVELS = ['none', 'fast', 'max'];
     const WIM_COMPRESS_DEFAULT = 'max';
     /**
+     * Image::$cleanBootEntries (#3989): 0 is off, 1 removes dead UEFI boot
+     * entries, 2 also those of known systems on no connected disk.
+     */
+    const CLEAN_BOOT_ENTRIES = [0, 1, 2];
+    /**
      * The task types that a WIM image can run (taskRefusal()).
      */
     const WIM_TASKS = [TaskType::DEPLOY, TaskType::DEPLOY_NO_SNAPINS, TaskType::CAPTURE];
@@ -126,6 +131,25 @@ final class ImagingEngine
     }
 
     /**
+     * Validate an explicitly supplied boot entry cleanup (#3989). The API
+     * sends a number, a CSV file sends text.
+     *
+     * @param mixed $value The supplied value
+     *
+     * @return void
+     */
+    public static function assertCleanBootEntries($value): void
+    {
+        $texts = array_map('strval', self::CLEAN_BOOT_ENTRIES);
+        if (!in_array($value, array_merge(self::CLEAN_BOOT_ENTRIES, $texts), true)) {
+            throw new \InvalidArgumentException(
+                _('The boot entry cleanup must be 0, 1 or 2.'),
+                400
+            );
+        }
+    }
+
+    /**
      * Validate an explicitly supplied recovery partition option (#3578).
      * The API v1 sends a JSON boolean, a form and a CSV file send text.
      *
@@ -140,7 +164,8 @@ final class ImagingEngine
 
     /**
      * Validate an explicitly supplied Fast Startup option (#3790), as
-     * assertWimRecovery() does.
+     * assertWimRecovery() does. Both engines use it (#4014). The name keeps
+     * "wim" because the API field has it.
      *
      * @param mixed $value The supplied value
      *
@@ -274,11 +299,14 @@ final class ImagingEngine
      * the FOG WinPE script, which finds its task by the MAC of a registered
      * host, as FOS does (#3029 U5). So a WIM task is created only when the
      * boot menu can boot it: a unicast deploy or capture of a registered
-     * host, with no firmware-first step. The WinPE script asks for the target
-     * disk itself (#3575), so a disk menu is no reason to refuse. The boot
-     * menu asks this too (BootMenuBase::_winpeTaskRefusal()), so a task
-     * stored by any path is refused at boot with the same text. A unicast
-     * deploy of an edition (#3571) asks about the image that holds its file
+     * host, with no firmware-first step. The one other WIM task is the plain
+     * Deploy of a computer with no host record: its boot token is in fog.ini,
+     * and the script trades it for the task (#3576, ADR 0044). The WinPE
+     * script asks for the target disk itself (#3575), so a disk menu is no
+     * reason to refuse. The boot menu asks this too
+     * (BootMenuBase::_winpeTaskRefusal()), so a task stored by any path is
+     * refused at boot with the same text. A unicast deploy of an edition
+     * (#3571) asks about the image that holds its file
      * (WimEdition::forTask()). An edition that reaches this rule is refused
      * with the text of WimEdition, after the text for a multicast. An image of
      * either engine that waits for data takes only a capture (#3690).
@@ -295,6 +323,10 @@ final class ImagingEngine
      *                                  that has the type passes its
      *                                  isCapture(), which knows a custom
      *                                  type too. null reads the type id.
+     * @param bool      $bootToken      A new task with no host that its boot
+     *                                  token authorizes (#3576). It counts
+     *                                  only for TaskType::DEPLOY.
+     * @param int       $modelID        The host's current hardware model, or 0
      *
      * @return string An empty string when the task can be created
      */
@@ -304,7 +336,9 @@ final class ImagingEngine
         bool $multicast,
         bool $registeredHost,
         bool $firmwareFirst = false,
-        ?bool $capture = null
+        ?bool $capture = null,
+        bool $bootToken = false,
+        int $modelID = 0
     ): string {
         $capture = $capture ?? in_array($typeID, TaskType::CAPTURETASKS, true);
         if (!is_object($image) || self::WIM !== $image->get('engine')) {
@@ -319,13 +353,34 @@ final class ImagingEngine
         if (!in_array($typeID, self::WIM_TASKS, true)) {
             return _('WIM images support only deploy and capture tasks.');
         }
-        if (!$registeredHost) {
+        if (!$registeredHost && !($bootToken && TaskType::DEPLOY === $typeID)) {
             return _('A WIM task needs a registered host.');
         }
         if ($firmwareFirst) {
             return _('WIM tasks do not support firmware-first deploys.');
         }
+        if (!$capture) {
+            $firmware = self::wimFirmwareRefusal($modelID);
+            if ('' !== $firmware) {
+                return $firmware;
+            }
+        }
         return self::dataRefusal($image, $capture);
+    }
+
+    /**
+     * Why a WIM deployment cannot satisfy a model's firmware policy.
+     * WinPE has no pre-deployment firmware verification step.
+     *
+     * @param int $modelID the current hardware model, or 0 when unassigned
+     *
+     * @return string the refusal, or an empty string without a minimum
+     */
+    public static function wimFirmwareRefusal(int $modelID): string
+    {
+        return $modelID > 0 && FirmwareCompliance::NO_REQUIREMENT !== FirmwareCompliance::forModel($modelID, null)['status']
+            ? _('WinPE cannot verify the firmware minimums for this hardware model.')
+            : '';
     }
 
     /**
@@ -359,7 +414,9 @@ final class ImagingEngine
                 && $hostID === (int)$Task->get('hostID')
                 && '' === trim((string)$Task->get('tokenHash')),
             (bool)$Task->get('firmwareFirst'),
-            (bool)$TaskType->isCapture()
+            (bool)$TaskType->isCapture(),
+            false,
+            (int)$Host->get('hardwareModelID')
         );
         if ('' !== $reason) {
             return $reason;
@@ -381,6 +438,8 @@ final class ImagingEngine
      *                                  first
      * @param bool|null $capture        Whether the task captures, null reads
      *                                  the type id
+     * @param bool      $bootToken      As taskRefusal()
+     * @param int       $modelID        The host's current hardware model, or 0
      *
      * @return void
      */
@@ -390,7 +449,9 @@ final class ImagingEngine
         bool $multicast,
         bool $registeredHost,
         bool $firmwareFirst = false,
-        ?bool $capture = null
+        ?bool $capture = null,
+        bool $bootToken = false,
+        int $modelID = 0
     ): void {
         $reason = self::taskRefusal(
             $image,
@@ -398,8 +459,34 @@ final class ImagingEngine
             $multicast,
             $registeredHost,
             $firmwareFirst,
-            $capture
+            $capture,
+            $bootToken,
+            $modelID
         );
+        if ('' !== $reason) {
+            throw new \InvalidArgumentException($reason, 400);
+        }
+    }
+
+    /**
+     * Refuse to create a WIM task when no WinPE media can boot it (#3973).
+     *
+     * Not a part of taskRefusal(): a schedule can be saved before the media
+     * exists, and the boot menu makes its own test of the media.
+     *
+     * @param mixed $image The image that the task row names
+     *
+     * @throws \InvalidArgumentException code 400 when there is no media
+     * @throws \PDOException when the media cannot be read
+     *
+     * @return void
+     */
+    public static function assertWimMedia($image): void
+    {
+        if (!is_object($image) || self::WIM !== $image->get('engine')) {
+            return;
+        }
+        $reason = WimReadiness::mediaRefusal();
         if ('' !== $reason) {
             throw new \InvalidArgumentException($reason, 400);
         }
@@ -536,6 +623,11 @@ final class ImagingEngine
             // The offer below makes this test. The pin of this machine is a
             // TLS connection to itself, so it is read once.
             unset($tests['pin']);
+            // A pinned capture verifies the root and its SFTP alias on
+            // the node before upload staging is prepared.
+            if ((int)$Task->get('capturePathID') > 0) {
+                unset($tests['ftppath']);
+            }
         }
         foreach ($tests as $test) {
             $reason = $test();

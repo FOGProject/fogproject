@@ -591,7 +591,8 @@ else
     echo "   6. SKIP the FOS kernels -- no generation ${kernelGeneration} under"
     echo "      ${fogprogramdir}/customizations/kernel-backups/"
 fi
-echo "   7. start the FOG daemons again"
+echo "   7. remove the code folder of the root daemons, $(_rootCodeDir),"
+echo "      and leave the FOG daemons stopped: the 1.5 installer starts them"
 echo
 echo " * It will NOT down-migrate any schema step. Some are lossy -- the site"
 echo "   plugin's tables are dropped once their rows are in core -- and the dump"
@@ -878,13 +879,24 @@ else
     skip "the FOS kernels -- no generation ${kernelGeneration} is stored"
 fi
 
-# --- 7. start the daemons ---------------------------------------------------
+# --- 7. the code of the root daemons ----------------------------------------
+# #3929: the daemons of root run a copy of the 1.6 code in $fogprogramdir/lib/web.
+# On the restored database that copy must not run, so it goes, and etc/config.php
+# names the web tree again, as 1.5 writes it.
+#
+# The daemons stay stopped. Their scripts in $servicedst are still those of 1.6.
+# They cannot load a 1.5 tree, and those of root refuse the web tree. The 1.5
+# installer replaces the scripts and starts them.
+dots "Removing the code folder of the root daemons"
 if [[ $dryRun -eq 1 ]]; then
-    echo " * Would start: $serviceList"
-    note "would start the FOG daemons"
+    echo "Skipped (dry run)"
+    note "would remove $(_rootCodeDir) and leave the FOG daemons stopped"
+elif removeRootCode; then
+    errorStat 0
+    note "removed $(_rootCodeDir) and left the FOG daemons stopped; the 1.5 installer starts them"
 else
-    startInitScript
-    note "started the FOG daemons ($serviceList)"
+    echo "Failed"
+    skip "the code folder of the root daemons -- remove $(_rootCodeDir) by hand. See $error_log"
 fi
 
 # ---------------------------------------------------------------------------

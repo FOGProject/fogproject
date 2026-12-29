@@ -20,6 +20,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
+use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -38,6 +39,21 @@ use FOG\Webhook\Outbox;
  */
 class TaskManager extends FOGManagerController
 {
+    /**
+     * Inserts task rows. The pool of a capture is no field of the model that
+     * a caller can read (Task::__construct()), so its column is named here.
+     *
+     * @param array       $fields the field names
+     * @param array       $values the rows
+     * @param string|null $table  another table, null for tasks
+     *
+     * @return array as FOGManagerController::insertBatch()
+     */
+    public function insertBatch($fields, $values, $table = null)
+    {
+        $this->databaseFields['capturePathID'] = Task::CAPTURE_POOL_COLUMN;
+        return parent::insertBatch($fields, $values, $table);
+    }
     /**
      * Sets Shutdown after deploy for the selected tasks (#2286).
      *

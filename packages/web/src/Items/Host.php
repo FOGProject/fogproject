@@ -19,6 +19,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\DatabaseManager;
@@ -36,9 +37,11 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\SoftwareAssociationManager;
 use FOG\Managers\TaskManager;
+use FOG\Net\NetworkScopes;
 use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Idempotency;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
@@ -2458,7 +2461,8 @@ class Host extends FOGController
      *                           one sender, which runs on the group's master,
      *                           so the node is the master of the chosen
      *                           group. A node the hook set then fixes the
-     *                           group only.
+     *                           group only. True for a capture too: it lands
+     *                           on a master (ImageSource::assertLandable()).
      * @param int|null $archiveGeneration The archived generation of a unicast
      *                           deploy (#3332): only a node that holds it is
      *                           returned. Null for Current and for a multicast.
@@ -2471,22 +2475,14 @@ class Host extends FOGController
      * @throws \Exception When the group is not valid, does not hold the image,
      *                    or has no node.
      *
-     * @return array group (StorageGroup) and node (StorageNode).
+     * @return array group (StorageGroup), node (StorageNode), and limit: the
+     *               node and the group that a listener set, each null when it
+     *               set none.
      */
     public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, ?int $archiveGeneration = null, bool $archivedMulticast = false)
     {
         $isCapture = $TaskType->isCapture;
-        $Host = $this;
-        $StorageGroup = $StorageNode = null;
-        self::$HookManager->processEvent(
-            'HOST_NEW_SETTINGS',
-            [
-                'Host' => &$Host,
-                'StorageNode' => &$StorageNode,
-                'StorageGroup' => &$StorageGroup,
-                'TaskType' => &$TaskType
-            ]
-        );
+        [$StorageNode, $StorageGroup] = $this->_listenerTarget($TaskType);
         $sourceNodes = null === $archiveGeneration ? null
             : (new ImageArchiveManager())->deploymentNodeIDs((int)$Image->get('id'), $archiveGeneration);
         // An archived generation (#3332): the host's own node, the one a
@@ -2510,6 +2506,7 @@ class Host extends FOGController
             $StorageGroup instanceof StorageGroup
             && $StorageGroup->isValid()
         );
+        $limit = self::_deployLimit($StorageNode, $StorageGroup);
         if (!$hookGroup) {
             $StorageGroup = $Image->getStorageGroup();
         }
@@ -2547,7 +2544,7 @@ class Host extends FOGController
             if (!$isCapture && !$archivedMulticast) {
                 DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
             }
-            return ['group' => $StorageGroup, 'node' => $StorageNode];
+            return ['group' => $StorageGroup, 'node' => $StorageNode, 'limit' => $limit];
         }
         // The creation layer of the deploy policy (#2429): a clear reason when
         // the task is made. One filtered pick does it for a node this method
@@ -2579,6 +2576,7 @@ class Host extends FOGController
             }
         } elseif (!$isCapture && null === $sourceNodes) {
             // A node a listener chose has not been through the pick above.
+            $StorageNode = StorageGroup::repick($StorageNode, (int)$Image->get('id'));
             DeployPolicy::assertNodeVerified($Image, $StorageNode);
         }
         if (null !== $sourceNodes && !self::_canServeArchive($StorageNode, $sourceNodes)) {
@@ -2599,7 +2597,66 @@ class Host extends FOGController
             // storage group checks above, not as a server fault.
             throw null === $archiveGeneration ? new \Exception($msg) : new DeployRefused($msg);
         }
-        return ['group' => $StorageGroup, 'node' => $StorageNode];
+        return ['group' => $StorageGroup, 'node' => $StorageNode, 'limit' => $limit];
+    }
+    /**
+     * The storage node and group that a listener, such as the Location plugin,
+     * gives this host.
+     *
+     * @param object $TaskType The task type. By reference, as the listener gets
+     *                         it that way.
+     *
+     * @return array [node, group] as the listener left them, null when it set none
+     */
+    private function _listenerTarget(&$TaskType): array
+    {
+        $Host = $this;
+        $StorageGroup = $StorageNode = null;
+        self::$HookManager->processEvent(
+            'HOST_NEW_SETTINGS',
+            [
+                'Host' => &$Host,
+                'StorageNode' => &$StorageNode,
+                'StorageGroup' => &$StorageGroup,
+                'TaskType' => &$TaskType
+            ]
+        );
+        return [$StorageNode, $StorageGroup];
+    }
+    /**
+     * The storage that a deploy cannot leave: the node that a listener set, or
+     * its group when a pick chose the node (StorageNode::$isGroupPick).
+     *
+     * @param object|null $StorageNode  From _listenerTarget().
+     * @param object|null $StorageGroup From _listenerTarget().
+     *
+     * @return array [node, group], each null for no limit
+     */
+    private static function _deployLimit($StorageNode, $StorageGroup): array
+    {
+        if ($StorageNode instanceof StorageNode && $StorageNode->isValid()) {
+            return $StorageNode->isGroupPick ? [null, $StorageNode->getStorageGroup()] : [$StorageNode, null];
+        }
+        return [null, $StorageGroup instanceof StorageGroup && $StorageGroup->isValid() ? $StorageGroup : null];
+    }
+    /**
+     * Refuse a unicast deploy to this host when no storage node that it can use
+     * can serve the image (#4172). For the group deploy, which picks no node.
+     *
+     * @param Image  $Image    The image that holds the files.
+     * @param object $TaskType The task type.
+     *
+     * @throws DeployRefused code 400, and it names the host
+     *
+     * @return void
+     */
+    public function assertDeployTarget($Image, $TaskType): void
+    {
+        try {
+            StoragePaths::assertDeployableFrom($Image, ...self::_deployLimit(...$this->_listenerTarget($TaskType)));
+        } catch (DeployRefused $e) {
+            throw new DeployRefused(sprintf('%s: %s', $this->get('name'), $e->getMessage()), $e->getCode(), $e);
+        }
     }
     /**
      * Whether a node can serve an archived generation: it holds the
@@ -2615,6 +2672,38 @@ class Host extends FOGController
         return in_array((int)$StorageNode->get('id'), $sourceNodes, true)
             && 1 === (int)$StorageNode->get('isEnabled')
             && (int)$StorageNode->get('maxClients') >= 1;
+    }
+    /**
+     * The refusal of a new task for a host that has one, naming the task in
+     * the way (#4015).
+     *
+     * Plain text: it reaches the web page, iPXE, the API and the logs.
+     *
+     * @param Task $Task the active task
+     *
+     * @return string
+     */
+    public static function activeTaskMessage($Task): string
+    {
+        try {
+            $type = trim((string)$Task->getTaskType()->get('name'));
+            $state = trim((string)$Task->getTaskState()->get('name'));
+            $created = (string)$Task->get('createdTime');
+            if ('' !== $type && '' !== $state && self::validDate($created)) {
+                return sprintf(
+                    /* translators: 1: task type, 2: task state, 3: date and time */
+                    _('This host already has an active task: %1$s (%2$s), created %3$s. Wait for it to end, or cancel it under Tasks, Active Tasks.'),
+                    $type,
+                    $state,
+                    // A TIMESTAMP column, shown as the task list shows it.
+                    self::toDisplayStored($created, false)
+                        ->format(self::displayFormat('datetime'))
+                );
+            }
+        } catch (\Throwable $e) {
+            // An error about the text must not replace the refusal.
+        }
+        return _('This host already has an active task. Wait for it to end, or cancel it under Tasks, Active Tasks.');
     }
     /**
      * Creates tasking for the host based on the type
@@ -2730,7 +2819,9 @@ class Host extends FOGController
             $taskName .= ' - '
                 . $this->get('name')
                 . ' '
-                . self::niceDate()->format('Y-m-d H:i:s');
+                . self::niceDate()
+                    ->setTimezone(self::defaultDisplayTimeZone())
+                    ->format('Y-m-d H:i:s');
         }
         $isBootMenu = 1 === preg_match('#/service/ipxe/boot.php#', (string)self::$scriptname);
         // Read here, because a join by name finds its session below. Only the
@@ -2744,6 +2835,7 @@ class Host extends FOGController
         $newSession = null;
         // The task this call saved, for the same reason.
         $newTask = null;
+        $capturePoolID = null;
         try {
             if (null !== $archiveGeneration && (!$isUnicastDeploy || $archiveGeneration < 0)) {
                 throw new DeployRefused(_('Select an archived generation only for a unicast deploy'));
@@ -2828,7 +2920,7 @@ class Host extends FOGController
             }
             // Block only if the host is already in an imaging task.
             if ($Task->isValid() && $TaskType->isImagingTask) {
-                throw new DeployRefused(_('Host is already a member of an active task'));
+                throw new DeployRefused(self::activeTaskMessage($Task));
             }
 
             // Snapin Tasking
@@ -2981,7 +3073,9 @@ class Host extends FOGController
                         (bool)$TaskType->isMulticast,
                         !$this->get('pending'),
                         $firmwareFirst && TaskType::DEPLOY == $TaskType->id,
-                        (bool)$TaskType->isCapture
+                        (bool)$TaskType->isCapture,
+                        false,
+                        (int)$this->get('hardwareModelID')
                     );
                 }
                 if (!$Image->get('isEnabled')) {
@@ -2990,7 +3084,7 @@ class Host extends FOGController
                 // Two captures of one image write one folder. Refuse before
                 // anything is written, so the refusal changes nothing. The
                 // host's own capture task is not a conflict: re-tasking the
-                // same host stays "already a member of an active task".
+                // same host stays "already has an active task".
                 if ($isCapture) {
                     $Image->assertCapturable();
                     ImageSource::assertNoOtherCapture(
@@ -3039,11 +3133,12 @@ class Host extends FOGController
                 // multicast deploy (#2313): see resolveStorageTarget().
                 // A single-host multicast is a group multicast of one: its
                 // sender runs on the group's master, so the master is the
-                // node (the third argument), not the optimal node.
+                // node (the third argument), not the optimal node. A capture
+                // lands on a master only, whichever node a location names.
                 $target = $this->resolveStorageTarget(
                     $Image,
                     $TaskType,
-                    (bool)$TaskType->isMulticast,
+                    $TaskType->isMulticast || $isCapture,
                     $archiveGeneration,
                     $archivedJoin || null !== $multicastGeneration
                 );
@@ -3061,6 +3156,19 @@ class Host extends FOGController
                 }
                 $StorageGroup = $target['group'];
                 $StorageNode = $target['node'];
+                if ($isCapture) {
+                    $capturePoolID = StoragePaths::admitCapture($Image, $StorageNode);
+                }
+                // The last refusal before the first write (#3973). An
+                // archived generation is Partclone, whatever the image is now.
+                if (null === $archiveGeneration && null === $multicastGeneration && !$archivedJoin) {
+                    if ($TaskType->isMulticast) {
+                        StoragePaths::assertMulticast($Image, (int)$StorageGroup->get('id'));
+                    } elseif (!$isCapture) {
+                        StoragePaths::assertDeployableFrom($Image, ...$target['limit']);
+                    }
+                    ImagingEngine::assertWimMedia($Image);
+                }
                 // A picked image leaves the host alone: its assigned image
                 // is not changed in memory, so there is nothing to restore
                 // or to save.
@@ -3381,6 +3489,9 @@ class Host extends FOGController
                     $wol,
                     $bypassbitlocker
                 );
+                if (null !== $capturePoolID) {
+                    $Task->pinCapturePool($capturePoolID);
+                }
                 // The task names the image it deploys: the picked one, else
                 // the host's own (#2213).
                 $Task->set(
@@ -3420,21 +3531,12 @@ class Host extends FOGController
                     $archives = new ImageArchiveManager();
                     $sourceImageID = (int)$Task->get('imageID');
                     $sourceNodeID = (int)$StorageNode->get('id');
-                    try {
-                        $root = StoragePaths::resolve($Image, $StorageNode)['path'];
-                    } catch (\PDOException $e) {
-                        // A database fault, not a refusal: it stays a 500.
-                        throw $e;
-                    } catch (\RuntimeException $e) {
-                        // A pool that is disabled, missing or moving (#3402).
-                        throw new DeployRefused($e->getMessage(), 0, $e);
-                    }
                     self::$DB->transaction(function () use (
                         $archives,
                         $sourceImageID,
                         $archiveGeneration,
                         $sourceNodeID,
-                        $root,
+                        $StorageNode,
                         $Task,
                         $Image,
                         $cancelPrior,
@@ -3443,6 +3545,10 @@ class Host extends FOGController
                     ): void {
                         self::lockRows([(int)$this->get('id')]);
                         $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
+                        // Refuses an unavailable store before $cancelPrior(),
+                        // which removes TFTP files that a rollback cannot
+                        // bring back.
+                        ImageArchiveManager::deploymentStore($sourceNodeID, $archive);
                         $legacy = ImageArchiveManager::captureSettings($Image);
                         $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
                         if (null === $settings) {
@@ -3464,9 +3570,15 @@ class Host extends FOGController
                         // main server records a missing one from the archive,
                         // but takes none for an older generation from a
                         // storage node, which has a key of its own (ADR 0059).
-                        // There the task could only fail later (#3525).
+                        // There the task could only fail later (#3525). The
+                        // main server has a key too (ADR 0063, D15), so a key
+                        // on a record of this machine is no storage node.
                         if ('none' !== NodeIdentity::stateOf($sourceNodeID)['state']
                             && !(new ImageManifestFileManager())->hasGeneration($sourceImageID, $archiveGeneration)
+                            && !array_filter(
+                                NetworkScopes::nodeAddresses(self::canonicalIP($StorageNode->get('ip'))),
+                                [FosTlsPin::class, 'ownsAddress']
+                            )
                         ) {
                             throw new DeployRefused(
                                 _('FOG has no recorded checksums for this archived generation on its storage node, so it cannot deploy it. Restore the generation as a new image, and deploy that image.')
@@ -3483,7 +3595,7 @@ class Host extends FOGController
                             $sourceNodeID,
                             'task',
                             (int)$Task->get('id'),
-                            $root,
+                            null,
                             $legacy
                         );
                     });
@@ -3638,12 +3750,19 @@ class Host extends FOGController
                 header('Retry-After: 1');
             }
             http_response_code($errcode);
-            echo json_encode(
+            $answer = (string)json_encode(
                 [
                     'error' => $message,
                     'title' => $title
                 ]
             );
+            // This answer does not pass Route::sendResponse(), which would do
+            // both. An open transaction would take the stored answer with it.
+            if (Idempotency::owns()) {
+                self::$DB->rollBackOpen();
+                Idempotency::finish($errcode, $answer);
+            }
+            echo $answer;
             exit;
         }
         return true;

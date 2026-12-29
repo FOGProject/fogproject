@@ -68,8 +68,9 @@
         // failure the selection is still live, so the buttons come back.
         table.ajax.reload(null, false);
         if (err) {
-          restoreBtn.prop('disabled', false);
-          purgeBtn.prop('disabled', false);
+          var none = !table.rows({selected: true}).count();
+          restoreBtn.prop('disabled', none);
+          purgeBtn.prop('disabled', none);
         }
       }
     );

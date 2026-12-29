@@ -44,6 +44,7 @@ require_once __DIR__ . '/lib/openapi-contract-fixture.php';
 require_once __DIR__ . '/lib/openapi-contract.php';
 require_once __DIR__ . '/lib/openapi-contract-runner.php';
 require_once __DIR__ . '/lib/api-v2-fixture.php';
+require_once __DIR__ . '/lib/v2-http-stub.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     if ('' !== (string)getenv('CFW_PKI')) {
@@ -82,6 +83,8 @@ const V2W_REFUSED = [
     'POST /images/{id}/actions/import-wim' => 'As read-wim.',
     'POST /images/{id}/actions/create-wim-edition' => 'As read-wim. tests/wim-edition-routes.test.php creates one.',
     'POST /images/{id}/actions/change-engine' => 'No enabled node of this rig can be checked, so the change is a 409.',
+    'POST /images/{id}/actions/retry-engine-change' => 'No job is there in this rig, so the answer is a 409.',
+    'POST /images/{id}/actions/cancel-engine-change' => 'No job is there in this rig, so the answer is a 409.',
     'POST /plugins/{id}/actions/install' =>'A plugin installs its code from disk, and the repo ships no plugin (ADR 0009). The 409 of a plugin with no code is walked.',
 ];
 /**
@@ -136,6 +139,7 @@ $canaries = cfxCanaries($pdo);
 // image as missing on every version, so give it one.
 $pdo->exec('UPDATE `images` SET `imageOSID` = (SELECT MIN(`osID`) FROM `os`) WHERE `imageOSID` IS NULL');
 v2fSeed($pdo);
+cfxCaptureFacts($pdo);
 // No class of v1 has the PINs, so the fixture seeds none. $bodyless needs one.
 $pdo->exec("INSERT INTO `bootPins` (`bpID`, `bpHash`, `bpScope`, `bpTargetID`, `bpCreatedBy`, `bpExpires`) VALUES (1, 'walk', 'image', 1, 1, '2099-01-01 00:00:00')");
 $pdo->prepare('INSERT INTO `peerExportIdentity` VALUES (1, ?)')->execute([bin2hex(random_bytes(16))]);
@@ -143,6 +147,18 @@ $pdo->exec("UPDATE `hosts` SET `hostExportOrigin` = 'local'");
 $pdo->exec("UPDATE `groups` SET `groupExportOrigin` = 'local'");
 // The walk sends more requests a minute than one client may.
 $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '100000' WHERE `settingKey` = 'FOG_API_RATE_LIMIT_PER_MINUTE'");
+// GitHub and the storage node of the live lists: a stub, and one whose node
+// does not answer.
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsExternal` = '0'");
+$http = $iso['work'] . '/http.json';
+$down = $iso['work'] . '/http-down.json';
+$answers = [
+    'online' => true,
+    'github' => [200, v2fReleases()],
+    'node' => [200, json_encode(['/var/log/fog/a.log', '/var/log/fog/b.log', '/var/log/httpd/c.log', '/var/log/nginx/d.log'])],
+];
+file_put_contents($http, json_encode($answers));
+file_put_contents($down, json_encode(['online' => false] + $answers));
 $timing = ['n' => 0, 'ms' => 0.0];
 $findings = [];
 // Objects, so the closures below share them.
@@ -151,7 +167,11 @@ $doc = v2wShared();
 $defsId = '';
 
 /** One request, checked against the document. */
-$send = static function ($method, $template, $id = 0, $query = '', $body = null, array $headers = []) use ($db, $iso, $validator, $canaries, &$findings, $walked, $doc, &$defsId) {
+$send = static function ($method, $template, $id = 0, $query = '', $body = null, array $headers = []) use ($db, $iso, $validator, $canaries, &$findings, $walked, $doc, &$defsId, $http, $down) {
+    // Only the live lists get the stub: it answers that every node is online.
+    if (1 === preg_match('#^/(available-|storage-nodes/\{id\}/log-files)#', $template)) {
+        $headers += ['V2F_HTTP' => $http];
+    }
     $r = yield [
         'method' => $method,
         'script' => __FILE__,
@@ -174,13 +194,14 @@ $send = static function ($method, $template, $id = 0, $query = '', $body = null,
     };
     $r['json'] = json_decode($r['body'], false);
     $r['array'] = json_decode($r['body'], true);
-    if ('preview' !== ($r['headers']['fog-api-stability'] ?? '')) {
+    if ('stable' !== ($r['headers']['fog-api-stability'] ?? '')) {
         $find('no FOG-API-Stability header');
     }
     if (1 !== preg_match('/^[0-9a-f]{32}$/', (string)($r['headers']['fog-request-id'] ?? ''))) {
         $find('no FOG-Request-Id header');
     }
-    if ((int)$status >= 500) {
+    // A node that does not answer is the one 503 the walk asks for.
+    if ((int)$status >= 500 && $down !== ($headers['V2F_HTTP'] ?? '')) {
         $find('a server error: ' . substr(preg_replace('/\s+/', ' ', $r['log']), 0, 400));
     }
     if (preg_match_all('/PHP (?:Warning|Notice|Deprecated):[^\n]*/', $r['log'], $logged) > 0) {
@@ -232,7 +253,9 @@ $load = (static function () use ($send, $validator, $doc, &$defsId, $t) {
     $r = yield from $send('GET', '/openapi');
     $doc->exchangeArray((array)$r['array']);
     $t->check('the document is served (' . $r['status'] . ')', 200 === $r['status'] && isset($doc['paths']));
-    $defsId = openapi_contract_register($validator, openapi_contract_defs($doc->getArrayCopy()));
+    // An answer schema is open to a client, and closed here: a field that the
+    // document does not name is a finding.
+    $defsId = openapi_contract_register($validator, openapi_contract_defs($doc->getArrayCopy(), true));
     // The first tag of an install makes its key. One request does it here, so
     // the parallel ones below do not each make their own.
     foreach ($doc['paths'] as $template => $item) {
@@ -247,7 +270,7 @@ if (!isset($doc['paths'])) {
     $t->finish();
 }
 $t->check('it is OpenAPI 3.1', 0 === strpos((string)$doc['openapi'], '3.1.'));
-$t->check('it says preview', 'preview' === ($doc['info']['x-fog-stability'] ?? ''));
+$t->check('it says stable', 'stable' === ($doc['info']['x-fog-stability'] ?? ''));
 
 /** The names a schema has, sorted. */
 $names = static function ($schema) use ($doc) {
@@ -550,11 +573,18 @@ $actions = static function () use ($send, $note) {
         'no engine' => ['engine', ['token' => 'x']], 'a number' => ['engine', ['engine' => 7, 'token' => 'x']],
         'upper case' => ['engine', ['engine' => 'WIM', 'token' => 'x']], 'no token' => ['token', ['engine' => 'wim']],
         'an empty token' => ['token', ['engine' => 'wim', 'token' => '']],
-        'an unknown field' => ['deleteData', ['engine' => 'wim', 'token' => 'x', 'deleteData' => true]]
+        'a text for deleteData' => ['deleteData', ['engine' => 'wim', 'token' => 'x', 'deleteData' => 'true']],
+        'an unknown field' => ['confirmName', ['engine' => 'wim', 'token' => 'x', 'confirmName' => 'x']]
     ] as $what => list($field, $body)) {
         $refused = yield from $send('POST', '/images/{id}/actions/change-engine', 1, '', $body);
         if (422 !== $refused['status'] || [$field] !== array_column($refused['array']['errors'] ?? [], 'field')) {
             $note("change-engine with $what answered " . $refused['status'] . ' ' . $refused['body']);
+        }
+    }
+    foreach (['retry-engine-change', 'cancel-engine-change'] as $action) {
+        $refused = yield from $send('POST', "/images/{id}/actions/$action", 1);
+        if (409 !== $refused['status'] || 'request.conflict' !== ($refused['array']['code'] ?? '')) {
+            $note("$action of an image with no job answered " . $refused['status'] . ' ' . $refused['body']);
         }
     }
     $made = yield from $send('POST', '/plugins/{id}/actions/install', 1);
@@ -640,7 +670,60 @@ $bodyless = static function ($method, $template) use ($send, $note) {
 };
 $bodylessCount = 0;
 $readJobs = [];
-$keepJobs = [$tasks(), $actions(), $secrets()];
+$firmwareMinimums = (static function () use ($send, $note) {
+    $path = '/hardware-models/{id}/firmware-minimums';
+    $minimum = [
+        'guid' => '01234567-89ab-cdef-0123-456789abcdef',
+        'version' => '1.2.3',
+        'versionFormat' => 'triplet',
+    ];
+    $save = yield from $send('POST', $path, 1, '', $minimum);
+    $read = yield from $send('GET', $path, 1);
+    $remove = yield from $send('POST', $path, 1, '', ['guid' => $minimum['guid'], 'version' => null]);
+    $empty = yield from $send('GET', $path, 1);
+    if (204 !== $save['status'] || 200 !== $read['status'] || !in_array($minimum, $read['array']['minimums'] ?? [])
+        || 204 !== $remove['status'] || 200 !== $empty['status'] || [] !== ($empty['array']['minimums'] ?? null)
+    ) {
+        $note('firmware minimums did not round-trip through the documented write and read operations');
+    }
+})();
+// The log files of a node are no list of a path with no id, so the generic
+// walk does not reach them.
+$logs = (static function () use ($send, $names, $note, $down) {
+    $path = '/storage-nodes/{id}/log-files';
+    $page = yield from $send('GET', $path, 1, '?limit=2');
+    if (200 !== $page['status'] || 2 !== count($page['array']['data']) || $page['array']['page']['total'] < 3) {
+        $note("$path: no page of at least 3 rows: " . $page['status'] . ' ' . $page['body']);
+
+        return;
+    }
+    $rows = $page['array']['data'];
+    $next = yield from $send('GET', $path, 1, (string)strstr((string)$page['array']['links']['next'], '?'));
+    $back = yield from $send('GET', $path, 1, (string)strstr((string)$next['array']['links']['prev'], '?'));
+    if (strcmp($next['array']['data'][0]['path'], $rows[1]['path']) <= 0 || $back['array']['data'] !== $rows) {
+        $note("$path: the next page and the way back do not meet");
+    }
+    foreach (array_merge($rows, $next['array']['data']) as $row) {
+        $have = array_keys($row);
+        sort($have);
+        if ($have !== $names('LogFile')) {
+            $note("$path: a row does not hold every field: " . implode(',', $have));
+        }
+    }
+    $some = yield from $send('GET', $path, 1, '?fields=path&limit=1');
+    if ([['path' => $rows[0]['path']]] !== $some['array']['data']) {
+        $note("$path: fields=path answered more");
+    }
+    $gone = yield from $send('GET', $path, 999999);
+    if (404 !== $gone['status']) {
+        $note("$path: a missing node answered " . $gone['status']);
+    }
+    $off = yield from $send('GET', $path, 1, '', null, ['V2F_HTTP' => $down]);
+    if (503 !== $off['status'] || 'storagenode.unavailable' !== ($off['array']['code'] ?? '')) {
+        $note("$path: a node that does not answer answered " . $off['status'] . ' ' . $off['body']);
+    }
+})();
+$keepJobs = [$tasks(), $actions(), $secrets(), $firmwareMinimums, $logs];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
     // Before the writes, and beside the reads: none of these changes a row.

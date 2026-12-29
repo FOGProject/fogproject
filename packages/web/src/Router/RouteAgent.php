@@ -537,31 +537,35 @@ final class RouteAgent extends FOGBase
      */
     public static function agentEnrollmentDecide($id, $action)
     {
+        // Before the scope check: its answer would tell a hidden row from a
+        // missing one.
+        if (!in_array((string)$action, ['approve', 'deny'], true)) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(['error' => _('unknown action')])
+            );
+        }
         $by = (string)self::$FOGUser->get('name');
         // An enrollment is bound to a host: one out of the caller's sites is
-        // not theirs to decide (site scope). 404, as delete().
+        // not theirs to decide (site scope). 404, as delete(). A plugin can
+        // also hide the enrollment itself (#4153).
         try {
+            RouteEntityWrite::_assertReferencesInScope('agentenrollment', [$id]);
             RouteEntityWrite::_assertReferencesInScope(
                 'host',
                 RouteTasking::rowHostIDs('agentenrollment', [$id])
             );
         } catch (\Exception $e) {
-            throw RouteProblem::caughtFor($e, 'agentenrollment');
+            // One answer for a hidden and a missing enrollment.
+            if (HTTPResponseCodes::HTTP_NOT_FOUND === (int)$e->getCode()) {
+                throw RouteProblem::runtime(new \RuntimeException('no such enrollment', 404));
+            }
+            throw RouteProblem::caught($e);
         }
         try {
-            switch ((string)$action) {
-                case 'approve':
-                    $Row = \FOG\Agent\Enrollment::approve((int)$id, $by);
-                    break;
-                case 'deny':
-                    $Row = \FOG\Agent\Enrollment::deny((int)$id, $by);
-                    break;
-                default:
-                    throw new RouteProblem(
-                        HTTPResponseCodes::HTTP_NOT_FOUND,
-                        json_encode(['error' => _('unknown action')])
-                    );
-            }
+            $Row = 'approve' === (string)$action
+                ? \FOG\Agent\Enrollment::approve((int)$id, $by)
+                : \FOG\Agent\Enrollment::deny((int)$id, $by);
         } catch (\RuntimeException $e) {
             throw RouteProblem::runtime($e);
         }
@@ -703,7 +707,7 @@ final class RouteAgent extends FOGBase
         }
         $body = json_encode(SharedSettings::export(FOG_VERSION));
         if ($body === false || strlen($body) > SharedSettings::MAX_BYTES) {
-            throw RouteProblem::coded(500, 'settings.export_failed', _('Could not export the shared settings.'));
+            throw RouteProblem::coded(500, 'server.internal', _('Could not export the shared settings.'));
         }
         return $body;
     }

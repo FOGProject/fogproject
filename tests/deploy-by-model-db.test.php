@@ -11,7 +11,9 @@
  *          give a list and no task; an id that is not an image of the model, a
  *          disabled image, a registered host, no match, two matches, blank
  *          strings, a menu password, a network limit and FOG_NO_MENU are all
- *          refused with no task and no host row written. A machine is also
+ *          refused with no task and no host row written. A WIM image is
+ *          refused too: that deploy needs a login or a boot PIN (#3576). A
+ *          machine is also
  *          registered by an ignored, pending or filtered address and by its
  *          firmware. A task that cannot be saved boots nothing.
  *  STEP    the schema step puts the entry in a submenu in every menu layout,
@@ -169,7 +171,13 @@ if ('--fos' === ($argv[1] ?? '')) {
     require __DIR__ . '/lib/filter-input-request-shim.php';
     dmChildBoot($argv[2]);
     $_POST = ['mac' => $argv[3], 'fogtoken' => $argv[4], 'type' => 'down'];
-    $task = FOG\TaskHandling\BootToken::resolve();
+    try {
+        $task = FOG\TaskHandling\BootToken::resolve();
+    } catch (\Exception $e) {
+        // A token that finds no active task is refused (#3898).
+        $task = null;
+        echo "REFUSED\n";
+    }
     echo 'CHECKIN=' . ($task ? (int)$task->get('id') : 0) . "\n";
     if ($task) {
         // What the completion reply tells FOS to do at the end (#2286).
@@ -381,6 +389,34 @@ foreach (['an unregistered' => [], 'a pending' => $pending] as $who => $posted) 
 }
 $t->check('no host row and no MAC row is written', $hostsBefore === $hostRows());
 
+$matchedModel = (int)$pdo->query("SELECT `hwmID` FROM `hardwareModels` WHERE `hwmName` = 'One'")->fetchColumn();
+$minimum = $pdo->prepare(
+    'INSERT INTO `hardwareModelFirmwareMinimums` (`hfmModelID`, `hfmGuid`, `hfmVersion`, `hfmVersionFormat`) VALUES (?, ?, ?, ?)'
+);
+$minimum->execute([$matchedModel, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet']);
+foreach (['an unregistered' => [], 'a pending' => $pending] as $who => $posted) {
+    $out = $menu($posted);
+    $rows = $audit();
+    $t->check("$who device matching a model with a minimum must register first" . $tail($out),
+        false !== strpos($out, 'Register this computer before deploying it.')
+        && [] === $tasks() && false === strpos($out, 'fogtoken=') && $hostsBefore === $hostRows());
+    $t->check("$who device with a minimum records one refusal",
+        1 === count($rows) && 'modeldeploy.refused' === $rows[0]['alType'] && 'denied' === $rows[0]['alOutcome']);
+}
+foreach (['--quick' => 'Quick Image', '--pin' => 'an image PIN', '--false' => 'a hostless deployment'] as $mode => $label) {
+    $out = $menu(['deploymodel' => null], $mode);
+    $t->check("$label asks the matching unregistered device to register first" . $tail($out),
+        false !== strpos($out, 'Register this computer before deploying it.')
+        && [] === $tasks() && false === strpos($out, 'fogtoken=') && $hostsBefore === $hostRows());
+    $out = $menu(['deploymodel' => null, 'product' => 'nothing'], $mode);
+    $t->check("$label still deploys when no model matches" . $tail($out),
+        1 === count($tasks()) && false !== strpos($out, 'fogtoken='));
+}
+$pdo->exec('DELETE FROM `hardwareModelFirmwareMinimums` WHERE `hfmModelID` = ' . $matchedModel);
+$out = $menu([]);
+$t->check('removing the minimum restores the existing hostless deploy' . $tail($out),
+    1 === count($tasks()) && false !== strpos($out, 'fogtoken='));
+
 $two = ['product' => 'nothing', 'sysversion' => 'Two'];
 $out = $menu($two);
 $t->check('two images: no task' . $tail($out), [] === $tasks());
@@ -392,8 +428,7 @@ $t->check(
 $t->check(
     'two images: the pick posts the strings again, and Escape returns' . $tail($out),
     2 === substr_count($out, 'param imageID ${imageID}')
-    && 2 === substr_count($out, 'param sysversion ${smbios/1.6.0}')
-    && 2 === substr_count($out, 'param mbproductname ${smbios/2.5.0}')
+    && 2 === preg_match_all('/param imageID \$\{imageID\}\n[^:]*param sysversion \$\{smbios\/1\.6\.0\}\n[^:]*param mbproductname \$\{smbios\/2\.5\.0\}/', $out)
     && false !== strpos($out, 'choose target && goto ${target} || goto return')
 );
 $out = $menu($two + ['imageID' => '951']);
@@ -587,8 +622,8 @@ $setting('FOG_HOSTKEY_ALLOWED_SOURCES', '192.0.2.0/24');
 foreach (['another address' => ['02:cc:00:00:00:01', $token], 'a wrong token' => [$extra, str_repeat('0', 64)]] as $label => $sent) {
     $fos = $child(['--fos', $db, $sent[0], $sent[1]]);
     $t->check(
-        "FOS with $label finds no task" . $tail($fos),
-        false !== strpos($fos, 'CHECKIN=0') && false === strpos($fos, 'SECRETS=') && false === strpos($fos, '##')
+        "FOS with $label is refused and finds no task" . $tail($fos),
+        false !== strpos($fos, "REFUSED\nCHECKIN=0") && false === strpos($fos, 'SECRETS=') && false === strpos($fos, '##')
     );
 }
 $fos = $child(['--fos', $db, $extra, $token]);
@@ -667,6 +702,24 @@ $t->check(
 $pdo->exec('DROP TRIGGER `dm_no_task`');
 $out = $menu();
 $t->check('control: the same request starts with the trigger gone' . $tail($out), $started($out));
+
+// --- A WIM image (#3576) -------------------------------------------------------
+$pdo->exec("UPDATE `images` SET `imageEngine` = 'wim' WHERE `imageID` = 950");
+foreach (['an unregistered' => [], 'a pending' => $pending] as $who => $posted) {
+    $out = $menu($posted);
+    $rows = $audit();
+    $t->check(
+        "a WIM image, $who machine: refused with no task and no token" . $tail($out),
+        [] === $tasks() && false !== strpos($out, 'echo A WIM task needs a registered host.')
+        && false === strpos($out, 'fogtoken') && false === strpos($out, '/ipxe/wimboot')
+    );
+    $t->check(
+        "a WIM image, $who machine: one denied audit row with the reason " . json_encode($rows),
+        1 === count($rows) && 'modeldeploy.refused' === $rows[0]['alType'] && 'denied' === $rows[0]['alOutcome']
+        && false !== strpos($rows[0]['alText'], 'A WIM task needs a registered host.')
+    );
+}
+$pdo->exec("UPDATE `images` SET `imageEngine` = 'partclone' WHERE `imageID` = 950");
 
 // --- A two-image pick behind a password --------------------------------------
 $pdo->exec("INSERT INTO `pxeMenuPasswords` (`pmpMenuID`, `pmpHash`) VALUES (71, " . $pdo->quote(password_hash('pw', PASSWORD_DEFAULT)) . ')');

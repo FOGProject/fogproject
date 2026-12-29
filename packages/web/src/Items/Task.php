@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Boot\FosTlsPin;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
 use FOG\Managers\SnapinTaskManager;
@@ -22,6 +23,7 @@ use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
 
@@ -36,6 +38,40 @@ use FOG\Webhook\Outbox;
  */
 class Task extends TaskType
 {
+    private const CAPTURE_POOL_FIELD = 'capturePathID';
+    /** The column of the pool of a capture. No field list has it. */
+    public const CAPTURE_POOL_COLUMN = 'taskCapturePathID';
+    /**
+     * The column of the partition sizes of a running capture (#4188). No field
+     * list has it, so save() and the API never touch it.
+     */
+    public const CAPTURED_SIZE_COLUMN = 'taskCapturedSize';
+    /** Keep the capture binding in persistence without adding an API field. */
+    public function __construct($data = '')
+    {
+        $this->databaseFields[self::CAPTURE_POOL_FIELD] = self::CAPTURE_POOL_COLUMN;
+        parent::__construct($data);
+    }
+
+    /** Set the pool only while admitting the task. */
+    public function pinCapturePool(int $poolID): void
+    {
+        if ((int)$this->get('id') > 0) {
+            throw new \LogicException('The capture store is insert-only');
+        }
+        $this->set(self::CAPTURE_POOL_FIELD, $poolID);
+    }
+
+    /** @return mixed */
+    public function get($key = '')
+    {
+        $value = parent::get($key);
+        if ('' === $key && is_array($value)) {
+            unset($value['capturePathID']);
+        }
+        return $value;
+    }
+
     /** True only while a locked, existing maintenance task changes state. */
     private $maintenanceTransition = false;
     /**
@@ -154,6 +190,8 @@ class Task extends TaskType
         'readTokenHash',
         'reportTokenHash',
         'uploadTokenHash',
+        // Only admission pins the store. Pool removal can clear a finished pin.
+        'capturePathID',
         'bootIP',
         'bootTime',
         'secretsServed',
@@ -948,6 +986,51 @@ class Task extends TaskType
         return WimEdition::isTask($this) || (int)($this->original['wimIndex'] ?? 0) > 0;
     }
     /**
+     * Is this a new task of a computer with no host record, which its boot
+     * token authorizes (#3576)?
+     *
+     * Only a new one: an edit of a stored task must not turn a hostless
+     * Partclone task into a WIM task, or a WIM deploy into a capture. The
+     * check-in and the checkout change none of the fields that save() judges.
+     *
+     * @return bool
+     */
+    private function _isNewBootTokenTask(): bool
+    {
+        return (int)$this->get('id') < 1
+            && $this->isHostless()
+            && 1 === preg_match('/\A[0-9a-f]{64}\z/', (string)$this->get('tokenHash'))
+            && !ArchiveUnicast::selected($this);
+    }
+    /**
+     * Refuses another image for the stored WIM deploy of a computer with no
+     * host record (#3576).
+     *
+     * The creation rule has no refusal for a Partclone image, and the read
+     * token that service/winpe/taskinfo.php gave would open the new image.
+     * The stored row decides, so an edit that also sets a host is refused. It
+     * has a boot token, which no task of a registered host has. An image that
+     * cannot be read is refused too.
+     *
+     * @throws \InvalidArgumentException code 400
+     *
+     * @return void
+     */
+    private function _assertHostlessImageKept(): void
+    {
+        $storedID = (int)($this->original['imageID'] ?? 0);
+        if ($storedID < 1 || '' === trim((string)($this->original['tokenHash'] ?? ''))) {
+            return;
+        }
+        $Stored = new Image($storedID);
+        if (!$Stored->wasFound() || ImagingEngine::WIM === $Stored->get('engine')) {
+            throw new \InvalidArgumentException(
+                _('The image of a WIM deploy to an unregistered computer cannot be changed. Cancel the task and start the deploy again.'),
+                400
+            );
+        }
+    }
+    /**
      * Stores the task, refusing one with neither a host nor a boot token.
      *
      * A stored task of an edition stays a unicast deploy, or gets another
@@ -969,10 +1052,20 @@ class Task extends TaskType
             return false;
         }
         if ((int)$this->get('id') > 0) {
+            if ((int)($this->original['capturePathID'] ?? 0) > 0) {
+                foreach (['storagenodeID', 'storagegroupID', 'imageID'] as $field) {
+                    if (isset($this->dirty[$field])
+                        && (int)$this->get($field) !== (int)($this->original[$field] ?? 0)
+                    ) {
+                        throw new \RuntimeException(_('The node, group and image of a pinned capture cannot be changed'));
+                    }
+                }
+            }
             // Another image is another task: it uses the index of that image.
             if (isset($this->dirty['imageID'])
                 && (int)$this->get('imageID') !== (int)($this->original['imageID'] ?? 0)
             ) {
+                $this->_assertHostlessImageKept();
                 $this->clearEdition();
             }
             if (isset($this->dirty['typeID'])) {
@@ -1008,9 +1101,9 @@ class Task extends TaskType
                 ) {
                     $session->assertEngineAllowed();
                 } else {
-                    // A WIM task needs a registered host, not a hostless or
-                    // boot PIN task (#3029 U5), and the WinPE script has no
-                    // firmware-first step.
+                    // A WIM task needs a registered host, or the boot token
+                    // of a new deploy with no host (#3029 U5, #3576), and the
+                    // WinPE script has no firmware-first step.
                     ImagingEngine::assertTaskAllowed(
                         new Image($imageID),
                         (int)$type->get('id'),
@@ -1018,8 +1111,21 @@ class Task extends TaskType
                         $Host && $Host->isValid() && !$Host->get('pending')
                             && '' === trim((string)$this->get('tokenHash')),
                         (bool)$this->get('firmwareFirst'),
-                        (bool)$type->isCapture()
+                        (bool)$type->isCapture(),
+                        $this->_isNewBootTokenTask(),
+                        $Host ? (int)$Host->get('hardwareModelID') : 0
                     );
+                    // Only a new task: a stored one is still saved, so it can
+                    // be canceled after its media is gone (#3973).
+                    if ((int)$this->get('id') < 1) {
+                        $Image = new Image($imageID);
+                        ImagingEngine::assertWimMedia($Image);
+                        if ($type->isMulticast()) {
+                            StoragePaths::assertMulticast($Image, (int)$this->get('storagegroupID'));
+                        } elseif (!$type->isCapture()) {
+                            StoragePaths::assertDeployable($Image, (int)$this->get('storagegroupID'), (int)$this->get('storagenodeID'));
+                        }
+                    }
                 }
             }
         }
@@ -1052,6 +1158,93 @@ class Task extends TaskType
     {
         return $this->get('storagenode');
     }
+    /**
+     * Read the admitted capture node and set its transient transport roots.
+     * The node registration itself still describes the legacy store.
+     */
+    public function pinnedCaptureNode(): StorageNode
+    {
+        $node = new StorageNode((int)$this->get('storagenodeID'));
+        if (!$this->isCapture() || !$node->isValid()
+            || 1 !== (int)$node->get('isEnabled')
+            || (int)$node->get('storagegroupID') !== (int)$this->get('storagegroupID')
+        ) {
+            throw new \RuntimeException(_('The node of the pinned capture is unavailable.'));
+        }
+        $pool = StoragePaths::capturePool(
+            (int)$node->get('id'),
+            (int)$this->get('capturePathID'),
+            FosTlsPin::ownsHost((string)$node->get('ip'))
+        );
+        $node->set('path', $pool['path']);
+        $node->set('ftppath', $pool['ftppath']);
+        return $node;
+    }
+    /**
+     * Adds the size of one captured partition to the sizes of this capture.
+     *
+     * The list holds one entry per partition, each closed by a colon. The
+     * database reads, checks and appends in one UPDATE, so two reports at once
+     * both land. A size the list already holds changes nothing: FOS sends the
+     * same size with each report of a partition.
+     *
+     * The image gets the list at the checkout, with the new files (#4188).
+     * Until then its size describes the files it has. A capture that checked
+     * in before the upgrade has NULL here, and its sizes go to the image.
+     *
+     * @param string $size the partition size FOS reported
+     *
+     * @return void
+     */
+    public function addCapturedSize(string $size): void
+    {
+        $id = (int)$this->get('id');
+        $append = function (string $table, string $column, string $where, array $ids) use ($size): void {
+            // The size is bound under two names: a native prepare refuses one
+            // name used twice.
+            self::$DB->query(
+                "UPDATE `$table` SET `$column` = CONCAT(`$column`, "
+                . "IF(`$column` = '' OR RIGHT(`$column`, 1) = ':', '', ':'), "
+                . ":size, ':') "
+                . "WHERE $where "
+                . "AND LOCATE(CONCAT(':', :entry, ':'), CONCAT(':', `$column`, ':')) = 0",
+                [],
+                [':size' => $size, ':entry' => $size] + $ids
+            );
+        };
+        $append('tasks', self::CAPTURED_SIZE_COLUMN, '`taskID` = :id', [':id' => $id]);
+        if (self::$DB->affectedRows() > 0) {
+            return;
+        }
+        // The list holds the size, or it is NULL. Only NULL goes on.
+        $append(
+            'images',
+            'imageSize',
+            '`imageID` = :id AND EXISTS (SELECT 1 FROM `tasks` WHERE `taskID` = :task'
+            . ' AND `' . self::CAPTURED_SIZE_COLUMN . '` IS NULL)',
+            [':id' => (int)$this->get('imageID'), ':task' => $id]
+        );
+    }
+    /**
+     * The sizes that addCapturedSize() collected, as the database has them.
+     *
+     * @throws \RuntimeException when they cannot be read
+     *
+     * @return string|null null when the capture checked in before the upgrade
+     */
+    public function capturedSize(): ?string
+    {
+        $rows = self::$DB->query(
+            'SELECT `' . self::CAPTURED_SIZE_COLUMN . '` FROM `tasks` WHERE `taskID` = :id',
+            [],
+            [':id' => (int)$this->get('id')]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!empty(self::$DB->error)) {
+            throw new \RuntimeException(_('Could not read the partition sizes of this capture.'));
+        }
+        return $rows[0][self::CAPTURED_SIZE_COLUMN] ?? null;
+    }
+
     /**
      * Returns the image object.
      *

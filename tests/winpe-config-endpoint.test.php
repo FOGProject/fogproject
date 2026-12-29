@@ -5,7 +5,8 @@
  * iPXE injects the reply into WinPE as X:\Windows\System32\fog.ini. It holds
  * the web address and the TLS pin the FOS kernel line carries as web= and
  * fogpin=, from the same FosTlsPin::kernelWeb(), and the script protocol.
- * The endpoint needs no login and takes no input, so the checks are:
+ * The endpoint needs no login. Its one input is the boot token that it returns
+ * (#3576, tests/winpe-config-token.test.php), so the checks are:
  *
  *  - the body is an INI [fog] section with exactly web, pin and protocol,
  *    plus ip= when the request arrived on an IP address (#3029 U4: WinPE
@@ -17,8 +18,8 @@
  *    no web and no pin, never an empty pin; two node rows with two pins are
  *    a 503 too;
  *  - edge input: a web address with a control character is a 503; the
- *    service file reads no request value, declares FOG_MACHINE_REQUEST and
- *    sends no-store;
+ *    posted boot token is the only request value it reads; it declares
+ *    FOG_MACHINE_REQUEST and sends no-store;
  *  - the web address formula is the boot menu's, for every web root shape.
  *
  * Needs no database.
@@ -125,6 +126,20 @@ foreach ([null, false, '', 'fogserver', "10.0.0.5\n", '10.0.0.5/24', ['10.0.0.5'
 $t->check('a refused body has no ip= either', 503 === WinpeConfig::body('', $io([], [], []), '10.0.0.5')[0]
     && false === strpos(WinpeConfig::body('', $io([], [], []), '10.0.0.5')[1], 'ip='));
 
+// ----- fogtoken=: the boot token the request posted (#3576)
+
+$token = str_repeat('0123456789abcdef', 4);
+[$code, $body] = WinpeConfig::body('https://10.0.0.1/fog/', $io1, '10.0.0.5', $token);
+$t->check('a boot token is the last line', 200 === $code && "[fog]\nweb=https://10.0.0.1/fog/\npin=$pin\nprotocol=1\nip=10.0.0.5\nfogtoken=$token\n" === $body);
+$fields = $parse($body);
+$t->check('it parses as INI, and the token is as it was', null !== $fields && $token === $fields['fogtoken']);
+$t->check('body() writes no value that is not a token', false === strpos(WinpeConfig::body('https://10.0.0.1/fog/', $io1, '', "$token\nx=1")[1], 'x=1'));
+foreach ([null, false, '', [$token], strtoupper($token), substr($token, 1), $token . '0', "$token\n", " $token"] as $bad) {
+    $t->check('postedToken() refuses ' . json_encode($bad), '' === WinpeConfig::postedToken($bad));
+}
+$t->check('postedToken() keeps a token', $token === WinpeConfig::postedToken($token));
+$t->check('a refused body has no token', false === strpos(WinpeConfig::body('', $io([], [], []), '', $token)[1], 'fogtoken'));
+
 // ----- fails open
 
 $refused = function (array $r) {
@@ -196,8 +211,13 @@ foreach (['requestParam', 'rawRequestParam', 'hasRequestParam', '$_GET', '$_POST
 }
 $class = dirname(__DIR__) . '/packages/web/src/Boot/WinpeConfig.php';
 $classSrc = is_readable($class) ? (string)file_get_contents($class) : '';
-foreach (['requestParam', '$_GET', '$_POST', '$_REQUEST', 'filter_input', 'php://input'] as $input) {
-    $t->check("WinpeConfig reads no request value ($input)", '' !== $classSrc && false === strpos($classSrc, $input));
+$t->check(
+    'WinpeConfig reads the posted boot token, once, through postedToken()',
+    1 === substr_count($classSrc, "self::postedToken(filter_input(INPUT_POST, 'fogtoken'))")
+);
+$rest = str_replace("filter_input(INPUT_POST, 'fogtoken')", '', $classSrc);
+foreach (['requestParam', '$_GET', '$_POST', '$_REQUEST', '$_COOKIE', 'filter_input', 'INPUT_', 'php://input'] as $input) {
+    $t->check("WinpeConfig reads no other request value ($input)", '' !== $classSrc && false === strpos($rest, $input));
 }
 $t->check('it sends no-store', false !== strpos($classSrc, 'Cache-Control: no-store'));
 $t->check(

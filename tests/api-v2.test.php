@@ -68,7 +68,7 @@ $refused = static function ($label, $r, $status, $code) use ($t) {
         $status === $r['status'] && $code === $r['code']
         && 'application/problem+json' === $r['type']
         && !isset($r['json']['error'])
-        && 'preview' === ($r['headers']['fog-api-stability'] ?? '')
+        && 'stable' === ($r['headers']['fog-api-stability'] ?? '')
         && isset($r['headers']['fog-request-id'])
     );
 };
@@ -592,6 +592,19 @@ $r = $call('PUT', '/roles/2', ['userIds' => [3]] + $r['json'], ['HTTP_IF_MATCH' 
 $t->check('a PUT with a current tag removes a member: ' . $r['body'], 200 === $r['status'] && [3] === $r['json']['userIds']);
 
 // What a group grants.
+// The modules are a fixed list in the code of FOG (#4044).
+$module = (int)$one('SELECT MIN(`id`) FROM `modules`');
+$was = $call('GET', "/modules/$module")['json'];
+$count = $one('SELECT COUNT(*) FROM `modules`');
+$t->check('no module is made', 405 === $call('POST', '/modules', ['name' => 'X', 'shortName' => 'x'])['status']);
+$t->check('or deleted', 405 === $call('DELETE', "/modules/$module")['status'] && $count === $one('SELECT COUNT(*) FROM `modules`'));
+foreach (['name', 'shortName', 'description'] as $field) {
+    $r = $call('PATCH', "/modules/$module", [$field => 'renamed']);
+    $t->check("$field of a module is read-only: " . $r['body'], 422 === $r['status'] && [$field] === array_column($r['json']['errors'], 'field'));
+}
+$r = $call('PUT', "/modules/$module", ['isDefault' => !$was['isDefault']]);
+$t->check('its default changes: ' . $r['body'], 200 === $r['status'] && $was['isDefault'] !== $r['json']['isDefault'] && $was['name'] === $r['json']['name']);
+$t->check('and back', 200 === $call('PATCH', "/modules/$module", ['isDefault' => $was['isDefault']])['status']);
 $grants = ['snapinIds' => [1, 2], 'printerIds' => [1], 'moduleIds' => [1]];
 $r = $call('PATCH', '/groups/1', $grants);
 $t->check('a group carries its grants: ' . $r['body'], 200 === $r['status'] && $grants === array_intersect_key($r['json'], $grants));
@@ -793,8 +806,9 @@ $t->check(
     && 1 === (int)$one("SELECT COUNT(*) FROM `groups` WHERE `groupName` = 'v2 idempotent'")
 );
 $t->check(
-    'the stored hash names version 2',
-    hash('sha256', "v2\nPOST\n/fog/api/v2/groups\n" . json_encode(['name' => 'v2 idempotent'])) === $pdo->query("SELECT `ikRequestHash` FROM `apiIdempotencyKeys` WHERE `ikKey` = 'v2-key-1'")->fetchColumn()
+    'the stored hash names version 2, and the access: no scope list, full access',
+    hash('sha256', hash('sha256', "v2\nPOST\n/fog/api/v2/groups\n" . json_encode(['name' => 'v2 idempotent'])) . "\n" . '[null,false,["*"],null]')
+        === $pdo->query("SELECT `ikRequestHash` FROM `apiIdempotencyKeys` WHERE `ikKey` = 'v2-key-1'")->fetchColumn()
 );
 $refused('the same key for another body', $call('POST', '/groups', ['name' => 'other'], $key), 422, 'idempotency.key_reused');
 $refused('the same key on v2 and another path', $call('POST', '/printers', ['name' => 'v2 idempotent'], $key), 422, 'idempotency.key_reused');
@@ -825,9 +839,13 @@ foreach (
     [
         'host' => ['/hosts', ['useAD' => 'useAd']],
         'plugin' => ['/plugins', ['state' => 'state', 'installed' => 'installed']],
-        'snapin' => ['/snapins', ['reboot' => 'reboot']],
+        'image' => ['/images', ['protected' => 'protected']],
+        'ipxe' => ['/ipxe-entries', ['success' => 'success', 'failure' => 'failure']],
+        'module' => ['/modules', ['isDefault' => 'isDefault']],
+        'pxemenuoptions' => ['/pxe-menu-options', ['default' => 'default']],
+        'snapin' => ['/snapins', ['reboot' => 'reboot', 'protected' => 'protected']],
         'storagenode' => ['/storage-nodes', ['isMaster' => 'isMaster', 'isEnabled' => 'isEnabled']],
-        'task' => ['/tasks', ['isForced' => 'isForced', 'shutdown' => 'shutdown']],
+        'task' => ['/tasks', ['isForced' => 'isForced', 'shutdown' => 'shutdown', 'isDebug' => 'isDebug']],
         'scheduledtask' => ['/scheduled-tasks', ['isGroupTask' => 'isGroupTask', 'isActive' => 'isActive', 'shutdown' => 'shutdown']],
     ] as $class => list($path, $flags)
 ) {
@@ -836,7 +854,9 @@ foreach (
     foreach ($flags as $key => $flag) {
         $rows = $members("SELECT `$columns[id]` FROM `$table` ORDER BY `$columns[id]` LIMIT 3");
         list($empty, $zero, $set) = $rows;
-        foreach (['', '0', '1'] as $i => $value) {
+        // An integer column has no empty text.
+        $blank = in_array("$class.$key", ['image.protected', 'module.isDefault', 'pxemenuoptions.default', 'snapin.protected', 'task.isDebug'], true) ? '0' : '';
+        foreach ([$blank, '0', '1'] as $i => $value) {
             $pdo->exec("UPDATE `$table` SET `$columns[$key]` = '$value' WHERE `$columns[id]` = $rows[$i]");
         }
         $got = [];
@@ -858,11 +878,13 @@ foreach (
             continue;
         }
         $stored = static function ($id) use ($one, $columns, $key, $table) {
-            return $one("SELECT `$columns[$key]` FROM `$table` WHERE `$columns[id]` = $id");
+            $value = $one("SELECT `$columns[$key]` FROM `$table` WHERE `$columns[id]` = $id");
+
+            return is_int($value) ? (string)$value : $value;
         };
-        $t->check("$class.$flag refuses a text", 422 === $call('PATCH', "$path/$empty", [$flag => '1'])['status'] && '' === $stored($empty));
+        $t->check("$class.$flag refuses a text", 422 === $call('PATCH', "$path/$empty", [$flag => '1'])['status'] && $blank === $stored($empty));
         $r = $call('PATCH', "$path/$empty", [$flag => false]);
-        $t->check("$class.$flag: off on a row that is off writes nothing: " . $r['status'], 200 === $r['status'] && '' === $stored($empty));
+        $t->check("$class.$flag: off on a row that is off writes nothing: " . $r['status'], 200 === $r['status'] && $blank === $stored($empty));
         // The code of a plugin has to be on disk before it can be turned on.
         $id = 'plugin' === $class ? $set : $empty;
         if ('plugin' !== $class) {
@@ -920,6 +942,53 @@ foreach (['5', '', 'zstd', null, 5] as $value) {
 }
 $r = $call('PUT', '/images/9710', $call('GET', '/images/9710')['json']);
 $t->check('a PUT of what was read leaves the empty column: ' . $r['status'], 200 === $r['status'] && null === $format(9710));
+
+// Image.cleanBootEntries is 0, 1 or 2 (#3989).
+$clean = static function () use ($one) {
+    return (string)$one('SELECT `imageCleanBootEntries` FROM `images` WHERE `imageID` = 9713');
+};
+foreach ([1, 2, 0, 2] as $value) {
+    $r = $call('PATCH', '/images/9713', ['cleanBootEntries' => $value]);
+    $t->check("the cleanup $value is stored and answered: " . $r['status'], 200 === $r['status'] && $value === $r['json']['cleanBootEntries'] && (string)$value === $clean());
+}
+foreach ([3, -1, '2', true, null] as $value) {
+    $r = $call('PATCH', '/images/9713', ['cleanBootEntries' => $value]);
+    $refused('the cleanup ' . json_encode($value), $r, 422, 'validation.invalid');
+    $t->check('names cleanBootEntries', 'cleanBootEntries' === ($r['json']['errors'][0]['field'] ?? '') && '2' === $clean());
+}
+$t->check('its filter takes the number', [9713] === $ids('/images', 'filter[cleanBootEntries]=2', array_keys($formats)));
+
+// Task.diskSelect and Image.dataState are 0, 1 or 2 in a column that was made for on and off (#4049).
+$choice = static function () use ($one) {
+    return (string)$one('SELECT `taskDiskSelect` FROM `tasks` WHERE `taskID` = 9004');
+};
+foreach ([1, 2, 0, 2] as $value) {
+    $r = $call('PATCH', '/tasks/9004', ['diskSelect' => $value]);
+    $t->check("the disk choice $value is stored and answered: " . $r['body'], 200 === $r['status'] && $value === $r['json']['diskSelect'] && (string)$value === $choice());
+}
+foreach ([3, -1, '2', true, null] as $value) {
+    $r = $call('PATCH', '/tasks/9004', ['diskSelect' => $value]);
+    $refused('the disk choice ' . json_encode($value), $r, 422, 'validation.invalid');
+    $t->check('names diskSelect', 'diskSelect' === ($r['json']['errors'][0]['field'] ?? '') && '2' === $choice());
+}
+$t->check('its filter takes the number', [9004] === $ids('/tasks', 'filter[diskSelect]=2', [9004, 9001]));
+$t->check('and not a boolean', 422 === $call('GET', '/tasks?filter[diskSelect]=true')['status']);
+foreach ([1, 2, 0] as $value) {
+    $pdo->exec("UPDATE `images` SET `imageDataState` = $value WHERE `imageID` = 9713");
+    $got = $call('GET', '/images/9713')['json']['dataState'] ?? null;
+    $t->check("the data state $value is answered: " . json_encode($got), $value === $got);
+    $t->check('and its filter takes it', [9713] === $ids('/images', "filter[dataState]=$value", [9713]));
+}
+$r = $call('PATCH', '/images/9713', ['dataState' => 1]);
+$refused('a write of the data state', $r, 422, 'validation.invalid');
+// ImageAssociation.newest: 1 and 2 both hold the newest copy.
+$link = (int)$one('SELECT MIN(`igaID`) FROM `imageGroupAssoc`');
+foreach ([[0, false], [1, true], [2, true], [0, false]] as list($value, $want)) {
+    $pdo->exec("UPDATE `imageGroupAssoc` SET `igaNewest` = $value WHERE `igaID` = $link");
+    $got = $call('GET', "/image-associations/$link")['json']['newest'] ?? null;
+    $t->check("newest $value answers " . json_encode($want) . ': ' . json_encode($got), $want === $got);
+    $t->check('and its filter agrees', [$link] === $ids('/image-associations', 'filter[newest]=' . json_encode($want), [$link]));
+}
 
 // HardwareModel.firmwarePolicy: '' is inherit.
 $policy = static function () use ($one) {

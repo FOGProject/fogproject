@@ -279,7 +279,8 @@ foreach ($configs as $server => $configure) {
         $front = $start($configure($dir, $port, $backendPort), $dir . '/server.out');
         $url = 'http://127.0.0.1:' . $port . '/fog/os/1';
         $r = ['status' => 0];
-        for ($i = 0; $i < 50 && 0 === $r['status']; $i++) {
+        // 502 (nginx) and 503 (Apache): the server runs, and php-cgi does not listen yet.
+        for ($i = 0; $i < 100 && in_array($r['status'], [0, 502, 503], true); $i++) {
             usleep(100000);
             $r = $http('GET', $url);
         }

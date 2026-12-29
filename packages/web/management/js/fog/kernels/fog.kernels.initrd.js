@@ -64,7 +64,8 @@
       {data: 'version', responsivePriority: 2, render: $.fn.dataTable.render.text()},
       {data: 'arch', responsivePriority: 2},
       {data: 'type'},
-      {data: dateData}
+      // The cell is text. By its type, a number, no filter would match it.
+      {data: dateData, searchBuilderType: 'string'}
     ],
     // Keep saved table preferences and migrate the old tag sort once.
     stateLoadParams: function(settings, data) {
@@ -89,7 +90,6 @@
       }
     },
     rowId: 'download',
-    buttons: [],
     rowGroup: {dataSrc: 'date'}
   });
 

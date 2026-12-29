@@ -1,8 +1,9 @@
 <?php
 /**
  * The version page shows the update command of each channel, the installed FOS
- * files beside the FOS Release and Latest builds, and the backup boot files in
- * a section of their own (#3668).
+ * files beside the FOS Release and Latest builds, with the backups of a file in
+ * its row (#4227), and the backup boot files of a storage node in a section of
+ * their own (#3668).
  *
  *  - UpdateInformation::updateCommand() for each channel;
  *  - FOGPage::backupBootFiles(): a copy that a setting or a host names is
@@ -13,8 +14,8 @@
  *  - a file with no row and with an old row: the page reads and stores the
  *    release tag, the answer to a paired server stores nothing (#3729);
  *  - tests/lib/version-page-updates.js loads the markup into jsdom with the
- *    real page script: the Copy button with no navigator.clipboard, the FOS
- *    columns and the storage node table. It skips when node or jsdom is
+ *    real page script, fog.common.js and DataTables: the Copy button with no
+ *    navigator.clipboard, the FOS table and the storage node table. It skips when node or jsdom is
  *    missing, and fails then when CI is set.
  *
  * DB-free. Usage: php tests/version-page-updates.test.php
@@ -35,10 +36,15 @@ $db = FogTestHarness::fakeDb();
 $dir = $vpuCase ? $vpuCase['dir'] : dirname(FOG_CACHE_DIR) . '/ipxe';
 // What the boot file inventory holds for each file: role, version, tag.
 $files = [
+    // Its file is not there.
+    'arm_Image.prev' => ['kernel', '6.12.35 (fos@buildroot) #1 SMP', '1.7.0'],
     'bzImage' => ['kernel', '6.18.60 (fos@buildroot) #1 SMP', '20261201-000000'],
+    'bzImage.1.8.0' => ['kernel', '6.6.40 (fos@buildroot) #1 SMP', '1.8.0'],
     'bzImage.20260806-111046' => ['kernel', '6.6.30 (fos@buildroot) #1 SMP', '20260806-111046'],
+    'bzImage.prev' => ['kernel', '6.1.20 (fos@buildroot) #1 SMP', ''],
     'bzImage32' => ['kernel', '6.18.60', '1.8.1'],
     'bzImage32.1.8.0' => ['kernel', '6.6.40', '1.8.0'],
+    'bzImage_<b>&lt;' => ['kernel', '6.6.9', ''],
     'bzImage_Custom' => ['kernel', '6.1.99-custom', ''],
     'init.xz' => ['init', '', ''],
     'init_32.xz' => ['init', '2026.02.3', '1.8.1'],
@@ -135,10 +141,12 @@ foreach ([
 }
 foreach ($files as $name => $file) {
     file_put_contents("$dir/$name", 'kernel' === $file[0] ? $kernel : "\xfd7zXZ\x00" . str_repeat('z', 512));
+    // Two of the three backups of bzImage have one time.
+    touch("$dir/$name", 'bzImage.prev' === $name ? 1785000000 : 1784000000);
 }
 
 $page = \FOG\Base\FOGPage::class;
-$backups = ['bzImage.20260806-111046', 'init.xz.prev'];
+$backups = ['arm_Image.prev', 'bzImage.1.8.0', 'bzImage.20260806-111046', 'bzImage.prev', 'init.xz.prev'];
 $t->check(
     'the backup copies are the ones that no setting and no host names',
     $backups === $page::backupBootFiles(array_keys($files))
@@ -163,7 +171,7 @@ $split = static function ($html) {
     return [$parts[0], $parts[1] ?? ''];
 };
 $has = static function ($html, $name) {
-    return 1 === preg_match('#<t[hd][^>]*>' . preg_quote($name, '#') . '</t[hd]>#', $html);
+    return 1 === preg_match('#<t[hd][^>]*>' . preg_quote(htmlspecialchars($name, ENT_QUOTES, 'UTF-8', false), '#') . '</t[hd]>#', $html);
 };
 $inRightSection = static function ($html) use ($split, $has, $files, $backups) {
     list($active, $old) = $split($html);
@@ -175,8 +183,53 @@ $inRightSection = static function ($html) use ($split, $has, $files, $backups) {
     }
     return true;
 };
-$t->check('the FOS table has each active file, and the closed section each backup', $inRightSection($fos));
-$t->check('the closed section is closed', false === strpos($fos, '<details open'));
+// The rows of the table, by file.
+$fosRows = static function ($html) {
+    preg_match('/ data-rows="([^"]*)"/', $html, $json);
+    return array_column((array)json_decode(html_entity_decode($json[1] ?? '', ENT_QUOTES, 'UTF-8'), true), null, 'name');
+};
+$rows = $fosRows($fos);
+$t->check(
+    'the FOS table has a row for each active file, then for the backup whose file is missing: ' . json_encode($rows),
+    array_merge(array_values(array_diff(array_keys($files), $backups)), ['arm_Image.prev']) === array_keys($rows)
+);
+$t->check(
+    'only the backup whose file is missing is marked as a backup, with its full version',
+    ['arm_Image.prev'] === array_keys(array_filter(array_column($rows, 'backup', 'name')))
+    && $files['arm_Image.prev'] === [$rows['arm_Image.prev']['role'], $rows['arm_Image.prev']['version'], $rows['arm_Image.prev']['tag']]
+);
+$t->check(
+    'the version of an active file is its first word',
+    '6.18.60' === ($rows['bzImage']['version'] ?? null)
+);
+$t->check(
+    'the backups of a file are in its row, the newest first and then by name',
+    array_map(static function ($name) use ($files) {
+        return ['name' => $name, 'version' => $files[$name][1], 'tag' => $files[$name][2]];
+    }, ['bzImage.prev', 'bzImage.1.8.0', 'bzImage.20260806-111046']) === ($rows['bzImage']['backups'] ?? null)
+    && ['init.xz.prev'] === array_column($rows['init.xz']['backups'] ?? [], 'name')
+);
+$t->check(
+    'a copy that a host uses is a row, and not a backup of its file',
+    false === ($rows['bzImage32.1.8.0']['backup'] ?? null) && [] === ($rows['bzImage32']['backups'] ?? null)
+);
+$help = '<p class="form-text">A backup is the file from before an update. To go back to it, open '
+    . '<a href="?node=kernels&amp;sub=kernel">Kernels &amp; Inits</a>, tab Local files.</p>';
+$t->check(
+    'the box has no closed section, and one line of help',
+    false === strpos($fos, '<details') && 1 === substr_count($fos, $help)
+);
+$GLOBALS['vpu_hosts_fail'] = true;
+$unread = $render('_installedFosTable');
+$unreadRows = $fosRows($unread);
+$t->check(
+    'a failed read of the files in use gives each copy a row of its own, and no help',
+    count($files) === count($unreadRows) && [] === array_diff_key($files, $unreadRows)
+    && [] === array_filter(array_column($unreadRows, 'backup'))
+    && [] === array_filter(array_column($unreadRows, 'backups'))
+    && false === strpos($unread, 'A backup is')
+);
+$GLOBALS['vpu_hosts_fail'] = false;
 
 // ------------------------------------------------------ status/kernelvers.php
 $child = static function ($html) use ($dir) {
@@ -240,8 +293,8 @@ foreach (['none' => 'no row', 'old' => 'an old row'] as $mode => $label) {
     );
 
     FogTestHarness::setStatic($page, '_bootFileRows', null);
-    $first = $render('_installedFosTable');
-    $t->check("the first view with $label shows the release tag", false !== strpos($first, 'Release tag: 20261224-000000'));
+    $first = $fosRows($render('_installedFosTable'));
+    $t->check("the first view with $label shows the release tag", '20261224-000000' === ($first['bzImage']['tag'] ?? null));
     $t->check("the first view with $label stores the release tag", $stored());
 }
 putenv("PATH=$path");
@@ -280,6 +333,7 @@ $catalog = static function ($tag, $kernelVersion, $buildroot, $created) {
     ];
     return [
         'status' => 'ready',
+        'tag' => $tag,
         'data' => \FOG\Router\RouteSystem::kernelOrInitJson([$release], 'kernel', true),
         'companions' => \FOG\Router\RouteSystem::kernelOrInitJson([$release], 'initrd', true),
     ];

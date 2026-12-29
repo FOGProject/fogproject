@@ -18,7 +18,11 @@ use FOG\Auth\Authorization;
 use FOG\Auth\Identity;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Db\NodeReadSchema;
 use FOG\Net\NetworkScopes;
+use FOG\Service\NodeWrites;
+use FOG\Util\FosScriptStore;
+use FOG\Util\StoragePools;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -62,6 +66,15 @@ class RecycleBin extends FOGBase
     const TYPE_PRINTER = 'printer';
 
     const TYPE_HOST = 'host';
+
+    /**
+     * The code of the exception of itemNeedingAt() on a storage node whose
+     * database views an older main server made (#3834). The user must update
+     * that server, so the caller can say so.
+     *
+     * @var int
+     */
+    const OLD_VIEWS = 3834;
 
     /**
      * The permission node and display name for each supported type.
@@ -315,13 +328,14 @@ class RecycleBin extends FOGBase
             $groups = $groups ?: RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups` HAVING `g` > 0');
             foreach ($groups as $g) {
                 try {
-                    FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID);
+                    FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID, 'image' === $type ? $id : 0);
                 } catch (\PDOException $e) {
                     throw $e;
                 } catch (\Exception $e) {
-                    // The path is refused. Many items can be selected.
+                    // The path is refused. Many items can be selected. The page
+                    // writes the answer as text, so the name is not escaped.
                     throw new \Exception(
-                        \Initiator::e($row[RecyclePolicy::registry()[$type]['name']]) . ': ' . $e->getMessage()
+                        $row[RecyclePolicy::registry()[$type]['name']] . ': ' . $e->getMessage()
                     );
                 }
             }
@@ -377,12 +391,62 @@ class RecycleBin extends FOGBase
     ): ?array {
         $path = StorageNode::plainPath($path);
         $read += [$type => []];
-        $found = self::_needing($read[$type], $type, $path, $groupId, $ip, $nodePath);
+        $found = self::_needing($read[$type], $type, $path, [$groupId, $ip, $nodePath]);
         if (null !== $found) {
             return $found;
         }
         self::_readNeeds($type, $read[$type], $skipLost);
-        return self::_needing($read[$type], $type, $path, $groupId, $ip, $nodePath);
+        return self::_needing($read[$type], $type, $path, [$groupId, $ip, $nodePath]);
+    }
+
+    /**
+     * Whether an entry needs the path at any location. A caller with many
+     * places asks this first (#3834): most paths are in no entry, and then
+     * itemNeedingAt() has nothing to find at any of them. The list of entries
+     * is read again each time.
+     *
+     * @param string $type     image or snapin
+     * @param string $path     the path, as for itemNeedingAt()
+     * @param array  $read     as for itemNeedingAt()
+     * @param bool   $skipLost as for itemNeedingAt()
+     *
+     * @throws \Exception as itemNeedingAt() does
+     *
+     * @return bool
+     */
+    public static function itemNeedsPath(string $type, string $path, array &$read, bool $skipLost): bool
+    {
+        $read += [$type => []];
+        self::_readNeeds($type, $read[$type], $skipLost);
+        return null !== self::_needing($read[$type], $type, StorageNode::plainPath($path), null);
+    }
+
+    /**
+     * Finds an entry that can need a folder or a file through any storage node
+     * (#4176). FOGFileDeleter asks this after itemNeedingAt(), as it asks
+     * Image::pathOverlap() and Snapin::fileNamedAnywhere() for the live ones,
+     * with the same rule for the path. For an image also a folder around it.
+     *
+     * @param string $type image or snapin
+     * @param string $path the path the delete would remove
+     * @param array  $read as for itemNeedingAt()
+     *
+     * @throws \Exception as itemNeedingAt() does without $skipLost
+     *
+     * @return array|null ['id' => int, 'name' => string, 'path' => string, as
+     *                    stored] of the first entry, or null
+     */
+    public static function itemOverlapping(string $type, string $path, array &$read): ?array
+    {
+        $path = StorageNode::plainPath($path);
+        $read += [$type => []];
+        self::_readNeeds($type, $read[$type], false);
+        foreach ($read[$type] as $need) {
+            if ('image' === $type ? Image::isOverlap($path, $need['path']) : $path === $need['path']) {
+                return ['id' => $need['id'], 'name' => $need['name'], 'path' => $need['stored']];
+            }
+        }
+        return null;
     }
 
     /**
@@ -409,16 +473,16 @@ class RecycleBin extends FOGBase
     /**
      * The first of these entries that needs the path at the node's location.
      *
+     * @param array      $needs as _readNeeds() makes it
+     * @param string     $type  image or snapin
+     * @param string     $path  the path, as plainPath() gives it
+     * @param array|null $place [int group ID, string address, string path] of
+     *                          the node; null for any location
+     *
      * @return array|null ['id' => int, 'name' => string]
      */
-    private static function _needing(
-        array $needs,
-        string $type,
-        string $path,
-        int $groupId,
-        string $ip,
-        string $nodePath
-    ): ?array {
+    private static function _needing(array $needs, string $type, string $path, ?array $place): ?array
+    {
         $here = $known = null;
         // A copy that a capture kept beside an image is that of the ID in its
         // name; with no ID it goes by the path. As in Image::folderUsedAt()
@@ -437,8 +501,11 @@ class RecycleBin extends FOGBase
             ) {
                 continue;
             }
+            if (null === $place) {
+                return ['id' => $need['id'], 'name' => $need['name']];
+            }
             if (null === $here) {
-                $here = StorageNode::groupsAt($type, $groupId, $ip, $nodePath);
+                $here = StorageNode::groupsAt($type, ...$place);
                 $known = array_map(
                     'intval',
                     self::$DB->link()->query('SELECT `ngID` FROM `nfsGroups` ORDER BY `ngID`')->fetchAll(\PDO::FETCH_COLUMN)
@@ -456,53 +523,96 @@ class RecycleBin extends FOGBase
 
     /**
      * Brings $needs up to date with the entries of a type. It reads every
-     * entry's key, and the place of the new ones only, one entry at a time.
-     * The keys are compared, not the highest one: two deletes can commit in
-     * the other order than their ids.
+     * entry's key, and the place of the new ones only. The keys are compared,
+     * not the highest one: two deletes can commit in the other order than
+     * their ids.
      *
      * The place comes from its columns, so a damaged copy does not matter.
-     * The copy is read only when they do not have it (#3781).
+     * The copy is read only when they do not have it (#3781), one at a time:
+     * it can be large.
      *
      * @param string $type     image or snapin
-     * @param array  $needs    entry key => [id, name, path, groups]
+     * @param array  $needs    entry key => [id, name, path, stored, groups]
      * @param bool   $skipLost see itemNeedingAt(). The entry is not put in
      *                         $needs, so a delete with the same $needs stops
      *
-     * @throws \Exception when the entries cannot be read, or the place of one
-     *                    is unknown without $skipLost
+     * @throws \Exception when the entries cannot be read, with the code
+     *                    OLD_VIEWS when the views of a storage node are too
+     *                    old, or the place of one is unknown without $skipLost
      *
      * @return void
      */
     private static function _readNeeds(string $type, array &$needs, bool $skipLost): void
     {
         static $logged = [];
-        $keys = self::$DB->link()->prepare(
-            'SELECT CONCAT(`doID`, \' \', `doDeletedAt`), `doID` FROM `deletedObjects` WHERE `doType` = ? ORDER BY `doID`'
-        );
-        $keys->execute([$type]);
-        $now = $keys->fetchAll(\PDO::FETCH_KEY_PAIR);
+        // A storage node reads a view. One that an older main server made has
+        // no snapin, or no place of the files, and that reads as "nothing
+        // needs them". It has no marker either, so this read fails there.
+        $list = static function (string $marker) use ($type): array {
+            $keys = self::$DB->link()->prepare(
+                'SELECT CONCAT(`doID`, \' \', `doDeletedAt`), `doID`' . $marker
+                . ' FROM `deletedObjects` WHERE `doType` = ? ORDER BY `doID`'
+            );
+            $keys->execute([$type]);
+            return array_column($keys->fetchAll(\PDO::FETCH_NUM), 1, 0);
+        };
+        // The name of the database tells it too: the database user of a
+        // storage node can have any name.
+        $db = (string)self::$DB->dbName();
+        $onNode = NodeWrites::active() || NodeReadSchema::mainDb($db) !== $db;
+        try {
+            $now = $list($onNode ? ', `' . NodeReadSchema::PLACES . '`' : '');
+        } catch (\PDOException $e) {
+            $code = $onNode ? (int)($e->errorInfo[1] ?? 0) : 0;
+            // No such column, no such table, a view that is not valid.
+            if (!in_array($code, [1054, 1146, 1356], true)) {
+                throw $e;
+            }
+            // The table itself has every entry, and no marker: PDODB reads the
+            // main database when there is no node database, and the name of a
+            // main database can end like one of a node.
+            $isTable = 1054 === $code && 'BASE TABLE' === self::$DB->link()->query(
+                'SELECT `TABLE_TYPE` FROM `information_schema`.`TABLES`'
+                . " WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'deletedObjects'"
+            )->fetchColumn();
+            if (!$isTable) {
+                throw new \RuntimeException('The database views of this storage node are too old', self::OLD_VIEWS, $e);
+            }
+            $now = $list('');
+        }
         $needs = array_intersect_key($needs, $now);
-        $copy = self::$DB->link()->prepare(
-            'SELECT `doType`, `doObjectID`, `doName`, `doFilePath`, `doFileGroups`,'
-            . ' IF(`doFilePath` IS NOT NULL AND JSON_VALID(`doFileGroups`), NULL, `doSnapshot`) AS `doSnapshot`'
-            . ' FROM `deletedObjects` WHERE `doID` = ?'
-        );
+        // The place of all new entries at once: a pass asks this often.
+        $entries = [];
+        foreach (array_chunk(array_diff_key($now, $needs), 500) as $ids) {
+            $places = self::$DB->link()->prepare(
+                'SELECT `doID`, `doType`, `doObjectID`, `doName`, `doFilePath`, `doFileGroups`,'
+                . ' `doFilePath` IS NOT NULL AND JSON_VALID(`doFileGroups`) AS `placed`'
+                . ' FROM `deletedObjects` WHERE `doID` IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+            );
+            $places->execute($ids);
+            $entries += $places->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+        }
+        $copy = self::$DB->link()->prepare('SELECT `doSnapshot` FROM `deletedObjects` WHERE `doID` = ?');
         foreach (array_diff_key($now, $needs) as $key => $id) {
-            $copy->execute([$id]);
-            $entry = $copy->fetch(\PDO::FETCH_ASSOC);
-            $copy->closeCursor();
+            $entry = $entries[$id] ?? null;
             // Gone since: the caller reads the live objects again. The type
             // is compared exactly: the column matches 'IMAGE' to 'image'.
             if (!$entry || $type !== $entry['doType']) {
                 continue;
             }
-            if (null === $entry['doSnapshot']) {
+            if ($entry['placed']) {
                 $groups = json_decode((string)$entry['doFileGroups'], true);
                 $place = is_array($groups)
                     ? ['path' => (string)$entry['doFilePath'], 'groups' => array_map('intval', $groups)]
                     : null;
             } else {
-                $place = self::filePlace($type, json_decode((string)$entry['doSnapshot'], true));
+                $copy->execute([$id]);
+                $snapshot = $copy->fetchColumn();
+                $copy->closeCursor();
+                if (false === $snapshot) {
+                    continue;
+                }
+                $place = self::filePlace($type, json_decode((string)$snapshot, true));
             }
             if (null === $place) {
                 if (!$skipLost) {
@@ -528,6 +638,7 @@ class RecycleBin extends FOGBase
                 'id' => (int)$entry['doObjectID'],
                 'name' => (string)$entry['doName'],
                 'path' => StorageNode::plainPath($place['path']),
+                'stored' => (string)$place['path'],
                 'groups' => $place['groups']
             ];
         }
@@ -591,6 +702,13 @@ class RecycleBin extends FOGBase
                 [],
                 $bind
             );
+            $ended = self::$DB->affectedRows();
+            $query = self::$DB->link()->prepare(
+                'DELETE t FROM fileDeleteTargets t JOIN fileDeleteQueue q ON q.fdqID = t.fdtQueueID'
+                . ' WHERE q.fdqHoldDoID = ? AND q.fdqState = ?'
+            );
+            $query->execute([(int)$doID, (int)self::getCancelledState()]);
+            return $ended;
         } else {
             self::$DB->query(
                 'UPDATE `fileDeleteQueue` SET `fdqHoldDoID` = NULL WHERE `fdqHoldDoID` = :id',
@@ -754,6 +872,7 @@ class RecycleBin extends FOGBase
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = RowSnapshot::restoreGeneric($entry, $objectID, (string)$row['doName'], $snapshot);
+                StoragePools::assertRestoredPlace($type, $objectID, $snapshot);
                 // The type, for the notes that only one type has (D6, D8).
                 $report['type'] = $type;
                 // A user that a directory signs in has no local password to
@@ -774,6 +893,10 @@ class RecycleBin extends FOGBase
                 }
             }
             self::$DB->query('DELETE FROM `deletedObjects` WHERE `doID` = :id', [], [':id' => (int)$id]);
+            if (!$restore && 'storagegroup' === $type) {
+                // It waits for the COMMIT.
+                FosScriptStore::forgetGroups([$objectID]);
+            }
             self::_auditGeneric(
                 $type,
                 $restore ? 'restored' : 'purged',

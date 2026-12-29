@@ -129,14 +129,17 @@ final class RemoteApply extends FOGBase
                         : self::validate($type, $row, $server);
                     if ('host' === $type && $images && array_key_exists('imageAssignment', $row)) {
                         $reference = $row['imageAssignment'];
-                        if (null !== $reference && (!is_array($reference) || count($reference) !== 2
+                        if (null !== $reference && (!is_array($reference)
                             || !is_int($reference['id'] ?? null) || $reference['id'] < 1 || $reference['id'] > 2147483647
                             || !is_int($reference['generation'] ?? null) || $reference['generation'] < 0
                             || $reference['generation'] > 2147483647)
                         ) {
                             throw self::invalid();
                         }
-                        $record['imageAssignment'] = $reference;
+                        // A newer source can send more (ADR 0050).
+                        $record['imageAssignment'] = null === $reference
+                            ? null
+                            : ['id' => $reference['id'], 'generation' => $reference['generation']];
                     }
                     if ($bad) {
                         $refused[$type][$last] = ['fields' => $bad, 'row' => $record];
@@ -161,7 +164,8 @@ final class RemoteApply extends FOGBase
         }
         return ['serverId' => $server, 'collections' => $collections, 'refused' => $refused]
             + ($observations ? ['inventoryObservations' => true] : [])
-            + ($images ? ['imageAssignments' => true] : []);
+            + ($images ? ['imageAssignments' => true] : [])
+            + ($requestImages && !$images ? ['imageAssignmentsUnsupported' => true] : []);
     }
 
     private static function serverId(string $id): bool
@@ -204,11 +208,16 @@ final class RemoteApply extends FOGBase
         }
         $hardware = $row['hardware'] ?? null;
         $fields = V2PeerExport::hardwareFields();
+        if (is_array($hardware)) {
+            // A newer source can send a field that this server does not have
+            // (ADR 0050). It is not stored.
+            $hardware = array_intersect_key($hardware, $fields);
+        }
         if (!is_array($hardware) || !$hardware) {
             $bad[] = 'hardware';
         } else {
             foreach ($hardware as $field => $value) {
-                if (!isset($fields[$field]) || !is_string($value)
+                if (!is_string($value)
                     || !self::storableText($value, self::columnType('inventory', $fields[$field]))
                 ) {
                     $bad[] = 'hardware';
@@ -580,7 +589,9 @@ final class RemoteApply extends FOGBase
                 . ' ON DUPLICATE KEY UPDATE rapRemoteID = VALUES(rapRemoteID), rapPin = VALUES(rapPin)',
                 [$server, $remote, $pin]
             );
-            $summary = ['confirmed' => $changed, 'created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => [], 'unshared' => 0];
+            $summary = ['confirmed' => $changed, 'created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => [], 'unshared' => 0]
+                // Present only when the option was on and the source cannot share assignments.
+                + (empty($snapshot['imageAssignmentsUnsupported']) ? [] : ['imageAssignmentsUnsupported' => true]);
             $data = $snapshot['collections'];
             $refused = $snapshot['refused'] ?? [];
             $export = [];
@@ -717,16 +728,20 @@ final class RemoteApply extends FOGBase
             $needed[] = 'host.edit';
             $needed[] = 'image.view';
         }
+        if (!empty($config['snapinAssignments'])) {
+            $needed[] = 'host.edit';
+            $needed[] = 'snapin.view';
+        }
         foreach (['host' => $config['hosts'], 'group' => $config['groups']] as $type => $enabled) {
             if ($enabled) {
                 $needed[] = Authorization::can("$type.create") ? "$type.create" : "$type.edit";
             }
         }
-        foreach ($needed as $permission) {
+        foreach (array_unique($needed) as $permission) {
             if ($audit ? Authorization::refuses($permission) : !Authorization::can($permission)) {
                 throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
             }
-            if ($config['site'] > 0 && !in_array($permission, ['remoteserver.edit', 'image.view'], true)) {
+            if ($config['site'] > 0 && !in_array($permission, ['remoteserver.edit', 'image.view', 'snapin.view'], true)) {
                 if ($audit) {
                     Site::assertCanManage([$config['site']], $permission);
                 } elseif (!Site::mayManage($config['site'])) {
@@ -1105,7 +1120,9 @@ final class RemoteApply extends FOGBase
         self::authorize('image', 'view');
         $current = (int)$hostRow['hostImage'];
         if (null === $reference) {
-            return $current ? _('The source cleared its image assignment. Review the local image.') : '';
+            // Only an image that Apply set here follows the source.
+            return $current && $current === (int)($applied['imageAssignment']['local'] ?? 0)
+                ? _('The source cleared its image assignment. Review the local image.') : '';
         }
         $pick = self::query(
             'SELECT l.*, r.rsStorageGroupID FROM remoteImages l JOIN remoteServers r ON r.rsID=l.riRemoteServerID'
@@ -1440,8 +1457,8 @@ final class RemoteApply extends FOGBase
     private static function markMissing(string $server, array $export, array &$summary, bool $observations = false): int
     {
         $bindings = self::query(
-            'SELECT raoType,raoSourceID,raoLocalID,raoMissing FROM remoteApplyObjects WHERE raoServerID = ?',
-            [$server]
+            'SELECT raoType,raoSourceID,raoLocalID,raoMissing FROM remoteApplyObjects WHERE raoServerID = ? AND raoType <> ?',
+            [$server, RemoteHostSnapinApply::MEMORY]
         )->fetchAll(\PDO::FETCH_ASSOC);
         $changed = 0;
         foreach ($bindings as $old) {

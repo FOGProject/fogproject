@@ -213,7 +213,8 @@ class HardwareModelRule extends FOGController
         }
     }
     /**
-     * The refusal of a second rule with the same conditions.
+     * The refusal of a second rule with the same conditions. It has its own
+     * sentence, because the field names mean nothing on the page.
      *
      * @return DuplicateKey
      */
@@ -226,7 +227,10 @@ class HardwareModelRule extends FOGController
                 'hwrManufacturerID', 'hwrSource', 'hwrMode', 'hwrPattern',
                 'hwrConditionsKey'
             ],
-            ['manufacturerID', 'source', 'mode', 'pattern', 'conditions']
+            ['manufacturerID', 'source', 'mode', 'pattern', 'conditions'],
+            '' === (string)$this->get('manufacturerID')
+                ? _('This rule already exists for any manufacturer')
+                : _('This rule already exists for this manufacturer')
         );
     }
     /**

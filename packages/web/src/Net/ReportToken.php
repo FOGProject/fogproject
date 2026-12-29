@@ -85,9 +85,7 @@ class ReportToken extends FOGBase
     public static function defaultIo(): array
     {
         return [
-            'exec' => function (string $sql, array $binds): bool {
-                return false !== self::$DB->query($sql, [], $binds);
-            },
+            'exec' => [ContentToken::class, 'exec'],
         ];
     }
     /**
@@ -112,7 +110,18 @@ class ReportToken extends FOGBase
         if (!$Task || !$Task->isValid()) {
             return 'No active task for this host';
         }
-        $stored = (string)$Task->get('reportTokenHash');
+        return self::refusalForHash((string)$Task->get('reportTokenHash'), $raw);
+    }
+    /**
+     * Apply the report credential check to a freshly locked task row.
+     *
+     * @param string $stored the report token hash stored on the current task
+     * @param string $raw    the posted token, as sent
+     *
+     * @return string the reason for refusal, or an empty string on success
+     */
+    public static function refusalForHash(string $stored, string $raw): string
+    {
         if ('' === $stored) {
             return 'No report token was issued for this task';
         }

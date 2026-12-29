@@ -28,9 +28,11 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageEngineChange;
+use FOG\Util\ImageEngineJob;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePools;
 use FOG\Util\WimEdition;
 use FOG\Util\WimImport;
 
@@ -232,7 +234,7 @@ final class RouteImages extends FOGBase
         try {
             return WimImport::read((int)$id);
         } catch (\Exception $e) {
-            throw self::_refusal('imagewim', $e);
+            throw self::_refusal($e);
         }
     }
     /**
@@ -251,7 +253,7 @@ final class RouteImages extends FOGBase
         if (!is_int($index) || $index < 1) {
             throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                'imagewim.bad_request',
+                'request.invalid',
                 _('index must be a whole number, 1 or more.')
             );
         }
@@ -259,7 +261,7 @@ final class RouteImages extends FOGBase
         if (property_exists($given, 'fileId') && !is_string($given->fileId)) {
             throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                'imagewim.bad_request',
+                'request.invalid',
                 _('fileId must be the text that the read of the file gave.')
             );
         }
@@ -267,7 +269,7 @@ final class RouteImages extends FOGBase
         try {
             $body = WimImport::import((int)$id, $index, $given->fileId ?? null);
         } catch (\Exception $e) {
-            throw self::_refusal('imagewim', $e);
+            throw self::_refusal($e);
         }
         Audit::record(WimImport::auditRow((int)$id, (string)(new Image((int)$id))->get('name'), $index));
 
@@ -304,7 +306,7 @@ final class RouteImages extends FOGBase
         if (!is_string($name) || !is_int($index) || $index < 1) {
             throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                'imagewim.bad_request',
+                'request.invalid',
                 is_string($name)
                     ? _('index must be a whole number, 1 or more.')
                     : _('An image name is required')
@@ -314,7 +316,7 @@ final class RouteImages extends FOGBase
         try {
             $newID = WimEdition::create((int)$id, $name, $index);
         } catch (\Exception $e) {
-            throw self::_refusal('imagewim', $e);
+            throw self::_refusal($e);
         }
         Audit::record(WimEdition::auditRow($newID, trim($name), $index));
 
@@ -325,6 +327,9 @@ final class RouteImages extends FOGBase
      * that stops it (#3691). It changes nothing, so a refused preview is an
      * answer and not an error.
      *
+     * While FOG changes the engine of an image with data (#3643), it gives
+     * the progress in `job` and asks no storage node.
+     *
      * @param int $id the image
      *
      * @return array
@@ -334,18 +339,56 @@ final class RouteImages extends FOGBase
         self::_scopedImage($id);
         // As the page does (ImageManagement::enginepreviewPost()).
         try {
-            $body = ImageEngineChange::preview((int)$id);
+            $job = ImageEngineJob::view((int)$id);
+            if (null !== $job) {
+                return self::_engineChanging($job);
+            }
+            $body = ImageEngineChange::preview((int)$id, Authorization::can('image.delete'));
         } catch (\Exception $e) {
-            throw self::_refusal('imageengine', $e);
+            throw self::_refusal($e);
         }
         // The dialog of the page needs the name. A client has the image.
         unset($body['name']);
+        // A user who may not delete the data, or not see where it is, gets it
+        // as a refusal.
+        $body['hasData'] = ($body['hasData'] ?? false)
+            || [] !== array_intersect(['data', 'generations'], array_column($body['refusals'], 'code'));
 
-        return $body;
+        return $body + ['willDelete' => [], 'generations' => [], 'job' => null];
     }
     /**
-     * Changes the imaging engine of one image that has no data. It needs the
-     * token of imageEngine(), so it refuses an image that changed after it.
+     * The answer of imageEngine() while a job deletes the data of the image.
+     *
+     * @param array $job The job, as ImageEngineJob::view() gives it.
+     *
+     * @return array
+     */
+    private static function _engineChanging(array $job): array
+    {
+        return [
+            'from' => $job['from'],
+            'to' => $job['to'],
+            'allowed' => false,
+            'token' => '',
+            'refusals' => [
+                ['code' => 'state', 'text' => ImagingEngine::stateRefusal(ImagingEngine::DATA_CHANGING)]
+            ],
+            'warnings' => [],
+            'schedules' => [],
+            'notChecked' => [],
+            'hasData' => true,
+            'willDelete' => [],
+            'generations' => [],
+            'job' => $job
+        ];
+    }
+    /**
+     * Changes the imaging engine of one image. It needs the token of
+     * imageEngine(), so it refuses an image that changed after it.
+     *
+     * With `deleteData` it starts the job that deletes the data of the image
+     * first (#3643), and the answer has that `job`. The route asks for
+     * image.edit; a delete needs more, see _assertMayDeleteData().
      *
      * @param int $id the image
      *
@@ -363,16 +406,42 @@ final class RouteImages extends FOGBase
             if (!is_string($given->{$field} ?? null)) {
                 throw RouteProblem::coded(
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
-                    'imageengine.bad_request',
+                    'request.invalid',
                     $text
                 );
             }
         }
+        if (property_exists($given, 'deleteData') && !is_bool($given->deleteData)) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'request.invalid',
+                _('deleteData must be true or false.')
+            );
+        }
         // As the page does (ImageManagement::changeenginePost()).
+        if ($given->deleteData ?? false) {
+            self::_assertMayDeleteData((int)$id);
+            try {
+                $job = ImageEngineJob::request((int)$id, $given->engine, $given->token);
+            } catch (\Exception $e) {
+                throw self::_refusal($e);
+            }
+            Audit::record(
+                ImageEngineJob::auditRow(
+                    Audit::IMAGE_ENGINE_DELETE_REQUESTED,
+                    (int)$id,
+                    (string)$Image->get('name'),
+                    $job['from'],
+                    $job['to']
+                )
+            );
+
+            return ['job' => $job];
+        }
         try {
             $body = ImageEngineChange::change((int)$id, $given->engine, $given->token);
         } catch (\Exception $e) {
-            throw self::_refusal('imageengine', $e);
+            throw self::_refusal($e);
         }
         Audit::record(
             ImageEngineChange::auditRow(
@@ -384,6 +453,100 @@ final class RouteImages extends FOGBase
         );
 
         return $body;
+    }
+    /**
+     * Starts a stopped change of the engine again (#3643). It deletes files,
+     * so it asks what the start asked.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageEngineRetry($id)
+    {
+        $Image = self::_scopedImage($id);
+        self::_assertMayDeleteData((int)$id);
+        // As the page does (ImageManagement::retryenginePost()).
+        try {
+            $job = ImageEngineJob::retry((int)$id);
+        } catch (\Exception $e) {
+            throw self::_refusal($e);
+        }
+        Audit::record(
+            ImageEngineJob::auditRow(
+                Audit::IMAGE_ENGINE_DELETE_RETRIED,
+                (int)$id,
+                (string)$Image->get('name'),
+                $job['from'],
+                $job['to'],
+                $job['started']
+            )
+        );
+
+        return ['job' => $job];
+    }
+    /**
+     * Ends a change of the engine that deletes files, and keeps the engine
+     * (#3643).
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageEngineCancel($id)
+    {
+        $Image = self::_scopedImage($id);
+        // As the page does (ImageManagement::cancelenginePost()).
+        try {
+            // Read first: the cancel removes the job, and the audit row names
+            // both engines.
+            $job = ImageEngineJob::view((int)$id);
+            if (null === $job) {
+                throw ImageEngineChange::refuse(_('The imaging engine of this image is not being changed.'));
+            }
+            $body = ImageEngineJob::cancel((int)$id);
+        } catch (\Exception $e) {
+            throw self::_refusal($e);
+        }
+        Audit::record(
+            ImageEngineJob::auditRow(
+                Audit::IMAGE_ENGINE_DELETE_CANCELED,
+                (int)$id,
+                (string)$Image->get('name'),
+                $job['from'],
+                $job['to'],
+                $body['deleted']
+            )
+        );
+
+        return $body;
+    }
+    /**
+     * Refuses a caller who may not delete the data of an image and change its
+     * engine. A host outside their scope that uses the image refuses too, as
+     * it does for a delete of the image.
+     *
+     * Both permissions here: the one of the route is one of the two.
+     *
+     * @param int $id the image
+     *
+     * @throws RouteProblem 403, 409, or 500 when it cannot be read
+     *
+     * @return void
+     */
+    private static function _assertMayDeleteData(int $id): void
+    {
+        try {
+            Authorization::assertPermission('image.edit');
+            Authorization::assertPermission('image.delete');
+        } catch (\Exception $e) {
+            throw RouteProblem::caught($e);
+        }
+        try {
+            Image::assertDeleteInScope([$id]);
+        } catch (\Exception $e) {
+            throw self::_refusal($e);
+        }
     }
     /**
      * One image, when the caller may see it. An image out of scope and a
@@ -425,7 +588,11 @@ final class RouteImages extends FOGBase
             $id,
             $gen,
             function ($Image) use ($gen) {
-                return ImageGenerations::requestRestore($Image, (int)$gen);
+                try {
+                    return ImageGenerations::requestRestore($Image, (int)$gen);
+                } catch (\RuntimeException $e) {
+                    throw RouteStoragePools::groupRefusal($e, 'sourceImageId');
+                }
             },
             [ImageGenerations::class, 'restoreAuditRow']
         );
@@ -504,40 +671,37 @@ final class RouteImages extends FOGBase
         }
         try {
             $body = $work($Image);
+        } catch (RouteProblem $e) {
+            throw $e;
         } catch (\Exception $e) {
-            throw self::_refusal('imagegeneration', $e);
+            throw self::_refusal($e);
         }
         Audit::record($audit((int)$id, $Image->get('name'), (int)$gen));
 
         return $body;
     }
     /**
-     * The answer for a refusal of ImageGenerations, WimImport or
-     * ImageEngineChange: its exception code is the status. A 400
+     * The answer for a refusal of ImageGenerations, WimImport,
+     * ImageEngineChange or ImageEngineJob: its exception code is the status. A 400
      * (Image::save() refusing the derived name or path, or an engine that FOG
-     * does not know) stays a 400.
+     * does not know) stays a 400. It names no problem code, so the answer has
+     * the code of its status.
      *
-     * @param string     $prefix the first part of the problem code
-     * @param \Exception $e      the refusal
+     * @param \Exception $e the refusal
      *
      * @return RouteProblem
      */
-    private static function _refusal(string $prefix, \Exception $e)
+    private static function _refusal(\Exception $e)
     {
         $status = (int)$e->getCode();
-        $names = [
-            HTTPResponseCodes::HTTP_BAD_REQUEST => 'bad_request',
-            HTTPResponseCodes::HTTP_NOT_FOUND => 'not_found',
-            HTTPResponseCodes::HTTP_CONFLICT => 'conflict'
-        ];
-        if (!isset($names[$status])) {
+        if (!in_array($status, [
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            HTTPResponseCodes::HTTP_NOT_FOUND,
+            HTTPResponseCodes::HTTP_CONFLICT
+        ], true)) {
             $status = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
         }
-        return RouteProblem::coded(
-            $status,
-            $prefix . '.' . ($names[$status] ?? 'failed'),
-            $e->getMessage()
-        );
+        return new RouteProblem($status, json_encode(['error' => $e->getMessage()]));
     }
     /**
      * Revokes a boot PIN.
@@ -631,7 +795,9 @@ final class RouteImages extends FOGBase
      * Only a node with a verified row for the image's generation is a
      * candidate, so the query starts at the verified rows. The list asks for
      * every listed image at once, and the grant for one: the data loading is
-     * the only thing that differs between them.
+     * the only thing that differs between them. A node that the caller cannot
+     * see, or whose storage group the caller cannot see, is no candidate
+     * (#4174).
      *
      * @param array $generations Image id => the image's current generation.
      *
@@ -649,9 +815,11 @@ final class RouteImages extends FOGBase
             $binds[':i' . $i] = (int)$imageID;
         }
         $out = [];
+        $canHide = StoragePools::canHidePlace();
+        $seen = [];
         foreach (ContentToken::rows(
             'SELECT DISTINCT `ivImageID`, `ivGeneration`, `ngmID`, '
-            . '`ngmIsMasterNode`, `igaPrimary` '
+            . '`ngmGroupID`, `ngmIsMasterNode`, `igaPrimary` '
             . 'FROM `imageVerifications` '
             . 'JOIN `nfsGroupMembers` ON `ngmID` = `ivNodeID` '
             . 'JOIN `imageGroupAssoc` ON `igaImageID` = `ivImageID` '
@@ -660,6 +828,13 @@ final class RouteImages extends FOGBase
             . 'AND `ivState` = \'verified\' AND `ngmIsEnabled` = \'1\'',
             $binds
         ) as $row) {
+            $nodeID = (int)$row['ngmID'];
+            $seen[$nodeID] = $seen[$nodeID] ?? (!$canHide
+                || (Authorization::objectInScope('storagegroup', (int)$row['ngmGroupID'])
+                    && Authorization::objectInScope('storagenode', $nodeID)));
+            if (!$seen[$nodeID]) {
+                continue;
+            }
             $imageID = (int)$row['ivImageID'];
             // The generation is matched here so one query serves every image.
             if ((int)$row['ivGeneration'] === ($generations[$imageID] ?? null)) {
@@ -911,6 +1086,13 @@ final class RouteImages extends FOGBase
                 Problem::notFound('image')
             );
         }
+        // This cell names the storage groups. No puller reads it, so it is empty
+        // when the caller cannot see one of them (#4174).
+        if (StoragePools::canHidePlace()
+            && 'storagegroup' === (StoragePools::hiddenGroup(StoragePools::groupsAndMaster($id)[0])[0] ?? '')
+        ) {
+            $row['associations'] = '';
+        }
         // The export leaves these two out: no client may write them. The
         // puller needs them (#3577). They are from the query that read the
         // generation, so they belong to its files.
@@ -936,7 +1118,8 @@ final class RouteImages extends FOGBase
                 ':expires' => $expires->format('Y-m-d H:i:s'),
             ]
         );
-        if (false === $stored) {
+        // query() returns its object also when the statement failed.
+        if (!empty($stored->error)) {
             throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                 'server.internal',

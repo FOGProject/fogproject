@@ -362,7 +362,7 @@ class State extends FOGBase
                     'size' => (int)$media->get($key . 'Size')
                 ];
             }
-            $root = self::$_winpeRoot ?? BASEPATH;
+            $root = self::$_winpeRoot ?? FOG_WEB_DIR . DS;
             foreach (self::WINPE_SCRIPTS as $key => $path) {
                 $file = $root . $path;
                 // One read, so the hash and the size are of the same bytes.

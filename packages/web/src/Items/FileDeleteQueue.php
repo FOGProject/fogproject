@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\StoragePaths;
 
 /**
  * File Delete Queue.
@@ -182,6 +183,23 @@ class FileDeleteQueue extends FOGController
         }
         $this->set('pathtype', ucfirst($type));
         $this->set('path', $this->normalizeQueuePath($this->get('path')));
+        $id = (int)$this->get('id');
+        if ($id > 0) {
+            $query = self::$DB->link()->prepare(
+                'SELECT fdqPathName, fdqStorageGroupID, fdqPathType, fdqState FROM fileDeleteQueue'
+                . ' WHERE fdqID = ? AND fdqTargetsBound = 1'
+            );
+            $query->execute([$id]);
+            $stored = $query->fetch(\PDO::FETCH_NUM);
+            if ($stored && [(string)$stored[0], (int)$stored[1], (string)$stored[2], (int)$stored[3]] !== [
+                (string)$this->get('path'), (int)$this->get('storagegroupID'), $this->get('pathtype'), (int)$this->get('stateID'),
+            ]) {
+                throw new \RuntimeException(
+                    _('Cancel a bound file delete from Task Management. Its path, storage group and state cannot be edited.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+        }
         return parent::save();
     }
 
@@ -201,6 +219,7 @@ class FileDeleteQueue extends FOGController
      * @param string $path           the path the object names
      * @param int    $storagegroupID the storage group to delete it from
      * @param int    $doID           the deletedObjects id that holds it
+     * @param int    $imageID        the image whose placement is being removed, or 0 for snapins
      *
      * @throws \Exception    when the path would leave the storage folder, or
      *                       is too long
@@ -209,7 +228,7 @@ class FileDeleteQueue extends FOGController
      *
      * @return void
      */
-    public static function queueHeld($pathtype, $path, $storagegroupID, $doID)
+    public static function queueHeld($pathtype, $path, $storagegroupID, $doID, int $imageID = 0)
     {
         $path = (new self())->normalizeQueuePath($path);
         if (mb_strlen($path, 'UTF-8') > self::PATH_LENGTH) {
@@ -219,8 +238,8 @@ class FileDeleteQueue extends FOGController
         }
         $result = self::$DB->query(
             'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
-            . ' `fdqCreateBy`, `fdqState`, `fdqPathType`, `fdqHoldDoID`)'
-            . ' VALUES (:path, :group, :created, :by, :state, :type, :hold)',
+            . ' `fdqCreateBy`, `fdqState`, `fdqPathType`, `fdqHoldDoID`, `fdqTargetsBound`)'
+            . ' VALUES (:path, :group, :created, :by, :state, :type, :hold, :bound)',
             [],
             [
                 ':path' => $path,
@@ -229,11 +248,15 @@ class FileDeleteQueue extends FOGController
                 ':by' => (string)self::$FOGUser->get('name'),
                 ':state' => self::getQueuedState(),
                 ':type' => ucfirst(strtolower((string)$pathtype)),
-                ':hold' => (int)$doID
+                ':hold' => (int)$doID,
+                ':bound' => (int)($imageID > 0)
             ]
         );
         if (false !== $result->error) {
             throw new \PDOException('Unable to queue the held file delete');
+        }
+        if ($imageID > 0) {
+            StoragePaths::bindDeleteTargets((int)self::$DB->insertId(), $imageID, (int)$storagegroupID);
         }
     }
 }

@@ -48,6 +48,11 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Util/FirmwareApproval.php'
 // firmware CAB may come from.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/FirmwareCache.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/TaskHandling/MaintenanceInventory.php';
+// The menu background (#4175). It asks the real FOGPage for the identity.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPageRender.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPagePost.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPage.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Boot/MenuBackground.php';
 require_once __DIR__ . '/firmware-node-fixture.php';
 
 use FOG\Base\FOGBase;
@@ -68,7 +73,11 @@ if (!is_file($classFile)) {
     exit(2);
 }
 StubTask::$saveResult = empty($scenario['taskSaveFails']);
+\FOG\BootToken::$fails = !empty($scenario['bootTokenFails']);
 \FOG\StoragePaths::$roots = $scenario['storagePoolRoots'] ?? [];
+\FOG\StorageGroup::$groupPicks = $scenario['groupPicks'] ?? [];
+\FOG\StoragePaths::$unmounted = $scenario['storagePoolsUnmountedLocally'] ?? [];
+\FOG\StoragePaths::$pools = $scenario['capturePools'] ?? [];
 // #2959: the stub host is a FOG\Items\Host, so the `?Host` type hints of the
 // site node code take it and a host's site scope pin (`siteScopeID` in the
 // scenario's host) is read.
@@ -93,7 +102,7 @@ if (!class_exists('FOG\\Items\\Host', false)) {
 }
 
 /*
- * BASEPATH decides which Secure Boot branches render: MOK.der gates the
+ * FOG_WEB_DIR decides which Secure Boot branches render: MOK.der gates the
  * attended enroll inside _enrollSecureBootChoice(), and PK/KEK/db.auth gate
  * whether _filterMenus() shows the unattended one at all. Point it at a
  * scenario-owned temp directory so every combination is reachable without
@@ -111,8 +120,8 @@ if (!empty($scenario['authvars'])) {
 foreach ($sbFiles as $f) {
     file_put_contents($base . 'service/secureboot/' . $f, 'test');
 }
-if (!defined('BASEPATH')) {
-    define('BASEPATH', $base);
+if (!defined('FOG_WEB_DIR')) {
+    define('FOG_WEB_DIR', rtrim($base, '/'));
 }
 
 /*
@@ -171,6 +180,11 @@ FOGBase::$settings = array_merge(
         'FOG_IPXE_MAIN_FALLBACK_CPAIRS' => "cpair --background 0 1 ||\n"
             . "cpair --background 1 2 ||",
         'FOG_IPXE_VALID_HOST_COLOURS' => 'colour --rgb 0x00567a 0 ||',
+        // #4175: ships off, so the stock menu has the colors above.
+        'FOG_IPXE_USE_SERVER_COLOR' => '0',
+        'FOG_SERVER_COLOR' => '',
+        'FOG_IPXE_SHOW_SERVER' => '0',
+        'FOG_SERVER_LABEL' => '',
         'FOG_KERNEL_ARGS' => '',
         'FOG_KERNEL_DEBUG' => '',
         'FOG_KERNEL_LOGLEVEL' => '4',
@@ -466,12 +480,15 @@ if (!class_exists('FOG\\Net\\SiteBootFiles', false)) {
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/WinpeStore.php';
 \FOG\NetworkScopeManager::$scopes = (array)($scenario['scopes'] ?? []);
 \FOG\NetworkScopeManager::$limits = (array)($scenario['menuLimits'] ?? []);
+// 'siteNodeExtra': the extra addresses of a node (#4182), node id => addresses.
+\FOG\NetworkScopeManager::$extra = (array)($scenario['siteNodeExtra'] ?? []);
 \FOG\NetworkScopeManager::$nodes = [];
 foreach ((array)($scenario['siteNodes'] ?? []) as $nodeID => $address) {
     \FOG\NetworkScopeManager::$nodes[(int)$nodeID] = [
         'name' => 'Node' . $nodeID,
         'group' => 'default',
         'address' => (string)$address,
+        'extra' => \FOG\NetworkScopeManager::$extra[(int)$nodeID] ?? [],
     ];
 }
 \FOG\StorageNode::$loads = [];
@@ -1044,6 +1061,10 @@ if ($falseTasking) {
     // FOG\BootToken; stub-buckets.php publishes it as
     // FOG\TaskHandling\BootToken.
     echo "\n#boottoken ", json_encode(\FOG\BootToken::$recorded), "\n";
+    // Only on request, so no golden changes (#3576).
+    if (!empty($scenario['printBootTokenTask'])) {
+        echo '#boottoken-task ', json_encode(\FOG\BootToken::$tasks), "\n";
+    }
 }
 
 /*

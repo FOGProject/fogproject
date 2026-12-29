@@ -14,6 +14,8 @@
 use FOG\Base\FOGCore;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
+use FOG\Items\Plugin;
+use FOG\Util\ServiceLog;
 
 /**
  * Service library
@@ -68,13 +70,27 @@ ini_set('mysqlnd.net_read_timeout', '300');
  * for what it licenses and why the distinction matters.
  */
 define('FOG_MACHINE_REQUEST', true);
+// A service that runs as root loads code only from a folder that nobody else can
+// change (#3929, ADR 0069). It never falls back to the web folder, which belongs
+// to the web server user. systemd or OpenRC starts it again, so it runs as soon
+// as the installer has built the folder.
+$service_code_fault = Service_root_code_fault(WEBROOT);
+if ('' !== $service_code_fault) {
+    Service_refuse_code($service_code_fault);
+}
 require WEBROOT.'/commons/base.inc.php';
+// The setting names a file, never a path, and a root daemon writes only to a
+// real file in a folder of root (#3924, ServiceLog).
+$service_logname = FOGCore::getSetting('SERVICEMASTERLOGFILENAME');
 $service_logpath = sprintf(
     '/%s/%s',
     trim(FOGCore::getSetting('SERVICE_LOG_PATH'), '/'),
-    FOGCore::getSetting('SERVICEMASTERLOGFILENAME')
+    ServiceLog::fileName('SERVICEMASTERLOGFILENAME', $service_logname)
 );
-if (!is_file($service_logpath)) {
+$service_log_refused = is_file($service_logpath) && !ServiceLog::isSafe($service_logpath) ?
+    $service_logpath :
+    '';
+if (!is_file($service_logpath) || '' !== $service_log_refused) {
     $service_logpath = FOG_LOG_DIR . DS . 'servicemaster.log';
 }
 $service_sleep_time = (int)FOGCore::getSetting('SERVICESLEEPTIME');
@@ -87,13 +103,145 @@ $service_child_pid = 0;
 // the script name and let Service_persist() refine it once it knows.
 $service_name_tag = basename(isset($argv[0]) ? $argv[0] : 'FOGService');
 // Now that the configured path is resolved, send PHP's own error output to
-// the same file the service writes to, so there is one place to look.
-ini_set('error_log', $service_logpath);
+// the same file the service writes to, so there is one place to look. PHP opens
+// that path itself and follows a link, so a path that is not safe is not given
+// to it: the output then goes to stderr, which is the journal.
+ini_set('error_log', ServiceLog::isSafe($service_logpath) ? $service_logpath : '');
+// The plugins are loaded once, at the start. A daemon that starts without
+// them runs without their hooks until somebody restarts it (#3909). So it
+// ends, and systemd or OpenRC starts it again, as when there is no database.
+if (FOGCore::$pluginsUnread) {
+    error_log($service_name_tag . ': the list of plugins could not be read. Exiting to start again.');
+    exit(1);
+}
+$service_log_shown = ini_get('error_log') ?: 'stderr';
+if (!ServiceLog::isFileName($service_logname)) {
+    error_log(
+        $service_name_tag . ': SERVICEMASTERLOGFILENAME is not a plain file name. The log is '
+        . $service_log_shown . '.'
+    );
+}
+if ('' !== $service_log_refused) {
+    error_log(
+        $service_name_tag . ': ' . $service_log_refused . ' is not used. It is a link, or its folder'
+        . ' does not belong to root. The log is ' . $service_log_shown . '.'
+    );
+}
+// A service of root loads an external plugin only from the copy that root
+// approved (#3928). Which ones it does not load is said here, once for each
+// start, and in the log that was chosen above.
+foreach (Plugin::approvalNotices() as $service_notice) {
+    error_log($service_name_tag . ': ' . $service_notice);
+}
 // PHP's own log line carries no pid and no service name, and all eight
 // daemons share servicemaster.log -- so a fatal additionally gets an
 // attributed line naming the daemon and the process that died. The overlap is
 // deliberate: PHP's line has the file and line number, this one has identity.
 register_shutdown_function('Service_Fatal_handler');
+/**
+ * Why a service must not load FOG's code from this folder, or '' (#3929).
+ *
+ * Only for root, and for a user that cannot be read. The folder, everything in
+ * it and every folder above it must belong to root, and be closed for changes by
+ * others. No link is followed. Initiator::_rootOnlyFault() has the same rule for
+ * a plugin, but it is a part of the code that is checked here.
+ *
+ * The installer writes the number of files and folders into .fog-root-code, as
+ * the last step. The web folder has no such file, so it is refused also when an
+ * admin gave all of it to root.
+ *
+ * What passed can be changed only by root, so once for each start is enough.
+ *
+ * @param string $dir the folder
+ *
+ * @return string
+ */
+function Service_root_code_fault($dir)
+{
+    if (function_exists('posix_geteuid') && 0 !== posix_geteuid()) {
+        return '';
+    }
+    $dir = rtrim((string)$dir, '/');
+    if ('/' !== substr($dir, 0, 1)) {
+        return 'the folder of the code is not set';
+    }
+    $fault = static function ($path) {
+        $stat = @lstat($path);
+        if (false === $stat) {
+            return $path . ' is missing';
+        }
+        $type = $stat['mode'] & 0170000;
+        if (0100000 !== $type && 0040000 !== $type) {
+            return $path . ' is a link or a special file';
+        }
+        if (0 !== $stat['uid']) {
+            return $path . ' does not belong to root';
+        }
+        return 0 === ($stat['mode'] & 0022) ? '' : $path . ' can be changed by another user';
+    };
+    clearstatcache();
+    $path = $dir;
+    do {
+        $found = $fault($path);
+        if ('' !== $found) {
+            return $found;
+        }
+        $below = $path;
+        $path = dirname($path);
+    } while ($path !== $below);
+    $marker = $dir . '/.fog-root-code';
+    $expected = is_file($marker) ? (int)@file_get_contents($marker) : 0;
+    if ($expected < 1) {
+        return $dir . ' is not a complete copy of the code';
+    }
+    $count = 0;
+    $todo = [$dir];
+    while ($todo) {
+        $path = array_pop($todo);
+        $found = $fault($path);
+        if ('' !== $found) {
+            return $found;
+        }
+        $count += $path === $marker ? 0 : 1;
+        if (!is_dir($path)) {
+            continue;
+        }
+        $entries = @scandir($path);
+        if (false === $entries) {
+            return $path . ' cannot be read';
+        }
+        foreach (array_diff($entries, ['.', '..']) as $entry) {
+            $todo[] = $path . '/' . $entry;
+        }
+    }
+    return $count < $expected ? $dir . ' is not complete: a part of the code is gone' : '';
+}
+/**
+ * Ends a service that must not load its code, with one line that says why.
+ *
+ * FOG's own log needs the code, so the line goes to stderr, which systemd puts
+ * in the journal. OpenRC and the init scripts drop stderr, so there it goes to
+ * the system log too.
+ *
+ * @param string $fault the reason, from Service_root_code_fault()
+ *
+ * @return void
+ */
+function Service_refuse_code($fault)
+{
+    $line = sprintf(
+        '%s: not started. %s. This service runs as root, and loads FOG code only from a folder'
+        . ' that nobody else can change. To build it again, run the FOG installer: bin/installfog.sh',
+        basename($_SERVER['argv'][0] ?? 'FOGService'),
+        // A name of a file goes into the log, and one line stays one line.
+        preg_replace('#[^\x20-\x7e]#', '?', $fault)
+    );
+    fwrite(STDERR, $line . PHP_EOL);
+    if (!is_dir('/run/systemd/system')) {
+        syslog(LOG_ERR, $line);
+    }
+    exit(1);
+}
 /**
  * Sends the service log messages
  *
@@ -123,14 +271,14 @@ function Service_Log_message($logpath, $name, $msg)
     // daemon from inside the very routine meant to explain what went wrong --
     // and under the old @error_reporting(0) it died without a word (#917).
     // Fall back to error_log() so a bad path degrades to journald instead.
-    $logfile = @fopen($logpath, 'a');
-    if ($logfile === false) {
+    if (!ServiceLog::append($logpath, $msg)) {
+        // The error_log path can be the same file, and PHP follows a link
+        // that came there after the start.
+        if (!ServiceLog::isSafe(ini_get('error_log'))) {
+            ini_set('error_log', '');
+        }
         error_log(rtrim($msg));
-        return;
     }
-    fwrite($logfile, $msg);
-    fflush($logfile);
-    fclose($logfile);
 }
 /**
  * Records a fatal error against the daemon and process it killed.

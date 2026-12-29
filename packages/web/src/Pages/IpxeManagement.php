@@ -2508,7 +2508,7 @@ class IpxeManagement extends FOGPage
             []
         ];
 
-        // Destructive left, commit right, the house rule for buttons.
+        // Both act on the ticked rows, so both are on the left.
         $buttons = '';
         if (Authorization::can('ipxe.delete')) {
             $buttons .= self::makeButton(
@@ -2521,7 +2521,7 @@ class IpxeManagement extends FOGPage
             $buttons .= self::makeButton(
                 'recentlyDeletedRestore',
                 _('Restore selected'),
-                'btn btn-primary float-end'
+                'btn btn-secondary float-start'
             );
         }
 

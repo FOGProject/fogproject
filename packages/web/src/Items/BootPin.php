@@ -754,9 +754,21 @@ class BootPin extends FOGController
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
-        // A PIN deploy has no registered host, so the boot refuses it for a
-        // WIM image. Refuse the PIN now, by the same rule (#3029 U5).
-        ImagingEngine::assertTaskAllowed($image, TaskType::DEPLOY, false, false);
+        // The rule that the boot asks for a computer with no host (#3029 U5,
+        // #3576), so a PIN that could deploy nothing is refused now. For an
+        // edition the image that holds its file is judged. The PIN names the
+        // image that the person picked.
+        $taskImage = WimEdition::forTask($image)['image'];
+        ImagingEngine::assertTaskAllowed(
+            $taskImage,
+            TaskType::DEPLOY,
+            false,
+            false,
+            false,
+            null,
+            true
+        );
+        ImagingEngine::assertWimMedia($taskImage);
         $issued = self::issue(
             self::SCOPE_IMAGE,
             (int)$imageID,

@@ -9,7 +9,8 @@
  * THE RISK. A job deletes every file of an image. So the admin must have
  * seen each folder and each generation that goes, on the state that is stored
  * now, and a cancel after the first delete must not give an image that FOG
- * deploys. No page and no route may start a job yet.
+ * deploys. The image page may start a job (tests/image-engine-job-page-db.test.php),
+ * and so may the REST API (tests/image-engine-job-routes-db.test.php).
  *
  * Runs the real ImageEngineJob, ImageEngineChange, Image, BootPin and
  * managers. The SSH session works on the local disk.
@@ -21,7 +22,7 @@
  *  5. A failure in each statement rolls all of it back.
  *  6. view(): each message, and what a hidden storage node hides.
  *  7. retry() and cancel().
- *  8. Nothing but the service and the tests names the class.
+ *  8. Only the service, the image page and the image routes name the class.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -110,7 +111,7 @@ $rig->put('n1/win11/d1p1.img');
 $got = $old();
 $t->check('preview($id) of an image with data is as before: ' . json_encode($got), $refused(
     'data',
-    "This image has data: $root/n1/win11 on the storage node node1. FOG does not delete it. Capture into a new image with the other engine instead."
+    "This image has data: $root/n1/win11 on the storage node node1."
 ) === $got);
 $rig->seed();
 $rig->archive(2);
@@ -175,7 +176,7 @@ $text = [
     'generation_node' => 'Generation 2 is on a disabled storage node, so FOG cannot delete it. Enable the node first.',
     'generation_protected' => 'Generation 2 is protected. Remove the protection first.',
     'pool' => "$root/p2/win11 on the storage node node1 is in another storage pool. FOG can delete only below the FTP path of the node. Delete that folder on the node first.",
-    'needed' => "Another image, or an image in Recently Deleted, still needs $root/n1/win11 on the storage node node1.",
+    'needed' => "Another image, or an image in Recently Deleted, still needs $root/n1/win11 on the storage node node1. FOG also counts a path of another storage node, because two storage nodes can use the same folder.",
     'copy_inside' => "$root/n1/win11 on the storage node node1 holds a kept copy of another image. Move that copy out first.",
     'copy_beside' => "$root/n1/win11.movetmp.img99.gen3 on the storage node node1 is an old copy of another image, and the delete would take it too. Move or delete that copy on the node first.",
     'unknown' => "FOG cannot read $root/n1/win11 on the storage node node1. Check its permissions.",
@@ -188,11 +189,11 @@ $rename = static function (string $path) use ($rig) {
         $rig->db->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([$path]);
     };
 };
-// A disabled record in group 3 with the address of node 1.
-$record = static function (string $store) use ($sql) {
+// A disabled record in group 3, with the address of node 1 by default.
+$record = static function (string $store, string $host = '10.0.0.1') use ($sql) {
     return $sql(
         'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmFTPPath`, `ngmIsEnabled`, `ngmHostname`)'
-        . " VALUES (6, 'node6', 3, '$store', '0', '10.0.0.1')"
+        . " VALUES (6, 'node6', 3, '$store', '0', '$host')"
     );
 };
 // what => [setup, the code of each refusal => its text]. Image 1 has a file.
@@ -218,6 +219,17 @@ $cases = [
     ],
     'an image in Recently Deleted with the same folder' => [$bin('win11'), $reason('needed')],
     'an image in Recently Deleted with another folder' => [$bin('win12'), []],
+    // Group 3 has node 5 only, which is another machine (#4176).
+    'an image of another machine with a folder around it' => [
+        $both($rename('branch/win'), $put('n1/branch/win/f'), $sql(
+            "UPDATE `images` SET `imagePath` = 'branch' WHERE `imageID` = 2",
+            'UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = 3 WHERE `igaImageID` = 2'
+        )),
+        ['needed' => str_replace('win11 on', 'branch/win on', $text['needed'])]
+    ],
+    'an image of another machine in Recently Deleted with the same folder' => [static function () use ($rig) {
+        binImage($rig->db, 7, 'secret-binned', 'win11', 3);
+    }, $reason('needed')],
     // Record 6 is a second one of the machine of node 1.
     'an image store in the folder' => [$record("$root/n1/win11"), $reason('needed')],
     'another image has the folder through a second record of the machine' => [
@@ -236,6 +248,12 @@ $cases = [
     'only this image has the folder through a second record of the machine' => [
         $both($record("$root/n1"), $sql('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`) VALUES (1, 3)')), []
     ],
+    'an image store in the folder, through a record that nobody can place' => [
+        $record("$root/n1/win11", 'gone.invalid'),
+        ['unknown' => 'FOG cannot tell whether another storage node is the same machine as node1 and still needs '
+            . "$root/n1/win11. The FOG log names that storage node. Correct its address first."]
+    ],
+    'a record that nobody can place, with another folder' => [$record("$root/n1/win12", 'gone.invalid'), []],
     // Not the text for 'pool', which has the admin delete the folder.
     'files in another storage pool that someone needs' => [
         $both($put('p2/win11/f', 'p2/.mntcheck'), $record("$root/p2/win11"), $sql(
@@ -579,7 +597,7 @@ foreach ([
     ['failed', 'new_data', 'FOG found files in %2$s on %1$s. They were not there when the change was confirmed, so FOG did not delete them. Remove them and retry, or cancel this change.'],
     ['failed', 'data_back', 'Files came back in %2$s on %1$s after FOG deleted them. Find what writes them. A retry deletes them too.'],
     ['failed', 'left', 'Files are left in %2$s on %1$s after the delete. Look at the folder on the node, then retry.'],
-    ['failed', 'used', 'Another image, or an image in Recently Deleted, needs %2$s on %1$s, so FOG did not delete it. Correct that, then retry.'],
+    ['failed', 'used', 'Another image, or an image in Recently Deleted, needs %2$s on %1$s, so FOG did not delete it. FOG also counts a path of another storage node, because two storage nodes can use the same folder. Correct that, then retry.'],
     ['failed', 'other_copy', 'FOG found an old copy of another image, %2$s on %1$s. The delete would take it too, so FOG did not delete the files there. Move or delete that copy on the node, then retry.'],
     ['failed', 'copy_inside', '%2$s on %1$s holds a kept copy of another image, so FOG did not delete it. Move that copy out, then retry.'],
     ['failed', 'node_changed', 'FOG cannot delete %2$s on %1$s, because the address, the SSH port or the FTP path of that node changed. Set the old values and retry, or cancel this change.'],
@@ -757,7 +775,9 @@ foreach ([
 // ----- 8. who names the class
 
 // It checks no permission, so a page or a route that calls it must come with
-// its checks and its own review (#3643, parts 3c and 3d).
+// its checks and its own review (#3643). RouteImages does, and
+// tests/image-engine-job-routes-db.test.php has its checks. V2OpenAPI only
+// has a schema with this name.
 $web = dirname(__DIR__) . '/packages/web';
 $named = [];
 $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($web, \FilesystemIterator::SKIP_DOTS));
@@ -771,7 +791,8 @@ foreach ($files as $file) {
     }
 }
 sort($named);
-$t->check('only the service names the class in its code: ' . json_encode($named), [
+$t->check('only the service, the image page and the image routes name the class in their code: ' . json_encode($named), [
+    'src/Pages/ImageManagement.php', 'src/Router/RouteImages.php', 'src/Router/V2OpenAPI.php',
     'src/Service/FileDeleter.php', 'src/Util/ImageEngineJob.php',
     'vendor/composer/autoload_classmap.php', 'vendor/composer/autoload_static.php'
 ] === $named);

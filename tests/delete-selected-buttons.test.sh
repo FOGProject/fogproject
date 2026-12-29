@@ -126,6 +126,15 @@ const dom = new jsdom.JSDOM('<!doctype html><body></body>', {
   runScripts: 'outside-only'
 });
 const win = dom.window;
+// The page gets a clock that only wait() moves, so a busy computer cannot
+// change the order of the steps.
+let now = 0, lastTimer = 0;
+const timers = new Map();
+win.setTimeout = function(run, delay) {
+  timers.set(++lastTimer, {run: run, at: now + (delay || 0)});
+  return lastTimer;
+};
+win.clearTimeout = function(id) { timers.delete(id); };
 win.eval(fs.readFileSync(process.argv[3], 'utf8'));
 win.eval('var deleteConfirmModal, deleteConfirmButton, deleteLang,'
   + ' Common = {node: "thing"}, Pace = {track: function(f) { f(); }};\n'
@@ -156,8 +165,20 @@ function check(name, cond) {
     failures++;
   }
 }
-const wait = function() {
-  return new Promise(function(done) { win.setTimeout(done, 30); });
+// Runs every timer of the next 30 ms, in order of time. After each one the
+// promises and the observers of the page get their turn.
+const wait = async function() {
+  const end = now + 30;
+  for (;;) {
+    await new Promise(setImmediate);
+    const next = [...timers].filter(function(t) { return t[1].at <= end; })
+      .sort(function(a, b) { return a[1].at - b[1].at || a[0] - b[0]; })[0];
+    if (!next) { break; }
+    timers.delete(next[0]);
+    now = next[1].at;
+    next[1].run.call(win);
+  }
+  now = end;
 };
 
 // A page as fog.host.list.js writes it: the click turns the button off, and a

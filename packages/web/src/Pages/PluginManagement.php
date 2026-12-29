@@ -121,6 +121,22 @@ class PluginManagement extends FOGPage
                 $row->missing = Plugin::isMissing((string)$row->location)
                     ? 1
                     : 0;
+                // Installed, but the services that run as root do not load it
+                // (#3928). Asked with their own check, as a service that starts
+                // now would answer it. No button: only root approves.
+                $row->unapproved = '';
+                if ($row->installed && '' !== Plugin::rootFault($row->name)) {
+                    $row->unapproved = Plugin::isExternal($row->name)
+                        ? sprintf(
+                            _('Its hooks do not run in the FOG services that run as root. To approve this version, run this as root on the server, then restart the FOG services: %s'),
+                            Plugin::approveCommand($row->name)
+                        )
+                        : sprintf(
+                            _('Its hooks do not run in the FOG services that run as root, because its folder is a symbolic link. Move the plugin to %1$s, run this as root on the server, then restart the FOG services: %2$s'),
+                            FOG_PLUGIN_DIR,
+                            Plugin::approveCommand($row->name)
+                        );
+                }
                 unset($row);
             }
             $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));

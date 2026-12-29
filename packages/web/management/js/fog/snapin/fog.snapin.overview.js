@@ -99,6 +99,7 @@
             i18n
         );
         renderGroups(d, i18n);
+        $.itemSwitchState('#snapin-overview', d, i18n);
         renderRuns(i18n, $('#snapin-overview-card').data('snapin-id'));
     }
 
@@ -140,4 +141,19 @@
     });
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadSnapinOverview, PANE_POLL_MS);
+
+    // Enable, Disable, Replicate on and Replicate off (#3843). Delegated, since
+    // the pane is replaced when another snapin is selected.
+    $(ROOT).on('click', '.item-switch', function(e) {
+        e.preventDefault();
+        var card = document.querySelector('#snapin-overview-card');
+        if (!card) {
+            return;
+        }
+        $.itemSwitch(
+            $(this),
+            [parseInt(card.getAttribute('data-snapin-id'), 10)],
+            loadSnapinOverview
+        );
+    });
 })(jQuery);

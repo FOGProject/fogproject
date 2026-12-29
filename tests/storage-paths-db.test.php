@@ -34,6 +34,12 @@ $pdo->exec(
 );
 $pdo->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID) VALUES (1, 1), (2, 1), (3, 2)');
 $pdo->exec('INSERT INTO imageVerifications (ivImageID, ivNodeID) VALUES (5, 1)');
+$pdo->exec('ALTER TABLE imageArchive DROP COLUMN iaPathID');
+$pdo->exec('ALTER TABLE imageArchiveStats DROP PRIMARY KEY, DROP COLUMN iasStoreID, ADD PRIMARY KEY (iasNodeID)');
+$pdo->exec('ALTER TABLE imageArchiveStats ADD CONSTRAINT fk_imageArchiveStats_iasNodeID '
+    . 'FOREIGN KEY (iasNodeID) REFERENCES nfsGroupMembers (ngmID) ON DELETE CASCADE');
+$pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState) VALUES (5, 10, 1, 'archived')");
+$pdo->exec('INSERT INTO imageArchiveStats (iasNodeID, iasChunks) VALUES (1, 23)');
 $step = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh3128-storage-paths.php';
 $run = static function () use ($pdo, $step) {
     foreach ($step['run']() as $statement) {
@@ -46,6 +52,30 @@ $run = static function () use ($pdo, $step) {
 };
 $run();
 $run();
+$archiveStep = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh3128-historical-archive-path.php';
+$statsKey = static function () use ($pdo): string {
+    return (string)$pdo->query(
+        "SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS "
+        . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'imageArchiveStats' AND INDEX_NAME = 'PRIMARY'"
+    )->fetchColumn();
+};
+// The reconciler added the column and no key, as after a failed earlier step.
+$pdo->exec('ALTER TABLE imageArchiveStats ADD COLUMN iasStoreID int(11) NOT NULL DEFAULT 0');
+$t->check('the statistics key is the node alone before the step', 'iasNodeID' === $statsKey());
+for ($pass = 0; $pass < 2; ++$pass) {
+    foreach ($archiveStep['run']() as $statement) {
+        if (is_callable($statement)) {
+            // The updater gives a step the scope of FOGBase.
+            \Closure::bind($statement, null, \FOG\Base\FOGBase::class)();
+        } else {
+            $pdo->exec($statement);
+        }
+    }
+}
+$t->check('the store joins the statistics key, also when the column was there first', 'iasNodeID,iasStoreID' === $statsKey());
+$t->check('the archive schema rerun preserves legacy rows and statistics',
+    1 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchive WHERE iaImageID = 5 AND iaGeneration = 10 AND iaPathID IS NULL')->fetchColumn()
+    && 23 === (int)$pdo->query('SELECT iasChunks FROM imageArchiveStats WHERE iasNodeID = 1 AND iasStoreID = 0')->fetchColumn());
 $t->check('migration is repeatable and backfills exactly one default per node', 3 === (int)$pdo->query(
     'SELECT COUNT(*) FROM storageNodePaths WHERE snpDefault = 1'
 )->fetchColumn());
@@ -57,6 +87,17 @@ $image = new Image(1);
 $explicit = new Image(2);
 $t->check('legacy image root and distinct alias are preserved before UUID registration',
     ['path' => '/legacy/images/', 'ftppath' => '/ftp/images'] === StoragePaths::resolve($image, $node));
+$t->check('capture on the legacy root still needs no pool pin', null === StoragePaths::capturePlacement($image, $node));
+$reserved = (clone $image)->set('path', 'nested/.fog-pools-42/image');
+foreach (['resolve', 'placement', 'capturePlacement'] as $method) {
+    try {
+        StoragePaths::$method($reserved, $node);
+        $t->check("$method rejects a reserved NFS alias", false);
+    } catch (\RuntimeException $e) {
+        $t->check("$method rejects a reserved NFS alias",
+            _('The image path uses the reserved NFS pool alias folder.') === $e->getMessage());
+    }
+}
 $t->check('external uses its single legacy pool with a distinct alias',
     ['path' => '/nas', 'ftppath' => '/nas-ftp'] === StoragePaths::resolve($image, $external));
 $t->check('do not record UUID for a different path', !StoragePaths::recordInstallerUuid('192.0.2.10', '/wrong', 'abcd-1234'));
@@ -68,7 +109,47 @@ $t->check('native UUID stored once', 'abcd-1234' === $pdo->query(
 )->fetchColumn());
 $t->check('only pools at the requested native installer address are listed',
     1 === count(StoragePaths::installerPools('192.0.2.10')) && [] === StoragePaths::installerPools('192.0.2.20'));
+
+// A record by name is this machine only with proof (#3997). The .invalid names
+// never resolve, so only the extra address of the record can tell.
+$pdo->exec(
+    'INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmRootPath, ngmFTPPath, '
+    . "ngmHostname, ngmIsExternal, ngmUser) VALUES (90, 'by name', 2, '/n90', '/n90', 'node90.invalid', 0, 'test'), "
+    . "(91, 'cannot tell', 2, '/n91', '/n91', 'node91.invalid', 0, 'test'), "
+    . "(92, 'other machine', 2, '/n92', '/n92', '192.0.2.92', 0, 'test'), "
+    . "(93, 'external by name', 2, '/n93', '/n93', 'node93.invalid', 1, 'test'), "
+    . "(94, 'host name', 2, '/n94', '/n94', 'localhost', 0, 'test')"
+);
+$pdo->exec(
+    'INSERT INTO nodeAddresses (naStorageNodeID, naAddress, naFamily) '
+    . "VALUES (90, '192.0.2.10', 4), (93, '192.0.2.10', 4)"
+);
+$pdo->exec(
+    'INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpEnabled) '
+    . "VALUES (90, '/p90', '/p90', 1), (90, '/p90-off', '/p90-off', 0), (91, '/p91', '/p91', 1), "
+    . "(92, '/p92', '/p92', 1), (93, '/p93', '/p93', 1), (94, '/p94', '/p94', 1)"
+);
+$t->check('a record by name with the address of the machine is listed, one that nobody can tell is not',
+    ['/legacy/images/', '/p90'] === array_column(StoragePaths::installerPools('192.0.2.10'), 'snpPath'));
+$t->check('the one that nobody can tell is marked as unknown when the caller asks for it',
+    ['/legacy/images/' => false, '/p90' => false, '/p91' => true]
+        === array_column(StoragePaths::installerPools('192.0.2.10', true), 'unknown', 'snpPath'));
+$t->check('a record with the host name of the machine is listed',
+    ['/p94'] === array_column(StoragePaths::installerPools('127.0.0.1'), 'snpPath'));
+$pdo->exec('RENAME TABLE nodeAddresses TO nodeAddressesGone');
+try {
+    StoragePaths::installerPools('192.0.2.11');
+    $t->check('a failed read of the addresses is an error, not a shorter list', false);
+} catch (\PDOException $e) {
+    $t->check('a failed read of the addresses is an error, not a shorter list', true);
+}
+$pdo->exec('RENAME TABLE nodeAddressesGone TO nodeAddresses');
+$pdo->exec('DELETE FROM storageNodePaths WHERE snpNodeID BETWEEN 90 AND 94');
+$pdo->exec('DELETE FROM nfsGroupMembers WHERE ngmID BETWEEN 90 AND 94');
 $legacyPool = (int)$pdo->query('SELECT snpID FROM storageNodePaths WHERE snpNodeID = 1')->fetchColumn();
+$t->check('a pool with the legacy FTP root canonicalizes to a NULL archive pin',
+    ['path' => '/legacy/images/', 'ftppath' => '/ftp/images', 'poolID' => null, 'uuid' => null]
+        === StoragePaths::archiveStore(1, $legacyPool));
 StoragePaths::replaceFilesystemUuid(1, $legacyPool, 'ABCD-1234', 'ABCD-5678');
 $t->check('intentional replacement records the new UUID for that pool', 'abcd-5678' === $pdo->query(
     'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1'
@@ -303,7 +384,228 @@ $pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (6
 $copy = new Image(6);
 $target = new StorageNode(3);
 $t->check('the same image has independently resolved sender and receiver paths and transport aliases',
-    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true] === StoragePaths::placement($copy, $node)
-    && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true] === StoragePaths::placement($copy, $target));
+    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp', 'managed' => true, 'uuid' => 'abcd-9012']
+        === StoragePaths::placement($copy, $node)
+    && ['path' => '/receiver-pool', 'ftppath' => '/receiver-alias', 'managed' => true, 'uuid' => '0123-abcd']
+        === StoragePaths::placement($copy, $target));
+
+$capturePool = StoragePaths::addPool(1, '/capture-pool', 'abcd-7551');
+$pdo->exec('ALTER TABLE tasks ADD CONSTRAINT fk_tasks_taskCapturePathID '
+    . 'FOREIGN KEY (taskCapturePathID) REFERENCES storageNodePaths (snpID) ON DELETE RESTRICT');
+$pdo->exec('INSERT INTO tasks (taskID, taskStateID, taskTypeID, taskNFSMemberID, taskCapturePathID) VALUES '
+    . "(901, 3, 2, 1, $capturePool), (902, 4, 2, 1, $capturePool), (903, 3, 2, 1, NULL)");
+$t->check('capture pool is resolved by its pin and owner', [
+    'path' => '/capture-pool', 'ftppath' => '/capture-pool', 'uuid' => 'abcd-7551',
+] === StoragePaths::capturePool(1, $capturePool));
+foreach ([3, 2] as $foreignNode) {
+    try {
+        StoragePaths::capturePool($foreignNode, $capturePool);
+        $t->check('a capture pin is refused on a different node', false);
+    } catch (\RuntimeException $e) {
+        $t->check('a capture pin is refused on a different node', true);
+    }
+}
+try {
+    StoragePaths::removePool(1, $capturePool);
+    $t->check('an active capture protects its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('an active capture protects its pool and finished pins stay intact',
+        2 === (int)$pdo->query("SELECT COUNT(*) FROM tasks WHERE taskCapturePathID = $capturePool")->fetchColumn());
+}
+try {
+    $pdo->exec("DELETE FROM storageNodePaths WHERE snpID = $capturePool");
+    $t->check('the foreign key never turns a pinned capture into legacy', false);
+} catch (\PDOException $e) {
+    $t->check('the foreign key never turns a pinned capture into legacy', 1451 === (int)$e->errorInfo[1]);
+}
+$pdo->exec('UPDATE tasks SET taskStateID = 4 WHERE taskID = 901');
+StoragePaths::removePool(1, $capturePool);
+$t->check('removal clears finished pins and preserves all task records',
+    3 === (int)$pdo->query('SELECT COUNT(*) FROM tasks WHERE taskCapturePathID IS NULL AND taskID IN (901,902,903)')->fetchColumn()
+    && 0 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $capturePool")->fetchColumn());
+
+$deletedPool = StoragePaths::addPool(1, '/deleted-image-pool', 'abcd-7552');
+$pdo->exec(
+    "INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) "
+    . "VALUES (904, 'protected capture', 'protected-capture', 1, 1)"
+);
+$pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (904, 1, $deletedPool)");
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['image.delete']]);
+(new Image(904))->destroy();
+$t->check('image deletion retains its old pool in Recently Deleted',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM imageOnNode WHERE ionImageID = 904')->fetchColumn()
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM deletedObjects WHERE doType = 'image' AND doObjectID = 904")->fetchColumn());
+try {
+    StoragePaths::removePool(1, $deletedPool);
+    $t->check('a removed image still protects its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('a removed image still protects its pool',
+        false !== strpos($e->getMessage(), 'Recently Deleted')
+        && 1 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $deletedPool")->fetchColumn());
+}
+
+$archivePool = StoragePaths::addPool(1, '/archive-history', 'abcd-7553');
+$pdo->exec(
+    "INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) "
+    . "VALUES (905, 'historical capture', 'historical-capture', 1, 1)"
+);
+$pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaPathID) VALUES (905, 1, 1, 'archived', $archivePool)");
+\FOG\Db\SchemaReconciler::applyConstraints(17);
+$t->check('a historical archive resolves its recorded pool independently of Current',
+    ['path' => '/archive-history', 'ftppath' => '/archive-history', 'poolID' => $archivePool, 'uuid' => 'abcd-7553']
+        === StoragePaths::archiveStore(1, $archivePool));
+$pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $archivePool");
+foreach ([[1, false], [1, true], [3, false]] as [$owner, $local]) {
+    try {
+        StoragePaths::archiveStore($owner, $archivePool, $local);
+        $t->check('a disabled or foreign archive pool cannot fall back to legacy', false);
+    } catch (\RuntimeException $e) {
+        $t->check('a disabled or foreign archive pool cannot fall back to legacy',
+            false !== strpos($e->getMessage(), $owner === 1 ? '/archive-history' : (string)$archivePool));
+    }
+}
+$pdo->exec("UPDATE storageNodePaths SET snpEnabled = 1 WHERE snpID = $archivePool");
+$pdo->exec("INSERT INTO imageArchiveStats (iasNodeID, iasStoreID, iasChunks) VALUES (1, $archivePool, 7)");
+$pdo->exec('UPDATE imageArchiveStats SET iasAt = 500 WHERE iasNodeID = 1 AND iasStoreID = 0');
+$pdo->exec("UPDATE imageArchiveStats SET iasAt = 900 WHERE iasNodeID = 1 AND iasStoreID = $archivePool");
+$t->check('the sweep time is the one of the FTP store', [1 => 500] === (new \FOG\Managers\ImageArchiveManager())->statsAt([1]));
+$summary = (new \FOG\Managers\ImageArchiveManager())->nodeSummaries([1]);
+$t->check('the node total sums legacy and managed store statistics', 30 === $summary[1]['store']['chunks']);
+$archiveManager = new \FOG\Managers\ImageArchiveManager();
+$pdo->exec("UPDATE imageArchiveStats SET iasAt = 19 WHERE iasNodeID = 1 AND iasStoreID = $archivePool");
+$t->check('one store cannot suppress another store statistics refresh',
+    [1 => 500] === $archiveManager->statsAt([1])
+    && [1 => 19] === $archiveManager->statsAt([1], $archivePool));
+$t->check('legacy work sees only the legacy generation while sweep protects both stores',
+    [10] === array_column($archiveManager->rowsInState([1], 'archived', [0]), 'generation')
+    && [1] === array_column($archiveManager->rowsInState([1], 'archived', [$archivePool]), 'generation')
+    && [1, 10] === array_column($archiveManager->rowsInState([1], 'archived'), 'generation'));
+try {
+    $pdo->exec("DELETE FROM storageNodePaths WHERE snpID = $archivePool");
+    $t->check('the database restricts removal of a referenced archive pool', false);
+} catch (\PDOException $e) {
+    $t->check('the database restricts removal of a referenced archive pool', 1451 === (int)$e->errorInfo[1]);
+}
+try {
+    StoragePaths::removePool(1, $archivePool);
+    $t->check('a live historical archive keeps its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('a live historical archive keeps its pool', false !== strpos($e->getMessage(), 'archived generation'));
+}
+(new Image(905))->destroy();
+try {
+    StoragePaths::removePool(1, $archivePool);
+    $t->check('a historical archive in Recently Deleted keeps its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('a historical archive in Recently Deleted keeps its pool',
+        false !== strpos($e->getMessage(), 'archived generation in Recently Deleted')
+        && 0 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchive WHERE iaImageID = 905')->fetchColumn());
+}
+
+$pdo->exec(
+    "INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmRootPath, ngmFTPPath, ngmHostname, ngmUser) "
+    . "VALUES (6, 'archive node', 2, '/archive-legacy', '/archive-legacy', '192.0.2.60', 'test')"
+);
+$pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault) VALUES (6, '/archive-legacy', '/archive-legacy', 1)");
+$nodePool = StoragePaths::addPool(6, '/node-archive', 'abcd-7554');
+$waiting = (new \FOG\Items\ImageArchive())->plainInsert()
+    ->set('imageID', 5)->set('generation', 12)->set('nodeID', 1)
+    ->set('created', '2026-01-01 01:00:00')->set('state', 'pending');
+$waiting->pinArchiveStore($archivePool);
+$t->check('capture handoff persists its archive store without exposing another public field',
+    $waiting->save() && !array_key_exists('archivePathID', $waiting->get()));
+$waitingID = (int)$waiting->get('id');
+$binding = static function () use ($pdo, $waitingID): array {
+    $row = $pdo->query("SELECT iaNodeID, iaPathID FROM imageArchive WHERE iaID = $waitingID")->fetch(\PDO::FETCH_NUM);
+    return array_map('intval', $row);
+};
+$t->check('the legacy worker cannot select or redirect a waiting managed archive',
+    !in_array($waitingID, array_column($archiveManager->pendingElsewhere([6]), 'id'), true)
+    && !$archiveManager->takeOver($waitingID, 1, 6, null, null)
+    && [1, $archivePool] === $binding());
+$t->check('a stale source pool or a foreign destination pool leaves both bindings unchanged',
+    !$archiveManager->takeOver($waitingID, 1, 6, $nodePool, $nodePool)
+    && !$archiveManager->takeOver($waitingID, 1, 6, $archivePool, $archivePool)
+    && [1, $archivePool] === $binding());
+$t->check('takeover changes owner and store together',
+    $archiveManager->takeOver($waitingID, 1, 6, $archivePool, $nodePool)
+    && [6, $nodePool] === $binding());
+$t->check('replaying the previous ownership leaves the new binding unchanged',
+    !$archiveManager->takeOver($waitingID, 1, 6, $archivePool, $nodePool)
+    && [6, $nodePool] === $binding());
+$pdo->exec("INSERT INTO imageRestore (irID, irSourceImageID, irGeneration, irNewImageID) VALUES (19, 5, 12, 4)");
+$restoreManager = new \FOG\Managers\ImageRestoreManager();
+$t->check('a legacy restore pass cannot settle work belonging to a managed store',
+    [] === $restoreManager->rowsForNodes([6], ['queued'], [0])
+    && [19] === array_column($restoreManager->rowsForNodes([6], ['queued'], [$nodePool]), 'id'));
+$pdo->exec('DELETE FROM imageRestore WHERE irID = 19');
+$pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaPathID) VALUES (5, 11, 6, 'archived', $nodePool)");
+$pdo->exec("INSERT INTO imageArchiveStats (iasNodeID, iasStoreID, iasChunks) VALUES (6, $nodePool, 3)");
+
+// The new image of a restore gets its placement with the move to `placing`.
+$pdo->exec(
+    "INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) "
+    . "VALUES (920, 'restored', 'restored', 1, 1)"
+);
+$pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState) VALUES (5, 13, 6, 'archived')");
+$pdo->exec(
+    "INSERT INTO imageRestore (irID, irSourceImageID, irGeneration, irNewImageID, irState) "
+    . "VALUES (20, 5, 11, 920, 'running'), (21, 5, 13, 920, 'running')"
+);
+$placed = static function () use ($pdo): array {
+    return array_map('intval', $pdo->query('SELECT ionPathID FROM imageOnNode WHERE ionImageID = 920')->fetchAll(\PDO::FETCH_COLUMN));
+};
+$stateOf = static function (int $id) use ($pdo): string {
+    return (string)$pdo->query("SELECT irState FROM imageRestore WHERE irID = $id")->fetchColumn();
+};
+$t->check('a restore to the default folder of the node needs no placement',
+    $restoreManager->move(21, 'running', 'placing', '', 6, null) && [] === $placed()
+    && $restoreManager->move(21, 'placing', 'running', '', 6, null));
+$t->check('the move to placing records the pool of the archive',
+    $restoreManager->move(20, 'running', 'placing', '', 6, $nodePool) && [$nodePool] === $placed());
+$t->check('a repeat of the move changes nothing and is no error',
+    [false, true, true] === array_map(static function (array $move) use ($restoreManager, $nodePool): bool {
+        return $restoreManager->move(20, $move[0], $move[1], '', 6, $nodePool);
+    }, [['running', 'placing'], ['placing', 'running'], ['running', 'placing']])
+    && [$nodePool] === $placed() && 'placing' === $stateOf(20));
+try {
+    $restoreManager->move(21, 'running', 'placing', '', 6, null);
+    $t->check('a restore to the folder of the node refuses an image that is in a pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('a restore to the folder of the node refuses an image that is in a pool',
+        'The restored image has a different storage placement' === $e->getMessage()
+        && [$nodePool] === $placed() && 'running' === $stateOf(21));
+}
+$pdo->exec('DELETE FROM images WHERE imageID = 920');
+$t->check('the placement goes with the new image', [] === $placed());
+$pdo->exec('DELETE FROM imageRestore WHERE irID IN (20, 21)');
+
+$pdo->exec('INSERT INTO imageArchiveStats (iasNodeID, iasStoreID, iasChunks) VALUES (6, 0, 5)');
+$t->check('the pool of another folder adds to the node total',
+    8 === $archiveManager->nodeSummaries([6])[6]['store']['chunks']);
+$pdo->exec("UPDATE storageNodePaths SET snpFtpPath = '/archive-legacy/' WHERE snpID = $nodePool");
+$t->check('the pool of the folder of the node is not counted twice',
+    5 === $archiveManager->nodeSummaries([6])[6]['store']['chunks']);
+$pdo->exec("UPDATE storageNodePaths SET snpFtpPath = '/node-archive' WHERE snpID = $nodePool");
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['storagenode.delete']]);
+\FOG\Router\Route::deletemass('storagenode', ['id' => [6]]);
+$t->check('the normal node delete removes its archive references, pools and store statistics',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID = 6')->fetchColumn()
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM storageNodePaths WHERE snpNodeID = 6')->fetchColumn()
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchive WHERE iaNodeID = 6')->fetchColumn()
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchiveStats WHERE iasNodeID = 6')->fetchColumn()
+    && 1 === (int)$pdo->query('SELECT COUNT(*) FROM imageArchive WHERE iaNodeID = 1 AND iaGeneration = 10')->fetchColumn());
+
+$pdo->exec("UPDATE deletedObjects SET doSnapshot = '{broken' WHERE doType = 'image' AND doObjectID = 904");
+try {
+    StoragePaths::removePool(1, $deletedPool);
+    $t->check('an unreadable image in Recently Deleted keeps its pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('an unreadable image in Recently Deleted is named and keeps its pool',
+        false !== strpos($e->getMessage(), 'protected capture')
+        && false !== strpos($e->getMessage(), 'Recently Deleted')
+        && 1 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $deletedPool")->fetchColumn());
+}
 
 $t->finish();

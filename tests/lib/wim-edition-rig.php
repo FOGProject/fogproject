@@ -19,6 +19,7 @@
  */
 
 require_once __DIR__ . '/wim-file.php';
+require_once __DIR__ . '/winpe-media-row.php';
 
 /** The path of image 2. */
 const WED_PATH = 'wim-edition-00000000000000a2';
@@ -174,7 +175,7 @@ function wedSeed(\PDO $pdo, $root)
     foreach ([
         'nfsGroupMembers', 'images', 'imageGroupAssoc', 'tasks', 'scheduledTasks', 'bootPins', 'multicastSessions',
         'multicastSessionsAssoc', 'imageManifestFiles', 'imageVerifications', 'imageArchive', 'auditLog', 'deletedObjects',
-        'fileDeleteQueue', 'hosts', 'hostMAC', 'groups', 'groupMembers',
+        'fileDeleteQueue', 'hosts', 'hostMAC', 'groups', 'groupMembers', 'winpeMedia',
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -201,6 +202,8 @@ function wedSeed(\PDO $pdo, $root)
         'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivGeneration`, `ivState`, `ivLastSuccessGeneration`)'
         . " VALUES (1, 1, 4, 'verified', 4), (3, 1, 3, 'verified', 3), (4, 1, 3, 'verified', 3)"
     );
+    // A WIM task needs a WinPE media that is complete and flagged (#3973).
+    winpeMediaInsert($pdo);
     WidSsh::$fail = '';
     WidSsh::$onRead = null;
     WidSsh::$dropped = false;

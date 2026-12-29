@@ -123,9 +123,17 @@ const PINNED = [
     // checkbox row (#3578): with the new row cut out, both pages still give
     // the pins from before that row. Then again because the allowRemotePull
     // box lost that attribute: both engines have it (#3577). And for the
-    // wimFastStartupOff checkbox row (#3790), checked the same way.
-    'image add' => '87bf0fa8b2dab5ef581db56d2b15f7f7b3d2a4cb:9172:0',
-    'image addModal' => 'f9a4c823b8afd515e27291473b849cc34b2e577b:8843:0',
+    // wimFastStartupOff checkbox row (#3790), checked the same way. The boot
+    // entry cleanup row now has a third choice and updated help text (#3989).
+    // It is also disabled for a WIM image, so that image stores Off. The
+    // wimFastStartupOff box lost the data-show-when attribute, because both
+    // engines have it, and its help text says more (#4014). Then for the
+    // shorter label of the third cleanup choice, the only change (#4079).
+    // Then for the folder before the image path (#4098): it is the one of the
+    // master node in the database, and this database has none. With that span
+    // put back, both pages gave the pins from before.
+    'image add' => '0d249d75042d9cafc1c682d3e3d4acc1deec48ef:9427:0',
+    'image addModal' => 'e3876996ebbdc207c50a6f3f15066f616f5aa66e:9098:0',
     'snapin add' => 'af6a3bd2e1b89620cede8fb5f74dfe27308f0c2e:11296:0',
     'snapin addModal' => '330e5abfcfa8d583504139f47390222267c519c7:10964:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
@@ -140,14 +148,14 @@ const PINNED = [
     // Taken from dev-branch before slice 4a.
     'bundle add' => 'd59f525d59768b715d9f93b84af9b803fee871fd:1080:0',
     'bundle addModal' => '05ce1a7350be9fe2f74f8dc0df991b32f7aa09bd:748:0',
-    'module add' => 'e958d2f6a949043976b175634dfa5c4052466eba:1643:0',
-    'module addModal' => 'b63092f0b44f71e764eac0802c2ed1ae94ce1f2c:1311:0',
     'site add' => 'c90330c28afa4408586949c751a9f5046cb22d68:1075:0',
     'site addModal' => '9333057723d0fc63b1949dbef319556edd70d844:749:0',
     'storagegroup add' => '85f6ef2c3ddde77f10210ac1e9e35b2f066c2918:1560:0',
     'storagegroup addModal' => '9283acdc98fd3fd70e0121e94aa70125f9ebd25c:1209:0',
-    'syncpath add' => 'ab732fd007ce0daaad2d0f05c23f9a09d1c39973:2103:0',
-    'syncpath addModal' => '722e051867403bedb340bdf88688936107092ad0:1756:0',
+    // Re-pinned for the note under Storage Groups, the only change: a dialog
+    // opens no edit page after the create (#3844).
+    'syncpath add' => 'eb1bab63cfd3eedbcffba31923af1fc3076c374c:2098:0',
+    'syncpath addModal' => '489e7c4764b7b765bae213dce8e466c9657d0e2a:1751:0',
     'usergroup add' => 'bd0995c5da05044b48f8f5d3ea9ebffe5f852209:1125:0',
     'usergroup addModal' => '3ac85e49bb8f78fb9fb133b50687bbfcd005f078:783:0',
     // Taken from dev-branch (slice 4a's tree) before slice 4b. The Host
@@ -182,8 +190,6 @@ $pages = [
     'storagenode addModal' => ['FOG\\Pages\\StorageNodeManagement', 'storagenode', 'addModal'],
     'bundle add' => ['FOG\\Pages\\BundleManagement', 'bundle', 'add'],
     'bundle addModal' => ['FOG\\Pages\\BundleManagement', 'bundle', 'addModal'],
-    'module add' => ['FOG\\Pages\\ModuleManagement', 'module', 'add'],
-    'module addModal' => ['FOG\\Pages\\ModuleManagement', 'module', 'addModal'],
     'site add' => ['FOG\\Pages\\SiteManagement', 'site', 'add'],
     'site addModal' => ['FOG\\Pages\\SiteManagement', 'site', 'addModal'],
     'storagegroup add' => ['FOG\\Pages\\StorageGroupManagement', 'storagegroup', 'add'],

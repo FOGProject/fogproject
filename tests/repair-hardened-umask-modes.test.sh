@@ -22,7 +22,7 @@ PASS=0 FAIL=0
 ok()  { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 # The function names /home/${SVC_user}; SVC_user below resolves that through
@@ -74,6 +74,7 @@ mk "$WORK/etc/fog/pki/web/leaf/.webLeaf.sans" 640
 mk "$WORK/etc/fog/pki/web/leaf/.webLeaf.key" 600
 mk "$WORK/etc/fog/ssh/" 750
 mk "$WORK/etc/fog/ssh/fog_ssh_key" 640
+mk "$WORK/etc/fog/ssh/fog_pool_read_key" 600
 mk "$snapindir/ssl/CA/root.cnf" 640
 chmod 750 "$snapindir/ssl" "$snapindir/ssl/CA"
 mk "$fogprogramdir/customizations/kernel-backups/gen-1/bzImage" 640
@@ -135,6 +136,7 @@ is "$WORK/etc/fog/pki/root/ca/.fogCA.key" 400 "kept closed"
 is "$WORK/etc/fog/pki/web/leaf/.webLeaf.key" 600 "kept closed"
 is "$WORK/etc/fog/ssh" 750 "kept closed"
 is "$WORK/etc/fog/ssh/fog_ssh_key" 640 "kept closed"
+is "$WORK/etc/fog/ssh/fog_pool_read_key" 600 "kept closed"
 is "$fogprogramdir/pkiadmin-staging" 750 "kept closed"
 is "$servicelogs/faults" 750 "kept closed"
 is "${webdirdest}commons/config.class.php" 640 "kept closed"

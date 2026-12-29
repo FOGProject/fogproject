@@ -148,6 +148,14 @@ $subMenu = new \ReflectionMethod('FOG\\Base\\FOGPage', '_buildSubMenuItems');
 $subMenu->setAccessible(true);
 $bad = [];
 foreach ($eligible as $class => $node) {
+    // The client modules have no submenu, and their page does not import or
+    // export (#4043). The REST API still does, with importText() of that page.
+    if ('module' === $class) {
+        if ([] !== $subMenu->invoke(null, $node)) {
+            $bad[] = "$class (node $node) has a menu";
+        }
+        continue;
+    }
     $keys = array_keys($subMenu->invoke(null, $node));
     if (!in_array('export', $keys, true) || !in_array('import', $keys, true)) {
         $bad[] = "$class (node $node) has no Import and Export in its menu";

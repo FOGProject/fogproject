@@ -32,6 +32,7 @@ function openPage(headers) {
         removeClass: value => scrollLocks.delete(value),
         animate() {},
         each() {},
+        attr() {},
         empty() { return effects; },
         html: data => contents.push(data)
     };
@@ -43,9 +44,12 @@ function openPage(headers) {
         assert.equal(options.headers['X-Requested-With'], 'AjaxPageLink');
         assert.equal(options.data.contentOnly, true);
         return {
-            done: callback => callback('response body', 'success', {
-                getResponseHeader: name => headers[name] ?? null
-            })
+            done: callback => {
+                callback('response body', 'success', {
+                    getResponseHeader: name => headers[name] ?? null
+                });
+                return { fail() {} };
+            }
         };
     };
     const sandbox = {
@@ -54,6 +58,7 @@ function openPage(headers) {
         window: { location: { assign: url => visits.push(url) } },
         history: { pushState: (state, title, url) => history.push(url) },
         redirectedPage() { return null; },
+        pageAddress() { return ''; },
         clearAllIntervals() {},
         reinitialize() {},
         renderPage() {

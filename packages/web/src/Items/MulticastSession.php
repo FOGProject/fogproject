@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Boot\BootMenuBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
@@ -149,6 +150,14 @@ class MulticastSession extends FOGController
             && ((int)$this->get('id') < 1 || isset($this->dirty['image']))
         ) {
             ImagingEngine::assertAllowed($this->getImage(), true);
+            // Not the session of a site: its parent passed this.
+            if ((int)$this->get('parentID') < 1) {
+                // With no group of its own it is in the one of the image.
+                StoragePaths::assertMulticast(
+                    $this->getImage(),
+                    (int)$this->get('storagegroupID') ?: (int)$this->getImage()->getStorageGroup()->get('id')
+                );
+            }
         }
         return parent::save();
     }
@@ -1648,15 +1657,7 @@ class MulticastSession extends FOGController
         ) {
             throw new DeployRefused(_('Archived deployment source is unavailable on the multicast sender'));
         }
-        try {
-            $root = StoragePaths::resolve($image, $node)['path'];
-        } catch (\PDOException $error) {
-            // A database fault, not a refusal: it stays a 500.
-            throw $error;
-        } catch (\RuntimeException $error) {
-            throw new DeployRefused(_('Archived deployment storage is unavailable'), 0, $error);
-        }
-        self::$DB->transaction(function () use ($image, $imageID, $nodeID, $generation, $root): void {
+        self::$DB->transaction(function () use ($image, $imageID, $nodeID, $generation): void {
             $archives = new ImageArchiveManager();
             $archive = $archives->lockDeploymentArchive($imageID, $generation, $nodeID);
             $legacy = ImageArchiveManager::captureSettings($image);
@@ -1681,7 +1682,7 @@ class MulticastSession extends FOGController
                 $nodeID,
                 'session',
                 (int)$this->get('id'),
-                $root,
+                null,
                 $legacy
             );
         });
@@ -1730,7 +1731,7 @@ class MulticastSession extends FOGController
     }
 
     /**
-     * Resolve the Ready source against the session's current storage placement.
+     * Resolve the Ready source against the recorded archive store.
      *
      * The session must be active. The one exception is a client that is still
      * finishing after udp-sender's exit completed the session: hostinfo.php
@@ -1738,9 +1739,11 @@ class MulticastSession extends FOGController
      *
      * @param int|null $senderID If supplied, the node starting udp-sender.
      * @param int      $taskID   The task that asks, or 0 for a session read.
+     * @param bool     $checkLocalMount The caller runs on the storage node. A
+     *                                  node of this machine is always checked.
      * @return array The verified folder and its captured settings.
      */
-    public function archivedSource(?int $senderID = null, int $taskID = 0): array
+    public function archivedSource(?int $senderID = null, int $taskID = 0, bool $checkLocalMount = false): array
     {
         try {
             $generation = $this->archiveGeneration();
@@ -1758,19 +1761,18 @@ class MulticastSession extends FOGController
             }
             $nodeID = (int)$node->get('id');
             $sessionID = (int)$this->get('id');
-            $root = StoragePaths::resolve($image, $node)['path'];
+            $checkLocalMount = $checkLocalMount || FosTlsPin::ownsHost((string)$node->get('ip'));
             $archives = new ImageArchiveManager();
-            $source = $archives->readyDeployment('session', $sessionID, $nodeID, $root, $imageID);
+            $source = $archives->readyDeployment('session', $sessionID, $nodeID, null, $imageID, $checkLocalMount);
             $server = ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
             if (null !== $source && $source['generation'] === $generation && '' !== $server
                 && ImagingEngine::PARTCLONE === ($source['settings']['engine'] ?? $image->get('engine'))
             ) {
                 return $source + [
-                    'root' => $root,
                     'path' => ImageChunker::CHUNK_DIR . '/' . $server . '/' . ImageArchiveStore::DEPLOY_DIR . '/' . $source['id'],
                 ];
             }
-            if ($archives->deploymentPreparing($sessionID, $imageID, $nodeID, $generation, $root, 'session')) {
+            if ($archives->deploymentPreparing($sessionID, $imageID, $nodeID, $generation, null, 'session', $checkLocalMount)) {
                 throw new ArchivePreparing(sprintf(_('Preparing archived generation %d'), $generation));
             }
         } catch (DeployRefused $error) {
@@ -2238,12 +2240,22 @@ class MulticastSession extends FOGController
         if ($expected < 1 || $removed < 1) {
             return max(0, $expected);
         }
-        $left = max(0, $expected - $removed);
-        (new MulticastSessionManager())->update(
-            ['id' => $this->get('id')],
-            '',
-            ['sessclients' => $left]
-        );
+        $left = self::$DB->retryTransaction(function () use ($removed): int {
+            $id = (int)$this->get('id');
+            // Two refused hosts can leave together. Decrement the stored
+            // count instead of replacing it with a stale object's count.
+            $row = self::$DB->query(
+                'SELECT `msSessClients` FROM `multicastSessions` WHERE `msID` = :id FOR UPDATE',
+                [],
+                [':id' => $id]
+            )->fetch()->get();
+            $remaining = (int)($row['msSessClients'] ?? 0);
+            $left = max(0, $remaining - $removed);
+            if ($left !== $remaining) {
+                (new MulticastSessionManager())->update(['id' => $id], '', ['sessclients' => $left]);
+            }
+            return $left;
+        });
         $this->set('sessclients', $left);
         return $left;
     }
@@ -2953,6 +2965,7 @@ class MulticastSession extends FOGController
         // Under Require Verified the master needs a verified copy (#2429),
         // refused before anything is canceled.
         DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+        StoragePaths::assertMulticast($Image, (int)$StorageGroup->get('id'));
         // Read before anything is canceled too (#3535).
         $siteID = $this->_retrySite($hostIDs);
         // Past every check: a Deploy starts clean, so cancel the snapins an

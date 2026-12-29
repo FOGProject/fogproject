@@ -39,7 +39,7 @@ class ProblemCode extends FOGBase
     /**
      * Objects the API names in a 404 that are not in Route::$validClasses.
      */
-    const EXTRA_ENTITIES = ['bootpin', 'webhook', 'imagetransfer'];
+    const EXTRA_ENTITIES = ['bootpin', 'webhook', 'imagetransfer', 'snapintransfer'];
     /**
      * The service classes that only v2 names in a 404. v1 answers one of its
      * own codes there, and keeps it.
@@ -92,7 +92,7 @@ class ProblemCode extends FOGBase
                 'request.if_match_refused' => [422, _('This operation takes no If-Match')],
                 'idempotency.key_invalid' => [400, _('The Idempotency-Key header is not valid')],
                 'idempotency.key_reused' => [422, _('The Idempotency-Key was used for a different request')],
-                'idempotency.in_progress' => [409, _('A request with this Idempotency-Key is still running')],
+                'idempotency.in_progress' => [409, _('The first request with this Idempotency-Key has no answer')],
                 'rate_limit.exceeded' => [429, _('Too many requests')],
                 'rate_limit.auth_failures' => [429, _('Too many failed sign-in attempts')],
                 'server.busy' => [503, _('The server is busy')],
@@ -121,6 +121,10 @@ class ProblemCode extends FOGBase
                 'server.database' => [500, _('Internal error')],
                 'server.not_implemented' => [501, _('Not implemented')],
                 'server.unavailable' => [503, _('Service unavailable')],
+                // The v2 live lists: FOG reads them from GitHub or from a
+                // storage node, and never answers an empty list for no answer.
+                'upstream.unavailable' => [503, _('A service that FOG reads from does not answer')],
+                'storagenode.unavailable' => [503, _('The storage node does not answer')],
                 // Webhooks (ADR 0051 section 6). The signing key file is
                 // missing or bad, so a secret cannot be stored. Nothing was
                 // saved. A 503 so the client does not take it for its own
@@ -133,6 +137,13 @@ class ProblemCode extends FOGBase
                 'imagetransfer.not_verified' => [409, _('No server holds a verified copy of this image')],
                 'imagetransfer.no_serving_node' => [409, _('No server that holds this image can serve it over HTTPS')],
                 'imagetransfer.engine_unsupported' => [409, _('The pulling server did not name the imaging engine of this image')],
+                // The snapin transfer grant (#3089).
+                'snapintransfer.no_serving_node' => [409, _('No server can serve this snapin over HTTPS')],
+                // The storage pools of a node (#4095). not_found is a node or
+                // a pool that is not there, or that the caller cannot see.
+                'storage_pool.invalid' => [400, _('The request for the storage pool is not valid')],
+                'storage_pool.not_found' => [404, _('Storage pool or storage node not found')],
+                'storage_pool.conflict' => [409, _('The storage pool cannot be added, changed or removed now')],
             ];
         }
 

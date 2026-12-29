@@ -414,6 +414,11 @@ foreach (['fileHashes', 'imageManifestFiles', 'imageVerifications', 'imageArchiv
         . " WHERE `TABLE_SCHEMA` = '$dbName' AND `TABLE_NAME` = '$table' ORDER BY `ORDINAL_POSITION`"
     )->fetchAll();
     $want = $manifest['tables'][$table]['columns'];
+    if ('imageArchive' === $table) {
+        // This fixture replays the numbered steps. The named archive pool
+        // upgrade is exercised separately by storage-paths-db.test.php.
+        unset($want['iaPathID']);
+    }
     $got = [];
     foreach ($cols as $c) {
         $got[$c['COLUMN_NAME']] = $c['COLUMN_TYPE']

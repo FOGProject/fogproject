@@ -328,6 +328,11 @@ class Task
         return false;
     }
 
+    public function isHostless(): bool
+    {
+        return true;
+    }
+
     /**
      * Whether this is a multicast deploy.
      *
@@ -722,6 +727,7 @@ require_once dirname(__DIR__) . '/packages/web/src/Util/DeployPolicy.php';
 // checkIn() asks it whether the task is held (#2457). It asks
 // FirmwareApproval whether a deploy carries the firmware first flag.
 require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareApproval.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareCompliance.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareHold.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ArchiveUnicast.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskingElement.php';

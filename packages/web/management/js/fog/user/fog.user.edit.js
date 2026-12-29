@@ -98,6 +98,13 @@
         tokenDeleteBtn.prop('disabled', disable);
         tokenEnableBtn.prop('disabled', disable);
         tokenDisableBtn.prop('disabled', disable);
+        if (tokenTable) {
+            fogSyncActionBox(tokenTable);
+        }
+    }
+    // After a refusal: on only for the rows that are still ticked.
+    function resetTokenButtons() {
+        tokenButtons(!tokenTable.rows({selected: true}).count());
     }
 
     if ($('#user-apitoken-table').length) {
@@ -197,7 +204,7 @@
                 // back through the select handler rather than being forced on.
                 tokenTable.ajax.reload(null, false);
                 if (err) {
-                    tokenButtons(false);
+                    resetTokenButtons();
                 }
             }
         );
@@ -214,7 +221,7 @@
             // still holds the revoked tokens.
             tokenTable.ajax.reload(null, false);
             if (err) {
-                tokenButtons(false);
+                resetTokenButtons();
             }
         }, {
             node: 'user',
@@ -335,6 +342,9 @@
         oauthDisableBtn.prop('disabled', n === 0);
         // A rotation names one client, so it needs exactly one row.
         oauthRotateBtn.prop('disabled', n !== 1);
+        if (oauthTable) {
+            fogSyncActionBox(oauthTable);
+        }
     }
 
     function oauthSelectedIds() {
@@ -400,7 +410,7 @@
             function(err) {
                 oauthTable.ajax.reload(null, false);
                 if (err) {
-                    oauthButtons(ids.length);
+                    oauthButtons(oauthSelectedIds().length);
                 }
             }
         );

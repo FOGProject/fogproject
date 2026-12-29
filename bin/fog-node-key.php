@@ -128,6 +128,10 @@ function fogNodeKeyConnect($root)
  * src/<Bucket>/<Class>.php, and the canary is read here with this script's
  * own handle, so nothing else is loaded.
  *
+ * An admin runs this as root, and the web server user can change the web
+ * folder. So no file of the web folder is run (#3819): the classes come from
+ * the source folder that holds this script, and the paths are read as text.
+ *
  * @param string $root The web root of the FOG install.
  * @param PDO    $db   The database handle.
  *
@@ -145,9 +149,23 @@ function fogNodeKeyStoredSecret($root, $db)
     if (!defined('DS')) {
         define('DS', DIRECTORY_SEPARATOR);
     }
+    $source = dirname(__DIR__) . '/packages/web/src/';
+    if (!is_file($source . 'Util/StoredSecret.php')) {
+        fwrite(
+            STDERR,
+            "No FOG classes under $source\n"
+            . "Run this script from the FOG source folder.\n"
+        );
+        exit(1);
+    }
     $paths = $root . '/commons/fogpaths.php';
-    if (is_readable($paths)) {
-        require_once $paths;
+    $text = is_readable($paths) ? (string)file_get_contents($paths) : '';
+    foreach (['FOG_BASE_DIR', 'FOG_PKI_DIR'] as $name) {
+        if (!defined($name)
+            && preg_match("/^define\('$name', '([^']+)'\);/m", $text, $m)
+        ) {
+            define($name, $m[1]);
+        }
     }
     if (!defined('FOG_BASE_DIR')) {
         define('FOG_BASE_DIR', '/opt/fog');
@@ -156,11 +174,11 @@ function fogNodeKeyStoredSecret($root, $db)
         define('FOG_PKI_DIR', FOG_BASE_DIR . DS . 'pki');
     }
     spl_autoload_register(
-        function ($name) use ($root) {
+        function ($name) use ($source) {
             if (0 !== strpos($name, 'FOG\\')) {
                 return;
             }
-            $file = $root . '/src/'
+            $file = $source
                 . str_replace('\\', '/', substr($name, 4)) . '.php';
             if (is_file($file)) {
                 require_once $file;

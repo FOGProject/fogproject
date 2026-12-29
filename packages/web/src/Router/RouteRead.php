@@ -38,7 +38,9 @@ use FOG\Items\UserTracking;
 use FOG\Webhook\EntityEvents;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Net\Ping;
+use FOG\Util\CaptureFacts;
 use FOG\Util\FOGCron;
+use FOG\Util\ImagingEngine;
 use FOG\Util\StoredSecret;
 use FOG\Util\WimEdition;
 
@@ -1811,9 +1813,13 @@ final class RouteRead extends FOGBase
                         // source of a deploy (#3129): it names no host, image
                         // or state, so that row is assembled too.
                         $text = isset($row['logText']) ? (string)$row['logText'] : '';
-                        $completed = TaskLog::TYPE_STATE === ($row['logType'] ?? '')
+                        $isState = TaskLog::TYPE_STATE === ($row['logType'] ?? '');
+                        $completed = $isState
                             && (int)self::getCompleteState() === (int)($row['taskStateID'] ?? 0);
-                        if ('' !== $text && !$completed) {
+                        // Any other text of a state row (a firmware result, a
+                        // copy that is not verified) follows the assembled line.
+                        $detail = $isState && !$completed && '' !== $text ? '. ' . $text : '';
+                        if ('' !== $text && !$isState) {
                             return $text;
                         }
                         $host = self::_hostLabel(
@@ -1849,7 +1855,7 @@ final class RouteRead extends FOGBase
                             // Nothing to say beyond the state. Rows written
                             // before schema 341 backfilled the type name are
                             // the case, and there is no way to recover it.
-                            return $state;
+                            return $state . $detail;
                         }
                         // Spelled out per shape rather than assembled from
                         // fragments: a format string built from a variable
@@ -1861,7 +1867,7 @@ final class RouteRead extends FOGBase
                                 $image,
                                 $host,
                                 $state
-                            );
+                            ) . $detail;
                         }
                         if ('' !== $host) {
                             return sprintf(
@@ -1869,9 +1875,9 @@ final class RouteRead extends FOGBase
                                 $what,
                                 $host,
                                 $state
-                            );
+                            ) . $detail;
                         }
-                        return sprintf(_('%1$s: %2$s'), $what, $state);
+                        return sprintf(_('%1$s: %2$s'), $what, $state) . $detail;
                     }
                 ];
                 break;
@@ -2229,6 +2235,12 @@ final class RouteRead extends FOGBase
                 $class,
                 $data
             );
+            // Here and not in getter(), which also makes an embedded image.
+            if ('image' === $classname) {
+                $id = (int)$class->get('id');
+                $data['captureFacts'] = self::_captureFacts([$id => $class->get('engine')])[$id];
+                $data['storagePoolID'] = $class->storagePoolID();
+            }
             self::$HookManager->processEvent(
                 'API_INDIVDATA_MAPPING',
                 [
@@ -2243,6 +2255,25 @@ final class RouteRead extends FOGBase
                 $scope->endNarrow();
             }
         }
+    }
+    /**
+     * What the last capture of some images stored, as every API version answers
+     * it. The schema is OpenAPI::captureFacts().
+     *
+     * @param array $engines The imaging engine of each image: id => engine.
+     *
+     * @return array id => facts
+     */
+    public static function _captureFacts(array $engines)
+    {
+        // An image that changed its engine can still have the facts of the old one.
+        $disks = CaptureFacts::forImages(array_keys(array_diff($engines, [ImagingEngine::WIM])));
+        $facts = [];
+        foreach (array_keys($engines) as $id) {
+            $facts[$id] = ['known' => isset($disks[$id]), 'disks' => $disks[$id] ?? []];
+        }
+
+        return $facts;
     }
     /**
      * Flattens Plugin::activationBlockers() into one readable sentence.

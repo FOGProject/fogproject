@@ -56,12 +56,27 @@ if (!preg_match('#overflow:visible#', $main)) {
 $footer = '.app-main .card:not(.modal .card)>.card-footer:has(>:not(.modal))';
 $sticky = $rules($footer);
 if (!preg_match('#position:sticky#', $sticky)
-    || !preg_match('#bottom:0#', $sticky)
+    || !preg_match('#bottom:var\(--fog-keyboard, ?0(?:px)?\)#', $sticky)
 ) {
-    $fails[] = 'the card footer is no longer position:sticky; bottom:0';
+    $fails[] = 'the card footer is no longer sticky at the bottom, raised by '
+        . 'the height of a phone keyboard (#3940)';
 }
 if (false === strpos($rules('.app-main .btn-actionbox:not(.modal .btn-actionbox)'), 'position:sticky')) {
     $fails[] = '.btn-actionbox is no longer position:sticky';
+}
+if (!preg_match(
+    '#bottom:var\(--fog-keyboard, ?0(?:px)?\)#',
+    $rules('.app-main .btn-actionbox:not(.modal .btn-actionbox)')
+)) {
+    $fails[] = 'a phone keyboard covers the pinned .btn-actionbox (#3940)';
+}
+if (!preg_match('#visualViewport.{0,1200}--fog-keyboard#s', $js)) {
+    $fails[] = 'nothing in fog.common.js sets --fog-keyboard: a phone keyboard '
+        . 'covers every pinned row (#3940)';
+}
+if (!preg_match('#--fog-keyboard.{0,80}\bwatch\(gap\)#s', $js)) {
+    $fails[] = 'the observer keeps the old bottom edge when a row is raised: '
+        . 'the row loses the line that separates it from the content (#3940)';
 }
 if (false === strpos($rules('.app-main .btn-actionbox:not(.modal .btn-actionbox)'), 'display:flow-root')) {
     $fails[] = '.btn-actionbox does not contain its floats: it is 0px tall, '
@@ -139,7 +154,9 @@ if (!preg_match('#z-index:auto#', $open)) {
 }
 
 // The observer: no scroll listener, and it only marks a row CSS made sticky.
-if (!preg_match('#new IntersectionObserver\(.*?fog-stuck#s', $js)) {
+if (!preg_match('#toggle\(\'fog-stuck\'#', $js)
+    || false === strpos($js, 'new IntersectionObserver(mark,')
+) {
     $fails[] = 'fog.common.js no longer marks a pinned row with .fog-stuck '
         . 'from an IntersectionObserver';
 }

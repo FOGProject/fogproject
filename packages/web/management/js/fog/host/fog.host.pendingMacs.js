@@ -56,8 +56,10 @@
                 pending: toApprove
             };
         $.apiCall(method,action,opts,function(err) {
-            approveSelected.prop('disabled', false);
-            $('#delete').prop('disabled', false);
+            // On only for the rows that are still ticked.
+            var none = !table.rows({selected: true}).count();
+            approveSelected.prop('disabled', none);
+            $('#delete').prop('disabled', none);
             if (err) {
                 return;
             }
@@ -87,6 +89,7 @@
         opts.length = -1;
         opts.approveall = 1;
         approveAll.prop('disabled', true);
+        fogSyncActionBox(table);
         confirmApprove.prop('disabled', true);
         $.apiCall(method,action,opts,function() {
             confirmApprove.prop('disabled', false);

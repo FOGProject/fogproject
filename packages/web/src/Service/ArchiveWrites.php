@@ -39,19 +39,22 @@ interface ArchiveWrites
      * @param callable|null $onOk    Runs when the write took. The main server
      *                               runs it at once; a node, when the main
      *                               server answers ok for the operation.
+     * @param int|null      $poolID  The pool of the row. The main server
+     *                               refuses a node that reports another one.
      *
      * @return void
      */
-    public function archived($id, $bytes, $imageID, ?callable $onOk = null);
+    public function archived($id, $bytes, $imageID, ?callable $onOk = null, ?int $poolID = null);
 
     /**
      * A pending generation is broken.
      *
-     * @param int $id The imageArchive row.
+     * @param int      $id     The imageArchive row.
+     * @param int|null $poolID The pool of the row (see archived()).
      *
      * @return void
      */
-    public function broken($id);
+    public function broken($id, ?int $poolID = null);
 
     /**
      * An archived generation is broken: a restore found a bad chunk.
@@ -61,12 +64,13 @@ interface ArchiveWrites
      *
      * @return void
      */
-    public function brokenArchived($imageID, $generation);
+    public function brokenArchived($imageID, $generation, ?int $nodeID = null, ?int $poolID = null);
 
     /**
      * A deleted generation loses its manifest rows and its archive row.
      *
-     * @param array         $row  ['id', 'imageID', 'generation']
+     * @param array         $row  ['id', 'imageID', 'generation', 'poolID'], as
+     *                            ImageArchiveManager::rowsInState() gives it.
      * @param callable|null $onOk Runs when the write took (see archived()).
      *
      * @return void
@@ -81,7 +85,7 @@ interface ArchiveWrites
      *
      * @return void
      */
-    public function stats(array $nodeIDs, array $stats);
+    public function stats(array $nodeIDs, array $stats, ?int $poolID = null);
 
     /**
      * Moves a restore between two states, only while it is in the first.
@@ -92,8 +96,10 @@ interface ArchiveWrites
      * @param string $message The message.
      *
      * @return bool true when the row moved
+     *
+     * @throws \RuntimeException when the new image has another placement
      */
-    public function restoreMove($id, $from, $to, $message = '');
+    public function restoreMove($id, $from, $to, $message = '', ?int $nodeID = null, ?int $poolID = null);
 
     /**
      * Accept an allowed preparation result for a source on its serving node.
@@ -104,7 +110,7 @@ interface ArchiveWrites
      *
      * @return bool Whether the source changed.
      */
-    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool;
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state, ?int $poolID = null): bool;
 
     /**
      * Fails an open restore.
@@ -114,7 +120,7 @@ interface ArchiveWrites
      *
      * @return void
      */
-    public function restoreFail($id, $message);
+    public function restoreFail($id, $message, ?int $nodeID = null, ?int $poolID = null);
 
     /**
      * The end of the Place: the new image's manifest rows, the image enabled
@@ -130,7 +136,15 @@ interface ArchiveWrites
      *
      * @throws \Throwable when the result is not recorded
      */
-    public function finishPlace($id, $newImageID, $generation, array $files, $checked);
+    public function finishPlace(
+        $id,
+        $newImageID,
+        $generation,
+        array $files,
+        $checked,
+        ?int $nodeID = null,
+        ?int $poolID = null
+    );
 
     /**
      * Fails every open restore whose generation has no archive row. Only the

@@ -137,12 +137,16 @@ if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
 fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log=${workingdir}/error_logs/fog_error_${version}.log
+# The version file step above wrote as root under sudo (#3971). Here and not
+# beside it, because a failure goes to $error_log.
+giveBackCheckout "$fogRepoDir"
 timestamp=$(date +%s)
 backupconfig=""
 # Set only by _authorizeFogSshKey in this run; an exported value from the
 # caller's environment must not silence _warnSshPasswordAuth.
 fogSshKeyAuthorized=""
 . ../lib/common/uninstall.sh
+. ../lib/common/storage-pool-aliases.sh
 # Prints only. The caller picks the exit status, so an error path's own
 # `exit N` runs.
 usage() {
@@ -1830,6 +1834,7 @@ while [[ -z $blGo ]]; do
         [Yy]|[Yy][Ee][Ss])
             echo " * Installation Started"
             echo
+            startInstallRecord
             checkInternetConnection
             # Here rather than alongside the questions above: this MUTATES the
             # system, and nothing may do that before the confirmation the admin
@@ -1871,6 +1876,8 @@ while [[ -z $blGo ]]; do
             # changed. Both the normal and the storage-node branch below run
             # configureTFTPandPXE, so this one call covers both.
             checkIpxeBuildTools
+            # #3929: the same, for the folder of the code that root runs.
+            checkRootCodeParent
             echo
             echo " * Configuring services"
             echo
@@ -1904,6 +1911,9 @@ while [[ -z $blGo ]]; do
                 [Ss])
                     checkDatabaseConnection
                     backupReports
+                    # #3869: a node serves service/ipxe to its own PXE clients,
+                    # and configureMinHttpd removes it with the web root.
+                    backupPreservedCustomizations
                     # Before configureMinHttpd, for the same reason as on the
                     # full-server branch: it re-lays the web root from
                     # packages/web, and the plugins are fetched into that
@@ -1912,6 +1922,10 @@ while [[ -z $blGo ]]; do
                     # never loads there and the task is pointed back at the
                     # image's primary group (forum 18301).
                     downloadplugins
+                    # #3929: after the plugins, which are part of the copy, and
+                    # before anything changes: a failure here stops the run
+                    # with the old code still in place and running.
+                    buildRootCode
                     # A running service keeps the code it started with, and
                     # startInitScript leaves a running service alone. A full
                     # server stops them in configureMySql; a node has no such
@@ -1923,8 +1937,6 @@ while [[ -z $blGo ]]; do
                     # this path backs the reports up and so has to put them
                     # back too.
                     restoreReports
-                    # #3824: directly after the last restore, not earlier.
-                    _finishWebBackup
                     configureStorage
                     # Before configureDHCP, not with the rest of the TFTP
                     # staging in configureTFTPandPXE. The generated DHCP config
@@ -1939,6 +1951,10 @@ while [[ -z $blGo ]]; do
                     # Does nothing unless --dhcp6-range was given.
                     configureDHCP6
                     configureTFTPandPXE
+                    # After configureTFTPandPXE, as on the full server.
+                    restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     configureFTP
                     configureSnapins
                     # After configureSnapins, whose recursive chown over $snapindir
@@ -1947,9 +1963,12 @@ while [[ -z $blGo ]]; do
                     _hardenPkiPermissions
                     configureUDPCast
                     installInitScript
+                    # Beside the services that load it (#3929).
+                    installRootCode
                     installFOGServices
                     configureFOGService
                     suspendManagedStoragePoolExports
+                    suspendManagedPoolAliases
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -1979,6 +1998,7 @@ while [[ -z $blGo ]]; do
                     updateStorageNodeAddress
                     registerStorageNode
                     configureAdditionalStoragePools
+                    configureAdditionalPoolAliases
                     updateStorageNodeCredentials
                     # AFTER registration: the master only issues to a node it
                     # already knows, and this is the first point on a node's
@@ -1992,8 +2012,9 @@ while [[ -z $blGo ]]; do
                         if _enrollNodeIdentity; then
                             # #2998: right after the key, so the node holds
                             # its own key before its first daemon pass.
-                            _fetchNodeCreds || echo " * The node credentials are not fetched yet; the first daemon pass retries."
+                            _fetchNodeCreds || { installRetry=1; echo " * The node credentials are not fetched yet; the first daemon pass or the next installer run retries."; }
                         else
+                            installRetry=1
                             echo " * The archive report key is not enrolled yet; the next installer run retries."
                         fi
                     fi
@@ -2010,6 +2031,7 @@ while [[ -z $blGo ]]; do
                     # #3796: after every step that can stop the install, so a
                     # run that fails keeps every backup.
                     pruneInstallBackups
+                    finishInstallRecord
                     echo
                     echo " * Setup complete"
                     echo
@@ -2067,6 +2089,9 @@ while [[ -z $blGo ]]; do
                     # packages/web into the web root. The plugins are fetched
                     # into that package, so they have to be there first.
                     downloadplugins
+                    # #3929: the same two steps as on a node, for the same
+                    # reasons. Here configureMySql stopped the services.
+                    buildRootCode
                     configureHttpd
                     # Straight after configureHttpd, not beside
                     # configureFOGService. The daemons require the web root's
@@ -2076,6 +2101,9 @@ while [[ -z $blGo ]]; do
                     # new web root under old daemon code, and every daemon then
                     # died at startup on a class the new tree no longer
                     # provides (a bare FOGCore after ADR 0013's aliases went).
+                    # The daemons of root have that code in a folder of their
+                    # own, so it goes in at the same point.
+                    installRootCode
                     installFOGServices
                     # GH-1580: straight after the rm -rf/rebuild that removed
                     # them. Unlike restorePreservedCustomizations, this has no
@@ -2201,12 +2229,16 @@ while [[ -z $blGo ]]; do
                     # with (GH-2058). Not part of the PKI zones, so it needs
                     # nothing from the permissions pass above.
                     _setupFogSshKey
+                    # Master only: the key that can only read the state of
+                    # storage folders (#3995). A node gets it with the key above.
+                    _setupPoolReadKey
                     # GH-1945: after the key step; see the storage branch.
                     _warnSshPasswordAuth
                     configureUDPCast
                     installInitScript
                     configureFOGService
                     suspendManagedStoragePoolExports
+                    suspendManagedPoolAliases
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -2225,7 +2257,12 @@ while [[ -z $blGo ]]; do
                     # node by its address.
                     updateStorageNodeAddress
                     updateStorageNodeCredentials
+                    # Master only: a storage node enrolls its key above. After
+                    # the address move, because the key goes to the record at
+                    # this server's address.
+                    _enrollMainNodeKey
                     configureAdditionalStoragePools
+                    configureAdditionalPoolAliases
                     # Master only: the scripts FOS runs as root live on the
                     # FOG server, never on a share. The folder is made after
                     # configureHttpd (the web user and the web root exist)
@@ -2251,6 +2288,7 @@ while [[ -z $blGo ]]; do
                     _reportNetbootProto
                     # #3796: see the storage branch.
                     pruneInstallBackups
+                    finishInstallRecord
                     echo
                     echo " * Setup complete"
                     echo

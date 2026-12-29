@@ -170,6 +170,12 @@ final class V2Routes extends FOGBase
      */
     const PLUGIN_GROUP = 'plugins';
     /**
+     * The classes whose rows are a fixed list in the code of FOG, so a client
+     * makes and deletes none of them. A new client module does nothing, and
+     * the hosts lose the links of a deleted one (#4044).
+     */
+    const FIXED_LIST = ['module'];
+    /**
      * Where the class of a plugin lives. A plugin class can then never take a
      * path that core adds later.
      */
@@ -244,11 +250,19 @@ final class V2Routes extends FOGBase
         ],
         '/images/{id}/actions/preview-engine' => [
             'class' => 'image', 'route' => 'imageengine', 'op' => 'previewEngine',
-            'why' => 'It asks every enabled storage node if it holds data of the image. The server stores no answer, so it is no object to read. It needs the edit permission.',
+            'why' => 'It asks every enabled storage node if it holds data of the image. The server stores no answer, so it is no object to read. While FOG deletes the data of the image, `job` has the progress and no storage node is asked. It needs the edit permission. With the delete permission too, it names what a change with `deleteData` deletes.',
         ],
         '/images/{id}/actions/change-engine' => [
             'class' => 'image', 'route' => 'imageenginechange', 'op' => 'changeEngine',
-            'why' => 'It resets the capture settings, revokes the boot PINs, ends open transfers and needs an image without data, so a write of the engine field would not do. The answer is a 409 when the image has data, is in use, or changed after the preview.',
+            'why' => 'It resets the capture settings, revokes the boot PINs and ends open transfers, so a write of the engine field would not do. An image with data needs `deleteData`: FOG then deletes its files and its archived generations first, and the answer is a 202. That needs the edit and the delete permission. The answer is a 409 when the image has data and `deleteData` is not true, is in use, or changed after the preview.',
+        ],
+        '/images/{id}/actions/retry-engine-change' => [
+            'class' => 'image', 'route' => 'imageengineretry', 'op' => 'retryEngineChange',
+            'why' => 'It starts a stopped delete of the files again, also of files that came back, so a write of a field would not do. It needs the edit and the delete permission. The answer is a 409 when the change is not stopped.',
+        ],
+        '/images/{id}/actions/cancel-engine-change' => [
+            'class' => 'image', 'route' => 'imageenginecancel', 'op' => 'cancelEngineChange',
+            'why' => 'It ends the delete of the files. When files are gone already, the image keeps its engine and waits for a new capture. The answer is a 409 when a delete runs at this moment, or when no change is there.',
         ],
         '/plugins/{id}/actions/install' => [
             'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',
@@ -475,19 +489,20 @@ final class V2Routes extends FOGBase
         }
         $create = Route::createEditClasses();
         $write = Route::writableClasses();
+        $kept = array_merge(self::LINKED_BY_LIST, self::FIXED_LIST);
         foreach (self::groups() as $group => $classes) {
             foreach ($classes as $class => $base) {
                 $one = $base . '/{id}';
                 $routes[] = self::_entry('GET', $base, 'list', $class, 'list', $group);
                 $routes[] = self::_entry('GET', $one, 'indiv', $class, 'get', $group);
                 if (in_array($class, $create, true)) {
-                    if (!in_array($class, self::NOT_CREATED, true) && !in_array($class, self::LINKED_BY_LIST, true)) {
+                    if (!in_array($class, self::NOT_CREATED, true) && !in_array($class, $kept, true)) {
                         $routes[] = self::_entry('POST', $base, 'create', $class, 'create', $group);
                     }
                     $routes[] = self::_entry('PUT', $one, 'update', $class, 'replace', $group);
                     $routes[] = self::_entry('PATCH', $one, 'update', $class, 'patch', $group);
                 }
-                if (in_array($class, $write, true) && !in_array($class, self::LINKED_BY_LIST, true)) {
+                if (in_array($class, $write, true) && !in_array($class, $kept, true)) {
                     $routes[] = self::_entry('DELETE', $one, 'delete', $class, 'delete', $group);
                 }
                 if ('host' === $class || 'group' === $class) {
@@ -495,6 +510,11 @@ final class V2Routes extends FOGBase
                 }
                 if ('storagegroup' === $class) {
                     $routes[] = self::_entry('POST', $one . '/snapin-files', 'uploadSnapinFiles', $class, 'uploadSnapinFiles', $group);
+                }
+                if ('hardwaremodel' === $class) {
+                    $minimums = $one . '/firmware-minimums';
+                    $routes[] = self::_entry('GET', $minimums, 'indiv', $class, 'getFirmwareMinimums', $group);
+                    $routes[] = self::_entry('POST', $minimums, 'update', $class, 'setFirmwareMinimum', $group);
                 }
                 $routes = array_merge($routes, self::_actions($class, $group));
             }
@@ -507,6 +527,9 @@ final class V2Routes extends FOGBase
                 $routes[] = self::_entry($method, $path, $route, $class, $op, $service['group'], $secret);
             }
             $routes = array_merge($routes, self::_actions($class, $service['group']));
+        }
+        foreach (V2LiveList::LISTS as $route => $list) {
+            $routes[] = self::_entry('GET', $list['path'], $route, $list['class'], 'liveList', $list['group']);
         }
 
         return $routes;
@@ -772,6 +795,10 @@ final class V2Routes extends FOGBase
         }
         foreach (self::EVENT_SCHEMAS as $name) {
             self::$_schemaNames[$name] = true;
+        }
+        // The live lists have no class, so their names are taken here.
+        foreach (V2LiveList::LISTS as $list) {
+            self::$_schemaNames += self::_namesOf($list['schema']);
         }
         foreach (array_merge(Endpoints::WIRE_NAMES, [Endpoints::TEST_WIRE]) as $wire) {
             $name = self::eventName($wire);

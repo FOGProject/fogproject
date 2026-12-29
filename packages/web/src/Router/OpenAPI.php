@@ -19,11 +19,13 @@ use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
 use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
+use FOG\Util\CaptureFacts;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePools;
 use FOG\Util\StoredSecret;
 use FOG\Util\TokenIssueForm;
 
@@ -149,6 +151,9 @@ class OpenAPI extends FOGBase
      * 1.2.0 also holds the hardware model rules of #3584: the sources sysserial
      * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
      * And those of #3829: `order`, and the first match wins (amended 2026-12-25).
+     * And `apiVersions` on system/info (#4020).
+     * And `captureFacts` on the read of one image (#4032).
+     * And `storagePoolID` on the read and the create of one image (#4098).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -1106,6 +1111,9 @@ class OpenAPI extends FOGBase
                 ]]
             ];
             $exact['POST /host/{id}/seat/remove'] = ['os' => 'windows'];
+            // The sampler would make the pool the default: `default` accepts
+            // only true.
+            $exact['PATCH /storagenode/{id}/pools/{poolID}'] = ['minFree' => 0];
             // regMenu 7 hides the item from every menu (RegProfile::MENU_HIDDEN).
             $exact['POST /pxemenuoptions'] = [
                 'name' => 'example',
@@ -1718,8 +1726,8 @@ class OpenAPI extends FOGBase
                 '`request.precondition_failed` and nothing changes; send it',
                 'as `If-None-Match` on a GET to get a 304. A create or a',
                 'task create with an `Idempotency-Key` header runs once: a',
-                'repeat gets the stored answer with `Idempotent-Replayed:',
-                'true`. Every list is ordered by the primary key as its last',
+                'repeat with the same access gets the stored answer with',
+                '`Idempotent-Replayed: true`. Every list is ordered by the primary key as its last',
                 'sort key, so paging with start and length repeats and',
                 'skips no row. Rate limits answer 429 with `Retry-After` and',
                 'the `RateLimit` and `RateLimit-Policy` headers; the',
@@ -3065,6 +3073,88 @@ class OpenAPI extends FOGBase
         ];
     }
     /**
+     * The schema of `captureFacts` of an image (#4032), for the documents of
+     * every API version. RouteRead::_captureFacts() makes the value.
+     *
+     * @param bool $v2 Whether it is for v2. A list has the field there. A
+     *                 request sends the value back, so an unknown property is
+     *                 refused, and V2OpenAPI opens the answers.
+     *
+     * @return array
+     */
+    public static function captureFacts($v2 = false)
+    {
+        // Every property is always there.
+        $object = static function (array $properties) use ($v2) {
+            return ['type' => 'object', 'properties' => $properties, 'required' => array_keys($properties)]
+                + ($v2 ? ['additionalProperties' => false] : []);
+        };
+        $words = static function (array $known) {
+            return 'One of: ' . implode(', ', $known) . '. A newer server can answer another word, so a '
+                . 'client must accept a word it does not know.';
+        };
+        $number = ['type' => 'integer', 'minimum' => 1];
+        $size = $number + ['nullable' => true, 'description' => 'The size in bytes. null is not known.'];
+        $partition = [
+            'number' => $number + ['description' => 'The number of the partition.'],
+            'size' => $size,
+            'fs' => [
+                'type' => 'string',
+                'nullable' => true,
+                'description' => 'The file system, for example ntfs. The list of words is open, so a client '
+                    . 'must accept a word it does not know. null is not known.',
+            ],
+            'encryption' => [
+                'type' => 'string',
+                'description' => 'The encryption that the capture found. ' . $words(CaptureFacts::ENCRYPTION),
+            ],
+            'method' => [
+                'type' => 'string',
+                'nullable' => true,
+                'description' => 'How the capture stored the partition: used blocks only, raw, mixed (LVM with '
+                    . 'some volumes raw), or the UUID only (swap). ' . $words(CaptureFacts::METHODS)
+                    . ' null is not known.',
+            ],
+            'reason' => [
+                'type' => 'string',
+                'description' => 'Why the capture used this method, or an empty string. The computer that was '
+                    . 'captured supplied this text. It is not trusted: escape it before you show it.',
+            ],
+            'resize' => [
+                'type' => 'boolean',
+                'nullable' => true,
+                'description' => 'Whether a deploy can resize the partition. null is not known.',
+            ],
+            'encrypted' => [
+                'type' => 'boolean',
+                'nullable' => true,
+                'description' => 'Whether the stored data is encrypted. null is not known.',
+            ],
+        ];
+        $disk = [
+            'number' => $number + ['description' => 'The number of the disk.'],
+            'size' => $size,
+            'partitions' => ['type' => 'array', 'items' => $object($partition)],
+        ];
+
+        return $object([
+            'known' => [
+                'type' => 'boolean',
+                'description' => 'Whether the server has the facts of the current files of the image. It is '
+                    . 'false for a WIM image.',
+            ],
+            'disks' => [
+                'type' => 'array',
+                'items' => $object($disk),
+                'description' => 'The disks that were captured. Empty when `known` is false.',
+            ],
+        ]) + [
+            'readOnly' => true,
+            'description' => ($v2 ? '' : 'Returned on a single GET only. ')
+                . 'What the last capture stored for each disk and partition. The computer that was captured supplied the facts, so use them for display only.',
+        ];
+    }
+    /**
      * What Route::getter() changes on a single GET, beyond the columns.
      *
      * GH-1953. getter() merges extras over the row for a few classes, and
@@ -3165,6 +3255,20 @@ class OpenAPI extends FOGBase
             $shape['retype']['conditions'] = self::ruleConditions(
                 'An edit that leaves the field out or sends null keeps them. An empty list removes them.'
             );
+        }
+        if ('image' === $class) {
+            $shape['fields']['captureFacts'] = ['x-fog-computed' => true] + self::captureFacts();
+            $shape['fields']['storagePoolID'] = [
+                'type' => 'integer',
+                'nullable' => true,
+                'x-fog-computed' => true,
+                'description' => $single . ' ' . _(
+                    'The storage pool of the image on the master node of its primary storage group. '
+                    . 'null is the default pool. A create can name a pool of that node. An edit can '
+                    . 'only send the value that the image has, because an image cannot be moved to '
+                    . 'another pool.'
+                )
+            ];
         }
         if ('scheduledtask' === $class) {
             $shape['retype']['isActive'] = [
@@ -3518,13 +3622,17 @@ class OpenAPI extends FOGBase
                         . 'partclone or wim. It is set when the image is '
                         . 'created. A PUT that names a different engine is '
                         . 'refused with a 400. POST /image/{id}/engine '
-                        . 'changes it when the image has no data. '
+                        . 'changes it. An image with data needs `deleteData` '
+                        . 'in that request, which deletes the data first. '
                         . 'Any other value is refused with a 400. An image '
                         . 'created without it uses partclone. A wim image '
-                        . 'is captured and deployed through WinPE: only a '
+                        . 'is captured and deployed through WinPE. A task '
+                        . 'for it that is made through the API is only a '
                         . 'unicast deploy or capture of a registered host, '
-                        . 'with no firmware-first step; any other task for '
-                        . 'it is refused with a 400.'
+                        . 'with no firmware-first step; any other one is '
+                        . 'refused with a 400. An unregistered computer '
+                        . 'deploys it from the boot menu, with a login or a '
+                        . 'boot PIN.'
                 ],
                 // The same plain varchar (#3384).
                 'wimcompress' => [
@@ -3543,20 +3651,24 @@ class OpenAPI extends FOGBase
                         . 'image ignores it.'
                 ],
                 'wimfaststartupoff' => [
-                    'description' => 'Whether a WIM deploy turns Fast Startup '
-                        . 'off in the deployed Windows. Off by default: the '
-                        . 'deploy then does not change that setting. A '
-                        . 'partclone image ignores it.'
+                    'description' => 'Whether a deploy turns Fast Startup off '
+                        . 'in the deployed Windows. Off by default: the '
+                        . 'deploy then does not change that setting. It '
+                        . 'applies to both engines; the name keeps `wim` for '
+                        . 'compatibility. The deploy of a partclone image '
+                        . 'sends FOS the kernel argument `faststartupoff=1`, '
+                        . 'and a FOS that does not know it ignores it. A wim '
+                        . 'image sends `wimfaststartupoff` to WinPE.'
                 ],
                 'cleanbootentries' => [
-                    'description' => 'Whether FOS removes dead UEFI boot '
-                        . 'entries after a deploy of this image (1) or not '
-                        . '(0). An entry is dead when this deploy removed its '
-                        . 'partition, or when its boot file is missing from '
-                        . 'the disk. An entry that an earlier deploy left '
-                        . 'stays. An image created without it uses 0. A wim '
-                        . 'image and a deploy of only some partitions ignore '
-                        . 'it.'
+                    'enum' => ImagingEngine::CLEAN_BOOT_ENTRIES,
+                    'description' => 'UEFI boot entry cleanup after a full '
+                        . 'deploy. 0 is off (the default). 1 removes entries '
+                        . 'whose partition this deploy removed or whose boot '
+                        . 'file is missing from the disk. 2 also removes '
+                        . 'known OS entries whose partition is on no connected '
+                        . 'disk, including a disk unplugged during the deploy. '
+                        . 'A WIM image and a partial image deploy ignore it.'
                 ],
                 // Route::$serverOwnedFields marks both readOnly (#3574).
                 'wimindex' => [
@@ -3584,9 +3696,27 @@ class OpenAPI extends FOGBase
                     'description' => 'Whether the image waits for data. '
                         . 'Read-only. 0: normal. 1: the imaging engine was '
                         . 'changed, and no capture, WIM import or remote pull '
-                        . 'is complete since then. A deploy is refused. Any '
-                        . 'other value: the image cannot be used now.'
+                        . 'is complete since then. A deploy is refused. 2: '
+                        . 'FOG deletes the files of this image and then '
+                        . 'changes its engine. No deploy and no capture can '
+                        . 'run. Any other value: the image cannot be used '
+                        . 'now.'
                 ]
+            ],
+            'imageassociation' => [
+                'newest' => [
+                    'description' => 'Whether this storage group holds the '
+                        . 'newest copy of the image. While that copy still '
+                        . 'moves there, the answer is the number 2.'
+                ],
+            ],
+            'task' => [
+                'diskselect' => [
+                    'description' => 'Whether the person at the client '
+                        . 'chooses the disk of a deploy. On always asks. '
+                        . 'The number 2 asks only when more than one disk '
+                        . 'fits, and the answer is then that number.'
+                ],
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
             // strings in the column, so the enum is the only place the
@@ -4024,11 +4154,16 @@ class OpenAPI extends FOGBase
                     self::_createBadRequest($class) . self::_idempotencyKeyInvalid()
                     . (self::$_v1 ? '' : self::_createRefusedNote($class))
                 )
+                + ('image' === $class ? self::_errorResponse('404', _('`storage_pool.not_found`: no such storage '
+                    . 'group, no such storage pool on the master node of the group, or the caller cannot see that node.'))
+                    : self::_hiddenPlaceResponse($class))
                 + self::_errorResponse(
                     '409',
                     self::_nameTaken() . self::_duplicateResource()
                     . self::_macOwned($class)
                     . self::_nodeAddressTaken($class)
+                    . ('image' === $class ? ' ' . _('`storage_pool.conflict`: the storage pool is turned off, '
+                        . 'or the storage group has no master node.') : '')
                     . self::_idempotencyInProgress()
                 )
                 // The refused classes (task, hostdirectory) never reach here
@@ -4088,6 +4223,7 @@ class OpenAPI extends FOGBase
                         )
                         + self::_errorResponse('400', self::_editBadRequest($class))
                         + self::_storageNodeMoveResponse($class)
+                        + self::_hiddenPlaceResponse($class)
                         + self::_errorResponse(
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
@@ -4117,6 +4253,8 @@ class OpenAPI extends FOGBase
                 . (in_array($class, Authorization::ADMIN_GUARD_CLASSES, true) ? ' ' . _('A delete that would leave no administrator, or none who can sign in to the web interface, '
                     . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : '')
                 . ('user' === $class ? ' ' . _('The same answer protects the last administrator who can sign in without an identity provider.') : '')
+                // Image::assertNoneChanging() refuses it (#3643).
+                . ('image' === $class ? ' ' . _('While FOG changes the imaging engine of the image (`dataState` is 2), the answer is 409 and nothing is deleted.') : '')
                 . self::_takesAwayNote($class),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
@@ -4125,7 +4263,16 @@ class OpenAPI extends FOGBase
                         . 'or removed.')
                     . (in_array($class, ['image', 'snapin'], true) ? ' ' . _('Also the answer when protected is set on the object. '
                         . 'Nothing is deleted.') : '')
-                ) + self::_preconditionResponses(),
+                    // StoragePaths::releaseNodePools() refuses it (#3128).
+                    . ('storagenode' === $class ? ' ' . _('Also the answer while an active capture writes to a storage pool of the node. '
+                        . 'Nothing is deleted.') : '')
+                    // StoragePools::assertGroupsDeletable() refuses it (#4165).
+                    . ('storagegroup' === $class ? ' ' . _('Also the answer when an image or a snapin would go to the default storage group, '
+                        . 'and the caller cannot see that group or its master node. Nothing is deleted.') : '')
+                )
+                // The delete of an image or a snapin moves nothing.
+                + ('id' === (RouteEntityWrite::PLACED[$class][1] ?? 'id') ? [] : self::_hiddenPlaceResponse($class))
+                + self::_preconditionResponses(),
                 [['$ref' => '#/components/parameters/IfMatch']]
             );
         }
@@ -4375,6 +4522,7 @@ class OpenAPI extends FOGBase
                             . 'Nothing is read or written.')
                         . self::_badReferenceNote($class)
                         . self::_storageNodeMoveNote($class)
+                        . self::_imagePoolMoveNote($class)
                         . self::_protectedCaptureNote($class)
                     )
                     + self::_storageNodeMoveResponse($class)
@@ -4831,15 +4979,24 @@ class OpenAPI extends FOGBase
             'imagewimedition' => 'CreateWimEdition',
             'imageengine' => 'GetEngineChange',
             'imageenginechange' => 'ChangeEngine',
+            'imageengineretry' => 'RetryEngineChange',
+            'imageenginecancel' => 'CancelEngineChange',
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
             'imagegenerationupdate' => 'UpdateGeneration',
+            'storagepools' => 'ListPools',
+            'storagepoolstate' => 'GetPoolStates',
+            'storagepoolcreate' => 'CreatePool',
+            'storagepoolupdate' => 'UpdatePool',
+            'storagepooldelete' => 'DeletePool',
             'networkleaseimport' => 'Import',
             'bootpinrevoke' => 'Revoke',
             // The image transfer routes (ADR 0055).
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
+            'snapintransferlist' => 'List',
+            'snapintransfergrant' => 'Grant',
             'peerversioninformation' => 'GetVersions',
             'peerfirmwarecache' => 'GetFirmwareCache',
             'peersharedsettings' => 'GetSharedSettings',
@@ -4910,14 +5067,23 @@ class OpenAPI extends FOGBase
             'imagewimedition' => 'Image',
             'imageengine' => 'Image',
             'imageenginechange' => 'Image',
+            'imageengineretry' => 'Image',
+            'imageenginecancel' => 'Image',
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
             'imagegenerationupdate' => 'Image',
+            'storagepools' => 'Storagenode',
+            'storagepoolstate' => 'Storagenode',
+            'storagepoolcreate' => 'Storagenode',
+            'storagepoolupdate' => 'Storagenode',
+            'storagepooldelete' => 'Storagenode',
             'networkleaseimport' => 'Network',
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
+            'snapintransferlist' => 'Snapintransfer',
+            'snapintransfergrant' => 'Snapintransfer',
             'peerversioninformation' => 'Imagetransfer',
             'peerfirmwarecache' => 'Imagetransfer',
             'peersharedsettings' => 'Imagetransfer',
@@ -5980,6 +6146,8 @@ class OpenAPI extends FOGBase
             . 'is missing or empty, or a string is longer than its column '
             . '(see maxLength). One answer names every missing or refused '
             . 'field, each in `errors`.')
+            . ('snapin' === $class ? ' ' . _('Also answered when allowRemotePull is on: share a snapin in an edit.') : '')
+            . ('image' === $class ? ' ' . _('`storage_pool.invalid`: storagePoolID is not the ID of a pool.') : '')
             . self::_badReferenceNote($class, true)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
@@ -6000,7 +6168,39 @@ class OpenAPI extends FOGBase
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class)
+            . self::_imagePoolMoveNote($class)
             . self::_protectedCaptureNote($class);
+    }
+
+    /**
+     * The 404 of a write that would put an image or a snapin in a storage group
+     * that the caller cannot see (#4165). Empty for a class that does neither.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return array
+     */
+    private static function _hiddenPlaceResponse($class)
+    {
+        return isset(RouteEntityWrite::PLACED[$class])
+            ? self::_errorResponse('404', _('No such object. `storage_pool.not_found`: the image or the snapin would go to '
+                . 'a storage group that the caller cannot see, or whose master node the caller cannot see. '
+                . 'A group that the body names and that the caller cannot see is answered as a bad reference.'))
+            : [];
+    }
+
+    /**
+     * The 400 cause of an edit that names another storage pool (#4098).
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _imagePoolMoveNote($class)
+    {
+        return 'image' === $class
+            ? ' ' . _('`storage_pool.invalid`: storagePoolID is another value than the image has.')
+            : '';
     }
 
     /**
@@ -6043,7 +6243,11 @@ class OpenAPI extends FOGBase
         if ('task' === $class) {
             return ' ' . _('Also answered when the write makes the task a '
                 . 'capture of a protected image, or makes a finished or '
-                . 'canceled one active again. Nothing is written.');
+                . 'canceled one active again. Nothing is written.')
+                . ' ' . _('Also answered when the write makes the task a '
+                . 'capture on a storage node where its image is on a storage '
+                . 'pool, or moves an active capture to one. Start a new '
+                . 'capture instead. Nothing is written.');
         }
         if ('scheduledtask' === $class) {
             return ' ' . _('Also answered when the write makes it a capture '
@@ -6140,7 +6344,8 @@ class OpenAPI extends FOGBase
                 . 'The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. '
                 . 'An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. '
                 . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. '
-                . 'The files stay on a node while an image or a snapin there uses them, and the row is still completed.');
+                . 'The answer is also 409 for an edit of the path, pathtype, storagegroupID or stateID of a row that FOG queued with the delete of an image: use /filedeletequeue/{id}/cancel to stop it. '
+                . 'The files stay when an image of any storage node has the path, a path inside it or a path around it, or when a snapin of any storage node names the file. The row is still completed, or waits while FOG moves that image to another storage pool or does not know its pool. While such an image or snapin is in Recently Deleted, the files stay too, and the row waits.');
         }
         if ('hardwaremodelimageassociation' === $class) {
             return ' ' . _('The caller must also hold image.edit and must not be limited to sites. '
@@ -6204,7 +6409,8 @@ class OpenAPI extends FOGBase
      *
      * RouteEntityWrite::_assertUserPassword() refuses a user password that breaks the
      * rules, and Setting::save() refuses a FOG_USER_VALIDPASSCHARS pattern
-     * that no password matches (#2514). Other classes have neither.
+     * that no password matches (#2514). Other classes have neither. A setting
+     * has a second rule: Setting::assertLogFileName() (#3924).
      *
      * @param string $class The class the operation writes.
      *
@@ -6220,6 +6426,10 @@ class OpenAPI extends FOGBase
             case 'setting':
                 return ' ' . _('A FOG_USER_VALIDPASSCHARS value that no '
                     . 'password can match, or that does not compile, is '
+                    . 'refused.')
+                    . ' ' . _('A value of a setting whose name ends in '
+                    . 'LOGFILENAME must be a plain file name, with no slash, '
+                    . 'backslash or control character. Any other value is '
                     . 'refused.');
         }
         return '';
@@ -6475,7 +6685,7 @@ class OpenAPI extends FOGBase
             . 'characters or not printable ASCII (`idempotency.key_invalid`).');
     }
     /**
-     * The sentence a 409 adds for a key whose first request still runs. It
+     * The sentence a 409 adds for a key whose first request has no answer. It
      * starts with a space, to follow the text before it.
      *
      * @return string
@@ -6483,8 +6693,8 @@ class OpenAPI extends FOGBase
     private static function _idempotencyInProgress()
     {
         return ' ' . _('Also answered when the Idempotency-Key names a request '
-            . 'that is still running (`idempotency.in_progress`, with '
-            . 'Retry-After).');
+            . 'that is still running, or that ended without an answer '
+            . '(`idempotency.in_progress`, with Retry-After).');
     }
     /**
      * What a generic create of a class that cannot be created over REST says.
@@ -6540,8 +6750,9 @@ class OpenAPI extends FOGBase
     private static function _idempotencyKeyReused()
     {
         return _('The Idempotency-Key was already used by this user for a '
-            . 'request with another method, path or body '
-            . '(`idempotency.key_reused`).');
+            . 'request with another method, path or body, or with other '
+            . 'permissions, sites or token scopes '
+            . '(`idempotency.key_reused`). The first request may have run.');
     }
     /**
      * The 503 text for a request whose idempotency store cannot be used.
@@ -6728,6 +6939,69 @@ class OpenAPI extends FOGBase
         return [
             'type' => 'string',
             'enum' => [ImagingEngine::PARTCLONE, ImagingEngine::WIM]
+        ];
+    }
+    /**
+     * The schema of the job that deletes the data of an image and then changes
+     * its engine, as ImageEngineJob::view() gives it (#3643).
+     *
+     * @return array
+     */
+    private static function _engineJobSchema()
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'from' => self::_engineSchema(),
+                'to' => self::_engineSchema(),
+                'state' => [
+                    'type' => 'string',
+                    'description' => _('queued, files, archives, settling or failed. A client must accept a state it does not know.')
+                ],
+                'started' => [
+                    'type' => 'boolean',
+                    'description' => _('True when FOG started to delete, so files can be gone.')
+                ],
+                'message' => [
+                    'type' => 'string',
+                    'description' => _('What FOG does now, or why it waits or stopped.')
+                ],
+                'needsHelp' => [
+                    'type' => 'boolean',
+                    'description' => _('True when the change stopped. Retry it or cancel it.')
+                ],
+                'createdBy' => [
+                    'type' => 'string',
+                    'description' => _('The user who started it. Empty when FOG has no record of it.')
+                ],
+                'created' => [
+                    'type' => 'string',
+                    'description' => _('Y-m-d H:i:s, server storage zone. Empty when FOG has no record of it.')
+                ],
+                'updated' => [
+                    'type' => 'string',
+                    'description' => _('Y-m-d H:i:s, server storage zone. Empty when FOG has no record of it.')
+                ],
+                'canRetry' => ['type' => 'boolean'],
+                'canCancel' => ['type' => 'boolean']
+            ]
+        ];
+    }
+    /**
+     * The 202 of a route that starts such a job, or starts it again.
+     *
+     * @return array
+     */
+    private static function _engineJobResponse()
+    {
+        return [
+            '202' => [
+                'description' => _('FOG deletes the data later, and then changes the engine. `GET /image/{id}/engine` shows the progress.'),
+                'content' => ['application/json' => ['schema' => [
+                    'type' => 'object',
+                    'properties' => ['job' => self::_engineJobSchema()]
+                ]]]
+            ]
         ];
     }
     /**
@@ -6968,6 +7242,33 @@ class OpenAPI extends FOGBase
         $unisearchSchema = self::$_v1
             ? ['$ref' => '#/components/schemas/UnisearchResult']
             : ['type' => 'object'];
+        $status = [
+            'version' => ['type' => 'string'],
+            'paging' => self::_pagingSchema(),
+            'msg' => ['type' => 'string']
+        ];
+        // The unversioned document is frozen, so only v1 describes the key.
+        if (self::$_v1) {
+            $status['apiVersions'] = [
+                'type' => 'array',
+                'description' => _('The API versions this server has, oldest first. '
+                    . 'Use the version your client was written for.'),
+                'items' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'version' => ['type' => 'string', 'example' => 'v1'],
+                        'stability' => [
+                            'type' => 'string',
+                            // No enum: a new value in a closed list would be
+                            // a breaking change (ADR 0050, section 5).
+                            'description' => _('`stable`: the version changes only by additions. '
+                                . '`preview`: it can still change. Other values can be added.'),
+                            'example' => 'stable'
+                        ]
+                    ]
+                ]
+            ];
+        }
         return [
             '/system/info' => [
                 'get' => self::_op(
@@ -6981,11 +7282,7 @@ class OpenAPI extends FOGBase
                     $json(
                         [
                             'type' => 'object',
-                            'properties' => [
-                                'version' => ['type' => 'string'],
-                                'paging' => self::_pagingSchema(),
-                                'msg' => ['type' => 'string']
-                            ]
+                            'properties' => $status
                         ],
                         _('Version information and paging bounds.')
                     )
@@ -8066,9 +8363,12 @@ class OpenAPI extends FOGBase
                         . 'the image, and changes nothing. A refused check is '
                         . 'a 200 too: `allowed` is false, `token` is empty '
                         . 'and `refusals` says why. Send the `token` with '
-                        . '`POST /image/{id}/engine`. Needs image.edit, '
-                        . 'because it opens an SSH session to each storage '
-                        . 'node.'),
+                        . '`POST /image/{id}/engine`. While FOG deletes the '
+                        . 'data of the image, `job` has the progress and no '
+                        . 'storage node is asked. Needs image.edit, because '
+                        . 'it opens an SSH session to each storage node. '
+                        . 'With image.delete too, it names what a change '
+                        . 'with `deleteData` deletes.'),
                     [
                         '200' => [
                             'description' => _('The answer of the check.'),
@@ -8077,7 +8377,10 @@ class OpenAPI extends FOGBase
                                 'properties' => [
                                     'from' => self::_engineSchema(),
                                     'to' => self::_engineSchema(),
-                                    'allowed' => ['type' => 'boolean'],
+                                    'allowed' => [
+                                        'type' => 'boolean',
+                                        'description' => _('True when the change can run. When hasData is true, the POST also needs deleteData.')
+                                    ],
                                     'token' => [
                                         'type' => 'string',
                                         'description' => _('Identifies the state that the preview saw. Send it with the change. Do not parse it.')
@@ -8111,7 +8414,35 @@ class OpenAPI extends FOGBase
                                         'description' => _('The disabled storage nodes that FOG did not check. '
                                             . 'Old files can still be there. Delete them before you enable the node again.'),
                                         'items' => ['type' => 'string']
-                                    ]
+                                    ],
+                                    'hasData' => [
+                                        'type' => 'boolean',
+                                        'description' => _('True when the image has files or archived generations.')
+                                    ],
+                                    'willDelete' => [
+                                        'type' => 'array',
+                                        'description' => _('The folders that a change with `deleteData` deletes. Empty without image.delete, and while `job` is there.'),
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'node' => ['type' => 'string'],
+                                                'folder' => ['type' => 'string'],
+                                                'outside' => [
+                                                    'type' => 'boolean',
+                                                    'description' => _('True when the storage node is in no storage group of the image.')
+                                                ]
+                                            ]
+                                        ]
+                                    ],
+                                    'generations' => [
+                                        'type' => 'array',
+                                        'description' => _('The archived generations that a change with `deleteData` deletes. Empty without image.delete, and while `job` is there.'),
+                                        'items' => ['type' => 'integer']
+                                    ],
+                                    'job' => [
+                                        'nullable' => true,
+                                        'description' => _('The change that deletes the data of the image now. null when there is none.')
+                                    ] + self::_engineJobSchema()
                                 ]
                             ]]]
                         ],
@@ -8124,14 +8455,19 @@ class OpenAPI extends FOGBase
                 'post' => self::_op(
                     '',
                     'imageenginechange',
-                    _('Change the imaging engine of an image that has no data'),
+                    _('Change the imaging engine of an image'),
                     _('Stores the new engine, resets the capture settings to '
                         . 'their defaults, revokes the boot PINs of the image, '
                         . 'ends its open transfers and raises its generation. '
                         . 'Then the image waits for data: capture it, or '
                         . 'import a WIM file, before you deploy it. Every '
                         . 'check of `GET /image/{id}/engine` runs again. '
-                        . 'Needs image.edit.'),
+                        . 'An image with data needs `deleteData`: FOG then '
+                        . 'deletes its files on every storage node and its '
+                        . 'archived generations first, and the answer is a '
+                        . '202. Needs image.edit. `deleteData` also needs '
+                        . 'image.delete, and every host that uses the image '
+                        . 'must be in your sites.'),
                     [
                         '200' => [
                             'description' => _('The engine is changed.'),
@@ -8145,9 +8481,10 @@ class OpenAPI extends FOGBase
                             ]]]
                         ],
                         '404' => ['description' => _('No such image.')]
-                    ] + self::_conflictResponse(
-                        _('The image has data or is in use, it already has this engine, or it changed after the preview. '
-                            . '`error` holds every reason.')
+                    ] + self::_engineJobResponse() + self::_conflictResponse(
+                        _('The image has data and `deleteData` is not true, it has no data and `deleteData` is true, it is in use, '
+                            . 'it already has this engine, it changed after the preview, or a host outside your sites uses it. '
+                            . '`error` holds every reason. Nothing changed.')
                     ),
                     [self::_idParameter()],
                     [
@@ -8161,10 +8498,67 @@ class OpenAPI extends FOGBase
                                     'type' => 'string',
                                     'minLength' => 1,
                                     'description' => _('The `token` of the `GET /image/{id}/engine` answer.')
+                                ],
+                                'deleteData' => [
+                                    'type' => 'boolean',
+                                    'default' => false,
+                                    'description' => _('True deletes the data of the image: its files on every storage node, and its archived generations. '
+                                        . 'Send it only when `hasData` is true. Any value other than true or false is refused with 400.')
                                 ]
                             ]
                         ]]]
                     ]
+                )
+            ],
+            '/image/{id}/engine/retry' => [
+                'post' => self::_op(
+                    '',
+                    'imageengineretry',
+                    _('Try the stopped imaging engine change of an image again'),
+                    _('Deletes the files that are still in the folders that '
+                        . 'were confirmed at the start, also files that came '
+                        . 'back, and then changes the engine. Needs '
+                        . 'image.delete and image.edit, and every host that '
+                        . 'uses the image must be in your sites.'),
+                    self::_engineJobResponse() + [
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The change is not stopped or is not there, a host outside your sites uses the image, '
+                            . 'or the image has data on a storage node that you cannot see.')
+                    ),
+                    [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/engine/cancel' => [
+                'post' => self::_op(
+                    '',
+                    'imageenginecancel',
+                    _('Cancel the imaging engine change of an image'),
+                    _('Ends the delete of the files, and the image keeps its '
+                        . 'engine. When files are gone already, the image '
+                        . 'waits for a new capture. Needs image.edit.'),
+                    [
+                        '200' => [
+                            'description' => _('The change is canceled.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'state' => [
+                                        'type' => 'integer',
+                                        'description' => _('The new `dataState` of the image.')
+                                    ],
+                                    'deleted' => [
+                                        'type' => 'boolean',
+                                        'description' => _('True when files can be gone.')
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('A delete runs at this moment, or no change is there.')
+                    ),
+                    [self::_idParameter()]
                 )
             ],
             '/image/{id}/wim' => [
@@ -9602,8 +9996,345 @@ class OpenAPI extends FOGBase
                 'parameters' => [self::_idParameter()],
                 'post' => self::_pluginInstallOp()
             ]
-        ] + self::_webhookPaths() + self::_imageTransferPaths();
+        ] + self::_webhookPaths() + self::_imageTransferPaths() + self::_snapinTransferPaths()
+            + self::_storagePoolPaths();
     }
+
+    /**
+     * The storage pools of a node (#4095).
+     *
+     * @return array
+     */
+    private static function _storagePoolPaths()
+    {
+        $json = static function (array $schema) {
+            return ['application/json' => ['schema' => $schema]];
+        };
+        $pool = self::_storagePoolSchema();
+        $notice = [
+            'type' => 'string',
+            'nullable' => true,
+            'description' => _('What you must still do on the node, or null. The folder of a pool '
+                . 'that you turn off or remove stays exported over NFS until the FOG installer runs again on the node.')
+        ];
+        $list = [
+            '200' => [
+                'description' => _('The pools. The first one is the folder of the node when it has no record.'),
+                'content' => $json([
+                    'type' => 'object',
+                    'properties' => ['pools' => ['type' => 'array', 'items' => $pool]]
+                ])
+            ]
+        ];
+        $noNode = self::_errorResponse('404', _('`storage_pool.not_found`: no such storage node.'));
+        $noPool = self::_errorResponse('404', _('`storage_pool.not_found`: no such storage node, or it has no such pool.'));
+        $minFree = $pool['properties']['minFree'];
+        $id = self::_idParameter();
+        $poolID = [
+            'name' => 'poolID',
+            'in' => 'path',
+            'required' => true,
+            'description' => _('The `id` of the pool.'),
+            'schema' => ['type' => 'integer']
+        ];
+        return [
+            '/storagenode/{id}/pools' => [
+                'get' => self::_op(
+                    '',
+                    'storagepools',
+                    _('List the storage pools of a storage node'),
+                    _('Gives each pool with the state that FOG read last. It does not sign in to the node, '
+                        . 'so a script can poll it. `state.at` has the time of the read, and is null before the first one. '
+                        . 'Needs storagenode.view.'),
+                    $list + $noNode,
+                    [$id]
+                ),
+                'post' => self::_op(
+                    '',
+                    'storagepoolcreate',
+                    _('Add a storage pool to a storage node'),
+                    _('FOG signs in to the node and checks the folder. The folder must be there, and the storage account '
+                        . 'must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, '
+                        . 'except the folder of the node when the node has no default. Run the FOG installer on the node '
+                        . 'to export the folder. Needs full access: a user, and the scopes of a token, that hold `*`.'),
+                    [
+                        '201' => ['description' => _('The new pool.'), 'content' => $json($pool)]
+                    ] + self::_errorResponse(
+                        '400',
+                        _('`storage_pool.invalid`: the body has an unknown key or a bad value, or this folder can never be a pool.')
+                    ) + $noNode + self::_errorResponse(
+                        '409',
+                        _('`storage_pool.conflict`: the node does not answer, the folder is not ready, it overlaps another folder of FOG, '
+                            . 'or it is on a shared disk and `sharedFilesystem` is not true. Nothing changed.')
+                    ),
+                    [$id],
+                    [
+                        'required' => true,
+                        'content' => $json([
+                            'type' => 'object',
+                            'required' => ['path'],
+                            'properties' => [
+                                'path' => [
+                                    'type' => 'string',
+                                    'minLength' => 1,
+                                    'description' => _('The full path of the folder on the node.'),
+                                    'example' => '/data/images'
+                                ],
+                                'minFree' => $minFree + ['default' => 0],
+                                'sharedFilesystem' => [
+                                    'type' => 'boolean',
+                                    'default' => false,
+                                    'description' => _('True confirms a folder on the disk of / or of another folder of FOG.')
+                                ]
+                            ]
+                        ])
+                    ]
+                )
+            ],
+            '/storagenode/{id}/pools/state' => [
+                'get' => self::_op(
+                    '',
+                    'storagepoolstate',
+                    _('Read the state of the storage pools of a storage node now'),
+                    _('Signs in to the node and reads its folders, at most once a minute. A node that does not answer is '
+                        . 'a 200 too: `state.key` is `unknown` and `state.why` says why. Needs storagenode.edit.'),
+                    $list + $noNode,
+                    [$id]
+                )
+            ],
+            '/storagenode/{id}/pools/{poolID}' => [
+                'patch' => self::_op(
+                    '',
+                    'storagepoolupdate',
+                    _('Change a storage pool'),
+                    _('Changes the minimum, the switch or the default. All the changes are saved, or none. '
+                        . 'Send at least one key. Needs storagenode.edit.'),
+                    [
+                        '200' => [
+                            'description' => _('The changed pool.'),
+                            'content' => $json(array_replace_recursive($pool, ['properties' => ['notice' => $notice]]))
+                        ]
+                    ] + self::_errorResponse(
+                        '400',
+                        _('`storage_pool.invalid`: the body is empty, or has an unknown key or a bad value.')
+                    ) + $noPool + self::_errorResponse(
+                        '409',
+                        _('`storage_pool.conflict`: the pool is the default or is in use, so it cannot be turned off, '
+                            . 'or it cannot be the default. Nothing changed.')
+                    ),
+                    [$id, $poolID],
+                    [
+                        'required' => true,
+                        'content' => $json([
+                            'type' => 'object',
+                            'minProperties' => 1,
+                            'properties' => [
+                                'minFree' => $minFree,
+                                'enabled' => ['type' => 'boolean'],
+                                'default' => [
+                                    'type' => 'boolean',
+                                    'enum' => [true],
+                                    'description' => _('Only true is accepted. To take the default away, make another pool the default.')
+                                ]
+                            ]
+                        ])
+                    ]
+                ),
+                'delete' => self::_op(
+                    '',
+                    'storagepooldelete',
+                    _('Remove a storage pool'),
+                    _('Removes the pool from FOG. The files on the disk stay, except the uploads of captures that were cut off. '
+                        . 'Needs full access: a user, and the scopes of a token, that hold `*`.'),
+                    [
+                        '200' => [
+                            'description' => _('The pool is removed.'),
+                            'content' => $json(['type' => 'object', 'properties' => ['notice' => $notice]])
+                        ]
+                    ] + $noPool + self::_errorResponse(
+                        '409',
+                        _('`storage_pool.conflict`: the pool is the default, or an image, an archived generation or a task uses it, or it has the upload of a failed capture. '
+                            . 'Nothing changed.')
+                    ),
+                    [$id, $poolID]
+                )
+            ]
+        ];
+    }
+
+    /**
+     * One storage pool, as StoragePools::listing() gives it.
+     *
+     * @return array
+     */
+    private static function _storagePoolSchema()
+    {
+        $bytes = ['type' => 'integer', 'format' => 'int64', 'nullable' => true];
+        return [
+            'type' => 'object',
+            'properties' => [
+                'id' => [
+                    'type' => 'integer',
+                    'nullable' => true,
+                    'description' => _('null for the folder of the node when it has no record.')
+                ],
+                'nodeID' => ['type' => 'integer'],
+                'path' => ['type' => 'string'],
+                'ftppath' => ['type' => 'string'],
+                'own' => [
+                    'type' => 'boolean',
+                    'description' => _('True for the folder of the node itself.')
+                ],
+                'filesystemUUID' => ['type' => 'string', 'nullable' => true],
+                'default' => [
+                    'type' => 'boolean',
+                    'description' => _('True for the pool of an image that has no pool of its own.')
+                ],
+                'enabled' => ['type' => 'boolean'],
+                // The requests take the same definition.
+                'minFree' => [
+                    'type' => 'integer',
+                    'format' => 'int64',
+                    'minimum' => 0,
+                    'description' => _('The minimum of free bytes, 0 for none.')
+                ],
+                'images' => [
+                    'type' => 'integer',
+                    'description' => _('How many images have their files in it.')
+                ],
+                'generations' => [
+                    'type' => 'integer',
+                    'description' => _('How many archived generations are in it.')
+                ],
+                'state' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'key' => [
+                            'type' => 'string',
+                            'enum' => StoragePools::STATES
+                        ],
+                        'why' => [
+                            'type' => 'string',
+                            'nullable' => true,
+                            'description' => _('Why the state is `unknown`: nokey, address, hung, nouuid, nohostkey, hostkey, refused, '
+                                . 'unreachable or badanswer. A client must accept a value it does not know.')
+                        ],
+                        'problem' => [
+                            'type' => 'string',
+                            'nullable' => true,
+                            'description' => _('Why the state is `notready`: link, uuid, owner, writable, dev or overlap. `overlap` can also be there with another state. '
+                                . 'A client must accept a value it does not know.')
+                        ],
+                        'detail' => [
+                            'type' => 'string',
+                            'nullable' => true,
+                            'description' => _('What a person reads when the folder overlaps another folder of the same machine. It names the folders only when the user can see both storage nodes. Otherwise null.')
+                        ],
+                        'at' => [
+                            'type' => 'integer',
+                            'format' => 'int64',
+                            'nullable' => true,
+                            'description' => _('When FOG read the node, in seconds since 1970-01-01 UTC. null before the first read.')
+                        ],
+                        'total' => $bytes,
+                        'used' => $bytes,
+                        'free' => $bytes,
+                        'exported' => [
+                            'type' => 'boolean',
+                            'nullable' => true,
+                            'description' => _('True when the node exports the folder over NFS. null when FOG does not know, and for the folder of the node itself.')
+                        ]
+                    ]
+                ]
+            ]
+        ];
+    }
+
+    /** @return array Paths of the source-side Remote FOG snapin transfer API. */
+    private static function _snapinTransferPaths()
+    {
+        if (!self::$_v1) {
+            return [];
+        }
+        $item = [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'required' => ['id', 'name', 'size', 'sha512', 'hasArguments'],
+            'properties' => [
+                'id' => ['type' => 'integer', 'minimum' => 1],
+                'name' => ['type' => 'string'],
+                'size' => ['type' => 'integer', 'minimum' => 0],
+                'sha512' => ['type' => 'string', 'pattern' => '^[0-9a-f]{128}$'],
+                'hasArguments' => ['type' => 'boolean'],
+            ],
+        ];
+        // The catalog also says whether a grant can name a node now.
+        $listed = $item;
+        $listed['required'][] = 'transferable';
+        $listed['properties']['transferable'] = [
+            'type' => 'boolean',
+            'description' => _('True when a node can serve the file over HTTPS.'),
+        ];
+        $transport = _('Requires HTTPS and an API token with the explicit snapintransfer.pull scope.');
+        $refused = _('`auth.tls_required`: the request did not use HTTPS. `auth.forbidden`: the token or its user does not have the snapintransfer.pull permission by name.');
+        $bearer = _('`auth.bearer_required`: this route needs a Bearer API token.');
+        return [
+            '/snapintransfer' => [
+                'get' => self::_op(
+                    '',
+                    'snapintransferlist',
+                    _('List snapins shared for remote pull'),
+                    $transport,
+                    ['200' => [
+                        'description' => _('The shared snapins and the next cursor.'),
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['data', 'next'],
+                            'properties' => [
+                                'data' => ['type' => 'array', 'items' => $listed],
+                                'next' => ['type' => 'integer', 'nullable' => true],
+                            ],
+                        ]]],
+                    ]] + self::_errorResponse('400', _('Invalid cursor or limit.'))
+                    + self::_errorResponse('401', $bearer)
+                    + self::_errorResponse('403', $refused),
+                    [
+                        ['name' => 'after', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1]],
+                        ['name' => 'limit', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100]],
+                    ]
+                ),
+            ],
+            '/snapintransfer/{id}' => [
+                'parameters' => [self::_idParameter()],
+                'post' => self::_op(
+                    '',
+                    'snapintransfergrant',
+                    _('Mint a transfer grant for a shared snapin'),
+                    $transport . ' ' . _('Send the grant as a Bearer token to the returned HTTPS content URL. Verify the node pin, byte count and SHA-512 before accepting the file.'),
+                    ['201' => [
+                        'description' => _('The short-lived snapin grant.'),
+                        'headers' => ['Cache-Control' => ['schema' => ['type' => 'string'], 'description' => 'no-store']],
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['snapin', 'url', 'pin', 'token', 'expires'],
+                            'properties' => [
+                                'snapin' => $item,
+                                'url' => ['type' => 'string', 'format' => 'uri'],
+                                'pin' => ['type' => 'string'],
+                                'token' => ['type' => 'string'],
+                                // Nullable as every v1 date-time is. The grant always sends a value.
+                                'expires' => ['type' => 'string', 'format' => 'date-time', 'nullable' => true],
+                            ],
+                        ]]],
+                    ]] + self::_errorResponse('401', $bearer)
+                    + self::_errorResponse('403', $refused)
+                    + self::_errorResponse('404', _('No shared snapin is available to this token.'))
+                    + self::_errorResponse('409', _('`snapintransfer.no_serving_node`: no server can serve this snapin over HTTPS.'))
+                ),
+            ],
+        ];
+    }
+
 
     /**
      * The two image transfer routes (ADR 0055, D3), for /api/v1 only.
@@ -10356,8 +11087,10 @@ class OpenAPI extends FOGBase
                 . 'propagates it to the rest of the group on its normal '
                 . 'cycle. The file name must not be named by another snapin '
                 . 'stored in the same place (409 `resource.duplicate`, field '
-                . '`file`); a file that no snapin names is replaced. Names '
-                . 'matching /ssl/i are refused -- that path is reserved.'),
+                . '`file`), nor needed by a snapin in Recently Deleted (409 '
+                . '`request.conflict`); a file that no snapin needs is '
+                . 'replaced. Names matching /ssl/i are refused -- that path '
+                . 'is reserved.'),
             [
                 '201' => [
                     'description' => _('Created. The body is the new snapin, '
@@ -10372,7 +11105,12 @@ class OpenAPI extends FOGBase
                 ] : []),
                 '409' => [
                     'description' => ltrim(self::_duplicateResource())
-                        . ' ' . _('The fields are `name` and `file`.'),
+                        . ' ' . _('The fields are `name` and `file`.')
+                        . ' ' . _('`request.conflict`: a snapin in Recently '
+                            . 'Deleted needs the file, FOG could not check '
+                            . 'that, or the storage server is deleting an old '
+                            . 'file with this name now. `detail` says what to '
+                            . 'do. Nothing is written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
@@ -10511,11 +11249,15 @@ class OpenAPI extends FOGBase
                 . 'is created or touched, so this is how a caller pre-stages '
                 . 'files to attach later. The field name must be snapinfiles[] '
                 . 'even for a single file. Every file is validated before any '
-                . 'transfer begins, but a failure part way through a batch '
-                . 'leaves the earlier files in place. A file that a snapin '
+                . 'transfer begins, and a transfer that fails replaces no '
+                . 'file. If a file cannot be moved into place at the end, the '
+                . 'files moved before it stay. A file that a snapin '
                 . 'names in the same place is refused before any transfer '
-                . '(409 `resource.duplicate`, field `snapinfiles`), and then '
-                . 'no file is written; a file that no snapin names is replaced.'),
+                . '(409 `resource.duplicate`, field `snapinfiles`), and so is '
+                . 'one that a snapin in Recently Deleted needs (409 '
+                . '`request.conflict`). A name that a snapin takes during the '
+                . 'upload gets the same 409. Then no file is written. A file '
+                . 'that no snapin needs is replaced.'),
             [
                 '204' => ['description' => _('Every file was uploaded.')],
                 '409' => [
@@ -10523,8 +11265,13 @@ class OpenAPI extends FOGBase
                         . 'one of the files in the same place (the same '
                         . 'storage group, or a group with a node at the same '
                         . 'address and snapin path). The field in `errors` is '
-                        . '`snapinfiles`. No file was written. Upload under '
-                        . 'another name, or change that snapin first.'),
+                        . '`snapinfiles`. Upload under another name, or change '
+                        . 'that snapin first. `request.conflict`: a snapin in '
+                        . 'Recently Deleted needs one of the files, FOG could '
+                        . 'not check that, or the storage server is deleting '
+                        . 'an old file with one of the names now. `detail` '
+                        . 'names the file and says what to do. No file was '
+                        . 'written.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
@@ -10653,9 +11400,15 @@ class OpenAPI extends FOGBase
                     . 'user runs; a repeat with the same method, path and '
                     . 'body gets the stored answer with `Idempotent-Replayed: '
                     . 'true`. The same key with another request answers 422 '
-                    . '`idempotency.key_reused`; a repeat while the first '
-                    . 'still runs answers 409 `idempotency.in_progress`. A '
-                    . '5xx is not stored, so that request may be retried. A '
+                    . '`idempotency.key_reused`, and so does a repeat by a '
+                    . 'caller with other permissions, sites or token scopes. '
+                    . 'A repeat while the first '
+                    . 'still runs, or when it ended without an answer, '
+                    . 'answers 409 `idempotency.in_progress`. A 5xx is stored '
+                    . 'only when the request had changed something. A 5xx '
+                    . 'with `Idempotent-Replayed` is such an answer: read the '
+                    . 'object, then use a new key. After any other 5xx, '
+                    . 'repeat the request with the same key. A '
                     . 'stored answer is kept 24 hours. The store fails '
                     . 'closed: if it cannot be used, a request that sends '
                     . 'this header answers 503 `server.unavailable` and does '

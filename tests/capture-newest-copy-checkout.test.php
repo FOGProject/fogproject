@@ -52,6 +52,39 @@ require __DIR__ . '/lib/no-rand-wait.php';
 
 FogTestHarness::boot('capture-newest-copy-checkout');
 $db = FogTestHarness::fakeDb();
+
+/** The raw connection. It also knows the storage pool of the pool cases. */
+class NewestPdo extends FogFakePdo
+{
+    /** @var string the folder of pool 7 of node 3, '' for a node with no pool */
+    public static $pool = '';
+
+    public function prepare($sql)
+    {
+        if ('' === self::$pool) {
+            return parent::prepare($sql);
+        }
+        $pool = ['snpPath' => self::$pool, 'snpFtpPath' => self::$pool, 'snpFilesystemUUID' => 'pool-uuid'];
+        // StoragePaths::capturePool()
+        if (0 === strpos($sql, 'SELECT p.snpPath, p.snpFtpPath, p.snpFilesystemUUID FROM storageNodePaths')) {
+            return new FogFakeStatement([$pool]);
+        }
+        // StoragePaths::selection(): image 5 is on pool 7.
+        if (false !== strpos($sql, 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ?')) {
+            return new FogFakeStatement([[
+                'legacyPath' => '/images', 'legacyFtpPath' => '/images', 'isExternal' => 0,
+                'imageID' => 5, 'moving' => 0, 'poolID' => 7, 'poolPath' => self::$pool,
+                'poolFtpPath' => self::$pool, 'poolEnabled' => 1, 'poolUuid' => 'pool-uuid',
+                'defaultID' => null, 'defaultPath' => null, 'defaultFtpPath' => null,
+                'defaultEnabled' => null, 'defaultUuid' => null,
+            ]]);
+        }
+        return parent::prepare($sql);
+    }
+}
+
+$db->pdo = new NewestPdo();
+hostlessUsePdoImageLock($db);
 $db->pdo->countValue = 0;
 $db->pdo->rowCount = 0;
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_WARNING);
@@ -164,6 +197,12 @@ class NewestFs extends \FOG\Net\FOGSSH
     public $lookupDenied = false;
     /** @var string where realpath() puts /images; '' leaves it as is */
     public $realRoot = '';
+    /** @var array path => the time the node says it changed */
+    public $mtimes = [];
+    /** @var bool the disk of the pool is mounted */
+    public $isPoolMounted = true;
+    /** @var int how many times checkout asked for the mount of the pool */
+    public $mountChecks = 0;
 
     /** The tree path of a path the node reports under its real root. */
     private function _local($path)
@@ -183,6 +222,8 @@ class NewestFs extends \FOG\Net\FOGSSH
         $this->symlinks = [];
         $this->lookupDenied = false;
         $this->realRoot = '';
+        $this->mtimes = [];
+        $this->mountChecks = 0;
     }
 
     public function has($path)
@@ -224,13 +265,17 @@ class NewestFs extends \FOG\Net\FOGSSH
         if (array_key_exists($path, $this->symlinks)) {
             return ['mode' => 0120777];
         }
-        return '/images/.' === $path || isset($this->tree[$path]) ? ['mode' => 0040775] : false;
+        return in_array($path, ['/images/.', '/pools/fast/.'], true) || isset($this->tree[$path])
+            ? ['mode' => 0040775, 'mtime' => $this->mtimes[rtrim($path, '/')] ?? 0]
+            : false;
     }
 
     public function listDir($remote_dir)
     {
         $remote_dir = $this->_local($remote_dir);
-        if ($this->lookupDenied && '/images' === $remote_dir) {
+        if (($this->lookupDenied && '/images' === $remote_dir)
+            || (preg_match('#^(/images|/pools/fast)/dev#', $remote_dir) && !isset($this->tree[$remote_dir]))
+        ) {
             return null;
         }
         $names = [];
@@ -257,7 +302,7 @@ class NewestFs extends \FOG\Net\FOGSSH
 
     public function sftp_rename($from, $to)
     {
-        if (0 === strpos($from, '/images/dev/') || 0 === strpos($from, '/images/dev-https/')) {
+        if (preg_match('#^(/images|/pools/fast)/dev(-https)?/#', $from)) {
             ++$this->tries;
             if ($this->renameFails || !isset($this->tree[$from])) {
                 return false;
@@ -273,6 +318,12 @@ class NewestFs extends \FOG\Net\FOGSSH
         $this->tree[$to] = $this->tree[$from];
         unset($this->tree[$from]);
         return true;
+    }
+
+    public function matchesCapturePool(string $root, string $alias, string $uuid): bool
+    {
+        ++$this->mountChecks;
+        return $this->isPoolMounted && ['/pools/fast', '/pools/fast', 'pool-uuid'] === [$root, $alias, $uuid];
     }
 
     public function sftp_chmod($path, $mode)
@@ -378,8 +429,8 @@ function newestModelSave($sql, $table)
             && false !== strpos($sql, ':fog_pk_id'));
 }
 
-/** @var array what each table is told to refuse */
-$refuse = ['tasks' => false, 'images' => false];
+/** @var array what each table is told to refuse; hash: the clear of the upload token hash */
+$refuse = ['tasks' => false, 'images' => false, 'hash' => false];
 /** @var array the model of the task table */
 $tasks = [];
 /** @var array every [sql, params] the database saw */
@@ -398,7 +449,7 @@ $assoc = [];
 function newestWorld($typeID, array $fields = [])
 {
     global $refuse, $tasks, $seen, $assoc, $db;
-    $refuse = ['tasks' => false, 'images' => false];
+    $refuse = ['tasks' => false, 'images' => false, 'hash' => false];
     $seen = [];
     $db->error = false;
     $db->log = [];
@@ -430,6 +481,17 @@ function newestWorld($typeID, array $fields = [])
 $base = null;
 $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen, &$assoc, $db) {
     $params = (array)$params;
+    // Task::pinnedCaptureNode() reads the node of a pool case. Its own folder
+    // is /images, and the pool is another folder.
+    if ('' !== NewestPdo::$pool && 0 === strpos($sql, 'SELECT `nfsGroupMembers`.*')) {
+        $db->error = false;
+        return [
+            'ngmID' => 3, 'ngmMemberName' => 'node3', 'ngmIsMasterNode' => 1,
+            'ngmGroupID' => 2, 'ngmIsEnabled' => 1, 'ngmRootPath' => '/images',
+            'ngmFTPPath' => '/images', 'ngmHostname' => '10.0.0.5', 'ngmUser' => 'fog',
+            'ngmPass' => 'x', 'ngmSshPort' => 22, 'ngmIsExternal' => 0,
+        ];
+    }
     if (null === $base) {
         $base = hostlessResponder($tasks, $seen);
     }
@@ -461,6 +523,18 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
             }
         }
         unset($row);
+        return [];
+    }
+    // The mark of a later boot, and the clear of the hash (#4130).
+    if (0 === strpos($sql, 'SELECT `taskUploadIP` FROM `tasks`')) {
+        return [['taskUploadIP' => $tasks[7]['taskUploadIP'] ?? '']];
+    }
+    if (0 === strpos($sql, 'UPDATE `tasks` SET `taskUploadTokenHash` = :hash')) {
+        if ($refuse['hash']) {
+            $db->error = 'refused';
+            return [];
+        }
+        $tasks[7]['taskUploadTokenHash'] = $params[':hash'];
         return [];
     }
     // The image row save (the new generation) fails without a throw, as
@@ -868,6 +942,182 @@ foreach ([$dev, $httpsDev] as $staging) {
             && [1 => 0, 2 => 1] === newestFlags() && $complete === (int)$tasks[7]['taskStateID']
     );
 }
+
+// Which folder lands (#4130). The task has a hash, except in the last case.
+// The mark says that the PC called hostinfo.php again. The times are the
+// node's: 5000 is any clock, and a time of 0 is unknown. The HTTPS folder has
+// a committed file, so without the compare a partial upload would land.
+$pcAddress = '10.0.0.50';
+$mark = \FOG\Net\UploadToken::ASKED_AGAIN;
+$partial = [$httpsDev => 5000, "$httpsDev/image.img" => 4900, "$httpsDev/next.img.part" => 5000];
+$newer = [$dev => 5100, "$dev/image.img" => 5200];
+$older = [$dev => 1000, "$dev/image.img" => 1001];
+$unsure = 'FOG cannot tell which upload is the new capture';
+$notUsed = 'No file was uploaded over HTTPS';
+foreach ([
+    'no NFS folder' => [[], $partial, $mark, 'HTTPS files'],
+    'an NFS folder with no files' => [[$dev => 9000], $partial, $mark, 'HTTPS files'],
+    'older NFS files, a normal HTTPS capture' => [$older, $partial, $pcAddress, 'HTTPS files'],
+    'older NFS files, a post-init script set the mark' => [$older, $partial, $mark, 'HTTPS files'],
+    'a second boot over NFS' => [$newer, $partial, $mark, 'NFS files'],
+    'a second boot over NFS, a file with an old time' => [[$dev => 5100, "$dev/image.img" => 12], $partial, $mark, 'NFS files'],
+    'a second boot over NFS, an empty HTTPS folder' => [$newer, [$httpsDev => 5000], $mark, 'NFS files'],
+    'newer NFS files without the mark' => [$newer, $partial, $pcAddress, $unsure],
+    'newer NFS files, a token with no address' => [$newer, $partial, '', $unsure],
+    'the same time' => [[$dev => 5000, "$dev/image.img" => 4000], $partial, $mark, $unsure],
+    'an unknown time over NFS' => [[$dev => 5100, "$dev/image.img" => 0], $partial, $mark, $unsure],
+    'an unknown time over HTTPS' => [$newer, [$httpsDev => 0] + $partial, $mark, $unsure],
+    'a second boot over NFS, the hash cannot be cleared' => [$newer, $partial, $mark, $unsure, 'refuse'],
+    'newer NFS files, the HTTPS folder landed before' => [$newer, [], $mark, $notUsed],
+    'no hash, an old HTTPS folder' => [$older, $partial, '', 'NFS files', 'no hash'],
+] as $case => $row) {
+    [$nfs, $https, $from, $result] = $row;
+    $extra = $row[4] ?? '';
+    newestWorld(TaskType::CAPTURE);
+    $assoc[3] = ['primary' => 0, 'newest' => 1];
+    $refuse['hash'] = 'refuse' === $extra;
+    $tasks[7]['taskUploadTokenHash'] = 'no hash' === $extra ? '' : str_repeat('a', 64);
+    $tasks[7]['taskUploadIP'] = $from;
+    $fs->reset(array_merge([$dest], array_keys($nfs), array_keys($https)));
+    $fs->tree[$dest] = 'old image';
+    if ($nfs) {
+        $fs->tree[$dev] = 'NFS files';
+    }
+    if ($https) {
+        $fs->tree[$httpsDev] = 'HTTPS files';
+    }
+    $fs->mountInfo = $mountedRoot;
+    $fs->mtimes = $nfs + $https;
+    $before = $fs->tree;
+    $out = newestCheckout();
+    if ('HTTPS files' === $result || 'NFS files' === $result) {
+        $t->check("$case: the $result land (got: $out)", '##' === $out && $result === ($fs->tree[$dest] ?? null));
+        if ('NFS files' === $result) {
+            // The same checkout again, as after a lost answer.
+            $tasks[7]['taskStateID'] = $progress;
+            newestCheckout();
+            $t->check("$case: a retry does not put the HTTPS folder over it", 'NFS files' === ($fs->tree[$dest] ?? null));
+        }
+        continue;
+    }
+    $t->check("$case: checkout says why (got: $out)", false !== strpos($out, $result));
+    $t->check(
+        "$case: the image, both folders, the task and the replication source stay",
+        $before === $fs->tree && 0 === $fs->tries && $progress === (int)$tasks[7]['taskStateID']
+            && [1 => 0, 2 => 0, 3 => 1] === newestFlags()
+    );
+}
+
+// A capture into a storage pool: the two folders are those of the pool. The
+// folders of the same PC in the node's own folder would give the other result,
+// and they stay.
+$poolRoot = '/pools/fast';
+$inPool = static function (array $times) use ($poolRoot): array {
+    $out = [];
+    foreach ($times as $path => $time) {
+        $out[$poolRoot . substr($path, strlen('/images'))] = $time;
+    }
+    return $out;
+};
+foreach ([
+    'a second boot over NFS' => [$newer, $older, $mark, 'NFS files'],
+    'older NFS files' => [$older, $newer, $mark, 'HTTPS files'],
+    'newer NFS files without the mark' => [$newer, $older, $pcAddress, $unsure],
+] as $case => [$nfs, $nodeNfs, $from, $result]) {
+    newestWorld(TaskType::CAPTURE);
+    NewestPdo::$pool = $poolRoot;
+    $tasks[7]['taskCapturePathID'] = 7;
+    $tasks[7]['taskUploadTokenHash'] = str_repeat('a', 64);
+    $tasks[7]['taskUploadIP'] = $from;
+    $times = $inPool($nfs + $partial) + $nodeNfs + $partial;
+    $fs->reset(array_merge(["$poolRoot/win11-base", $dest], array_keys($times)));
+    $fs->tree["$poolRoot/win11-base"] = 'old image';
+    $fs->tree[$dest] = 'node image';
+    $fs->tree["$poolRoot/dev/aabbccddeeff"] = 'NFS files';
+    $fs->tree["$poolRoot/dev-https/aabbccddeeff"] = 'HTTPS files';
+    $fs->tree[$dev] = $fs->tree[$httpsDev] = 'files of the node folder';
+    $fs->mountInfo = $mountedRoot . "28 25 8:4 / /pools/fast rw - ext4 /dev/pool rw\n";
+    $fs->mtimes = $times;
+    $before = $fs->tree;
+    $out = newestCheckout();
+    NewestPdo::$pool = '';
+    $t->check(
+        "a pool, $case: nothing in the node's own folder changes",
+        'node image' === ($fs->tree[$dest] ?? null)
+            && 'files of the node folder' === ($fs->tree[$dev] ?? null)
+            && 'files of the node folder' === ($fs->tree[$httpsDev] ?? null)
+    );
+    if ($unsure === $result) {
+        $t->check(
+            "a pool, $case: checkout names the folder of the pool, and nothing moves (got: $out)",
+            false !== strpos($out, $result) && false !== strpos($out, "$poolRoot/dev/aabbccddeeff")
+                && $before === $fs->tree && 0 === $fs->tries
+        );
+        continue;
+    }
+    $t->check(
+        "a pool, $case: the $result of the pool land in the pool (got: $out)",
+        '##' === $out && $result === ($fs->tree["$poolRoot/win11-base"] ?? null)
+    );
+}
+
+// The disk of the pool is not mounted at checkout. The folders below the mount
+// point say nothing about the upload, so checkout looks at none of them. The
+// same checkout lands after the disk is mounted again.
+$poolHttps = "$poolRoot/dev-https/aabbccddeeff";
+$onDisk = $inPool($partial);
+foreach ([
+    'an empty mount point' => [],
+    'an empty HTTPS folder below the mount point' => [$poolHttps => 5000],
+    'old folders below the mount point' => $inPool($newer + $partial),
+] as $case => $below) {
+    newestWorld(TaskType::CAPTURE);
+    NewestPdo::$pool = $poolRoot;
+    $hash = str_repeat('a', 64);
+    $tasks[7]['taskCapturePathID'] = 7;
+    $tasks[7]['taskUploadTokenHash'] = $hash;
+    $tasks[7]['taskUploadIP'] = $mark;
+    $fs->reset(array_keys($below));
+    $fs->isPoolMounted = false;
+    $fs->mountInfo = $mountedRoot;
+    $fs->mtimes = $below;
+    $before = $fs->tree;
+    $out = newestCheckout();
+    $t->check(
+        "no mount, $case: checkout names the mount and the folders of the pool (got: $out)",
+        "The capture pool mount or its SFTP alias is unavailable. The upload remains in $poolRoot/dev-https or $poolRoot/dev"
+            . ' for at least 7 days after the upload.' === $out
+    );
+    $t->check(
+        "no mount, $case: the token hash, the task and the folders stay",
+        $hash === $tasks[7]['taskUploadTokenHash'] && $progress === (int)$tasks[7]['taskStateID']
+            && $before === $fs->tree && 0 === $fs->tries && [1 => 0, 2 => 0] === newestFlags()
+    );
+    $fs->reset(array_merge(["$poolRoot/win11-base"], array_keys($onDisk)));
+    $fs->isPoolMounted = true;
+    $fs->tree["$poolRoot/win11-base"] = 'old image';
+    $fs->tree[$poolHttps] = 'HTTPS files';
+    $fs->mountInfo = $mountedRoot . "28 25 8:4 / /pools/fast rw - ext4 /dev/pool rw\n";
+    $fs->mtimes = $onDisk;
+    $out = newestCheckout();
+    NewestPdo::$pool = '';
+    $t->check(
+        "no mount, $case: the capture lands after the mount is back (got: $out)",
+        '##' === $out && 'HTTPS files' === ($fs->tree["$poolRoot/win11-base"] ?? null)
+    );
+}
+// A capture into the node's own folder has no pool, so nothing asks for a mount.
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dest, $dev, "$dev/image.img"]);
+$fs->tree[$dev] = 'NFS files';
+$fs->mountInfo = $mountedRoot;
+$fs->isPoolMounted = false;
+$out = newestCheckout();
+$fs->isPoolMounted = true;
+$t->check(
+    "no pool: the capture lands, and no mount of a pool is asked for (got: $out)",
+    '##' === $out && 'NFS files' === ($fs->tree[$dest] ?? null) && 0 === $fs->mountChecks
+);
 
 // The skipped mount check is visible: the capture's audit row is PARTIAL
 // with the reason as its text.

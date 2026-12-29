@@ -33,6 +33,7 @@ use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
@@ -40,8 +41,10 @@ use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
 use FOG\Service\BootFileProbe;
+use FOG\Service\NodeWrites;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\PeerExportOrigin;
+use FOG\Util\StoragePools;
 use FOG\Util\UploadLimit;
 use FOG\Util\WimEdition;
 
@@ -145,7 +148,8 @@ abstract class FOGPage extends FOGBase
      * The sub that this page's "Delete selected" posts to.
      *
      * process() draws the button for a user whom that post accepts. A page
-     * whose list script posts somewhere else names that sub here.
+     * whose list script posts somewhere else names that sub here. Empty: the
+     * page has no "Delete selected".
      *
      * @var string
      */
@@ -506,6 +510,10 @@ abstract class FOGPage extends FOGBase
      * by a test against the sub names that actually exist, rather than
      * grepped for. `sub=edit` is the only object sub in the tree -- 27 URLs
      * spell it, and nothing else containing "edit" is an object page.
+     * A request can also name its handler (sub=editPost). With no id that
+     * would create an object, with only the permission to edit.
+     *
+     * FOGPageManager decodes the sub once more, after the page is made.
      *
      * @param mixed $sub the sub from the request
      *
@@ -513,7 +521,7 @@ abstract class FOGPage extends FOGBase
      */
     protected static function subNeedsObjectID($sub)
     {
-        return 'edit' === strtolower(trim((string)$sub));
+        return 1 === preg_match('/^edit(?:ajax|post)*$/iD', trim(urldecode((string)$sub)));
     }
     /**
      * Initializes the page class
@@ -657,25 +665,14 @@ abstract class FOGPage extends FOGBase
         $this->formAction = $formstr;
     }
     /**
-     * Creates the main menu items.
+     * The entries of the main menu, before the ones that this user may not
+     * open are dropped.
      *
-     * @param array $main      Items to set.
-     * @param array $hookMain  Hook items to set.
-     * @param string $resources Set to the core entries for the Resources
-     *                          section.
-     *
-     * @return string
+     * @return array [the core entries, the plugin entries], each as
+     *               node => [title, icon]
      */
-    public static function buildMainMenuItems(
-        &$main = '',
-        &$hookMain = '',
-        &$resources = ''
-    ) {
-        global $node;
-        global $sub;
-        if (!self::$FOGUser->isValid() || strtolower($node) == 'schema') {
-            return '';
-        }
+    private static function _mainMenuEntries(): array
+    {
         $menu = [
             'home' => [
                 _('Dashboard'),
@@ -745,10 +742,6 @@ abstract class FOGPage extends FOGBase
             'printer' => [
                 _('Printers'),
                 'fas fa-print'
-            ],
-            'module' => [
-                _('Modules'),
-                'fas fa-sliders'
             ],
             'task' => [
                 _('Tasks'),
@@ -901,7 +894,7 @@ abstract class FOGPage extends FOGBase
                 'fas fa-satellite-dish'
             ],
             'service' => [
-                _('Client Settings'),
+                _('Agent/Client Settings'),
                 'fas fa-gears'
             ],
             'client' => [
@@ -913,8 +906,7 @@ abstract class FOGPage extends FOGBase
                 'fas fa-trash-restore'
             ]
         ];
-        $pluginSysOn = (bool)self::getSetting('FOG_PLUGINSYS_ENABLED');
-        if ($pluginSysOn) {
+        if (self::getSetting('FOG_PLUGINSYS_ENABLED')) {
             self::arrayInsertAfter(
                 'client',
                 $menu,
@@ -929,6 +921,9 @@ abstract class FOGPage extends FOGBase
             array_filter($menu),
             SORT_REGULAR
         );
+        // The same page and the same entry (#4043). buildMainMenuItems() keeps
+        // one of the two. Added after array_unique(), which would drop it.
+        self::arrayInsertAfter('service', $menu, 'module', $menu['service']);
 
         $hookMenu = [];
 
@@ -950,6 +945,47 @@ abstract class FOGPage extends FOGBase
             ]
         );
 
+        return [(array)$menu, (array)$hookMenu];
+    }
+    /**
+     * The title the menu gives each page, also a page this user may not open.
+     *
+     * @return array node => title
+     */
+    public static function menuTitles(): array
+    {
+        list($menu, $hookMenu) = self::_mainMenuEntries();
+        $titles = [];
+        foreach ($menu + $hookMenu as $node => $entry) {
+            $title = (string)(((array)$entry)[0] ?? '');
+            if ('' !== $title) {
+                $titles[$node] = $title;
+            }
+        }
+        return $titles;
+    }
+    /**
+     * Creates the main menu items.
+     *
+     * @param array $main      Items to set.
+     * @param array $hookMain  Hook items to set.
+     * @param string $resources Set to the core entries for the Resources
+     *                          section.
+     *
+     * @return string
+     */
+    public static function buildMainMenuItems(
+        &$main = '',
+        &$hookMain = '',
+        &$resources = ''
+    ) {
+        global $node;
+        global $sub;
+        if (!self::$FOGUser->isValid() || strtolower($node) == 'schema') {
+            return '';
+        }
+        list($menu, $hookMenu) = self::_mainMenuEntries();
+
         // Drop main-menu nodes the user lacks view permission for. This is
         // presentation only -- the dispatch gate in FOGPageManager::render()
         // is the actual enforcement.
@@ -964,6 +1000,10 @@ abstract class FOGPage extends FOGBase
             if (!Authorization::can($perm)) {
                 unset($hookMenu[$menuNode]);
             }
+        }
+        // One page, one entry. A user with only module.view keeps node=module.
+        if (isset($menu['service'])) {
+            unset($menu['module']);
         }
 
         foreach ($hookMenu as $key => &$value) {
@@ -988,7 +1028,8 @@ abstract class FOGPage extends FOGBase
         // permission-filtered, so this only ever reveals entries the user may
         // view; the dispatch gate in FOGPageManager::render() remains the
         // enforcement point either way.
-        self::$pluginIsAvailable = $pluginSysOn && count($hookMenu ?: []) > 0;
+        self::$pluginIsAvailable = self::getSetting('FOG_PLUGINSYS_ENABLED')
+            && count($hookMenu ?: []) > 0;
 
         /*
          * NO KNOWN-NODE GUARD HERE. Dispatch owns the unknown-node case --
@@ -1125,17 +1166,8 @@ abstract class FOGPage extends FOGBase
         if (preg_match('/^#?([0-9A-Fa-f]{6})$/', $color, $m)) {
             $hex = strtolower($m[1]);
             $color = '#' . $hex;
-            // Relative luminance (WCAG): black text on a light color, white
-            // text on a dark one.
-            $lin = [];
-            foreach ([0, 2, 4] as $i) {
-                $c = hexdec(substr($hex, $i, 2)) / 255;
-                $lin[] = $c <= 0.03928
-                    ? $c / 12.92
-                    : pow(($c + 0.055) / 1.055, 2.4);
-            }
-            $lum = 0.2126 * $lin[0] + 0.7152 * $lin[1] + 0.0722 * $lin[2];
-            $textColor = $lum > 0.179 ? '#000' : '#fff';
+            // Black text on a light color, white text on a dark one.
+            $textColor = self::luminance($hex) > 0.179 ? '#000' : '#fff';
         } else {
             $color = '';
         }
@@ -1146,6 +1178,37 @@ abstract class FOGPage extends FOGBase
             'host' => (string)gethostname(),
             'ip' => (string)($_SERVER['SERVER_ADDR'] ?? ''),
         ];
+    }
+    /**
+     * The host name and the address of this server, as the page header and
+     * the network boot menu show them.
+     *
+     * @param string $host serverIdentity()'s host
+     * @param string $ip   serverIdentity()'s ip
+     *
+     * @return string
+     */
+    public static function serverAddress(string $host, string $ip): string
+    {
+        return '' === $ip ? $host : "$host ($ip)";
+    }
+    /**
+     * The relative luminance (WCAG) of a color: 0 for black, 1 for white.
+     *
+     * @param string $hex 6 hex digits
+     *
+     * @return float
+     */
+    public static function luminance(string $hex): float
+    {
+        $lin = [];
+        foreach ([0, 2, 4] as $i) {
+            $c = hexdec(substr($hex, $i, 2)) / 255;
+            $lin[] = $c <= 0.03928
+                ? $c / 12.92
+                : pow(($c + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * $lin[0] + 0.7152 * $lin[1] + 0.0722 * $lin[2];
     }
     /**
      * Splits an already permission-filtered menu into its sections.
@@ -1358,17 +1421,22 @@ abstract class FOGPage extends FOGBase
         foreach (self::MENU_SUB_NODE[$link] ?? [] as $key => $target) {
             $otherNode[$key] = $target[0];
         }
-        $activelink = ($node == $link || in_array($node, $otherNode, true));
+        $activelink = ($node == $link || in_array($node, $otherNode, true))
+            // node=module shows the page of node=service.
+            || ('service' === $link && 'module' === $node);
         $subItems = array_filter(
             self::_buildSubMenuItems($link)
         );
-        // Both add storage nodes, which needs full access
-        // (StorageNode::assertAssignable()). Not in _buildSubMenuItems():
-        // importPost() reads that, and would answer "no import" in place of
-        // the reason.
-        if ('storagenode' === $link && !Authorization::can('*')) {
+        // Not in _buildSubMenuItems(): importPost() reads that, and would
+        // answer "no import" in place of the reason.
+        if (!self::_mayAddItemsOf($link)) {
             unset($subItems['add'], $subItems['import']);
         }
+        // The joined entry has the key `export`, and it is the active one on
+        // the import page too.
+        $joined = isset($subItems['export'], $subItems['import']);
+        $activeSub = $joined && 'import' == $sub ? 'export' : $sub;
+        $subItems = self::_sidebarItems($link, $subItems);
         $hasChildren = count($subItems ?: []) > 0;
         // AL4: parents with children get .nav-item (+ .menu-open when active
         // so the treeview JS renders them expanded on load); the link is a
@@ -1414,7 +1482,7 @@ abstract class FOGPage extends FOGBase
                     . (
                         null !== $target ?
                         ($node == $target[0] ? ' active' : '') :
-                        ($node == $link && $sub == $subItem ? ' active' : '')
+                        ($node == $link && $activeSub == $subItem ? ' active' : '')
                     )
                     . '" '
                     . 'href="../management/index.php?node='
@@ -1430,6 +1498,50 @@ abstract class FOGPage extends FOGBase
             echo '</ul>';
         }
         echo '</li>';
+    }
+    /**
+     * Whether this user has the full access that adding an item of this node
+     * needs, by hand or by import. Only a storage node needs it
+     * (StorageNode::assertAssignable()). The create right of the node is a
+     * separate check.
+     *
+     * @param string $node The node key.
+     *
+     * @return bool
+     */
+    private static function _mayAddItemsOf($node): bool
+    {
+        return 'storagenode' !== $node || Authorization::can('*');
+    }
+    /**
+     * The sub items as the sidebar draws them.
+     *
+     * Export and Import become one entry, at the place of the first of the
+     * two. It opens the export page, which has both parts. A user who has
+     * only one of them keeps that one, with its own words.
+     *
+     * Only the drawing: _buildSubMenuItems() keeps both keys for the plugin
+     * hooks, the page titles and importPost().
+     *
+     * @param string $link     The node key.
+     * @param array  $subItems sub => label, the entries this user may open.
+     *
+     * @return array the same form, [] when only the list is left
+     */
+    private static function _sidebarItems($link, array $subItems): array
+    {
+        if (isset($subItems['export'], $subItems['import'])) {
+            $items = [];
+            foreach ($subItems as $key => $text) {
+                if ('export' === $key || 'import' === $key) {
+                    $items['export'] = _('Import & Export');
+                    continue;
+                }
+                $items[$key] = $text;
+            }
+            $subItems = $items;
+        }
+        return ['list'] === array_keys($subItems) ? [] : $subItems;
     }
     /**
      * Drop section labels that have nothing left under them.
@@ -1553,11 +1665,10 @@ abstract class FOGPage extends FOGBase
                 return ['list' => _('List All Ipxe Menus'),
                         'add' => _('Create New Ipxe Menu')];
             case 'winpe':
-                return ['list' => _('List All WinPE Boot Media'),
+                // Overview first, as for images and snapins (#3842). winpe.view.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All WinPE Boot Media'),
                         'add' => _('Create New WinPE Boot Media')];
-            case 'module':
-                return ['list' => _('List All Modules'),
-                        'add' => _('Create New Module')];
             case 'printer':
                 return ['list' => _('List All Printers'),
                         'add' => _('Create New Printer')];
@@ -1682,7 +1793,7 @@ abstract class FOGPage extends FOGBase
      * The nodes are the ones that got an export and import pair before,
      * and the English text is unchanged. Nodes whose menu a later switch in
      * _buildSubMenuItems() replaces outright (home, task, report, plugin,
-     * client, service) are left out, because their pair never showed.
+     * client, service, module) are left out, because their pair never shows.
      * A node not listed gets none.
      *
      * @param string $node lowercase node name
@@ -1701,9 +1812,6 @@ abstract class FOGPage extends FOGBase
             case 'image':
                 return ['export' => _('Export Image'),
                         'import' => _('Import Image')];
-            case 'module':
-                return ['export' => _('Export Module'),
-                        'import' => _('Import Module')];
             case 'printer':
                 return ['export' => _('Export Printer'),
                         'import' => _('Import Printer')];
@@ -1796,8 +1904,9 @@ abstract class FOGPage extends FOGBase
             case 'client':
             case 'schema':
             case 'service':
+            case 'module':
             case 'hwinfo':
-                // A single read-only page, not a managed entity. Without this it
+                // A single page, not a managed entity. Without this it
                 // takes the default list/add pair above and advertises "List All
                 // Apidocss" and "Create New Apidocs" -- two subs that do not
                 // exist, on a node with nothing to list or create.
@@ -2651,7 +2760,10 @@ abstract class FOGPage extends FOGBase
      *                              [
      *                              'id' => 'someID',
      *                              'text' => 'SomeButtonText',
-     *                              'props' => 'action="SomeAction" method="post"'
+     *                              'props' => 'action="SomeAction" method="post"',
+     *                              'class' => 'moreClassesForTheItem',
+     *                              'button' => true for a <button> in place
+     *                              of a link, so a script can disable it
      *                              ],
      *                              [
      *                              'divider' => true,
@@ -2662,6 +2774,10 @@ abstract class FOGPage extends FOGBase
      * @param string $pull          Pull the button group.
      * @param string $class         The class to give.
      * @param string $props         Properties for the base button.
+     * @param string $toggleProps   Properties for the button that opens the
+     *                              menu. A menu item is a link, so the way to
+     *                              turn the items off is to disable this one.
+     * @param string $mainClass     More classes for the base button alone.
      *
      * @return string
      */
@@ -2671,7 +2787,9 @@ abstract class FOGPage extends FOGBase
         $dropdownArray,
         $pull = 'right',
         $class = 'secondary',
-        $props = ''
+        $props = '',
+        $toggleProps = '',
+        $mainClass = ''
     ) {
         ob_start();
         $float = ('left' === $pull) ? 'float-start' : 'float-end';
@@ -2682,15 +2800,20 @@ abstract class FOGPage extends FOGBase
             . '">';
         echo '<button type="button" class="btn btn-'
             . $class
+            . ($mainClass ? ' ' . $mainClass : '')
             . '"'
             . ($id ? ' id="' . $id . '"' : '')
             . ($props ? ' ' . $props : '')
             . '>';
         echo $text;
         echo '</button>';
+        // The menu belongs to the whole button, so it starts at the left edge
+        // of the group and not at the arrow.
         echo '<button type="button" class="btn btn-'
             . $class
-            . ' dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown">';
+            . ' dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" data-bs-reference="parent"'
+            . ($toggleProps ? ' ' . $toggleProps : '')
+            . '>';
         echo '<span class="visually-hidden">'
             . _('Toggle Dropdown')
             . '</span>';
@@ -2705,8 +2828,19 @@ abstract class FOGPage extends FOGBase
             $did = isset($dropdown['id']) ? ' id="' . $dropdown['id'] . '"' : '';
             $dprops = isset($dropdown['props']) ? ' ' . $dropdown['props'] . ' ' : '';
             $dtext = isset($dropdown['text']) ? $dropdown['text'] : '';
+            $dclass = isset($dropdown['class']) ? ' ' . $dropdown['class'] : '';
             echo '<li>';
-            echo '<a class="dropdown-item" href="'
+            if (!empty($dropdown['button'])) {
+                echo '<button type="button" class="dropdown-item' . $dclass . '"'
+                    . $did
+                    . $dprops
+                    . '>'
+                    . $dtext
+                    . '</button></li>';
+                unset($dropdown);
+                continue;
+            }
+            echo '<a class="dropdown-item' . $dclass . '" href="'
                 . $href
                 . '"'
                 . $did
@@ -2720,6 +2854,63 @@ abstract class FOGPage extends FOGBase
         echo '</ul>';
         echo '</div>';
         return ob_get_clean();
+    }
+    /**
+     * One button for related actions of a list: the first action is the
+     * button, and the others are in its menu.
+     *
+     * The caller leaves out an action that the user may not use, so the next
+     * one becomes the button. One action alone gets no menu. Every action is a
+     * <button>, so the list's script finds it by ID and can disable it in both
+     * places.
+     *
+     * @param array  $actions [['id' =>, 'text' =>, 'props' =>, 'class' =>]]
+     * @param string $pull    'left' or 'right'
+     * @param string $class   the color, as in btn-<class>
+     *
+     * @return string '' for no action
+     */
+    public static function makeActionGroup(array $actions, $pull, $class = 'secondary')
+    {
+        $main = array_shift($actions);
+        if (null === $main) {
+            return '';
+        }
+        $props = $main['props'] ?? '';
+        $more = $main['class'] ?? '';
+        if (count($actions) < 1) {
+            return self::makeButton(
+                $main['id'],
+                $main['text'],
+                trim('btn btn-' . $class . ('left' === $pull ? ' float-start ' : ' float-end ') . $more),
+                trim('type="button" ' . $props)
+            );
+        }
+        foreach ($actions as &$action) {
+            $action['button'] = true;
+            unset($action);
+        }
+        return self::makeSplitButton($main['id'], $main['text'], $actions, $pull, $class, $props, '', $more);
+    }
+    /**
+     * The row of buttons below a list.
+     *
+     * fogSyncActionBox() of fog.common.js shows the hint on a button that is
+     * off because no row is selected.
+     *
+     * @param string $buttons the buttons
+     *
+     * @return string '' for no button
+     */
+    public static function actionBox($buttons)
+    {
+        if ('' === (string)$buttons) {
+            return '';
+        }
+        return '<div class="btn-actionbox" data-select-hint="'
+            . \Initiator::e(_('Select one or more rows first')) . '">'
+            . $buttons
+            . '</div>';
     }
     /**
      * Makes a modal for us.
@@ -2946,6 +3137,47 @@ abstract class FOGPage extends FOGBase
             . '</div>';
     }
     /**
+     * The dialog with the create form of the page, addModal().
+     *
+     * process() draws it behind Add. A page that offers the create somewhere
+     * else as well (Storage Sync -> Overview) draws the same one.
+     *
+     * @return string Empty for a page with no create form.
+     */
+    protected function renderCreateModal()
+    {
+        global $node;
+        if (!method_exists($this, 'addModal')) {
+            return '';
+        }
+        ob_start();
+        $this->addModal();
+        $add = ob_get_clean();
+        return self::makeModal(
+            'createnewModal',
+            // A page whose node reads badly capitalized
+            // ("Hardwaremanufacturer") says the whole title itself.
+            method_exists($this, 'createModalTitle') ?
+            $this->createModalTitle() :
+            _('Create New') . ' ' . ucfirst(_($node)),
+            $add,
+            self::makeButton(
+                'closecreateModal',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'send',
+                _('Create'),
+                'btn btn-primary float-end'
+            ),
+            '',
+            'primary',
+            'modal-lg'
+        );
+    }
+    /**
      * Process the information
      *
      * @param int    $colsize    Column Size.
@@ -2998,7 +3230,8 @@ abstract class FOGPage extends FOGBase
                             )
                         );
                     };
-                    $canDelete = $may($this->deleteSub);
+                    $canDelete = '' !== $this->deleteSub
+                        && $may($this->deleteSub);
                     // A page that passes its own #deleteSelected in $buttons
                     // (API tokens, Boot PINs, Webhooks) gets one button, not
                     // two: the second had no handler, so it never disabled
@@ -3012,78 +3245,60 @@ abstract class FOGPage extends FOGBase
                             'btn btn-danger float-start'
                         );
                     }
-                    // Same seam as queueTaskActions() below: a page that can
-                    // edit its selection in bulk says so by defining the
-                    // method, and the toolbar does not learn a second node
-                    // name to do it.
+                    // Below, a page says that it has an action by defining its
+                    // method, so the toolbar does not learn a node name.
                     //
-                    // It sits on the LEFT, beside Delete selected, because
-                    // that is what it is: an action ON the rows that are
-                    // already ticked. The right-hand group is the opposite
-                    // half of the toolbar -- Queue Task, Add to group, Add
-                    // all bring something new into existence. Two floated
-                    // buttons stack in emission order, so emitting it after
-                    // Delete puts it to Delete's right. No margin class: the
-                    // stylesheet joins the run ("Joined button rows" in
+                    // The LEFT side acts ON the rows that are ticked: Delete
+                    // selected alone, then one button for what edits them. The
+                    // RIGHT side starts something: one button for the tasks,
+                    // beside Add. See makeActionGroup(). No margin class: the
+                    // stylesheet joins each side ("Joined button rows" in
                     // fog-default-ui.scss).
+                    $edit = [];
                     if (method_exists($this, 'massEditActions')
                         && $may('massedit')
                     ) {
                         $mass = $this->massEditActions();
-                        $actionbox .= $mass['button'];
+                        $edit = $mass['items'];
                         $modals .= $mass['modal'];
                     }
-                    // Set hardware model (#3205): the same seam. It acts on
-                    // the ticked rows, so it sits left beside Mass edit.
+                    $editGroups = 'host' === $node && $may('savegroup');
+                    if ($editGroups) {
+                        $edit[] = [
+                            // Not "Add selected to group" any more: the
+                            // modal behind it removes as well now (ADR
+                            // 0038 Decision 16a requirement 2). The id is
+                            // unchanged, because it is what
+                            // fog.host.list.js addresses the button by.
+                            'id' => 'addSelectedToGroup',
+                            'text' => _('Edit groups'),
+                            'props' => 'disabled'
+                        ];
+                    }
                     if (method_exists($this, 'hardwareModelActions')) {
                         $hwm = $this->hardwareModelActions();
-                        $actionbox .= $hwm['button'];
+                        $edit = array_merge($edit, $hwm['items']);
                         $modals .= $hwm['modal'];
                     }
                     if (PeerExportOrigin::canConfirm((string)$node)) {
-                        $actionbox .= self::makeButton(
-                            'confirmExportOrigin',
-                            _('These belong to this server'),
-                            'btn btn-secondary float-start',
-                            'disabled'
-                        );
+                        $edit[] = [
+                            'id' => 'confirmExportOrigin',
+                            'text' => _('These belong to this server'),
+                            'props' => 'disabled'
+                        ];
                     }
-                    $actionbox .= '<div class="btn-group float-end">';
-                    // Picked up the same way addModal() is, so the toolbar
-                    // stays generic: a page that can task its selection says
-                    // so by defining the method. The button is emitted first
-                    // because this is a btn-group -- a flex container, where
-                    // emission order IS left-to-right and the float classes
-                    // do nothing -- so the primary "Add" stays rightmost.
-                    // deployMulti and taskPowerMulti, the two posts behind
-                    // it, take the same permission.
-                    if (method_exists($this, 'queueTaskActions')
-                        && $may('deploymulti')
+                    $actionbox .= self::makeActionGroup($edit, 'left');
+                    // Enable, Disable, Replicate on and Replicate off (#3843).
+                    if (method_exists($this, 'itemSwitchActions')
+                        && $may('itemswitch')
                     ) {
-                        $queue = $this->queueTaskActions();
-                        // The one-click task buttons, ahead of Queue Task.
-                        // Empty when the page offers none.
-                        $actionbox .= $queue['quick'] ?? '';
-                        $actionbox .= $queue['button'];
-                        $modals .= $queue['modal'];
+                        $switch = $this->itemSwitchActions();
+                        $actionbox .= $switch['button'];
+                        $modals .= $switch['modal'];
                     }
-                    $editGroups = 'host' === $node && $may('savegroup');
-                    if (method_exists($this, 'addModal')) {
-                        if ($editGroups) {
-                            $actionbox .= self::makeButton(
-                                'addSelectedToGroup',
-                                // Not "Add selected to group" any more: the
-                                // modal behind it removes as well now (ADR
-                                // 0038 Decision 16a requirement 2). The id is
-                                // unchanged, because it is what
-                                // fog.host.list.js addresses the button by.
-                                _('Edit groups'),
-                                'btn btn-secondary'
-                            );
-                        }
-                    }
-                    // A new storage node also needs full access
-                    // (StorageNode::assertAssignable()).
+                    // Add comes before the tasks: the first float-end button is
+                    // the rightmost one. A new storage node also needs full
+                    // access (StorageNode::assertAssignable()).
                     if (method_exists($this, 'addModal') && $may('add')
                         && ('storagenode' !== $node || Authorization::can('*'))
                     ) {
@@ -3092,33 +3307,17 @@ abstract class FOGPage extends FOGBase
                             _('Add'),
                             'btn btn-primary float-end'
                         );
-                        ob_start();
-                        $this->addModal();
-                        $add = ob_get_clean();
-                        $modals .= self::makeModal(
-                            'createnewModal',
-                            // A page whose node reads badly capitalized
-                            // ("Hardwaremanufacturer") says the whole title
-                            // itself.
-                            method_exists($this, 'createModalTitle') ?
-                            $this->createModalTitle() :
-                            _('Create New') . ' ' . ucfirst(_($node)),
-                            $add,
-                            self::makeButton(
-                                'closecreateModal',
-                                _('Cancel'),
-                                'btn btn-outline-secondary float-start',
-                                'data-bs-dismiss="modal"'
-                            )
-                            . self::makeButton(
-                                'send',
-                                _('Create'),
-                                'btn btn-primary float-end'
-                            ),
-                            '',
-                            'primary',
-                            'modal-lg'
-                        );
+                        $modals .= $this->renderCreateModal();
+                    }
+                    // deployMulti and taskPowerMulti, the two posts behind the
+                    // tasks, take the same permission. Green, because a task
+                    // starts work on machines and changes no record.
+                    if (method_exists($this, 'queueTaskActions')
+                        && $may('deploymulti')
+                    ) {
+                        $queue = $this->queueTaskActions();
+                        $actionbox .= self::makeActionGroup($queue['items'], 'right', 'success');
+                        $modals .= $queue['modal'];
                     }
                     if ($editGroups) {
                         $modals .= self::makeModal(
@@ -3162,7 +3361,6 @@ abstract class FOGPage extends FOGBase
                             'info'
                         );
                     }
-                    $actionbox .= '</div>';
                     $modals .= !$canDelete ? '' : self::makeModal(
                         'deleteModal',
                         _('Confirm delete'),
@@ -3227,11 +3425,7 @@ abstract class FOGPage extends FOGBase
                 'ACTIONBOX',
                 ['actionbox' => &$actionbox]
             );
-            if (strlen($actionbox) > 0) {
-                $actionbox = '<div class="btn-actionbox">'
-                    . $actionbox
-                    . '</div>';
-            }
+            $actionbox = self::actionBox($actionbox);
             ob_start();
             echo '<table id="'
                 . $tableId
@@ -3922,10 +4116,15 @@ abstract class FOGPage extends FOGBase
     /**
      * Fetches the kernels
      *
+     * The dispatcher checks CSRF only for *Post, *Ajax and delete subs, so
+     * this method checks it itself (#3904).
+     *
      * @return mixed
      */
     public function kernelfetch()
     {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
             $msg = filter_input(INPUT_POST, 'msg');
@@ -4291,7 +4490,13 @@ abstract class FOGPage extends FOGBase
                     sprintf(
                         '%s: %s',
                         _('Error: Failed to sign the kernel for Secure Boot'),
-                        implode(' ', $output)
+                        str_replace(
+                            "\n",
+                            ' ',
+                            NodeCertIssuer::withoutSudoWarning(
+                                implode("\n", $output)
+                            )
+                        )
                     )
                 );
             }
@@ -4312,10 +4517,14 @@ abstract class FOGPage extends FOGBase
     /**
      * Fetches the initrds
      *
+     * Checks the method and CSRF itself, as kernelfetch() does (#3904).
+     *
      * @return mixed
      */
     public function initrdfetch()
     {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
             $msg = filter_input(INPUT_POST, 'msg');
@@ -4384,7 +4593,7 @@ abstract class FOGPage extends FOGBase
                     self::$FOGSSH->password = $tftpPass;
                     self::$FOGSSH->host = $tftpHost;
                     if (!self::$FOGSSH->connect()) {
-                        throw new \Exception(_('Unable to connect to SSH'));
+                        throw new \Exception(self::$FOGSSH->failureText(_('Unable to connect to SSH')));
                     }
                     if (!self::$FOGSSH->exists($backuppath)) {
                         self::$FOGSSH->sftp_mkdir($backuppath);
@@ -4465,6 +4674,61 @@ abstract class FOGPage extends FOGBase
         }
     }
     /**
+     * The question of the delete dialog, with the name the page uses for the
+     * thing: "hardware model", not the node name "hardwaremodel" (#3901).
+     *
+     * Whole phrases, as _nodeMenuStrings() has them. A node that is not listed
+     * is a plugin's, and keeps its node name.
+     *
+     * @param string $node the node of the page
+     *
+     * @return string
+     */
+    private static function _deleteQuestion($node)
+    {
+        switch (strtolower($node)) {
+            case 'bundle':
+                return _('Confirm you would like to delete this bundle');
+            case 'group':
+                return _('Confirm you would like to delete this group');
+            case 'hardwaremanufacturer':
+                return _('Confirm you would like to delete this hardware manufacturer');
+            case 'hardwaremodel':
+                return _('Confirm you would like to delete this hardware model');
+            case 'host':
+                return _('Confirm you would like to delete this host');
+            case 'image':
+                return _('Confirm you would like to delete this image');
+            case 'ipxe':
+                return _('Confirm you would like to delete this iPXE menu item');
+            case 'printer':
+                return _('Confirm you would like to delete this printer');
+            case 'regprofile':
+                return _('Confirm you would like to delete this registration profile');
+            case 'role':
+                return _('Confirm you would like to delete this role');
+            case 'site':
+                return _('Confirm you would like to delete this site');
+            case 'snapin':
+                return _('Confirm you would like to delete this snapin');
+            case 'software':
+                return _('Confirm you would like to delete this software');
+            case 'storagegroup':
+                return _('Confirm you would like to delete this storage group');
+            case 'storagenode':
+                return _('Confirm you would like to delete this storage node');
+            case 'syncpath':
+                return _('Confirm you would like to delete this storage sync item');
+            case 'user':
+                return _('Confirm you would like to delete this user');
+            case 'usergroup':
+                return _('Confirm you would like to delete this user group');
+            case 'winpe':
+                return _('Confirm you would like to delete this WinPE boot media');
+        }
+        return sprintf(_('Confirm you would like to delete this %s'), $node);
+    }
+    /**
      * Presents the delete modal.
      *
      * @return string
@@ -4529,7 +4793,7 @@ abstract class FOGPage extends FOGBase
             _('Delete')
             . ': '
             . \Initiator::e($this->obj->get('name')),
-            sprintf(_('Confirm you would like to delete this %s'), $node)
+            self::_deleteQuestion((string)$node)
             . $extra,
             self::makeButton(
                 'closeDeleteModal',
@@ -5057,7 +5321,13 @@ abstract class FOGPage extends FOGBase
             return;
         }
         if ($groupid < 1) {
-            $hosts = $id;
+            // The dispatcher checks the id against the node of the request,
+            // and every node has this sub. A % in the id would be a wildcard.
+            $hosts = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (false === $hosts) {
+                return;
+            }
+            Authorization::requirePageObjectScope('host', $hosts);
         } else {
             // Only the members the user can reach (#2384).
             $hosts = (new Group($groupid))
@@ -5193,7 +5463,8 @@ abstract class FOGPage extends FOGBase
                 throw new \Exception(
                     _('Failed to remove')
                     . ': '
-                    . \Initiator::e($this->obj->get('name'))
+                    // Not escaped: the toast writes the message as text.
+                    . $this->obj->get('name')
                 );
             }
             $hook = "{$ucnode}_DELETE_SUCCESS";
@@ -5202,7 +5473,7 @@ abstract class FOGPage extends FOGBase
                 [
                     'msg' => _('Successfully deleted')
                     . ': '
-                    . \Initiator::e($this->obj->get('name')),
+                    . $this->obj->get('name'),
                     'title' => _('Delete Success')
                 ]
             );
@@ -5288,6 +5559,16 @@ abstract class FOGPage extends FOGBase
         return _('The file must be CSV with a header row, or JSON.');
     }
     /**
+     * Whether this user may import here: what the menu offers.
+     *
+     * @return bool
+     */
+    private function _mayImport(): bool
+    {
+        return self::_mayAddItemsOf($this->node)
+            && isset(self::_buildSubMenuItems($this->node)['import']);
+    }
+    /**
      * Presents the importer elements
      *
      * @return void
@@ -5295,7 +5576,17 @@ abstract class FOGPage extends FOGBase
     public function import()
     {
         $this->title = $this->importTitle();
-
+        $this->importCard($this->title);
+    }
+    /**
+     * The import form in its card, for the import page and the export page.
+     *
+     * @param string $title The title of the card.
+     *
+     * @return void
+     */
+    protected function importCard(string $title)
+    {
         $fields = [
             self::makeLabel(
                 'col-sm-3 col-form-label',
@@ -5378,10 +5669,15 @@ abstract class FOGPage extends FOGBase
         $rendered = self::formFields($fields);
         unset($fields);
 
+        // Not $this->formAction, which names the open page. On the export page
+        // that is sub=export, which imports nothing.
+        $action = '../management/index.php?' . http_build_query(
+            ['node' => $this->node, 'sub' => 'import']
+        );
         echo self::makeFormTag(
             '',
             'import-form',
-            \Initiator::e($this->formAction),
+            \Initiator::e($action),
             'post',
             'multipart/form-data',
             true
@@ -5389,7 +5685,7 @@ abstract class FOGPage extends FOGBase
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
-        echo $this->title;
+        echo $title;
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
@@ -6434,11 +6730,12 @@ abstract class FOGPage extends FOGBase
      * Checks the uploaded import file and opens it, past any BOM.
      *
      * Shared by every importPost(). A file with neither a CSV or JSON mime
-     * type nor extension is refused. An upload error is the server's fault,
-     * so it sets $serverFault, and the caller answers 500 for it and 400 for
+     * type nor extension is refused. An upload error that is the server's
+     * fault sets $serverFault, and the caller answers 500 for it and 400 for
      * every other refusal.
      *
-     * @param bool $serverFault Set true for an upload error.
+     * @param bool $serverFault Set for an upload error; see
+     *                          UploadLimit::isServerFault().
      *
      * @throws \Exception For a file that is not CSV or JSON, an upload
      *                    error, or a missing temp file.
@@ -6447,19 +6744,22 @@ abstract class FOGPage extends FOGBase
      */
     protected function openImportUpload(&$serverFault)
     {
-        $fileinfo = pathinfo($_FILES['file']['name']);
-        $ext = $fileinfo['extension'] ?? '';
-        $mime = $_FILES['file']['type'];
         // Before the type check: PHP gives a refused file no type, and the
-        // bare code told the user nothing (#3662). No file at all is left to
-        // the type check.
-        $error = (int)$_FILES['file']['error'];
-        if (UPLOAD_ERR_OK !== $error && UPLOAD_ERR_NO_FILE !== $error) {
-            $serverFault = true;
+        // bare code told the user nothing (#3662). The code of `file[]` is an
+        // array: it is not the one file this form sends.
+        $error = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
+        if (!is_int($error) || UPLOAD_ERR_NO_FILE === $error) {
+            throw new \Exception(_('No file was uploaded.'));
+        }
+        if (UPLOAD_ERR_OK !== $error) {
+            $serverFault = UploadLimit::isServerFault($error);
             throw new \Exception(
                 UploadLimit::errorMessage($error, _('Import CSV or JSON'))
             );
         }
+        $fileinfo = pathinfo($_FILES['file']['name']);
+        $ext = $fileinfo['extension'] ?? '';
+        $mime = $_FILES['file']['type'];
         // A refusal, not a redirect: the page posts by XHR, and a 308 back to
         // this URL made the browser resend the POST until it gave up, with
         // no message shown.
@@ -6650,6 +6950,30 @@ abstract class FOGPage extends FOGBase
         return (int)($ids[0] ?? 0);
     }
     /**
+     * Refuses an import row before its save when it would go to a storage
+     * group that the user cannot see, or whose master node the user cannot see
+     * (#4165). A row that names no group goes to the default one.
+     *
+     * @param array $entry the storagegroups entry of getAssociationConfig()
+     * @param mixed $cell  the associations cell of the row
+     *
+     * @throws \RuntimeException
+     *
+     * @return void
+     */
+    protected static function assertImportGroupsSeen(array $entry, $cell): void
+    {
+        if (!StoragePools::canHidePlace()) {
+            return;
+        }
+        $tokens = $entry ? (self::parseAssociationCell($cell)['storagegroups'] ?? []) : [];
+        $unresolved = [];
+        // As importDefaultStorageGroup(), then as an image with no row.
+        $ids = ($tokens ? self::resolveAssociationIds($entry['class'], $entry['namefield'], $tokens, $unresolved) : [])
+            ?: [self::_importDefaultGroupID() ?: StoragePools::defaultGroupID()];
+        StoragePools::assertGroupsSeen($ids);
+    }
+    /**
      * Saves a new item and puts it in a site, both or neither (#3414). An
      * item stored without its site is hidden from the user who imported it.
      *
@@ -6781,7 +7105,7 @@ abstract class FOGPage extends FOGBase
         if (Route::getCount($assoc, [$key => $id]) > 0) {
             return '';
         }
-        $sgid = self::minId(Route::getIds('storagegroup', false) ?: []);
+        $sgid = self::_importDefaultGroupID();
         if ($sgid < 1) {
             return '';
         }
@@ -6789,6 +7113,16 @@ abstract class FOGPage extends FOGBase
         $Item::setPrimaryGroup($sgid, $id);
         $Item->load();
         return (string)(new StorageGroup($sgid))->get('name');
+    }
+    /**
+     * The group that importDefaultStorageGroup() gives: the lowest one in the
+     * list of the user.
+     *
+     * @return int 0 when there is none
+     */
+    private static function _importDefaultGroupID(): int
+    {
+        return (int)self::minId(Route::getIds('storagegroup', false) ?: []);
     }
     /**
      * Imports a CSV or JSON text into this page's class.
@@ -7278,6 +7612,14 @@ abstract class FOGPage extends FOGBase
                                 $field,
                                 Snapin::parseRerunLimit($rowVals[$lc])
                             );
+                        } elseif ($Item instanceof Snapin
+                            && 'allowRemotePull' === $field
+                        ) {
+                            // A new snapin is never shared (#3089), so say
+                            // so when the row asks for it.
+                            if (Snapin::asksToShare($rowVals[$lc])) {
+                                $rowWarnings[] = _('The snapin is not shared with other FOG servers. Turn on "Allow remote snapin pull" on its General tab if you want that.');
+                            }
                         } elseif ($Item instanceof Image
                             && in_array(
                                 $field,
@@ -7365,6 +7707,9 @@ abstract class FOGPage extends FOGBase
                     }
                     if ($isHost || $isGroup) {
                         $Item->markImportedOrigin($remote);
+                    }
+                    if ($Item instanceof Image || $Item instanceof Snapin) {
+                        self::assertImportGroupsSeen($assocConfig['storagegroups'] ?? [], $rowVals['associations'] ?? '');
                     }
                     // The site the row names, else the importer's only one.
                     $namedSite = isset($assocConfig['site']) ?
@@ -8022,10 +8367,12 @@ abstract class FOGPage extends FOGBase
      *                            in the type: three pages passed it against a
      *                            declared int|object and two of them carried a
      *                            baselined error for saying so.
+     * @param string     $open    The id of the tab to open. The first tab opens
+     *                            when this is '' or names no tab.
      *
      * @return string
      */
-    public static function tabFields($tabData, $obj = -1)
+    public static function tabFields($tabData, $obj = -1, $open = '')
     {
         // Allow commonized tab data hooks.
         global $node;
@@ -8077,6 +8424,12 @@ abstract class FOGPage extends FOGBase
 
         ob_start();
         $activeId = '';
+        foreach ('' === $open ? [] : $tabData as $entry) {
+            $tabs = $entry['tabs']['tabData'] ?? [$entry];
+            if (in_array($open, array_column($tabs, 'id'), true)) {
+                $activeId = $open;
+            }
+        }
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header p-0 border-bottom-0">';
         echo '<ul class="nav nav-tabs" role="tablist">';
@@ -8786,6 +9139,8 @@ abstract class FOGPage extends FOGBase
      * be read at all and served from the row afterward -- a stored tag is
      * never discarded because a later read failed.
      *
+     * On a storage node the checksum is '' for a file that no record matches.
+     *
      * @param string $path     full path to the file
      * @param bool   $readOnly inspect the file and existing cache only
      *
@@ -8905,7 +9260,9 @@ abstract class FOGPage extends FOGBase
         if ('' === $keptTag && $row) {
             $keptTag = (string)$row->get('releaseTag');
         }
-        $checksum = (string)@hash_file('sha256', $path);
+        // The checksum is for the record, and a storage node saves none (#4184).
+        // Without this a node reads each whole file at every view of its page.
+        $checksum = NodeWrites::active() ? '' : (string)@hash_file('sha256', $path);
 
         self::_bootFileStore(
             $row,
@@ -9003,6 +9360,9 @@ abstract class FOGPage extends FOGBase
      * moment to fail a page because a cache write did not land, and the next
      * listing will simply read the file again.
      *
+     * A storage node saves nothing: its database user may only read (ADR 0062),
+     * and the records are those of the main server's files (#4184).
+     *
      * @param mixed $row  existing record or null
      * @param array $data field values to store
      *
@@ -9015,7 +9375,9 @@ abstract class FOGPage extends FOGBase
             foreach ($data as $field => $value) {
                 $obj->set($field, $value);
             }
-            $obj->save();
+            if (!NodeWrites::active()) {
+                $obj->save();
+            }
             // Keep the request's map in step, so a second listing in the same
             // request sees what the first one just inspected rather than
             // inspecting it again.
@@ -9203,7 +9565,7 @@ abstract class FOGPage extends FOGBase
     protected static function isFogBootAsset($name)
     {
         return 1 === preg_match(
-            '/^(refind\.conf|refind(_x64|_ia32|_aa64)?\.efi|grub(_aa64)?\.exe|bg(dark)?\.png|wimboot|memdisk|mt86plus_i586)$/i',
+            '/^(refind\.conf|refind(_x64|_ia32|_aa64)?\.efi|grub(_aa64)?\.exe|bg(dark|logo)?\.png|wimboot|memdisk|mt86plus_i586)$/i',
             trim((string)$name)
         );
     }
@@ -9246,7 +9608,7 @@ abstract class FOGPage extends FOGBase
         self::$FOGSSH->password = $pass;
         self::$FOGSSH->host = $host;
         if (!self::$FOGSSH->connect()) {
-            throw new \Exception(_('Unable to connect to ssh'));
+            throw new \Exception(self::$FOGSSH->failureText(_('Unable to connect to ssh')));
         }
         $gone = self::$FOGSSH->delete($target);
         self::$FOGSSH->disconnect();
@@ -9707,7 +10069,8 @@ abstract class FOGPage extends FOGBase
         exit;
     }
     /**
-     * Present the export information.
+     * Present the export information, and below it the import form when this
+     * user may import.
      *
      * @return void
      */
@@ -9730,11 +10093,13 @@ abstract class FOGPage extends FOGBase
             $this->attributes[] = [];
         }
 
-        $this->title = $this->_menuLabel('export') ?? _('Export Items');
+        $exportTitle = $this->_menuLabel('export') ?? _('Export Items');
+        $mayImport = $this->_mayImport();
+        $this->title = $mayImport ? _('Import & Export') : $exportTitle;
         // The Excel button names its file after the page title. Keep the
         // name it had before the title came from the menu.
         $fileTitle = 'PXEMenuOptions' == $this->childClass ?
-            $this->title :
+            $exportTitle :
             sprintf(
                 _('Export %s'),
                 ucfirst(strtolower($this->childClass)) . 's'
@@ -9745,7 +10110,7 @@ abstract class FOGPage extends FOGBase
             . '">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
-        echo $this->title;
+        echo $exportTitle;
         echo '</h4>';
         echo '<p class="form-text">';
         echo _('Click "CSV (All)" or "JSON (All)" to export every matching item.');
@@ -9767,6 +10132,9 @@ abstract class FOGPage extends FOGBase
         $this->render(12, $this->node.'-export-table');
         echo '</div>';
         echo '</div>';
+        if ($mayImport) {
+            $this->importCard($this->importTitle());
+        }
     }
     /**
      * Build the shared export query pieces and column map used by

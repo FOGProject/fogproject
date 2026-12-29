@@ -47,6 +47,12 @@ $code = FogReportWiring::check(
     'fleetreport-table'
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\FleetStats');
+FogReportWiring::checkTiles(
+    $t,
+    'Fleet_Report',
+    ['current', 'never', 'noInventory'],
+    ['FOG\Audit\FleetStats', '_hostsSql']
+);
 
 /*
  * 1. The counting rules stay in FleetStats.
@@ -114,7 +120,7 @@ $t->check(
 );
 $t->check(
     'the stalest hosts sort to the top, which is the point of the grid',
-    false !== strpos($hostsSql, 'ORDER BY `ageDays` DESC')
+    false !== strpos($hostsSql, 'ORDER BY `ageDays` IS NULL DESC, `ageDays` DESC')
 );
 $t->check(
     'a host with no image or no inventory still appears',

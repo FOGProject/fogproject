@@ -118,6 +118,8 @@ const CFW_SKIP = [
     'POST /{class}/{id}/wim/editions' => 'Reads image.wim over SSH on a storage node. tests/wim-edition-routes.test.php covers it.',
     'GET /{class}/{id}/engine' => 'Opens SSH sessions to the storage nodes. tests/image-engine-routes-db.test.php covers it.',
     'POST /{class}/{id}/engine' => 'Opens SSH sessions to the storage nodes. tests/image-engine-routes-db.test.php covers it.',
+    'POST /{class}/{id}/engine/retry' => 'Needs a stopped job of an image with data. tests/image-engine-job-routes-db.test.php covers it.',
+    'POST /{class}/{id}/engine/cancel' => 'Needs a job of an image with data. tests/image-engine-job-routes-db.test.php covers it.',
     'GET /{class}/{id}/integrity' => 'Reads the image files on a storage node (side-effects.md).',
     'POST /webhook/{id}/test' => 'Outbound HTTP through Webhook/Transport.php (side-effects.md).',
     'POST /webhook/delivery/{id}/redeliver' => 'Needs a dead delivery and sends outbound HTTP (side-effects.md).',
@@ -157,6 +159,7 @@ const CFW_PARTLY_WALKED = [
  */
 const CFW_NO_2XX = [
     'DELETE /hostdirectory/{id}' => 'No REST create seeds a row: the only rows are the fixture\'s, and the host has a directory operation (409).',
+    'POST /storagenode/{id}/pools' => 'The node must answer over SSH, and the walk runs with no network (409). tests/api-storage-pools-db.test.php checks the 201 body.',
 ];
 /**
  * CFW_NO_2XX for operations only the unversioned document lists. The v1
@@ -171,6 +174,7 @@ const CFW_NO_2XX_UNVERSIONED = [
  * CFW_NO_2XX for operations only the v1 document lists. The same rule.
  */
 const CFW_NO_2XX_V1 = [
+    'POST /snapintransfer/{id}' => 'The contract walk seeds no shared snapin on an HTTPS storage node. tests/api-snapintransfer-db.test.php checks the 201 body.',
     'POST /imagetransfer/{id}' => 'A grant needs a node that serves the image over HTTPS and answers the live TLS pin probe (ContentToken::nodeOffer()). The walk runs with no network, so every grant is refused (404 or 409). tests/api-imagetransfer-db.test.php checks the 201 body.',
 ];
 /**
@@ -185,7 +189,9 @@ const CFW_LOG_ALLOWED = [];
  * with the reason. "POST /path: field". Any other drop is a finding. May only
  * shrink: an entry that was not dropped this run fails until it is removed.
  */
-const CFW_DROP_ALLOWED = [];
+const CFW_DROP_ALLOWED = [
+    'POST /snapin: allowRemotePull' => 'A new snapin cannot be shared: a create needs only snapin.create, and sharing needs snapin.edit (#3089).',
+];
 /**
  * Operations whose body may carry a stored secret, by design, with the reason.
  * Their child log is still scanned.
@@ -205,8 +211,8 @@ const CFW_RFC_ERROR_BODY = [
 ];
 const CFW_RFC_ERROR_COUNT = 1;
 /** The expanded skip counts. They may only go down: lower one with its entry. */
-const CFW_SKIP_COUNT = 42;
-const CFW_SKIP_COUNT_UNVERSIONED = 42;
+const CFW_SKIP_COUNT = 44;
+const CFW_SKIP_COUNT_UNVERSIONED = 44;
 
 // ---- the document, converted once and registered once.
 FogTestHarness::boot($cfg['name']);
@@ -258,6 +264,7 @@ if ($iso['isolated']) {
 
 $db = cfxBuild();
 $pdo = wsafePdo($db);
+cfxCaptureFacts($pdo);
 $fkCount = cfxForeignKeyCount($pdo, $db);
 $t->check("the fixture applied the production foreign keys (count $fkCount > 0)", $fkCount > 0);
 if (0 === $fkCount) {
@@ -516,7 +523,10 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
         }
     }
     if ($unisolated) {
-        foreach (['POST' => $tpl, 'PUT' => "$tpl/{id}", 'PATCH' => "$tpl/{id}", 'DELETE' => "$tpl/{id}"] as $verb => $path) {
+        foreach ([
+            ['POST', $tpl], ['PUT', "$tpl/{id}"], ['PATCH', "$tpl/{id}"], ['DELETE', "$tpl/{id}"],
+            ['POST', "$tpl/import"], ['POST', "$tpl/join"], ['PUT', "$tpl/join"]
+        ] as list($verb, $path)) {
             if ($has($verb, $path)) {
                 $gapSkips["$verb $path"] = 'no network isolation';
             }
@@ -842,6 +852,20 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
             unset($allow->by['']);
         }
     }
+    if (isset($doc['paths']['/snapintransfer'])) {
+        $scope = json_encode(['snapintransfer.pull']);
+        $pdo->prepare('UPDATE apiTokens SET atScopes=? WHERE atHash=?')->execute([$scope, hash('sha256', WSAFE_BEARER)]);
+        try {
+            $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
+            yield from $walk('GET', '/snapintransfer', '/snapintransfer', null, $bearer);
+            // The token pair: a documented 401.
+            yield from $walk('GET', '/snapintransfer', '/snapintransfer');
+            yield from $walk('POST', '/snapintransfer/{id}', '/snapintransfer/1', null, $bearer);
+        } finally {
+            $pdo->prepare('UPDATE apiTokens SET atScopes=NULL WHERE atHash=?')->execute([hash('sha256', WSAFE_BEARER)]);
+        }
+    }
+
     // The agent management routes: unversioned only (the v1 router answers 404
     // for /agent/*, and the v1 document does not list them).
     if (isset($doc['paths']['/agent/tokens'])) {
@@ -921,6 +945,24 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         yield from $walk('DELETE', '/image/{id}/generations/{gen}', "/image/$genImage/generations/1");
         yield from $walk('GET', '/image/{id}/generations', "/image/$genImage/generations");
     }
+    // The storage pools of a node (#4095): two rows made here. No node answers,
+    // so the state is `unknown` and an add is a 409. Then an empty change (400),
+    // the removal of the default (409), a removal, and the same one again (404).
+    $poolNode = $rowIds('nfsGroupMembers')[0];
+    $pdo->prepare('DELETE FROM `storageNodePaths` WHERE `snpNodeID` = ?')->execute([$poolNode]);
+    $addPool = $pdo->prepare('INSERT INTO `storageNodePaths` (`snpNodeID`, `snpPath`, `snpFtpPath`, `snpDefault`, `snpFilesystemUUID`) VALUES (?, ?, ?, ?, ?)');
+    $addPool->execute([$poolNode, '/cfwpool1', '/cfwpool1', 1, 'abcd-1234']);
+    $firstPool = (int)$pdo->lastInsertId();
+    $addPool->execute([$poolNode, '/cfwpool2', '/cfwpool2', null, 'abcd-5678']);
+    $secondPool = (int)$pdo->lastInsertId();
+    yield from $walk('GET', '/storagenode/{id}/pools', "/storagenode/$poolNode/pools");
+    yield from $walk('GET', '/storagenode/{id}/pools/state', "/storagenode/$poolNode/pools/state");
+    yield from $walk('POST', '/storagenode/{id}/pools', "/storagenode/$poolNode/pools", ['path' => '/cfwpool3', 'minFree' => 0]);
+    yield from $walk('PATCH', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool", ['minFree' => 7, 'enabled' => false]);
+    yield from $walk('PATCH', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool", new \stdClass());
+    yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$firstPool");
+    yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool");
+    yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool");
     yield from $walk('GET', '/webhook/{id}', "/webhook/$hook");
     yield from $walk('GET', '/webhook', '/webhook');
     yield from $walk('GET', '/webhook/{id}/deliveries', "/webhook/$hook/deliveries");

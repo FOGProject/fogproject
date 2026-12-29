@@ -181,6 +181,9 @@ if ('' !== $case) {
                     $drop->setAccessible(true);
                 }
                 $drop->invoke(null, [], [['regProfileID' => 1]]);
+                // The menu's WIM check. A view that is missing reads as no
+                // minimum, so the refusal itself is the proof.
+                echo 'WIM-MINIMUM=' . ('' !== \FOG\Util\ImagingEngine::wimFirmwareRefusal(1) ? 'refused' : 'allowed') . "\n";
                 echo "OK\n";
                 break;
             case 'content':
@@ -283,6 +286,7 @@ $pdo->exec(
 // A model with an enabled image, so the menu offers the entry (#3584).
 $pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (1, 'model')");
 $pdo->exec("INSERT INTO `hardwareModelImageAssoc` (`hmiaModelID`, `hmiaImageID`) VALUES (1, 10)");
+$pdo->exec("INSERT INTO `hardwareModelFirmwareMinimums` VALUES (1, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
 $pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`) VALUES (1, 'Queued'), (2, 'In-Progress'), (3, 'Complete')");
 $pdo->exec(
     "INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttKernel`, `ttType`) VALUES"
@@ -412,7 +416,7 @@ $expect(
     $run('valid'),
     ["\nITEM-FOUND\n", "\nPASS-EMPTY\n", "\nNODE-VALID\n", "\nMAIN-INVALID\n"]
 );
-$expect('node services read their lists', $run('services'), ["\nOK\n", "\nITEM=yes\n"]);
+$expect('node services read their lists', $run('services'), ["\nOK\n", "\nITEM=yes\n", "\nWIM-MINIMUM=refused\n"]);
 $expect('content.php finds a task read token and a transfer grant', $run('content'), ["\nTASK-TOKEN=found\n", "\nTRANSFER-TOKEN=found\n"]);
 
 // Every setting a boot, content or service read asked for that the installer

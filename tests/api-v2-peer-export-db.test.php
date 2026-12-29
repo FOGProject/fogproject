@@ -12,24 +12,40 @@
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
-/** SNAP_IMAGE_OUT_OF_SCOPE=<id>: a plugin keeps that image from the caller. */
+/** A plugin can hide a selected image or Snapin from the caller. */
 function apiRouteRigHook($db)
 {
+    $unbuffered = '1' === getenv('SNAP_UNBUFFERED');
+    if ($unbuffered) {
+        FogTestHarness::getStatic('PDODB', '_link')->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+    }
     $hidden = (int)getenv('SNAP_IMAGE_OUT_OF_SCOPE');
+    $type = 'image';
     if ($hidden < 1) {
+        $hidden = (int)getenv('SNAP_SNAPIN_OUT_OF_SCOPE');
+        $type = 'snapin';
+    }
+    if ($hidden < 1 && !$unbuffered) {
         return;
     }
-    FogTestHarness::setStatic('FOGBase', 'HookManager', new class ($hidden) {
+    FogTestHarness::setStatic('FOGBase', 'HookManager', new class ($hidden, $type, $unbuffered) {
         private $_hidden;
+        private $_type;
+        private $_unbuffered;
 
-        public function __construct(int $hidden)
+        public function __construct(int $hidden, string $type, bool $unbuffered)
         {
             $this->_hidden = $hidden;
+            $this->_type = $type;
+            $this->_unbuffered = $unbuffered;
         }
 
         public function processEvent($event, $arguments = [])
         {
-            if ('OBJECT_SCOPE_CHECK' === $event && 'image' === $arguments['node'] && $this->_hidden === $arguments['id']) {
+            if ('OBJECT_SCOPE_CHECK' === $event && $this->_unbuffered && $arguments['node'] === 'snapin') {
+                FogTestHarness::getStatic('PDODB', '_link')->query('SELECT 1')->closeCursor();
+            }
+            if ('OBJECT_SCOPE_CHECK' === $event && $this->_type === $arguments['node'] && $this->_hidden === $arguments['id']) {
                 $arguments['allowed'] = false;
             }
             return $this;
@@ -161,6 +177,40 @@ $t->check('ID-ordered next page skips off-site, old, imported and pending rows',
 $back = $read('hosts?limit=1&cursor=' . rawurlencode($two['page']['prevCursor'] ?? ''))['json'];
 $t->check('previous cursor returns to the first row', ($one['data'] ?? null) === ($back['data'] ?? false));
 
+$snapinPermissions = ['host.view', 'snapintransfer.pull'];
+$tokens->execute([1, 'snapin-assignments', hash('sha256', 'fog_export_snapin-assignments'), json_encode($snapinPermissions)]);
+$pdo->prepare(
+    'INSERT INTO snapins (sID, sName, sFilePath, sArgs, sHash, sAllowRemotePull) VALUES'
+    . " (71, 'first-id', 'first.bin', 'private-argument-marker', ?, 1),"
+    . " (72, 'first-in-order', 'second.bin', '', ?, 1), (73, 'unshared', 'third.bin', '', ?, 0)"
+)->execute(array_fill(0, 3, str_repeat('a', 128)));
+$pdo->exec('INSERT INTO snapinAssoc (saHostID, saSnapinID, saSequence) VALUES (11,71,2),(11,72,1),(12,73,1)');
+$readSnapins = static function (string $path, array $env = []) use ($read, $snapinPermissions): array {
+    return $read($path, 'snapin-assignments', implode(',', $snapinPermissions), 'GET', $env);
+};
+$withoutSnapins = $readSnapins('hosts')['json'];
+$snapins = $readSnapins('hosts?snapinAssignments=1', ['SNAP_UNBUFFERED' => '1']);
+$t->check('host export advertises Snapin assignments and includes only ordered IDs on request',
+    1 === ($withoutSnapins['snapinAssignments'] ?? null)
+    && !isset($withoutSnapins['data'][0]['snapinAssignmentIds'])
+    && 200 === $snapins['status'] && $serverId === ($snapins['json']['serverId'] ?? null)
+    && [
+        ['id' => 11, 'name' => 'local-1', 'snapinHost' => ['serverId' => $serverId, 'type' => 'host', 'id' => 11],
+            'snapinAssignmentIds' => [72, 71]],
+        ['id' => 15, 'name' => 'local-2', 'snapinHost' => ['serverId' => $serverId, 'type' => 'host', 'id' => 15],
+            'snapinAssignmentIds' => []],
+    ] === ($snapins['json']['data'] ?? null));
+$t->check('a host-only token and an invalid assignment query do not expose Snapin assignments',
+    !isset($read('hosts?snapinAssignments=1', 'host-only')['json']['data'][0]['snapinAssignmentIds'])
+    && 422 === $readSnapins('hosts?snapinAssignments=0')['status']);
+$hiddenSnapin = $readSnapins('hosts?snapinAssignments=1', ['SNAP_SNAPIN_OUT_OF_SCOPE' => '71'])['json']['data'] ?? [];
+$t->check('an out-of-scope Snapin leaves the host assignment list unavailable',
+    !isset($hiddenSnapin[0]['snapinAssignmentIds']) && [] === ($hiddenSnapin[1]['snapinAssignmentIds'] ?? null));
+$pdo->exec('INSERT INTO snapinAssoc (saHostID, saSnapinID, saSequence) VALUES (11,73,3)');
+$incomplete = $readSnapins('hosts?snapinAssignments=1')['json']['data'] ?? [];
+$t->check('an unshared assignment makes the list unavailable for that host only',
+    !isset($incomplete[0]['snapinAssignmentIds']) && [] === ($incomplete[1]['snapinAssignmentIds'] ?? null));
+
 $macs = $read('mac-address-associations')['json'];
 $t->check('every in-scope MAC, including additional and pending, appears once, and none of a pending host',
     [31, 32, 33] === array_column($macs['data'] ?? [], 'id') && 3 === ($macs['page']['total'] ?? null)
@@ -212,6 +262,13 @@ $t->check('export requests did not change source data', $baseline === $checksum(
 
 $otherOrigin = str_repeat('b', 32);
 $pdo->prepare("INSERT INTO remoteApplyObjects VALUES (?, 'host', 91, 14, '{}', '{}', 0)")->execute([$otherOrigin]);
+$pdo->prepare('INSERT INTO snapinAssoc (saHostID,saSnapinID,saSequence,saRemoteOrigin,saRemoteSnapin)
+    VALUES (14,71,1,?,90)')->execute([$otherOrigin]);
+$pdo->exec('INSERT INTO snapinAssoc (saHostID,saSnapinID,saSequence) VALUES (14,72,2)');
+$boundSnapins = array_column($readSnapins('hosts?snapinAssignments=1')['json']['data'] ?? [], null, 'id');
+$t->check('local assignments of an imported host use its stable origin and received assignments never relay',
+    ($boundSnapins[14]['snapinHost'] ?? null) === ['serverId'=>$otherOrigin, 'type'=>'host', 'id'=>91]
+    && ($boundSnapins[14]['snapinAssignmentIds'] ?? null) === [72]);
 $pdo->prepare("UPDATE inventory SET iObserverServerID=?, iObservation=? WHERE iID IN (41,42,44,45,46)")
     ->execute([$serverId, '{"sysSerial":"locally-collected"}']);
 $pdo->prepare("INSERT INTO inventory (iID,iHostID,iObservedAt,iObserverServerID,iObservation) VALUES (47,15,NOW(),?,?)")

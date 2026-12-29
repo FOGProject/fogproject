@@ -28,10 +28,15 @@ use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NodeIdentity;
+use FOG\Net\NodeShares;
+use FOG\Net\SshKnownKeys;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
+use FOG\Util\VersionLabel;
 
 /**
  * Displays the storage node information.
@@ -44,6 +49,13 @@ use FOG\Util\ImageIntegrity;
  */
 class StorageNodeManagement extends FOGPage
 {
+    /**
+     * The units of the minimum free space of a storage pool, in bytes. The
+     * steps are of 1024, as in formatByteSize().
+     *
+     * @var array<string, int>
+     */
+    const POOL_UNITS = ['GB' => 1024 ** 3, 'TB' => 1024 ** 4];
     /**
      * The node this works off of.
      *
@@ -624,6 +636,9 @@ class StorageNodeManagement extends FOGPage
             // A successful key login does not verify the password used by FTP.
             $ssh->usekey = false;
             if (!$ssh->connect('', $sshPort)) {
+                if ($ssh->lastFailure() === 'hostkey') {
+                    return $ssh->hostKeyRefusal();
+                }
                 if ($ssh->lastFailure() === 'login') {
                     return sprintf('%s: %s@%s', _('The node refused the SSH login for'), $user, $ip);
                 }
@@ -641,7 +656,11 @@ class StorageNodeManagement extends FOGPage
                 $ssh->disconnect();
                 $ssh->usekey = true;
                 // FOG falls back to the verified password when the key is refused.
-                if ($ssh->connect('', $sshPort) && $ssh->authMethod() !== 'key') {
+                $ok = $ssh->connect('', $sshPort);
+                if ($ssh->lastFailure() === 'hostkey') {
+                    return $ssh->hostKeyRefusal();
+                }
+                if ($ok && $ssh->authMethod() !== 'key') {
                     return sprintf(
                         '%s: %s. %s',
                         _('The node accepted the password but not the FOG SSH key'),
@@ -920,6 +939,9 @@ class StorageNodeManagement extends FOGPage
             filter_input(INPUT_POST, 'sslpath') ?:
             $this->obj->get('sslpath')
         );
+        // A node can have no web root, snapin path or SSL path: the model does
+        // not require them (#4237). Each input below is required only when a
+        // value is stored, so nobody empties one by accident.
         $bitrate = (
             filter_input(INPUT_POST, 'bitrate') ?:
             $this->obj->get('bitrate')
@@ -1088,7 +1110,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'webroot',
                 $webroot,
-                true,
+                '' !== (string)$this->obj->get('webroot'),
                 false,
                 -1,
                 -1,
@@ -1343,6 +1365,12 @@ class StorageNodeManagement extends FOGPage
                 'reportKeyState',
                 _('Report Key')
             ) => $this->_reportKeyHtml(),
+            // Which key FOG expects from the SSH server of the node (ADR 0070).
+            self::makeLabel(
+                $labelClass,
+                'sshHostKeyState',
+                _('SSH Host Key')
+            ) => $this->_sshHostKeyHtml(),
             self::makeLabel(
                 $labelClass,
                 'graphcolor',
@@ -1520,7 +1548,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'snapinpath',
                 $snapinpath,
-                true,
+                '' !== (string)$this->obj->get('snapinpath'),
                 false,
                 -1,
                 -1,
@@ -1537,7 +1565,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'sslpath',
                 $sslpath,
-                true,
+                '' !== (string)$this->obj->get('sslpath'),
                 false,
                 -1,
                 -1,
@@ -1953,7 +1981,7 @@ class StorageNodeManagement extends FOGPage
         echo '<div class="card">';
         echo '<div class="card-body">';
         if (!$this->obj->get('online')) {
-            echo $this->obj->get('name');
+            echo \Initiator::e($this->obj->get('name'));
             echo ' ';
             echo _('is not currently online');
         } else {
@@ -1967,28 +1995,96 @@ class StorageNodeManagement extends FOGPage
                 ),
                 FILTER_SANITIZE_URL
             );
-            $data = ['ko' => 1];
-            $res = self::$FOGURLRequests->process(
-                $url,
-                'POST',
-                $data,
-                false,
-                false,
-                false,
-                false,
-                false
-            );
-            $res = array_shift($res);
-            echo $res;
+            // The JSON form: the node sends data, and this server draws it. The
+            // node keeps the HTML form (ko=1) for a server that is older.
+            $res = self::$FOGURLRequests->process($url);
+            echo self::_nodeVersionHtml((string)array_shift($res));
         }
         echo '</div>';
         echo '</div>';
     }
     /**
+     * The version and the boot files that a node reports, as HTML.
+     *
+     * The same table as fog.about.home.js draws. Each value is from another
+     * machine, so each one is escaped.
+     *
+     * @param string $answer What status/kernelvers.php of the node answered.
+     *
+     * @return string
+     */
+    private static function _nodeVersionHtml(string $answer): string
+    {
+        $data = json_decode($answer, true);
+        if (!is_array($data) || !is_array($data['rows'] ?? null)) {
+            return '<div class="alert alert-warning">'
+                . _('Storage Node did not return boot file information')
+                . '</div>';
+        }
+        $text = static function ($value): string {
+            return is_scalar($value) ? (string)$value : '';
+        };
+        // A node on an older release sends node_vers alone.
+        $label = $text($data['node_label'] ?? '') ?: $text($data['node_vers'] ?? '');
+        $commit = $text($data['node_build']['commit'] ?? '');
+        $date = $text($data['node_build']['date'] ?? '');
+        $time = '' !== $date ? (string)strtotime($date . ' UTC') : '';
+        $html = '<div class="card">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . _('Node Version') . '</h4>'
+            . '</div>'
+            . '<div class="card-body">'
+            . (
+                '' !== $commit ?
+                VersionLabel::html($label, '', $commit, $time) :
+                \Initiator::e($label)
+            )
+            . '</div>'
+            . '</div>'
+            . '<div class="card">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . _('Boot Files') . '</h4>'
+            . '</div>'
+            . '<div class="card-body">';
+        if (!count($data['rows'])) {
+            return $html
+                . '<div class="alert alert-warning">'
+                . _('No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR.')
+                . '</div></div></div>';
+        }
+        $html .= '<table class="table table-striped"><tbody><tr>'
+            . '<th>' . _('File') . '</th>'
+            . '<th>' . _('Role') . '</th>'
+            . '<th>' . _('Version') . '</th>'
+            . '<th>' . _('FOS Release') . '</th>'
+            . '<th>' . _('Installed Date') . '</th>'
+            . '</tr>';
+        foreach ($data['rows'] as $row) {
+            $cell = static function (string $key) use ($row, $text): string {
+                return \Initiator::e($text($row[$key] ?? ''));
+            };
+            $html .= '<tr>'
+                . '<td>' . $cell('name') . '</td>'
+                . '<td>' . ($cell('role_label') ?: $cell('role')) . '</td>'
+                . '<td>' . (
+                    $cell('version') ?:
+                    '<span class="text-muted">' . _('not readable') . '</span>'
+                ) . '</td>'
+                . '<td>' . (
+                    $cell('release') ?:
+                    '<span class="text-muted">' . $cell('note') . '</span>'
+                ) . '</td>'
+                . '<td>' . $cell('installed') . '</td>'
+                . '</tr>';
+        }
+        return $html . '</tbody></table></div></div>';
+    }
+    /**
      * The node's extra addresses (#2152).
      *
      * The node's own address (General tab) stays its primary address. An
-     * address here lets a multicast session be sent in the other IP family.
+     * address here lets a multicast session be sent in the other IP family,
+     * and a client image over NFS from an address in its network (#4182).
      *
      * @return void
      */
@@ -2026,6 +2122,11 @@ class StorageNodeManagement extends FOGPage
             . 'tab stays the primary address. A multicast task sent in '
             . 'IPv4 or IPv6 uses an address of that family from here when '
             . 'the primary address is of the other family.'
+        );
+        echo ' ' . _(
+            'FOG uses the address in the network of the client for image '
+            . 'deploys and captures over NFS. Add the network under Network '
+            . 'Management.'
         );
         echo '</p>';
         echo '<table class="table table-striped">';
@@ -2229,6 +2330,18 @@ class StorageNodeManagement extends FOGPage
             }
         ];
 
+        // Storage pools (#3995). StoragePools::listing() refuses the others.
+        $id = (int)$this->obj->get('id');
+        if ($id > 0 && Authorization::can('storagenode.view') && Authorization::objectInScope('storagenode', $id)) {
+            $tabData[] = [
+                'name' => _('Storage Pools'),
+                'id' => 'storagenode-pools',
+                'generator' => function () {
+                    $this->_poolsTab();
+                }
+            ];
+        }
+
         // Info
         $tabData[] = [
             'name' => _('Information'),
@@ -2246,7 +2359,1002 @@ class StorageNodeManagement extends FOGPage
                 $this->storagenodeVersion();
             }
         ];
+
+        // Shares (#3818), only when the machine of this node reported one.
+        // They are stored once for each machine, under its home record. A
+        // user who may not see that record gets no tab.
+        $home = NodeShares::homeOf((int)$this->obj->get('id'));
+        if ($home > 0 && Authorization::objectInScope('storagenode', $home)) {
+            $tabData[] = [
+                'name' => _('Shares'),
+                'id' => 'storagenode-shares',
+                'generator' => function () use ($home) {
+                    $this->_sharesTab($home);
+                }
+            ];
+        }
         $this->renderEditTabs($tabData, $this->obj);
+    }
+    /**
+     * The shares that root marked for the web page on this node (#3818).
+     *
+     * The rows come from the node, so every value of them is escaped.
+     *
+     * @param int $home The record that holds the shares of this machine.
+     *
+     * @return void
+     */
+    private function _sharesTab(int $home): void
+    {
+        echo '<div class="card"><div class="card-body">';
+        if ($home !== (int)$this->obj->get('id')) {
+            echo '<p>'
+                . _('This storage node is on the same machine as another one. The shares of the machine are on the page of that one.')
+                . '</p><a href="../management/index.php?node=storagenode&sub=edit&id=' . $home
+                . '#storagenode-shares">' . \Initiator::e((new StorageNode($home))->get('name')) . '</a>'
+                . '</div></div>';
+            return;
+        }
+        $rows = NodeShares::rows($home);
+        if (!Authorization::can('nodeshare.switch')) {
+            $refusal = _('You do not have permission to turn these shares on or off.');
+        } else {
+            $refusal = [
+                '' => '',
+                NodeShares::OUT_OF_SCOPE => _('You cannot turn these shares on or off, because you do not have access to every storage node of this machine.'),
+                NodeShares::CHANGED => _('This node changed since its last report. Wait for the next report.')
+            ][NodeShares::refusal($home)[0]];
+        }
+        $maySwitch = '' === $refusal;
+        echo '<p class="form-text">'
+            . _('The shares that were marked for this page on the node, with fog-share and --web. The node does what you ask here at its next report, in about a minute.')
+            . '</p>';
+        if (count($rows) > 0 && max(array_column($rows, 'age')) >= NodeShares::STALE_SECONDS) {
+            echo '<div class="alert alert-warning" role="alert">'
+                . _('This node has sent no report for 10 minutes or more. This list can be out of date. Look at FOGScheduler and its log on the node.')
+                . '</div>';
+        }
+        echo '<div class="table-responsive"><table class="table table-striped"><thead><tr>'
+            . '<th>' . _('Name') . '</th>'
+            . '<th>' . _('Kind') . '</th>'
+            . '<th>' . _('Access') . '</th>'
+            . '<th>' . _('Folder') . '</th>'
+            . '<th>' . _('Who') . '</th>'
+            . '<th>' . _('State') . '</th>'
+            . '<th>' . _('Last report') . '</th>'
+            . ($maySwitch ? '<th></th>' : '')
+            . '</tr></thead><tbody>';
+        foreach ($rows as $row) {
+            echo '<tr>'
+                . '<td>' . \Initiator::e($row['name']) . '</td>'
+                . '<td>' . \Initiator::e(strtoupper($row['kind'])) . '</td>'
+                . '<td>' . ('writable' === $row['access'] ? _('Writable') : _('Read-only')) . '</td>'
+                . '<td>' . \Initiator::e($row['path']) . '</td>'
+                . '<td>' . self::_shareWho($row['who']) . '</td>'
+                . '<td>' . self::_shareState($row) . '</td>'
+                . '<td>' . \Initiator::e(
+                    self::formatTime('@' . $row['reportedAt'], self::displayFormat('datetime'))
+                ) . '</td>'
+                . ($maySwitch ? '<td>' . self::_shareButtons($row) . '</td>' : '')
+                . '</tr>';
+        }
+        echo '</tbody></table></div>';
+        if (!$maySwitch) {
+            echo '<p class="text-muted">' . $refusal . '</p>';
+        }
+        echo '</div></div>';
+    }
+    /**
+     * Who can open a share, as HTML.
+     *
+     * @param array $who users, guest and networks, as the node sent them.
+     *
+     * @return string
+     */
+    private static function _shareWho(array $who): string
+    {
+        $lines = [];
+        if ($who['guest']) {
+            $lines[] = _('Everybody, without a password');
+        }
+        if (count($who['users']) > 0) {
+            $lines[] = sprintf(_('Users: %s'), implode(', ', $who['users']));
+        }
+        if (count($who['networks']) > 0) {
+            $lines[] = sprintf(_('Networks: %s'), implode(', ', $who['networks']));
+        }
+        return implode('<br>', array_map(['Initiator', 'e'], $lines));
+    }
+    /**
+     * The state of a share, as HTML: a wish that waits, or what the node
+     * reported, and the last error.
+     *
+     * @param array $row A row of NodeShares::rows().
+     *
+     * @return string
+     */
+    private static function _shareState(array $row): string
+    {
+        if (null !== $row['wanted']) {
+            return '<span class="badge text-bg-warning">' . _('Waiting for the node') . '</span><br>'
+                . '<small>' . \Initiator::e(
+                    sprintf(
+                        'on' === $row['wanted']
+                            ? _('Turn on, asked for by %1$s at %2$s')
+                            : _('Turn off, asked for by %1$s at %2$s'),
+                        $row['wantedBy'],
+                        self::formatTime('@' . $row['wantedAt'], self::displayFormat('datetime'))
+                    )
+                ) . '</small>';
+        }
+        $states = [
+            'on' => ['success', _('On')],
+            'off' => ['secondary', _('Off')],
+            'not active' => ['warning', _('Not active')],
+            'still shared' => ['danger', _('Still shared')]
+        ];
+        list($color, $text) = $states[$row['state']] ?? ['secondary', \Initiator::e($row['state'])];
+        return '<span class="badge text-bg-' . $color . '">' . $text . '</span>'
+            . ('' === $row['message']
+                ? ''
+                : '<br><small class="text-danger">' . \Initiator::e($row['message']) . '</small>');
+    }
+    /**
+     * The buttons of a share. There is none for the state that it has, or
+     * that the node is asked for already.
+     *
+     * @param array $row A row of NodeShares::rows().
+     *
+     * @return string
+     */
+    private static function _shareButtons(array $row): string
+    {
+        $now = $row['wanted'] ?? $row['state'];
+        $props = 'type="button" data-share="' . \Initiator::e($row['name'])
+            . '" data-rev="' . \Initiator::e($row['rev']) . '" data-want="%s"';
+        return ('on' === $now ? '' : self::makeButton(
+            '',
+            _('Turn on'),
+            'btn btn-success btn-sm node-share-switch',
+            sprintf($props, 'on')
+        ))
+            . ('off' === $now ? '' : ' ' . self::makeButton(
+                '',
+                _('Turn off'),
+                'btn btn-warning btn-sm node-share-switch',
+                sprintf($props, 'off')
+            ));
+    }
+    /**
+     * Dispatch anchor for sub=switchshare. A GET never does the work.
+     *
+     * @return void
+     */
+    public function switchshare()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Records that the user wants a marked share on or off (#3818).
+     *
+     * This server runs nothing. The root service of the node asks for the
+     * wish, and acts on it only for a share that root marked there (ADR 0068).
+     * The posted rev is the one that the page showed: a share that was changed
+     * on the node since then answers 409.
+     *
+     * The sub takes nodeshare.switch (Authorization::SUB_OVERRIDES). Every
+     * node record of the machine must be in the scope of the user, and they must
+     * be the records of the last report, see NodeShares::refusal().
+     *
+     * @return void
+     */
+    public function switchsharePost()
+    {
+        // See readpinPost(): a GET must not reach the handler.
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('Share Change Fail');
+        try {
+            $id = (int)$this->obj->get('id');
+            Authorization::assertPermission('nodeshare.switch');
+            Authorization::assertPermission('storagenode.view');
+            list($refusal, $machine) = NodeShares::refusal($id);
+            if (!Authorization::objectInScope('storagenode', $id) || NodeShares::OUT_OF_SCOPE === $refusal) {
+                Authorization::recordInlineDenied('nodeshare.switch', 'storagenode', $id);
+                throw new \Exception(
+                    _('You do not have permission to perform this action.'),
+                    HTTPResponseCodes::HTTP_FORBIDDEN
+                );
+            }
+            if (NodeShares::CHANGED === $refusal) {
+                throw new \Exception(
+                    _('This node changed since its last report. Wait for the next report.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            $want = (string)self::rawRequestParam('want', '');
+            if (!in_array($want, NodeShares::WANTS, true)) {
+                throw new \Exception(_('A share can be turned on or off.'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+            }
+            // One transaction: no wish without its audit row.
+            self::$DB->transaction(function () use ($id, $want, $machine): void {
+                $name = NodeShares::wish(
+                    $id,
+                    (string)self::rawRequestParam('share', ''),
+                    (string)self::rawRequestParam('rev', ''),
+                    $want,
+                    (string)self::$FOGUser->get('name'),
+                    $machine
+                );
+                if (null === $name) {
+                    throw new \Exception(
+                        _('This share was changed or removed on the node. Nothing was asked for. Load the page again.'),
+                        HTTPResponseCodes::HTTP_CONFLICT
+                    );
+                }
+                $audit = Audit::recordAside(
+                    [
+                        'type' => Audit::NODESHARE_SWITCH,
+                        'subjectType' => 'storagenode',
+                        'subjectID' => $id,
+                        'subjectLabel' => (string)$this->obj->get('name'),
+                        'permission' => 'nodeshare.switch',
+                        'outcome' => Audit::ALLOWED,
+                        'renderable' => 1,
+                        'text' => sprintf('share %s: %s', $name, $want)
+                    ]
+                );
+                if (!$audit) {
+                    throw new \Exception(_('The audit log could not be written. Nothing was asked for.'));
+                }
+            });
+        } catch (\Exception $e) {
+            self::sendFail($e, $title);
+        }
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(
+                [
+                    'msg' => 'on' === $want
+                        ? _('The node is asked to turn the share on.')
+                        : _('The node is asked to turn the share off.'),
+                    'title' => _('Share Change Success')
+                ]
+            )
+        );
+    }
+    /**
+     * The storage pools of this node (#3995).
+     *
+     * The rows are those of the database, with the state that was read last. The
+     * script then asks poolstatePost() for the state of now, for a user who may
+     * edit the node. This page has no rule of its own: see StoragePools.
+     *
+     * @return void
+     */
+    private function _poolsTab(): void
+    {
+        if ((int)$this->obj->get('isExternal')) {
+            echo '<div class="card"><div class="card-body"><p class="mb-0">'
+                . _('A NAS node keeps one image folder.')
+                . '</p></div></div>';
+            return;
+        }
+        echo self::_poolsCard(
+            StoragePools::listing((int)$this->obj->get('id')),
+            (string)$this->obj->get('user')
+        );
+    }
+    /**
+     * The card of the Storage Pools tab and its modals.
+     *
+     * @param array  $pools   The rows of StoragePools::listing().
+     * @param string $account The storage account of the node.
+     *
+     * @return string
+     */
+    private static function _poolsCard(array $pools, string $account): string
+    {
+        $mayAll = Authorization::can('*');
+        $mayEdit = Authorization::can('storagenode.edit');
+        // In a script element and with JSON_HEX_*: Initiator::e() on JSON would
+        // keep an &lt; of a cell, and the browser would read it as a tag.
+        $view = json_encode(
+            self::_poolsView($pools, $account, $mayEdit),
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+        );
+        $html = '<div class="card" id="storagenode-pools-card" data-may-edit="' . (int)$mayEdit
+            . '" data-may-all="' . (int)$mayAll
+            . '" data-no-answer="' . \Initiator::e(_('The server gave no answer.')) . '">'
+            . '<div class="card-body">'
+            . '<p class="form-text">'
+            . _('The folders of this node that hold images. A new image goes to the default pool.')
+            . '</p>'
+            . '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">'
+            . ($mayEdit ? self::makeButton(
+                'storagenode-pools-refresh',
+                _('Refresh'),
+                'btn btn-secondary btn-sm',
+                'type="button"'
+            ) : '')
+            . '<span class="text-muted" id="storagenode-pools-at" aria-live="polite"></span>'
+            . '</div>'
+            . '<table class="table table-bordered table-striped" id="storagenode-pools-table"><thead><tr>'
+            . ($mayAll ? '<th></th>' : '')
+            . '<th>' . _('Path') . '</th>'
+            . '<th>' . _('State') . '</th>'
+            . '<th>' . _('Space') . '</th>'
+            . '<th>' . _('Images') . '</th>'
+            . '<th>' . _('Minimum free space') . '</th>'
+            . '<th>' . _('Default') . '</th>'
+            . ($mayEdit ? '<th></th>' : '')
+            . '</tr></thead><tbody></tbody></table>'
+            . self::actionBox(!$mayAll ? '' : self::makeButton(
+                'storagenode-pools-remove',
+                _('Remove selected'),
+                'btn btn-danger float-start',
+                'type="button" disabled="disabled"'
+            ) . self::makeButton(
+                'storagenode-pools-add',
+                _('Add storage pool'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ))
+            . '<details class="mt-3" id="storagenode-pools-node"><summary>' . _('On the node') . '</summary>'
+            . '<p class="mt-2">' . _('Run these commands on the node, as root. FOG never runs them from this page.') . '</p>'
+            . '<ol><li><p>'
+            . sprintf(
+                _('Mount the disk and put it in /etc/fstab first. Then make the folders of the pool, and give them to the storage account %s:'),
+                '<strong>' . \Initiator::e($account) . '</strong>'
+            )
+            . '</p><div id="storagenode-pools-commands"></div></li>'
+            . '<li><p>'
+            . _('Run the FOG installer again on this node, in the bin folder of the FOG source. It writes the NFS exports, the .mntcheck files and the web server entry:')
+            . '</p>' . self::_poolCommandHtml('sudo ./installfog.sh') . '</li></ol>'
+            . '<p class="mb-0">'
+            . _('When the installer does not manage the NFS exports of this node, add the two export lines by hand: one for the folder, and one for its dev folder.')
+            . '</p></details>'
+            . '</div></div>'
+            . '<script type="application/json" id="storagenode-pools-view">' . $view . '</script>';
+        return $html
+            . ($mayEdit ? self::_poolEditModal() : '')
+            . ($mayAll ? self::_poolAddModal() . self::_poolRemoveModal() : '');
+    }
+    /**
+     * What the script draws: the first time from the page, then from the answer
+     * of poolstatePost(). The cells are HTML, and each value in them is escaped.
+     *
+     * @param array  $pools   The rows of StoragePools::listing().
+     * @param string $account The storage account of the node.
+     * @param bool   $mayEdit Can the user change a pool?
+     *
+     * @return array{rows: array, at: string, commands: string, unknown: string}
+     */
+    private static function _poolsView(array $pools, string $account, bool $mayEdit): array
+    {
+        $first = [];
+        $others = [];
+        $commands = '';
+        foreach ($pools as $pool) {
+            if ($pool['default']) {
+                $first[] = self::_poolRow($pool, $account, $mayEdit);
+            } else {
+                $others[] = self::_poolRow($pool, $account, $mayEdit);
+            }
+            if ('disabled' === $pool['state']['key']) {
+                continue;
+            }
+            $command = self::_poolCommand($pool['path'], $account);
+            $commands .= null !== $command
+                ? self::_poolCommandHtml($command)
+                : '<p>' . \Initiator::e(sprintf(
+                    _('No command for %s: the installer does not accept the characters of this path or of the storage account.'),
+                    $pool['path']
+                )) . '</p>';
+        }
+        return [
+            'rows' => array_merge($first, $others),
+            'at' => self::_poolReadAt($pools[0]['state']['at'] ?? null),
+            'commands' => $commands,
+            'unknown' => self::_poolBadge('secondary', _('Unknown'), _('FOG could not read the state of this pool.'))
+        ];
+    }
+    /**
+     * One row of the table. `edit` has the plain values for the modals.
+     *
+     * @param array  $pool    A row of StoragePools::listing().
+     * @param string $account The storage account of the node.
+     * @param bool   $mayEdit Can the user change a pool?
+     *
+     * @return array<string, mixed>
+     */
+    private static function _poolRow(array $pool, string $account, bool $mayEdit): array
+    {
+        $state = $pool['state'];
+        $small = '<br><small class="text-muted">%s</small>';
+        $uuid = (string)$pool['filesystemUUID'];
+        $generations = (int)$pool['generations'];
+        $row = [
+            // Null for the own folder of the node with no record.
+            'id' => $pool['id'],
+            'key' => $state['key'],
+            // The part "On the node" opens for it.
+            'needsNode' => in_array($state['key'], ['notready', 'notexported'], true),
+            'path' => \Initiator::e($pool['path']) . ('' === $uuid ? '' : sprintf($small, \Initiator::e($uuid))),
+            'state' => self::_poolState($pool, $account),
+            'space' => !isset($state['used'], $state['free'], $state['total']) ? '' : sprintf(
+                _('%1$s used, %2$s free, %3$s total'),
+                self::formatByteSize($state['used']),
+                self::formatByteSize($state['free']),
+                self::formatByteSize($state['total'])
+            ),
+            'images' => (int)$pool['images'] . ($generations < 1 ? '' : sprintf(
+                $small,
+                sprintf(ngettext('%d generation', '%d generations', $generations), $generations)
+            )),
+            'minFree' => $pool['minFree'] < 1 ? _('None') : self::formatByteSize($pool['minFree']),
+            'default' => $pool['default'] ? '<span class="badge text-bg-primary">' . _('Default') . '</span>' : ''
+        ];
+        if (!$mayEdit) {
+            return $row;
+        }
+        $unit = $pool['minFree'] < self::POOL_UNITS['TB'] ? 'GB' : 'TB';
+        return $row + [
+            'action' => null === $pool['id'] ? '' : self::makeButton(
+                '',
+                _('Edit'),
+                'btn btn-secondary btn-sm storagenode-pool-edit',
+                'type="button"'
+            ),
+            'edit' => [
+                'path' => $pool['path'],
+                'own' => $pool['own'],
+                'enabled' => $pool['enabled'],
+                'default' => $pool['default'],
+                // The script posts it only when the user changes it, so the
+                // rounding changes no minimum.
+                'minFree' => $pool['minFree'] < 1 ? '' : (string)round($pool['minFree'] / self::POOL_UNITS[$unit], 3),
+                'unit' => $unit
+            ]
+        ];
+    }
+    /**
+     * The state of a pool, as HTML: a badge and what it means.
+     *
+     * @param array  $pool    A row of StoragePools::listing().
+     * @param string $account The storage account of the node.
+     *
+     * @return string
+     */
+    private static function _poolState(array $pool, string $account): string
+    {
+        $state = $pool['state'];
+        switch ($state['key']) {
+            case 'ready':
+                return self::_poolBadge('success', _('Ready'));
+            case 'notmounted':
+                return self::_poolBadge(
+                    'danger',
+                    _('Not mounted'),
+                    _('The disk of this pool is not mounted. FOG does not write here. Mount it. If a computer still cannot open it then, restart the NFS server of the node.')
+                );
+            case 'notready':
+                return self::_poolBadge('danger', _('Not ready'), ...self::_poolProblem($pool, $account));
+            case 'notexported':
+                return self::_poolBadge(
+                    'warning',
+                    _('Not exported'),
+                    _('FOG did not find the NFS export of this pool, or a .mntcheck file in it. A capture to it, or a deploy from it over NFS, can fail. Run the FOG installer again on this node, as root.')
+                );
+            case 'belowminimum':
+                return self::_poolBadge(
+                    'warning',
+                    _('Below the minimum'),
+                    _('Deploys work. FOG refuses new captures and copies until there is more space.')
+                );
+            case 'disabled':
+                return self::_poolBadge(
+                    'secondary',
+                    _('Disabled'),
+                    _('No capture and no deploy uses this pool. The files stay.')
+                );
+            default:
+                return self::_poolBadge(
+                    'secondary',
+                    _('Unknown'),
+                    null === $state['at'] ? _('Not read yet.') : StoragePools::whyText((string)$state['why'])
+                );
+        }
+    }
+    /**
+     * What is wrong with a pool that is not ready, and the command for it.
+     *
+     * @param array  $pool    A row of StoragePools::listing().
+     * @param string $account The storage account of the node.
+     *
+     * @return array{0: string, 1: ?string} The command is null when no command
+     *   helps, or when the path or the account cannot be in one.
+     */
+    private static function _poolProblem(array $pool, string $account): array
+    {
+        $command = self::_poolCommand($pool['path'], $account);
+        $path = escapeshellarg(rtrim($pool['path'], '/'));
+        switch ($pool['state']['problem']) {
+            case 'link':
+                return [
+                    _('This folder is a symbolic link, or is under one. Remove this pool, and add the real path.'),
+                    null === $command ? null : "readlink -f $path"
+                ];
+            case 'overlap':
+                // StoragePaths::overlapsOf() names the two folders.
+                return [(string)$pool['state']['detail'], null];
+            case 'uuid':
+                return [_('FOG has no filesystem UUID for this pool. Remove this pool, and add it again.'), null];
+            case 'owner':
+                return [sprintf(_('The storage account %s does not own this folder. Correct it as root on the node.'), $account), $command];
+            case 'writable':
+                return [
+                    sprintf(
+                        _('The storage account %s cannot write to this folder. Check that its disk is not mounted read-only, and correct it as root on the node.'),
+                        $account
+                    ),
+                    null === $command ? null : "chmod u+rwx $path"
+                ];
+            default:
+                return [
+                    sprintf(
+                        _('This folder has no dev folder that the storage account %s owns and can write to. Correct it as root on the node.'),
+                        $account
+                    ),
+                    $command
+                ];
+        }
+    }
+    /**
+     * A badge, a sentence and a command, as HTML.
+     *
+     * @param string      $color   As in text-bg-<color>.
+     * @param string      $label   The text of the badge.
+     * @param string      $text    The sentence, '' for none.
+     * @param string|null $command The command, null for none.
+     *
+     * @return string
+     */
+    private static function _poolBadge(string $color, string $label, string $text = '', ?string $command = null): string
+    {
+        return '<span class="badge text-bg-' . $color . '">' . $label . '</span>'
+            . ('' === $text ? '' : '<br><small>' . \Initiator::e($text) . '</small>')
+            . (null === $command ? '' : '<br><code class="user-select-all" style="white-space: pre-wrap">' . \Initiator::e($command) . '</code>');
+    }
+    /**
+     * The command that makes the folders of a pool, for root on the node.
+     *
+     * @param string $path    The folder.
+     * @param string $account The storage account of the node.
+     *
+     * @return string|null Null for a path that the installer does not accept,
+     *   or an account that is no plain account name.
+     */
+    private static function _poolCommand(string $path, string $account): ?string
+    {
+        $path = rtrim($path, '/');
+        if (!StoragePaths::isPoolPath($path) || 1 !== preg_match('/\A[A-Za-z0-9_][A-Za-z0-9._-]*\z/', $account)) {
+            return null;
+        }
+        $dev = escapeshellarg("$path/dev");
+        return "mkdir -p $dev && chown $account: " . escapeshellarg($path) . " $dev";
+    }
+    /**
+     * A command to copy, as HTML.
+     *
+     * @param string $command The command.
+     *
+     * @return string
+     */
+    private static function _poolCommandHtml(string $command): string
+    {
+        // It wraps on the screen, and a copy stays one line.
+        return '<pre class="user-select-all" style="white-space:pre-wrap;overflow-wrap:anywhere;">' . \Initiator::e($command) . '</pre>';
+    }
+    /**
+     * When the states were read. The day is there too when it is not today.
+     *
+     * @param int|null $at The time, null when nothing was read.
+     *
+     * @return string
+     */
+    private static function _poolReadAt(?int $at): string
+    {
+        if (null === $at) {
+            return '';
+        }
+        $isToday = self::formatTime("@$at", 'Y-m-d') === self::formatTime('now', 'Y-m-d');
+        return sprintf(
+            _('Read at %s'),
+            self::formatTime("@$at", self::displayFormat($isToday ? 'time-short' : 'datetime-short'))
+        );
+    }
+    /**
+     * The number and the unit of a minimum of free space.
+     *
+     * @param string $prefix The start of the IDs and the names.
+     *
+     * @return string
+     */
+    private static function _poolMinFreeInput(string $prefix): string
+    {
+        $options = '';
+        foreach (array_keys(self::POOL_UNITS) as $unit) {
+            $options .= '<option value="' . $unit . '">' . $unit . '</option>';
+        }
+        // Not type="number": a browser gives '' for a text that is no number,
+        // and '' is no minimum.
+        return '<div class="input-group">'
+            . self::makeInput(
+                'form-control',
+                $prefix . 'minfree',
+                '',
+                'text',
+                $prefix . 'minfree',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                'inputmode="decimal"' . self::fogNoField()
+            )
+            . '<select class="form-select" id="' . $prefix . 'unit" name="' . $prefix . 'unit" aria-label="'
+            . \Initiator::e(_('Unit')) . '"' . self::fogNoField() . '>' . $options . '</select>'
+            . '</div><div class="form-text">'
+            . _('With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table.')
+            . '</div>';
+    }
+    /**
+     * A checkbox with its label.
+     *
+     * @param string $id    The ID and the name.
+     * @param string $label The label.
+     *
+     * @return string
+     */
+    private static function _poolCheckbox(string $id, string $label): string
+    {
+        return self::makeInput('form-check-input', $id, '', 'checkbox', $id, '1', false, false, -1, -1, self::fogNoField())
+            . self::makeLabel('form-check-label', $id, $label);
+    }
+    /**
+     * One modal of the Storage Pools tab, with Cancel on the left.
+     *
+     * @param string $id      The ID of the modal.
+     * @param string $title   The title.
+     * @param string $body    The body, as HTML.
+     * @param string $button  The button on the right, as HTML.
+     * @param string $type    The type of makeModal(). It colors that button.
+     *
+     * @return string
+     */
+    private static function _poolModal(string $id, string $title, string $body, string $button, string $type = 'primary'): string
+    {
+        return self::makeModal(
+            $id,
+            '<h4 class="modal-title">' . $title . '</h4>',
+            $body,
+            self::makeButton('', _('Cancel'), 'btn btn-outline-secondary float-start', 'type="button" data-bs-dismiss="modal"')
+            . $button,
+            '',
+            $type
+        );
+    }
+    /**
+     * The modal of "Add storage pool".
+     *
+     * @return string
+     */
+    private static function _poolAddModal(): string
+    {
+        $labelClass = 'col-sm-3 col-form-label';
+        $facts = '';
+        foreach (['type' => _('Filesystem'), 'mount' => _('Mount folder'), 'size' => _('Size')] as $key => $label) {
+            $facts .= '<dt>' . $label . '</dt><dd class="text-break" data-fact="' . $key . '"></dd>';
+        }
+        return self::_poolModal(
+            'storagenode-pool-add-modal',
+            _('Add storage pool'),
+            self::formFields([
+                self::makeLabel($labelClass, 'poolpath', _('Folder')) => '<div class="input-group">' . self::makeInput(
+                    'form-control',
+                    'poolpath',
+                    '/data/images',
+                    'text',
+                    'poolpath',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
+                ) . self::makeButton('storagenode-pool-check', _('Check'), 'btn btn-secondary', 'type="button"')
+                    . '</div><div class="form-text">'
+                    . _('The full path of a folder on this node. Check it first, then add it.')
+                    . '</div>',
+                self::makeLabel($labelClass, 'pooladdminfree', _('Minimum free space')) => self::_poolMinFreeInput('pooladd')
+            ])
+            . '<div aria-live="polite">'
+            . '<dl class="mb-0 d-none" id="storagenode-pool-facts">' . $facts . '</dl>'
+            . '<p class="d-none" id="storagenode-pool-passed">' . _('FOG can use this folder.') . '</p>'
+            . '<ul class="text-danger text-break" id="storagenode-pool-problems"></ul>'
+            . '<div class="d-none" id="storagenode-pool-command"><p>'
+            . _('Use a new or empty folder: the command changes its owner. Mount the disk first. Then run this command on the node, as root, and check the folder again. FOG never runs it from this page.')
+            . '</p>' . self::_poolCommandHtml('') . '</div>'
+            . '</div>'
+            . '<div class="form-check d-none" id="storagenode-pool-shared">'
+            . self::_poolCheckbox('poolshared', _('Use a folder on this disk'))
+            . '</div>',
+            self::makeButton('storagenode-pool-add', _('Add'), 'btn btn-primary float-end', 'type="button" disabled="disabled"')
+        );
+    }
+    /**
+     * The modal of "Edit" in a row.
+     *
+     * @return string
+     */
+    private static function _poolEditModal(): string
+    {
+        return self::_poolModal(
+            'storagenode-pool-edit-modal',
+            _('Edit storage pool'),
+            '<p class="text-break"><strong id="storagenode-pool-path"></strong></p>'
+            . self::formFields([
+                self::makeLabel('col-sm-3 col-form-label', 'pooleditminfree', _('Minimum free space')) => self::_poolMinFreeInput('pooledit')
+            ])
+            . '<div class="form-check">' . self::_poolCheckbox('poolenabled', _('Enabled')) . '</div>'
+            // The script hides it for the own folder of the node: that one stays
+            // exported in any case.
+            . '<div id="storagenode-pool-export-note"><p class="alert alert-warning"'
+            . self::fieldWhen(['poolenabled' => ['unchecked']]) . '>'
+            . _('The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk.')
+            . '</p></div>'
+            . '<div class="form-check">' . self::_poolCheckbox('pooldefault', _('Make this the default pool')) . '</div>'
+            . '<div class="form-text">' . _('New images go here. Images that exist stay where they are.') . '</div>',
+            self::makeButton('storagenode-pool-save', _('Update'), 'btn btn-primary float-end', 'type="button"')
+        );
+    }
+    /**
+     * The modal of "Remove selected".
+     *
+     * @return string
+     */
+    private static function _poolRemoveModal(): string
+    {
+        return self::_poolModal(
+            'storagenode-pool-remove-modal',
+            _('Remove storage pools'),
+            '<p>'
+            . _('FOG stops using this folder and deletes the uploads of captures that were cut off. The other files on the disk stay. The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk.')
+            . '</p><ul class="text-break mb-0" id="storagenode-pool-remove-list" aria-live="polite"></ul>',
+            self::makeButton('storagenode-pool-remove', _('Remove'), 'btn btn-danger float-end', 'type="button"'),
+            'danger'
+        );
+    }
+    /**
+     * Dispatch anchor for sub=poolstate. A GET never does the work.
+     *
+     * @return void
+     */
+    public function poolstate()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Reads the state of the storage pools on the node, at most once a minute,
+     * and answers with the rows of the tab (#3995).
+     *
+     * It takes the ID of the node only. A path in the request is not read.
+     *
+     * @return void
+     */
+    public function poolstatePost()
+    {
+        $this->_poolSub(_('Storage Pool Read Fail'), true, function (int $id): array {
+            return self::_poolsView(StoragePools::readStates($id), (string)$this->obj->get('user'), true);
+        });
+    }
+    /**
+     * Dispatch anchor for sub=poolcheck. A GET never does the work.
+     *
+     * @return void
+     */
+    public function poolcheck()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Says what is wrong with a folder for a new storage pool. It saves nothing.
+     *
+     * The values are plain text, and the script writes them as text.
+     *
+     * @return void
+     */
+    public function poolcheckPost()
+    {
+        $this->_poolSub(_('Storage Pool Check Fail'), true, function (int $id): array {
+            $path = self::_postedPoolPath();
+            $looked = StoragePools::check($id, $path);
+            $facts = $looked['facts'] ?? [];
+            $uuid = (string)($facts['uuid'] ?? '');
+            $isFolder = $looked['needsFolder'] && '' === $looked['inUse'];
+            return [
+                'problems' => array_merge(
+                    array_column($looked['problems'], 'text'),
+                    $looked['needsFolder'] && !$isFolder ? [$looked['inUse']] : []
+                ),
+                'needsShared' => $looked['needsShared'],
+                // The shared disk is a problem in the list that the user can
+                // confirm.
+                'passed' => count($looked['problems']) === (int)$looked['needsShared'],
+                // Never for a folder that cannot be a pool, such as /etc: a
+                // person runs it as root.
+                'command' => $isFolder ? (string)self::_poolCommand($path, (string)$this->obj->get('user')) : '',
+                'type' => trim(($facts['type'] ?? '') . ('' === $uuid ? '' : " ($uuid)")),
+                'mount' => $facts['target'] ?? '',
+                'size' => isset($facts['total']) ? self::formatByteSize($facts['total']) : ''
+            ];
+        });
+    }
+    /**
+     * Dispatch anchor for sub=pooladd. A GET never does the work.
+     *
+     * @return void
+     */
+    public function pooladd()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Adds a storage pool to the node.
+     *
+     * @return void
+     */
+    public function pooladdPost()
+    {
+        $this->_poolSub(_('Storage Pool Add Fail'), false, static function (int $id): array {
+            StoragePools::add(
+                $id,
+                self::_postedPoolPath(),
+                self::_postedMinFree(),
+                '1' === self::rawRequestParam('poolshared')
+            );
+            return ['title' => _('Storage Pool Add Success'), 'msg' => _('Storage pool added.')];
+        });
+    }
+    /**
+     * Dispatch anchor for sub=pooledit. A GET never does the work.
+     *
+     * @return void
+     */
+    public function pooledit()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Changes the minimum, the switch or the default of a storage pool. Only a
+     * value that was posted is changed.
+     *
+     * @return void
+     */
+    public function pooleditPost()
+    {
+        $this->_poolSub(_('Storage Pool Update Fail'), false, static function (int $id): array {
+            $changes = [];
+            if (null !== self::rawRequestParam('minfree')) {
+                $changes['minFree'] = self::_postedMinFree();
+            }
+            // Any other text goes on as it is, and edit() refuses it.
+            foreach (['enabled', 'default'] as $key) {
+                $value = self::rawRequestParam($key);
+                if (null !== $value) {
+                    $changes[$key] = ['0' => false, '1' => true][$value] ?? $value;
+                }
+            }
+            $row = StoragePools::edit($id, (int)self::rawRequestParam('pool'), $changes);
+            return array_filter([
+                'title' => _('Storage Pool Update Success'),
+                'msg' => _('Storage pool updated.'),
+                'warning' => $row['notice']
+            ]);
+        });
+    }
+    /**
+     * Dispatch anchor for sub=poolremove. A GET never does the work.
+     *
+     * @return void
+     */
+    public function poolremove()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Removes one storage pool. The files on the disk stay, except the uploads
+     * of captures that were cut off.
+     *
+     * @return void
+     */
+    public function poolremovePost()
+    {
+        $this->_poolSub(_('Storage Pool Remove Fail'), false, static function (int $id): array {
+            return array_filter([
+                'title' => _('Storage Pool Remove Success'),
+                'msg' => _('Storage pool removed.'),
+                'warning' => StoragePools::remove($id, (int)self::rawRequestParam('pool'))
+            ]);
+        });
+    }
+    /**
+     * Runs one of the pool subs and answers with JSON.
+     *
+     * The sub takes storagenode.edit. StoragePools asks for the permission of
+     * the call itself, and for the scope of the node.
+     *
+     * @param string   $failTitle The title of a refusal.
+     * @param bool     $isRead    True for a call that waits for the node and
+     *                            changes nothing.
+     * @param callable $work      Gets the ID of the node. Returns the answer.
+     *
+     * @return void
+     */
+    private function _poolSub(string $failTitle, bool $isRead, callable $work): void
+    {
+        // See readpinPost(): a GET must not reach the handler.
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        // A node can answer late, and every other page of this user waits for a
+        // session that is open.
+        if ($isRead && PHP_SESSION_ACTIVE === session_status()) {
+            session_write_close();
+        }
+        try {
+            $body = $work((int)$this->obj->get('id'));
+        } catch (\Exception $e) {
+            self::sendFail($e, $failTitle);
+        }
+        static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode($body));
+    }
+    /**
+     * The folder that was posted.
+     *
+     * @return string
+     */
+    private static function _postedPoolPath(): string
+    {
+        return trim((string)self::rawRequestParam('poolpath', ''));
+    }
+    /**
+     * The minimum of free space that was posted, in bytes. Empty is 0.
+     *
+     * @throws \RuntimeException code 400
+     *
+     * @return int
+     */
+    private static function _postedMinFree(): int
+    {
+        $number = trim((string)self::rawRequestParam('minfree', ''));
+        if ('' === $number) {
+            return 0;
+        }
+        $unit = self::POOL_UNITS[(string)self::rawRequestParam('unit', '')] ?? null;
+        $bytes = null !== $unit && 1 === preg_match('/\A\d{1,15}(?:\.\d{1,15})?\z/', $number)
+            ? round((float)$number * $unit)
+            : INF;
+        // (float)PHP_INT_MAX is one more than the largest integer.
+        if ($bytes >= (float)PHP_INT_MAX) {
+            throw new \RuntimeException(
+                _('Enter the minimum free space as a number, for example 50 or 1.5. The largest one is 8388607 TB.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return (int)$bytes;
     }
     /**
      * Actually store the edits.
@@ -2405,7 +3513,8 @@ class StorageNodeManagement extends FOGPage
      *
      * The button shows only for a pending key, and it posts the fingerprint
      * shown, so a key that arrives after the page was drawn is not approved
-     * by mistake.
+     * by mistake. When the node has reported SSH host keys, only a user with
+     * full access gets it: see approvekeyPost().
      *
      * @return string
      */
@@ -2415,7 +3524,7 @@ class StorageNodeManagement extends FOGPage
             $key = NodeIdentity::stateOf((int)$this->obj->get('id'));
         } catch (\Throwable $e) {
             // A key table that cannot be read must not blank the whole tab.
-            $key = ['state' => 'none', 'fingerprint' => '', 'pending' => ''];
+            $key = ['state' => 'none', 'fingerprint' => '', 'pending' => '', 'hasHostKeys' => false];
         }
         $text = [
             'none' => _('Not enrolled'),
@@ -2427,13 +3536,15 @@ class StorageNodeManagement extends FOGPage
             . '<div class="d-flex align-items-center gap-2 mt-1">'
             . '<code class="text-break' . ('pending' === $key['state'] ? '' : ' d-none')
             . '" id="reportKeyPending">' . \Initiator::e($key['pending']) . '</code>'
-            . self::makeButton(
-                'approve-report-key',
-                _('Approve pending key'),
-                'btn btn-primary' . ('pending' === $key['state'] ? '' : ' d-none'),
-                'type="button" data-fingerprint="' . \Initiator::e($key['pending'])
-                . '" data-enrolled="' . \Initiator::e(_('Enrolled')) . '"'
-            )
+            . ('pending' === $key['state'] && $key['hasHostKeys'] && !Authorization::can('*')
+                ? '<span>' . _('A user with full access can approve this key.') . '</span>'
+                : self::makeButton(
+                    'approve-report-key',
+                    _('Approve pending key'),
+                    'btn btn-primary' . ('pending' === $key['state'] ? '' : ' d-none'),
+                    'type="button" data-fingerprint="' . \Initiator::e($key['pending'])
+                    . '" data-enrolled="' . \Initiator::e(_('Enrolled')) . '"'
+                ))
             . '</div>';
     }
 
@@ -2452,6 +3563,9 @@ class StorageNodeManagement extends FOGPage
      * fingerprint is the one that waits now.
      *
      * The sub takes storagenode.edit on a POST (Authorization::_subToAction).
+     * When the node has reported SSH host keys, the approval takes full access,
+     * like accepthostkeyPost(): it empties these keys and deletes the saved ones
+     * beside them. So it decides which server gets the storage password next.
      *
      * @return void
      */
@@ -2463,9 +3577,19 @@ class StorageNodeManagement extends FOGPage
         header('Content-type: application/json');
         try {
             $posted = (string)self::rawRequestParam('fingerprint', '');
-            if (!NodeIdentity::isFingerprint($posted)
-                || !NodeIdentity::approvePending((int)$this->obj->get('id'), $posted)
-            ) {
+            $isApproved = NodeIdentity::isFingerprint($posted)
+                && self::$DB->transaction(function () use ($posted): bool {
+                    $id = (int)$this->obj->get('id');
+                    // The lock keeps a report out until the approval is done.
+                    if (SshKnownKeys::lockReports([$id])) {
+                        Authorization::assertPermission(
+                            '*',
+                            _('Only a user with full access can approve this key, because the node reported its SSH host keys.')
+                        );
+                    }
+                    return NodeIdentity::approvePending($id, $posted);
+                });
+            if (!$isApproved) {
                 throw new \Exception(
                     _('No such key is waiting for approval. Nothing was changed.'),
                     HTTPResponseCodes::HTTP_CONFLICT
@@ -2489,6 +3613,232 @@ class StorageNodeManagement extends FOGPage
                 ]
             )
         );
+    }
+
+    /**
+     * The SSH Host Key row of the edit form: where the key that FOG expects
+     * comes from, the keys that it saved itself, with a Remove button for each
+     * one beside reported keys, and each key that FOG refused or that a report
+     * offered, with its Accept button (ADR 0070).
+     *
+     * @return string
+     */
+    private function _sshHostKeyHtml(): string
+    {
+        try {
+            $key = SshKnownKeys::ofNode((int)$this->obj->get('id'));
+        } catch (\Throwable $e) {
+            // Like _reportKeyHtml(): the tab must not go blank.
+            $key = ['state' => 'unknown', 'since' => 0, 'key' => '', 'accepted' => [], 'offers' => []];
+        }
+        $time = static function (int $at): string {
+            return (string)self::formatTime('@' . $at, self::displayFormat('datetime'));
+        };
+        $text = [
+            'reported' => _('Reported by the node'),
+            'known' => sprintf(_('Remembered since %s'), $time($key['since'])),
+            'none' => _('Not seen yet'),
+            'unknown' => _('The saved SSH host keys cannot be read.')
+        ][$key['state']];
+        $html = '<span id="sshHostKeyState" data-state="' . $key['state'] . '">' . \Initiator::e($text) . '</span>'
+            . ('' === $key['key'] ? '' : '<br><code class="text-break">' . \Initiator::e($key['key']) . '</code>');
+        foreach ($key['accepted'] as $n => $accepted) {
+            $html .= '<div class="clearfix mt-2">'
+                . \Initiator::e(
+                    '' === $accepted['node']
+                    ? sprintf(_('Saved key for %s'), $accepted['address'])
+                    : sprintf(_('Saved key on %1$s for %2$s'), $accepted['node'], $accepted['address'])
+                )
+                . '<br><code class="d-block text-break mb-1">' . \Initiator::e($accepted['key']) . '</code>'
+                . ($accepted['removable'] && Authorization::can('*') ? self::makeButton(
+                    'remove-ssh-host-key-' . $n . '-save',
+                    _('Remove saved key'),
+                    'btn btn-danger float-start remove-ssh-host-key',
+                    'type="button" data-row="' . $accepted['id'] . '" data-key="' . \Initiator::e($accepted['key']) . '"'
+                ) : '')
+                . '</div>';
+        }
+        // The name that sshd gives the file of each key type.
+        $files = [
+            'ssh-ed25519' => 'ed25519',
+            'ssh-rsa' => 'rsa',
+            'ecdsa-sha2-nistp256' => 'ecdsa',
+            'ecdsa-sha2-nistp384' => 'ecdsa',
+            'ecdsa-sha2-nistp521' => 'ecdsa',
+            'ssh-dss' => 'dsa',
+        ];
+        foreach ($key['offers'] as $n => $offer) {
+            $html .= '<div class="alert alert-warning mt-1 mb-0 clearfix" role="alert"><p>'
+                . \Initiator::e(sprintf(
+                    _('FOG got a new SSH host key for %s. FOG does not sign in to a server with the new key before a user accepts it.'),
+                    $offer['address']
+                ))
+                . '</p><dl>'
+                . ('' === $offer['key'] ? '' : '<dt>' . _('Saved key') . '</dt><dd><code class="text-break">'
+                . \Initiator::e($offer['key'] . ' (' . $offer['type'] . ')') . '</code><br>'
+                . \Initiator::e($time($offer['since'])) . '</dd>')
+                . '<dt>' . _('New key') . '</dt><dd><code class="text-break">'
+                . \Initiator::e($offer['newKey'] . ' (' . $offer['newType'] . ')') . '</code><br>'
+                . \Initiator::e($time($offer['newSince'])) . '</dd></dl><p>'
+                . sprintf(
+                    \Initiator::e(_('Run this command on the server itself: %s. Compare its output with the new key above. If they differ, or if nobody replaced or reset this server, do not accept the key: another machine may answer at this address.')),
+                    // ssh-keygen shows SHA-256 when nobody asks for another hash.
+                    '<code class="text-break">ssh-keygen ' . (0 === strpos($offer['newKey'], 'SHA1:') ? '-E sha1 ' : '')
+                    . '-lf /etc/ssh/ssh_host_'
+                    . \Initiator::e($files[$offer['newType']] ?? $offer['newType']) . '_key.pub</code>'
+                ) . '</p>'
+                // The key decides which server gets the storage password, as
+                // the address does (StorageNode::FULL_ACCESS_FIELDS).
+                . (Authorization::can('*') ? self::makeButton(
+                    'accept-ssh-host-key-' . $n . '-save',
+                    _('Accept new key'),
+                    'btn btn-primary float-end accept-ssh-host-key',
+                    'type="button" data-key="' . \Initiator::e($offer['newKey']) . '"'
+                ) : '<p class="mb-0">' . _('A user with full access can accept the new key.') . '</p>')
+                . '</div>';
+        }
+        return $html;
+    }
+
+    /**
+     * Dispatch anchor for sub=accepthostkey. A GET never does the work.
+     *
+     * @return void
+     */
+    public function accepthostkey()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Accepts the SSH host key that the page showed, in place of the
+     * remembered one or beside the reported ones (ADR 0070).
+     *
+     * The sub takes storagenode.edit on a POST (Authorization::_subToAction),
+     * and the accept itself takes full access, like a change of the address: it
+     * decides which server gets the storage password. It is no API action, like
+     * approvekey and confirmpin: the safety is a person who compares the key
+     * with the server.
+     *
+     * @return void
+     */
+    public function accepthostkeyPost()
+    {
+        // See readpinPost(): a GET must not reach the handler.
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            Authorization::assertPermission(
+                '*',
+                _('Only a user with full access can accept the SSH host key of a storage node.')
+            );
+            $posted = (string)self::rawRequestParam('key', '');
+            $this->_changeHostKey(
+                static function (int $id) use ($posted): ?string {
+                    return SshKnownKeys::accept($id, $posted);
+                },
+                _('The server does not show this key any more, or the key was accepted already. Nothing was changed. Load the page again.')
+            );
+        } catch (\Exception $e) {
+            self::sendFail($e, _('SSH Host Key Accept Fail'));
+        }
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(
+                [
+                    'msg' => _('FOG signs in to this server with the new key from now on.'),
+                    'title' => _('SSH Host Key Accept Success')
+                ]
+            )
+        );
+    }
+
+    /**
+     * Dispatch anchor for sub=removehostkey. A GET never does the work.
+     *
+     * @return void
+     */
+    public function removehostkey()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Removes a saved SSH host key that counts beside the reported keys
+     * (ADR 0070). It has the gates of accepthostkeyPost(), and no API action.
+     *
+     * @return void
+     */
+    public function removehostkeyPost()
+    {
+        // See readpinPost(): a GET must not reach the handler.
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            Authorization::assertPermission(
+                '*',
+                _('Only a user with full access can remove the SSH host key of a storage node.')
+            );
+            $row = (int)self::rawRequestParam('row', '0');
+            $posted = (string)self::rawRequestParam('key', '');
+            $this->_changeHostKey(
+                static function (int $id) use ($row, $posted): ?string {
+                    return SshKnownKeys::remove($id, $row, $posted);
+                },
+                _('This key is not saved any more, or the keys that this node reported do not count at this address. Nothing was changed. Load the page again.')
+            );
+        } catch (\Exception $e) {
+            self::sendFail($e, _('SSH Host Key Remove Fail'));
+        }
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(
+                [
+                    'msg' => _('The saved key does not count at this address any more.'),
+                    'title' => _('SSH Host Key Remove Success')
+                ]
+            )
+        );
+    }
+
+    /**
+     * Changes a saved SSH host key and writes the audit row, in one
+     * transaction: no change without its audit row.
+     *
+     * @param callable $change   fn(int $id): ?string, the text for the audit
+     *                           log, null when there was nothing to change
+     * @param string   $conflict What the user reads then.
+     *
+     * @throws \Exception when nothing was changed
+     *
+     * @return void
+     */
+    private function _changeHostKey(callable $change, string $conflict): void
+    {
+        self::$DB->transaction(function () use ($change, $conflict): void {
+            $id = (int)$this->obj->get('id');
+            $text = $change($id);
+            if (null === $text) {
+                throw new \Exception($conflict, HTTPResponseCodes::HTTP_CONFLICT);
+            }
+            $audit = Audit::recordAside(
+                [
+                    'type' => 'storagenode.sshhostkey',
+                    'subjectType' => 'storagenode',
+                    'subjectID' => $id,
+                    'subjectLabel' => (string)$this->obj->get('name'),
+                    'permission' => '*',
+                    'outcome' => Audit::ALLOWED,
+                    'renderable' => 1,
+                    'text' => $text
+                ]
+            );
+            if (!$audit) {
+                throw new \Exception(_('The audit log could not be written. Nothing was changed.'));
+            }
+        });
     }
 
     /**
@@ -2557,7 +3907,8 @@ class StorageNodeManagement extends FOGPage
 
     /**
      * The two modals of the node key controls: one confirm, with a title,
-     * a body and a button for each action (regenerate, remove, set), and
+     * a body and a button for each action (regenerate, remove, set, and
+     * hostkey, which removes a saved SSH host key), and
      * the one that shows a regenerated key once. The JS shows the parts
      * that carry the action's data-action. Built like the delete confirm
      * (danger type, Cancel on the left).
@@ -2601,7 +3952,11 @@ class StorageNodeManagement extends FOGPage
         $actions = [
             'regenerate' => [_('Regenerate the node key'), $newKeyBody],
             'remove' => [_('Remove the node key'), $removeBody],
-            'set' => [_('Change the node key'), $newKeyBody]
+            'set' => [_('Change the node key'), $newKeyBody],
+            'hostkey' => [
+                _('Remove saved key'),
+                \Initiator::e(_('FOG then refuses a server that has only this key at this address. The keys that the node reported still count. If the server answers there again, you can accept its key again on this page.'))
+            ]
         ];
         $header = '';
         $body = '';

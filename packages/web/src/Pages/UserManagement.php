@@ -1088,27 +1088,19 @@ class UserManagement extends FOGPage
                 'btn btn-danger float-start'
             );
         }
-        $buttons .= '<div class="btn-group float-end">';
         if ($mayEdit) {
-            $buttons .= self::makeButton(
-                'apitoken-disable-selected',
-                _('Disable selected'),
-                'btn btn-secondary'
-            );
-            $buttons .= self::makeButton(
-                'apitoken-enable-selected',
-                _('Enable selected'),
-                'btn btn-secondary'
-            );
+            $buttons .= self::makeActionGroup([
+                ['id' => 'apitoken-enable-selected', 'text' => _('Enable selected')],
+                ['id' => 'apitoken-disable-selected', 'text' => _('Disable selected')]
+            ], 'left');
         }
         if ($mayCreate) {
             $buttons .= self::makeButton(
                 'issuetoken',
                 _('Issue Token'),
-                'btn btn-primary'
+                'btn btn-primary float-end'
             );
         }
-        $buttons .= '</div>';
 
         $table = '<table id="user-apitoken-table" '
             . 'class="display table table-bordered table-striped">';
@@ -1243,12 +1235,12 @@ class UserManagement extends FOGPage
             );
         }
 
-        echo '<div class="card mt-3">';
+        echo '<div class="card">';
         echo '<div class="card-header">' . _('Bearer API Tokens') . '</div>';
         echo '<div class="card-body">';
         echo $body;
         echo $table;
-        echo '<div class="btn-actionbox">' . $buttons . '</div>';
+        echo self::actionBox($buttons);
         echo '</div>';
         echo '</div>';
         echo $modals;
@@ -1299,32 +1291,25 @@ class UserManagement extends FOGPage
                 'btn btn-danger float-start'
             );
         }
-        $buttons .= '<div class="btn-group float-end">';
         if ($mayEdit) {
-            $buttons .= self::makeButton(
-                'oauthclient-disable-selected',
-                _('Disable selected'),
-                'btn btn-secondary'
-            );
-            $buttons .= self::makeButton(
-                'oauthclient-enable-selected',
-                _('Enable selected'),
-                'btn btn-secondary'
-            );
+            // Amber: the old secret stops working at once.
             $buttons .= self::makeButton(
                 'oauthclient-rotate-selected',
                 _('Rotate secret'),
-                'btn btn-secondary'
+                'btn btn-warning float-start'
             );
+            $buttons .= self::makeActionGroup([
+                ['id' => 'oauthclient-enable-selected', 'text' => _('Enable selected')],
+                ['id' => 'oauthclient-disable-selected', 'text' => _('Disable selected')]
+            ], 'left');
         }
         if ($mayCreate) {
             $buttons .= self::makeButton(
                 'oauthclient-create',
                 _('Create Client'),
-                'btn btn-primary'
+                'btn btn-primary float-end'
             );
         }
-        $buttons .= '</div>';
 
         $table = '<table id="user-oauthclient-table" '
             . 'class="display table table-bordered table-striped">';
@@ -1513,12 +1498,12 @@ class UserManagement extends FOGPage
             );
         }
 
-        echo '<div class="card mt-3">';
+        echo '<div class="card">';
         echo '<div class="card-header">' . _('OAuth Clients') . '</div>';
         echo '<div class="card-body">';
         echo $body;
         echo $table;
-        echo '<div class="btn-actionbox">' . $buttons . '</div>';
+        echo self::actionBox($buttons);
         echo '</div>';
         echo '</div>';
         echo $modals;
@@ -2333,7 +2318,7 @@ class UserManagement extends FOGPage
             : false;
         $refusal = TokenIssueForm::refusal($token);
         if (null !== $refusal) {
-            // The backstop of generate() is a 403, the other refusals a 400.
+            // Not one status for all: see refusalCode().
             $this->_jsonExit(
                 TokenIssueForm::refusalCode($token),
                 [

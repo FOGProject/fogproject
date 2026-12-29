@@ -27,6 +27,7 @@ use FOG\Managers\ImageRestoreManager;
 use FOG\Managers\RemoteImageManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Service\FileDeleter;
 use FOG\Service\ImageVerify;
 
 /**
@@ -612,7 +613,7 @@ class ImageEngineChange extends FOGBase
                 ? $found['what']
                 : _('FOG cannot check a storage node that you cannot see. Ask an administrator.');
         } elseif (!$named) {
-            $text = self::_hiddenDataText();
+            $text = self::hiddenDataText();
         } elseif ('copy_inside' === $found['code']) {
             $text = sprintf(
                 _('%1$s on the storage node %2$s holds a kept copy of another image. Move that copy out first.'),
@@ -629,7 +630,7 @@ class ImageEngineChange extends FOGBase
             $text = self::_neededText($found['what'], $name);
         } else {
             $text = sprintf(
-                _('This image has data: %1$s on the storage node %2$s. FOG does not delete it. Capture into a new image with the other engine instead.'),
+                _('This image has data: %1$s on the storage node %2$s.'),
                 $found['what'],
                 $name
             );
@@ -682,7 +683,7 @@ class ImageEngineChange extends FOGBase
             _('Image verification is turned off, and it deletes archived generations. Turn it on in FOG Settings first.')
         );
         foreach ($generations as $row) {
-            $add(!self::mayNameNode($row['nodeID']), 'data', self::_hiddenDataText());
+            $add(!self::mayNameNode($row['nodeID']), 'data', self::hiddenDataText());
             $add(
                 'pending' === $row['state'],
                 'generation_pending',
@@ -712,7 +713,12 @@ class ImageEngineChange extends FOGBase
             $Node = $survey['nodes'][$found['nodeID']]['node'];
             $name = (string)$Node->get('name');
             // First: the text for 'pool' has the admin delete the folder.
-            $isNeeded = '' !== self::userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds);
+            try {
+                $isNeeded = '' !== self::userOf($Image, $Node, $found['store'], $found['folder'], $binNeeds);
+            } catch (\DomainException $e) {
+                $add(true, 'unknown', self::_unsure($name, $found['folder'], $e)['what']);
+                continue;
+            }
             $add($isNeeded, 'needed', self::_neededText($found['folder'], $name));
             // FileDeleter::deleteOnNode() knows only this path.
             if ($found['store'] !== self::_root((string)$Node->get('ftppath'))) {
@@ -742,7 +748,7 @@ class ImageEngineChange extends FOGBase
     /**
      * Who needs a folder on a storage node, this image aside. It is the
      * question of FileDeleter::deleteOnNode(), for each record and pool of the
-     * machine too.
+     * machine too, and for a path that overlaps it on any storage node (#4176).
      *
      * @param Image       $Image    The image.
      * @param StorageNode $Node     The node.
@@ -779,9 +785,11 @@ class ImageEngineChange extends FOGBase
         if (null !== $other) {
             return $other['deleted'] ? 'deleted' : 'image';
         }
-        return null === RecycleBin::itemNeedingAt('image', $path, $groupID, $address, $store, $binNeeds)
-            ? ''
-            : 'deleted';
+        if (null !== RecycleBin::itemNeedingAt('image', $path, $groupID, $address, $store, $binNeeds)) {
+            return 'deleted';
+        }
+        $other = FileDeleter::userAnywhere('image', $path, $imageID, $binNeeds);
+        return null === $other ? '' : ($other['deleted'] ? 'deleted' : 'image');
     }
     /**
      * The text for an archived generation that a deploy uses.
@@ -814,7 +822,7 @@ class ImageEngineChange extends FOGBase
     private static function _neededText(string $folder, string $name): string
     {
         return sprintf(
-            _('Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s.'),
+            _('Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s. FOG also counts a path of another storage node, because two storage nodes can use the same folder.'),
             $folder,
             $name
         );
@@ -822,9 +830,11 @@ class ImageEngineChange extends FOGBase
     /**
      * The text for data on a node that the user may not see.
      *
+     * @internal
+     *
      * @return string
      */
-    private static function _hiddenDataText(): string
+    public static function hiddenDataText(): string
     {
         return _('This image has data on a storage node that you cannot see. Ask an administrator.');
     }
@@ -869,7 +879,7 @@ class ImageEngineChange extends FOGBase
                 return $silent;
             }
             if (!$Node->sftpConnect(self::$FOGSSH)) {
-                self::_log($name, 'SSH or SFTP failed at: ' . self::$FOGSSH->lastFailure());
+                self::_log($name, self::$FOGSSH->failureText('SSH or SFTP failed at: ' . self::$FOGSSH->lastFailure()));
                 return $silent;
             }
             $answer = [];
@@ -1061,6 +1071,9 @@ class ImageEngineChange extends FOGBase
             foreach ($folders as $folder) {
                 try {
                     $code = $codeOf($folder);
+                } catch (\DomainException $e) {
+                    $copies[] = self::_unsure((string)$Node->get('name'), $folder, $e);
+                    continue;
                 } catch (\Exception $e) {
                     $copies[] = self::_unreadable((string)$Node->get('name'), $folder, $e->getMessage());
                     continue;
@@ -1087,6 +1100,29 @@ class ImageEngineChange extends FOGBase
         return [
             'code' => 'unknown',
             'what' => sprintf(_('FOG cannot read %1$s on the storage node %2$s. Check its permissions.'), $what, $name)
+        ];
+    }
+    /**
+     * The finding for a folder that a storage node record needs, when nobody
+     * can tell whether that record is the same machine (#3882). Only the log
+     * names the record: the user may not be allowed to see it.
+     *
+     * @param string           $name The name of the node.
+     * @param string           $what The folder.
+     * @param \DomainException $e    From StoragePaths::folderNeededBy().
+     *
+     * @return array 'code' and 'what'
+     */
+    private static function _unsure(string $name, string $what, \DomainException $e): array
+    {
+        self::_log($name, "$what: " . $e->getMessage());
+        return [
+            'code' => 'unknown',
+            'what' => sprintf(
+                _('FOG cannot tell whether another storage node is the same machine as %2$s and still needs %1$s. The FOG log names that storage node. Correct its address first.'),
+                $what,
+                $name
+            )
         ];
     }
     /**
@@ -1300,7 +1336,7 @@ class ImageEngineChange extends FOGBase
     }
     /**
      * The fields that belong to the files or to the engine, as a new image
-     * has them.
+     * has them. wimFastStartupOff is not here: both engines use it (#4014).
      *
      * @param int $generation The new generation.
      *
@@ -1316,7 +1352,6 @@ class ImageEngineChange extends FOGBase
             'cleanBootEntries' => 0,
             'wimCompress' => ImagingEngine::WIM_COMPRESS_DEFAULT,
             'wimRecovery' => 0,
-            'wimFastStartupOff' => 0,
             'wimIndex' => 1,
             'wimAppliedBytes' => 0,
             'size' => '',
