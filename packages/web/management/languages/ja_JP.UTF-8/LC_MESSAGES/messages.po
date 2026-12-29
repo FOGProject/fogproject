@@ -3752,6 +3752,7 @@ msgid "An untrusted port can expose FOG to that network."
 msgstr ""
 
 #. translators: %d is a count of report lines
+#. translators: %d is a count of report lines that are not shown
 #, php-format
 msgid "And %d more: see the PHP error log."
 msgstr ""
@@ -13365,6 +13366,10 @@ msgstr "MAC アドレスの形式が無効です"
 
 msgid "MAC Update Fail"
 msgstr "MAC アドレスの更新に失敗しました"
+
+#, fuzzy
+msgid "MAC address"
+msgstr "MAC アドレス"
 
 #, fuzzy
 msgid "MAC addresses"
@@ -29146,6 +29151,10 @@ msgstr "到達できません"
 msgid "Unregistered"
 msgstr "登録済み"
 
+#, fuzzy
+msgid "Unregistered hosts"
+msgstr "登録済みホスト"
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr "安全でないホスト名が入力されました。再試行してください: %s"
@@ -30886,6 +30895,10 @@ msgstr "パスワードを表示"
 msgid "a rule matches"
 msgstr "グループ別の一致結果。"
 
+#, fuzzy
+msgid "a saved link"
+msgstr "プラグインの保存に失敗しました"
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr "サービスアカウント: API トークンを保持できますが、この画面にはサインインできません"
 
@@ -31629,6 +31642,10 @@ msgstr "指定できる値は off、pinned、latest のいずれかです"
 msgid "must be specified"
 msgstr "指定する必要があります"
 
+#, fuzzy
+msgid "name"
+msgstr "名前を変更"
+
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr ""
 
@@ -31818,6 +31835,10 @@ msgstr "ロケーションにはグループが必要です"
 
 msgid "owner may no longer receive this event"
 msgstr ""
+
+#, fuzzy
+msgid "path"
+msgstr "FTP パス"
 
 msgid "per host"
 msgstr "ホストごと"
@@ -32288,6 +32309,10 @@ msgstr "ユーザーのログインに失敗しました"
 
 msgid "user successfully logged in"
 msgstr "ユーザーがログインしました"
+
+#, fuzzy
+msgid "value"
+msgstr "値"
 
 msgid "value is not in the required range"
 msgstr "値が必要な範囲内にありません"
@@ -33255,9 +33280,6 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 
 #~ msgid "Failed to destroy Storage Node"
 #~ msgstr "ストレージノードの削除に失敗しました"
-
-#~ msgid "Failed to save plugin"
-#~ msgstr "プラグインの保存に失敗しました"
 
 #~ msgid "Failed to update Session"
 #~ msgstr "セッションの更新に失敗しました"
@@ -34575,9 +34597,6 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 
 #~ msgid "Removing this role would leave no user with administrator access."
 #~ msgstr "このロールを削除すると、管理者権限を持つユーザーがいなくなります。"
-
-#~ msgid "Rename"
-#~ msgstr "名前を変更"
 
 #~ msgid "Rename the manufacturer"
 #~ msgstr "製造元の名前を変更"

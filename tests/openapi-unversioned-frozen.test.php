@@ -52,7 +52,7 @@ $json = (string)json_encode(\FOG\Router\OpenAPI::document(false));
 if ('--capture' === ($argv[1] ?? '')) {
     file_put_contents($fixture, gzencode($json, 9));
     echo 'captured ' . strlen($json) . " bytes\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 /**

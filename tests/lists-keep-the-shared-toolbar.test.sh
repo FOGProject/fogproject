@@ -187,12 +187,14 @@ const openFiles = (role, saved) => {
     }
     check('Images: a filter on ' + column + ', ' + condition + ' ' + value, [want, []], [one.names(), one.errors]);
   }));
+  // Not a fixed wait: a table saves and shows a layout only when it is ready.
   p = openImages();
-  await settle();
+  await fog.ready(p.win);
   p.table.column(2).visible(false);
-  await settle();
+  await fog.ready(p.win);
+  check('Images: the page stores the layout', true, !!p.stored);
   p = openImages(p.stored);
-  await settle();
+  await fog.ready(p.win);
   check('Images: a hidden column is hidden when the page opens again',
     ['Image', 'Architecture', 'Captured', 'Hosts assigned'], p.headings());
 

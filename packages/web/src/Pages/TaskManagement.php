@@ -357,6 +357,8 @@ class TaskManagement extends FOGPage
         }
         echo '<input type="hidden" id="task-initial-tab" value="'
             . $initialTab
+            . '" data-unregistered-heading="'
+            . \Initiator::e(_('Unregistered hosts'))
             . '"/>';
     }
     /**

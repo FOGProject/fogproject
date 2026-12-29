@@ -2130,6 +2130,14 @@ class User extends FOGController
                     unset($this->databaseFields['apiOffBy']);
                 }
                 $this->assertAssignable($row['api'] ?? null);
+                if ($bySignIn && null !== $row && $row['api'] !== self::_flag($this->get('api'))) {
+                    if ($whole) {
+                        // The change rows need the old values too, when a new
+                        // object has the name of this account.
+                        $this->original = $row + $this->original;
+                    }
+                    return $this->_saveSignInApi($id);
+                }
                 return parent::save();
             });
         } catch (\PDOException $e) {
@@ -2142,6 +2150,43 @@ class User extends FOGController
             return false;
         } finally {
             $this->databaseFields = $fields;
+        }
+    }
+    /**
+     * Writes the row of an account whose API access a sign-in changes, with an
+     * audit row for the change rows to attach to: a sign-in has none yet.
+     *
+     * A failure to store the audit row does not stop the sign-in.
+     *
+     * @param int $id the account
+     *
+     * @throws \Throwable as parent::save(); the rollback removes the audit row
+     *
+     * @return bool|object false when the write failed
+     */
+    private function _saveSignInApi($id)
+    {
+        $name = (string)$this->get('name');
+        $header = Audit::current();
+        $audit = Audit::record(
+            [
+                'type' => Audit::USER_API_SIGN_IN,
+                'outcome' => Audit::ALLOWED,
+                'subjectType' => 'user',
+                'subjectID' => $id,
+                'subjectLabel' => $name,
+                'createdBy' => $name,
+                'renderable' => 1
+            ]
+        );
+        try {
+            $saved = parent::save();
+            if (!$saved && $audit) {
+                Audit::markOutcome(Audit::FAILED);
+            }
+            return $saved;
+        } finally {
+            Audit::restoreCurrent($header);
         }
     }
     /**

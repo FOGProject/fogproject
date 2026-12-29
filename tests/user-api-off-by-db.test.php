@@ -15,6 +15,7 @@
  *   orders, and inside a transaction that has read the row before;
  * - a read that fails, a save that is refused, and a database that has not
  *   run the step yet;
+ * - the audit row of a sign-in that changes API access (#4384);
  * - the two texts of the API tab, and the warning after a turn-on.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
@@ -25,6 +26,7 @@
  * Exit status 0 = pass or skip, 1 = fail.
  */
 
+use FOG\Audit\Audit;
 use FOG\Db\DatabaseManager;
 use FOG\Items\User;
 
@@ -286,6 +288,137 @@ $user->set('disabled', 'maybe');
 $threw = $throws([$user, 'save']);
 $user->set('disabled', 0)->save();
 $t->check("the mark lasts for one save, also a refused one ($threw), got " . $state(), '' !== $threw && 'off/' === $state());
+
+// --- the audit row of a sign-in (#4384) ----------------------------------------
+$last = static function () use ($count) {
+    return $count('SELECT COALESCE(MAX(`alID`), 0) FROM `auditLog`');
+};
+// The user.api.signin rows after a row, each with its change rows.
+$signIns = static function ($after) use ($pdo) {
+    $found = [];
+    $rows = $pdo->query("SELECT * FROM `auditLog` WHERE `alType` = 'user.api.signin' AND `alID` > $after ORDER BY `alID`");
+    foreach ($rows->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+        $changes = $pdo->query(
+            'SELECT `acField`, `acOldValue`, `acNewValue` FROM `auditChange` WHERE `acAuditID` = '
+            . (int)$row['alID'] . ' ORDER BY `acField`'
+        );
+        $found[] = [
+            implode(' ', [
+                $row['alOutcome'], $row['alSubjectType'], $row['alSubjectID'],
+                $row['alSubjectLabel'], $row['alCreatedBy'], $row['alRenderable']
+            ]),
+            array_map(static function ($change) {
+                return implode('|', $change);
+            }, $changes->fetchAll(\PDO::FETCH_NUM))
+        ];
+    }
+    return $found;
+};
+$audited = static function ($label, array $want, $after) use ($t, $signIns) {
+    $got = $signIns($after);
+    $t->check("audit: $label, got " . json_encode($got), $want === $got);
+};
+$allowed = 'allowed user 40 kim kim 1';
+Audit::restoreCurrent(null);
+$put(1, '');
+$after = $last();
+(new User(40))->directoryApi(false, true);
+$audited('an off by a sign-in', [[$allowed, ['api|1|0', 'apiOffBy||signin']]], $after);
+$after = $last();
+(new User(40))->directoryApi(true, true);
+$audited('an on by a sign-in', [[$allowed, ['api|0|1', 'apiOffBy|signin|']]], $after);
+$after = $last();
+(new User(40))->directoryApi(true, true);
+$user = new User(40);
+$user->startDirectoryApi(true);
+$user->set('display', 'same api')->save();
+$audited('a sign-in that changes no api', [], $after);
+$t->check('audit: a sign-in leaves no header', null === Audit::current());
+(new User(40))->set('api', 0)->save();
+$audited('an administrator is no sign-in', [], $after);
+
+// The other path, with one more column in the save.
+$put(1, '');
+$after = $last();
+$user = new User(40);
+$user->endDirectoryApi();
+$user->set('display', 'shown')->save();
+$audited(
+    'endDirectoryApi() and save()',
+    [[$allowed, ['api|1|0', 'apiOffBy||signin', 'display|same api|shown']]],
+    $after
+);
+// A new object with the name of an account writes that account.
+$after = $last();
+$user = (new User())->set('name', 'kim')->set('password', 'x')->set('authsource', 'ldap');
+$user->startDirectoryApi(true);
+$user->save();
+$got = $signIns($after);
+$t->check(
+    'audit: a taken name has the old value of the account, got ' . json_encode($got),
+    1 === count($got) && $allowed === $got[0][0]
+        && in_array('api|0|1', $got[0][1], true) && in_array('apiOffBy|signin|', $got[0][1], true)
+);
+
+// The header of the request stays the header.
+$header = Audit::record(['type' => 'test.header']);
+$headerID = $last();
+$put(1, '');
+(new User(40))->directoryApi(false, true);
+$t->check('audit: the header of before is current again', is_object($header) && $header === Audit::current());
+(new User(40))->set('display', 'after')->save();
+$t->check(
+    'audit: a later write attaches to it',
+    1 === $count(
+        "SELECT COUNT(*) FROM `auditChange` WHERE `acField` = 'display' AND `acNewValue` = 'after' AND `acAuditID` = "
+        . $headerID
+    )
+);
+
+// A write that is refused, in the transaction of save() and in that of directoryApi().
+$put(1, '');
+$pdo->exec(
+    "CREATE TRIGGER `apiAuditStop` BEFORE UPDATE ON `users` FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'stop'"
+);
+$after = $last();
+$user = new User(40);
+$user->endDirectoryApi();
+$saved = $user->save();
+$audited('a refused save() is a failed change', [['failed user 40 kim kim 1', []]], $after);
+$t->check('audit: and it returns false and keeps the header', false === $saved && $header === Audit::current());
+$after = $last();
+$threw = $throws(static function () {
+    (new User(40))->directoryApi(false, true);
+});
+$pdo->exec('DROP TRIGGER `apiAuditStop`');
+$audited("a refused directoryApi() leaves no row ($threw)", [], $after);
+$t->check('audit: and it throws and keeps the header', '' !== $threw && 'on/' === $state() && $header === Audit::current());
+
+// No place for the audit row: the sign-in goes on.
+foreach (['directoryApi()', 'endDirectoryApi() and save()'] as $path) {
+    foreach ([null, $header] as $current) {
+        $put(1, '');
+        Audit::restoreCurrent($current);
+        $user = new User(40);
+        $pdo->exec('RENAME TABLE `auditLog` TO `auditLogAway`');
+        $threw = $throws(static function () use ($user, $path) {
+            if ('directoryApi()' === $path) {
+                $user->directoryApi(false, true);
+                return;
+            }
+            $user->endDirectoryApi();
+            if (!$user->save()) {
+                throw new \Exception('false');
+            }
+        });
+        $pdo->exec('RENAME TABLE `auditLogAway` TO `auditLog`');
+        $t->check(
+            "audit: with no auditLog, $path turns it off and keeps the header, got " . $state() . " $threw",
+            '' === $threw && 'off/signin' === $state() && $current === Audit::current()
+        );
+    }
+}
+Audit::restoreCurrent(null);
 
 // --- a new account -------------------------------------------------------------
 $new = static function ($name, $allowed) {
