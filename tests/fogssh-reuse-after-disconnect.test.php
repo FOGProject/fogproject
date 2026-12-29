@@ -53,4 +53,17 @@ $t->check(
     [] === $warnings
 );
 
+// A call without a session gives an exception that the callers catch. A
+// TypeError is not an \Exception, so it ended the page or the service.
+$ssh->__set('host', 'node.example');
+foreach (['sftp' => [], 'sftp_stat' => ['/images'], 'exec' => ['true'], 'scp_recv' => ['/a', '/b']] as $call => $args) {
+    $got = 'nothing was thrown';
+    try {
+        'sftp' === $call ? $ssh->sftp() : $ssh->__call($call, $args);
+    } catch (\Throwable $e) {
+        $got = get_class($e) . ': ' . $e->getMessage();
+    }
+    $t->check("$call() without a session: $got", 'Exception: No SSH session is open to node.example' === $got);
+}
+
 $t->finish();
