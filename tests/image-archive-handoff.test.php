@@ -178,6 +178,7 @@ eval(
     . '}'
     . 'class Task {'
     . '  public function isCapture() { return true; }'
+    . '  public function capturedSize() { return null; }'
     . '  public static $hash = "";'
     . '  public function get($k) { return "uploadTokenHash" === $k ? self::$hash : ""; }'
     . '}'

@@ -16,7 +16,6 @@ declare(strict_types=1);
 namespace FOG\TaskHandling;
 
 use FOG\Base\FOGBase;
-use FOG\Items\Image;
 use FOG\Items\Task;
 
 /**
@@ -58,7 +57,7 @@ class FosProgress extends FOGBase
      * each a non-negative integer, with bytes_done no more than bytes_total.
      * Optional: percent (0 to 100, else it is worked out from the bytes),
      * link_mbps (1 to 400000) and partition_bytes (the size of the partition
-     * a capture reads, recorded in the image). A JSON number that is a whole
+     * a capture reads, recorded on the task). A JSON number that is a whole
      * float, such as 12.0, counts as an integer.
      *
      * @param array $body the decoded JSON body
@@ -122,7 +121,7 @@ class FosProgress extends FOGBase
     }
     /**
      * Stores a report parse() accepted on the task, and on a capture adds
-     * the partition size to the image, as progress.php does.
+     * the partition size, as progress.php does.
      *
      * @param Task  $Task   the host's imaging task
      * @param array $report what parse() returned
@@ -146,12 +145,7 @@ class FosProgress extends FOGBase
         if (null === $report['partition_bytes'] || !$Task->isCapture()) {
             return;
         }
-        // Not through the image of the task: a save would write its whole old
-        // row (#3806).
-        Image::addCapturedSize(
-            (int)$Task->getImage()->get('id'),
-            (string)$report['partition_bytes']
-        );
+        $Task->addCapturedSize((string)$report['partition_bytes']);
     }
     /**
      * Seconds as HH:MM:SS, the form partclone writes.
