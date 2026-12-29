@@ -1895,42 +1895,54 @@ class ImageManagement extends FOGPage
             _('Image Storage Group Associations'),
             _('Storage Group Name'),
             'storagegroup',
-            'btn btn-primary float-end'
-        );
-
-        $props = ' method="post" action="'
-            . self::makeTabUpdateURL(
-                'image-storagegroup',
-                $this->obj->get('id')
-            )
-            . '" ';
-
-        // Primary Storage Group
-        $buttons = self::makeButton(
-            'image-storagegroup-primary-send',
-            _('Update'),
             'btn btn-primary float-end',
-            $props
+            _('Replication copies from the group with the newest copy.')
+            . ' ' . _('With no newer copy, that is the primary group.')
+            . ' ' . _('The primary group is where a capture goes when the host has no site master, and where deploys go outside every site.'),
+            '',
+            '',
+            true,
+            '',
+            false,
+            true,
+            '',
+            self::primaryGroupColumn('image-storagegroup')
         );
-        echo '<div class="card card-primary card-outline">';
+        $canEdit = Authorization::can('image.edit');
+        if ($canEdit) {
+            echo self::singleDialog(
+                'image-primary-modal',
+                _('Make primary'),
+                _('%1$s becomes the primary group. When no group has a newer copy, FOG copies this image from %1$s to the other groups and replaces their files. Make sure that %1$s has the right copy.')
+            );
+        }
+
+        // Hidden until fog.image.edit.js knows of a newer copy (#2961).
+        echo '<div class="card card-primary card-outline d-none" id="image-newest-card">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
-        echo _('Image Primary Storage Group');
+        echo _('Newest Copy');
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
-        echo '<span id="storagegroupselector"></span>';
-        echo '<p class="form-text mt-2 mb-0">';
-        echo _(
-            'Replication copies from the group with the newest copy.'
-            . ' The primary group is where a capture goes when the host has'
-            . ' no site master, and where deploys go outside every site.'
-        );
-        echo '</p>';
+        echo '<span class="badge text-bg-info" id="image-storagegroup-newest"></span>';
         echo '</div>';
-        echo '<div class="card-footer">';
-        echo $buttons;
-        echo '</div>';
+        if ($canEdit) {
+            echo '<div class="card-footer d-none">';
+            echo self::makeButton(
+                'image-newest-confirm-open',
+                _('Confirm branch copy'),
+                'btn btn-primary float-end',
+                'type="button"'
+            );
+            echo self::makeButton(
+                'image-newest-primary-open',
+                _('Use primary copy'),
+                'btn btn-danger float-start',
+                'type="button"'
+            );
+            echo '</div>';
+        }
         echo '</div>';
         // The two confirmations of a stuck landing (#2961). They ship empty:
         // fog.image.edit.js fills the text and the group from the page's
@@ -1985,9 +1997,11 @@ class ImageManagement extends FOGPage
     /**
      * Image storage groups post.
      *
+     * @param int[] $groups The associated groups, as the database holds them.
+     *
      * @return void
      */
-    public function imageStoragegroupPost()
+    public function imageStoragegroupPost(array $groups)
     {
         self::checkAuthAndCSRF();
         if (isset($_POST['confirmadd'])) {
@@ -2019,32 +2033,22 @@ class ImageManagement extends FOGPage
             }
         }
         if (isset($_POST['confirmprimary'])) {
-            $primary = filter_input(
+            $primary = (string)filter_input(
                 INPUT_POST,
                 'primary'
             );
-            $storagegroups = array_diff(
-                $this->obj->get('storagegroups'),
-                [$primary]
-            );
-            (new ImageAssociationManager())->update(
-                [
-                    'imageID' => $this->obj->get('id'),
-                    'storagegroupID' => $storagegroups,
-                    'primary' => '1'
-                ],
-                '',
-                ['primary' => '0']
-            );
-            if ($primary) {
+            if (!$primary) {
                 (new ImageAssociationManager())->update(
-                    [
-                        'imageID' => $this->obj->get('id'),
-                        'storagegroupID' => $primary,
-                        'primary' => ['0', '']
-                    ],
+                    ['imageID' => $this->obj->get('id')],
                     '',
-                    ['primary' => 1]
+                    ['primary' => '0']
+                );
+            } elseif (in_array($primary, array_map('strval', $groups), true)) {
+                Image::setPrimaryGroup((int)$primary, $this->obj->get('id'));
+            } else {
+                throw new \InvalidArgumentException(
+                    _('This storage group is not associated. Nothing was changed.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }
         }
@@ -2138,7 +2142,8 @@ class ImageManagement extends FOGPage
             _('Image') => '#image',
             _('OS') => '#os',
             _('Image Type') => '#imagetype',
-            _('Size on Server') => ['id' => 'image-note-srvsize']
+            _('Size on Server') => ['id' => 'image-note-srvsize'],
+            _('Primary Storage Group') => ['id' => 'image-note-primary']
         ];
         // An edition (#3571) has no files: no storage group, no check of the
         // files, no generation and no boot PIN. Its form has the name only.
@@ -4461,13 +4466,16 @@ class ImageManagement extends FOGPage
                         break;
                     case 'image-storagegroup':
                         $loaded = $this->obj;
-                        StoragePools::writePlaces([(int)$loaded->get('id')], function () use ($loaded): void {
-                            // A run after a deadlock starts from what was read.
-                            $this->obj = clone $loaded;
-                            $this->imageStoragegroupPost();
-                            if (!$this->obj->save()) {
-                                throw new ServerFault(_('Image update failed!'));
-                            }
+                        $id = (int)$loaded->get('id');
+                        StoragePools::writePlaces([$id], function () use ($loaded, $id): void {
+                            StoragePools::writeGroups($id, function (array $groups) use ($loaded): void {
+                                // A run after a deadlock starts from what was read.
+                                $this->obj = clone $loaded;
+                                $this->imageStoragegroupPost($groups);
+                                if (!$this->obj->save()) {
+                                    throw new ServerFault(_('Image update failed!'));
+                                }
+                            }, _('Image update failed!'));
                         });
                         return;
                     case 'image-host':
@@ -5632,6 +5640,8 @@ class ImageManagement extends FOGPage
      */
     public function getStoragegroupsList()
     {
+        $associated = count($this->obj->ownStorageGroups());
+        $primary = $associated ? (int)$this->obj->getPrimaryStorageGroup()->get('id') : 0;
         $join = [
             'LEFT OUTER JOIN `imageGroupAssoc` ON '
             . "`nfsGroups`.`ngID` = `imageGroupAssoc`.`igaStorageGroupID` "
@@ -5643,7 +5653,13 @@ class ImageManagement extends FOGPage
         ];
         $columns[] = [
             'db' => 'igaPrimary',
-            'dt' => 'primary'
+            'dt' => 'primary',
+            // The stored flag is not the answer: with no flag, the lowest
+            // associated group is the primary one.
+            'nosearch' => true,
+            'formatter' => static function ($flag, $row) use ($primary) {
+                return $primary > 0 && (int)$row['ngID'] === $primary;
+            }
         ];
         // Read only: the group that holds the newest copy (#2961).
         $columns[] = [
@@ -5660,7 +5676,12 @@ class ImageManagement extends FOGPage
             'imageassociation',
             $join,
             '',
-            $columns
+            $columns,
+            '',
+            '',
+            '',
+            '',
+            ['recordsAssociated' => $associated]
         );
     }
     /**
@@ -5766,58 +5787,14 @@ class ImageManagement extends FOGPage
         );
     }
     /**
-     * Gets the storage group selector for setting primary storage groups.
+     * The Newest Copy card of the Storage Groups tab: its badge, and the two
+     * actions of a stuck landing.
      *
-     * @return string
+     * @return void
      */
     public function getImagePrimaryStoragegroups()
     {
         header('Content-type: application/json');
-        parse_str(
-            file_get_contents('php://input'),
-            $pass_vars
-        );
-        $storagegroupsAssigned = Route::getIds(
-            'imageassociation',
-            ['imageID' => $this->obj->get('id')],
-            'storagegroupID'
-        );
-        if (!count($storagegroupsAssigned ?: [])) {
-            $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-                [
-                    'content' => _('No storagegroups assigned to this image'),
-                    'disablebtn' => true
-                ]
-            ));
-        }
-        // getNames(): names() answers with its rows under a `data`
-        // envelope, and this wants the rows.
-        $storagegroupNames = Route::getNames(
-            'storagegroup',
-            ['id' => $storagegroupsAssigned]
-        );
-        foreach ($storagegroupNames as &$storagegroup) {
-            $storagegroups[$storagegroup->id] = $storagegroup->name;
-            unset($storagegroup);
-        }
-        unset($storagegroupNames);
-        $primarystoragegroup = Route::getIds(
-            'imageassociation',
-            [
-                'imageID' => $this->obj->get('id'),
-                'primary' => '1'
-            ],
-            'storagegroupID'
-        );
-        $primarystoragegroup = array_shift($primarystoragegroup);
-        $storagegroupSelector = self::selectForm(
-            'storagegroup',
-            $storagegroups,
-            $primarystoragegroup,
-            true,
-            '',
-            true
-        );
         // A read-only badge: the group that holds the newest copy, when it
         // is not the primary group (#2961). The browser escapes it.
         $newest = $this->_newestGroupName();
@@ -5828,8 +5805,6 @@ class ImageManagement extends FOGPage
             ? null
             : ImageSource::stuckLanding((int)$this->obj->get('id'));
         $answer = [
-            'content' => $storagegroupSelector,
-            'disablebtn' => false,
             'newest' => '' === $newest
                 ? ''
                 : sprintf(
@@ -5844,8 +5819,6 @@ class ImageManagement extends FOGPage
         if (null !== $stuck && Authorization::can('image.edit')) {
             $answer['stuck'] = [
                 'group' => $stuck['group'],
-                'confirmLabel' => _('Confirm branch copy'),
-                'primaryLabel' => _('Use primary copy'),
                 'confirmText' => sprintf(
                     _('The copy in %1$s becomes the newest copy. The primary group\'s copy will be replaced by it, then %1$s hands back.'),
                     $newest

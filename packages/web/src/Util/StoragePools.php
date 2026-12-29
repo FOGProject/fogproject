@@ -854,6 +854,73 @@ class StoragePools extends FOGBase
         }
     }
 
+    /**
+     * Run the write of a Storage Groups tab. Two writes of the same image or
+     * snapin run one after the other, so they never leave two primary groups.
+     *
+     * It goes inside writePlaces(), which can have a transaction open already.
+     *
+     * @param int      $id     The image or the snapin.
+     * @param callable $write  The write. It gets the IDs of the associated
+     *                         groups, and can run again after a deadlock.
+     * @param string   $failed What the user sees after a database error.
+     * @param string   $class  `image` or `snapin`.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    public static function writeGroups(int $id, callable $write, string $failed, string $class = 'image'): void
+    {
+        $isInner = self::$DB->hasActiveTransaction();
+        try {
+            self::$DB->retryTransaction(static function () use ($id, $write, $class): void {
+                $write(self::_lockGroups($id, $class));
+            });
+        } catch (\PDOException $e) {
+            // The transaction of writePlaces() is gone: it runs everything again.
+            if ($isInner && PDODB::askedToRestart($e)) {
+                throw $e;
+            }
+            // The driver's text names the SQL, so it goes to the log.
+            Problem::logInternal($e, "$class storage groups");
+            throw new ServerFault($failed, 0, $e);
+        }
+    }
+
+    /**
+     * Lock an image or a snapin and its storage groups until the COMMIT.
+     *
+     * @param int    $id    The image or the snapin.
+     * @param string $class `image` or `snapin`.
+     *
+     * @throws \PDOException
+     *
+     * @return int[] The associated groups, lowest first.
+     */
+    private static function _lockGroups(int $id, string $class): array
+    {
+        $bind = [':id' => $id];
+        RowSnapshot::rows(
+            'snapin' === $class
+                ? 'SELECT `sID` FROM `snapins` WHERE `sID` = :id FOR UPDATE'
+                : 'SELECT `imageID` FROM `images` WHERE `imageID` = :id FOR UPDATE',
+            $bind
+        );
+        list($table, $item, $group, $primary) = self::LINKS[$class];
+        $read = "SELECT `$group` AS `g`, `$primary` AS `p` FROM `$table` WHERE `$item` = :id ORDER BY `$group`";
+        $now = RowSnapshot::rows("$read FOR UPDATE", $bind);
+        // A transaction that read before the lock still sees the old rows in
+        // each plain read, and save() makes those. MariaDB can refuse that with
+        // error 1020. Do the same everywhere, so that the work runs again.
+        if (RowSnapshot::rows($read, $bind) !== $now) {
+            $e = new \PDOException('The storage groups changed since the transaction began.');
+            $e->errorInfo = ['HY000', 1020, $e->getMessage()];
+            throw $e;
+        }
+        return array_map('intval', array_column($now, 'g'));
+    }
+
     /** Can a storage group or a node be hidden from the user? */
     public static function canHidePlace(): bool
     {
