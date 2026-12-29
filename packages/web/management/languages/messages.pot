@@ -2172,6 +2172,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2468,6 +2471,9 @@ msgstr ""
 msgid "API Tokens Updated"
 msgstr ""
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr ""
 
@@ -2734,6 +2740,9 @@ msgid "Add domain failed!"
 msgstr ""
 
 msgid "Add failed"
+msgstr ""
+
+msgid "Add firmware minimum"
 msgstr ""
 
 msgid "Add group failed!"
@@ -7413,6 +7422,9 @@ msgid "Edit a webhook endpoint"
 msgstr ""
 
 msgid "Edit conflict"
+msgstr ""
+
+msgid "Edit firmware minimum"
 msgstr ""
 
 msgid "Edit firmware minimums on the main server."
@@ -16605,9 +16617,6 @@ msgstr ""
 msgid "Remove logo"
 msgstr ""
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 msgid "Remove node key"
 msgstr ""
 
@@ -16646,6 +16655,9 @@ msgid "Remove the selected addresses from this node?"
 msgstr ""
 
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -20377,6 +20389,9 @@ msgstr ""
 
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
+msgstr ""
+
+msgid "The API access of the account could not be stored."
 msgstr ""
 
 msgid "The API is disabled"
@@ -26886,6 +26901,9 @@ msgid "User Update Fail"
 msgstr ""
 
 msgid "User Update Success"
+msgstr ""
+
+msgid "User Update Warning"
 msgstr ""
 
 msgid "User added!"

@@ -251,7 +251,7 @@ namespace {
         true === \FOG\Boot\FosTlsPin::isLocalAddress('127.0.0.2')
     );
     // The installer sets ip_nonlocal_bind for nginx with IPv6. A bind then
-    // says yes to every address, so ownsAddress() reads the interfaces (#3882).
+    // says yes to every address, so the interfaces answer (#3882).
     $owns = [\FOG\Boot\FosTlsPin::class, 'ownsAddress'];
     $first = array_filter(explode(' ', trim((string)shell_exec('hostname -I 2>/dev/null'))));
     $check(
@@ -263,24 +263,41 @@ namespace {
     file_put_contents(
         $child,
         '<?php require ' . var_export($root . '/packages/web/src/Boot/FosTlsPin.php', true) . ';'
-        . ' echo json_encode([\FOG\Boot\FosTlsPin::isLocalAddress("192.0.2.10"),'
-        . ' \FOG\Boot\FosTlsPin::ownsAddress("192.0.2.10"), \FOG\Boot\FosTlsPin::ownsAddress("::1")]);'
+        . ' $bind = @stream_socket_server("tcp://[2001:db8::1]:0");'
+        . ' echo json_encode([is_resource($bind), \FOG\Boot\FosTlsPin::isLocalAddress("192.0.2.10"),'
+        . ' \FOG\Boot\FosTlsPin::isLocalAddress("2001:db8::1"), \FOG\Boot\FosTlsPin::isLocalHost("2001:db8::1"),'
+        . ' \FOG\Boot\FosTlsPin::ownsAddress("2001:db8::1"), \FOG\Boot\FosTlsPin::isLocalAddress("::1")]);'
     );
-    $got = trim((string)shell_exec(
-        'unshare -rn sh -c ' . escapeshellarg(
-            'echo 1 > /proc/sys/net/ipv4/ip_nonlocal_bind && exec ' . escapeshellarg(PHP_BINARY)
-            . ' ' . escapeshellarg($child)
-        ) . ' 2>/dev/null'
-    ));
-    if ('' === $got) {
-        echo "SKIP: 5e needs a user and network namespace\n";
-    } else {
+    foreach (['' => '5e', '-d disable_functions=net_get_interfaces ' => '5f'] as $options => $n) {
+        $got = trim((string)shell_exec(
+            'unshare -rn sh -c ' . escapeshellarg(
+                'echo 1 > /proc/sys/net/ipv4/ip_nonlocal_bind && echo 1 > /proc/sys/net/ipv6/ip_nonlocal_bind && exec '
+                . escapeshellarg(PHP_BINARY) . ' ' . $options . escapeshellarg($child)
+            ) . ' 2>/dev/null'
+        ));
+        if ('' === $got) {
+            echo "SKIP: $n needs a user and network namespace\n";
+            continue;
+        }
         $check(
-            '5e. with ip_nonlocal_bind an address of another machine is not own',
-            '[true,false,true]' === $got,
+            "$n. with ip_nonlocal_bind an address of another machine is not own"
+            . ('' === $options ? '' : ', also when PHP cannot list the interfaces'),
+            '[true,false,false,false,false,true]' === $got,
             "got '$got'"
         );
     }
+    $got = trim((string)shell_exec(
+        escapeshellarg(PHP_BINARY) . ' -d disable_functions=net_get_interfaces -r ' . escapeshellarg(
+            'require ' . var_export($root . '/packages/web/src/Boot/FosTlsPin.php', true) . ';'
+            . ' echo json_encode(array_map(["FOG\\Boot\\FosTlsPin", "ownsAddress"], array_slice($argv, 1)));'
+        ) . ' 127.0.0.1 192.0.2.10 ' . escapeshellarg((string)($first ? reset($first) : '127.0.0.1')) . ' 2>/dev/null'
+    ));
+    $bindTells = !@stream_socket_server('tcp://' . (false !== strpos((string)reset($first), ':') ? '[2001:db8::1]' : '192.0.2.1') . ':0');
+    $check(
+        '5g. without the list of the interfaces a server still knows its own address',
+        '[true,false,' . json_encode($bindTells) . ']' === $got,
+        "got '$got'"
+    );
     // Timed, because the answer alone cannot tell "refused as non-local"
     // from "tried, and nothing answered": with a default route, a connect to
     // TEST-NET hangs until _servedKeyPin()'s 2s timeout. Without one it fails at

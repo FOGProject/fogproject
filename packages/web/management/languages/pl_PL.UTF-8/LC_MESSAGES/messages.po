@@ -2289,6 +2289,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr "Żądanie podpisania certyfikatu dla %s jest gotowe do pobrania. Uzyskaj podpis CA, a następnie prześlij certyfikat tutaj."
@@ -2608,6 +2611,9 @@ msgstr "Unieważniono tokeny API"
 msgid "API Tokens Updated"
 msgstr "Zaktualizowano tokeny API"
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr "Klasa API nie jest powiązana z węzłem uprawnień"
 
@@ -2897,6 +2903,10 @@ msgstr "Nie udało się dodać: domena!"
 
 msgid "Add failed"
 msgstr "Dodawanie nie powiodło się"
+
+#, fuzzy
+msgid "Add firmware minimum"
+msgstr "Zaktualizuj %s"
 
 msgid "Add group failed!"
 msgstr "Nie udało się dodać: grupa!"
@@ -8042,6 +8052,10 @@ msgstr ""
 #, fuzzy
 msgid "Edit conflict"
 msgstr "Potwierdź"
+
+#, fuzzy
+msgid "Edit firmware minimum"
+msgstr "Zaktualizuj %s"
 
 #, fuzzy
 msgid "Edit firmware minimums on the main server."
@@ -17996,9 +18010,6 @@ msgstr "Usuń zaimportowany certyfikat główny"
 msgid "Remove logo"
 msgstr "Usuń powiązanie"
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 #, fuzzy
 msgid "Remove node key"
 msgstr "Usuń powiązanie"
@@ -18043,6 +18054,9 @@ msgid "Remove the selected addresses from this node?"
 msgstr ""
 
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -22151,6 +22165,10 @@ msgstr ""
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "Nie udało się usunąć instancji agenta."
 
 msgid "The API is disabled"
 msgstr "API jest wyłączone"
@@ -29462,6 +29480,10 @@ msgstr "Nie udało się zaktualizować: użytkownik"
 msgid "User Update Success"
 msgstr "Pomyślnie zaktualizowano: użytkownik"
 
+#, fuzzy
+msgid "User Update Warning"
+msgstr "Nie udało się zaktualizować: użytkownik"
+
 msgid "User added!"
 msgstr "Dodano użytkownika!"
 
@@ -33313,10 +33335,6 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #, fuzzy
 #~ msgid "The account could not be updated"
 #~ msgstr "Nie udało się utworzyć konta FOG"
-
-#, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "Nie udało się usunąć instancji agenta."
 
 #, fuzzy
 #~ msgid "The firmware model policy is ambiguous."

@@ -955,6 +955,10 @@ class Route extends FOGBase
         ],
         'user' => [
             'token',
+            // Whether a sign-in turned API access off (#4226). Only User sets
+            // it. A caller that wrote 'signin' could make a later sign-in
+            // give back the access that an administrator took.
+            'apiOffBy',
         ],
         // The rejoin config and state are written only by DirectoryRejoin
         // and DirectoryOperation, under a row lock. A generic edit that

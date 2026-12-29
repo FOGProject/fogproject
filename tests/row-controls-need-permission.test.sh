@@ -62,6 +62,7 @@ function jquery(page, answer) {
         return el;
     };
     $.escapeHtml = String;
+    $.escapedColumn = (data) => ({data, render: (d) => String(d)});
     $.fn = {dataTable: {render: {text: () => String}}};
     $.map = (list, fn) => list.map((v, i) => fn(v, i));
     $.each = (list, fn) => list.forEach((v, i) => fn(i, v));
@@ -96,6 +97,9 @@ for (const may of [true, false]) {
     for (const [file, root, grid, buttons] of [
         ['hardwaremodel/fog.hardwaremodel.edit.js', {'#hardwaremodel-rules': {'data-model': '1'}},
             '#hardwaremodel-rules-table', ['#hardwaremodel-rule-add', '#hardwaremodel-rule-edit', '#hardwaremodel-rule-remove']],
+        ['hardwaremodel/fog.hardwaremodel.edit.js', {'#hardwaremodel-minimums-table': {}, '#hardwaremodel-minimums': {}},
+            '#hardwaremodel-minimums-table', ['#hardwaremodel-minimum-form', '#hardwaremodel-minimum-add',
+                '#hardwaremodel-minimum-edit', '#hardwaremodel-minimum-remove']],
         ['hardwaremodel/fog.hardwaremodel.unassigned.js', {'#hardwaremodel-unassigned': {}},
             '#hardwaremodel-unassigned-table', ['#hardwaremodel-create-rule']],
         ['kernels/fog.kernels.kernel.js', {'#fos-update-channel': {}}, '#dataTable', ['#download-send']],
@@ -110,6 +114,13 @@ for (const may of [true, false]) {
         check(file + ' ' + who + ': no button in a row',
             !!built && !row(built, {id: 1}).includes('<button'));
     }
+
+    // The rows of the firmware minimums have ticks only for the user who also
+    // gets the dialogs. undefined is the default of registerTable().
+    const minimums = Object.assign({'#hardwaremodel-minimums-table': {}, '#hardwaremodel-minimums': {}},
+        may ? {'#hardwaremodel-minimum-form': {}} : {});
+    check('firmware minimums ' + who + ': the ticks', (may ? undefined : false)
+        === run('hardwaremodel/fog.hardwaremodel.edit.js', minimums, {}).grids['#hardwaremodel-minimums-table'].select);
 
     // Update available is a badge, so everyone sees it.
     let seen = run('plugin/fog.plugin.list.js', may ? {'#update': {}} : {});

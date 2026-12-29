@@ -2265,6 +2265,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2603,6 +2606,9 @@ msgstr "Añadir fallidos SNAPin!"
 msgid "API Tokens Updated"
 msgstr "Añadir fallidos SNAPin!"
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr ""
 
@@ -2926,6 +2932,10 @@ msgstr "Añadir fallidos SNAPin!"
 #, fuzzy
 msgid "Add failed"
 msgstr "Añadir fallidos SNAPin!"
+
+#, fuzzy
+msgid "Add firmware minimum"
+msgstr "Actualización de Grupo Primario"
 
 #, fuzzy
 msgid "Add group failed!"
@@ -8393,6 +8403,10 @@ msgstr ""
 #, fuzzy
 msgid "Edit conflict"
 msgstr "tarea no válido"
+
+#, fuzzy
+msgid "Edit firmware minimum"
+msgstr "Actualización de Grupo Primario"
 
 #, fuzzy
 msgid "Edit firmware minimums on the main server."
@@ -19105,9 +19119,6 @@ msgstr "Remoto"
 msgid "Remove logo"
 msgstr "Remoto"
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 #, fuzzy
 msgid "Remove node key"
 msgstr "Remoto"
@@ -19154,6 +19165,9 @@ msgid "Remove the selected addresses from this node?"
 msgstr ""
 
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -23573,6 +23587,10 @@ msgstr ""
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "se ha actualizado correctamente"
 
 #, fuzzy
 msgid "The API is disabled"
@@ -30939,6 +30957,10 @@ msgid "User Update Success"
 msgstr "Actualizar impresora"
 
 #, fuzzy
+msgid "User Update Warning"
+msgstr "actualización Valoración falló"
+
+#, fuzzy
 msgid "User added!"
 msgstr "Nombre de la impresora"
 
@@ -35397,10 +35419,6 @@ msgstr "Grupo de almacenamiento primaria"
 #, fuzzy
 #~ msgid "The created task."
 #~ msgstr "No se pudo crear la tarea"
-
-#, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "se ha actualizado correctamente"
 
 #, fuzzy
 #~ msgid "The firmware model policy is ambiguous."

@@ -2243,6 +2243,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr "Une demande de signature de certificat pour %s est prête à être téléchargée. Faites-la signer par votre autorité de certification, puis téléversez ici le certificat signé."
@@ -2563,6 +2566,9 @@ msgstr "Jetons API révoqués"
 msgid "API Tokens Updated"
 msgstr "Jetons API mis à jour"
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr "La classe API n'est pas associée à un nœud d'autorisation"
 
@@ -2852,6 +2858,10 @@ msgstr "L'ajout du domaine a échoué !"
 
 msgid "Add failed"
 msgstr "Échec de l'ajout"
+
+#, fuzzy
+msgid "Add firmware minimum"
+msgstr "Mise à jour de groupe principal"
 
 msgid "Add group failed!"
 msgstr "L'ajout du groupe a échoué !"
@@ -8016,6 +8026,10 @@ msgstr ""
 #, fuzzy
 msgid "Edit conflict"
 msgstr "Confirmer"
+
+#, fuzzy
+msgid "Edit firmware minimum"
+msgstr "Mise à jour de groupe principal"
 
 #, fuzzy
 msgid "Edit firmware minimums on the main server."
@@ -18018,9 +18032,6 @@ msgstr "Supprimer la racine importée"
 msgid "Remove logo"
 msgstr "Échec de la suppression"
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 #, fuzzy
 msgid "Remove node key"
 msgstr "Échec de la suppression"
@@ -18066,6 +18077,9 @@ msgid "Remove the selected addresses from this node?"
 msgstr ""
 
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -22187,6 +22201,10 @@ msgstr ""
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "%s n'a pas pu être supprimé."
 
 msgid "The API is disabled"
 msgstr "L'API est désactivée"
@@ -29495,6 +29513,10 @@ msgstr "Échec de la mise à jour de l'utilisateur"
 msgid "User Update Success"
 msgstr "Mise à jour utilisateur réussie"
 
+#, fuzzy
+msgid "User Update Warning"
+msgstr "Échec de la mise à jour de l'utilisateur"
+
 msgid "User added!"
 msgstr "Utilisateur ajouté !"
 
@@ -33917,10 +33939,6 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #, fuzzy
 #~ msgid "The created task."
 #~ msgstr "Impossible de créer la tâche"
-
-#, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "%s n'a pas pu être supprimé."
 
 #, fuzzy
 #~ msgid "The desired state."

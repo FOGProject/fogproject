@@ -24,6 +24,7 @@ use FOG\Net\FOGURLRequests;
 use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Service\FOGService;
 use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
 use FOG\Util\ImagingEngine;
@@ -1781,6 +1782,33 @@ class StorageNode extends FOGController
         }
         $family = [NodeAddress::class, 'familyOf'];
         return $resolved && array_intersect(array_map($family, $ones), array_map($family, $twos)) ? false : null;
+    }
+    /**
+     * Whether a node can serve HTTPS (#4193).
+     *
+     * serveHttps is on by default, also for a NAS, which has no certificate.
+     * ContentToken::nodeConnection() offers HTTPS only with a pin: the stored
+     * one, or the live one of a node on this machine. The answer here is never
+     * no where it can offer HTTPS, so a local node counts by its address, with
+     * the same isLocalAddress(). On a storage node install the FOG server's own
+     * node is not local and can have no stored pin, so there each node with
+     * serveHttps counts.
+     *
+     * @param bool     $serveHttps the serveHttps of the node
+     * @param string   $tlsPin     the stored tlsPin of the node
+     * @param string[] $addresses  the resolved primary addresses of the node
+     *                             (NetworkScopes::addressesByNode())
+     *
+     * @return bool
+     */
+    public static function canServeHttps(bool $serveHttps, string $tlsPin, array $addresses): bool
+    {
+        if (!$serveHttps) {
+            return false;
+        }
+        return FosTlsPin::isPin($tlsPin)
+            || [] !== array_filter($addresses, [FosTlsPin::class, 'isLocalAddress'])
+            || FOGService::onStorageNodeInstall();
     }
     /**
      * Takes the locks for writing the files of an image: one for the image,

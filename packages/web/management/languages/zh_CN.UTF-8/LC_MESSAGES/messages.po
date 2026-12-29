@@ -2268,6 +2268,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2606,6 +2609,9 @@ msgstr "FTP连接失败"
 msgid "API Tokens Updated"
 msgstr "FTP连接失败"
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr ""
 
@@ -2920,6 +2926,10 @@ msgstr "添加管理单元失败！"
 #, fuzzy
 msgid "Add failed"
 msgstr "添加管理单元失败！"
+
+#, fuzzy
+msgid "Add firmware minimum"
+msgstr "更新主要组"
 
 #, fuzzy
 msgid "Add group failed!"
@@ -8382,6 +8392,10 @@ msgstr ""
 #, fuzzy
 msgid "Edit conflict"
 msgstr "任务无效"
+
+#, fuzzy
+msgid "Edit firmware minimum"
+msgstr "更新主要组"
 
 #, fuzzy
 msgid "Edit firmware minimums on the main server."
@@ -19036,9 +19050,6 @@ msgstr "去除"
 msgid "Remove logo"
 msgstr "去除"
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 #, fuzzy
 msgid "Remove node key"
 msgstr "去除"
@@ -19085,6 +19096,9 @@ msgid "Remove the selected addresses from this node?"
 msgstr ""
 
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -23486,6 +23500,10 @@ msgstr ""
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "已成功更新"
 
 #, fuzzy
 msgid "The API is disabled"
@@ -30858,6 +30876,10 @@ msgid "User Update Success"
 msgstr "安装/升级成功！"
 
 #, fuzzy
+msgid "User Update Warning"
+msgstr "用户更新失败"
+
+#, fuzzy
 msgid "User added!"
 msgstr "打印机名称"
 
@@ -35315,10 +35337,6 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #, fuzzy
 #~ msgid "The created task."
 #~ msgstr "无法创建任务"
-
-#, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "已成功更新"
 
 #, fuzzy
 #~ msgid "The firmware model policy is ambiguous."

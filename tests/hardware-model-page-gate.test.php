@@ -222,8 +222,8 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
 // the redirect for a bookmark, and `deletemulti` is the bulk delete this page
 // inherits from FOGPage.
 $reads = [
-    '', 'list', 'getModelList', 'getRuleList', 'getModelHosts', 'edit', 'add',
-    'manufacturers', 'unassigned', 'getUnassignedList', 'ruleorder',
+    '', 'list', 'getModelList', 'getRuleList', 'getMinimumList', 'getModelHosts',
+    'edit', 'add', 'manufacturers', 'unassigned', 'getUnassignedList', 'ruleorder',
 ];
 $writes = [
     'addrule', 'editrule', 'deleterule', 'applyrules', 'edit', 'add', 'delete',

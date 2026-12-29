@@ -2261,6 +2261,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2599,6 +2602,9 @@ msgstr "FTP-Verbindung fehlgeschlagen"
 msgid "API Tokens Updated"
 msgstr "FTP-Verbindung fehlgeschlagen"
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr ""
 
@@ -2894,6 +2900,10 @@ msgstr "Domäne konnte nicht hinzugefügt werden!"
 #, fuzzy
 msgid "Add failed"
 msgstr "Hinzufügen fehlgeschlagen"
+
+#, fuzzy
+msgid "Add firmware minimum"
+msgstr "Zuerst die Firmware aktualisieren"
 
 msgid "Add group failed!"
 msgstr "Gruppe konnte nicht hinzugefügt werden!"
@@ -8177,6 +8187,10 @@ msgstr ""
 #, fuzzy
 msgid "Edit conflict"
 msgstr "Bestätige Task"
+
+#, fuzzy
+msgid "Edit firmware minimum"
+msgstr "Zuerst die Firmware aktualisieren"
 
 #, fuzzy
 msgid "Edit firmware minimums on the main server."
@@ -18610,9 +18624,6 @@ msgstr "Entfernen fehlgeschlagen"
 msgid "Remove logo"
 msgstr "Entfernen fehlgeschlagen"
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 #, fuzzy
 msgid "Remove node key"
 msgstr "Entfernen fehlgeschlagen"
@@ -18660,6 +18671,9 @@ msgid "Remove the selected addresses from this node?"
 msgstr ""
 
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -22904,6 +22918,10 @@ msgstr ""
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "wurde abgebrochen"
 
 #, fuzzy
 msgid "The API is disabled"
@@ -30201,6 +30219,10 @@ msgid "User Update Success"
 msgstr "Benutzeraktualisierung erfolgreich!"
 
 #, fuzzy
+msgid "User Update Warning"
+msgstr "Benutzer-Update fehlgeschlagen"
+
+#, fuzzy
 msgid "User added!"
 msgstr "Benutzer hinzugefügt"
 
@@ -34749,10 +34771,6 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 #, fuzzy
 #~ msgid "The created task."
 #~ msgstr "Fehler beim Erstellen eines Tasks"
-
-#, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "wurde abgebrochen"
 
 #~ msgid "The firmware model policy is ambiguous."
 #~ msgstr "Die Firmware-Richtlinie für dieses Modell ist nicht eindeutig."

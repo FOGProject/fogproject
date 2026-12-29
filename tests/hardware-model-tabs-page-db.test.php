@@ -12,6 +12,9 @@
  *    and kept, and a batch removes every owned row. editrule (#3827) changes
  *    one rule of the model of the URL, with the refusals of addrule. The
  *    apply button and the box in the dialog need canApply().
+ *  - General tab (#4208): the firmware minimums are a card of their own below
+ *    the form, with the grid and its buttons. The fields are in a dialog, after
+ *    both forms, and none is a field of the model.
  *  - Bundles tab: the same. A caller who may not change a grant sees no
  *    buttons and no modals, and the sub still refuses it (403).
  *  - Model list: rows are selectable. Delete selected sits after the table,
@@ -129,6 +132,39 @@ $before = static function ($html, $first, $second) {
 
     return false !== $a && false !== $b && $a < $b;
 };
+
+// --- General tab: the firmware minimums (#4208) ----------------------------------
+$pdo->exec(
+    'INSERT INTO `hardwareModelFirmwareMinimums` (`hfmModelID`, `hfmGuid`, `hfmVersion`, `hfmVersionFormat`) VALUES '
+    . "(1, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet'), (2, '22222222-1111-2222-aaaa-123456789abc', '9.9', 'pair')"
+);
+list(, , $html) = $run('hardwaremodelGeneral', 1);
+$start = strpos($html, 'id="hardwaremodel-minimums"');
+$dialog = strpos($html, 'id="hardwaremodel-minimum-modal"');
+$t->check(
+    'minimums: the card is after the General form, and the dialogs are after the card',
+    false !== $start && $before($html, '</form>', 'id="hardwaremodel-minimums"') && $start < $dialog
+        && $before($html, 'id="hardwaremodel-minimum-modal"', 'id="hardwaremodel-minimum-delete-modal"')
+);
+$card = substr($html, (int)$start, (int)$dialog - (int)$start);
+$t->check(
+    'minimums: the card has the four columns and no field',
+    4 === $th($card) && 0 === preg_match('/<(input|select|textarea|form)\b/', $card)
+        && false !== strpos($card, 'id="hardwaremodel-minimums-table"')
+);
+$t->check(
+    'minimums: each named field of the dialog opts out of the model',
+    3 === preg_match_all('/<(?:input|select)[^>]* name="firmwareMinimum(?:Guid|Version|Format)"[^>]*data-fog-no-field/', $html)
+        && 3 === preg_match_all('/name="firmwareMinimum/', $html)
+);
+list($status, $body) = $run('getMinimumList', 1, [], ['hardwaremodel.view'], 'getMinimumList');
+$t->check(
+    'minimums: the list has the rows of this model, got ' . json_encode($body),
+    200 === $status && ['data' => [[
+        'id' => '12345678-1111-2222-aaaa-123456789abc', 'device' => '',
+        'guid' => '12345678-1111-2222-aaaa-123456789abc', 'version' => '1.2.3', 'versionFormat' => 'triplet'
+    ]]] === json_decode((string)json_encode($body), true)
+);
 
 // --- Rules tab: markup -----------------------------------------------------------
 list(, , $html) = $run('hardwaremodelRules', 1, [], $full);

@@ -135,7 +135,7 @@ $pdo->exec(
     'CREATE TABLE `nfsGroupMembers` (`ngmID` int(11) NOT NULL AUTO_INCREMENT, '
     . '`ngmMemberName` varchar(250) NOT NULL, `ngmGroupID` int(11) NOT NULL, '
     . "`ngmIsEnabled` char(1) NOT NULL DEFAULT '', `ngmHostname` varchar(250) NOT NULL DEFAULT '', "
-    . '`ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1, '
+    . "`ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1, `ngmTlsPin` varchar(64) NOT NULL DEFAULT '', "
     . 'PRIMARY KEY (`ngmID`), KEY `ngmGroupID` (`ngmGroupID`)) ENGINE=InnoDB'
 );
 foreach (['networkScopes', 'networkScopeNodes'] as $table) {
