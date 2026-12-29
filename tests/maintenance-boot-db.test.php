@@ -1081,4 +1081,36 @@ $numericState = $pdo->query("SELECT taskStateID FROM tasks WHERE taskID = $numer
 $t->check('recorded raw version completes the authenticated task without a second write' . $show($r),
     $r['status'] === 200 && (int)$numericState === 4);
 
+// A Dell BIOS reports its raw number too. The dell-bios format of the scan
+// before the write tells the installed 1.15.2 (69378) from the old 1.15.1.
+$pdo->prepare(
+    'INSERT INTO firmwareDecision (fdGuid, fdVersion, fdCab, fdSha256, fdState) '
+    . "VALUES (?, '1.15.2', ?, ?, 'approved')"
+)->execute([$guid, $cab, $digest]);
+$dellReport = base64_encode((string)json_encode(['Devices' => [[
+    'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Plugin' => 'uefi_capsule',
+    'Version' => '1.15.1', 'VersionFormat' => 'dell-bios', 'Guid' => [$guid],
+    'Releases' => [['Version' => '1.15.2', 'FogCab' => $cab, 'FogSha256' => $digest]]
+]]]));
+foreach (['02:00:00:00:24:0c' => ['69378', 4], '02:00:00:00:24:0d' => ['69377', 6]] as $dellMac => [$raw, $state]) {
+    $r = $menu($dellMac, 'update', 'updater', $tls);
+    preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $dellProof);
+    $dell = ['mac' => $dellMac, 'fogtoken' => $dellProof[1] ?? ''];
+    $send('service/Pre_Stage1.php', $dell, $tls);
+    $send('service/firmware.php', $dell + ['firmware' => $dellReport, 'maintenance_status' => 'metadata-verified'], $tls);
+    $granted = $cache($dell + [
+        'action' => 'grant', 'file' => $cab, 'sha256' => $digest, 'version' => '1.15.2',
+        'device' => str_repeat('a', 40), 'delivery' => 'nvram',
+    ])['status'];
+    $r = $bootReadback($dellMac);
+    preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $dellProof);
+    $r = $readback(
+        ['mac' => $dellMac, 'fogtoken' => $dellProof[1] ?? ''],
+        $deviceReport($raw, [], ['VersionFormat' => 'number', 'Plugin' => 'uefi_capsule'])
+    );
+    $ended = (int)$pdo->query("SELECT taskStateID FROM tasks WHERE taskMAC = '$dellMac'")->fetchColumn();
+    $t->check("a dell-bios update to 1.15.2 that reports $raw ends {$states[$state]}, got $ended" . $show($r),
+        $granted === 204 && $r['status'] === 200 && $ended === $state);
+}
+
 $t->finish();

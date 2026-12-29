@@ -29,11 +29,61 @@ $cases = [
     ['triplet fields must fit the fwupd 32-bit layout', '0.256.52', $report('16777268', 'number', 'uefi_capsule'), false],
 ];
 foreach ($cases as [$name, $target, $reported, $expected]) {
-    if ($matches->invoke(null, $target, $reported) !== $expected) {
+    if ($matches->invoke(null, $target, $reported, '') !== $expected) {
         fwrite(STDERR, "FAIL: $name\n");
         exit(1);
     }
     echo "PASS: $name\n";
+}
+
+/*
+ * The stored format of the scan before the write decides how the raw number is
+ * read. The pairs are those of fu_common_version_func() in fwupd 2.0.4's
+ * libfwupdplugin/fu-self-test.c. That test has no 32-bit pair or bcd, so those
+ * two follow fu_version_from_uint32(). dell-bios uses a Dell-style 1.15.2.
+ * The neighbor is the number of the next lower version.
+ */
+$formats = [
+    'quad' => [0xff000100, '255.0.1.0', 0xff0000ff],
+    'triplet' => [0x00010034, '0.1.52', 0x00010033],
+    'pair' => [0x00010034, '1.52', 0x00010033],
+    'bcd' => [0x01100203, '1.10.2.3', 0x01100202],
+    'intel-me' => [0x0b32057a, '11.11.50.1402', 0x0b320579],
+    'intel-me2' => [0xb8320d84, '11.8.50.3460', 0xb8320d83],
+    'intel-csme19' => [0x00000741, '19.0.0.1857', 0x00000740],
+    'surface-legacy' => [0x226a4b00, '137.2706.768', 0x226a4aff],
+    'surface' => [0x06001988, '6.25.136', 0x06001987],
+    'dell-bios' => [0x00010f02, '1.15.2', 0x00010f01],
+    'dell-bios-msb' => [0x010f0201, '1.15.2', 0x010f0101],
+    'hex' => [0x000000c8, '0x000000c8', 0x000000c7],
+];
+$failed = 0;
+$expect = static function (string $name, bool $expected, string $target, string $raw, string $format) use (
+    $matches,
+    $report,
+    &$failed
+): void {
+    $ok = $matches->invoke(null, $target, $report($raw, 'number', 'uefi_capsule'), $format) === $expected;
+    echo $ok ? 'PASS' : 'FAIL', ": $name\n";
+    $failed += $ok ? 0 : 1;
+};
+foreach ($formats as $format => [$raw, $target, $neighbor]) {
+    $expect("$format: $raw is $target", true, $target, (string)$raw, $format);
+    $expect("$format: the neighbor $neighbor is not $target", false, $target, (string)$neighbor, $format);
+    $expect("$format: a number past 32 bits is not $target", false, $target, (string)($raw + 0x100000000), $format);
+    $expect("$format: a leading zero is not $target", false, $target, "0$raw", $format);
+    foreach (array_diff(array_keys($formats), [$format]) as $wrong) {
+        $expect("$format: stored as $wrong, $raw is not $target", false, $target, (string)$raw, $wrong);
+    }
+    $expect("$format: stored as an unlisted format, $raw is not $target", false, $target, (string)$raw, 'later-format');
+    // With no usable format only the triplet layout is read, as before.
+    foreach (['', 'number', 'plain', 'unknown'] as $none) {
+        $expect("$format: stored as '$none'", $format === 'triplet', $target, (string)$raw, $none);
+    }
+}
+if ($failed) {
+    fwrite(STDERR, "$failed stored format checks failed\n");
+    exit(1);
 }
 
 // The optional private fixture is reconstructed from the retained physical
@@ -49,7 +99,7 @@ if (isset($argv[1])) {
     if (!is_array($rows) || count($rows) !== 1
         || $rows[0]['version'] !== '65588'
         || $rows[0]['versionFormat'] !== 'number'
-        || $matches->invoke(null, $fixture['approvedTarget'], $rows[0]) !== true
+        || $matches->invoke(null, $fixture['approvedTarget'], $rows[0], '') !== true
     ) {
         throw new \RuntimeException('The recorded physical readback did not match the approved target');
     }

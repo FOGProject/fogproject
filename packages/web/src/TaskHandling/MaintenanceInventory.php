@@ -43,6 +43,25 @@ final class MaintenanceInventory extends FOGBase
     ];
     /** The posted fwtype of a temporary task: this prefix, then the mode. */
     const FWTYPE_PREFIX = 'maintenance-';
+    /**
+     * The fields of a raw 32-bit version, each as [shift, mask, added], from
+     * fu_version_from_uint32() in libfwupdplugin/fu-version-common.c of the
+     * fwupd that FOS builds (2.0.4). The uefi_capsule plugin converts with
+     * that function only. rawVersionText() also handles hex.
+     */
+    private const RAW_VERSION_FIELDS = [
+        'quad' => [[24, 0xff, 0], [16, 0xff, 0], [8, 0xff, 0], [0, 0xff, 0]],
+        'triplet' => [[24, 0xff, 0], [16, 0xff, 0], [0, 0xffff, 0]],
+        'pair' => [[16, 0xffff, 0], [0, 0xffff, 0]],
+        'bcd' => [[24, 0xff, 0], [16, 0xff, 0], [8, 0xff, 0], [0, 0xff, 0]],
+        'intel-me' => [[29, 0x07, 11], [24, 0x1f, 0], [16, 0xff, 0], [0, 0xffff, 0]],
+        'intel-me2' => [[28, 0x0f, 0], [24, 0x0f, 0], [16, 0xff, 0], [0, 0xffff, 0]],
+        'intel-csme19' => [[29, 0x07, 19], [24, 0x1f, 0], [16, 0xff, 0], [0, 0xffff, 0]],
+        'surface-legacy' => [[22, 0x3ff, 0], [10, 0xfff, 0], [0, 0x3ff, 0]],
+        'surface' => [[24, 0xff, 0], [8, 0xffff, 0], [0, 0xff, 0]],
+        'dell-bios' => [[16, 0xff, 0], [8, 0xff, 0], [0, 0xff, 0]],
+        'dell-bios-msb' => [[24, 0xff, 0], [16, 0xff, 0], [8, 0xff, 0]],
+    ];
 
     /** The mode a posted fwtype asks for, or null for any other fwtype. */
     public static function requestedMode($fwtype): ?string
@@ -214,8 +233,7 @@ final class MaintenanceInventory extends FOGBase
         string $mac,
         ?int &$nvramTask = null,
         ?string &$nvramScopeHash = null
-    ): ?string
-    {
+    ): ?string {
         $nvramTask = null;
         $nvramScopeHash = null;
         if (NodeWrites::active() || !self::hasRecoverySchema() || !$host->isMaintenanceOnly()
@@ -357,6 +375,14 @@ final class MaintenanceInventory extends FOGBase
             if (!is_array($grants) || !$grants) {
                 return 422;
             }
+            // The formats of the scan before the write. replaceForHost() below
+            // replaces them with those of this report.
+            $stored = self::$DB->query(
+                'SELECT hfDeviceID, hfVersionFormat FROM hostFirmware WHERE hfHostID = :host',
+                [],
+                [':host' => (int)$host->get('id')]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $formats = array_column((array)$stored, 'hfVersionFormat', 'hfDeviceID');
             $success = true;
             $evidence = [];
             foreach ($grants as $sha => $grant) {
@@ -369,7 +395,7 @@ final class MaintenanceInventory extends FOGBase
                 [$file, $target, $device] = $grant;
                 $reported = $versions[$device];
                 $observed = $reported['version'];
-                $success = $success && self::matchesGrantedVersion($target, $reported);
+                $success = $success && self::matchesGrantedVersion($target, $reported, $formats[$device] ?? '');
                 $evidence[$sha] = ['file' => $file, 'target' => $target, 'device' => $device, 'observed' => $observed];
             }
             $outcome = $success ? 'verified' : 'verification-failed';
@@ -383,8 +409,12 @@ final class MaintenanceInventory extends FOGBase
         });
     }
 
-    /** fwupd can report a UEFI triplet as its raw 32-bit number after reboot. */
-    private static function matchesGrantedVersion(string $target, array $reported): bool
+    /**
+     * fwupd reports a UEFI version as its raw 32-bit number after the reboot,
+     * because the verification boot loads no metadata. $format is the version
+     * format of the device in the metadata scan before the write.
+     */
+    private static function matchesGrantedVersion(string $target, array $reported, string $format): bool
     {
         $observed = $reported['version'];
         if ($observed === $target) {
@@ -392,8 +422,16 @@ final class MaintenanceInventory extends FOGBase
         }
         if ($reported['plugin'] !== 'uefi_capsule' || $reported['versionFormat'] !== 'number'
             || !ctype_digit($observed)
-            || !preg_match('/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,5})$/D', $target, $parts)
         ) {
+            return false;
+        }
+        if (!in_array($format, ['', 'number', 'plain', 'unknown'], true)) {
+            $raw = (int)$observed;
+            return $raw <= 0xffffffff && (string)$raw === $observed
+                && self::rawVersionText($raw, $format) === $target;
+        }
+        // No usable format is stored, so only a triplet target is compared.
+        if (!preg_match('/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,5})$/D', $target, $parts)) {
             return false;
         }
         $major = (int)$parts[1];
@@ -403,6 +441,20 @@ final class MaintenanceInventory extends FOGBase
             return false;
         }
         return $observed === (string)(($major << 24) | ($minor << 16) | $patch);
+    }
+
+    /** The text fwupd shows for a raw number, or null for a format it cannot convert. */
+    private static function rawVersionText(int $raw, string $format): ?string
+    {
+        if ($format === 'hex') {
+            return sprintf('0x%08x', $raw);
+        }
+        $fields = [];
+        foreach (self::RAW_VERSION_FIELDS[$format] ?? [] as [$shift, $mask, $add]) {
+            $value = ($raw >> $shift) & $mask;
+            $fields[] = $format === 'bcd' ? ($value >> 4) * 10 + ($value & 0x0f) : $value + $add;
+        }
+        return $fields ? implode('.', $fields) : null;
     }
 
     /** Record a terminal attempt while the caller owns the host and task locks. */
