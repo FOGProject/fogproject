@@ -298,7 +298,8 @@ class StoragePools extends FOGBase
 
     /**
      * Remove a pool that nothing uses. The files on the disk stay, except the
-     * uploads of captures that were cut off (#4172).
+     * uploads of captures that were cut off (#4172). The answer names the folder
+     * of the older generations when it is there (#4185).
      *
      * @param int $nodeID The node.
      * @param int $poolID The pool.
@@ -320,12 +321,17 @@ class StoragePools extends FOGBase
         // A second try of the transaction keeps what the first one deleted.
         $deleted = [];
         $isRead = false;
+        $archives = '';
         try {
-            return self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node, $record, $ssh, &$deleted, &$isRead): ?string {
-                $pool = StoragePaths::removePool($nodeID, $poolID, static function () use ($record, $ssh, &$deleted, &$isRead): void {
-                    if (null !== $record && null !== $ssh) {
+            return self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node, $record, $ssh, &$deleted, &$isRead, &$archives): ?string {
+                $pool = StoragePaths::removePool($nodeID, $poolID, static function () use ($record, $ssh, &$deleted, &$isRead, &$archives): void {
+                    if (null === $record) {
+                        return;
+                    }
+                    if (null !== $ssh) {
                         $isRead = self::_clearUploads($ssh, $record, $deleted) || $isRead;
                     }
+                    $archives = self::_archiveNotice($ssh, $record);
                 });
                 self::_audit(
                     Audit::STORAGENODE_POOL_REMOVED,
@@ -339,7 +345,7 @@ class StoragePools extends FOGBase
                 return self::_exportNotice() . ($isRead ? '' : ' ' . sprintf(
                     _('FOG could not look for uploads of failed captures in this storage pool. They are in the folder %s, if there are any. FOG does not delete them later.'),
                     $pool['path'] . '/' . UploadToken::STAGING
-                ));
+                )) . $archives;
             });
         } catch (\Throwable $e) {
             // The pool stays, but these files are gone.
@@ -469,6 +475,35 @@ class StoragePools extends FOGBase
         // It stays when it has something else in it.
         @$ssh->sftp_rmdir($staging);
         return true;
+    }
+
+    /**
+     * What a user reads about the older generations that this server left in a
+     * pool. FOG does not delete them. The text names the folder of this server
+     * only: other FOG servers can use the rest of .chunks.
+     *
+     * @param \FOG\Net\FOGSSH|null $ssh  From _poolSession().
+     * @param array<string, mixed> $pool A row of StoragePaths::poolRows().
+     *
+     * @return string '' or a text that starts with a space
+     */
+    private static function _archiveNotice($ssh, array $pool): string
+    {
+        $server = ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
+        if ('' === $server) {
+            return '';
+        }
+        $folder = '/.chunks/' . $server;
+        $onNode = rtrim($pool['ftppath'], '/') . $folder;
+        if (null !== $ssh && $ssh->isGone($onNode)) {
+            return '';
+        }
+        return ' ' . sprintf(
+            null !== $ssh && false !== @$ssh->sftp_lstat($onNode)
+                ? _('The folder %s stays on the disk. It can hold older generations of images. FOG does not delete it.')
+                : _('FOG could not look for older generations of images in this storage pool. They are in the folder %s, if there are any. FOG does not delete them.'),
+            rtrim($pool['path'], '/') . $folder
+        );
     }
 
     /**
