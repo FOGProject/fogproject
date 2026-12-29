@@ -384,6 +384,9 @@ final class V2Service extends FOGBase
                 $current = self::_generations(array_column($rows, 'imageID'));
                 $cutoff = ImageIntegrity::validCutoff();
                 foreach ($rows as &$row) {
+                    // Under another state the list is of an earlier check
+                    // (ImageVerificationManager::sourceFailed()).
+                    $failures = ImageIntegrity::FAILED === $row['state'] ? $row['failures'] : null;
                     $state = ImageIntegrity::derive(
                         $row['state'],
                         (int)$row['generation'],
@@ -392,7 +395,7 @@ final class V2Service extends FOGBase
                         $cutoff
                     );
                     $row['state'] = ImageIntegrity::apiRows([['state' => $state]])[0]['state'];
-                    list($count, $items) = ImageIntegrity::decodeFailures($row['failures']);
+                    list($count, $items) = ImageIntegrity::decodeFailures($failures);
                     $row['failures'] = ['count' => $count, 'items' => $items];
                 }
                 break;

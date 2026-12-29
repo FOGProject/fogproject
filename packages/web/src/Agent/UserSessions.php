@@ -42,12 +42,19 @@ use FOG\Items\Host;
 class UserSessions extends FOGBase
 {
     /**
-     * Most sessions accepted from one host in a single report.
+     * Most open sessions stored from one report, and most closed ones
+     * handled in one transaction.
      *
      * A busy terminal server genuinely carries dozens; this is generous
      * rather than tight. It is here because the set is attacker-controlled
      * input and the reconcile builds a statement from it, so a host claiming
-     * a million sessions must fail this check rather than the database.
+     * a million open sessions must not get that statement to the database.
+     *
+     * A longer open set is left out and logged, and the poll goes on:
+     * nothing is opened, and no session is closed because it is missing. It
+     * is not cut, because a cut set would close live sessions. Closed
+     * sessions are never left out: the agent forgets one after a 200, so it
+     * would be lost for good.
      */
     const MAX_SESSIONS = 512;
 
@@ -94,7 +101,8 @@ class UserSessions extends FOGBase
      * @param Host  $Host  the host the certificate bound
      * @param array $block the reported sessions: open[] and closed[]
      *
-     * @throws \RuntimeException with an HTTP code when refused
+     * @throws \PDOException when the database refuses a write, never for a
+     *                       list that is too long
      *
      * @return void
      */
@@ -102,25 +110,52 @@ class UserSessions extends FOGBase
     {
         $open = self::_clean($block['open'] ?? [], false);
         $closed = self::_clean($block['closed'] ?? [], true);
-        if (count($open) + count($closed) > self::MAX_SESSIONS) {
-            throw new \RuntimeException('session set too large', 413);
-        }
         $hostID = (int)$Host->get('id');
         $now = self::niceDate()->format('Y-m-d H:i:s');
+        $tooManyOpen = count($open) > self::MAX_SESSIONS;
+        if ($tooManyOpen) {
+            error_log(
+                sprintf(
+                    'fog agent: host %d: open sessions list of %d entries, limit %d: not stored',
+                    $hostID,
+                    count($open),
+                    self::MAX_SESSIONS
+                )
+            );
+        }
 
-        list($opened, $inferred) = self::$DB->transaction(function () use ($hostID, $closed, $open, $now) {
-            // Order matters. Closures land first so a session that opened
-            // and ended between two polls is closed rather than reopened by
-            // its own stale presence in a previous open set. Then the open
-            // set refreshes what is live, and only what is left over -- open
-            // on the server, unreported by the host -- is inferred closed.
-            foreach ($closed as $s) {
+        // Order matters. Closures land first so a session that opened
+        // and ended between two polls is closed rather than reopened by
+        // its own stale presence in a previous open set. Then the open
+        // set refreshes what is live, and only what is left over -- open
+        // on the server, unreported by the host -- is inferred closed.
+        //
+        // The last batch of closures shares the transaction of the open set.
+        // An earlier batch that is sent again after an error only writes the
+        // same ends again.
+        $batches = array_chunk($closed, self::MAX_SESSIONS);
+        $last = (array)array_pop($batches);
+        foreach ($batches as $batch) {
+            self::$DB->transaction(function () use ($hostID, $batch) {
+                foreach ($batch as $s) {
+                    self::_closeReported($hostID, $s);
+                }
+            });
+        }
+        list($opened, $inferred) = self::$DB->transaction(function () use ($hostID, $last, $open, $tooManyOpen, $now) {
+            foreach ($last as $s) {
                 self::_closeReported($hostID, $s);
+            }
+            if ($tooManyOpen) {
+                return [[], 0];
             }
             $opened = self::_upsertOpen($hostID, $open, $now);
             return [$opened, self::_closeUnreported($hostID, $open)];
         });
 
+        // The legacy and audit rows wait for the last transaction. They are
+        // plain inserts and the agent sends the whole report again after an
+        // error, so a row written earlier would be there twice.
         if (self::compatWrites()) {
             foreach ($opened as $s) {
                 self::_legacyRow($Host, $s, 1, $s['started_at']);

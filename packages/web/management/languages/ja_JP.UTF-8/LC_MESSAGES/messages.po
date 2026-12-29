@@ -30406,6 +30406,9 @@ msgstr "FOG アカウントを作成できませんでした"
 msgid "Your stored preferences"
 msgstr "保存済みの個人設定"
 
+msgid "Your token is hidden here. The copy button copies the command with your token in it."
+msgstr ""
+
 #, fuzzy
 msgid "Your value"
 msgstr "ルール値"

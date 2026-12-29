@@ -58,10 +58,12 @@ use FOG\Util\WimImport;
  * so the replicator can compare them in full. Those get hash rows only.
  *
  * ivRequested is 1 for an administrator's request (every file is hashed
- * again, the row shows Pending) and 2 for "due" (the replicator recopied a
- * file there; only the files that changed are hashed, and the row keeps its
- * state). The 60 second look serves a 1 always, and a 2 for one full pass
- * interval after it was set; after that the full pass serves the image.
+ * again, the row shows Pending) and 2 for "due" (a capture landed there, or
+ * the replicator recopies a file there; only the files that changed are
+ * hashed). The replicator's mark also sets Pending, before it changes a file
+ * (markRepairing()). The 60 second look serves a 1 always, and a 2 for one
+ * full pass interval after it was set; after that the full pass serves the
+ * image.
  * A 3 is "scheduled": IMAGEVERIFYSCHEDULE came due, every file is hashed
  * again as for a 1, and the row keeps its state (no Pending). The look serves
  * a 1 before a 3, and a 3 for seven days after it was set.
@@ -5218,19 +5220,19 @@ class ImageVerify extends FOGService
             }
             return false;
         }
-        // The repair window (IMAGEVERIFYREPAIR, #2429). After the replicator
-        // deleted and recopied a file here, the copy is on its way, and the
-        // pass can read it before lftp is done. For one full pass interval
-        // any pass, the full pass included, records only a Verified result.
-        // The row stays Pending. When the window has passed, a Failed result
-        // is recorded as usual. Off reads nothing here.
+        // The repair window (#2429). After the replicator marked the copy to
+        // delete or recopy a file here, the copy is on its way, and the pass
+        // can read it before lftp is done. For one full pass interval any
+        // pass, the full pass included, records only a Verified result. The
+        // row stays Pending. When the window has passed, a Failed result is
+        // recorded as usual. The row alone decides, whatever
+        // IMAGEVERIFYREPAIR says (#4321).
         // An administrator's request (REQUESTED) is exempt: the administrator
         // asked for the truth, and a withheld forced pass would read every
         // file again on each 60 second look for the whole window.
         if (ImageIntegrity::VERIFIED !== $result['state']
             && empty($result['final'])
             && ImageIntegrity::REQUESTED !== $flag
-            && static::_repairEnabled('Image')
             && $verifications->repairWindowOpen(
                 $imageID,
                 $nodeID,
@@ -5269,35 +5271,32 @@ class ImageVerify extends FOGService
             // result moves it, so a Failed pass keeps the last good read.
             $values['readAt'] = $result['readAt'] ?? null;
             // A Verified copy is repaired: the window closes and the count
-            // starts over (IMAGEVERIFYREPAIR, #2429).
+            // starts over (#2429).
             $values['repairAt'] = null;
             $values['repairAttempts'] = 0;
         }
         if (ImageIntegrity::FAILED === $result['state']
-            && (!static::_repairEnabled('Image')
-                || !$verifications->repairWindowOpen(
-                    $imageID,
-                    $nodeID,
-                    self::_repairWindowSeconds()
-                ))
+            && !$verifications->repairWindowOpen(
+                $imageID,
+                $nodeID,
+                self::_repairWindowSeconds()
+            )
         ) {
-            // A Failed result after the window, or with the setting off (no
-            // window applies), ends the repair. Clear the window, or a later
-            // Verified result (an admin's fix by hand) would read as the end
-            // of a repair that is not running. The
+            // A Failed result after the window ends the repair. Clear the
+            // window, or a later Verified result (an admin's fix by hand)
+            // would read as the end of a repair that is not running. The
             // count stays, so the cap holds. An administrator's Failed
             // INSIDE the window keeps it: lftp may still finish the recopy,
             // and the Verified result after it ends that repair.
             $values['repairAt'] = null;
         }
         // A Verified result is written only if the replicator did not mark
-        // the copy as repairing after this pass began reading (#2429). The
+        // the copy after this pass began reading (#2429, #4321). The
         // pass read a file that may be deleted since, so its Verified result
         // would overwrite Pending, and the copy would show Verified with a
         // file missing. The test is in the one upsert (record()). The row
         // stays Pending and DUE, and the next look reads again.
-        $guarded = ImageIntegrity::VERIFIED === $result['state']
-            && static::_repairEnabled('Image');
+        $guarded = ImageIntegrity::VERIFIED === $result['state'];
         // The row as it is before this result replaces it (auditResult()).
         $before = (ImageIntegrity::FAILED === $result['state']
             || ImageIntegrity::VERIFIED === $result['state'])

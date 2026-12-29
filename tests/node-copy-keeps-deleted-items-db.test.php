@@ -1210,6 +1210,8 @@ $wrong = [];
 foreach (['notverified', 'pending', 'pulling', 'verified', 'failed', 'unavailable'] as $is) {
     foreach ([0, ImageIntegrity::REQUESTED, ImageIntegrity::DUE, ImageIntegrity::SCHEDULED] as $requested) {
         foreach ([[1, 1], [1, 0], [0, 0]] as list($generation, $success)) {
+            // The row remembers the problems of a check before.
+            $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
             $rows->record($new, 2, [
                 'generation' => $generation, 'state' => $is, 'requested' => $requested,
                 'lastSuccessGeneration' => $success, 'failures' => null, 'message' => 'before',
@@ -1228,6 +1230,50 @@ foreach (['notverified', 'pending', 'pulling', 'verified', 'failed', 'unavailabl
     }
 }
 $t->check('a refusal is stored when the copy is not confirmed, and only then (' . json_encode($wrong) . ')', [] === $wrong);
+
+// A check found problems, and a later state keeps them until a check passes
+// (#4329). A refusal and its end must not forget them.
+$wrong = [];
+foreach (['notverified', 'pending', 'pulling', 'unavailable'] as $is) {
+    $rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => $problem, 'message' => 'a result']);
+    $rows->record($new, 2, ['state' => $is, 'message' => 'before']);
+    $rows->markRefused($new, 2, 'deleted');
+    $kept = $shown($new, 2);
+    $rows->clearRefused($new, 2);
+    if ("$is: before" !== $kept || !$rows->sourceFailed($new, 2, 1)) {
+        $wrong[] = [$is, $kept];
+    }
+}
+$t->check('a refusal does not forget the problems of a failed check (' . json_encode($wrong) . ')', [] === $wrong);
+// A pull that stops after that check keeps its problems too. With none, or at
+// a new generation, the refusal is stored.
+$wrong = [];
+foreach (['same' => [1, $problem], 'none' => [1, null], 'old' => [0, $problem]] as $what => list($generation, $failures)) {
+    foreach ([null, '2100-01-01 00:00:00'] as $unless) {
+        $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+        $rows->record($new, 2, ['generation' => $generation, 'state' => 'failed', 'failures' => $failures, 'message' => 'a result']);
+        $rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => null, 'message' => 'stopped'], $unless);
+        $blocked = $rows->sourceFailed($new, 2, 1);
+        $rows->markRefused($new, 2, 'deleted');
+        $refusal = $rows->isRefused($new, 2);
+        $rows->clearRefused($new, 2);
+        if (!$blocked || ('same' === $what) === $refusal || ('same' === $what) !== $rows->sourceFailed($new, 2, 1)) {
+            $wrong[] = [$what, $unless, $blocked, $refusal];
+        }
+    }
+}
+$t->check('a pull that stops does not forget the problems of a check (' . json_encode($wrong) . ')', [] === $wrong);
+$pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+// No check found anything wrong with a refused copy. A request for a check
+// takes the refusal away, and leaves its mark in the row.
+$pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+$rows->markRefused($new, 2, 'deleted');
+$blocked = $rows->sourceFailed($new, 2, 1);
+ImageIntegrity::request($new);
+$t->check(
+    'a refusal blocks the copy as a source, and a request for a check ends that (' . $shown($new, 2) . ')',
+    $blocked && 0 === strpos($shown($new, 2), 'pending') && !$rows->sourceFailed($new, 2, 1)
+);
 
 // ------------------------------------------------- 11: the guards of the copy
 

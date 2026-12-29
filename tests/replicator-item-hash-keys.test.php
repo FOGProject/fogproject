@@ -1,7 +1,7 @@
 <?php
 /**
  * A snapin and a Storage Sync file get a full hash on the target, and a
- * recopied image is marked due (#2429 gaps A and B).
+ * recopied image is marked for a check (#2429 gaps A and B, #4321).
  *
  * Gap A. The replicator looks the TARGET's hash row up by a key, and the
  * target node's own ImageVerify must store the row under the same key, or a
@@ -15,9 +15,9 @@
  * differs from the master's looks like.
  *
  * Gap B. When the replicator recopies or deletes an IMAGE file on a target it
- * marks the image due on that node (ImageVerificationManager::markDue()). A snapin or a
- * sync file is not marked. The SQL itself runs in
- * tests/image-integrity-db.test.php.
+ * marks the image Pending on that node (ImageVerificationManager::markRepairing()),
+ * or only due while Image Verify is off (markDue()). A snapin or a sync file is
+ * not marked. The SQL itself runs in tests/image-integrity-db.test.php.
  *
  * Usage: php tests/replicator-item-hash-keys.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -192,6 +192,8 @@ function runKeyItem($item, $deleteTargetOnly = false, $extra = [], $targetSnaps 
     \FOGTest\Svc::$out = [];
     \FOGTest\Svc::$syncCalls = 0;
     \FOGTest\ImageVerificationManager::$due = [];
+    \FOGTest\ImageVerificationManager::$repairing = [];
+    \FOGTest\ImageVerificationManager::$counted = [];
     $svc = new \FOGTest\Svc();
     try {
         @$svc->replicateItems(1, 1, $item, false, $deleteTargetOnly);
@@ -201,7 +203,24 @@ function runKeyItem($item, $deleteTargetOnly = false, $extra = [], $targetSnaps 
     return [$svc->started, \FOGTest\Svc::$out, $conn];
 }
 
+/**
+ * The marks of the last run: the due ones, the Pending ones and whether each
+ * Pending one counts an attempt.
+ *
+ * @return array
+ */
+function keyMarks()
+{
+    return [
+        \FOGTest\ImageVerificationManager::$due,
+        \FOGTest\ImageVerificationManager::$repairing,
+        \FOGTest\ImageVerificationManager::$counted
+    ];
+}
+
 $t = new FogChecks();
+// Image Verify is on, and IMAGEVERIFYREPAIR is off (the default).
+\FOGTest\Svc::$settings = ['IMAGEVERIFYGLOBALENABLED' => '1'];
 $snapItem = new \FOGTest\Item('Snapin', [
     'id' => 3, 'name' => 'App', 'file' => 'big.bin', 'storagegroups' => [1]
 ]);
@@ -256,8 +275,8 @@ $t->check(
         && [$snapFile] === $conn->deleted && 1 === count($started)
 );
 $t->check(
-    'a recopied snapin is not marked due (it has no verification row)',
-    [] === \FOGTest\ImageVerificationManager::$due
+    'a recopied snapin marks nothing (it has no verification row, and its ID can be the ID of an image)',
+    [[], [], []] === keyMarks()
 );
 $t->check(
     'a snapin: the forget names the item, or the main server refuses it for another group (#3443)',
@@ -297,7 +316,7 @@ $t->check(
     'sync file over 10 MiB, middle byte changed, both rows fresh: a hash mismatch and a recopy',
     1 === count(preg_grep('/File hash mismatch - sub\/\.big\.pem/', $out))
         && [$syncFile] === $conn->deleted
-        && [] === \FOGTest\ImageVerificationManager::$due
+        && [[], [], []] === keyMarks()
 );
 $t->check(
     'a sync file: the forget names the item, or the main server refuses it for another group (#3443)',
@@ -352,7 +371,7 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
-// Gap B: the replicator marks an image due on the target.
+// Gap B: the replicator marks an image on the target.
 // ---------------------------------------------------------------------------
 FileHashFakes::$rows = [];
 FileHashFakes::$rows[FileHashFakes::key(2, FileHashCache::remoteKey($ftp, 'img1', 'disk.img'))] = [
@@ -360,16 +379,16 @@ FileHashFakes::$rows[FileHashFakes::key(2, FileHashCache::remoteKey($ftp, 'img1'
 ];
 list($started, $out, $conn) = runKeyItem($imgItem);
 $t->check(
-    'an image file that matches is not marked due',
+    'an image file that matches marks nothing',
     1 === count(preg_grep('/No need to sync disk\.img/', $out))
-        && [] === \FOGTest\ImageVerificationManager::$due
+        && [[], [], []] === keyMarks()
 );
 rewrite($imgFile, $flip);
 FileHashFakes::resetCounters();
 list($started, $out, $conn) = runKeyItem($imgItem);
 $t->check(
-    'an image file that is recopied is marked due on the target node, once, for that image',
-    [$imgFile] === $conn->deleted && [[7, 2]] === \FOGTest\ImageVerificationManager::$due
+    'an image file that is recopied: the image is Pending on the target node, once, with no attempt counted',
+    [$imgFile] === $conn->deleted && [[], [[7, 2, 0]], [false]] === keyMarks()
 );
 $t->check(
     'a recopied image file: the forget names the item, or the main server refuses it for another group (#3443)',
@@ -381,13 +400,20 @@ FileHashFakes::resetCounters();
 $ghost = $ftp . '/img1/ghost.bin';
 list($started, $out, $conn) = runKeyItem($imgItem, true, [$ghost]);
 $t->check(
-    'an image file that only the target holds is deleted, and the image is marked due',
-    in_array($ghost, $conn->deleted, true) && [[7, 2]] === \FOGTest\ImageVerificationManager::$due
+    'an image file that only the target holds is deleted, and the image is Pending there',
+    in_array($ghost, $conn->deleted, true) && [[], [[7, 2, 0]], [false]] === keyMarks()
 );
 $t->check(
     'an extra image file: the forget names the item, or the main server refuses it for another group (#3443)',
     ['image|7'] === FileHashFakes::$forgot
 );
+\FOGTest\Svc::$settings = ['IMAGEVERIFYGLOBALENABLED' => '0'];
+runKeyItem($imgItem, true, [$ghost]);
+$t->check(
+    'with Image Verify off the image is marked due as before, and not Pending: no check would end it',
+    [[[7, 2]], [], []] === keyMarks()
+);
+\FOGTest\Svc::$settings = ['IMAGEVERIFYGLOBALENABLED' => '1'];
 
 // ---------------------------------------------------------------------------
 // A master and a target with different snapin paths, both holding the same

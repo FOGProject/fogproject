@@ -254,6 +254,17 @@ $GLOBALS['sent'] = [];
 $mark->invokeArgs(null, [new \FOG\Items\Image(10), 1, &$marked, 'node1']);
 $t->check('a node sends the repair mark', 1 === count($GLOBALS['sent']) && 'repairing' === $GLOBALS['sent'][0][0]['kind']);
 $t->check('and writes no audit row of the repair', 0 === rtRows($pdo, 'auditLog'));
+// count (#4321): a boolean in the operation, and false is never a repair.
+$GLOBALS['sent'] = [];
+$answers = [
+    (new ImageVerificationManager())->markRepairing(10, 1, 1),
+    (new ImageVerificationManager())->markRepairing(10, 1, 1, false),
+];
+$t->check(
+    'the repair mark carries count, and one with count false answers false',
+    [true, false] === $answers
+        && [true, false] === [$GLOBALS['sent'][0][0]['count'], $GLOBALS['sent'][1][0]['count']]
+);
 
 // A node sends no refusal that the row already has, and none with a reason
 // that FOG does not know (#3834).

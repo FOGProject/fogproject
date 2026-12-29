@@ -785,6 +785,13 @@ $t->check('and an edit keeps it: ' . $r['status'], 200 === $r['status'] && [] ==
 $states = array_column((array)$call('GET', '/image-verifications')['json']['data'], null, 'id');
 $t->check('a copy checked before the last capture is stale', 'stale' === $states[1]['state']);
 $t->check('a failed file is an object: ' . json_encode($states[4]['failures']), ['count' => 1, 'items' => [['path' => 'd1p1.img', 'problem' => 'checksum']]] === $states[4]['failures']);
+$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'pending' WHERE `ivID` = 4");
+$r = $call('GET', '/image-verifications/4')['json'];
+$t->check(
+    'the problems of the check before do not show under Pending: ' . json_encode($r['failures'] ?? null),
+    'pending' === ($r['state'] ?? '') && ['count' => 0, 'items' => []] === $r['failures']
+);
+$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'failed' WHERE `ivID` = 4");
 $tag = $call('GET', '/image-verifications/2')['headers']['etag'] ?? '';
 $pdo->exec('UPDATE `images` SET `imageGeneration` = 6 WHERE `imageID` = 1');
 $r = $call('GET', '/image-verifications/2', null, ['HTTP_IF_NONE_MATCH' => $tag]);

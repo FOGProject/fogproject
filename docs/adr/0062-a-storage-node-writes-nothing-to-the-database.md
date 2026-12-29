@@ -80,6 +80,12 @@ and fail on a node: see "Known gaps".
     node pass copies to the nodes of a group it masters (the second part). Its
     group pass copies an item of its own group to the masters of the item's
     other groups (the third part). This is the rule since 2026-12-22.
+  - `verify repairing` takes an optional boolean `count` (#4321). The
+    replicator sends `false` with `IMAGEVERIFYREPAIR` off: the main server sets
+    the copy to Pending, counts no attempt, answers `repair` false and writes no
+    audit row. Without `count` the mark counts, as before. A value that is not a
+    boolean is refused. With `IMAGEVERIFYREPAIR` off, the replicator sends
+    `verify due` only while Image Verify is off.
   - `verify refused` says why the replicator does not copy an image to a node
     (#3834). The node sends a reason code. The main server refuses a code that
     it does not know, and it makes the text, because every viewer of the image

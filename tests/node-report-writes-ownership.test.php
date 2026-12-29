@@ -344,6 +344,20 @@ $t->check(
     true === wrOne('C', $done)['ok'] && ['image.repair.succeeded|10|image10|(system)|image-verify|allowed|Repair verified on node node3'] === $audits()
 );
 $t->check('and the next Verified record writes none', true === wrOne('C', $done)['ok'] && [] === $audits());
+// count (#4321): the mark of a replicator with IMAGEVERIFYREPAIR off. The copy
+// verified at generation 1, so a counted mark is a repair.
+$marked = static function () use ($pdo) {
+    return implode('|', $pdo->query('SELECT `ivState`, `ivRepairAttempts` FROM `imageVerifications` WHERE `ivImageID` = 10 AND `ivNodeID` = 3')->fetch(\PDO::FETCH_NUM));
+};
+foreach ([0, 1, 'false', null, []] as $bad) {
+    $r = wrOne('A', $repairOp + ['count' => $bad]);
+    $t->check('verify repairing with a count that is no boolean is refused: ' . json_encode($bad), false === $r['ok'] && 'verified|0' === $marked());
+}
+$r = wrOne('A', $repairOp + ['count' => false]);
+$t->check('verify repairing with count false: Pending, no attempt, no repair, no audit row', true === $r['ok'] && false === $r['repair'] && 'pending|0' === $marked() && [] === $audits());
+$t->check('and the Verified record after it writes no audit row', true === wrOne('C', $done)['ok'] && 'verified|0' === $marked() && [] === $audits());
+$r = wrOne('A', $repairOp + ['count' => true]);
+$t->check('verify repairing with count true counts, as without it', true === $r['repair'] && 'pending|1' === $marked() && 1 === count($audits()));
 
 // ---- hashStore, hashForget -------------------------------------------------
 $sha = str_repeat('a', 64);

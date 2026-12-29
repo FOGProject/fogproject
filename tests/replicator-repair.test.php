@@ -22,8 +22,11 @@
  *  - a recopy calls markRepairing() once for each target, with the image's
  *    generation, and markDue() never.
  * With the setting OFF, whatever those answers are:
- *  - the transcript is today's, and markDue() is called as before.
- * A snapin is never guarded.
+ *  - the transcript is today's;
+ *  - with Image Verify on, each target is marked once in a cycle, before its
+ *    first delete or transfer, with markRepairing(..., false) (#4321);
+ *  - with Image Verify off, markDue() is called as before.
+ * A snapin is never guarded and never marked.
  *
  * Usage: php tests/replicator-repair.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -102,11 +105,12 @@ clearstatcache();
 /**
  * Resets every fake answer, so a test sets only what it needs.
  *
- * @param bool $on True for IMAGEVERIFYREPAIR = 1.
+ * @param bool $on     True for IMAGEVERIFYREPAIR = 1.
+ * @param bool $verify True for IMAGEVERIFYGLOBALENABLED = 1.
  *
  * @return void
  */
-function repairReset($on)
+function repairReset($on, $verify = true)
 {
     global $auditRows;
     // The audit rows the replicator writes (#2429, ADR 0021), kept by the
@@ -118,13 +122,17 @@ function repairReset($on)
         $auditRows[] = $row;
     };
     \FOGTest\Svc::resetAuditMemo();
-    \FOGTest\Svc::$settings = ['IMAGEVERIFYREPAIR' => $on ? '1' : '0'];
+    \FOGTest\Svc::$settings = [
+        'IMAGEVERIFYREPAIR' => $on ? '1' : '0',
+        'IMAGEVERIFYGLOBALENABLED' => $verify ? '1' : '0'
+    ];
     \FOGTest\DeployPolicy::$verified = ['7|1' => true];
     \FOGTest\ImageIntegrity::$capturing = [];
     \FOGTest\ImageIntegrity::$deploying = [];
     \FOGTest\ImageVerificationManager::$failed = [];
     \FOGTest\ImageVerificationManager::$due = [];
     \FOGTest\ImageVerificationManager::$repairing = [];
+    \FOGTest\ImageVerificationManager::$counted = [];
     \FOGTest\ImageVerificationManager::$distribute = [];
     \FOGTest\ImageVerificationManager::$attempts = [];
     \FOGTest\ImageVerificationManager::$rows = [];
@@ -202,22 +210,41 @@ $capLine = '/node2: repair stopped after 3 attempts/';
 
 // ---------------------------------------------------------------------------
 // The baseline, setting OFF. Today's transcript, and the premise that the
-// setup deletes, starts lftp for both targets, and marks each one due.
+// setup deletes, starts lftp for both targets, and marks each one.
 // ---------------------------------------------------------------------------
-repairReset(false);
+repairReset(false, false);
 list($baseStarted, $baseOut, $baseFtp) = runRepairItem();
 $baseDue = \FOGTest\ImageVerificationManager::$due;
 $baseEvents = \FOGTest\ImageVerificationManager::$events;
 $t->check(
-    'setting off: markDue() also comes before each FTP delete',
+    'setting off, Image Verify off: markDue() comes before each FTP delete',
     1 === preg_match('/^mark,delete(,mark,delete)*$/', implode(',', $baseEvents))
 );
 $t->check(
-    'premise: with the setting off both targets are deleted from and recopied, and each file marks the image due (more than once for a target)',
+    'premise: with the setting off and Image Verify off both targets are deleted from and recopied, each file marks the image due (more than once for a target), and nothing is marked Pending',
     ['t2', 't3'] === repairTargets($baseFtp->deleted)
         && 2 === count($baseStarted)
         && count($baseDue) >= 4
         && [] === \FOGTest\ImageVerificationManager::$repairing
+);
+repairReset(false);
+list($started, $out, $ftp) = runRepairItem();
+$t->check(
+    'setting off, Image Verify on: markRepairing(..., false) once for each target (several files each), with the generation, and markDue() never',
+    [[7, 2, 3], [7, 3, 3]] === \FOGTest\ImageVerificationManager::$repairing
+        && [false, false] === \FOGTest\ImageVerificationManager::$counted
+        && [] === \FOGTest\ImageVerificationManager::$due
+);
+$t->check(
+    'setting off, Image Verify on: the mark comes before the first FTP delete on each target',
+    1 === preg_match(
+        '/^mark(,delete)+,mark(,delete)+$/',
+        implode(',', \FOGTest\ImageVerificationManager::$events)
+    )
+);
+$t->check(
+    'setting off, Image Verify on: what is deleted, sent and logged is the same',
+    $baseOut === $out && $baseStarted === $started && $baseFtp->deleted === $ftp->deleted
 );
 
 // ---------------------------------------------------------------------------
@@ -234,9 +261,9 @@ $t->check(
     $baseOut === $out && $baseStarted === $started && $baseFtp->deleted === $ftp->deleted
 );
 $t->check(
-    'setting off: markDue() is called as before and markRepairing() never',
-    $baseDue === \FOGTest\ImageVerificationManager::$due
-        && [] === \FOGTest\ImageVerificationManager::$repairing
+    'setting off: those answers do not change the marks',
+    [[7, 2, 3], [7, 3, 3]] === \FOGTest\ImageVerificationManager::$repairing
+        && [false, false] === \FOGTest\ImageVerificationManager::$counted
 );
 
 // ---------------------------------------------------------------------------
@@ -459,9 +486,19 @@ $t->check(
         && [] === \FOGTest\ImageVerificationManager::$due
 );
 repairReset(false);
+list($started, $out, $ftp) = runRepairItem();
+$t->check(
+    'setting off, target 3 only lacks the file: it is marked once, uncounted, and lftp starts for it',
+    [[7, 2, 3], [7, 3, 3]] === \FOGTest\ImageVerificationManager::$repairing
+        && [false, false] === \FOGTest\ImageVerificationManager::$counted
+        && [] === \FOGTest\ImageVerificationManager::$due
+        && !in_array('t3', repairTargets($ftp->deleted), true)
+        && 2 === count($started)
+);
+repairReset(false, false);
 runRepairItem();
 $t->check(
-    'setting off, target 3 lacks the file: nothing is marked there, as before',
+    'setting off, Image Verify off, target 3 only lacks the file: nothing is marked there, as before',
     [] === \FOGTest\ImageVerificationManager::$repairing
         && [] === array_filter(
             \FOGTest\ImageVerificationManager::$due,

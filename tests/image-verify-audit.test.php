@@ -383,7 +383,7 @@ $iv->row['repairAt'] = '2030-01-08 09:58:30';
 $iv->row['repairAttempts'] = 1;
 $iv->window = true;
 FileHashFakes::$now = '2030-01-08 09:59:45';
-// The window exists only with IMAGEVERIFYREPAIR on.
+// An attempt is counted only with IMAGEVERIFYREPAIR on.
 $auditSettingsOff = ['IMAGEVERIFYREADLIMIT' => ['value' => '0', 'ts' => time()]];
 FogTestHarness::setStatic(
     'FOGBase',
