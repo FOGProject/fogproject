@@ -4792,7 +4792,7 @@ class ImageManagement extends FOGPage
         echo _('Which side of a deploy each architecture may be picked on. An architecture set to Hosts only is not offered on an image, and one set to Images only is not offered on a host. This never affects what a host reports at boot or what a capture records -- only what a person may choose.');
         echo '</div>';
         echo '<div class="card-body table-responsive">';
-        // NOT a DataTable, unlike the two report tables below, and it must not
+        // NOT a DataTable, unlike the Images table below, and it must not
         // become one: every row here is a pair of form inputs, and DataTables
         // removes the rows it has paged away from the DOM -- so anything past
         // page one would silently stop being submitted. Three rows need no
@@ -4845,8 +4845,10 @@ class ImageManagement extends FOGPage
         echo '<div class="card-header"><h4 class="card-title">';
         echo _('Images');
         echo '</h4></div>';
-        echo '<div class="card-body table-responsive">';
-        echo '<table id="architectures-images" class="table table-hover">';
+        // No table-responsive here: it would cut off the menus of the toolbar.
+        echo '<div class="card-body">';
+        echo '<table id="architectures-images" '
+            . 'class="display table table-bordered table-striped">';
         echo '<thead><tr>';
         echo '<th>' . _('Image') . '</th>';
         echo '<th>' . _('Architecture') . '</th>';
@@ -4857,7 +4859,10 @@ class ImageManagement extends FOGPage
         foreach ($images as $img) {
             $arch = Architecture::normalizeName($img['imageArch'] ?? '');
             echo '<tr>';
-            echo '<td>' . htmlentities($img['image'], ENT_QUOTES, 'utf-8') . '</td>';
+            echo '<td><a href="../management/index.php?node=image&sub=edit&id='
+                . (int)$img['id'] . '">'
+                . htmlentities($img['image'], ENT_QUOTES, 'utf-8')
+                . '</a></td>';
             echo '<td>' . $this->_archCell($arch, _('Not recorded')) . '</td>';
             // Sector size is not compared against anything here: the server
             // never learns a host disk's sector size, so unlike architecture
