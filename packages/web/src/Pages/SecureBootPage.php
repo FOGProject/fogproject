@@ -239,13 +239,24 @@ class SecureBootPage extends FOGPage
      */
     private function _attendedWay(): string
     {
+        // One phrase for each way, with the bold tags as placeholders: the bold
+        // part is not a sentence that a translator can word alone.
         $starts = self::_list('ul', [
-            self::_strong(_('Secure Boot is off:')) . ' '
-                . self::_fill(_('schedule the task "Enroll Secure Boot" for the host or the group. Write down the one-time password that the computer shows. Let the computer start from the network again.')),
-            self::_strong(_('From the boot menu:')) . ' '
-                . self::_fill(_('open "Secure Boot Enrollment" and choose "Enroll Secure Boot Key (MOK attended setup)". It gets the certificate over the network.')),
-            self::_strong(_('With a USB stick:')) . ' '
-                . self::_fill(_('see "Enroll with a USB stick" below.'))
+            self::_fill(
+                _('%1$sSecure Boot is off:%2$s schedule the task "Enroll Secure Boot" for the host or the group. Write down the one-time password that the computer shows. Let the computer start from the network again.'),
+                '<strong>',
+                '</strong>'
+            ),
+            self::_fill(
+                _('%1$sFrom the boot menu:%2$s open "Secure Boot Enrollment" and choose "Enroll Secure Boot Key (MOK attended setup)". It gets the certificate over the network.'),
+                '<strong>',
+                '</strong>'
+            ),
+            self::_fill(
+                _('%1$sWith a USB stick:%2$s see "Enroll with a USB stick" below.'),
+                '<strong>',
+                '</strong>'
+            )
         ]);
 
         return self::_heading(_('The computer is not in Setup Mode'))
@@ -300,6 +311,13 @@ class SecureBootPage extends FOGPage
         // shim is checked; otherwise arm64 keeps the TFTP-root loader, as DHCP
         // and PXE Health do.
         $arm64local = $staged('arm64-efi/snponly-shimaa64.efi');
+        // The ipxe-stem alternative is offered only when its shims are staged
+        // in the same shape as the snponly ones: each shim is staged only
+        // beside its own loader. The rebuild makes both stems, so this is the
+        // normal case.
+        $ipxelocal = $staged('ipxe-shimx64.efi');
+        $ipxearmlocal = $staged('arm64-efi/ipxe-shimaa64.efi');
+        $ipxepair = $ipxelocal && $ipxearmlocal === $arm64local;
 
         return ($haveAuth ? '' : $this->_whyNotReady())
             . $this->_usbSection()
@@ -307,7 +325,7 @@ class SecureBootPage extends FOGPage
             . $this->_attendedSection()
             . self::_section(
                 _('DHCP boot files for Secure Boot'),
-                $this->_bootFiles($localchain, $arm64local, $staged)
+                $this->_bootFiles($localchain, $arm64local, $ipxepair)
             )
             . self::_section(
                 _('HTTPS netboot with a certificate from a private CA'),
@@ -409,16 +427,16 @@ class SecureBootPage extends FOGPage
      * other install has. shim resolves its second stage from its OWN filename,
      * so switching chains is purely a DHCP change.
      *
-     * @param bool     $localchain whether secureboot-local/ is staged
-     * @param bool     $arm64local whether it has the arm64 shim
-     * @param callable $staged     whether a file is in secureboot-local/
+     * @param bool $localchain whether secureboot-local/ is staged
+     * @param bool $arm64local whether it has the arm64 shim
+     * @param bool $ipxepair   whether it has the ipxe shims in the same shape
      *
      * @return string
      */
     private function _bootFiles(
         bool $localchain,
         bool $arm64local,
-        callable $staged
+        bool $ipxepair
     ): string {
         $rows = [
             [
@@ -443,13 +461,7 @@ class SecureBootPage extends FOGPage
                     : 'arm64-efi/snponly.efi'
                 )
             ];
-            // The ipxe-stem alternative is offered only when its shims are
-            // staged in the same shape as the snponly ones above: each shim is
-            // staged only beside its own loader. The rebuild makes both stems,
-            // so this is the normal case.
-            $ipxelocal = $staged('ipxe-shimx64.efi');
-            $ipxearmlocal = $staged('arm64-efi/ipxe-shimaa64.efi');
-            if ($ipxelocal && $ipxearmlocal === $arm64local) {
+            if ($ipxepair) {
                 $rows[] = [
                     self::_fill(_('The same, when the network does not start')),
                     self::_code('secureboot-local/ipxe-shimx64.efi'),
@@ -523,7 +535,8 @@ class SecureBootPage extends FOGPage
         return $out;
     }
     /**
-     * A translated text, escaped, with markup in the place of each %s.
+     * A translated text, escaped, with markup in the place of each %s. With
+     * no markup it is the escaped text, so a % in a translation is safe.
      *
      * @param string $text    the translated text
      * @param string ...$html the markup for each placeholder
@@ -532,7 +545,9 @@ class SecureBootPage extends FOGPage
      */
     private static function _fill(string $text, string ...$html): string
     {
-        return vsprintf(\Initiator::e($text), $html);
+        $text = \Initiator::e($text);
+
+        return $html ? vsprintf($text, $html) : $text;
     }
     /**
      * A file name or another value that a user types or reads.
@@ -637,8 +652,8 @@ class SecureBootPage extends FOGPage
         string $value
     ): string {
         return '<div class="mb-3">'
-            . '<label class="form-label fw-bold" for="' . $id . '">'
-            . \Initiator::e($label) . '</label>'
+            . '<label class="form-label" for="' . $id . '">'
+            . self::_strong($label) . '</label>'
             . '<div class="input-group">'
             . '<input type="text" class="form-control font-monospace" id="' . $id . '"'
             . ' readonly value="' . \Initiator::e($value) . '">'

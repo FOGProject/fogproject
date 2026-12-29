@@ -74,11 +74,11 @@ const SB_AUTH = ['PK.auth', 'KEK.auth', 'db.auth'];
  * The text a reader sees, on one line. sbDraw() puts a space before each tag, so
  * the space before a punctuation mark goes.
  *
- * @param DOMNode $node the part of the page
+ * @param \DOMNode $node the part of the page
  *
  * @return string
  */
-function sbTextOf(DOMNode $node): string
+function sbTextOf(\DOMNode $node): string
 {
     return trim((string)preg_replace(['/\s+/', '/ (?=[.,:;)])/'], [' ', ''], $node->textContent));
 }
@@ -108,15 +108,15 @@ function sbDraw(array $kit, array $local = []): array
     }
     clearstatcache();
     ob_start();
-    (new ReflectionClass(SecureBootPage::class))->newInstanceWithoutConstructor()->secureBoot();
+    (new \ReflectionClass(SecureBootPage::class))->newInstanceWithoutConstructor()->secureBoot();
     $html = (string)ob_get_clean();
 
-    $dom = new DOMDocument();
+    $dom = new \DOMDocument();
     libxml_use_internal_errors(true);
     // Block elements end a word, as they do on the screen.
     $dom->loadHTML('<?xml encoding="UTF-8"><body>' . str_replace('<', ' <', $html) . '</body>');
     libxml_clear_errors();
-    $xpath = new DOMXPath($dom);
+    $xpath = new \DOMXPath($dom);
     $page = ['html' => $html, 'dom' => $xpath, 'cards' => [], 'sections' => [], 'rows' => []];
     foreach ($xpath->query('//tbody/tr') as $row) {
         $cells = [];
@@ -322,12 +322,12 @@ foreach ($states as $name => $state) {
 foreach (['sha256', 'sha1'] as $algo) {
     $want = strtoupper(implode(':', str_split(hash($algo, SB_CERT), 2)));
     $field = $normal['dom']->query('//input[@readonly and @value="' . $want . '"]')->item(0);
-    $id = $field instanceof DOMElement ? $field->getAttribute('id') : '';
+    $id = $field instanceof \DOMElement ? $field->getAttribute('id') : '';
     $button = $normal['dom']->query('//button[@data-field="' . $id . '"]')->item(0);
     $t->check($algo . ': a read-only field with a label', '' !== $id && 1 === $normal['dom']->query('//label[@for="' . $id . '"]')->length);
     $t->check(
         $algo . ': its Copy button, with both messages',
-        $button instanceof DOMElement
+        $button instanceof \DOMElement
         && 'btn btn-outline-secondary secureboot-copy' === $button->getAttribute('class')
         && 'Copied.' === $button->getAttribute('data-copied')
         && 'Could not copy. Select and copy the value manually.' === $button->getAttribute('data-copy-failed')
