@@ -20,6 +20,7 @@ use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Role;
 use FOG\Items\Snapin;
+use FOG\Items\StorageGroup;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
@@ -45,6 +46,7 @@ $draw = static function ($node, $sub, $class, $method, array $perms, array $argu
     $edited = [
         'image' => Image::class,
         'snapin' => Snapin::class,
+        'storagegroup' => StorageGroup::class,
         'user' => User::class,
         'role' => Role::class,
         'hardwaremodel' => HardwareModel::class
@@ -160,6 +162,7 @@ $primaryGroup = static function ($node) {
         . "secondary $node-storagegroup-primary-send=Make primary | "
         . "primary $node-storagegroup-send=Add selected";
 };
+$makeMaster = 'secondary storagegroup-storagenode-master-send=Make master | primary storagegroup-storagenode-send=Add selected';
 $generationGroup = 'secondary image-generation-protect=Protect selected ['
     . 'image-generation-unprotect=Unprotect selected, image-generation-label=Edit label]';
 $generations = 'danger image-generation-delete=Delete selected, '
@@ -212,6 +215,11 @@ $rows = [
     ['snapin', 'edit', 'SnapinManagement', 'snapinStoragegroups', [
         [['*'], $primaryGroup('snapin')],
         [['snapin.view', 'snapin.edit'], $primaryGroup('snapin')]
+    ]],
+    // A node is moved and never removed, so there is no Remove selected (#4223).
+    ['storagegroup', 'edit', 'StorageGroupManagement', 'storagegroupStoragenodes', [
+        [['*'], $makeMaster],
+        [['storagegroup.view', 'storagegroup.edit'], $makeMaster]
     ]],
     ['user', 'edit', 'UserManagement', '_userBearerTokens', [
         [['*'], "danger apitoken-delete-selected=Delete selected, $tokenGroup | primary issuetoken=Issue Token"],
@@ -481,6 +489,13 @@ foreach (['image', 'snapin'] as $node) {
         )
     );
 }
+$t->check(
+    'Make master keeps its own hint and starts off',
+    1 === preg_match(
+        '/id="storagegroup-storagenode-master-send"[^>]*disabled="disabled"[^>]*data-hint="Select one node of this group that is not the master\."/',
+        $html['storagegroupStoragenodes storagegroup']
+    )
+);
 $t->check(
     'View deliveries keeps its own hint and starts off',
     1 === preg_match(
