@@ -297,7 +297,7 @@ $t->check('names: a path filter outranks ?filter=, which is never read', !$anySq
 FogTestHarness::boot('api-filter-operators');
 FogTestHarness::fakeDb();
 $vars = \FOG\Base\FOGCore::getClass('Host', '', true);
-$m = new \ReflectionMethod(\FOG\Router\Route::class, '_operatorWhere');
+$m = new \ReflectionMethod('FOG\Router\RouteQuery', '_operatorWhere');
 if (PHP_VERSION_ID < 80100) {
     $m->setAccessible(true);
 }

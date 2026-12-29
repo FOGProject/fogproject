@@ -410,6 +410,22 @@ $t->check(
     'a scope with no list shows Automatic and the names of the nodes inside its network',
     'Automatic: siteb-1, siteb-2' === $cell->invoke($page, $scopeB, $siteNodes, $addr)
 );
+// #4182: an extra address puts a node in the network for images only.
+$extraNodes = $siteNodes;
+$extraNodes[4]['extra'] = ['172.16.2.55'];
+$extraNodes[6] += ['extra' => ['10.8.8.8', '172.16.2.9'], 'serveHttps' => false];
+$t->check(
+    'a node that only an extra address puts in the network is named "(images only)", escaped; one inside by its primary address is not',
+    'Automatic: siteb-1, siteb-2, &lt;i&gt;far&lt;/i&gt; (images only)' === $cell->invoke($page, $scopeB, $extraNodes, $addr)
+);
+$t->check(
+    'a node that serves HTTPS and is inside only by an extra address is not named',
+    'Automatic: siteb-1, siteb-2' === $cell->invoke($page, $scopeB, [6 => ['serveHttps' => true] + $extraNodes[6]] + $extraNodes, $addr)
+);
+$t->check(
+    'an extra address changes nothing for a scope with an explicit list',
+    'siteb-2' === $cell->invoke($page, ['storageNodeIDs' => [5]] + $scopeB, $extraNodes, $addr)
+);
 $groupScope = ['storageGroupID' => 3, 'storageGroupNodeIDs' => [6, 4, 99]] + $scopeB;
 $t->check(
     'a group scope shows Storage group NAME: and the names of its enabled nodes, escaped, and resolves no address (*)',
@@ -446,9 +462,14 @@ $t->check('a field error is worded for the family of the scope', false !== strpo
 $js = $src('management/js/fog/network/fog.network.netscopes.js');
 $t->check(
     'the script posts the family, hides the router and fixes the prefix at 64 for IPv6, and filters the interfaces',
-    false !== strpos($js, "'family'") && false !== strpos($js, "$('#scope-router-row').toggleClass('d-none', v6)")
-    && false !== strpos($js, "$('#scope-prefix').val('64')") && false !== strpos($js, "'data-v6' : 'data-v4'")
+    false !== strpos($js, "'family'")
+    && false !== strpos($html, 'id="scope-router-row" data-show-when=\'{"scope-family":["v4"]}\'')
+    && false !== strpos($js, "$('#scope-prefix').val(none ? '' : '64')") && false !== strpos($js, "'data-v6' : 'data-v4'")
     && false !== strpos($js, "$('#scope-family').on('change', showFamily)")
+);
+$t->check(
+    'the interface row shows for the Direct kind only',
+    false !== strpos($html, 'id="scope-interface-row" data-show-when=\'{"scope-kind":["direct"]}\'')
 );
 
 // ---- The counts columns (#2313 phase 6) -------------------------------------
@@ -607,7 +628,8 @@ $t->check(
     1 === preg_match('/\$fields = \$siteOnly\s*\?\s*NetworkScopes::SITE_FIELDS\s*:\s*NetworkScopes::FIELDS;/', $post)
     && false !== strpos($post, 'NetworkScopes::siteSave($input, $others, $stored)')
     && false === strpos($post, 'NetworkScopes::validateSite(')
-    && 1 === preg_match("/if \(\\\$siteOnly && 'add' === \\\$action\) \{\s*\\\$values\['enabled'\] = false;/", $post)
+    && false !== strpos($post, '$asSite = $siteOnly || NetworkScopes::asksNoNetwork($input);')
+    && 1 === preg_match("/if \(\\\$asSite && 'add' === \\\$action\) \{\s*\\\$values\['enabled'\] = false;/", $post)
 );
 $t->check(
     'the import state tells the profile planner whether this server is site-only',

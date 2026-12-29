@@ -1,0 +1,60 @@
+name: SDK generator
+
+# Does fog-sdk know what this pull request adds to the v2 API document? Its
+# generator refuses an item that it does not know, so without this check the
+# gap shows in fog-sdk's nightly spec update, after the merge.
+#
+# ADVISORY. Not a required check: a red run does not block the merge, because
+# the fix is in FOGProject/fog-sdk. Do not add it to a ruleset. The path filter
+# below would then park every pull request that does not start this workflow.
+#
+# The base branch is checked too. A gap that is there already is a warning, so
+# this is red only for what the pull request adds.
+#
+# It runs code of the pull request, so it can only read and has no secret.
+on:
+  pull_request:
+    branches: ['working-*']
+    paths:
+      - 'packages/web/src/**'
+      - 'packages/web/commons/**'
+      - 'tests/lib/fog-test-harness.php'
+      - 'tests/lib/portable-create.php'
+      - '.github/workflows/sdk-generator.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-generator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generator:
+    name: fog-sdk knows the v2 API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The merge of the pull request into its base, and that base (HEAD^1).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: fog
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: FOGProject/fog-sdk
+          ref: dev
+          path: sdk
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Write the v2 document of the base and of this pull request
+        run: |
+          git -C fog worktree add -q --detach ../base HEAD^1
+          for tree in base fog; do
+            php sdk/spec/tools/dump-openapi.php --web "$tree/packages/web" --api v2 --out "$tree.json"
+          done
+      - name: The v2 generator knows what is new
+        run: node sdk/spec/tools/check-document.mjs fog.json base.json

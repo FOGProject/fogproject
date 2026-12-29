@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Exception\ServerFault;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\ImageArchiveManager;
@@ -26,6 +27,7 @@ use FOG\Managers\StorageNodeManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\StoragePools;
 
 /**
  * Displays the storage group information.
@@ -917,11 +919,30 @@ class StorageGroupManagement extends FOGPage
                         $this->storagegroupGeneralPost();
                         break;
                     case 'storagegroup-image':
-                        $this->storagegroupImagePost();
-                        break;
                     case 'storagegroup-snapin':
-                        $this->storagegroupSnapinPost();
-                        break;
+                        $posted = (array)filter_input_array(
+                            INPUT_POST,
+                            [
+                                'additems' => ['flags' => FILTER_REQUIRE_ARRAY],
+                                'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]
+                            ]
+                        );
+                        $items = array_merge((array)($posted['additems'] ?? []), (array)($posted['remitems'] ?? []));
+                        $class = 'storagegroup-snapin' === $tab ? 'snapin' : 'image';
+                        $loaded = $this->obj;
+                        StoragePools::writePlaces($items, function () use ($class, $loaded): void {
+                            // A run after a deadlock starts from what was read.
+                            $this->obj = clone $loaded;
+                            if ('snapin' === $class) {
+                                $this->storagegroupSnapinPost();
+                            } else {
+                                $this->storagegroupImagePost();
+                            }
+                            if (!$this->obj->save()) {
+                                throw new ServerFault(_('Storage Group Update Failed'));
+                            }
+                        }, $class);
+                        return;
                     case 'storagegroup-storagenode':
                         $this->storagegroupStoragenodePost();
                         break;

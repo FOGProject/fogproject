@@ -117,9 +117,7 @@ final class FosScriptImport
             }
         }
         if (count($failed) > 0) {
-            FosScriptStore::setPending(
-                array_merge(FosScriptStore::pending(), $failed)
-            );
+            FosScriptStore::changePending($failed, []);
         }
         $lines[] = sprintf(
             'FOS scripts import: %d group(s) imported, %d group(s) not imported.',
@@ -158,13 +156,9 @@ final class FosScriptImport
         }
         $one = self::_importGroup($gid, self::_ownTrees($gid, $io), $io);
         if ($one['ok']) {
-            FosScriptStore::setPending(
-                array_diff(FosScriptStore::pending(), [$gid])
-            );
+            FosScriptStore::changePending([], [$gid]);
         } else {
-            FosScriptStore::setPending(
-                array_merge(FosScriptStore::pending(), [$gid])
-            );
+            FosScriptStore::changePending([$gid], []);
         }
         self::_report($root, $one['lines'], (int)$io['now']());
         return $one;
@@ -195,7 +189,7 @@ final class FosScriptImport
                 $ssh->host = $node->get('ip');
                 if (!$ssh->connect('', $node->sshPort())) {
                     throw new \RuntimeException(
-                        'the SSH connection to ' . $node->get('ip') . ' failed'
+                        $ssh->failureText('the SSH connection to ' . $node->get('ip') . ' failed')
                     );
                 }
                 $ssh->sftp();
