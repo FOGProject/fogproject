@@ -1365,13 +1365,15 @@ abstract class FOGService extends FOGBase
         // Keeps the row that says since when the newest copy of the image waits
         // for a node, and why (#4190). $code is a code of
         // ImageCopyWaitManager::reasonText(), and null removes the row. A
-        // confirmed copy is the newest one, so it waits for nothing. No
+        // confirmed copy is the newest one, so it waits for nothing, unless
+        // $differs: then a file of it is not the one of the source now. No
         // failure here ends the pass.
-        $keepWait = function (int $nodeID, ?string $code) use ($Obj, $shownName): void {
+        $keepWait = function (int $nodeID, ?string $code, bool $differs = false) use ($Obj, $shownName): void {
             try {
                 $imageID = (int)$Obj->get('id');
                 $waits = new ImageCopyWaitManager();
-                $wrote = null === $code || self::copyConfirmed($imageID, $nodeID, (int)$Obj->get('generation'), true)
+                $wrote = null === $code
+                    || (!$differs && self::copyConfirmed($imageID, $nodeID, (int)$Obj->get('generation'), true))
                     ? $waits->clear($imageID, $nodeID)
                     : $waits->store($imageID, $nodeID, $code);
                 $error = false === $wrote ? _('the write failed') : null;
@@ -2969,8 +2971,9 @@ abstract class FOGService extends FOGBase
             };
             // Confirm all managed target files before doing any deletions
             // (ADR 0063, D15). $managedComparisons has the files that are
-            // decided. A size that differs decides at once. A hash decides
-            // only when every file of the image is confirmed.
+            // decided. While one file is not confirmed, nothing is deleted or
+            // sent, also when the size of another file differs: the copy would
+            // hold the files of two versions (#4183).
             $managed = $destination['managed'] ?? false;
             $managedComparisons = [];
             // Why a file is not confirmed, as reason => its code.
@@ -2983,7 +2986,6 @@ abstract class FOGService extends FOGBase
                 clearstatcache(true);
                 $sourceManifest = $sourceManifest ?? $this->replicaSourceManifest($imageIDForPush, $generationAtCompare);
                 $confirmed = [];
-                $sizeUnknown = false;
                 $mayAsk = true;
                 // A source file that is not the one its manifest names.
                 $notInManifest = null;
@@ -3011,7 +3013,6 @@ abstract class FOGService extends FOGBase
                         $confirmed[$filename] = ['size' => $remote['size'], 'sha256' => $remote['sha256']];
                     } else {
                         $managedWaits[$remote['why']] = $remote['code'];
-                        $sizeUnknown = $sizeUnknown || null === $remote['size'];
                         $mayAsk = !$remote['all'];
                     }
                 }
@@ -3052,25 +3053,47 @@ abstract class FOGService extends FOGBase
                     $recordState($StorageNode->id, 'failed', $reason);
                     continue;
                 }
+                // lftp could not send a file that the storage account cannot
+                // read, so the old one would stay beside the new files.
+                $differs = false;
+                foreach ($managedComparisons + $hashed as $filename => $pair) {
+                    if ($pair['local'] === $pair['remote']) {
+                        continue;
+                    }
+                    $differs = true;
+                    if ($within((string)$filename, $accountUnreadable ?? [])) {
+                        $managedWaits[sprintf(
+                            _('the storage account cannot read %s on this node'),
+                            addcslashes((string)$filename, "\0..\37\177")
+                        )] = 'source';
+                        break;
+                    }
+                    // A file with another size was not read above.
+                    if ([] === $managedWaits && null === $pair['local']['sha256']
+                        && '' === self::getHash($sourceFolder . '/' . $filename)
+                    ) {
+                        $managedWaits[(string)ImageCopyWaitManager::reasonText('source')] = 'source';
+                        break;
+                    }
+                }
                 // Before the copy: it can stop for another reason, such as no
                 // space, and the answer about the files stays true.
-                $keepWait((int)$StorageNode->id, [] === $managedWaits ? null : reset($managedWaits));
-                if ([] === $managedWaits) {
-                    $managedComparisons += $hashed;
-                } else {
+                $keepWait(
+                    (int)$StorageNode->id,
+                    [] === $managedWaits ? null : reset($managedWaits),
+                    $differs
+                );
+                if ([] !== $managedWaits) {
                     $reason = sprintf(
                         _('the copy on %1$s is not confirmed: %2$s'),
                         $nodename,
                         implode('; ', array_keys($managedWaits))
                     );
                     self::outall(' | ' . $shownName . ': ' . $reason);
-                    // lftp continues a file that is smaller on the target, so
-                    // it does not run while the size of one is not known.
-                    if ($sizeUnknown || [] === $managedComparisons) {
-                        $recordState($StorageNode->id, 'pending', $reason);
-                        continue;
-                    }
+                    $recordState($StorageNode->id, 'pending', $reason);
+                    continue;
                 }
+                $managedComparisons += $hashed;
             } elseif ('Image' === $objType) {
                 // Only a copy in an extra pool waits. The image left it.
                 $keepWait((int)$StorageNode->id, null);
@@ -3128,7 +3151,7 @@ abstract class FOGService extends FOGBase
                     }
                     continue;
                 } elseif (!is_int($lindex)) {
-                    if (!$deleteTargetOnlyFiles || '' !== $keepReason || [] !== $managedWaits
+                    if (!$deleteTargetOnlyFiles || '' !== $keepReason
                         || $isNotFile($filename) || $lftpSkips($filename)
                     ) {
                         // A file that exists only on the target stays in
@@ -3190,11 +3213,6 @@ abstract class FOGService extends FOGBase
                     // reads two missing sizes and two missing hashes as equal.
                     $allsynced = false;
                     $removedCount++;
-                    continue;
-                }
-                if ($managed && !isset($managedComparisons[$filename])) {
-                    // Not confirmed: the copy stays, and is not in sync.
-                    $allsynced = false;
                     continue;
                 }
                 $localsize = $managed ? $managedComparisons[$filename]['local']['size'] : self::getFilesize($localfilename);
