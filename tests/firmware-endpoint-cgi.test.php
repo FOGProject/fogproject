@@ -142,9 +142,12 @@ if ('cli' !== PHP_SAPI) {
         if (0 === strpos($sql, 'INSERT INTO `hostFirmware`')) {
             $writes[] = ['INSERT', $params];
         }
+        if (false !== strpos($sql, 'FROM `firmwareOffer` WHERE `foHostID`') && 0 === strpos($sql, 'SELECT')) {
+            return $case['offers'] ?? [];
+        }
         // The offer rows (#2457, phase 3), recorded apart from the device rows.
         if (0 === strpos($sql, 'DELETE FROM `firmwareOffer`')) {
-            $writes[] = ['OFFER_DELETE', $params];
+            $writes[] = ['OFFER_DELETE', $params, $sql];
         }
         if (0 === strpos($sql, 'INSERT INTO `firmwareOffer`')) {
             $writes[] = ['OFFER_INSERT', $params];
@@ -484,9 +487,49 @@ $t->check(
 );
 $run = fweRun(['type' => TaskType::FIRMWARE_UPDATE], fweBody(fweJson(['Dock'])));
 $t->check(
-    'a post with no Releases key leaves the offer rows alone',
+    'a post with no Releases key and no installed offer leaves the offer rows alone',
     ['DELETE', 'INSERT'] === array_column((array)$run['writes'], 0)
 );
+
+// The report after an update has no Releases key. The installed offer goes, and
+// the older ones with it (#4335).
+$offerRow = static function ($id, $device, $version) {
+    return ['foID' => $id, 'foDeviceID' => sprintf('%040x', $device), 'foVersion' => $version];
+};
+// fweJson() reports device 1 at 1.0 and device 2 at 1.1.
+$stored = [
+    'the installed release' => [
+        [$offerRow(5, 2, '1.1'), $offerRow(6, 1, '1.1')],
+        '5',
+    ],
+    'the installed release and an older one, not a newer one' => [
+        [$offerRow(5, 2, '1.0.9'), $offerRow(6, 2, '1.1'), $offerRow(7, 2, '1.10'), $offerRow(8, 1, '1.0.9')],
+        '5,6',
+    ],
+    'the installed releases of two devices' => [
+        [$offerRow(5, 1, '1.0'), $offerRow(6, 2, '1.1'), $offerRow(7, 9, '1.1')],
+        '5,6',
+    ],
+    'nothing for a version that was not offered' => [
+        [$offerRow(5, 2, '1.0'), $offerRow(6, 2, '2.0')],
+        null,
+    ],
+];
+foreach ($stored as $what => [$offers, $ids]) {
+    $run = fweRun(
+        ['type' => TaskType::FIRMWARE_UPDATE, 'offers' => $offers],
+        fweBody(fweJson(['Dock', 'BIOS']))
+    );
+    $sqls = array_column(array_filter((array)$run['writes'], static function ($write) {
+        return 'OFFER_DELETE' === $write[0];
+    }), 2);
+    $t->check(
+        "a report after an update drops $what",
+        null === $ids
+            ? [] === $sqls
+            : ["DELETE FROM `firmwareOffer` WHERE `foID` IN ($ids)"] === $sqls
+    );
+}
 
 // --- refused: no write, same answer ---------------------------------------------
 $good = fweBody(fweJson(['Dock']));

@@ -65,4 +65,53 @@ class FirmwareOfferManager extends FOGManagerController
             }
         }
     }
+    /**
+     * Drop the offers that a report shows as installed (#4335).
+     *
+     * FOS sends the offers before an update, and only the devices after it.
+     * When the installed version of a device is one of its offers, that offer
+     * and the older ones are out of date. A newer one stays: it can wait for
+     * approval. A version that was never offered says nothing about the order,
+     * so it changes nothing.
+     *
+     * @param int   $hostID the host id
+     * @param array $rows   the device rows of the report, keyed by common name
+     *
+     * @return void
+     */
+    public static function dropInstalled($hostID, array $rows)
+    {
+        $installed = array_column($rows, 'version', 'deviceID');
+        $offers = self::$DB->query(
+            'SELECT `foID`, `foDeviceID`, `foVersion` FROM `firmwareOffer` '
+            . 'WHERE `foHostID` = :host',
+            [],
+            [':host' => (int)$hostID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $offered = [];
+        foreach ((array)$offers as $offer) {
+            // A failed read has no rows. Then no offer goes.
+            if (is_array($offer)) {
+                $offered[$offer['foDeviceID']][(int)$offer['foID']] = (string)$offer['foVersion'];
+            }
+        }
+        $drop = [];
+        foreach ($offered as $deviceID => $versions) {
+            $version = (string)($installed[$deviceID] ?? '');
+            if ('' === $version || !in_array($version, $versions, true)) {
+                continue;
+            }
+            foreach ($versions as $id => $candidate) {
+                // Natural order, as FOS picks the newest release (sort -V).
+                if ($candidate === $version || strnatcmp($candidate, $version) < 0) {
+                    $drop[] = $id;
+                }
+            }
+        }
+        if ($drop) {
+            self::$DB->query(
+                'DELETE FROM `firmwareOffer` WHERE `foID` IN (' . implode(',', $drop) . ')'
+            );
+        }
+    }
 }
