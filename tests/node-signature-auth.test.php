@@ -399,7 +399,7 @@ NodeSigFakeDb::$nodes = [];
 $globalHeaders = NodeSigProbe::nodeSignatureHeaders($url, 'GET');
 // The signature names no receiver. A node could send one made with the shared
 // key back to the main server, which would show it its logs (#4283).
-foreach (['status/logtoview.php', 'STATUS/LogToView.php?a=1'] as $logUrl) {
+foreach (['status/logtoview.php', 'STATUS/LogToView.php?a=1', 'status/logtoview.php/x', 'status//logtoview.php?x=', 'status/log%74oview%2Ephp?x='] as $logUrl) {
     if ([] !== NodeSigProbe::nodeSignatureHeaders('https://10.0.0.10/fog/' . $logUrl, 'POST')) {
         $fails[] = "a request for $logUrl is signed with the shared key";
     }

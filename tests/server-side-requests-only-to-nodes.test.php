@@ -175,6 +175,7 @@ namespace {
         }
         // nodeSigningKeyFor() reads the first row that the database gives.
         FogProxyWorld::$nodes[0]['ngmKey'] = isset($get['noKey']) ? '' : str_repeat('b2', 32);
+        FogProxyRequests::$answer = $get['answer'] ?? FogProxyRequests::$answer;
         if (isset($get['first'])) {
             FogProxyWorld::$nodes[0]['ngmHostname'] = $get['first'];
         }
@@ -334,12 +335,13 @@ namespace {
         $got = $ask('status/logtoview.php', $log(FogProxyWorld::SERVER), null, FogProxyWorld::SERVER, ['signed' => $key]);
         $t->check("log: $who is refused" . $show($got), 401 === $got['status'] && [] === $got['urls']);
     }
-    // The shared key would let the node read the logs of this server.
-    $got = $ask('status/logtoview.php', $log('10.0.0.2'), ['settings.view'], FogProxyWorld::SERVER, ['noKey' => '1']);
-    $t->check(
-        'log: a node with no key of its own is not asked' . $show($got),
-        [] === $got['urls'] && false !== strpos($got['body'], 'has no node key')
-    );
+    // The request has no signature then, so only this server itself can answer it.
+    foreach (['Unauthorized' => 'has no node key', '{"message":"x"}' => 'has no node key', '"a log line"' => 'a log line'] as $answer => $want) {
+        $got = $ask('status/logtoview.php', $log('10.0.0.2'), ['settings.view'], FogProxyWorld::SERVER, ['noKey' => '1', 'answer' => $answer]);
+        $t->check("log: a node with no key that answers $answer" . $show($got), false !== strpos($got['body'], $want));
+    }
+    $got = $ask('status/logtoview.php', $log('10.0.0.2') + ['forwarded' => '1']);
+    $t->check('log: a forwarded request is not sent on' . $show($got), [] === $got['urls'] && 200 === $got['status']);
     $got = $ask('status/logtoview.php', $log('10.0.0.2'));
     $t->check('log: a node that hangs has a time limit' . $show($got), 10 === $got['timeout']);
     // A node stored by name, with its own webroot: signed only for that name.
@@ -348,6 +350,13 @@ namespace {
         'log: a node is asked by the name and webroot of its row' . $show($got),
         ['https://localhost/other/status/logtoview.php'] === $got['urls']
     );
+    foreach (['fd00:0::5', '[fd00::5]'] as $address) {
+        $six = $ask('status/logtoview.php', $log($address));
+        $t->check(
+            "log: the IPv6 node $address is asked by the address of its row" . $show($six),
+            ['https://[fd00:0::5]/fog/status/logtoview.php'] === $six['urls']
+        );
+    }
     $t->check(
         'log: an answer that is not JSON becomes a message' . $show($got),
         '"The storage node did not send this log"' === $got['body']

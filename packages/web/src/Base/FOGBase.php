@@ -6504,7 +6504,8 @@ abstract class FOGBase
         // them (#2998, ADR 0063). The main server signs a request to a node
         // with that node's own ngmKey, which the node cached with nodeCreds,
         // so the node accepts that key and no other. With no cached key (an
-        // old main server) the old reads below run.
+        // old main server) the old reads below run, but not
+        // for $managerOnly: the main server signs a log only with the node's key.
         if (\FOG\Service\FOGService::onStorageNodeInstall()) {
             $own = \FOG\Service\NodeCredsCache::ownKeys();
             if (count($own) > 0 || $managerOnly) {
@@ -6591,7 +6592,8 @@ abstract class FOGBase
         }
         // Never the shared key for a log: the signature names no receiver, so a
         // node could send it back here and read the logs of this server (#4283).
-        if ($key === '' && !preg_match('#/status/logtoview\.php$#i', $parts['path'] ?? '')) {
+        // The whole URL, decoded: the webroot of a node row can hold anything.
+        if ($key === '' && false === stripos(rawurldecode((string)$url), 'logtoview')) {
             $key = self::nodeApiKey();
         }
         if ($key === '') {

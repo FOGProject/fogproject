@@ -249,6 +249,12 @@ if ($here) {
     echo json_encode($str);
     exit;
 }
+// This server, reached by an address that it does not know as its own. Sent on,
+// the request would come back here without end.
+if (isset($_POST['forwarded'])) {
+    echo json_encode(_('The storage node did not send this log'));
+    exit;
+}
 // The address as the node row has it, and not $ip: the request is signed only
 // when the host of the URL is the stored one (#3303). visibleAt() found it.
 $url = '';
@@ -258,15 +264,12 @@ foreach (StorageNode::visibleRows(['ip', 'webroot']) as $node) {
         break;
     }
 }
-if ('' === FOGCore::nodeSigningKeyFor((string)parse_url($url, PHP_URL_HOST))) {
-    echo json_encode(_('This storage node has no node key. Set one on the page of the storage node.'));
-    exit;
-}
 $process = [
     'ip' => base64_encode($ip),
     'file' => $file,
     'lines' => $lines,
-    'reverse' => $reverse
+    'reverse' => $reverse,
+    'forwarded' => 1
 ];
 $response = $FOGURLRequests->process(
     $url,
@@ -279,7 +282,15 @@ $response = $FOGURLRequests->process(
     10
 );
 $answer = (string)array_shift($response);
-// The page reads JSON. A node that is off, or that refuses, sends something else.
-echo null === json_decode($answer)
-    ? json_encode(_('The storage node did not send this log'))
-    : $answer;
+// A log is a JSON text. A node that is off, or that refuses, sends something else.
+if (is_string(json_decode($answer))) {
+    echo $answer;
+    exit;
+}
+// Without a key the request has no signature. This server itself, asked by
+// another of its addresses, still answers it, because it has the session.
+echo json_encode(
+    '' === FOGCore::nodeSigningKeyFor((string)parse_url($url, PHP_URL_HOST))
+    ? _('This storage node has no node key. Set one on the page of the storage node.')
+    : _('The storage node did not send this log')
+);
