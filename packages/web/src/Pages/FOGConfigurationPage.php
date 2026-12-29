@@ -291,8 +291,8 @@ class FOGConfigurationPage extends FOGPage
     /**
      * The installed FOS files beside the FOS Release and Latest builds.
      *
-     * The browser fills the last two columns from the FOS catalog. The backup
-     * copies are in a closed section of their own.
+     * The rows are JSON on the table, and fog.about.home.js draws them. The
+     * browser fills FOS Release and Latest from the FOS catalog.
      *
      * @return string
      */
@@ -301,53 +301,82 @@ class FOGConfigurationPage extends FOGPage
         $directory = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
         // Not read-only: after an update the rows are old, and this view must
         // show the release tags.
-        $rows = UpdateInformation::installedFos($directory, false);
-        if (!$rows) {
-            return '<p class="text-body-secondary mb-0">'
-                . _('No readable FOS boot files found in the configured boot directory.') . '</p>';
-        }
-        $backups = self::backupBootFiles(array_column($rows, 'name'));
-        $unavailable = '<span class="text-body-secondary">' . _('Unavailable') . '</span>';
-        $active = '';
-        $old = '';
-        foreach ($rows as $row) {
-            $file = '<th scope="row">' . \Initiator::e($row['name']) . '</th><td>'
-                . ($row['role'] === self::BOOT_ROLE_KERNEL ? _('FOS Kernel') : _('FOS Init')) . '</td>';
-            $version = $row['kernelVersion'] !== '' ? \Initiator::e($row['kernelVersion']) : $unavailable;
-            $tag = $row['releaseTag'] !== '' ? \Initiator::e($row['releaseTag']) : $unavailable;
-            if (in_array($row['name'], $backups, true)) {
-                $old .= '<tr>' . $file . '<td>' . $version . '</td><td>' . $tag . '</td></tr>';
+        $files = UpdateInformation::installedFos($directory, false);
+        $backupNames = self::backupBootFiles(array_column($files, 'name'));
+        $rows = [];
+        $backups = [];
+        foreach ($files as $file) {
+            if (in_array($file['name'], $backupNames, true)) {
+                $backups[] = $file;
                 continue;
             }
-            // A kernel names its builder after the version. That does not fit
-            // here, and the storage node table still shows all of it.
-            $version = explode(' ', $row['kernelVersion'])[0];
-            $arch = self::FOS_FILES[$row['role']][self::fosFileOf($row['name'])] ?? '';
-            $published = $arch !== ''
-                ? _('Checking…')
-                : '<span class="text-body-secondary">' . _('Not a FOS release file') . '</span>';
-            $active .= '<tr data-fos-role="' . $row['role'] . '" data-fos-arch="' . $arch
-                . '" data-version="' . \Initiator::e($version) . '" data-tag="' . \Initiator::e($row['releaseTag']) . '">' . $file
-                . '<td>' . ($version !== '' ? \Initiator::e($version) : $unavailable)
-                . '<div>' . _('Release tag') . ': ' . $tag . '</div></td>'
-                . '<td class="fos-release">' . $published . '</td>'
-                . '<td class="fos-latest">' . $published . '</td></tr>';
+            $rows[$file['name']] = [
+                'name' => $file['name'],
+                'role' => $file['role'],
+                // A kernel names its builder after the version. That does not fit
+                // here, and the storage node table still shows all of it.
+                'version' => explode(' ', $file['kernelVersion'])[0],
+                'tag' => $file['releaseTag'],
+                // Empty for a file that is not a FOS release file.
+                'arch' => self::FOS_FILES[$file['role']][self::fosFileOf($file['name'])] ?? '',
+                'backup' => false,
+                'backups' => []
+            ];
         }
-        $table = static function (array $columns, string $body): string {
-            $head = '';
-            foreach (array_merge([_('File'), _('Role')], $columns) as $column) {
-                $head .= '<th scope="col">' . $column . '</th>';
+        // Newest first, then by name.
+        usort($backups, static function (array $a, array $b): int {
+            return $b['mtime'] <=> $a['mtime'] ?: strcmp($a['name'], $b['name']);
+        });
+        foreach ($backups as $file) {
+            $backup = [
+                'name' => $file['name'],
+                'version' => $file['kernelVersion'],
+                'tag' => $file['releaseTag']
+            ];
+            $of = self::fosFileOf($file['name']);
+            if (isset($rows[$of])) {
+                $rows[$of]['backups'][] = $backup;
+                continue;
             }
-            return '<div class="table-responsive"><table class="table table-striped"><thead><tr>'
-                . $head . '</tr></thead><tbody>' . $body . '</tbody></table></div>';
-        };
-        return '<div id="fog-fos-versions" aria-live="polite" data-unavailable="' . \Initiator::e(_('Unavailable'))
-            . '" data-missing="' . \Initiator::e(_('Not published'))
-            . '" data-tag-label="' . \Initiator::e(_('Release tag'))
-            . '" data-update="' . \Initiator::e(_('Update available')) . '">'
-            . $table([_('Installed'), _('FOS Release'), _('Latest')], $active) . '</div>'
-            . ($old === '' ? '' : '<details><summary>' . _('Backup boot files') . '</summary>'
-                . $table([_('Version'), _('Release tag')], $old) . '</details>');
+            // Its file is gone, so the backup has a row of its own.
+            $rows[$file['name']] = $backup
+                + ['role' => $file['role'], 'arch' => '', 'backup' => true, 'backups' => []];
+        }
+        $head = '';
+        foreach ([_('File'), _('Role'), _('Installed'), _('FOS Release'), _('Latest'), _('Backups')] as $column) {
+            $head .= '<th scope="col">' . $column . '</th>';
+        }
+        $texts = '';
+        foreach ([
+            self::BOOT_ROLE_KERNEL => _('FOS Kernel'),
+            self::BOOT_ROLE_INIT => _('FOS Init'),
+            'release' => _('FOS Release'),
+            'latest' => _('Latest'),
+            'checking' => _('Checking…'),
+            'unavailable' => _('Unavailable'),
+            'missing' => _('Not published'),
+            'other' => _('Not a FOS release file'),
+            'tag-label' => _('Release tag'),
+            'update' => _('Update available'),
+            'backup' => _('Backup'),
+            'no-backup' => _('No backup'),
+            'empty' => _('No readable FOS boot files found in the configured boot directory.')
+        ] as $key => $text) {
+            $texts .= ' data-' . $key . '="' . \Initiator::e($text) . '"';
+        }
+        // JSON_HEX_AMP: e() keeps an entity that is there already, so a file
+        // name with "&lt;" in it would change.
+        $json = json_encode(array_values($rows), JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE);
+        return '<div id="fog-fos-versions"' . $texts . '>'
+            // The table is not a live region: each redraw would be read out.
+            . '<p class="visually-hidden" id="fog-fos-status" aria-live="polite"></p>'
+            . '<table id="fos-files-table" class="display table table-bordered table-striped" data-rows="'
+            . \Initiator::e($json) . '"><thead><tr>' . $head . '</tr></thead><tbody></tbody></table>'
+            . ($backups ? '<p class="form-text">' . sprintf(
+                _('A backup is the file from before an update. To go back to it, open %s, tab Local files.'),
+                '<a href="?node=kernels&amp;sub=kernel">' . \Initiator::e(_('Kernels & Inits')) . '</a>'
+            ) . '</p>' : '')
+            . '</div>';
     }
 
     /**
