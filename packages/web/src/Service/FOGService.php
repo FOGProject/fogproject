@@ -1543,8 +1543,8 @@ abstract class FOGService extends FOGBase
         // every good replica file a mismatch: it is deleted and the corrupt
         // file is uploaded, and a file the master lacks is deleted on every
         // replica. Skip the image for this cycle, before any delete or
-        // transfer. Only a failure at the
-        // current generation blocks, until a check passes.
+        // transfer. Only a failure at the current generation blocks, until a
+        // check passes.
         if (self::_sourceFailed($objType, $Obj, $myStorageNodeID)) {
             $showWaiting();
             self::outall(

@@ -64,12 +64,19 @@ class ImageVerificationManager extends FOGManagerController
     const LAST_MARK_SQL = 'GREATEST(`ivRepairAt`, IFNULL(`ivRequestedAt`, `ivRepairAt`))';
     /**
      * The ivFailures of a copy that markRefused() stopped (#3834): an empty
-     * list. A check stores its problems, and a pull that failed stores NULL
-     * (ImageIntegrity::encodeFailures()).
+     * list. A check stores its problems (ImageIntegrity::encodeFailures()), and
+     * a pull that failed stores STOPPED.
      *
      * @var string
      */
     const REFUSED = '[]';
+    /**
+     * The ivFailures of a failure with no list of problems: a pull that
+     * stopped (#4329).
+     *
+     * @var string
+     */
+    const STOPPED = '{"count":0,"items":[]}';
     /**
      * The friendly names record() accepts, and their columns.
      *
@@ -128,8 +135,10 @@ class ImageVerificationManager extends FOGManagerController
      * failures of that check: the replicator marked the copy
      * (markRepairing()), a person asked for a check
      * (ImageIntegrity::request()), or a check could not read the files
-     * (record()). No check has passed since. With no such failures, Stale, Expired, Not Verified, Unavailable and no row all answer false,
-     * so nothing changes where FOGImageVerify has not recorded Failed. The
+     * (record()). No check has passed since. With no such failures, Stale,
+     * Expired, Not Verified, Unavailable and no row all answer false, so
+     * nothing changes where FOGImageVerify has not recorded Failed. A refusal
+     * (REFUSED) that a request for a check left behind is no failure. The
      * replicator asks this of its own (source) node before it copies anything.
      *
      * @param int $imageID    The image.
@@ -144,14 +153,15 @@ class ImageVerificationManager extends FOGManagerController
             'SELECT 1 FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
             . ' AND `ivGeneration` = ?'
-            . ' AND (`ivState` = ? OR (`ivState` <> ? AND `ivFailures` IS NOT NULL))'
+            . ' AND (`ivState` = ? OR (`ivState` <> ? AND `ivFailures` <> ?))'
         );
         $st->execute([
             (int)$imageID,
             (int)$nodeID,
             (int)$generation,
             ImageIntegrity::FAILED,
-            ImageIntegrity::VERIFIED
+            ImageIntegrity::VERIFIED,
+            self::REFUSED
         ]);
         return false !== $st->fetchColumn();
     }
@@ -281,7 +291,7 @@ class ImageVerificationManager extends FOGManagerController
             && array_key_exists('failures', $values)
             && null === $values['failures']
         ) {
-            $values['failures'] = '{"count":0,"items":[]}';
+            $values['failures'] = self::STOPPED;
         }
         foreach (self::COLUMNS as $name => $column) {
             if (!array_key_exists($name, $values)) {
@@ -765,7 +775,9 @@ class ImageVerificationManager extends FOGManagerController
     /**
      * The test of a row that markRefused() leaves alone: the copy is confirmed,
      * as copyConfirmed() of FOGService says it for a target, or a check found
-     * problems in it. Both at the image's generation.
+     * problems in it and no check has passed since (sourceFailed()). Both at
+     * the image's generation. With another state, clearRefused() would forget
+     * those problems, and the bad copy could be a source again.
      *
      * @param string $generation SQL for the image's generation.
      *
@@ -779,7 +791,8 @@ class ImageVerificationManager extends FOGManagerController
             . ' OR (`ivLastSuccessGeneration` = ' . $generation . ' AND ('
             . "(`ivState` = '" . ImageIntegrity::PENDING . "' AND `ivRequested` = " . ImageIntegrity::REQUESTED . ')'
             . " OR (`ivState` = '" . ImageIntegrity::UNAVAILABLE . "' AND NOT $due)))"
-            . " OR (`ivState` = '" . ImageIntegrity::FAILED . "' AND IFNULL(`ivFailures`, '" . self::REFUSED . "') <> '" . self::REFUSED . "')))";
+            . " OR (`ivState` <> '" . ImageIntegrity::VERIFIED . "'"
+            . " AND IFNULL(`ivFailures`, '" . self::REFUSED . "') NOT IN ('" . self::REFUSED . "', '" . self::STOPPED . "'))))";
     }
     /**
      * Is the row of an image on a node that of markRefused()?
