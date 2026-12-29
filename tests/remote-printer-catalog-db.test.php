@@ -95,6 +95,10 @@ $refused = static function (callable $call, int $code): bool {
 $t->check('a stale preview cannot replace a mapping',
     $refused(static fn () => RemotePrinterCatalog::map(1, $server, 5, 0, 5, null, $lock), 409)
     && RemotePrinterCatalog::links(1, $server, $page['data']) === [5=>9]);
+$t->check('a map with no source printer, no target or a bad server ID is refused',
+    $refused(static fn () => RemotePrinterCatalog::map(1, $server, 0, 0, 9, null, $lock), 400)
+    && $refused(static fn () => RemotePrinterCatalog::map(1, $server, 6, 0, 0, null, $lock), 400)
+    && $refused(static fn () => RemotePrinterCatalog::map(1, 'x', 6, 0, 9, null, $lock), 400));
 $t->check('a missing local target is refused',
     $refused(static fn () => RemotePrinterCatalog::map(1, $server, 6, 0, 100, null, $lock), 404));
 $t->check('local creation never overwrites a same-name record',

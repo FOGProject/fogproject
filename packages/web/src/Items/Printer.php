@@ -52,6 +52,15 @@ class Printer extends FOGController
         return null;
     }
 
+    /**
+     * The entry of TYPES that a submitted value means.
+     *
+     * @param string $value The value.
+     *
+     * @throws \InvalidArgumentException 400 when the type is empty or unknown
+     *
+     * @return string
+     */
     public static function normalizeType(string $value): string
     {
         $type = self::knownType($value);
@@ -76,6 +85,15 @@ class Printer extends FOGController
         ];
     }
 
+    /**
+     * The port to store: the default RAW port (9100) for a type that needs a
+     * port and has none.
+     *
+     * @param string $type The entry of TYPES.
+     * @param string $port The submitted port.
+     *
+     * @return string
+     */
     public static function defaultPort(string $type, string $port): string
     {
         return $port === '' && in_array($type, ['Local', 'iPrint'], true) ? '9100' : $port;

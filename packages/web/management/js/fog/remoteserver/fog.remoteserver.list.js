@@ -614,6 +614,8 @@
       why = 'hint-one-printer';
     } else if (hidden) {
       why = 'hint-printer-hidden';
+    } else if (one.gone) {
+      why = 'printer-gone';
     } else if (!one.knownType) {
       why = 'hint-printer-type';
     }
@@ -684,9 +686,12 @@
       rows: function(data) {
         return data.map(function(printer) {
           return $.extend({}, printer, {
-            typeText: printer.typeName + (printer.knownType ? '' : ' (' + t('printer-type-unknown') + ')'),
-            driver: t(printer.hasDriver ? 'yes' : 'no'),
-            config: t(printer.hasConfig ? 'yes' : 'no'),
+            // A source that got a new server ID can have the same printer ID twice.
+            key: printer.serverId + '-' + printer.id,
+            typeText: printer.gone ? t('printer-gone') : printer.knownType ? printer.typeName
+              : t('printer-type-unknown').replace('%s', function() { return printer.typeName; }),
+            driver: printer.gone ? '' : t(printer.hasDriver ? 'yes' : 'no'),
+            config: printer.gone ? '' : t(printer.hasConfig ? 'yes' : 'no'),
             // The server gives no ID and no name for a local printer that the
             // user may not see.
             local: printer.linked ? (printer.localID ? printer.localName : t('printer-hidden')) : ''
@@ -745,7 +750,7 @@
         $.each(list.rows, function(i, row) {
           // The table finds a row by '#' and this ID, and a group name can hold
           // characters that end or break a selector.
-          row.rowID = 'remoteserver-' + list.key + '-' + String(row.id).replace(/[^A-Za-z0-9]/g, function(c) {
+          row.rowID = 'remoteserver-' + list.key + '-' + String(row.key || row.id).replace(/[^A-Za-z0-9]/g, function(c) {
             return '_' + c.charCodeAt(0) + '_';
           });
         });

@@ -142,6 +142,28 @@ final class RouteAuth extends FOGBase
         return $id;
     }
     /**
+     * The value of a query parameter of a peer route that must be a positive
+     * whole number.
+     *
+     * @param mixed  $value   What the request sent, or null.
+     * @param int    $default The value when the request does not send it.
+     * @param int    $max     The largest value.
+     * @param string $refusal The text for any other value.
+     *
+     * @throws RouteProblem 400
+     * @return int
+     */
+    public static function peerNumber($value, int $default, int $max, string $refusal): int
+    {
+        if (null === $value) {
+            return $default;
+        }
+        if (!is_string($value) || 1 !== preg_match('/\A[1-9][0-9]{0,9}\z/', $value) || (int)$value > $max) {
+            throw RouteProblem::coded(400, 'request.invalid', $refusal);
+        }
+        return (int)$value;
+    }
+    /**
      * The name of the credential that signed this request in, or ''. For the
      * audit log only: see $_authSource.
      *

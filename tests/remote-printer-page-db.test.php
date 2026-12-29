@@ -48,6 +48,8 @@ final class RppSource
     public $server = '';
     /** @var array[] */
     public $printers = [];
+    /** @var int|null the cursor of the next page */
+    public $next = null;
     /** @var int the status of a refusal, or 0 */
     public $status = 0;
     /** @var callable|null */
@@ -76,7 +78,7 @@ final class RppSource
         $rows = array_values(array_filter($this->printers, static function (array $row) use ($query): bool {
             return !isset($query['printer']) || $row['id'] === (int)$query['printer'];
         }));
-        $body((string)json_encode(['serverId' => $this->server, 'data' => $rows, 'next' => null]), 200);
+        $body((string)json_encode(['serverId' => $this->server, 'data' => $rows, 'next' => $this->next]), 200);
         return ['status' => 200, 'error' => '', 'errno' => 0, 'headers' => []];
     }
 }
@@ -86,6 +88,8 @@ final class RppHooks
 {
     /** @var int[] */
     public $hidden = [];
+    /** @var int[]|null the printers that a plugin allows by API_SCOPE_IDS, or null for no plugin */
+    public $only = null;
     /** @var array[] event name, arguments */
     private $events = [];
 
@@ -101,6 +105,9 @@ final class RppHooks
         if ('OBJECT_SCOPE_CHECK' === $event && 'printer' === $args['node'] && in_array((int)$args['id'], $this->hidden, true)) {
             $args['allowed'] = false;
         }
+        if ('API_SCOPE_IDS' === $event && 'printer' === $args['classname']) {
+            $args['ids'] = $this->only;
+        }
         if (0 === strpos((string)$event, 'PRINTER_ADD')) {
             $this->events[] = [$event, $args];
         }
@@ -109,7 +116,7 @@ final class RppHooks
 
     public function hasListeners($event)
     {
-        return 'OBJECT_SCOPE_CHECK' === $event;
+        return 'OBJECT_SCOPE_CHECK' === $event || ('API_SCOPE_IDS' === $event && null !== $this->only);
     }
 
     public function listenerCount($event): int
@@ -214,6 +221,17 @@ $t->check('a link to a printer that the user may not see gives no ID and no name
     true === $rows[5]['linked'] && 0 === $rows[5]['localID'] && '' === $rows[5]['localName']);
 $t->check('and that user cannot change it', '' === ($why = $refused('mapRemotePrinterPost', ['target' => 22, 'expected' => 21] + $office, 404)), $why);
 $t->check('or remove it', '' === ($why = $refused('unlinkRemotePrinterPost', ['expected' => 21] + $office, 404)), $why);
+foreach (['mapRemotePrinterPost' => ['target' => 22], 'unlinkRemotePrinterPost' => []] as $method => $post) {
+    $right = $call($method, $post + ['expected' => 21] + $office);
+    $wrong = $call($method, $post + ['expected' => 22] + $office);
+    $t->check("$method answers the ID of a hidden printer and a wrong ID alike: " . json_encode($wrong), 404 === $wrong[0] && $right === $wrong);
+}
+$hooks->hidden = [];
+$hooks->only = [22];
+[, $list] = $call('getRemotePrinters', [], ['id' => 1]);
+$t->check('a plugin that lists the allowed printers limits the local list and the link: ' . json_encode($list),
+    ['Local two'] === array_column($list['local'] ?? [], 'name') && 0 === array_column($list['data'] ?? [], null, 'id')[5]['localID']);
+$hooks->only = null;
 $hooks->hidden = [23];
 $t->check('a hidden printer is no target', '' === ($why = $refused('mapRemotePrinterPost', $seen(8, 'Second', 'Cups', ['target' => 23]), 404)), $why);
 $t->check('a hidden printer is not in the local list',
@@ -271,7 +289,9 @@ foreach ([
 $allow($all);
 
 // 5. The pairing and the locks.
+$cipher = $pdo->query('SELECT rsTokenCipher FROM remoteServers WHERE rsID=1')->fetchColumn();
 foreach ([
+    'the token' => ["rsTokenCipher='another'", 'rsTokenCipher=' . $pdo->quote((string)$cipher)],
     'the address' => ["rsURL='https://new.example.test/fog'", "rsURL='https://src.example.test/fog'"],
     'the pin' => ["rsPin='" . str_repeat('B', 43) . "='", "rsPin='$pin'"],
     'the switch' => ['rsEnabled=0', 'rsEnabled=1'],
@@ -280,6 +300,9 @@ foreach ([
         $pdo->exec("UPDATE remoteServers SET $change WHERE rsID=1");
     };
     $t->check("a map is refused when $what of the server changes during the request", '' === ($why = $refused('mapRemotePrinterPost', $other, 409)), $why);
+    $pdo->exec("UPDATE remoteServers SET $undo WHERE rsID=1");
+    $text = (string)($call('mapRemotePrinterPost', $other)[1]['error'] ?? '');
+    $t->check("and the text gives the next step: $text", false !== strpos($text, 'Reload the page') && false === strpos($text, 'pull'));
     $pdo->exec("UPDATE remoteServers SET $undo WHERE rsID=1");
 }
 $source->before = static function () use ($pdo): void {
@@ -350,6 +373,39 @@ $t->check('a name that exists here is refused', '' === $why, $why);
 $t->check('and a refused create runs no success hook', ['PRINTER_ADD_POST'] === array_column($hooks->taken(), 0));
 $why = $refused('mapRemotePrinterPost', ['printer' => 'No address', 'printertype' => 'Local'] + $create + $other, 400);
 $t->check('a TCP/IP printer needs an address', '' === $why, $why);
+$text = (string)($call('mapRemotePrinterPost', ['printer' => 'Long', 'port' => str_repeat('9', 256)] + $create + $other)[1]['error'] ?? '');
+$t->check("a value that is too long is refused with the field and the limit: $text",
+    4 === $printers() && false !== strpos($text, 'Printer Port') && false !== strpos($text, '255'));
+// A plugin that allows printers by a list does not know the new one yet.
+$hooks->only = [21, 22];
+[$status, $body] = $call('mapRemotePrinterPost', ['printer' => 'By a limited user'] + $create + $other);
+$limited = (int)$pdo->query("SELECT pID FROM printers WHERE pAlias='By a limited user'")->fetchColumn();
+$t->check('a create by a user with a limit keeps the printer and its link: ' . json_encode($body),
+    202 === $status && $limited > 0 && $limited === ($links()[8] ?? 0));
+$t->check('and that user can still not map to a printer outside the limit',
+    '' === ($why = $refused('mapRemotePrinterPost', $seen(5, 'Office', 'Network', ['target' => 23, 'expected' => 21]), 404)), $why);
+$hooks->only = null;
+$pdo->exec("DELETE FROM remotePrinters WHERE rprSourceID=8");
+$pdo->exec("DELETE FROM printers WHERE pID=$limited");
+
+// The header row of the request names the server and says what was done.
+$header = static function (string $method, array $post) use ($call, $pdo): array {
+    \FOG\Audit\Audit::record(['type' => 'test.header', 'outcome' => \FOG\Audit\Audit::ALLOWED]);
+    $call($method, $post);
+    \FOG\Audit\Audit::restoreCurrent(null);
+    return $pdo->query("SELECT alSubjectLabel,alOutcome,alText FROM auditLog WHERE alType='test.header' ORDER BY alID DESC LIMIT 1")->fetch(\PDO::FETCH_NUM);
+};
+foreach ([
+    'a map' => ['mapRemotePrinterPost', $other, ['Source A', 'allowed', 'mapped source printer 8 to local printer 22']],
+    'an unlink' => ['unlinkRemotePrinterPost', ['expected' => 22] + $other, ['Source A', 'allowed', 'unlinked source printer 8']],
+    'a refused unlink' => ['unlinkRemotePrinterPost', $other, ['Source A', 'failed', 'This printer has no local printer. Reload the list.']],
+] as $what => [$method, $post, $want]) {
+    $got = $header($method, $post);
+    $t->check("the request row of $what: " . json_encode($got), $want === $got);
+}
+$got = $header('mapRemotePrinterPost', ['sourceName' => 'Reception'] + $other);
+$t->check('the request row of a refused map: ' . json_encode($got),
+    ['Source A', 'failed'] === array_slice($got, 0, 2) && false !== strpos($got[2], 'changed on the source'));
 
 // 7. The audit row and the change are one transaction.
 $pdo->exec('RENAME TABLE auditLog TO auditLogAway');
@@ -370,6 +426,48 @@ $source->status = 0;
 $all8 = $audits();
 $t->check('the unlink writes an audit row',
     'remote.printer.unlink' === end($all8)['alType'] && "source printer 5 of server {$source->server}: no local printer, before 21" === end($all8)['alText']);
+
+// 8b. A link whose source printer is not on the source any more.
+$whole = $source->printers;
+$b = str_repeat('b', 32);
+$pdo->exec("INSERT INTO remotePrinters VALUES (1,'{$source->server}',2,21),(1,'{$source->server}',9,22),(1,'{$source->server}',10,23),(1,'$b',5,22)");
+$hooks->hidden = [23];
+$page = static function (int $after = 0) use ($call): array {
+    return $call('getRemotePrinters', [], ['id' => 1, 'after' => $after]);
+};
+$gone = static function (array $answer): array {
+    $rows = array_filter($answer[1]['data'] ?? [], static fn (array $row): bool => $row['gone'] ?? false);
+    return array_map(static fn (array $row): array => [$row['serverId'], $row['id'], $row['localID'], $row['localName']], array_values($rows));
+};
+$answer = $page();
+$t->check('the list shows each link whose source printer is gone, and none to a hidden printer: ' . json_encode($gone($answer)),
+    [[$source->server, 2, 21, 'Local one'], [$source->server, 9, 22, 'Local two'], [$b, 5, 22, 'Local two']] === $gone($answer));
+$row = array_column($answer[1]['data'], null, 'id')[2] ?? ['name' => ''];
+$t->check('such a row has a name, and no type that could be mapped',
+    'Source printer 2' === $row['name'] && true === $row['linked'] && '' === $row['knownType']);
+// The source gives two pages: 5 and 6, then 7 and 8.
+[$source->printers, $source->next] = [array_slice($whole, 0, 2), 6];
+$t->check('a page that is not the last marks only what it covers: ' . json_encode($gone($page())), [[$source->server, 2, 21, 'Local one']] === $gone($page()));
+[$source->printers, $source->next] = [array_slice($whole, 2), null];
+$t->check('the last page marks the rest once: ' . json_encode($gone($page(6))),
+    [[$source->server, 9, 22, 'Local two'], [$b, 5, 22, 'Local two']] === $gone($page(6)));
+$source->printers = $whole;
+$source->status = 500;
+$t->check('a failed answer shows no row', 200 !== $page()[0] && !isset($page()[1]['data']));
+$source->status = 0;
+$source->before = static function () use ($pdo, $source): void {
+    $pdo->exec("INSERT IGNORE INTO remotePrinters VALUES (1,'{$source->server}',11,21)");
+};
+$t->check('a link that is made while the source answers is not marked', !in_array(11, array_column($gone($page()), 1), true));
+$source->before = null;
+$why = $refused('mapRemotePrinterPost', $seen(2, 'Source printer 2', '', ['target' => 22, 'expected' => 21]), 409);
+$t->check('a printer that is gone cannot be mapped', '' === $why, $why);
+$t->check('and its link can be removed, also one of an earlier server ID',
+    202 === $call('unlinkRemotePrinterPost', $seen(2, '', '', ['expected' => 21]))[0]
+    && 202 === $call('unlinkRemotePrinterPost', ['serverId' => $b] + $seen(5, '', '', ['expected' => 22]))[0]
+    && [[$source->server, 9, 22, 'Local two'], [$source->server, 11, 21, 'Local one']] === $gone($page()));
+$hooks->hidden = [];
+$pdo->exec('DELETE FROM remotePrinters WHERE rprSourceID>8');
 
 // 9. What a refusal of the source says.
 foreach ([401 => 'printercatalog.export', 403 => 'printercatalog.export', 404 => 'Update FOG on the source server'] as $code => $part) {

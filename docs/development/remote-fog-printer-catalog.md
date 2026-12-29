@@ -47,7 +47,9 @@ A row whose type is not in `Printer::TYPES` is left out at the source. A receive
 
 A map posts what the list showed: the server ID, the name, the type and the linked local printer. The page reads the printer from the source again, and a difference answers 409. An unlink does not ask the source, so it works while the source is away. It never changes the local printer.
 
-The write runs under the lock of the pairing (`RemoteApplySchedule::withPeer()`), in one transaction. Inside it, `RemotePrinterCatalog` checks again the pairing, the permissions, the current link and both local printers. A storage node refuses all three requests.
+The write runs under the lock of the pairing (`RemoteApplySchedule::withPeer()`), in one transaction. Inside it, `RemotePrinterCatalog` checks again the pairing, the permissions, the current link and both local printers. The linked printer is checked first: a user who may not see it gets the 404 of a missing printer for each `expected` value. A printer that this map creates is not checked, because a plugin that lists the allowed printers does not know it yet. A storage node refuses all three requests.
+
+`getRemotePrinters` adds a row with `gone: true` for each link whose source printer the source does not list any more, when the user may see the local printer. The source printer can be deleted, or hidden from the owner of the token. A page marks only the IDs that it covers. The last page also adds the links to an earlier server ID of the source. A failed request gives no rows. Such a row can only be unlinked.
 
 A link goes away in four ways: an unlink, a new address of the pairing, a deleted pairing, and a deleted local printer. A local printer that is restored from Recently Deleted comes back with no link.
 
@@ -57,4 +59,4 @@ The dialog uses the form of the printer page (`?node=printer&sub=addModal`), so 
 
 ## The audit
 
-Each change writes a row in the same transaction, `remote.printer.map` or `remote.printer.unlink`: the source server, the source printer ID, and the local printer ID before and after. A new address writes one row with the number of links. When the row is not stored, the change is not made. No row holds a driver path or a settings path. A map to the printer that is already linked changes nothing and writes no row.
+Each change writes a row in the same transaction, `remote.printer.map` or `remote.printer.unlink`: the source server, the source printer ID, and the local printer ID before and after. A new address writes one row with the number of links. When the row is not stored, the change is not made. The link rows hold no path. A printer that the dialog creates has its own row, with its driver path and its settings path, as on the printer page. The row of the request names the source server, also when the request is refused. A map to the printer that is already linked changes nothing and writes no row.

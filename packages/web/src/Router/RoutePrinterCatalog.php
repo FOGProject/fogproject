@@ -7,6 +7,13 @@ use FOG\Service\RemotePrinterCatalog;
 /** Source-side read-only printer metadata for independent FOG servers. */
 final class RoutePrinterCatalog
 {
+    /**
+     * GET /api/v1/printercatalog: one page of the catalog, or one printer.
+     *
+     * @throws RouteProblem 400, 401, 403, 404 or 503
+     *
+     * @return array serverId, data and next
+     */
     public static function catalog(): array
     {
         RouteAuth::peerToken(
@@ -14,9 +21,10 @@ final class RoutePrinterCatalog
             [RemotePrinterCatalog::class, 'mayExport'],
             _('This token does not allow printer catalog export.')
         );
-        $after = self::number(RouteRequest::queryParam('after'), 0, 2147483647);
-        $source = self::number(RouteRequest::queryParam('printer'), 0, 2147483647);
-        $limit = self::number(RouteRequest::queryParam('limit'), 100, 100);
+        $refusal = _('Use a valid printer, cursor or limit.');
+        $after = RouteAuth::peerNumber(RouteRequest::queryParam('after'), 0, 2147483647, $refusal);
+        $source = RouteAuth::peerNumber(RouteRequest::queryParam('printer'), 0, 2147483647, $refusal);
+        $limit = RouteAuth::peerNumber(RouteRequest::queryParam('limit'), 100, 100, $refusal);
         if ($source && $after) {
             throw RouteProblem::coded(400, 'request.invalid', _('Choose a printer or a cursor.'));
         }
@@ -25,17 +33,5 @@ final class RoutePrinterCatalog
             throw RouteProblem::coded(503, 'server.unavailable', _('This server has no export identity yet. Try again later.'));
         }
         return RemotePrinterCatalog::export($server, $after, $limit, $source);
-    }
-
-    /** The value of a query parameter that must be a positive whole number. */
-    private static function number(?string $value, int $default, int $max): int
-    {
-        if ($value === null) {
-            return $default;
-        }
-        if (!preg_match('/\A[1-9][0-9]{0,9}\z/', $value) || (int)$value > $max) {
-            throw RouteProblem::coded(400, 'request.invalid', _('Use a valid printer, cursor or limit.'));
-        }
-        return (int)$value;
     }
 }

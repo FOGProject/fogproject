@@ -491,33 +491,6 @@ class PrinterManagement extends FOGPage
             . '</div>';
     }
     /**
-     * Normalizes a submitted printer type to its canonical form, rejecting
-     * anything the model does not accept.
-     *
-     * @param string $config the raw submitted printertype
-     *
-     * @throws \Exception when the type is empty or unknown
-     *
-     * @return string the canonical type (Local|Cups|iPrint|Network)
-     */
-    private function _normalizePrinterType($config)
-    {
-        return Printer::normalizeType((string)$config);
-    }
-    /**
-     * Applies the default RAW port (9100) for port-based printer types when
-     * the port was left blank.
-     *
-     * @param string $printertype the canonical printer type
-     * @param string $port        the submitted port value
-     *
-     * @return string the port to store
-     */
-    private function _defaultPrinterPort($printertype, $port)
-    {
-        return Printer::defaultPort($printertype, $port);
-    }
-    /**
      * Forms for creating a new printer.
      *
      * @return void
@@ -643,8 +616,8 @@ class PrinterManagement extends FOGPage
                         _('A printer already exists with this name!')
                     );
                 }
-                $printertype = $this->_normalizePrinterType($config);
-                $port = $this->_defaultPrinterPort($printertype, $port);
+                $printertype = Printer::normalizeType((string)$config);
+                $port = Printer::defaultPort($printertype, $port);
                 if ($printertype === 'Local' && $ip === '') {
                     throw new \Exception(
                         _('A TCP/IP port printer requires an IP address or hostname.')
@@ -823,8 +796,8 @@ class PrinterManagement extends FOGPage
                 _('A printer already exists with this name!')
             );
         }
-        $printertype = $this->_normalizePrinterType($config);
-        $port = $this->_defaultPrinterPort($printertype, $port);
+        $printertype = Printer::normalizeType((string)$config);
+        $port = Printer::defaultPort($printertype, $port);
         if ($printertype === 'Local' && $ip === '') {
             throw new \Exception(
                 _('A TCP/IP port printer requires an IP address or hostname.')

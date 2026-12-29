@@ -2,15 +2,25 @@
 /** The printer catalog route, through the real v1 router, against a scratch FOG_TEST_DSN (#3089). */
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
-/** A site or a plugin that hides the printer PCAT_HIDE from every user. */
+/**
+ * A plugin that hides the printer PCAT_HIDE from every user, or that allows
+ * only the printer PCAT_ONLY: by the event that PCAT_EVENT names.
+ */
 function apiRouteRigHook($db): void
 {
-    if ('' === (string)getenv('PCAT_HIDE')) {
+    if ('' === (string)getenv('PCAT_HIDE') . getenv('PCAT_ONLY')) {
         return;
     }
     $hook = new class {
         public function processEvent($event, $args = [])
         {
+            if (getenv('PCAT_EVENT') === $event && 'printer' === $args['classname']) {
+                if ('API_SCOPE_IDS' === $event) {
+                    $args['ids'] = [(int)getenv('PCAT_ONLY')];
+                } else {
+                    $args['where'] = $args['idExpr'] . '=' . (int)getenv('PCAT_ONLY');
+                }
+            }
             if ('OBJECT_SCOPE_CHECK' === $event && 'printer' === $args['node']
                 && (int)getenv('PCAT_HIDE') === (int)$args['id']
             ) {
@@ -21,7 +31,7 @@ function apiRouteRigHook($db): void
 
         public function hasListeners($event)
         {
-            return 'OBJECT_SCOPE_CHECK' === $event;
+            return in_array($event, ['OBJECT_SCOPE_CHECK', getenv('PCAT_EVENT')], true);
         }
 
         public function listenerCount($event): int
@@ -80,6 +90,11 @@ $t->check('a page ends at the limit and names the next cursor',
 $t->check('a printer that the owner of the token may not see is not listed',
     [1, 2, 5] === $ids($request('', 'fog_pcat_named', ['PCAT_HIDE' => '3']))
     && [] === $ids($request('?printer=3', 'fog_pcat_named', ['PCAT_HIDE' => '3'])));
+foreach (['API_SCOPE_WHERE', 'API_SCOPE_IDS'] as $event) {
+    $limit = ['PCAT_ONLY' => '3', 'PCAT_EVENT' => $event];
+    $t->check("a plugin that limits the printers by $event limits the catalog",
+        [3] === $ids($request('', 'fog_pcat_named', $limit)) && [] === $ids($request('?printer=1', 'fog_pcat_named', $limit)));
+}
 
 // The query.
 foreach (['printer=1&after=1', 'printer=0', 'printer=x', 'printer[]=1', 'after=0', 'after=2147483648', 'limit=0', 'limit=101'] as $bad) {

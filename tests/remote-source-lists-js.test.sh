@@ -611,6 +611,21 @@ const texts = p => p.toasts.map(toast => toast[1]);
     p.posts().slice(asked));
   same('Unlink printers: the refused one stays', [['Lab (Lab here): Changed.'], ['Lab']], [p.names('unlink-printer'), p.ticked(7, 'printers')]);
 
+  // A link whose source printer is gone. Two have the same ID, of two server IDs.
+  const gone = (id, serverId) => Object.assign(printer(id, 'Source printer ' + id), {gone: true, type: '', knownType: '', typeName: '',
+    hasDriver: false, hasConfig: false, linked: true, localID: 9, localName: 'Lab here', serverId: serverId});
+  p = await open({getRemotePrinters: {data: [printer(1, 'Here'), gone(1, 'cd'.repeat(16)), gone(2, 'ab'.repeat(16))], next: null, local: [{id: 9, name: 'Lab here'}]}});
+  await p.click(7, 'show-printers');
+  same('printers: a row whose source printer is gone', ['Source printer 2', 'No longer on the source server', '', '', 'Lab here'], texted('Source printer 2'));
+  same('printers: each row has its own ID', 3, new Set(p.rows(7, 'printers').map(tr => tr.id)).size);
+  await p.tick(7, 'printers', 'Source printer 1');
+  same('printers: a gone row can only be unlinked', [['unlink-printer'], [NOT_LINKED, 'No longer on the source server', 'No longer on the source server']],
+    [p.on(7, 'printers'), why()]);
+  await p.click(7, 'unlink-printer');
+  await p.press('#remoteserver-unlink-printer-commit');
+  same('printers: and the post names the server ID of the link', ['cd'.repeat(16), '1', '9'],
+    (one => [one.serverId, one.source, one.expected])(p.posts().pop()[1]));
+
   p = await open({getRemotePrinters: Object.assign(printers(), {local: []})});
   await p.click(7, 'show-printers');
   await p.tick(7, 'printers', 'Desk');

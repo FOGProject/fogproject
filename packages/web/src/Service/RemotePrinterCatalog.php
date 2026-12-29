@@ -19,6 +19,13 @@ final class RemotePrinterCatalog extends FOGBase
     /** The key of one link: the pairing, the source server and the source printer. */
     private const LINK = ' WHERE rprPeerID=? AND rprSourceServer=? AND rprSourceID=?';
 
+    /**
+     * Whether this token may read the catalog.
+     *
+     * @param APIToken $token The Bearer token of the request.
+     *
+     * @return bool
+     */
     public static function mayExport(APIToken $token): bool
     {
         // The extra scope is explicit even on an administrator's wildcard
@@ -32,9 +39,19 @@ final class RemotePrinterCatalog extends FOGBase
     public static function serverId(): string
     {
         $server = (string)(RemotePull::rows('SELECT peiServerID FROM peerExportIdentity WHERE peiSlot=1')[0]['peiServerID'] ?? '');
-        return self::validServer($server) ? $server : '';
+        return RemoteApply::serverId($server) ? $server : '';
     }
 
+    /**
+     * One page of the printers that the caller may see.
+     *
+     * @param string $server The export identity of this server.
+     * @param int    $after  The cursor, or 0.
+     * @param int    $limit  The most printers on the page.
+     * @param int    $source One printer, or 0 for a page.
+     *
+     * @return array serverId, data and next
+     */
     public static function export(string $server, int $after, int $limit, int $source = 0): array
     {
         $scope = Authorization::scopedObjectWhere('printer', 'pID') ?: '1=1';
@@ -69,16 +86,21 @@ final class RemotePrinterCatalog extends FOGBase
         return ['serverId' => $server, 'data' => $data, 'next' => $next];
     }
 
-    private static function validServer(string $server): bool
-    {
-        return 1 === preg_match('/\A[0-9a-f]{32}\z/', $server);
-    }
-
-    /** Validate and project only the documented fields from the pinned peer. */
+    /**
+     * Validate and project only the documented fields from the pinned peer.
+     *
+     * @param string $body   The answer of the source.
+     * @param int    $after  The cursor that the request sent, or 0.
+     * @param int    $source The one printer that the request asked for, or 0.
+     *
+     * @throws \RuntimeException 502
+     *
+     * @return array serverId, data and next
+     */
     public static function decode(string $body, int $after = 0, int $source = 0): array
     {
         $doc = json_decode($body, true);
-        if (!is_array($doc) || !is_string($doc['serverId'] ?? null) || !self::validServer($doc['serverId'])
+        if (!is_array($doc) || !is_string($doc['serverId'] ?? null) || !RemoteApply::serverId($doc['serverId'])
             || !is_array($doc['data'] ?? null) || count($doc['data']) > ($source ? 1 : 100)
             || !array_key_exists('next', $doc)) {
             throw self::invalid();
@@ -104,6 +126,11 @@ final class RemotePrinterCatalog extends FOGBase
         return ['serverId' => $doc['serverId'], 'data' => $data, 'next' => $next];
     }
 
+    /**
+     * The error for an answer that is not a printer catalog.
+     *
+     * @return \RuntimeException 502
+     */
     private static function invalid(): \RuntimeException
     {
         return new \RuntimeException(_('The source sent an invalid printer catalog.'), 502);
@@ -144,6 +171,11 @@ final class RemotePrinterCatalog extends FOGBase
         }
     }
 
+    /**
+     * The local printers that the user may see.
+     *
+     * @return array[] id and name
+     */
     public static function localPrinters(): array
     {
         Authorization::assertPermission('printer.view');
@@ -152,6 +184,17 @@ final class RemotePrinterCatalog extends FOGBase
         return array_values(array_filter($rows, static fn (array $row): bool => Authorization::objectInScope('printer', (int)$row['id'])));
     }
 
+    /**
+     * The local printers that these source printers are linked to.
+     *
+     * @param int     $peer   The pairing.
+     * @param string  $server The source server.
+     * @param array[] $data   The source printers.
+     *
+     * @return array source printer ID => local printer ID. The value is null
+     *               for a link to a printer that the user may not see. A
+     *               source printer with no link has no entry.
+     */
     public static function links(int $peer, string $server, array $data): array
     {
         if (!$data) {
@@ -171,7 +214,82 @@ final class RemotePrinterCatalog extends FOGBase
         return $links;
     }
 
-    /** Write an explicit mapping and any new local printer in one transaction. */
+    /**
+     * Every link of a pairing, for goneLinks(). Read it before the source
+     * answers: a link that is made later can be to a newer source printer.
+     *
+     * @param int $peer The pairing.
+     *
+     * @return array[] server, source and local
+     */
+    public static function allLinks(int $peer): array
+    {
+        return RemotePull::rows(
+            'SELECT rprSourceServer AS server,rprSourceID AS source,rprLocalID AS local FROM remotePrinters
+             WHERE rprPeerID=? ORDER BY rprSourceServer,rprSourceID',
+            [$peer]
+        );
+    }
+
+    /**
+     * The links whose source printer the source does not list any more.
+     *
+     * A page covers the IDs from its cursor to its next cursor. The last page
+     * covers the rest, and the links to an earlier server ID of the source.
+     *
+     * @param array[] $links allLinks().
+     * @param array   $page  The answer of the source, from decode().
+     * @param int     $after The cursor of that page, or 0.
+     *
+     * @return array[] server, source and local. Without the links to a local
+     *                 printer that the user may not see.
+     */
+    public static function goneLinks(array $links, array $page, int $after): array
+    {
+        $listed = array_flip(array_column($page['data'], 'id'));
+        return array_values(array_filter($links, static function (array $link) use ($page, $after, $listed): bool {
+            $id = (int)$link['source'];
+            $covered = $link['server'] === $page['serverId']
+                ? $id > $after && (null === $page['next'] || $id <= $page['next'])
+                : null === $page['next'];
+            return $covered && !($link['server'] === $page['serverId'] && isset($listed[$id]))
+                && Authorization::objectInScope('printer', (int)$link['local']);
+        }));
+    }
+
+    /**
+     * Refuses a map that names no source printer or no local target.
+     *
+     * @param string     $server   The server ID that the list showed.
+     * @param int        $source   The source printer.
+     * @param int        $expected The local printer that the list showed, or 0.
+     * @param int        $target   The local printer to map to.
+     * @param array|null $local    The fields of a new local printer, or null.
+     *
+     * @throws \InvalidArgumentException 400
+     *
+     * @return void
+     */
+    public static function checkChoice(string $server, int $source, int $expected, int $target, ?array $local): void
+    {
+        if (!RemoteApply::serverId($server) || $source < 1 || $source > 2147483647 || $expected < 0 || (null === $local && $target < 1)) {
+            throw new \InvalidArgumentException(_('Choose a source printer and a local target.'), 400);
+        }
+    }
+
+    /**
+     * Write an explicit mapping and any new local printer in one transaction.
+     *
+     * @param int        $peer     The pairing.
+     * @param string     $server   The source server.
+     * @param int        $source   The source printer.
+     * @param int        $expected The local printer that the list showed, or 0.
+     * @param int        $target   The local printer to map to, without $local.
+     * @param array|null $local    The fields of a new local printer, or null.
+     * @param callable   $pairLock Locks the pairing, and refuses a changed one.
+     *
+     * @return array localId
+     */
     public static function map(
         int $peer,
         string $server,
@@ -182,17 +300,18 @@ final class RemotePrinterCatalog extends FOGBase
         callable $pairLock
     ): array {
         self::mainServer();
+        self::checkChoice($server, $source, $expected, $target, $local);
         return self::$DB->retryTransaction(static function () use ($peer, $server, $source, $expected, $target, $local, $pairLock): array {
             $key = [$peer, $server, $source];
             $current = self::lockLink($key, $expected, $pairLock);
-            if (!self::validServer($server) || $source < 1 || $expected < 0 || ($local === null && $target < 1)) {
-                throw new \InvalidArgumentException(_('Choose a source printer and a local target.'), 400);
-            }
             if ($local !== null) {
+                // The printer page keeps a new printer too when a plugin hides it
+                // from its creator. This is the ID of the insert, never a posted one.
                 Authorization::assertPermission('printer.create');
                 $target = self::createLocal($local);
+            } else {
+                self::checkLocal($target);
             }
-            self::checkLocal($target);
             if (!$current) {
                 RemotePull::write(
                     'INSERT INTO remotePrinters (rprPeerID,rprSourceServer,rprSourceID,rprLocalID) VALUES (?,?,?,?)',
@@ -211,7 +330,7 @@ final class RemotePrinterCatalog extends FOGBase
                     $local === null ? '' : ', created here'
                 ));
             }
-            return ['localId' => $target, 'previousId' => $current];
+            return ['localId' => $target];
         });
     }
 
@@ -265,11 +384,12 @@ final class RemotePrinterCatalog extends FOGBase
         Authorization::assertPermission('printer.view');
         $row = RemotePull::rows('SELECT rprLocalID FROM remotePrinters' . self::LINK . ' FOR UPDATE', $key)[0] ?? [];
         $current = (int)($row['rprLocalID'] ?? 0);
-        if ($current !== $expected) {
-            throw new \RuntimeException(_('The local printer of this row changed. Nothing was saved. Reload the list and try again.'), 409);
-        }
+        // First, so that the answer does not tell the ID of a hidden printer.
         if ($current) {
             self::checkLocal($current);
+        }
+        if ($current !== $expected) {
+            throw new \RuntimeException(_('The local printer of this row changed. Nothing was saved. Reload the list and try again.'), 409);
         }
         return $current;
     }
@@ -287,6 +407,16 @@ final class RemotePrinterCatalog extends FOGBase
         }
     }
 
+    /**
+     * Refuses a local printer that does not exist, or that the user may not
+     * see. Locks its row, inside the transaction.
+     *
+     * @param int $id The local printer.
+     *
+     * @throws \RuntimeException 404
+     *
+     * @return void
+     */
     private static function checkLocal(int $id): void
     {
         if (!Authorization::objectInScope('printer', $id)
@@ -295,15 +425,31 @@ final class RemotePrinterCatalog extends FOGBase
         }
     }
 
+    /**
+     * Makes a local printer, inside the transaction, with the rules of the
+     * printer page.
+     *
+     * @param array $fields The fields of the printer, by their model names.
+     *
+     * @throws \Exception 400 for a bad field, 409 for a name that exists.
+     *
+     * @return int its ID
+     */
     private static function createLocal(array $fields): int
     {
         $printer = new Printer();
-        $lengths = ['name' => 250, 'description' => 1024, 'config' => 10, 'ip' => 255, 'port' => 255,
-            'model' => 250, 'file' => 4096, 'configFile' => 255, 'uri' => 1024];
-        foreach ($lengths as $field => $limit) {
+        $lengths = [
+            'name' => [250, _('Printer Name')], 'description' => [1024, _('Printer Description')], 'config' => [10, _('Printer Type')],
+            'ip' => [255, _('Printer IP')], 'port' => [255, _('Printer Port')], 'model' => [250, _('Printer Model')],
+            'file' => [4096, _('Printer INF File')], 'configFile' => [255, _('Printer Configuration File')], 'uri' => [1024, _('Device URI')],
+        ];
+        foreach ($lengths as $field => [$limit, $label]) {
             $value = $fields[$field] ?? '';
             if (!is_string($value) || mb_strlen($value) > $limit || strpos($value, "\0") !== false) {
-                throw new \InvalidArgumentException(_('A local printer field is invalid.'), 400);
+                throw new \InvalidArgumentException(
+                    sprintf(_('The value of "%1$s" is not valid. Enter text of %2$d characters or fewer.'), $label, $limit),
+                    400
+                );
             }
             $fields[$field] = trim($value);
         }

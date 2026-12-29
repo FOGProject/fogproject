@@ -103,6 +103,10 @@ by hand (#3089).**
   because an ID of the old source means nothing on another one.
 - **Unknown type.** The source leaves out a printer of a type that it does not
   know. The receiver lists one that only the source knows, and refuses to map it.
+- **Deleted source printer.** Its link stays, and the list shows it as "No longer
+  on the source server". It can only be unlinked.
+- **Audit.** The link rows hold no path. A printer that is created here has its
+  own row, with its paths, as on the printer page.
 
 `docs/development/remote-fog-printer-catalog.md` has the request, the link and
 the audit.
@@ -744,7 +748,8 @@ each request.
 | `RemotePrinterCatalog::export()` (amended 2026-12-29, #3089) | The list holds only printers in the object scope of the token's owner. |
 | `Authorization` page map (amended 2026-12-29, #3089) | `getremoteprinters`, `mapremoteprinter` and `unlinkremoteprinter` need `remoteserver.edit`. |
 | `RemotePrinterCatalog::localPrinters()` and `links()` (amended 2026-12-29, #3089) | They need `printer.view`. A linked printer that the user may not see has no ID and no name. |
-| `RemotePrinterCatalog::map()` and `unlink()` (amended 2026-12-29, #3089) | A user with `remoteserver.edit` and `printer.view` changes a link, and creates a printer with `printer.create`. Inside the transaction they check again the lock, the pairing, these permissions, the link that the user saw, and the scope of the old and the new local printer. |
+| `RemotePrinterCatalog::map()` and `unlink()` (amended 2026-12-29, #3089) | A user with `remoteserver.edit` and `printer.view` changes a link, and creates a printer with `printer.create`. Inside the transaction they check again the lock, the pairing, these permissions, the link that the user saw, and the scope of the old and the new local printer. The old one is checked before the posted link, so that the answer does not tell the ID of a hidden printer. A printer that the same call creates is not checked. |
+| `RemotePrinterCatalog::goneLinks()` (amended 2026-12-29, #3089) | It lists a link whose source printer is gone, only when the user may see its local printer. |
 | `RemotePrinterCatalog::checkReviewed()` (amended 2026-12-29, #3089) | Narrows: refused when the source server, the name or the type is not the one of the list, and for a type that this server does not know. |
 
 ## Paths around the checks
