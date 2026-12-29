@@ -133,8 +133,8 @@ class ApiDocumentation extends FOGPage
         echo '</p>';
         echo '<p class="mb-0">';
         printf(
-            // translators: %1$s is the start of a token, %2$s the name of a tab.
             _(
+                // translators: %1$s is the start of a token, %2$s the name of a tab.
                 'Version 2 takes an API token that starts with %1$s. Make one on the %2$s tab '
                 . 'of your user account. It is shown one time.'
             ),
@@ -157,8 +157,8 @@ class ApiDocumentation extends FOGPage
             'label' => _('API version'),
             'about' => _('About this API'),
             'tokens' => sprintf(
-                // translators: %s is the name of a tab.
                 _(
+                    // translators: %s is the name of a tab.
                     'Version 1 also takes your older personal token, which is on the %s tab of your '
                     . 'user account, and the server-wide token. The server-wide token is in FOG '
                     . 'Configuration > FOG Settings > API System.'
