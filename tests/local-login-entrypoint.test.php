@@ -238,10 +238,29 @@ if (null === $body) {
      * -- the failure in the harmless direction, which is exactly why it
      * would ship.
      */
-    if (false === strpos($body, "['redirect'=>&\$loginRedirect]")) {
+    if (false === strpos($body, "['redirect'=>&\$loginRedirect,'conflict'=>&\$redirectConflict]")) {
         $fails[] = 'index.php no longer passes $loginRedirect by reference'
             . ' to LOGIN_PAGE_REDIRECT; a listener cannot return anything'
             . ' any other way';
+    }
+    /*
+     * Two plugins that both want to redirect: FOG redirects nobody, and the
+     * page says why. Cleared before the redirect below, or one of them wins.
+     * The form was made before the event, so it is made again.
+     */
+    $clear = strpos($body, "if(\$redirectConflict){\$loginRedirect='';ProcessLogin::\$redirectConflict=true;"
+        . 'ob_start();ProcessLogin::mainLoginForm();$login=ob_get_clean();}');
+    if (false === $clear || $clear > strpos($body, 'FOGCore::redirect($loginRedirect')) {
+        $fails[] = 'index.php no longer keeps a visitor on the login page when'
+            . ' two plugins want to redirect';
+    }
+    /*
+     * A plugin that fails must not take the login page away.
+     */
+    $catch = strpos($body, 'catch(\Throwable$e){');
+    if (false === $catch || $catch < strpos($body, "processEvent('LOGIN_PAGE_REDIRECT'")) {
+        $fails[] = 'index.php no longer catches a plugin that fails in'
+            . ' LOGIN_PAGE_REDIRECT';
     }
     /*
      * What a hook put in a variable is not a good enough answer for a

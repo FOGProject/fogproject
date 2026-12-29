@@ -71,10 +71,12 @@ const open = (renderPage = () => {}) => {
             || (what === branch ? branch : other);
     };
     $.notify = (title, message, type) => tab.toasts.push([title, message, type]);
+    $.ajaxSettings = { xhr: () => ({}) };
     $.ajaxSetup = options => { settings = options; };
     $.ajax = (url, options = {}) => {
         const handlers = { done: [], fail: [], always: [] };
         const request = { url, over: false };
+        const native = options.xhr && options.xhr();
         const end = (way, args) => {
             if (request.over) {
                 return;
@@ -86,10 +88,13 @@ const open = (renderPage = () => {}) => {
         ['done', 'fail', 'always'].forEach(way => {
             request[way] = fn => { handlers[way].push(fn); return request; };
         });
-        request.answer = (data, headers = { 'X-FOG-Stylesheets': '[]' }) => end(
-            'done',
-            [data, 'success', { getResponseHeader: name => headers[name] || null }]
-        );
+        // `landed` is the address that answered, after a redirect.
+        request.answer = (data, headers = { 'X-FOG-Stylesheets': '[]' }, landed) => {
+            if (landed) {
+                native.responseURL = new URL(landed, location.href).href;
+            }
+            end('done', [data, 'success', { getResponseHeader: name => headers[name] || null }]);
+        };
         request.breaks = (answer = { status: 0 }) => end('fail', [answer, 'error', '']);
         request.abort = () => end('fail', [{ status: 0 }, 'abort', 'abort']);
         // jQuery upper-cases the method and gives it as `type`.
@@ -217,6 +222,26 @@ for (const [what, answer, toast] of answers) {
     tab.click('?node=image').breaks();
     same('Back that loaded, then a failed click: no reload', page('?node=user', 'user', { menuOpen: false }), tab.state());
     same('but a toast', 1, tab.toasts.length);
+}
+// A redirect: the address is the page that answered, and the two agree again.
+{
+    const tab = open();
+    tab.back('?node=user').answer('home', undefined, base + '?node=home&contentOnly=true');
+    same('Back to a page that redirects', page('?node=home', 'home', { menuOpen: false }), tab.state());
+    tab.click('?node=image').breaks();
+    same('then a failed click: no reload', page('?node=home', 'home', { menuOpen: false }), tab.state());
+    tab.click('?node=image').answer('list', undefined, base + '?node=host&contentOnly=true');
+    same('a click that redirects', page('?node=host', 'list', { menuOpen: false }), tab.state());
+}
+// A timer of the old page can ask if the next page is on its way.
+{
+    const tab = open();
+    const load = tab.click('?node=image');
+    same('a page is loading', true, tab.$.pageLoading());
+    load.answer('new');
+    same('and is here', false, tab.$.pageLoading());
+    tab.click('?node=host').breaks();
+    same('or did not come', false, tab.$.pageLoading());
 }
 // An overview page puts the selected item in the address by itself.
 {

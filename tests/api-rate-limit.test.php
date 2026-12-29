@@ -23,6 +23,7 @@
  */
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -111,9 +112,26 @@ $t->check('the 429 ran nothing (no ETag, no object)', !isset($r['headers']['etag
 $r = $get('/fog/api/v1/os/1');
 $t->check('the v1 prefix is the same bucket and is a 429 problem+json', 429 === $r['status'] && 'application/problem+json' === $r['type']);
 
-// Another principal has its own bucket: a Bearer token, and another user.
-$r = $get('/fog/os/1', $bearer, false);
-$t->check('a Bearer token is its own principal and is not over its limit', 200 === $r['status'] && '"principal";q=3;w=60' === ($r['headers']['ratelimit-policy'] ?? ''));
+// A personal Bearer token is its owner, on every prefix.
+$https = ['HTTPS' => 'on'];
+foreach (['/fog/os/1', '/fog/api/v1/os/1', '/fog/api/v2/operating-systems/1'] as $uri) {
+    $t->check("a personal token has the limit of its owner on $uri", 429 === $get($uri, $bearer + $https, false)['status']);
+}
+// Two tokens of one OAuth client are one principal, and not the user whom the
+// client acts as. Another client of that user is another principal. The user
+// has no role, so a counted request that is under the limit is a 403.
+$pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIOnly`) VALUES (9, 'rate-robot', 'x', 1, 1)");
+$pdo->exec("INSERT INTO `oauthClients` (`ocID`, `ocClientID`, `ocSecretHash`, `ocUserID`, `ocName`, `ocScopes`) VALUES (7, 'rate7', 'x', 9, 'rate7', '[\"*\"]'), (8, 'rate8', 'x', 9, 'rate8', '[\"*\"]')");
+$token = $pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atExpires`, `atClientID`) VALUES (9, ?, ?, 1, NOW() + INTERVAL 1 DAY, ?)');
+foreach (['a' => 7, 'b' => 7, 'c' => 8] as $name => $client) {
+    $token->execute(['rate-' . $name, hash('sha256', 'fog_rate_' . $name), $client]);
+}
+$as = static function ($name, $uri = '/fog/api/v2/operating-systems/1') use ($get, $https) {
+    return $get($uri, ['HTTP_AUTHORIZATION' => 'Bearer fog_rate_' . $name] + $https, false)['status'];
+};
+$got = [$as('a'), $as('b'), $as('a', '/fog/os/1'), $as('b'), $as('a', '/fog/api/v1/os/1')];
+$t->check('two tokens of one client share its three requests: ' . implode(' ', $got), [403, 403, 403, 429, 429] === $got);
+$t->check('another client has its own bucket', 403 === $as('c'));
 $r = wsafeRequest(
     __FILE__,
     $db,
@@ -124,8 +142,8 @@ $r = wsafeRequest(
     false
 );
 $t->check('another user has its own bucket', 200 === $r['status']);
-$t->check('the buckets are keyed on the user and on the token', 1 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` = 'p:u:1'") && 1 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE 'p:b:%'") && 1 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` = 'p:u:2'"));
-$t->check('a Bearer key holds no token, only a hash prefix', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE '%" . WSAFE_BEARER . "%'"));
+$t->check('the buckets are keyed on the user and on the client', 1 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` = 'p:u:1'") && 1 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` = 'p:c:7'") && 1 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` = 'p:c:8'") && 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE 'p:b:%'") && 1 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` = 'p:u:2'"));
+$t->check('no key holds a token', 0 === $count("SELECT COUNT(*) FROM `apiRateLimits` WHERE `rlKey` LIKE '%" . WSAFE_BEARER . "%'"));
 
 // ---- A limit of 0, the switch, and a server with no settings.
 $reset();
@@ -178,7 +196,7 @@ $badBasic = [
 ];
 $t->check('a bad Bearer token answers 401 and counts', 401 === $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer nope'], false)['status'] && 1 === $rows('f:%'));
 // An absent credential is a 401 but not an attempt: it writes no audit row and
-// must not count (Route::_testToken says so). Four kinds of nothing; a bare
+// must not count (RouteAuth::_testToken says so). Four kinds of nothing; a bare
 // Bearer header carries no token, so it is one of them.
 $auditBefore = $audit();
 $t->check('a bare Bearer header answers 401 and does not count', 401 === $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer'], false)['status'] && 1 === $rows('f:%'));
@@ -439,7 +457,7 @@ foreach (['countPrincipal', 'countAnonymous', 'refuseBlockedSource', 'authFailed
 }
 $t->check('every limiter gate is documented @return void: none can report "authenticated"', $void);
 $t->check('the limiter never binds or reads the acting user', 1 !== preg_match('/FOGUser/', $source));
-$route = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$route = fogRouteSource();
 $check = strpos($route, 'RateLimit::refuseBlockedSource(');
 $tests = strpos($route, 'if (!self::_testBearer())');
 $t->check('the failed-sign-in check sits before the first credential test', false !== $check && false !== $tests && $check < $tests);

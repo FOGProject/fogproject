@@ -10,7 +10,8 @@
  *    succeeded, and before the CA trust anchor step that follows it;
  *  - _fetchNodeCreds runs maintenance/node_creds.php of the copy that only root
  *    can change (#3929) with php (a fake php records the call);
- *  - it fails, without running php, when the script is missing there;
+ *  - it fails with a message (#3930), without running php, when the script is
+ *    missing there, or when this run of the installer did not install the copy;
  *  - node_creds.php is a CLI script that does nothing on the main server and
  *    calls NodeCredsCache::refresh() on a node.
  *
@@ -50,6 +51,15 @@ if (!preg_match('#^_nodeCertPhp\(\) \{.*?\n\}#ms', $lib, $php)) {
     $fails[] = 'cannot find _nodeCertPhp in node-cert-request.sh';
     $php = [''];
 }
+$m[0] = $php[0] . "\n" . $m[0];
+$installerLib = (string)file_get_contents($root . '/lib/common/functions.sh');
+foreach (['_rootCodeDir', '_rootCodeScript'] as $helper) {
+    if (!preg_match('#^' . $helper . '\(\) \{.*?\n\}#ms', $installerLib, $found)) {
+        $fails[] = "cannot find $helper in functions.sh";
+        continue;
+    }
+    $m[0] = $found[0] . "\n" . $m[0];
+}
 $dir = tempnam(sys_get_temp_dir(), 'fog-ncinst-');
 unlink($dir);
 mkdir($dir . '/bin', 0700, true);
@@ -68,10 +78,11 @@ register_shutdown_function(static function () use ($dir) {
 });
 file_put_contents($dir . '/bin/php', "#!/bin/sh\necho \"php \$*\" >>" . escapeshellarg($dir . '/calls') . "\nexit 0\n");
 chmod($dir . '/bin/php', 0700);
-$run = static function () use ($dir, $m, $php): array {
+// $installed: what installRootCode leaves in rootCodeInstalled.
+$run = static function (string $installed = '1') use ($dir, $m): array {
     @unlink($dir . '/calls');
-    $script = "webdirdest=" . escapeshellarg($dir . '/web/') . "\nfogprogramdir=" . escapeshellarg($dir . '/fog')
-        . "\nerror_log=/dev/null\n" . $php[0] . "\n" . $m[0] . "\n_fetchNodeCreds\necho rc=\$?\n";
+    $script = "rootCodeInstalled=$installed\nwebdirdest=" . escapeshellarg($dir . '/web/') . "\nfogprogramdir=" . escapeshellarg($dir . '/fog')
+        . "\nerror_log=/dev/null\n" . $m[0] . "\n_fetchNodeCreds\necho rc=\$?\n";
     $out = (string)shell_exec('PATH=' . escapeshellarg($dir . '/bin:' . (getenv('PATH') ?: '/usr/bin:/bin')) . ' bash -c ' . escapeshellarg($script) . ' 2>&1');
     return [$out, (string)@file_get_contents($dir . '/calls')];
 };
@@ -82,7 +93,16 @@ list($out, $calls) = $run();
 if (false === strpos($out, 'rc=1') || '' !== $calls) {
     $fails[] = "with no script in the copy of root the function must fail and run nothing: $out / $calls";
 }
+$reason = $dir . '/fog/lib/web/maintenance/node_creds.php was not installed in this run';
+if (false === strpos($out, $reason)) {
+    $fails[] = "with no script in the copy of root the function must say so: $out";
+}
 file_put_contents($dir . '/fog/lib/web/maintenance/node_creds.php', "<?php\n");
+// With -X after a failed build, the copy can be an old one.
+list($out, $calls) = $run('');
+if (false === strpos($out, 'rc=1') || '' !== $calls || false === strpos($out, $reason)) {
+    $fails[] = "with a copy that this run did not install the function must fail, say so and run nothing: $out / $calls";
+}
 list($out, $calls) = $run();
 if (false === strpos($out, 'rc=0') || 1 !== substr_count($calls, 'node_creds.php')
     || false === strpos($calls, $dir . '/fog/lib/web/maintenance/node_creds.php')

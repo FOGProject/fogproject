@@ -21,6 +21,7 @@ use FOG\Items\UserGroup;
 use FOG\Managers\RoleManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\TokenIssueForm;
 
 /**
  * Role management page — native role-based access control.
@@ -39,6 +40,61 @@ class RoleManagement extends FOGPage
      * @var string
      */
     public $node = 'role';
+    /**
+     * The permission areas of core, one list for each group of the
+     * Permissions tab. _areaGroups() gives a group its name. An area that is
+     * not here goes to Plugins.
+     *
+     * @var array
+     */
+    private const AREA_GROUPS = [
+        ['host', 'group', 'task', 'regprofile', 'hardwaremodel'],
+        ['image', 'postdownload', 'fossecret', 'ipxe', 'winpe', 'bootpin'],
+        [
+            'storagegroup', 'storagenode', 'nodeshare', 'syncpath',
+            'remoteserver', 'imagetransfer', 'snapintransfer', 'agentpeer',
+            'network'
+        ],
+        ['service', 'module', 'bundle', 'software', 'snapin', 'printer', 'agent'],
+        [
+            'report', 'firmware', 'activity', 'audit', 'logviewer',
+            'agentactivity', 'usertracking'
+        ],
+        [
+            'settings', 'system', 'user', 'usergroup', 'role', 'site',
+            'apitoken', 'oauthclient', 'webhook', 'savedfilter',
+            'impersonate', 'plugin'
+        ]
+    ];
+    /**
+     * What the Maintainer button ticks: area => actions.
+     *
+     * A list of what it gives, so a new area or a new action gets no tick.
+     * No Create and no Edit on Tasks: over the API they change the task type
+     * itself, so a role that may only deploy could turn a deploy into a wipe.
+     * Storage and the iPXE menu are View only: a mistake there stops imaging
+     * for everyone.
+     *
+     * @var array
+     */
+    private const MAINTAINER = [
+        'host' => ['view', 'create', 'edit', 'task'],
+        'group' => ['view', 'create', 'edit', 'task'],
+        'image' => ['view', 'create', 'edit', 'task'],
+        'snapin' => ['view', 'create', 'edit'],
+        'software' => ['view', 'create', 'edit'],
+        'bundle' => ['view', 'create', 'edit'],
+        'printer' => ['view', 'create', 'edit'],
+        'regprofile' => ['view', 'create', 'edit'],
+        'hardwaremodel' => ['view', 'create', 'edit'],
+        'task' => ['view', 'task'],
+        'module' => ['view'],
+        'storagenode' => ['view'],
+        'storagegroup' => ['view'],
+        'ipxe' => ['view'],
+        'service' => ['view'],
+        'report' => ['view']
+    ];
     /**
      * Constructor
      *
@@ -330,9 +386,50 @@ class RoleManagement extends FOGPage
             ->set('allowednetworks', $allowednetworks);
     }
     /**
+     * The permission areas in the groups of the Permissions tab.
+     *
+     * Each group takes its name and its place from the sidebar section that
+     * holds one of its areas (FOGPage::_menuSections()). An area that no
+     * group names, and an area whose group has no section, goes to the
+     * catch-all section, so none is left out. The task types have their own
+     * tab.
+     *
+     * @param array $areas the areas of the registry
+     *
+     * @return array group name => list of areas, in the order of the sidebar
+     */
+    private static function _areaGroups(array $areas)
+    {
+        $out = [];
+        $left = $areas;
+        foreach (self::_menuSections() as $section) {
+            $names = $left;
+            if (null !== $section['nodes']) {
+                $names = [];
+                foreach (self::AREA_GROUPS as $group) {
+                    if (array_intersect($group, $section['nodes'])) {
+                        $names = array_intersect($group, $left);
+                        break;
+                    }
+                }
+            }
+            if (count($names)) {
+                // Two sections can have the same name in a translation.
+                $out[$section['label']] = array_merge(
+                    $out[$section['label']] ?? [],
+                    array_values($names)
+                );
+                $left = array_diff($left, $names);
+            }
+        }
+        return $out;
+    }
+    /**
      * Displays the role permissions tab: an Administrator (full access)
-     * master toggle plus a node x action checkbox matrix built from the
-     * permission registry (so plugin-registered nodes appear too).
+     * master toggle plus the permission registry as a table, one row for each
+     * area in the groups of the sidebar (so plugin-registered areas appear
+     * too). Every action without a column of its own is a labeled box in the
+     * column Other, as in TokenIssueForm::scopeMatrix().
      *
      * @return void
      */
@@ -343,18 +440,48 @@ class RoleManagement extends FOGPage
         unset($registry['tasktype']);
         $perms = (array)$this->obj->get('permissions');
         $hasStar = in_array('*', $perms, true);
-
-        // Column set: union of registry actions in first-seen order.
-        $actions = [];
-        foreach ($registry as $nodeActions) {
-            foreach ((array)$nodeActions as $action) {
-                if (!in_array($action, $actions, true)) {
-                    $actions[] = $action;
-                }
-            }
-        }
-        $nodeLabels = Authorization::permNodeLabels();
+        $areaLabels = Authorization::permNodeLabels();
         $actionLabels = Authorization::permActionLabels();
+        // One box. data-perm-fills names the buttons above the table that
+        // tick it: the script reads nothing else.
+        $box = static function ($area, $action) use ($perms, $hasStar, $areaLabels, $actionLabels) {
+            $perm = "{$area}.{$action}";
+            $checked = $hasStar
+                || in_array($perm, $perms, true)
+                || in_array("{$area}.*", $perms, true);
+            $fills = ['all'];
+            if ('view' === $action) {
+                $fills[] = 'view';
+            }
+            if (in_array($action, self::MAINTAINER[$area] ?? [], true)) {
+                $fills[] = 'maintainer';
+            }
+            return self::makeInput(
+                'form-check-input role-perm-box',
+                'permission[]',
+                '',
+                'checkbox',
+                'perm-' . $area . '-' . $action,
+                $perm,
+                false,
+                false,
+                -1,
+                -1,
+                ($checked ? 'checked' : '')
+                    . self::dataAttributes(
+                        ['perm-fills' => implode(' ', $fills)]
+                        + ('task' === $action ? ['perm-task' => '1'] : [])
+                    )
+                    . ' aria-label="' . \Initiator::e(
+                        sprintf(
+                            _('%1$s: %2$s'),
+                            $areaLabels[$area] ?? ucfirst($area),
+                            $actionLabels[$action] ?? ucfirst($action)
+                        )
+                    ) . '"'
+                    . self::fogNoField()
+            );
+        };
 
         echo self::makeFormTag(
             '',
@@ -389,56 +516,125 @@ class RoleManagement extends FOGPage
             _('Administrator (full access)')
         );
         echo '</div>';
+        // Off while the administrator box is on, as the table is.
+        $enable = self::fieldWhen([], [], ['role-perm-all' => 'unchecked']);
+        echo '<div class="clearfix mb-2" id="role-perm-fill" role="group" '
+            . 'aria-labelledby="role-perm-fill-label"' . $enable . '>';
+        echo '<div class="mb-1" id="role-perm-fill-label">'
+            . _('Fill the boxes:') . '</div>';
+        $fills = [
+            'none' => _('None'),
+            'view' => _('View only'),
+            'maintainer' => _('Maintainer'),
+            'all' => _('All')
+        ];
+        foreach ($fills as $fill => $text) {
+            echo self::makeButton(
+                'role-perm-fill-' . $fill,
+                $text,
+                'btn btn-secondary float-start',
+                'type="button"' . self::dataAttributes(['perm-fill' => $fill])
+            );
+        }
+        echo '</div>';
+        echo '<p class="fw-bold d-none" id="role-perm-unsaved" role="status"'
+            . self::dataAttributes(
+                ['text' => _('Boxes changed, not saved yet: {count}')]
+            )
+            . '></p>';
+        echo '<p class="text-muted">'
+            . _('All ticks every box on this page. Administrator (full access) '
+                . 'also covers areas, permissions and task types that FOG gets '
+                . 'later, and the few actions that only a full administrator '
+                . 'may use.')
+            . '</p>';
+        echo '<p class="d-none" id="role-perm-notask">'
+            . _('This role can start no task yet. Choose its task types on the '
+                . 'Task Types tab.')
+            . '</p>';
         echo '<div class="table-responsive">';
         echo '<table class="table table-sm table-striped align-middle" '
-            . 'id="role-perm-table">';
+            . 'id="role-perm-table"'
+            // Display only while the administrator box is on: disabled boxes
+            // do not post, so the POST carries allperm alone.
+            . $enable . '>';
         echo '<thead><tr>';
-        echo '<th>' . _('Area') . '</th>';
-        foreach ($actions as $action) {
-            $label = $actionLabels[$action] ?? ucfirst($action);
+        echo '<th style="min-width: 14rem">' . _('Area') . '</th>';
+        foreach (TokenIssueForm::COLUMNS as $action) {
             echo '<th class="text-center">'
-                . \Initiator::e($label)
+                . \Initiator::e($actionLabels[$action])
                 . '</th>';
         }
+        echo '<th>' . _('Other') . '</th>';
         echo '</tr></thead>';
         echo '<tbody>';
-        foreach ($registry as $rnode => $nodeActions) {
-            $label = $nodeLabels[$rnode] ?? ucfirst($rnode);
-            echo '<tr>';
-            echo '<td>' . \Initiator::e($label) . '</td>';
-            foreach ($actions as $action) {
-                echo '<td class="text-center">';
-                if (in_array($action, (array)$nodeActions, true)) {
-                    $perm = "{$rnode}.{$action}";
-                    $checked = $hasStar
-                        || in_array($perm, $perms, true)
-                        || in_array("{$rnode}.*", $perms, true);
-                    echo self::makeInput(
-                        'form-check-input role-perm-box',
-                        'permission[]',
-                        '',
-                        'checkbox',
-                        'perm-' . $rnode . '-' . $action,
-                        $perm,
-                        false,
-                        false,
-                        -1,
-                        -1,
-                        ($checked ? 'checked' : '') . self::fogNoField()
-                    );
+        foreach (self::_areaGroups(array_keys($registry)) as $group => $areas) {
+            echo '<tr><th class="bg-body-secondary" scope="rowgroup" colspan="'
+                . (count(TokenIssueForm::COLUMNS) + 2) . '">'
+                . \Initiator::e($group) . '</th></tr>';
+            foreach ($areas as $area) {
+                $actions = array_unique((array)$registry[$area]);
+                echo '<tr>';
+                echo '<td>' . TokenIssueForm::areaName($area);
+                if ('system' === $area && in_array('export', $actions, true)) {
+                    echo '<small class="text-muted d-block">'
+                        . _('System: Export downloads the whole database, with password hashes and tokens. '
+                            . 'Give it only to people you trust with full access.')
+                        . '</small>';
                 }
                 echo '</td>';
+                foreach (TokenIssueForm::COLUMNS as $action) {
+                    echo '<td class="text-center">'
+                        . (in_array($action, $actions, true) ? $box($area, $action) : '')
+                        . '</td>';
+                }
+                echo '<td>';
+                foreach (array_diff($actions, TokenIssueForm::COLUMNS) as $action) {
+                    echo '<div class="form-check form-check-inline">'
+                        . $box($area, $action)
+                        . self::makeLabel(
+                            'form-check-label',
+                            'perm-' . $area . '-' . $action,
+                            \Initiator::e($actionLabels[$action] ?? ucfirst($action))
+                        )
+                        . '</div>';
+                }
+                echo '</td>';
+                echo '</tr>';
             }
-            echo '</tr>';
         }
         echo '</tbody>';
         echo '</table>';
         echo '</div>';
-        if (in_array('export', (array)($registry['system'] ?? []), true)) {
-            echo '<p class="text-muted">'
-                . _('System: Export downloads the whole database, with password hashes and tokens. '
-                    . 'Give it only to people you trust with full access.')
+        // An Update with the administrator box on stores '*' alone, so this
+        // holds, and shows, only while that box is off.
+        $noBox = self::_withoutBox($perms, $registry);
+        if (count($noBox)) {
+            echo '<p class="text-muted" id="role-perm-nobox"'
+                . self::fieldWhen(['role-perm-all' => 'unchecked']) . '>'
+                . \Initiator::e(
+                    sprintf(
+                        _('This role also holds permissions that FOG does not know now, for example of a plugin that is off: %s. They stay.'),
+                        implode(', ', $noBox)
+                    )
+                )
                 . '</p>';
+            // Posted whatever the administrator box says; allperm wins.
+            foreach (array_values($noBox) as $i => $perm) {
+                echo self::makeInput(
+                    '',
+                    'nobox[]',
+                    '',
+                    'hidden',
+                    'role-perm-nobox-' . $i,
+                    $perm,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
+                );
+            }
         }
         echo '</div>';
         echo '<div class="card-footer">';
@@ -468,50 +664,104 @@ class RoleManagement extends FOGPage
         } else {
             $posted = filter_input_array(
                 INPUT_POST,
-                ['permission' => ['flags' => FILTER_REQUIRE_ARRAY]]
+                [
+                    'permission' => ['flags' => FILTER_REQUIRE_ARRAY],
+                    'nobox' => ['flags' => FILTER_REQUIRE_ARRAY]
+                ]
             );
             $valid = [];
             foreach ((array)($posted['permission'] ?? []) as $perm) {
-                $perm = trim((string)$perm);
-                $rnode = strstr($perm, '.', true);
-                if (false === $rnode || !isset($registry[$rnode])) {
+                // At the first dot: an action may hold one
+                // ('system.metrics.view').
+                $parts = Authorization::splitPermission(trim((string)$perm));
+                if (null === $parts || !isset($registry[$parts[0]])) {
                     continue;
                 }
-                $action = substr((string)strrchr($perm, '.'), 1);
+                list($rnode, $action) = $parts;
                 if (!in_array($action, (array)$registry[$rnode], true)) {
                     continue;
                 }
                 $valid["{$rnode}.{$action}"] = true;
             }
-            // Compress a full row to '<node>.*' so the stored form matches
-            // the seeded defaults and stays stable across round trips.
-            $perms = [];
-            foreach ($registry as $rnode => $actions) {
-                $granted = [];
-                foreach ((array)$actions as $action) {
-                    if (isset($valid["{$rnode}.{$action}"])) {
-                        $granted[] = "{$rnode}.{$action}";
-                    }
-                }
-                if (!count($granted)) {
-                    continue;
-                }
-                if (count($granted) === count((array)$actions)) {
-                    $perms[] = "{$rnode}.*";
-                } else {
-                    $perms = array_merge($perms, $granted);
-                }
-            }
+            // Each ticked box is stored by its name. A full row is not
+            // '<node>.*', which also gives what a later release adds (#4215).
             // The Task Types half is not on this form. Keep the half the page
             // SHOWED (the baseline), so it equals the baseline and makes no
             // change: the current table may hold rows another admin changed
-            // since, which this tab never displayed.
-            $perms = array_merge(
-                $perms,
-                self::_taskTypeOf($this->_heldPermissions())
+            // since, which this tab never displayed. The same holds for a
+            // permission that has no box here.
+            $held = $this->_heldPermissions();
+            // The page names what it drew no box for: a plugin that came on
+            // since gives such a permission a box that nobody saw. Only a
+            // held name counts, so a forged one adds nothing.
+            $noBox = [];
+            foreach ((array)($posted['nobox'] ?? []) as $perm) {
+                $perm = (string)$perm;
+                list($area, $action) = Authorization::splitPermission($perm) ?? ['', ''];
+                if ('*' === $perm || 'tasktype' === $area) {
+                    continue;
+                }
+                if ('*' !== $action || !isset($registry[$area])) {
+                    if (in_array($perm, $held, true)) {
+                        $noBox[] = $perm;
+                    }
+                    continue;
+                }
+                $names = [];
+                foreach ((array)$registry[$area] as $areaAction) {
+                    $names[] = "{$area}.{$areaAction}";
+                }
+                // A posted box of the area shows that the page drew them, so
+                // the boxes decide.
+                if (array_intersect($names, array_keys($valid))) {
+                    continue;
+                }
+                // '<area>.*' stays as the names that it stands for (#4215).
+                // After a first save of this page the baseline holds those
+                // names instead.
+                $noBox = array_merge(
+                    $noBox,
+                    in_array($perm, $held, true)
+                        ? $names
+                        : array_intersect($names, $held)
+                );
+            }
+            $perms = array_unique(
+                array_merge(
+                    array_keys($valid),
+                    self::_withoutBox($held, $registry),
+                    $noBox,
+                    self::_taskTypeOf($held)
+                )
             );
         }
         $this->_setPermissionsGuarded($perms);
+    }
+    /**
+     * The entries of a permission list that have no box on the Permissions
+     * tab: the area is not in the registry (a plugin that is off), or the
+     * action is not one of the area.
+     *
+     * '*' has the Administrator box, '<area>.*' of a known area is the boxes
+     * of its row, and the task types have their own tab.
+     *
+     * @param array $list     the list
+     * @param array $registry area => actions
+     *
+     * @return array
+     */
+    private static function _withoutBox(array $list, array $registry)
+    {
+        $out = [];
+        foreach (array_diff($list, ['*'], self::_taskTypeOf($list)) as $perm) {
+            list($area, $action) = Authorization::splitPermission($perm) ?? ['', ''];
+            if (!isset($registry[$area])
+                || !in_array($action, array_merge(['*'], (array)$registry[$area]), true)
+            ) {
+                $out[] = $perm;
+            }
+        }
+        return $out;
     }
     /**
      * Set the role's full permission list, unless it would leave no admin.
@@ -595,6 +845,11 @@ class RoleManagement extends FOGPage
      * keeps its grants. A grant for a type no longer on this server is
      * listed, so an administrator can see it and clear it.
      *
+     * The allowed types are hidden inputs in the form, not boxes in the
+     * table: a search or a page of the table hides rows, and every save posts
+     * the whole list. The two buttons below the table change the inputs and
+     * send the form.
+     *
      * @return void
      */
     public function roleTaskType()
@@ -603,6 +858,7 @@ class RoleManagement extends FOGPage
         $hasStar = in_array('*', $perms, true);
         $hasAll = $hasStar || in_array('tasktype.*', $perms, true);
         $names = Authorization::taskTypeNames();
+        $types = array_keys($names);
         foreach ($this->_taskTypeGrants() as $perm) {
             $typeID = (int)substr($perm, strlen('tasktype.'));
             if ($typeID > 0 && !isset($names[$typeID])) {
@@ -610,6 +866,19 @@ class RoleManagement extends FOGPage
             }
         }
         ksort($names);
+        $allowed = array_filter(
+            array_keys($names),
+            static function ($typeID) use ($hasAll, $perms) {
+                return $hasAll || in_array('tasktype.' . $typeID, $perms, true);
+            }
+        );
+        $state = [
+            'all' => _('This role can start every task type.'),
+            'some' => _('Allowed task types: {allowed} of {total}'),
+            'none' => _('This role can start no task.')
+        ];
+        // A removed type starts no task, so it does not count.
+        $count = count(array_intersect($allowed, $types));
 
         echo self::makeFormTag(
             '',
@@ -656,47 +925,35 @@ class RoleManagement extends FOGPage
             _('All task types, including types added later')
         );
         echo '</div>';
-        echo '<div class="table-responsive">';
-        echo '<table class="table table-sm table-striped align-middle" '
-            . 'id="role-tasktype-table">';
-        echo '<thead><tr>';
-        echo '<th class="text-center">' . _('Allowed') . '</th>';
-        echo '<th>' . _('Task Type') . '</th>';
-        echo '<th>' . _('ID') . '</th>';
-        echo '</tr></thead>';
-        echo '<tbody>';
-        foreach ($names as $typeID => $name) {
-            $perm = 'tasktype.' . $typeID;
-            $checked = $hasAll || in_array($perm, $perms, true);
-            echo '<tr>';
-            echo '<td class="text-center">';
+        echo '<p class="mb-0" id="role-tasktype-state" role="status"'
+            . self::dataAttributes($state) . '>'
+            . \Initiator::e(
+                strtr(
+                    $state[$hasAll ? 'all' : ($count ? 'some' : 'none')],
+                    ['{allowed}' => $count, '{total}' => count($types)]
+                )
+            )
+            . '</p>';
+        // Off while the box is on, so the POST carries tasktypeall alone.
+        // data-types: the types on this server. The server drops any other.
+        echo '<div id="role-tasktype-list"'
+            . self::dataAttributes(['types' => implode(' ', $types)])
+            . self::fieldWhen([], [], ['role-tasktype-all' => 'unchecked']) . '>';
+        foreach ($allowed as $typeID) {
             echo self::makeInput(
-                'form-check-input role-tasktype-box',
+                '',
                 'tasktype[]',
                 '',
-                'checkbox',
+                'hidden',
                 'tasktype-' . $typeID,
-                $perm,
+                'tasktype.' . $typeID,
                 false,
                 false,
                 -1,
                 -1,
-                ($checked ? 'checked' : '') . ($hasStar ? ' disabled' : '')
-                    . self::fogNoField()
+                ($hasStar ? 'disabled' : '') . self::fogNoField()
             );
-            echo '</td>';
-            echo '<td>'
-                . (
-                    null === $name
-                    ? '<em>' . _('Removed task type') . '</em>'
-                    : \Initiator::e($name)
-                )
-                . '</td>';
-            echo '<td>' . (int)$typeID . '</td>';
-            echo '</tr>';
         }
-        echo '</tbody>';
-        echo '</table>';
         echo '</div>';
         echo '</div>';
         echo '<div class="card-footer">';
@@ -708,6 +965,58 @@ class RoleManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</form>';
+
+        echo '<div class="card">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . _('Task Types') . '</h4></div>';
+        echo '<div class="card-body">';
+        echo '<table class="display table table-bordered table-striped" '
+            . 'id="role-tasktype-table"'
+            . self::dataAttributes([
+                'yes' => _('Yes'),
+                'no' => _('No'),
+                'all-hint' => _('Turn off All task types and click Update first.'),
+                'confirm-none' => _('This role can then start no task. Hosts, groups and images show no task to its users.')
+            ])
+            . '>';
+        echo '<thead><tr class="header">';
+        echo '<th>' . _('Task Type') . '</th>';
+        echo '<th>' . _('Allowed') . '</th>';
+        echo '<th>' . _('ID') . '</th>';
+        echo '</tr></thead>';
+        echo '<tbody>';
+        foreach ($names as $typeID => $name) {
+            echo '<tr>';
+            echo '<td>'
+                . (
+                    null === $name
+                    ? '<em>' . _('Removed task type') . '</em>'
+                    : \Initiator::e($name)
+                )
+                . '</td>';
+            echo '<td>'
+                . (in_array($typeID, $allowed, true) ? _('Yes') : _('No'))
+                . '</td>';
+            echo '<td>' . (int)$typeID . '</td>';
+            echo '</tr>';
+        }
+        echo '</tbody>';
+        echo '</table>';
+        // No buttons, and so no ticks: with full access every type is
+        // allowed, and the post refuses a user who may not edit the role.
+        if (!$hasStar && self::mayPost('role', 'edit')) {
+            echo self::actionBox(
+                self::makeActionGroup(
+                    [
+                        ['id' => 'tasktype-allow', 'text' => _('Allow selected')],
+                        ['id' => 'tasktype-deny', 'text' => _('Do not allow selected')]
+                    ],
+                    'left'
+                )
+            );
+        }
+        echo '</div>';
+        echo '</div>';
     }
     /**
      * Updates the task types this role may start.

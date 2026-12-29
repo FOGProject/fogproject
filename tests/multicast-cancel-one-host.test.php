@@ -223,7 +223,7 @@ class SessionTables
         // The single-row loader selects `table`.* with joins and reads it
         // with a plain fetch(), which in PDODB is ONE row, not a list.
         // Finders name their columns and read a list.
-        if (false !== strpos($sql, '.*')) {
+        if (false !== strpos($sql, '.*') || 'SELECT `msSessClients`' === substr($sql, 0, 22)) {
             return $hits ? $this->rows[$table][$hits[0]] : [];
         }
         $cols = FogFakePdo::selectedColumns($sql);
