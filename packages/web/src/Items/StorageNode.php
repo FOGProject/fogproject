@@ -721,6 +721,88 @@ class StorageNode extends FOGController
         return null;
     }
     /**
+     * The storage nodes that the signed-in user may see.
+     *
+     * A server route that sends a request to an address or a URL from the
+     * browser compares it with these first, so a user cannot aim it at
+     * another machine (GHSA-84gg-3hfm-x6c5).
+     *
+     * @param string[] $fields the fields to read, beside the id
+     *
+     * @return array one array per node, the fields as keys
+     */
+    public static function visibleRows(array $fields): array
+    {
+        return array_filter(
+            Route::getIds('storagenode', false, array_merge(['id'], $fields)),
+            static function ($row) {
+                return Authorization::objectInScope('storagenode', (int)$row['id']);
+            }
+        );
+    }
+    /**
+     * Whether the signed-in user may see the storage node at an address.
+     *
+     * @param string $address the address or name, as a node row stores it
+     * @param bool   $here    the address is this server's own. Its node row
+     *                        can hold a name or another address of it.
+     *
+     * @return bool|null null when no node has the address
+     */
+    public static function visibleAt(string $address, bool $here = false): ?bool
+    {
+        $want = strtolower(self::canonicalIP($address));
+        if ('' === $want) {
+            return null;
+        }
+        // Every node, so a hidden one is told apart from an unknown address.
+        $nodes = (array)self::$DB
+            ->query('SELECT `ngmID`, `ngmHostname` FROM `nfsGroupMembers`')
+            ->fetch('', 'fetch_all')
+            ->get();
+        $shown = static function (array $node): bool {
+            return Authorization::objectInScope('storagenode', (int)$node['ngmID']);
+        };
+        $visible = null;
+        $others = [];
+        foreach ($nodes as $node) {
+            if (strtolower(self::canonicalIP((string)$node['ngmHostname'])) !== $want) {
+                $others[] = $node;
+            } elseif ($shown($node)) {
+                return true;
+            } else {
+                $visible = false;
+            }
+        }
+        if (!$here) {
+            return $visible;
+        }
+        // The slow part: a name in a row needs a DNS lookup. Only a hidden node
+        // changes the answer, so a user who sees every node waits for none.
+        $hidden = array_filter($others, static function (array $node) use ($shown): bool {
+            return !$shown($node);
+        });
+        foreach ($hidden as $node) {
+            if (false === $visible) {
+                break;
+            }
+            // null: nobody can tell. This node may be this server.
+            if (false !== self::sameMachine((string)$node['ngmHostname'], $address)) {
+                $visible = false;
+            }
+        }
+        if (false === $visible) {
+            // This server can have a second row, and the user may see that one.
+            foreach (array_diff_key($others, $hidden) as $node) {
+                if (true === self::sameMachine((string)$node['ngmHostname'], $address)) {
+                    return true;
+                }
+            }
+        }
+
+        return $visible;
+    }
+    /**
      * The SSH port to use for this node.
      *
      * The node's own port when set, else FOG_SSH_PORT, else 22. 0 on the

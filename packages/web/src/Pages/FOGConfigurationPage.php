@@ -156,15 +156,10 @@ class FOGConfigurationPage extends FOGPage
                 continue;
             }
             $id = 'nodekernvers-' . (int)$StorageNode->id;
-            $url = filter_var(
-                sprintf(
-                    '%s://%s/%s/status/kernelvers.php',
-                    self::$httpproto,
-                    // Bracket an IPv6 literal: URL host part.
-                    self::urlHost($StorageNode->ip),
-                    self::webrootPath($StorageNode->webroot ?? null)
-                ),
-                FILTER_SANITIZE_URL
+            $url = self::nodeUrl(
+                $StorageNode->ip,
+                $StorageNode->webroot ?? null,
+                'status/kernelvers.php'
             );
             echo '<div class="card card-primary card-outline">';
             echo '<div class="card-header">';
