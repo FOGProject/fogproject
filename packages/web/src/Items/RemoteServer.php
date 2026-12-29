@@ -23,7 +23,9 @@ use FOG\Base\FOGController;
  * tokenCipher is the API token sealed by FOG\Util\RemoteSecret under the
  * remote.key file: the token is never stored in the clear and the key is never
  * in the database. storageGroupID names the group the pulled images land in;
- * NULL means the pass skips the server.
+ * NULL means the pass skips the server. pullAll makes the pass add each image
+ * that the source offers (#3089), as the user in pullAllUser; 0 is nobody.
+ * pullAllError says why that user may add no image now, or is empty.
  *
  * @category RemoteServer
  * @package  FOGProject
@@ -79,6 +81,9 @@ class RemoteServer extends FOGController
         'tokenCipher' => 'rsTokenCipher',
         'storageGroupID' => 'rsStorageGroupID',
         'receiveBandwidth' => 'rsReceiveBandwidth',
+        'pullAll' => 'rsPullAll',
+        'pullAllUser' => 'rsPullAllUser',
+        'pullAllError' => 'rsPullAllError',
         'enabled' => 'rsEnabled',
         'peerApprovalPull' => 'rsPeerApprovalPull',
         'peerApprovalTokenID' => 'rsPeerApprovalTokenID',

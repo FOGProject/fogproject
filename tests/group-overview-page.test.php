@@ -17,6 +17,7 @@
  *
  * The scope checks run on a recording DB stub. The results run on MariaDB
  * when FOG_TEST_DSN is set (TEMPORARY tables from the manifest), else SKIP.
+ * With no dbname in the DSN, a scratch database is created and dropped.
  *
  * Usage: php tests/group-overview-page.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -229,6 +230,16 @@ $pdo = new \PDO(
     false === $pass ? '' : $pass,
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
+// A DSN with no database: a TEMPORARY table still needs one.
+if (!preg_match('/dbname=/i', $dsn)) {
+    $scratch = 'fog_groupoverview_test_' . getmypid();
+    $pdo->exec("DROP DATABASE IF EXISTS `$scratch`");
+    $pdo->exec("CREATE DATABASE `$scratch`");
+    register_shutdown_function(static function () use ($pdo, $scratch) {
+        $pdo->exec("DROP DATABASE IF EXISTS `$scratch`");
+    });
+    $pdo->exec("USE `$scratch`");
+}
 $pdo->exec("SET SESSION sql_mode = ''");
 foreach (['groups', 'groupMembers', 'hosts'] as $table) {
     $create = preg_replace(

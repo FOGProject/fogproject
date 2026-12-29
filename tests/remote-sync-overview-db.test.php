@@ -23,10 +23,10 @@ $t->check('No configured sources', [] === RemoteSyncOverview::rows());
 $db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'Default'), (2, 'Archive')");
 $db->exec(
     "INSERT INTO remoteServers (rsID, rsName, rsURL, rsTokenCipher, rsStorageGroupID,"
-    . " rsEnabled, rsUnreachableSince, rsLastError) VALUES"
-    . " (1, 'Source A', 'https://a.example.test', 'secret-cipher', 1, 1, NULL, ''),"
-    . " (2, 'Source B', 'https://b.example.test', 'secret-cipher', 2, 0, '2026-12-17 01:00:00', 'raw-curl-error'),"
-    . " (3, 'Source C', 'https://c.example.test', NULL, NULL, 1, NULL, '')"
+    . " rsEnabled, rsUnreachableSince, rsLastError, rsPullAllError) VALUES"
+    . " (1, 'Source A', 'https://a.example.test', 'secret-cipher', 1, 1, NULL, '', 'the refusal'),"
+    . " (2, 'Source B', 'https://b.example.test', 'secret-cipher', 2, 0, '2026-12-17 01:00:00', 'raw-curl-error', 'another refusal'),"
+    . " (3, 'Source C', 'https://c.example.test', NULL, NULL, 1, NULL, '', '')"
 );
 $fixtures = [
     ['Queued workstation', 1, 'new', 1, '', 'queued'],
@@ -90,7 +90,9 @@ $t->check('A source without links is included without an invented image', 'unlin
 $t->check('The stored message and source error are returned raw', 'raw-exception' === $images['Failed workstation']['message']
     && 'Paused: raw-exception' === $images['Interrupted workstation']['message']
     && '<img src=x onerror=alert(1)>' === $images['Conflicting workstation']['message']
-    && 'raw-curl-error' === $done['sourceError'] && '' === $images['Queued workstation']['sourceError']);
+    && 'raw-curl-error' === $done['sourceError'] && '' === $images['']['sourceError']);
+$t->check('With no error of the source, the refusal of "Pull all images" shows (#3089)',
+    'the refusal' === $images['Queued workstation']['sourceError']);
 $json = json_encode($rows);
 $t->check('Credentials and addresses never leave the projection', false === strpos($json, 'secret-cipher')
     && false === strpos($json, '.example.test'));
