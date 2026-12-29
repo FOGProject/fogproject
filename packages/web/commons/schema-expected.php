@@ -1797,6 +1797,14 @@ return [
                 'rasSummary' => 'longtext NOT NULL DEFAULT \'{}\'',
             ],
         ],
+        'remoteImageOffers' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `remoteImageOffers` ( `rioRemoteServerID` int(11) NOT NULL, `rioRemoteImageID` int(11) NOT NULL, `rioReason` varchar(255) NOT NULL DEFAULT \'\', PRIMARY KEY (`rioRemoteServerID`,`rioRemoteImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'rioRemoteServerID' => 'int(11) NOT NULL',
+                'rioRemoteImageID' => 'int(11) NOT NULL',
+                'rioReason' => 'varchar(255) NOT NULL DEFAULT \'\'',
+            ],
+        ],
         'remoteImages' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `remoteImages` ( `riID` int(11) NOT NULL AUTO_INCREMENT, `riRemoteServerID` int(11) NOT NULL, `riRemoteImageID` int(11) NOT NULL, `riRemoteName` varchar(255) NOT NULL DEFAULT \'\', `riLocalImageID` int(11) NOT NULL, `riRemoteGeneration` int(11) DEFAULT NULL, `riLocalGeneration` int(11) DEFAULT NULL, `riPullGeneration` int(11) DEFAULT NULL, `riManifestSha256` char(64) NOT NULL DEFAULT \'\', `riAuto` tinyint(1) NOT NULL DEFAULT 0, `riPullRequested` tinyint(1) NOT NULL DEFAULT 0, `riWasEnabled` tinyint(1) NOT NULL DEFAULT 1, `riState` varchar(16) NOT NULL DEFAULT \'new\', `riMessage` varchar(1000) NOT NULL DEFAULT \'\', `riLastAttempt` datetime DEFAULT NULL, `riLastSuccess` datetime DEFAULT NULL, `riCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`riID`), UNIQUE KEY `riLocalImageID` (`riLocalImageID`), UNIQUE KEY `riServerImage` (`riRemoteServerID`,`riRemoteImageID`), KEY `riState` (`riState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -1820,7 +1828,7 @@ return [
             ],
         ],
         'remoteServers' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `remoteServers` ( `rsID` int(11) NOT NULL AUTO_INCREMENT, `rsName` varchar(255) NOT NULL, `rsURL` varchar(255) NOT NULL, `rsPin` varchar(64) NOT NULL DEFAULT \'\', `rsPendingPin` varchar(64) NOT NULL DEFAULT \'\', `rsTokenCipher` text DEFAULT NULL, `rsStorageGroupID` int(11) DEFAULT NULL, `rsEnabled` tinyint(1) NOT NULL DEFAULT 1, `rsLastContact` datetime DEFAULT NULL, `rsUnreachableSince` datetime DEFAULT NULL, `rsLastError` varchar(255) NOT NULL DEFAULT \'\', `rsCreated` datetime NOT NULL DEFAULT current_timestamp(), `rsPeerApprovalPull` tinyint(1) NOT NULL DEFAULT 0, `rsPeerApprovalTokenID` int(11) DEFAULT NULL, `rsReceiveBandwidth` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`rsID`), UNIQUE KEY `rsName` (`rsName`), UNIQUE KEY `rsPeerApprovalTokenID` (`rsPeerApprovalTokenID`), KEY `rsStorageGroupID` (`rsStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `remoteServers` ( `rsID` int(11) NOT NULL AUTO_INCREMENT, `rsName` varchar(255) NOT NULL, `rsURL` varchar(255) NOT NULL, `rsPin` varchar(64) NOT NULL DEFAULT \'\', `rsPendingPin` varchar(64) NOT NULL DEFAULT \'\', `rsTokenCipher` text DEFAULT NULL, `rsStorageGroupID` int(11) DEFAULT NULL, `rsEnabled` tinyint(1) NOT NULL DEFAULT 1, `rsLastContact` datetime DEFAULT NULL, `rsUnreachableSince` datetime DEFAULT NULL, `rsLastError` varchar(255) NOT NULL DEFAULT \'\', `rsCreated` datetime NOT NULL DEFAULT current_timestamp(), `rsPeerApprovalPull` tinyint(1) NOT NULL DEFAULT 0, `rsPeerApprovalTokenID` int(11) DEFAULT NULL, `rsReceiveBandwidth` int(11) NOT NULL DEFAULT 0, `rsPullAll` tinyint(1) NOT NULL DEFAULT 0, `rsPullAllUser` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`rsID`), UNIQUE KEY `rsName` (`rsName`), UNIQUE KEY `rsPeerApprovalTokenID` (`rsPeerApprovalTokenID`), KEY `rsStorageGroupID` (`rsStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'rsID' => 'int(11) NOT NULL',
                 'rsName' => 'varchar(255) NOT NULL',
@@ -1837,6 +1845,8 @@ return [
                 'rsPeerApprovalPull' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'rsPeerApprovalTokenID' => 'int(11) DEFAULT NULL',
                 'rsReceiveBandwidth' => 'int(11) NOT NULL DEFAULT 0',
+                'rsPullAll' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'rsPullAllUser' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
         'rolePermissions' => [
