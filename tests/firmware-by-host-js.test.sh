@@ -2,11 +2,14 @@
 #
 # The By host table of the Firmware page in the browser (#4128).
 #
-# A row opens the devices of its host as a child row, read when it is opened.
-# The risks: a device name from a computer on the network runs as markup, a
-# late answer fills a row that is closed or gone, the script and the headers
-# that PHP draws do not have the same columns, and the search box matches the
-# two counts.
+# A button in a row opens the devices of its host in a dialog, read when it is
+# opened. The risks: a device name from a computer on the network runs as
+# markup, a late answer fills the dialog of another host or a dialog that was
+# closed, the script and the headers that PHP draws do not have the same
+# columns, and the search box matches the two counts.
+#
+# Everything runs in both view modes (FOG_TABLE_SCROLL_MODE): infinite and
+# paged (#4299).
 #
 # This EXECUTES fog.firmware.list.js and the whole of fog.common.js on a real
 # DOM (jsdom), with the real jQuery, DataTables and Bootstrap, on the HTML that
@@ -69,10 +72,13 @@ grep -q 'id="firmware-hosts"' "$PAGE" || {
     exit 1
 }
 
-node - "$ROOT" "$JSDIR" "$PAGE" <<'NODEEOF'
+STATUS=0
+for MODE in infinite paged; do
+echo "== $MODE"
+node - "$ROOT" "$JSDIR" "$PAGE" "$MODE" <<'NODEEOF' || STATUS=1
 const fs = require('fs');
 const path = require('path');
-const [ROOT, JSDIR, PAGE] = process.argv.slice(2);
+const [ROOT, JSDIR, PAGE, MODE] = process.argv.slice(2);
 
 const jsdom = require(ROOT + '/tests/lib/find-jsdom.js')(ROOT);
 if (!jsdom) {
@@ -90,7 +96,8 @@ function check(name, cond, got) {
   }
 }
 
-const dom = new jsdom.JSDOM('<!doctype html><body>' + fs.readFileSync(PAGE, 'utf8') + '</body>', {
+const dom = new jsdom.JSDOM('<!doctype html><body><input type="hidden" id="scrollMode" value="' + MODE + '">'
+  + fs.readFileSync(PAGE, 'utf8') + '</body>', {
   runScripts: 'outside-only',
   pretendToBeVisual: true,
   url: 'https://fog.example/fog/management/index.php?node=firmware&sub=list'
@@ -102,6 +109,7 @@ const run = function(rel) {
 win.Pace = {track: function(fn) { fn(); }, ignore: function(fn) { fn(); }};
 run('jquery.min.js');
 run('bootstrap5.bundle.min.js');
+run('fog/bootstrap-jquery-shim.js');
 run('moment.min.js');
 run('datatables.min.js');
 run('dataTables.dateTime.min.js');
@@ -115,7 +123,10 @@ const hosts = [
     devices: 2, updates: 1, updatesText: '1 update offered', date: '2026-12-01 10:00:00',
     date__display: 'Dec 1, 10 AM', policy: 'p'},
   {id: 15, hostID: 15, host: 'delta', manufacturer: '(blank)', model: '(blank)', hardwareModel: '',
-    devices: 0, updates: 0, updatesText: 'No firmware report', date: null, policy: 'p'}
+    devices: 0, updates: 0, updatesText: 'No firmware report', date: null, policy: 'p'},
+  {id: 20, hostID: 20, host: 'echo', manufacturer: 'HP', model: 'E', hardwareModel: '',
+    devices: 1, updates: 0, updatesText: 'Up to date', date: '2026-12-01 10:00:00',
+    date__display: 'Dec 1, 10 AM', policy: 'p'}
 ];
 const types = {host: 'string', manufacturer: 'string', model: 'string', hardwareModel: 'string',
   devices: 'num', updates: 'num', updatesText: false, date: 'date', policy: 'string',
@@ -197,7 +208,7 @@ const until = async function(cond) {
     hiddenDrawn.join());
 
   run('fog/firmware/fog.firmware.list.js');
-  await until(function() { return $('.firmware-by-host-toggle').length > 0 && of('getHostDeviceList').length > 0; });
+  await until(function() { return $('.firmware-by-host-open').length > 0 && of('getHostDeviceList').length > 0; });
   const table = $('#firmware-by-host').DataTable();
   const first = of('getHostFirmwareList')[0].sent, cols = columns(first);
   check('PHP draws one header for each column of the script', drawn.length === cols.length,
@@ -222,8 +233,12 @@ const until = async function(cond) {
     ['host', 'device', 'vendor', 'installed', 'offered'].every(function(k) { return offered.indexOf(k) < 0; })
       && offered.indexOf('devices') >= 0, offered.join());
   const setup = table.settings()[0];
-  check('Responsive and Scroller, which would take the child row, are off',
-    !setup._responsive && !setup.oScroller);
+  check('Responsive is off, and Scroller is on only in infinite mode',
+    !setup._responsive && !!setup.oScroller === ('infinite' === MODE));
+  const around = $(table.table().container());
+  check('the page bar and the entries per page are there only in paged mode',
+    [around.find('.dt-paging').length, around.find('.dt-length').length].join()
+      === ('paged' === MODE ? '1,1' : '0,0'));
   check('the saved layout and the column drag are on', setup.oFeatures.bStateSave && !!setup._colReorder);
   check('the search box can match a device column, which cannot be sorted',
     cols.slice(8, 12).every(function(c) {
@@ -231,14 +246,20 @@ const until = async function(cond) {
     }));
 
   // ------------------------------------------------------------- the rows
-  // DataTables marks a child row with data-dt-row.
-  const row = function(i) { return $('#firmware-by-host > tbody > tr:not([data-dt-row])').eq(i); };
-  const button = function() { return $('#firmware-by-host .firmware-by-host-toggle'); };
-  const child = function() { return $('#firmware-by-host tbody tr[data-dt-row]'); };
-  check('only a host with devices has the button', button().length === 1 && row(0).find(button()).length === 1);
-  check('it is a button with a name, and closed',
-    button().is('button[type="button"]') && button().attr('aria-expanded') === 'false'
-      && button().attr('aria-label') === 'Devices of ' + hosts[0].host, button().attr('aria-label'));
+  const row = function(i) { return $('#firmware-by-host > tbody > tr').eq(i); };
+  const button = function(i) { return row(i).find('button'); };
+  check('only a host with devices has the button', button(0).length === 1 && button(1).length === 0
+    && button(2).length === 1);
+  check('it is a button that opens a dialog, with the host in its name',
+    button(0).is('button[type="button"][aria-haspopup="dialog"]:not([aria-expanded])')
+      && button(0).attr('aria-label') === 'Devices of ' + hosts[0].host, button(0).attr('aria-label'));
+  // Infinite scroll needs one height for all rows: no padding, no border and
+  // no line box of its own.
+  check('its classes add no height to the row',
+    ['btn', 'btn-sm', 'btn-link', 'p-0', 'border-0', 'lh-1', 'align-top', 'me-2'].every(function(name) {
+      return button(0).hasClass(name);
+    }), button(0).attr('class'));
+  check('and its icon is a list', button(0).children('i.fas.fa-list[aria-hidden="true"]').length === 1);
   check('the host name links to its Firmware tab',
     row(1).find('a').attr('href') === '?node=host&sub=edit&id=15#host-firmware');
   check('Updates shows the text of the server', row(0).children().eq(5).text() === '1 update offered'
@@ -248,57 +269,101 @@ const until = async function(cond) {
     row(0).children().eq(6).text());
 
   // ------------------------------------------------------------- open, close
-  button().trigger('click');
-  check('the click opens a row with a loading text', child().length === 1 && child().text() === 'Loading...',
-    child().text());
-  check('and says so', button().attr('aria-expanded') === 'true');
+  const modal = $('#firmware-by-host-modal'), body = $('#firmware-by-host-devices');
+  const title = function() { return $('#firmware-by-host-title').text(); };
+  // Bootstrap fades a dialog in and out.
+  const shownNow = function() { return modal.hasClass('show') && !win.bootstrap.Modal.getInstance(modal[0])._isTransitioning; };
+  const isOpen = async function() { await until(shownNow); return shownNow(); };
+  const gone = function() { return modal.css('display') === 'none'; };
+  const close = async function() { $('#firmware-by-host-close')[0].click(); await until(gone); return gone(); };
+  check('the page has one large dialog, closed, with a Close button on the left',
+    modal.length === 1 && modal.find('.modal-dialog.modal-lg').length === 1 && gone()
+      && $('#firmware-by-host-close').is('.btn.btn-outline-secondary.float-start'));
+  check('its table scrolls sideways on a narrow screen', body.is('.modal-body .table-responsive'));
+  button(0).trigger('click');
+  check('the click opens the dialog with a loading text', await isOpen() && body.text() === 'Loading...', body.text());
+  check('the title has the host name, as text', title() === 'Devices of ' + hosts[0].host
+    && modal.find('.modal-title').children().length === 0, title());
+  check('no row opens below the host', $('#firmware-by-host > tbody > tr').length === hosts.length);
   check('it posts the host, once', opened.length === 1 && opened[0].type === 'POST'
     && opened[0].sent.toString() === 'hostID=12', opened.length && opened[0].sent.toString());
   opened[0].reply(200, {data: devices});
-  await until(function() { return child().find('table').length > 0; });
-  check('the devices are one row each', child().find('tbody tr').length === 2);
+  await until(function() { return body.find('table').length > 0; });
+  check('the devices are one row each', body.find('tbody tr').length === 2);
   check('under six headings',
-    child().find('th').map(function() { return $(this).text(); }).get().join()
+    body.find('th').map(function() { return $(this).text(); }).get().join()
       === 'Device,Vendor,Installed,Offered,Decision,Reported');
+  check('with the values of the server', body.find('tbody tr').last().children().map(function() {
+    return $(this).text();
+  }).get().join('|') === 'TPM|Infineon|7.1|||Dec 1, 10 AM');
   check('a device name with markup is text',
-    child().find('tbody td').first().text() === evil && child().find('script, b').length === 0);
-  check('the date is in the format of the viewer', child().find('tbody tr').first().find('td').last().text()
+    body.find('tbody td').first().text() === evil && body.find('script, b').length === 0);
+  check('the date is in the format of the viewer', body.find('tbody tr').first().find('td').last().text()
     === 'Dec 1, 10 AM');
   check('a host name with markup is text', $('#firmware-by-host script').length === 0);
-  button().trigger('click');
-  check('a second click closes the row', child().length === 0 && button().attr('aria-expanded') === 'false');
+  check('Close closes it', await close());
 
   // ------------------------------------------------------------- late answers
-  button().trigger('click');
-  button().trigger('click');
+  const one = function(name) { return [{device: name, vendor: '', installed: '', offered: '', decision: '', date: ''}]; };
+  const names = function() {
+    return body.find('tbody tr').map(function() { return $(this).children().first().text(); }).get().join();
+  };
+  button(0).trigger('click');
+  button(2).trigger('click');
+  check('a quick click on a second host shows the title of the second one', await isOpen()
+    && title() === 'Devices of echo' && opened.length === 3 && opened[2].sent.toString() === 'hostID=20', title());
   opened[1].reply(200, {data: devices});
   await pause(20);
-  check('an answer after the row closed is ignored', child().length === 0);
-  button().trigger('click');
-  check('opening it again reads again', opened.length === 3 && child().text() === 'Loading...');
-  opened[1].reply(200, {data: devices});
+  check('the answer for the first host is ignored', body.text() === 'Loading...', body.text());
+  opened[2].reply(200, {data: one('of echo')});
+  await until(function() { return names() !== ''; });
+  check('and the second one shows its own devices', names() === 'of echo', names());
+  await close();
+
+  button(0).trigger('click');
+  await isOpen();
+  await close();
+  opened[3].reply(200, {data: devices});
   await pause(20);
-  const before = of('getHostFirmwareList').length;
-  table.draw();
-  await until(function() { return of('getHostFirmwareList').length > before && child().length === 0; });
+  check('an answer after the dialog closed is ignored', gone() && body.find('table').length === 0, body.text());
+  button(0).trigger('click');
+  await isOpen();
+  await close();
+  button(0).trigger('click');
+  check('opening the same host again reads again', await isOpen() && opened.length === 6 && body.text() === 'Loading...');
+  opened[5].reply(200, {data: one('newest')});
+  await until(function() { return names() !== ''; });
+  opened[4].reply(200, {data: one('late')});
   await pause(20);
-  opened[2].reply(200, {data: devices});
+  check('an older answer that comes last is ignored', names() === 'newest', names());
+  await close();
+  button(0).trigger('click');
+  await isOpen();
+  await close();
+  button(0).trigger('click');
+  await isOpen();
+  opened[6].reply(500, {error: 'x'});
   await pause(20);
-  check('a redraw closes the open row, and its answer is ignored',
-    child().length === 0 && button().attr('aria-expanded') === 'false');
+  check('and so is an older failure', body.text() === 'Loading...', body.text());
+  opened[7].reply(200, {data: []});
+  await until(function() { return body.text() !== 'Loading...'; });
+  check('a host with no devices says so', body.text() === 'No firmware report', body.text());
+  await close();
 
   // ------------------------------------------------------------- failures
   const failure = 'The devices of this host could not be read.';
-  button().trigger('click');
-  opened[3].reply(500, {error: 'x'});
-  await until(function() { return child().text() !== 'Loading...'; });
-  check('a read that fails shows an error text', child().text() === failure, child().text());
-  button().trigger('click');
-  button().trigger('click');
-  opened[4].reply(200, {});
-  await until(function() { return child().text() !== 'Loading...'; });
-  check('so does an answer with no list', child().text() === failure, child().text());
-  button().trigger('click');
+  button(0).trigger('click');
+  await isOpen();
+  opened[8].reply(500, {error: 'x'});
+  await until(function() { return body.text() !== 'Loading...'; });
+  check('a read that fails shows an error text', body.children('.text-danger').text() === failure, body.text());
+  await close();
+  button(0).trigger('click');
+  await isOpen();
+  opened[9].reply(200, {});
+  await until(function() { return body.text() !== 'Loading...'; });
+  check('so does an answer with no list', body.text() === failure, body.text());
+  await close();
 
   // ------------------------------------------------------------- the checkbox
   lists.length = 0;
@@ -329,3 +394,5 @@ const until = async function(cond) {
   process.exit(1);
 });
 NODEEOF
+done
+exit $STATUS

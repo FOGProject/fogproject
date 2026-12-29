@@ -159,6 +159,22 @@ class FirmwareManagement extends FOGPage
         echo self::tabFields($tabData, false);
         echo '</div>';
         echo '</div>';
+        // The devices of one host. The script fills the title and the body.
+        echo self::makeModal(
+            'firmware-by-host-modal',
+            '<h4 class="modal-title" id="firmware-by-host-title"></h4>',
+            '<div id="firmware-by-host-devices" class="table-responsive" '
+            . 'aria-live="polite"></div>',
+            self::makeButton(
+                'firmware-by-host-close',
+                _('Close'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            ),
+            '',
+            'default',
+            'modal-lg'
+        );
     }
     /**
      * The By host table, and the texts its script shows.

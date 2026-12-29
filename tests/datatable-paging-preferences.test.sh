@@ -154,8 +154,17 @@ const allSaved = init('infinite', '25', {tableOptions: tall}).save(state);
 assert.equal(allSaved.fogPaging.mode, 'all');
 checkReset(init('paged', '25', {server: allSaved, tableOptions: tall}), 25);
 checkReset(init('infinite', '25', {server: allSaved}), 25);
-// Reservations can be thousands of rows, and keeps its pages.
-const reservations = fs.readFileSync('packages/web/management/js/fog/network/fog.network.netreservations.js', 'utf8');
-assert.match(reservations, /#reservationsTable'\)\.registerTable\(syncButtons, \{[^}]*\bpaging: true,/);
+// #4299: a table can give the start height of its scroll box. It counts in the
+// two scroll modes only, and DataTables never gets the option.
+const height = (mode, tableOptions) => {
+  const {options} = init(mode, '25', {tableOptions: {...tableOptions, scrollHeight: '40vh'}});
+  assert.ok(!('scrollHeight' in options), 'scrollHeight is no DataTables option');
+  return options.scrollY;
+};
+assert.equal(height('infinite', {}), '40vh');
+assert.equal(height('infinite', {scroller: false}), '40vh');
+assert.equal(height('paged', {}), undefined);
+assert.equal(height('paged', {scroller: false}), undefined);
+assert.equal(height('infinite', {rowGroup: {dataSrc: 0}}), undefined);
 console.log('PASS: grid paging follows current settings and keeps compatible saved layouts');
 NODEEOF

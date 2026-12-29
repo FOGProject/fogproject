@@ -93,6 +93,10 @@
     },
     byHost = $('#firmware-by-host'),
     texts = $('#firmware-by-host-texts').data() || {},
+    devicesModal = $('#firmware-by-host-modal'),
+    devicesBox = $('#firmware-by-host-devices'),
+    // Goes up when the devices dialog opens and when it closes.
+    opening = 0,
     // The shared grid setup, like every other list: Refresh, infinite scroll,
     // column visibility and a saved layout. The shared column search
     // sends its filters with the paged request.
@@ -130,19 +134,25 @@
     };
   }
 
+  // The title of the devices dialog, and the name of the button that opens it.
+  function devicesOf(host) {
+    return String(texts.devicesof || '').replace('%s', function() {
+      return host === null ? '' : String(host);
+    });
+  }
+
   // The By host table: one row per host. The host cell of a host with
-  // reported devices holds the button that opens its devices below the row.
+  // reported devices holds the button that opens them in a dialog. Its classes
+  // add no height: infinite scroll needs one height for all rows.
   function byHostCell(d, t, row) {
     var link = hostLink.render(d, t, row);
     if (t !== 'display' || !(row.devices > 0)) {
       return link;
     }
-    return '<button type="button" class="btn btn-sm btn-link p-0 me-2'
-      + ' firmware-by-host-toggle" aria-expanded="false" aria-label="'
-      + $.escapeHtml(String(texts.devicesof || '').replace('%s', function() {
-        return d === null ? '' : String(d);
-      }))
-      + '"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>' + link;
+    return '<button type="button" class="btn btn-sm btn-link p-0 border-0 lh-1'
+      + ' align-top me-2 firmware-by-host-open" aria-haspopup="dialog" aria-label="'
+      + $.escapeHtml(devicesOf(d))
+      + '"><i class="fas fa-list" aria-hidden="true"></i></button>' + link;
   }
 
   // Never shown and always empty: the search box and the Filter button find a
@@ -192,10 +202,8 @@
     select: false,
     processing: true,
     serverSide: true,
-    // A row opens its devices as a child row. Responsive owns that child slot
-    // and Scroller assumes one row height, so both stay off here.
+    // A narrow screen scrolls the table sideways, and no row opens below itself.
     responsive: false,
-    scroller: false,
     ajax: readFrom('getHostFirmwareList')
   });
 
@@ -227,39 +235,37 @@
     return html + '</tbody></table>';
   }
 
-  byHost.on('click', '.firmware-by-host-toggle', function() {
-    var button = $(this),
-      row = byHostTable.row(button.closest('tr')),
-      open = !row.child.isShown(),
-      holder;
-    // Whole icon names: the icon audit reads the string as it is written.
-    button.attr('aria-expanded', open ? 'true' : 'false')
-      .find('i').attr('class', open ? 'fas fa-chevron-down' : 'fas fa-chevron-right');
-    if (!open) {
-      row.child.hide();
-      return;
+  byHost.on('click', '.firmware-by-host-open', function() {
+    var host = byHostTable.row($(this).closest('tr')).data(),
+      mine = ++opening;
+    // An answer counts only for the newest opening, and only while the dialog
+    // has not closed since.
+    function show(html) {
+      if (mine === opening) {
+        devicesBox.html(html);
+      }
     }
-    holder = $('<div class="table-responsive" aria-live="polite"/>').text(texts.loading || '');
-    row.child(holder).show();
-
-    // Each answer fills the holder of its own click. Closing the row or drawing
-    // the table takes that holder out of the page, so a late answer shows
-    // nowhere.
     function failed() {
-      holder.html('<span class="text-danger">' + $.escapeHtml(texts.failed) + '</span>');
+      show('<span class="text-danger">' + $.escapeHtml(texts.failed) + '</span>');
     }
+    $('#firmware-by-host-title').text(devicesOf(host.host));
+    devicesBox.text(texts.loading || '');
+    devicesModal.modal('show');
     $.ajax({
       url: base + 'getHostDeviceList',
       type: 'post',
       dataType: 'json',
-      data: {hostID: row.data().hostID}
+      data: {hostID: host.hostID}
     }).done(function(res) {
       if (!res || !Array.isArray(res.data)) {
         failed();
         return;
       }
-      holder.html(devicesHtml(res.data));
+      show(devicesHtml(res.data));
     }).fail(failed);
+  });
+  devicesModal.on('hide.bs.modal', function() {
+    opening++;
   });
 
   offeredOnly.on('change', function() {
