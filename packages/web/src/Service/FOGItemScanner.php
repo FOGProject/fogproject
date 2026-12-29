@@ -72,7 +72,7 @@ abstract class FOGItemScanner extends FOGService
      *   route         route class for the item, e.g. 'image'
      *   model         model class name, unqualified
      *   nodePathField storage node column holding the directory
-     *   itemFileField item column holding the filename
+     *   itemFileField item column holding the path below that directory
      *   msg           disabled, starting, finding, none, found, plural,
      *                 singular, tail, trying, getting
      *
@@ -333,6 +333,25 @@ abstract class FOGItemScanner extends FOGService
         }
     }
     /**
+     * The file of an item on a node.
+     *
+     * The whole stored path, as deploy reads it: an image can be in a
+     * subfolder, and its last part alone names another folder (#4366).
+     *
+     * @param string $root   The node's folder for this kind of item.
+     * @param string $stored The path the item row holds.
+     *
+     * @return string|null null for an empty path or one with a `..` part
+     */
+    protected function itemFile(string $root, string $stored): ?string
+    {
+        $rel = trim($stored, '/');
+        if ('' === $rel || in_array('..', explode('/', $rel), true)) {
+            return null;
+        }
+        return sprintf('/%s/%s', trim($root, '/'), $rel);
+    }
+    /**
      * Scans one item's file.
      *
      * @param object $StorageNode The node holding the file.
@@ -352,15 +371,17 @@ abstract class FOGItemScanner extends FOGService
                 $Item->id
             )
         );
-        $filepath = sprintf(
-            '/%s/%s',
-            trim($StorageNode->{$this->d('nodePathField')}, '/'),
-            basename($Item->{$field})
+        $filepath = $this->itemFile(
+            (string)$StorageNode->{$this->d('nodePathField')},
+            (string)$Item->{$field}
         );
         // The guard SnapinHash never had. Without it hash_file() on a
         // missing file returns false, and false was saved -- an empty hash
         // on the record, which the client then compares against.
-        if (!file_exists($filepath) || !is_readable($filepath)) {
+        if (null === $filepath
+            || !file_exists($filepath)
+            || !is_readable($filepath)
+        ) {
             self::outall(
                 sprintf(
                     '| %s: %s',

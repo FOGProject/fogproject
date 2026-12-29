@@ -263,6 +263,41 @@ $reset();
 $world->listed = false;
 $pass();
 $t->check('an image the source no longer lists: gone', 'gone' === $link()['riState'] && ['list'] === $kinds());
+// What the answer of a grant does to a linked image. The body of an answer that
+// is not 201 is not read, so curl's text for it says nothing.
+foreach ([
+    401 => ['idle', 'The source server refused the API token (HTTP 401).'],
+    403 => ['gone', 'The source refused a grant (HTTP 403).'],
+    404 => ['gone', 'The source refused a grant (HTTP 404).'],
+    409 => ['gone', 'The source refused a grant (HTTP 409).'],
+    500 => ['idle', 'Paused: the grant request failed: HTTP 500'],
+    503 => ['idle', 'Paused: the grant request failed: HTTP 503'],
+    0 => ['idle', 'Paused: the grant request failed: Failure writing output to destination'],
+] as $code => $want) {
+    foreach (['idle', 'moving'] as $state) {
+        $reset();
+        $world->generation = 2;
+        $world->files = $gen2;
+        $world->grantStatus = $code;
+        $pdo->exec("UPDATE remoteImages SET riState = '$state'");
+        $pass();
+        $got = [$link()['riState'], $link()['riMessage'], $server()['rsLastError']];
+        $message = 'moving' === $state && 'gone' === $want[0]
+            ? $want[1] . ' The image stays disabled until a pull finishes.'
+            : $want[1];
+        $t->check(
+            "a grant that answers $code for a linked image that is $state: " . json_encode($got),
+            ['moving' === $state ? 'moving' : $want[0], $message, 401 === $code ? 'http_401' : ''] === $got && ['list', 'grant'] === $kinds()
+        );
+    }
+}
+$world->grantStatus = 201;
+$reset();
+$world->generation = 2147483648;
+$pass();
+$world->generation = 2;
+$t->check('a generation that the database cannot store: the grant is not used, and the message says so: ' . $link()['riMessage'],
+    'idle' === $link()['riState'] && 'The source sent a grant that cannot be used.' === $link()['riMessage']);
 
 // ---------------------------------------------------------------------------
 // Conflicts: the local copy is not the one the last pull left.
