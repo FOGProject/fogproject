@@ -2196,6 +2196,16 @@ table.dataTable {
   border-spacing: 0;
 }
 
+// A ticked row is blue with white text. Code is pink and .text-muted is gray,
+// so a file name in a ticked row could not be read. Bootstrap marks
+// .text-muted as important, so this must be too.
+table.dataTable > tbody > tr.selected > td {
+  code,
+  .text-muted {
+    color: inherit !important;
+  }
+}
+
 // Clip an over-long cell to an ellipsis instead of letting it run on over its
 // neighbour. Separate from the layout above because it is NOT wanted
 // everywhere: registerTable() adds it only to scrolling tables, where
