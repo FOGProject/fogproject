@@ -32,7 +32,8 @@
  *   FOG_TEST_USER=root FOG_TEST_PASS= \
  *   php tests/schema-updater-zero-date-defaults.test.php
  *
- * SKIPs without FOG_TEST_DSN. Creates and drops one table in that database.
+ * SKIPs without FOG_TEST_DSN. Creates and drops one table in that database, or
+ * a database of its own when the DSN has no dbname.
  *
  * Usage: php tests/schema-updater-zero-date-defaults.test.php
  * Exit status 0 = pass (or skip), 1 = fail.
@@ -115,9 +116,18 @@ $restore = new \ReflectionMethod($page, '_restoreSqlMode');
 $restore->setAccessible(true);
 
 $table = 'zzci_zerodate_' . getmypid();
+$dbName = false === stripos($dsn, 'dbname=') ? 'fog_zerodate_' . getmypid() : null;
+if (null !== $dbName
+    && (false === $pdo->exec("CREATE DATABASE `$dbName`") || false === $pdo->exec("USE `$dbName`"))
+) {
+    fwrite(STDERR, 'FAIL: could not create the database: ' . $pdo->errorInfo()[2] . "\n");
+    exit(1);
+}
 register_shutdown_function(
-    static function () use ($pdo, $table) {
-        $pdo->exec("DROP TABLE IF EXISTS `$table`");
+    static function () use ($pdo, $table, $dbName) {
+        $pdo->exec(
+            null === $dbName ? "DROP TABLE IF EXISTS `$table`" : "DROP DATABASE IF EXISTS `$dbName`"
+        );
     }
 );
 

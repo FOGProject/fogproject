@@ -2425,6 +2425,9 @@ $.checkItemUpdate = function(table, item, e, prop, opts, done) {
   }
   $.apiCall(method, action, opts, function(err) {
     if (err) {
+      // The server changed nothing, so the box goes back. Setting the property
+      // fires no change event, so this sends no request.
+      item.checked = !item.checked;
       return;
     }
     table.draw(false);
@@ -7127,6 +7130,11 @@ function fogMeasureScroller(dt) {
  * details row put N past the last row ("Showing 13 to 3 of 3"). While a
  * details row is open, _info() is told the row that is at the top of the box.
  *
+ * It is corrected for a short list too. Scroller computes the last row from
+ * the row height it measured, so a list whose 20 rows all show could say
+ * "Showing 1 to 16 of 20". When the box does not scroll and holds every row,
+ * _info() is told that all of them fit.
+ *
  * @return {void}
  */
 function fogGuardScroller() {
@@ -7159,6 +7167,29 @@ function fogGuardScroller() {
   };
   var info = Scroller.prototype._info;
   Scroller.prototype._info = function() {
+    var box = this.dom.scroller,
+      state = this.s,
+      scrollTop = state.lastScrollTop,
+      rowFloat = state.topRowFloat,
+      baseRow = state.baseRowTop,
+      viewport = state.heights.viewport;
+    if (box.clientHeight > 0 && box.scrollHeight <= box.clientHeight &&
+      $(state.dt.nTBody).children('tr:not(.child)').length === state.dt.fnRecordsDisplay()
+    ) {
+      try {
+        // Row 0 is first, and Scroller cuts the last row to the row count.
+        state.lastScrollTop = state.baseScrollTop;
+        state.topRowFloat = 0;
+        state.baseRowTop = 0;
+        state.heights.viewport = Infinity;
+        return info.apply(this, arguments);
+      } finally {
+        state.lastScrollTop = scrollTop;
+        state.topRowFloat = rowFloat;
+        state.baseRowTop = baseRow;
+        state.heights.viewport = viewport;
+      }
+    }
     // Most lists: nothing is open, and no row is measured.
     if (!$(this.s.dt.nTBody).children('tr.child').length) {
       return info.apply(this, arguments);
