@@ -438,6 +438,32 @@ foreach (['on' => 1, 'off' => 2] as $switch => $want) {
     $thrown($writers['a host']);
     $t->check("the pick with the pool of node 1 $switch: $got, " . $nodeOf(), $want === $got && $want === $nodeOf());
 }
+// A group deploy: each task names a node that can serve its image (#4373).
+/** The storage group and the node of the task of each host. */
+$placed = static function () use ($pdo): array {
+    return $pdo->query(
+        "SELECT `taskHostID`, CONCAT_WS(':', `taskNFSGroupID`, `taskNFSMemberID`, `taskLastMemberID`) FROM `tasks` WHERE `taskName` LIKE 'Task%'"
+    )->fetchAll(\PDO::FETCH_KEY_PAIR);
+};
+foreach (['on' => '1:1:1', 'off' => '1:2:2'] as $switch => $want) {
+    $seed();
+    $busy();
+    'off' === $switch && $off('10');
+    $got = [$thrown($writers['a group']), $placed()];
+    $t->check("a group, the pool of node 1 $switch: " . json_encode($got), [null, [1 => $want, 3 => $want]] == $got);
+}
+$seed();
+$busy();
+$off('10');
+$pdo->exec('UPDATE `hosts` SET `hostImage` = 2 WHERE `hostID` = 3');
+$pdo->exec('UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = 2 WHERE `igaImageID` = 2');
+$got = [$thrown($writers['a group']), $placed()];
+$t->check('a group with two images, each in its own storage group: ' . json_encode($got), [null, [1 => '1:2:2', 3 => '2:3:3']] == $got);
+$seed();
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmMaxClients` = 0');
+$got = [$thrown($writers['a group']), $placed()];
+$t->check('a group, no node takes a client: the task keeps the master: ' . json_encode($got), [null, [1 => '1:1:1', 3 => '1:1:1']] == $got);
+
 $seed();
 $busy();
 $off();
