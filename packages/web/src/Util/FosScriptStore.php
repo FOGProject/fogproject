@@ -15,6 +15,10 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
+use FOG\Items\RowSnapshot;
+
 /**
  * The script store, ${fogprogramdir}/fos-scripts/ (default /opt/fog/fos-scripts/).
  *
@@ -32,7 +36,8 @@ namespace FOG\Util;
  * Every method uses lstat() on each path component and never follows a
  * symlink. A write is atomic: a temporary file in the same folder, then
  * rename(). The class has no database access except effectiveGroup(), which
- * reads the sync item of the tree.
+ * reads the sync item of the tree, and forgetGroups(), which asks whether a
+ * group is really gone.
  *
  * @category FosScriptStore
  * @package  FOGProject
@@ -291,6 +296,122 @@ final class FosScriptStore
             @chmod($dir, self::DIR_MODE);
         }
         return self::hasGroup($group);
+    }
+    /**
+     * Removes the folders of storage groups that were deleted for good.
+     *
+     * Inside a transaction it waits for the COMMIT, and a ROLLBACK keeps the
+     * folders. A group that is live, or is in Recently Deleted, keeps its
+     * folder. A folder that cannot be removed goes to the error log: the group
+     * is gone already.
+     *
+     * @param int[] $groups The group ids.
+     *
+     * @return void
+     */
+    public static function forgetGroups(array $groups): void
+    {
+        $forget = static function (bool $committed) use ($groups): void {
+            foreach ($committed ? array_unique(array_map('intval', $groups)) : [] as $group) {
+                try {
+                    $isDone = $group < 1 || self::_isKept($group) || self::removeGroup($group);
+                    $why = '';
+                } catch (\Throwable $e) {
+                    $isDone = false;
+                    $why = ' ' . $e->getMessage();
+                }
+                if (!$isDone) {
+                    FOGBase::logFault(sprintf(
+                        'The storage group %d is deleted, but FOG could not clean up its script folder %s.%s',
+                        $group,
+                        self::root() . '/' . $group,
+                        $why
+                    ));
+                }
+            }
+        };
+        if (!PDODB::afterTransaction($forget)) {
+            $forget(true);
+        }
+    }
+    /**
+     * Is there a live storage group, or one in Recently Deleted, with this id?
+     *
+     * @param int $group The group.
+     *
+     * @throws \PDOException When the database does not answer.
+     *
+     * @return bool
+     */
+    private static function _isKept(int $group): bool
+    {
+        return [] !== RowSnapshot::rows(
+            'SELECT 1 FROM `nfsGroups` WHERE `ngID` = :live UNION ALL'
+            . " SELECT 1 FROM `deletedObjects` WHERE `doType` = 'storagegroup' AND `doObjectID` = :binned",
+            [':live' => $group, ':binned' => $group]
+        );
+    }
+    /**
+     * Removes the folder of one group, and its id from the pending list.
+     *
+     * Asks nobody whether the group is gone: forgetGroups() does. A link in
+     * the folder goes, and its target stays. A link in place of the folder, or
+     * of the store, is not followed and is a failure.
+     *
+     * @param int $group The group.
+     *
+     * @throws \RuntimeException When the pending list cannot be written.
+     *
+     * @return bool Whether there is no such folder afterward.
+     */
+    public static function removeGroup(int $group): bool
+    {
+        if ($group < 1) {
+            return false;
+        }
+        clearstatcache();
+        $root = self::root();
+        $dir = $root . '/' . $group;
+        $store = ScriptTree::lstatChain(dirname($root), [basename($root)]);
+        if (null === $store) {
+            return true;
+        }
+        if (ScriptTree::S_DIR !== ($store['mode'] & ScriptTree::S_FMT)) {
+            // A link: nothing in it changes, the pending list included.
+            return false === @lstat($dir);
+        }
+        $st = ScriptTree::lstatChain($root, [(string)$group]);
+        // No such folder: only a store that can be searched says so.
+        $isGone = null === $st
+            ? false !== @lstat($root . '/.')
+            : ScriptTree::S_DIR === ($st['mode'] & ScriptTree::S_FMT) && self::_removeTree($dir);
+        $pending = self::pending();
+        if (in_array($group, $pending, true) && !self::setPending(array_diff($pending, [$group]))) {
+            throw new \RuntimeException('The list ' . self::PENDING . ' could not be removed.');
+        }
+        return $isGone;
+    }
+    /**
+     * Removes a plain folder and all in it. A link is removed, never entered.
+     *
+     * @param string $dir The folder.
+     *
+     * @return bool Whether all of it is gone.
+     */
+    private static function _removeTree(string $dir): bool
+    {
+        $names = @scandir($dir);
+        if (false === $names) {
+            return false;
+        }
+        $isGone = true;
+        foreach (array_diff($names, ['.', '..']) as $name) {
+            $path = $dir . '/' . $name;
+            $st = @lstat($path);
+            $isFolder = false !== $st && ScriptTree::S_DIR === ($st['mode'] & ScriptTree::S_FMT);
+            $isGone = ($isFolder ? self::_removeTree($path) : @unlink($path)) && $isGone;
+        }
+        return $isGone && @rmdir($dir);
     }
     /**
      * The listing of one tree of one group.

@@ -254,7 +254,7 @@ $mount = static function (string $uuid): array {
 $make = "mkdir -p '/data/images/dev' && chown fogproject: '/data/images' '/data/images/dev'";
 foreach ([
     'ready' => [[], $data, 'success', 'Ready', '', '', false],
-    'notmounted' => [$mount('9999-0000'), $data, 'danger', 'Not mounted', 'The disk of this pool is not mounted. FOG does not write here. Mount it. An export that was there works again without the installer.', '', false],
+    'notmounted' => [$mount('9999-0000'), $data, 'danger', 'Not mounted', 'The disk of this pool is not mounted. FOG does not write here. Mount it. If a computer still cannot open it then, restart the NFS server of the node.', '', false],
     'notready, a link' => [['realpath' => '/data/other'], $data, 'danger', 'Not ready', 'is a symbolic link', "readlink -f '/data/images'", true],
     'notready, no UUID' => [[], [3 => null] + $data, 'danger', 'Not ready', 'FOG has no filesystem UUID for this pool.', '', true],
     'notready, the owner' => [['owned' => 'no'], $data, 'danger', 'Not ready', 'The storage account fogproject does not own this folder', $make, true],

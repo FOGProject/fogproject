@@ -19,6 +19,8 @@
  *    ignored;
  *  - hasGroup() and ensureGroup(): a new group gets empty folders with no
  *    SFTP and no share, and a store root that is missing makes none;
+ *  - removeGroup(): the folder goes with the links in it, a link in place of
+ *    the folder or the store is not followed, and a failure is an answer;
  *  - a new StorageGroup, saved through its real save(), gets its folders.
  *
  * Usage: php tests/fos-script-store.test.php
@@ -313,6 +315,51 @@ $t->check(
     !FosScriptStore::ensureGroup(4) && !file_exists($base . '/no-store-here')
 );
 FosScriptStore::useRoot($store);
+
+// ---------------------------------------------------------------------------
+// removeGroup(): the folder of a group that is gone (#4185).
+// ---------------------------------------------------------------------------
+$target = $base . '/target';
+mkdir($target . '/sub', 0777, true);
+file_put_contents($target . '/sub/keep.sh', 'keep');
+FosScriptStore::ensureGroup(60);
+file_put_contents($store . '/60/postinit/fog.postinit', 'x');
+mkdir($store . '/60/postdownload/a/b', 0777, true);
+file_put_contents($store . '/60/postdownload/a/b/c.sh', 'x');
+symlink($target, $store . '/60/postdownload/a/folder');
+symlink($target . '/sub/keep.sh', $store . '/60/postinit/file');
+symlink($base . '/nothing', $store . '/60/broken');
+FosScriptStore::setPending([59, 60]);
+$t->check('removeGroup() removes the folder, with its links', FosScriptStore::removeGroup(60) && !file_exists($store . '/60'));
+$t->check('...and the target of a link stays', 'keep' === @file_get_contents($target . '/sub/keep.sh'));
+$t->check('...and only its id leaves the pending list', [59] === FosScriptStore::pending());
+$t->check('removeGroup() of the last pending id, with no folder, is a success', FosScriptStore::removeGroup(59)
+    && !file_exists($store . '/' . FosScriptStore::PENDING));
+symlink($target, $store . '/61');
+$t->check('removeGroup() does not follow a link in place of the folder', !FosScriptStore::removeGroup(61)
+    && is_link($store . '/61') && is_file($target . '/sub/keep.sh'));
+unlink($store . '/61');
+FosScriptStore::ensureGroup(62);
+FosScriptStore::setPending([62, 70]);
+symlink($store, $base . '/linked-store');
+FosScriptStore::useRoot($base . '/linked-store');
+$t->check('removeGroup() does not go through a store that is a link', !FosScriptStore::removeGroup(62) && FosScriptStore::hasGroup(62));
+$t->check('...and does not change the pending list there', [62, 70] === FosScriptStore::pending());
+FosScriptStore::useRoot($base . '/no-store-here');
+$t->check('removeGroup() with no store has nothing to remove', FosScriptStore::removeGroup(62));
+FosScriptStore::useRoot($store);
+FosScriptStore::setPending([]);
+$t->check('removeGroup() refuses group 0 and below', !FosScriptStore::removeGroup(0) && !FosScriptStore::removeGroup(-1) && is_dir($store));
+if (function_exists('posix_geteuid') && 0 === posix_geteuid()) {
+    echo "NOTE root ignores the mode of a folder: a folder that cannot be removed is not tested\n";
+} else {
+    chmod($store, 0500);
+    $t->check('removeGroup() says when the store is closed for changes', !FosScriptStore::removeGroup(62) && is_dir($store . '/62'));
+    chmod($store, 0000);
+    $t->check('...and when it cannot be searched', !FosScriptStore::removeGroup(62));
+    chmod($store, 0700);
+}
+FosScriptStore::removeGroup(62);
 
 // A real new StorageGroup, saved through its own save(): the folders appear,
 // no SFTP connection is opened, and a failed save makes none.
