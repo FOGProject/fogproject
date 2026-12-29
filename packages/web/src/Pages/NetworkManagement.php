@@ -467,11 +467,11 @@ class NetworkManagement extends FOGPage
             . $e(_('Check the iPXE menu')) . '</a></p>';
         echo $this->_box(
             _('PXE Health'),
-            $intro . $button . '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle">'
-            . '<thead><tr><th>' . $e(_('Check')) . '</th><th>' . $e(_('Status'))
-            . '</th><th>' . $e(_('Detail')) . '</th></tr></thead>'
-            . '<tbody>' . $body . '</tbody></table></div>'
+            $intro . $button . self::listTable(
+                'netpxeTable',
+                [_('Check'), _('Status'), _('Detail')],
+                $body
+            )
         );
     }
     /**
@@ -803,10 +803,13 @@ class NetworkManagement extends FOGPage
                 . '<td><code>' . \Initiator::e($if['mac']) . '</code></td>'
                 . '<td>' . $state . '</td>'
                 . '<td>' . \Initiator::e($this->_netLinkText($if['operstate'])) . '</td>'
-                . '<td>' . \Initiator::e($this->_netSpeedText($if['speed'])) . '</td>'
+                . self::_orderedCell(
+                    \Initiator::e($this->_netSpeedText($if['speed'])),
+                    $if['speed'] ?? -1
+                )
                 . '<td>' . \Initiator::e($this->_netDuplexText($if['duplex'])) . '</td>'
-                . '<td>' . $this->_netLines($if['ipv4']) . '</td>'
-                . '<td>' . $this->_netLines($if['ipv6']) . '</td></tr>';
+                . $this->_addressesCell($if['ipv4'])
+                . $this->_addressesCell($if['ipv6']) . '</tr>';
         }
         // A DHCP interface that cannot serve FOG clients, said once.
         $problem = $ns->dhcpInterfaceProblem();
@@ -815,14 +818,20 @@ class NetworkManagement extends FOGPage
             : '<div class="alert alert-warning">' . \Initiator::e(
                 $this->_netInterfaceProblemText($problem)
             ) . '</div>';
-        $body = $intro . $warning . '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle">'
-            . '<thead><tr><th>' . _('Interface') . '</th><th>' . _('MAC')
-            . '</th><th>' . _('State') . '</th><th>' . _('Link')
-            . '</th><th>' . _('Speed') . '</th><th>' . _('Duplex')
-            . '</th><th>' . _('IPv4')
-            . '</th><th>' . _('IPv6') . '</th></tr></thead>'
-            . '<tbody>' . $rows . '</tbody></table></div>';
+        $body = $intro . $warning . self::listTable(
+            'netInterfacesTable',
+            [
+                _('Interface'),
+                _('MAC'),
+                _('State'),
+                _('Link'),
+                _('Speed'),
+                _('Duplex'),
+                _('IPv4'),
+                _('IPv6')
+            ],
+            $rows
+        );
         echo $this->_box(_('Network Interfaces'), $body);
 
         $rows = '';
@@ -842,20 +851,24 @@ class NetworkManagement extends FOGPage
             $rows .= '<tr><td>'
                 . \Initiator::e($this->_netServiceLabel($svc['key']))
                 . '</td>'
-                . '<td>' . $proto . '</td>'
+                . self::_orderedCell($proto, $svc['port'] ?? -1)
                 . '<td>' . $status . '</td>'
-                . '<td>' . $this->_netLines($svc['addresses']) . '</td>'
+                . $this->_addressesCell($svc['addresses'])
                 . '<td>'
                 . \Initiator::e($this->_netManagedText($svc['managed']))
                 . '</td></tr>';
         }
-        $body = '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle">'
-            . '<thead><tr><th>' . _('Service') . '</th><th>'
-            . _('Protocol/Port') . '</th><th>' . _('Status') . '</th><th>'
-            . _('Listening on') . '</th><th>' . _('Managed by')
-            . '</th></tr></thead>'
-            . '<tbody>' . $rows . '</tbody></table></div>';
+        $body = self::listTable(
+            'netServicesTable',
+            [
+                _('Service'),
+                _('Protocol/Port'),
+                _('Status'),
+                _('Listening on'),
+                _('Managed by')
+            ],
+            $rows
+        );
         echo $this->_box(_('Services'), $body);
     }
     /**
@@ -1014,6 +1027,38 @@ class NetworkManagement extends FOGPage
             return '&mdash;';
         }
         return implode('<br>', array_map(['Initiator', 'e'], $values));
+    }
+    /**
+     * A cell of a listTable() column whose text does not sort by itself.
+     *
+     * DataTables looks at the first row only, so every cell of such a column
+     * is made here, also an empty one.
+     *
+     * @param string     $html  the escaped content
+     * @param string|int $order the value that sorts it
+     *
+     * @return string
+     */
+    private static function _orderedCell($html, $order)
+    {
+        // The search takes the text, not the tags. It is escaped already.
+        return '<td data-order="' . \Initiator::e($order) . '" data-search="'
+            . strip_tags(str_replace('<br>', ' ', $html)) . '">'
+            . $html . '</td>';
+    }
+    /**
+     * The cell of some addresses, one on each line, sorted by the first one.
+     *
+     * @param array $addresses the addresses, each with or without a prefix
+     *
+     * @return string
+     */
+    private function _addressesCell(array $addresses)
+    {
+        return self::_orderedCell(
+            $this->_netLines($addresses),
+            self::_addressSortKey(explode('/', $addresses[0] ?? '', 2)[0])
+        );
     }
     /**
      * The DNS Names page: the server name, aliases and addresses the
@@ -1378,29 +1423,39 @@ class NetworkManagement extends FOGPage
         $rows = '';
         foreach ($manager->history() as $r) {
             $rows .= '<tr>'
-                . '<td>' . $e(
-                    self::formatTime($r['requestedAt'], self::displayFormat('datetime'))
-                ) . '</td>'
+                . self::_orderedCell(
+                    $e(self::formatTime($r['requestedAt'], self::displayFormat('datetime'))),
+                    $r['requestedAt']
+                )
                 . '<td>' . $e('' !== $r['by'] ? $r['by'] : _('Unknown'))
                 . '</td>'
                 . '<td>' . $e($this->_netDnsActionLabel($r['action'])) . '</td>'
                 . '<td><code>' . $e($r['name']) . '</code></td>'
                 . '<td>' . $e($this->_netStateLabel($r['state'])) . '</td>'
                 . '<td>' . $e($r['message']) . '</td>'
-                . '<td>' . (null === $r['doneAt']
-                    ? '&mdash;'
-                    : $e(self::formatTime($r['doneAt'], self::displayFormat('datetime'))))
-                . '</td></tr>';
+                . self::_orderedCell(
+                    null === $r['doneAt']
+                        ? '&mdash;'
+                        : $e(self::formatTime($r['doneAt'], self::displayFormat('datetime'))),
+                    (string)$r['doneAt']
+                )
+                . '</tr>';
         }
         $out .= $this->_box(
             _('Recent name requests'),
-            '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle">'
-            . '<thead><tr><th>' . _('Requested') . '</th><th>' . _('By')
-            . '</th><th>' . _('Action') . '</th><th>' . _('Name')
-            . '</th><th>' . _('State') . '</th><th>' . _('Message')
-            . '</th><th>' . _('Done') . '</th></tr></thead><tbody>'
-            . $rows . '</tbody></table></div>'
+            self::listTable(
+                'netdnsRequestsTable',
+                [
+                    _('Requested'),
+                    _('By'),
+                    _('Action'),
+                    _('Name'),
+                    _('State'),
+                    _('Message'),
+                    _('Done')
+                ],
+                $rows
+            )
         );
         return $out;
     }
@@ -3999,6 +4054,36 @@ class NetworkManagement extends FOGPage
         );
     }
     /**
+     * Why the Primary row of DHCP Scopes cannot be selected.
+     *
+     * @param array $config the installer's network settings
+     * @param bool  $link   whether "Settings page" is a link
+     *
+     * @return string the escaped sentence
+     */
+    private function _primaryRowHint(array $config, $link)
+    {
+        $e = ['Initiator', 'e'];
+        // With no key to edit, the Settings page has no form.
+        if ([] === NetworkSettings::editableKeys($config)) {
+            return $e(
+                _('The Primary row is the network of this server. The '
+                    . 'installer sets it, so you cannot select it here.')
+            );
+        }
+        return sprintf(
+            $e(
+                _('The Primary row is the network of this server. You change '
+                    . 'it on the %1$sSettings page%2$s, so you cannot select '
+                    . 'it here.')
+            ),
+            $link
+                ? '<a href="' . $e('?node=network&sub=netsettings') . '">'
+                : '',
+            $link ? '</a>' : ''
+        );
+    }
+    /**
      * The DHCP Scopes page: the primary network and each scope, the buttons
      * below them and both modals. A POST goes to netscopesPost().
      *
@@ -4061,6 +4146,10 @@ class NetworkManagement extends FOGPage
                         . 'serve a relayed IPv6 scope.')
                 ) . '</p>'
                 : '');
+        // Without the buttons no row can be selected.
+        $body .= $canEdit
+            ? '<p>' . $this->_primaryRowHint($config, true) . '</p>'
+            : '';
         $body .= $this->_scopesTable($canEdit, $siteOnly);
         $modals = $canEdit
             ? $this->_scopeModals(
@@ -4072,6 +4161,7 @@ class NetworkManagement extends FOGPage
             )
             : '';
         echo '<div id="scopes" data-can-edit="' . ($canEdit ? 1 : 0)
+            . '" data-primary-hint="' . $this->_primaryRowHint($config, false)
             . '" data-no-answer="' . $e(_('The server gave no answer.')) . '">'
             . $this->_box(_('DHCP Scopes'), $body, ['footer' => $modals])
             . '</div>';
@@ -4249,10 +4339,12 @@ class NetworkManagement extends FOGPage
                 . '<td>' . $e($r['name']) . '<br><small>'
                 . $e($r['network'] . '/' . $r['prefix']) . '</small></td>'
                 . '<td>' . $state . '</td>'
-                . '<td>' . ('' === $r['router']
-                    ? '&mdash;'
-                    : $e($r['router'])) . '<br>' . $via . '</td>'
-                . '<td>' . $leaseCell . '</td>'
+                . self::_orderedCell(
+                    ('' === $r['router'] ? '&mdash;' : $e($r['router']))
+                        . '<br>' . $via,
+                    self::_addressSortKey($r['router'])
+                )
+                . self::_orderedCell($leaseCell, (int)$stats['count'])
                 . '<td>' . $result . '</td></tr>';
         }
         if ('' === $rows) {
@@ -4260,16 +4352,17 @@ class NetworkManagement extends FOGPage
                 . $e('?node=network&sub=netscopes') . '">'
                 . $e(_('Add one on the DHCP Scopes page.')) . '</a></p>';
         } else {
-            $body = '<div class="table-responsive">'
-                . '<table class="table table-sm table-striped align-middle"'
-                . ' id="relayTable"><thead><tr>'
-                . '<th>' . $e(_('Scope')) . '</th>'
-                . '<th>' . $e(_('Service state')) . '</th>'
-                . '<th>' . $e(_('Return route')) . '</th>'
-                . '<th>' . $e(_('Leases')) . '</th>'
-                . '<th>' . $e(_('Result')) . '</th>'
-                . '</tr></thead><tbody>' . $rows
-                . '</tbody></table></div>'
+            $body = self::listTable(
+                'relayTable',
+                [
+                    _('Scope'),
+                    _('Service state'),
+                    _('Return route'),
+                    _('Leases'),
+                    _('Result')
+                ],
+                $rows
+            )
                 // The checks above cannot prove that relayed DHCP works:
                 // the router and the firewall are out of this page's sight.
                 . '<p class="mb-0 text-body-secondary">' . $e(
@@ -7404,26 +7497,35 @@ class NetworkManagement extends FOGPage
         $rows = '';
         foreach ($manager->history() as $r) {
             $rows .= '<tr>'
-                . '<td>' . $e(
-                    self::formatTime($r['requestedAt'], self::displayFormat('datetime'))
-                ) . '</td>'
+                . self::_orderedCell(
+                    $e(self::formatTime($r['requestedAt'], self::displayFormat('datetime'))),
+                    $r['requestedAt']
+                )
                 . '<td>' . $e('' !== $r['by'] ? $r['by'] : _('Unknown'))
                 . '</td>'
                 . '<td>' . $e($this->_netStateLabel($r['state'])) . '</td>'
                 . '<td>' . $e($r['message']) . '</td>'
-                . '<td>' . (null === $r['doneAt']
-                    ? '&mdash;'
-                    : $e(self::formatTime($r['doneAt'], self::displayFormat('datetime'))))
-                . '</td></tr>';
+                . self::_orderedCell(
+                    null === $r['doneAt']
+                        ? '&mdash;'
+                        : $e(self::formatTime($r['doneAt'], self::displayFormat('datetime'))),
+                    (string)$r['doneAt']
+                )
+                . '</tr>';
         }
         $out .= $this->_box(
             _('Recent requests'),
-            '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle">'
-            . '<thead><tr><th>' . _('Requested') . '</th><th>' . _('By')
-            . '</th><th>' . _('State') . '</th><th>' . _('Message')
-            . '</th><th>' . _('Done') . '</th></tr></thead><tbody>'
-            . $rows . '</tbody></table></div>'
+            self::listTable(
+                'netsettingsRequestsTable',
+                [
+                    _('Requested'),
+                    _('By'),
+                    _('State'),
+                    _('Message'),
+                    _('Done')
+                ],
+                $rows
+            )
         );
         return $out;
     }

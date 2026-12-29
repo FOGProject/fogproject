@@ -14,6 +14,8 @@
 #  - the seconds count from the answer, also after a sort;
 #  - Add and Remove load the list again and not the page, and a refusal keeps
 #    the dialog, its text and the reason;
+#  - the recent name requests are one table after each load of the names, and
+#    the same answer leaves it alone (#4298);
 #  - numbers and addresses sort by value, and a value with a tag is text.
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
@@ -228,16 +230,15 @@ async function open(kind, opts) {
     win.eval(fs.readFileSync(path.join(JSDIR, rel), 'utf8'));
   };
   ['jquery.min.js', 'bootstrap5.bundle.min.js', 'moment.min.js', 'datatables.min.js', 'dataTables.dateTime.min.js',
-    'fog/fog.conditional.fields.js', 'fog/fog.common.js'].forEach(run);
+    'fog/fog.conditional.fields.js'].forEach(run);
   const $ = win.$;
   // What the server has: a test changes it between two requests. With status
-  // set the list fails, and with hold set its answer waits in held.
+  // set the list fails, and with hold set its answer waits in held. With
+  // holdLayout set the saved layout of the recent requests waits in layouts.
   const page = {win: win, $: $, rows: opts.rows || [], pending: !!opts.pending, requests: names.requests, status: opts.status,
-    hold: !!opts.hold, held: [], globals: 0, loads: 0, sent: [], toasts: [], reloads: 0, now: 1000000, timers: [], limits: []};
-  $.fx.off = true;
-  $.reloadKeepingToasts = function() { page.reloads++; };
-  $.notifyFromAPI = function(answer, jqXHR) { page.toasts.push([jqXHR.status, answer && (answer.msg || answer.error)]); };
-  $.notify = function(title, text, type) { page.toasts.push([title, text, type]); };
+    hold: !!opts.hold, held: [], globals: 0, loads: 0, sent: [], toasts: [], reloads: 0, now: 1000000, timers: [], limits: [],
+    holdLayout: !!opts.holdLayout, layouts: [], errors: []};
+  win.addEventListener('error', function(e) { page.errors.push(e.message); });
   win.console.error = function() {};
   $(win.document).on('ajaxSend', function() { page.globals++; });
   $.ajaxTransport('+*', function(request) {
@@ -249,6 +250,15 @@ async function open(kind, opts) {
           complete(status, 'x', {text: JSON.stringify(answer)}, 'Content-Type: application/json');
         };
         const drop = function() { complete(0, 'error', {}, ''); };
+        if (!post && /netdnsRequestsTable/.test(request.url)) {
+          const layout = function() { reply(200, {}); };
+          if (page.holdLayout) {
+            page.layouts.push(layout);
+          } else {
+            setTimeout(layout, 1);
+          }
+          return;
+        }
         if (!post && sub === PAGES[kind].list && (kind === 'names' || /[?&]list=1/.test(request.url))) {
           page.loads++;
           const answer = kind === 'names' ? {data: copy(page.rows), requests: page.requests}
@@ -278,6 +288,12 @@ async function open(kind, opts) {
       abort: function() {}
     };
   });
+  // It starts the lists that the server printed, so the server is there first.
+  run('fog/fog.common.js');
+  $.fx.off = true;
+  $.reloadKeepingToasts = function() { page.reloads++; };
+  $.notifyFromAPI = function(answer, jqXHR) { page.toasts.push([jqXHR.status, answer && (answer.msg || answer.error)]); };
+  $.notify = function(title, text, type) { page.toasts.push([title, text, type]); };
   // The clock. Only the timer of the page is held; the short ones of the
   // libraries run.
   const interval = win.setInterval;
@@ -648,7 +664,7 @@ async function dnsNames() {
       p.$('#netdns-requests b').length]);
   p = await open('names', {html: pages['names view']});
   same('a viewer gets the recent requests, no card and no request for the names', [1, 0, 0, 0],
-    [p.$('#netdns-requests table').length, p.$('#netdnsNamesTable').length, p.$('#netdnsAddModal').length, p.loads]);
+    [p.$('#netdns-requests #netdnsRequestsTable').length, p.$('#netdnsNamesTable').length, p.$('#netdnsAddModal').length, p.loads]);
   p = await open('names', {html: pages['names external']});
   same('a certificate from outside FOG: the notice, and no table', [1, 0, 0],
     [p.$('.alert-warning').length, p.$('table, button, form').length, p.loads]);
@@ -656,6 +672,67 @@ async function dnsNames() {
   same('with no added name the card is there, and the table is empty', [0, ['netdnsAdd']], [p.ids().length, p.on()]);
   p = await open('names', {rows: [{id: 'netdns-x', name: '<b>x</b>'}]});
   same('a tag in a name is text', ['<b>x</b>', 0], [p.cell('netdns-x', 0), p.$('#netdnsNamesTable tbody b').length]);
+
+  // ----------------------------------------------------- the recent requests
+  // Waits for a state and not for a time: a slow computer needs longer.
+  const until = async function(there) {
+    for (let i = 0; i < 300 && !there(); i++) {
+      await settle(10);
+    }
+  };
+  const built = function() {
+    const list = p.$('#netdnsRequestsTable');
+    return !list.length || (p.$.fn.dataTable.isDataTable(list[0]) && list.DataTable().ready());
+  };
+  p = await open('names', {rows: names.data});
+  await until(built);
+  // The tables of recent requests, whether it is a DataTable, its search boxes
+  // and its rows.
+  const recent = function() {
+    const list = p.$('#netdns-requests #netdnsRequestsTable');
+    return [list.length, p.$.fn.dataTable.isDataTable(list[0]), p.$('#netdns-requests .dt-search input').length,
+      list.find('tbody tr').length];
+  };
+  const load = async function() {
+    const answered = new Promise(function(done) { p.api().one('xhr.dt', done); });
+    refreshRows(p);
+    await answered;
+    await until(built);
+  };
+  same('DNS Names: the recent requests are one table', [1, true, 1, 2], recent());
+  const search = function() { return p.$('#netdnsRequestsTable').DataTable().search(); };
+  p.$('#netdnsRequestsTable').DataTable().search('added').draw();
+  const node = p.$('#netdnsRequestsTable')[0];
+  await load();
+  await load();
+  same('after three loads there is one table, and with the same answer it keeps its search',
+    [3, [1, true, 1, 1], 'added', true], [p.loads, recent(), search(), p.$('#netdnsRequestsTable')[0] === node]);
+  p.requests = names.requests.replace('added.example.com', 'other.example.com');
+  await load();
+  same('another answer replaces it', [[1, true, 1, 2], '', true],
+    [recent(), search(), /other\.example\.com/.test(p.$('#netdnsRequestsTable').text())]);
+  p.requests = '<p>no list</p>';
+  await load();
+  same('an answer with no list in it, and DataTables does not keep the old one', ['no list', 0],
+    [p.$('#netdns-requests').text(), p.$.fn.dataTable.settings.filter(function(one) { return one.sTableId === 'netdnsRequestsTable'; }).length]);
+  p.requests = names.requests;
+  await load();
+  same('and the list comes back, with no error', [[1, true, 1, 2], []], [recent(), p.errors]);
+
+  // The names answer before the saved layout of the recent requests does.
+  p = await open('names', {rows: names.data, holdLayout: true});
+  p.requests = names.requests.replace('added.example.com', 'newest.example.com');
+  await new Promise(function(done) {
+    p.api().one('xhr.dt', done);
+    refreshRows(p);
+  });
+  const newest = function() { return /newest/.test(p.$('#netdns-requests').text()); };
+  same('while the layout loads the table waits', [1, false], [p.layouts.length, newest()]);
+  p.holdLayout = false;
+  p.layouts.shift()();
+  await until(function() { return newest() && built(); });
+  same('then the newest answer is there, once, with no error', [[1, true, 1, 2], true, []],
+    [recent(), newest(), p.errors]);
 
   // ------------------------------------------------------- the ticked names
   p = await open('names', {rows: names.data});

@@ -20,6 +20,11 @@
     removeConfirm = $('#netdnsRemoveConfirm'),
     // The name that the open Remove dialog asks for.
     removeName = '',
+    requestsBox = $('#netdns-requests'),
+    // The HTML of the recent requests: the newest answer, and the one that is
+    // on the page. DataTables changes the page, so the page does not say.
+    newestRequests,
+    shownRequests,
     table;
 
   // A viewer, and a server whose certificate FOG does not issue, get no table.
@@ -45,9 +50,31 @@
     showReasons($('#netdns-add-error'), []);
   }
 
+  // The same answer leaves the table alone, so that a search in it stays.
+  function showRequests() {
+    var old = requestsBox.find('#netdnsRequestsTable');
+    if (newestRequests === shownRequests) {
+      return;
+    }
+    if (old.length && $.fn.dataTable.isDataTable(old[0])) {
+      // destroy() throws while the saved layout of the table still loads.
+      if (!old.DataTable().ready()) {
+        old.off('init.dt.netdns').one('init.dt.netdns', function() {
+          setTimeout(showRequests, 0);
+        });
+        return;
+      }
+      old.DataTable().destroy();
+    }
+    shownRequests = newestRequests;
+    requestsBox.html(shownRequests);
+    fogStartLists(requestsBox);
+  }
+
   $(GRID).on('xhr.dt', function(e, settings, answer) {
     if (answer) {
-      $('#netdns-requests').html(answer.requests);
+      newestRequests = answer.requests;
+      showRequests();
     }
   });
   table = $(GRID).registerTable(syncButtons, {

@@ -366,13 +366,29 @@ function fogStateKey(settings) {
 function fogOrderKeys(settings, order) {
   var columns = settings.aoColumns,
     keys = [],
+    key,
     i;
   for (i = 0; i < (order || []).length; i++) {
-    if (columns[order[i][0]] && columns[order[i][0]].data) {
-      keys.push([columns[order[i][0]].data, order[i][1]]);
+    key = fogColName(columns[order[i][0]]);
+    if (key) {
+      keys.push([key, order[i][1]]);
     }
   }
   return keys;
+}
+/**
+ * What a saved layout calls a column: its `data` key, or its `name` in a table
+ * that takes its rows from the HTML, where `data` is not a string.
+ *
+ * @param {object} column a column of settings.aoColumns, or undefined
+ *
+ * @return {*} the key, or a falsy value when the column has none
+ */
+function fogColName(column) {
+  if (!column || typeof column.data === 'string') {
+    return column && column.data;
+  }
+  return column.name || column.data;
 }
 /**
  * Puts the sort back on the column it was saved against.
@@ -393,7 +409,7 @@ function fogApplyOrder(api) {
     return;
   }
   for (i = 0; i < columns.length; i++) {
-    lookup[columns[i].data] = i;
+    lookup[fogColName(columns[i])] = i;
   }
   for (i = 0; i < loaded.fogOrder.length; i++) {
     if (loaded.fogOrder[i][0] in lookup) {
@@ -4899,6 +4915,10 @@ function fogColKey(parts, i) {
   if (col && typeof col.data === 'string' && col.data) {
     return col.data;
   }
+  // A table that takes its rows from the HTML: see fogStartLists().
+  if (col && col.name) {
+    return col.name;
+  }
   return String(idx);
 }
 
@@ -7305,7 +7325,11 @@ function fogSizeScroller(dt, release) {
   // Several lists in one card (a remote FOG server): each one would subtract
   // the lists below it, so each gets its start height instead. Only the boxes
   // that show count: a card can hold one table in each of its tabs.
-  if (init.scrollAll && $('div.dt-scroll-body', outer).filter(':visible').length > 1) {
+  // A list of fogStartLists() always keeps it: its page has several cards and
+  // scrolls by itself, so a list low on the page would get the floor.
+  if (init.scrollFixed ||
+    init.scrollAll && $('div.dt-scroll-body', outer).filter(':visible').length > 1
+  ) {
     body.css('max-height', init.scrollY);
   } else {
     body.css('max-height', avail + 'px');
@@ -8681,6 +8705,60 @@ $.fn.registerTable = function(onSelect, opts) {
   return table;
 };
 /**
+ * Start each list whose rows the server printed (FOGPageRender::listTable()).
+ *
+ * reinitialize() calls it for the page. A script calls it for a part of the
+ * page that it replaced.
+ *
+ * @param {Element|jQuery} root where to look, the whole document without it
+ *
+ * @return {void}
+ */
+function fogStartLists(root) {
+  // DataTables is not part of the slim (unauthenticated) asset set.
+  if (!$.fn.dataTable) {
+    return;
+  }
+  $('table[data-fog-list]', root || document).each(function() {
+    if ($.fn.dataTable.isDataTable(this)) {
+      return;
+    }
+    var rows = $('tbody tr', this),
+      columnDefs = $('thead th', this).map(function(i) {
+        // The name is what a saved layout calls the column: see fogColName().
+        var def = {targets: i, name: 'c' + i},
+          values = rows.map(function() {
+            return $(this).children().eq(i).attr('data-order');
+          }).get();
+        if (values.length) {
+          // Named here, because DataTables takes the key of an address for a
+          // number: 40e000001 (14.0.0.1) reads as 400. A long run of digits
+          // stays text, because a number that long is not exact.
+          def.type = values.every(function(value) {
+            return /^-?\d{1,15}$/.test(value);
+          }) ? 'num' : 'string';
+          // DataTables aligns a number to the right.
+          def.className = 'text-start';
+        }
+        return def;
+      }).get();
+    // DataTables reads this text as HTML when it has an "&" in it.
+    $('td[data-search]', this).attr('data-search', function(i, text) {
+      return $.escapeHtml(text);
+    });
+    $(this).registerTable(null, {
+      select: false,
+      serverSide: false,
+      scroller: false,
+      responsive: false,
+      // Not a DataTables option: see fogSizeScroller().
+      scrollFixed: true,
+      order: [],
+      columnDefs: columnDefs
+    });
+  });
+}
+/**
  * Build an export-list DataTable.
  *
  * Every *.export.js page built the same server-side, non-selectable table off
@@ -9308,6 +9386,7 @@ function reinitialize() {
   setupInfoCard();
   setupInfoCardActions();
   setupWimReadiness();
+  fogStartLists();
 };
 
 /**

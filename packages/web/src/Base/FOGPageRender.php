@@ -3433,6 +3433,30 @@ trait FOGPageRender
         );
     }
     /**
+     * A list whose rows the server prints, as a standard FOG table.
+     *
+     * fogStartLists() in fog.common.js starts it, so the page needs no script
+     * of its own. From outside a page, call it as FOGPage::listTable().
+     *
+     * DataTables reads data-order and data-search from the first row only. A
+     * column that needs one carries it in every cell.
+     *
+     * @param string $id      the ID of the table: the saved layout of the user
+     *                        belongs to it
+     * @param array  $headers the plain texts of the headings
+     * @param string $rows    the <tr> markup, escaped by the caller
+     *
+     * @return string
+     */
+    public static function listTable($id, array $headers, $rows)
+    {
+        return '<table id="' . \Initiator::e($id)
+            . '" class="display table table-bordered table-striped"'
+            . ' data-fog-list><thead><tr><th>'
+            . implode('</th><th>', array_map(['Initiator', 'e'], $headers))
+            . '</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+    }
+    /**
      * A row of headline numbers.
      *
      * CARDS, NOT AdminLTE's `small-box`. small-box paints a near-white

@@ -20,6 +20,7 @@
     // The rows that Delete in the dialog asks for.
     toDelete = [],
     deleteRun = null,
+    canEdit = wrap.data('can-edit') === 1,
     // Whether the posts for some rows are still going out.
     busy = false,
     table,
@@ -155,11 +156,16 @@
   }
 
   table = $('#scopesTable').registerTable(syncButtons, {
-    select: wrap.data('can-edit') === 1 ? undefined : false,
+    select: canEdit ? undefined : false,
     serverSide: false,
     responsive: false,
     scroller: false,
     rowId: 'id',
+    createdRow: function(tr, row) {
+      if (canEdit && row.primary) {
+        tr.title = wrap.attr('data-primary-hint');
+      }
+    },
     order: [],
     ajax: {
       url: '../management/index.php?node=network&sub=getnetscopes',
