@@ -284,7 +284,7 @@ $db->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) V
 // #4360: the API can write any text in the type columns, and an archived
 // generation reads its type by the recorded ID.
 $db->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (77, 'Bad', 'x ; reboot')");
-$imageValues = new ReflectionMethod(\FOG\Boot\BootMenuBase::class, 'imageValues');
+$imageValues = new \ReflectionMethod(\FOG\Boot\BootMenuBase::class, 'imageValues');
 $imageValues->setAccessible(true);
 $checks->check(
     'the type of an archived generation is one plain word on the kernel line',
