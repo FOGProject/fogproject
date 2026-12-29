@@ -46,12 +46,14 @@ foreach ([
     $to = "$work/blocked" . md5($what);
     $make($to);
     foreach (['publishCurrentMove', 'sftp_rename'] as $call) {
+        $said = '';
         try {
             @$ssh->$call("$work/target", $to);
         } catch (\RuntimeException $error) {
+            $said = $error->getMessage();
         }
         clearstatcache();
-        $t->check("$call cannot replace $what", is_file("$work/target/d1p1.img") && filetype($to) === ['an empty folder' => 'dir', 'a full folder' => 'dir', 'a file' => 'file', 'a link' => 'link'][$what]);
+        $t->check("$call cannot replace $what", ('publishCurrentMove' === $call) === (false !== strpos($said, $to)) && is_file("$work/target/d1p1.img") && filetype($to) === ['an empty folder' => 'dir', 'a full folder' => 'dir', 'a file' => 'file', 'a link' => 'link'][$what]);
     }
 }
 $t->check('a rename that the node refuses is no unknown', !$ssh->publishCurrentMove("$work/target", "$work/none/there") && is_file("$work/target/d1p1.img"));
@@ -64,20 +66,23 @@ try {
 }
 $t->check('a mount is seen', $isThrown);
 $ssh->disconnect();
-$lost = clone $ssh;
-$lost->connect('', $port);
-$lost->sftp();
-StoreIdSsh::$onCall = static function (): string {
-    return 'closed';
-};
-$isThrown = false;
-try {
-    $lost->publishCurrentMove("$work/target", "$work/other");
-} catch (\RuntimeException $error) {
-    $isThrown = true;
+foreach (['before' => 'target', 'after' => 'other'] as $when => $place) {
+    $lost = clone $ssh;
+    $lost->connect('', $port);
+    $lost->sftp();
+    StoreIdSsh::$onCall = static function () use ($when, $work): ?string {
+        clearstatcache();
+        return 'before' === $when || is_dir("$work/other") ? 'closed' : null;
+    };
+    $isThrown = false;
+    try {
+        $lost->publishCurrentMove("$work/target", "$work/other");
+    } catch (\RuntimeException $error) {
+        $isThrown = true;
+    }
+    StoreIdSsh::$onCall = null;
+    $t->check("a session that is gone $when the rename is no refusal", $isThrown && is_file("$work/$place/d1p1.img"));
 }
-StoreIdSsh::$onCall = null;
-$t->check('a session that is gone is no refusal', $isThrown && is_file("$work/target/d1p1.img"));
 
 // ==== The whole move.
 setlocale(LC_ALL, 'C');
