@@ -180,10 +180,11 @@ namespace {
             FogTestHarness::setStatic('FOGBase', '_settingsCache', ['FOG_NODE_API_KEY' => ['value' => str_repeat('a1', 32), 'ts' => time()]]);
             FogProxyWorld::$nodes[1]['ngmKey'] = str_repeat('b2', 32);
             $_SERVER['REQUEST_URI'] = "/fog/$what";
-            $_SERVER['HTTP_X_FOG_NODE_TIMESTAMP'] = (string)time();
+            $now = (string)time();
+            $_SERVER['HTTP_X_FOG_NODE_TIMESTAMP'] = $now;
             $_SERVER['HTTP_X_FOG_NODE_SIGNATURE'] = hash_hmac(
                 'sha256',
-                time() . "\nPOST\n/fog/$what",
+                "$now\nPOST\n/fog/$what",
                 str_repeat($get['signed'], 32)
             );
         }
