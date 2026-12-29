@@ -273,9 +273,10 @@ $storageRequired = [
         'iejplaces' => true, 'iejcreatedby' => true, 'iejcreated' => true,
         'iejupdated' => true
     ],
-    // ImageMoveJob::request() supplies the job plan and both timestamps on insert.
+    // ImageMoveJob::_start() writes the row with one INSERT that names the plan
+    // and the three times (#3128).
     'imagemovejobs' => [
-        'imjplan' => true, 'imjcreated' => true, 'imjupdated' => true
+        'imjplan' => true, 'imjstateat' => true, 'imjcreated' => true, 'imjupdated' => true
     ],
     // Another raw-SQL store, not a model: NodeShares::_replace() writes it
     // with one INSERT that always names these columns (#3818). A share without

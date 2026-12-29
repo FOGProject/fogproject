@@ -761,4 +761,11 @@ return [
     // waits. The table is new, so there is nothing to sweep.
     ['child' => 'imageCopyWaits', 'column' => 'icwImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 42],
     ['child' => 'imageCopyWaits', 'column' => 'icwNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 42],
+    // The move of an image to another storage pool of a node
+    // (gh3128-current-move-jobs, #3128). CASCADE: with the image or the node
+    // gone there is nothing to move, and the files stay. `work`, so Recently
+    // Deleted does not keep a job: a restored image must not start an old
+    // move. The table is new, so there is nothing to sweep.
+    ['child' => 'imageMoveJobs', 'column' => 'imjImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 43],
+    ['child' => 'imageMoveJobs', 'column' => 'imjNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 43],
 ];
