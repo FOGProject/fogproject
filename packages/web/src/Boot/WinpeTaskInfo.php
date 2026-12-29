@@ -238,7 +238,9 @@ final class WinpeTaskInfo extends FOGBase
         $body = '';
         foreach ($values + $content as $name => $value) {
             // The format of service/hostinfo.php, which the script parses.
-            $body .= sprintf("[[ -z \$%s ]] && export %s=%s\n", $name, $name, escapeshellarg($value));
+            // As in service/hostinfo.php: with the C locale, escapeshellarg()
+            // drops every letter that is not ASCII.
+            $body .= sprintf("[[ -z \$%s ]] && export %s='%s'\n", $name, $name, str_replace("'", "'\\''", (string)$value));
         }
         return [200, $body];
     }

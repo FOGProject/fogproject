@@ -519,7 +519,7 @@ if (in_array(strtolower($pageLength), ['search', 'list'])) {
                 <?php
                 // The mode of a list is chosen before any request can answer,
                 // so the page brings the groups along.
-                ?>
+?>
                 <script type="application/json" id="fog-table-groups"><?= json_encode(
                     (object)(new UserPrefManager())->tableGroups(self::$FOGUser->get('id')),
                     JSON_HEX_TAG | JSON_HEX_AMP
