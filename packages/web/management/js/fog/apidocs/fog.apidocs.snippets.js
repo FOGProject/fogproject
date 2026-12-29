@@ -880,15 +880,125 @@
         };
     }
 
+    // The headers that carry a credential: one for each security scheme in
+    // OpenAPI::_securitySchemes().
+    var SECRET_HEADERS = ['authorization', 'fog-api-token', 'fog-user-token'];
+    var HIDDEN = '********';
+
+    // The token boxes in Authorize. Swagger UI hides the password box only.
+    var TOKEN_INPUTS = ['auth-bearer-value', 'api_key_value'];
+
     /**
-     * The Swagger UI plugin carrying the functions the config above names.
+     * The same request with each credential hidden. The scheme word of an
+     * Authorization header stays, because the reader needs it.
+     */
+    function maskRequest(request) {
+        var headers = request.get('headers');
+        if (!headers) {
+            return request;
+        }
+        return request.set('headers', headers.map(function (value, name) {
+            if (SECRET_HEADERS.indexOf(String(name).toLowerCase()) < 0) {
+                return value;
+            }
+            var scheme = /^(?:Bearer|Basic) /i.exec(String(value));
+            return (scheme ? scheme[0] : '') + HIDDEN;
+        }));
+    }
+
+    /**
+     * The snippet to show for a snippet made from the real request.
+     *
+     * The open tab is private state of Swagger UI, so the generator is found
+     * by its output. It then runs again on the masked request. A replace of
+     * the token in the text would miss a token that the quoting changed. With
+     * no match, nothing is shown: the real text must not reach the screen.
+     */
+    function maskedSnippet(text, request, generators) {
+        var shown = '';
+        generators.forEach(function (generator) {
+            if (!shown && generator.get('fn')(request) === text) {
+                shown = generator.get('fn')(maskRequest(request));
+            }
+        });
+        return shown;
+    }
+
+    /**
+     * Swagger UI gives one text to the screen and to its copy button. Only
+     * the component that draws the text is wrapped here, so the copy button
+     * still copies a command that works.
+     */
+    function wrapRequestSnippets(Original, system) {
+        var React = system.React;
+        return function (props) {
+            var current = React.useRef(props);
+            current.current = props;
+            // Made once: a new component for each draw would lose its state.
+            var getComponent = React.useMemo(function () {
+                function MaskedHighlighter(shownProps) {
+                    var now = current.current;
+                    return React.createElement(
+                        now.getComponent('SyntaxHighlighter', true),
+                        Object.assign({}, shownProps, {
+                            children: maskedSnippet(
+                                shownProps.children,
+                                now.request,
+                                now.requestSnippetsSelectors.getSnippetGenerators()
+                            )
+                        })
+                    );
+                }
+                return function (name) {
+                    return name === 'SyntaxHighlighter'
+                        ? MaskedHighlighter
+                        : current.current.getComponent.apply(null, arguments);
+                };
+            }, []);
+            var headers = toPairs(props.request.get('headers'));
+            var hasSecret = headers.some(function (pair) {
+                return SECRET_HEADERS.indexOf(String(pair[0]).toLowerCase()) >= 0;
+            });
+            var container = document.getElementById('apidocs-container');
+            var note = container && container.getAttribute('data-token-note');
+            return React.createElement('div', null,
+                React.createElement(Original, Object.assign({}, props, {
+                    getComponent: getComponent
+                })),
+                hasSecret && note
+                    ? React.createElement('p', { className: 'text-muted' }, note)
+                    : null
+            );
+        };
+    }
+
+    function wrapInput(Original, system) {
+        return function (props) {
+            return system.React.createElement(Original, TOKEN_INPUTS.indexOf(props.id) < 0
+                ? props
+                : Object.assign({}, props, {
+                    type: 'password',
+                    autoComplete: 'new-password'
+                }));
+        };
+    }
+
+    /**
+     * The Swagger UI plugin carrying the functions the config above names,
+     * and the wrappers that keep a token off the screen.
      */
     function plugin() {
         var fn = {};
         Object.keys(GENERATORS).forEach(function (key) {
             fn['requestSnippetGenerator_' + key] = GENERATORS[key].fn;
         });
-        return { fn: fn };
+        return {
+            fn: fn,
+            wrapComponents: {
+                RequestSnippets: wrapRequestSnippets,
+                Input: wrapInput
+            }
+        };
     }
 
     return {

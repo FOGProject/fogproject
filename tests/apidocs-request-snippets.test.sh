@@ -345,6 +345,111 @@ else
     FAIL=$((FAIL + 1))
 fi
 
+# --- a token never reaches the screen (#4333) ------------------------------
+
+node - "$SNIPPETS" "$WEB/src/Router/OpenAPI.php" "$WEB/management/js/swagger-ui-bundle.js" <<'NODEEOF'
+'use strict';
+const fs = require('fs');
+const snippets = require(process.argv[2]);
+const openapi = fs.readFileSync(process.argv[3], 'utf8');
+const bundle = fs.readFileSync(process.argv[4], 'utf8');
+
+let failed = 0;
+function check(name, condition, detail) {
+    console.log((condition ? 'PASS: ' : 'FAIL: ') + name + (condition || !detail ? '' : '\n      ' + detail));
+    if (!condition) { failed += 1; }
+}
+
+// The parts of an Immutable Map that the wrapper uses.
+function map(obj) {
+    return {
+        get: (key) => obj[key],
+        set: (key, value) => map(Object.assign({}, obj, { [key]: value })),
+        map: (cb) => map(Object.fromEntries(Object.keys(obj).map((key) => [key, cb(obj[key], key)]))),
+        forEach: (cb) => Object.keys(obj).forEach((key) => cb(obj[key], key))
+    };
+}
+
+const React = {
+    createElement: (type, props, ...children) => ({
+        type, props: Object.assign({}, props, children.length ? { children } : {})
+    }),
+    useRef: (value) => ({ current: value }),
+    useMemo: (make) => make()
+};
+global.document = { getElementById: () => ({ getAttribute: () => 'NOTE' }) };
+const wrap = snippets.plugin().wrapComponents;
+
+// The apostrophe makes each language quote the token in its own way, so a
+// plain text replace would miss it.
+const SECRET = "fog_s3cr'et\\t0ken";
+const apiKeys = Array.from(openapi.matchAll(/'type' => 'apiKey',\s*'in' => 'header',\s*'name' => '([^']+)'/g), (m) => m[1]);
+check('the document names its API key headers', apiKeys.length > 0
+    && apiKeys.length === (openapi.match(/'type' => 'apiKey'/g) || []).length, apiKeys.join());
+const headers = { accept: 'application/json', Authorization: 'Bearer ' + SECRET };
+apiKeys.forEach((name) => { headers[name] = SECRET; });
+
+const generators = Object.assign({
+    builtin: { fn: (r) => { let t = 'curl'; r.get('headers').forEach((v, k) => { t += ` -H '${k}: ${v}'`; }); return t; } }
+}, snippets.generators);
+const selectors = {
+    getSnippetGenerators: () => map(Object.fromEntries(Object.keys(generators).map((k) => [k, map(generators[k])])))
+};
+const Highlighter = () => null;
+const Original = () => null;
+const Wrapped = wrap.RequestSnippets(Original, { React });
+function draw(requestHeaders) {
+    const request = map({ url: 'https://fog.example.org/fog/host', method: 'GET', headers: map(requestHeaders) });
+    const tree = Wrapped({ request, requestSnippetsSelectors: selectors, getComponent: () => Highlighter });
+    return { request, panel: tree.props.children[0], note: tree.props.children[1] };
+}
+
+const drawn = draw(headers);
+check('the panel and its copy button get the real request',
+    drawn.panel.type === Original && drawn.panel.props.request === drawn.request);
+const Shown = drawn.panel.props.getComponent('SyntaxHighlighter', true);
+Object.keys(generators).forEach((key) => {
+    const real = generators[key].fn(drawn.request);
+    const out = Shown({ children: real, language: 'x' });
+    const text = String(out.props.children);
+    check(key + ' shows no part of the token',
+        out.type === Highlighter && out.props.language === 'x'
+            && /s3cr/.test(real) && !/s3cr|t0ken/.test(text)
+            && (text.match(/\*{8}/g) || []).length === apiKeys.length + 1
+            && /Bearer \*{8}/.test(text) && /application\/json/.test(text),
+        text);
+});
+check('a text that no generator made is not shown',
+    !/s3cr/.test(String(Shown({ children: 'x ' + SECRET }).props.children)));
+check('a note says that the copy has the token', drawn.note && drawn.note.props.children[0] === 'NOTE');
+check('a request with no token has no note', draw({ accept: 'application/json' }).note === null);
+
+// A wrapper of a component that the bundle no longer has never runs.
+const panel = (bundle.match(/request_snippets=\(\{request:[\s\S]*?plugins_request_snippets/) || [''])[0];
+check('the bundle still draws the snippets with the wrapped components',
+    bundle.includes('components:{RequestSnippets:') && /\("SyntaxHighlighter",!0\)/.test(panel));
+check('the bundle still draws the token boxes with Input', ['auth-bearer-value', 'api_key_value'].every((id) => {
+    const at = bundle.indexOf('id:"' + id + '"');
+    const box = (bundle.slice(at - 40, at).match(/createElement\((\w+),\{$/) || [])[1];
+    return new RegExp('\\b' + box + '=\\w+\\("Input"\\)').test(bundle.slice(at - 3000, at));
+}));
+
+// The IDs come from the bundle, so an update of the bundle can rename them.
+const Input = wrap.Input(Original, { React });
+['auth-bearer-value', 'api_key_value'].forEach((id) => {
+    check(id + ' hides the token while it is typed',
+        bundle.includes('id:"' + id + '"') && Input({ id, type: 'text' }).props.type === 'password');
+});
+check('the username box stays readable', Input({ id: 'auth_username', type: 'text' }).props.type === 'text');
+process.exit(failed > 0 ? 1 : 0);
+NODEEOF
+
+if [[ $? -eq 0 ]]; then
+    PASS=$((PASS + 1))
+else
+    FAIL=$((FAIL + 1))
+fi
+
 # --- does the generated code actually parse? -------------------------------
 #
 # Written out across four body shapes chosen for their quoting: a JSON document
