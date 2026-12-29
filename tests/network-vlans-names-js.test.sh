@@ -9,7 +9,7 @@
 #  - no row has a button, and Remove selected follows the ticked rows;
 #  - the yellow line follows the last good answer of the list, and Confirm in
 #    it sends one post;
-#  - a poll keeps the ticks, the search, the sort and the page, and a poll that
+#  - a poll keeps the ticks, the search and the sort, and a poll that
 #    fails keeps the rows and shows no message;
 #  - the seconds count from the answer, also after a sort;
 #  - Add and Remove load the list again and not the page, and a refusal keeps
@@ -479,17 +479,16 @@ async function vlans() {
     many.push(Object.assign(rowsOf('done')[0], {id: i, vid: i, name: 'eno1.' + i}));
   }
   p = await open('vlans', {rows: copy(many), pending: true});
-  p.api().order([2, 'desc']).search('eno1').draw();
-  p.api().page(1).draw('page');
-  same('a page of rows at a time', [10, '15'], [p.ids().length, p.ids()[0]]);
+  p.api().order([2, 'desc']).search('eno1.1').draw();
+  same('all rows that match, with no pages', [11, '19', 0], [p.ids().length, p.ids()[0], p.$('.dt-paging, .dt-length').length]);
   await p.tick(14);
   p.click('#vlanRemove');
   await settle();
   p.rows[13].message = 'new';
   await p.wait(3);
   same('a poll brings the new values', [2, 'new'], [p.loads, p.cell(14, 5)]);
-  same('and keeps the tick, the search, the sort and the page', [[14], 'eno1', '2,desc', 1, '15'],
-    [p.ticked(), p.api().search(), p.api().order().join(), p.api().page(), p.ids()[0]]);
+  same('and keeps the tick, the search and the sort', [[14], 'eno1.1', '2,desc', 11, '19'],
+    [p.ticked(), p.api().search(), p.api().order().join(), p.ids().length, p.ids()[0]]);
   same('the ticked row is still marked, and Remove is on', [true, true], [p.row(14).hasClass('selected'), p.on().includes('vlanRemove')]);
   p.rows[13].mayRemove = false;
   p.rows[13].name = 'eno1.99';

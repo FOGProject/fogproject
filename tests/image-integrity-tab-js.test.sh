@@ -12,7 +12,7 @@
 #  - the text "No storage node ..." shows only after an answer with no rows;
 #  - Refresh shows the new state, and a Refresh that fails says so;
 #  - Verify Image posts the image, is off meanwhile, and its rows replace the
-#    rows of the table, with the same search, sort and page;
+#    rows of the table, with the same search and sort;
 #  - a list that was asked before the answer of the post does not replace it.
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
@@ -230,7 +230,7 @@ function open(html, opts) {
   // A real click: jQuery's trigger() also runs the handler of a button that is off.
   page.verify = function() { $(VERIFY)[0].click(); };
   page.sort = function(title) {
-    $('#image-integrity-table thead th').filter(function() { return $(this).text().trim() === title; })[0].click();
+    $('#image-integrity .dt-scroll-head thead th').filter(function() { return $(this).text().trim() === title; })[0].click();
   };
   page.table = function() { return $('#image-integrity-table').DataTable(); };
   page.search = function(text) {
@@ -269,10 +269,11 @@ async function loaded(html, rows, opts) {
   p.cell(0, 'State')[0].click();
   same('no row can be ticked', [0, 0],
     [p.$('#image-integrity-table .select-checkbox').length, p.table().rows({selected: true}).count()]);
-  same('only the scroll box of DataTables is around the table', 1,
-    p.$('#image-integrity-table').parents('.table-responsive').length);
-  same('no cell is cut to one line', [false, 0],
-    [p.$('#image-integrity-table').hasClass('fog-table-clip'), p.$('#image-integrity .dt-scroll-body').length]);
+  same('the table scrolls in one box, with no pages and no length menu', [1, 0, 0],
+    ['.dt-scroll-body', '.table-responsive', '.dt-paging, .dt-length'].map(function(sel) {
+      return p.$('#image-integrity ' + sel).length;
+    }));
+  same('no cell is cut to one line', false, p.$('#image-integrity-table').hasClass('fog-table-clip'));
   same('the button and its place', ['Verify Image', 'btn btn-primary float-end', 1],
     [p.$(VERIFY).text(), p.$(VERIFY).attr('class'), p.$(VERIFY).parent('.card-footer').length]);
   same('the text says which nodes',
@@ -385,19 +386,17 @@ async function loaded(html, rows, opts) {
   await settle();
   p.sort('Generation');
   await settle();
-  p.table().page.len(3).page(1).draw(false);
-  same('before: page 2 of the sorted list', ['n1'], p.nodes());
+  same('before: the sorted list, with all its rows', ['n4', 'n2', 'n3', 'n1'], p.nodes());
   p.verify();
   p.verify();
   same('Verify Image posts the image once', [1, 'POST', {imageid: '7'}], [p.posts.length, p.post().type, p.post().data]);
-  same('it is off meanwhile, and the rows stay', [true, ['Verified']], [p.isOff(), p.states()]);
+  same('it is off meanwhile, and the rows stay', [true, ['Not Verified', 'Stale', 'Failed', 'Verified']],
+    [p.isOff(), p.states()]);
   p.post().reply(202, {msg: 'ok', rows: pending()});
   await settle();
-  same('its rows replace the table, with the same search, sort and page', [['n1'], ['Pending'], 'n', 1, false, 1],
-    [p.nodes(), p.states(), p.table().search(), p.table().page(), p.isOff(), p.lists.length]);
-  p.table().page.len(10).draw();
-  same('each row is there once, and the disabled node keeps its state', [['n4', 'n2', 'n3', 'n1'], AFTER],
-    [p.nodes(), p.states()]);
+  same('its rows replace the table, each once, with the same search and sort, and the disabled node keeps its state',
+    [['n4', 'n2', 'n3', 'n1'], AFTER, 'n', false, 1],
+    [p.nodes(), p.states(), p.table().search(), p.isOff(), p.lists.length]);
   p.verify();
   p.post().reply(409, {error: 'no'});
   await settle();

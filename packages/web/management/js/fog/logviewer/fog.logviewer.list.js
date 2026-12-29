@@ -17,6 +17,8 @@
     splitLogItems = selectedLog.split('||'),
     reverseChecked = 0,
     logTimer,
+    logRequest = 0,
+    paused = false,
     ip = splitLogItems[0],
     file = splitLogItems[1];
 
@@ -25,13 +27,17 @@
   });
 
   function getLogData(ip, file, length, reversed) {
-    var logdata,
+    // Only the last request may draw: a slow node can answer after the user
+    // picked another log.
+    var request = ++logRequest,
+      logdata,
       opts = {
         ip: ip,
         file: file,
         lines: length,
         reverse: reversed
       };
+    clearTimeout(logTimer);
     Pace.ignore(function() {
       $.post(
         '../status/logtoview.php',
@@ -42,7 +48,13 @@
           logdata = '<pre>' + String(data).replace(/</g, '&lt;') + '</pre>';
         },
         'json'
-      ).done(function() {
+      ).fail(function(xhr) {
+        // Without this the log of the server picked before stays on the page.
+        // A refused permission answers {error: ...}, the script itself a text.
+        var reason = xhr.responseJSON && xhr.responseJSON.error || xhr.responseJSON;
+        logdata = '<pre>' + $.escapeHtml(reason || xhr.responseText || xhr.statusText) + '</pre>';
+      }).always(function() {
+        if (request !== logRequest) { return; }
         logsGoHere.html(
           '<div class="card card-primary card-outline">'
           + '<div class="card-header">'
@@ -55,17 +67,19 @@
           + '</div>'
           + '</div>'
         );
+        // Paused while this answer was on its way.
+        if (paused) { return; }
+        logTimer = setTimeout(function() {
+          // Stop polling once this page has been swapped out by an AJAX nav.
+          // setTimeout isn't tracked by clearAllIntervals(), so without this the
+          // 10s POST to logtoview.php would keep firing forever after you leave.
+          if (!document.body.contains(logsGoHere[0])) {
+            return;
+          }
+          getLogData(ip, file, length, reversed)
+        }, 10000);
       });
     });
-    logTimer = setTimeout(function() {
-      // Stop polling once this page has been swapped out by an AJAX nav.
-      // setTimeout isn't tracked by clearAllIntervals(), so without this the
-      // 10s POST to logtoview.php would keep firing forever after you leave.
-      if (!document.body.contains(logsGoHere[0])) {
-        return;
-      }
-      getLogData(ip, file, length, reversed)
-    }, 10000);
   }
 
   // Log file handling.
@@ -75,9 +89,6 @@
     splitLogItems = selectedLog.split('||');
     ip = splitLogItems[0];
     file = splitLogItems[1];
-    if (logTimer) {
-      clearTimeout(logTimer);
-    }
     getLogData(ip, file, selectedLines, reverseChecked);
   });
 
@@ -86,9 +97,6 @@
     e.preventDefault();
     selectedLines = this.value;
     fogPrefStore(LINES_PREF_KEY, selectedLines);
-    if (logTimer) {
-      clearTimeout(logTimer);
-    }
     getLogData(ip, file, selectedLines, reverseChecked);
   });
 
@@ -99,9 +107,6 @@
     e.preventDefault();
     reverseChecked = 1;
     fogPrefStore(REVERSE_PREF_KEY, '1');
-    if (logTimer) {
-      clearTimeout(logTimer);
-    }
     getLogData(ip, file, selectedLines, reverseChecked);
   }).on('change', function(e) {
     if (e.target.checked) { return; }
@@ -109,23 +114,17 @@
     e.preventDefault();
     reverseChecked = 0;
     fogPrefStore(REVERSE_PREF_KEY, '0');
-    if (logTimer) {
-      clearTimeout(logTimer);
-    }
     getLogData(ip, file, selectedLines, reverseChecked);
   });
 
   // Pause/resume the tail. One button, relabeled by the shared helper.
   $.registerReloadToggle(reloadToggle, {
     onPause: function() {
-      if (logTimer) {
-        clearTimeout(logTimer);
-      }
+      paused = true;
+      clearTimeout(logTimer);
     },
     onResume: function() {
-      if (logTimer) {
-        clearTimeout(logTimer);
-      }
+      paused = false;
       getLogData(ip, file, selectedLines, reverseChecked);
     }
   });

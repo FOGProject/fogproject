@@ -21847,6 +21847,7 @@ downloadfiles() {
     _ensureSecureBootKeys
     _ensureSecureBootPlatformKeys
     _resignKernels
+    _publishFwupdEfi "$fosApi" "$tmpdir"
     # Re-stamp AFTER signing. _resignKernels rewrites each kernel in place, so
     # a checksum taken at download time no longer matches the file on disk --
     # which made the next run report bzImage32/arm_Image as hand-installed on a
@@ -21860,6 +21861,84 @@ downloadfiles() {
     _publishSecureBootKit
     _publishSecureBootAuthVars
 }
+
+# The unsigned helper is an optional asset of the selected FOS release. Sign
+# only an exact asset covered by the GitHub release digest, in private scratch
+# space, using the same leaf and trust anchor as the FOS kernel.
+_publishFwupdEfi() (
+    local metadata=$1 scratch=$2 asset=fwupdx64.efi tag count hash work cert anchor incoming kept
+    local dest="${webdirdest%/}/service/ipxe/firmware"
+    local -a chain=()
+    # An older FOS release or a failed signing run must not offer a stale helper.
+    [[ ! -L $dest ]] && rm -f -- "$dest/$asset" || return 1
+    # A readable release with no such asset is an older FOS, and that is silent.
+    # Anything else that stops here, such as a 403 rate limit answer, is said.
+    # Each value is tested too: an old jq exits 0 on empty input.
+    tag=$(jq -er '.tag_name | strings | select(test("^[A-Za-z0-9._-]+$"))' <<<"$metadata" 2>>"$error_log") &&
+        count=$(jq -er --arg name "$asset" '.assets | arrays | map(select(.name == $name)) | length' \
+            <<<"$metadata" 2>>"$error_log")
+    if [[ -z $tag || -z $count ]]; then
+        # configureHttpd() removed the web tree before this, so the earlier
+        # helper is only in the backup that _backupWebTree() made in this run.
+        # It goes back only when a private copy verifies against the current
+        # anchor: a server with new keys must not offer the old helper.
+        kept=${DB_backup_path:-}
+        kept="${kept%/}/fog_web_${version:-}.BACKUP/service/ipxe/firmware/$asset"
+        if [[ -n ${DB_backup_path:-} && -n ${version:-} && -f $kept && ! -L $kept && ! -L ${kept%/*} ]] &&
+            command -v sbverify >/dev/null &&
+            anchor=$(_secureBootAnchorPem) && [[ -n $anchor ]] &&
+            work=$(mktemp -d "$scratch/fwupd-efi.XXXXXXXX" 2>>"$error_log") && [[ -n $work ]]; then
+            trap 'rm -rf -- "$work"' EXIT
+            if cp -- "$kept" "$work/kept.efi" >>"$error_log" 2>&1 &&
+                sbverify --cert "$anchor" "$work/kept.efi" >>"$error_log" 2>&1 &&
+                install -d -o root -g root -m 0755 "$dest" >>"$error_log" 2>&1 &&
+                install -o root -g root -m 0644 "$work/kept.efi" "$dest/$asset" >>"$error_log" 2>&1; then
+                echo " * NVRAM firmware helper not updated: GitHub gave no usable release data. The earlier helper is kept. See $error_log."
+                return 0
+            fi
+            # A failed install must not leave a part of the file.
+            rm -f -- "$dest/$asset"
+        fi
+        echo " * NVRAM firmware helper unavailable: GitHub gave no usable release data. See $error_log."
+        return 0
+    fi
+    [[ $count != 0 ]] || return 0
+    hash=$(jq -er --arg name "$asset" '
+        [.assets[]? | select(.name == $name) | .digest] |
+        select(length == 1) | .[0] | strings | select(test("^sha256:[0-9a-f]{64}$")) |
+        sub("^sha256:"; "")
+    ' <<<"$metadata" 2>>"$error_log") || hash=
+    if [[ -z $hash ]]; then
+        echo " * NVRAM firmware helper unavailable: the release gives no usable checksum. See $error_log."
+        return 0
+    fi
+    [[ -n ${PKI_sb_codesign_key:-} && -n ${PKI_sb_codesign_cert:-} ]] || return 0
+    command -v sbsign >/dev/null && command -v sbverify >/dev/null || return 0
+    cert=$(_secureBootCertPem) && anchor=$(_secureBootAnchorPem) || return 0
+    [[ $anchor == "$cert" ]] || chain=(--addcert "$anchor")
+    work=$(mktemp -d "$scratch/fwupd-efi.XXXXXXXX") || return 0
+    trap 'rm -rf -- "$work"; [[ -z ${incoming:-} ]] || rm -f -- "$incoming"' EXIT
+    if ! curl -qfsSL --proto '=https' --proto-redir '=https' \
+            --connect-timeout "$inetConnectTimeout" --max-time "$inetMaxTime" \
+            --max-filesize 2097152 -o "$work/unsigned.efi" \
+            "https://github.com/FOGProject/fos/releases/download/$tag/$asset" >>"$error_log" 2>&1 ||
+        ! printf '%s  %s\n' "$hash" "$work/unsigned.efi" | sha256sum --strict -c >>"$error_log" 2>&1 ||
+        ! sbsign --key "$PKI_sb_codesign_key" --cert "$cert" "${chain[@]}" \
+            --output "$work/signed.efi" "$work/unsigned.efi" >>"$error_log" 2>&1 ||
+        ! sbverify --cert "$anchor" "$work/signed.efi" >>"$error_log" 2>&1; then
+        echo " * NVRAM firmware helper unavailable: download, checksum or signing failed. See $error_log."
+        return 0
+    fi
+    if install -d -o root -g root -m 0755 "$dest" >>"$error_log" 2>&1 &&
+        incoming=$(mktemp "$dest/.fwupd-efi.XXXXXXXX") &&
+        install -o root -g root -m 0644 "$work/signed.efi" "$incoming" >>"$error_log" 2>&1 &&
+        mv -fT -- "$incoming" "$dest/$asset" >>"$error_log" 2>&1; then
+        incoming=
+    else
+        echo " * NVRAM firmware helper unavailable: publication failed. See $error_log."
+    fi
+)
+
 # Copy an admin-supplied Secure Boot pair somewhere the installer cannot
 # destroy, and point ${PKI_sb_codesign_key}/${PKI_sb_codesign_cert} at the copy.
 #

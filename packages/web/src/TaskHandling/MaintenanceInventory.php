@@ -43,6 +43,25 @@ final class MaintenanceInventory extends FOGBase
     ];
     /** The posted fwtype of a temporary task: this prefix, then the mode. */
     const FWTYPE_PREFIX = 'maintenance-';
+    /**
+     * The fields of a raw 32-bit version, each as [shift, mask, added], from
+     * fu_version_from_uint32() in libfwupdplugin/fu-version-common.c of the
+     * fwupd that FOS builds (2.0.4). The uefi_capsule plugin converts with
+     * that function only. rawVersionText() also handles hex.
+     */
+    private const RAW_VERSION_FIELDS = [
+        'quad' => [[24, 0xff, 0], [16, 0xff, 0], [8, 0xff, 0], [0, 0xff, 0]],
+        'triplet' => [[24, 0xff, 0], [16, 0xff, 0], [0, 0xffff, 0]],
+        'pair' => [[16, 0xffff, 0], [0, 0xffff, 0]],
+        'bcd' => [[24, 0xff, 0], [16, 0xff, 0], [8, 0xff, 0], [0, 0xff, 0]],
+        'intel-me' => [[29, 0x07, 11], [24, 0x1f, 0], [16, 0xff, 0], [0, 0xffff, 0]],
+        'intel-me2' => [[28, 0x0f, 0], [24, 0x0f, 0], [16, 0xff, 0], [0, 0xffff, 0]],
+        'intel-csme19' => [[29, 0x07, 19], [24, 0x1f, 0], [16, 0xff, 0], [0, 0xffff, 0]],
+        'surface-legacy' => [[22, 0x3ff, 0], [10, 0xfff, 0], [0, 0x3ff, 0]],
+        'surface' => [[24, 0xff, 0], [8, 0xffff, 0], [0, 0xff, 0]],
+        'dell-bios' => [[16, 0xff, 0], [8, 0xff, 0], [0, 0xff, 0]],
+        'dell-bios-msb' => [[24, 0xff, 0], [16, 0xff, 0], [8, 0xff, 0]],
+    ];
 
     /** The mode a posted fwtype asks for, or null for any other fwtype. */
     public static function requestedMode($fwtype): ?string
@@ -209,20 +228,26 @@ final class MaintenanceInventory extends FOGBase
      * computer whose readback can never succeed. Its reservation stays until
      * the deadline.
      */
-    public static function resume(Host $host, string $mac): ?string
-    {
+    public static function resume(
+        Host $host,
+        string $mac,
+        ?int &$nvramTask = null,
+        ?string &$nvramScopeHash = null
+    ): ?string {
+        $nvramTask = null;
+        $nvramScopeHash = null;
         if (NodeWrites::active() || !self::hasRecoverySchema() || !$host->isMaintenanceOnly()
             || $host->get('pending') || !self::inServingSite($host)
         ) {
             return null;
         }
-        return self::$DB->transaction(static function () use ($host, $mac): ?string {
+        return self::$DB->transaction(static function () use ($host, $mac, &$nvramTask, &$nvramScopeHash): ?string {
             $hostID = (int)$host->get('id');
             if (!self::lockHost($hostID) || !self::inServingSite($host)) {
                 return null;
             }
             $row = self::$DB->query(
-                'SELECT taskID FROM tasks WHERE taskHostID = :host AND taskMAC = :mac AND taskTypeID = :type '
+                'SELECT taskID, taskMaintenanceGrants FROM tasks WHERE taskHostID = :host AND taskMAC = :mac AND taskTypeID = :type '
                 . "AND taskMaintenanceMode IN ('update', 'verify') AND taskMaintenanceResult IS NULL "
                 . 'AND taskMaintenanceDeadline > :now AND taskStateID <> :canceled '
                 . 'ORDER BY taskID DESC LIMIT 1 FOR UPDATE',
@@ -244,6 +269,17 @@ final class MaintenanceInventory extends FOGBase
                 [],
                 [':proof' => hash('sha256', $raw), ':task' => (int)$row['taskID']]
             );
+            $grants = json_decode((string)$row['taskMaintenanceGrants'], true);
+            $nvramGrants = is_array($grants) ? array_filter($grants, static function ($grant): bool {
+                return ($grant[3] ?? null) === 'nvram';
+            }) : [];
+            if ($nvramGrants) {
+                $nvramTask = (int)$row['taskID'];
+                $hash = reset($nvramGrants)[4] ?? null;
+                if (count($grants) === 1 && is_string($hash) && preg_match('/^[0-9a-f]{64}$/D', $hash)) {
+                    $nvramScopeHash = $hash;
+                }
+            }
             return $raw;
         });
     }
@@ -258,15 +294,23 @@ final class MaintenanceInventory extends FOGBase
         )->fetch()->get();
     }
 
-    /** End an update with no grant. A concurrent grant and checkout cannot both win. */
-    public static function checkoutUnwritten(string $mac, string $proof): ?int
+    /**
+     * End an update with no grant. A concurrent grant and checkout cannot both
+     * win. $refused: FOS did not write an update that it had, or could not
+     * find out. That task fails, so it does not look like a finished update.
+     */
+    public static function checkoutUnwritten(string $mac, string $proof, bool $refused = false): ?int
     {
         $task = self::requestTask($mac, $proof);
+        if (!$task && $refused) {
+            // A repeated request: the first one failed the task.
+            $task = self::requestTask($mac, $proof, (int)TaskState::getFailedState());
+        }
         if (!$task || self::mode($task) !== self::UPDATE) {
             return null;
         }
         $host = self::$Host;
-        return self::$DB->transaction(static function () use ($host, $task, $mac, $proof): int {
+        return self::$DB->transaction(static function () use ($host, $task, $mac, $proof, $refused): int {
             if (!self::lockHost((int)$host->get('id'))) {
                 return 403;
             }
@@ -276,15 +320,28 @@ final class MaintenanceInventory extends FOGBase
                 [':task' => (int)$task->get('id')]
             )->fetch(\PDO::FETCH_ASSOC)->get();
             if (!$row || !BootToken::taskForMaintenance($host, $mac, $proof, true)) {
-                return BootToken::taskForMaintenance($host, $mac, $proof, true, true) ? 200 : 403;
+                $failed = (int)TaskState::getFailedState();
+                if ($row && $refused && BootToken::taskForMaintenance($host, $mac, $proof, true, $failed)) {
+                    return $row['taskMaintenanceGrants'] === null ? 200 : 409;
+                }
+                $complete = (int)TaskState::getCompleteState();
+                return BootToken::taskForMaintenance($host, $mac, $proof, true, $complete) ? 200 : 403;
             }
             if ($row['taskMaintenanceGrants'] !== null) {
                 return 409;
             }
-            if (true !== self::endTask($task, TaskState::getCompleteState(), Outbox::TASK_COMPLETED)) {
+            $ended = $refused
+                ? self::endTask($task, TaskState::getFailedState(), Outbox::TASK_FAILED)
+                : self::endTask($task, TaskState::getCompleteState(), Outbox::TASK_COMPLETED);
+            if (true !== $ended) {
                 return 500;
             }
-            self::audit($host, 'no-write-granted', (string)$task->get('createdBy'), "$mac " . $task->get('id'));
+            self::audit(
+                $host,
+                $refused ? 'refused-before-write' : 'no-write-granted',
+                (string)$task->get('createdBy'),
+                "$mac " . $task->get('id')
+            );
             return 200;
         });
     }
@@ -330,24 +387,36 @@ final class MaintenanceInventory extends FOGBase
             $versions = [];
             foreach ($rows ?? [] as $device) {
                 $key = $device['deviceID'];
-                if (isset($versions[$key]) || $device['version'] === '') {
+                if (isset($versions[$key])) {
                     return 422;
                 }
-                $versions[$key] = $device['version'];
+                $versions[$key] = $device;
             }
             $grants = json_decode((string)$row['taskMaintenanceGrants'], true);
             if (!is_array($grants) || !$grants) {
                 return 422;
             }
+            // The formats of the scan before the write. replaceForHost() below
+            // replaces them with those of this report.
+            $stored = self::$DB->query(
+                'SELECT hfDeviceID, hfVersionFormat FROM hostFirmware WHERE hfHostID = :host',
+                [],
+                [':host' => (int)$host->get('id')]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $formats = array_column((array)$stored, 'hfVersionFormat', 'hfDeviceID');
             $success = true;
             $evidence = [];
             foreach ($grants as $sha => $grant) {
-                if (!isset($grant[2], $versions[$grant[2]]) || isset($pending[$grant[2]])) {
+                if (!isset($grant[2], $versions[$grant[2]])
+                    || $versions[$grant[2]]['version'] === ''
+                    || isset($pending[$grant[2]])
+                ) {
                     return 422;
                 }
                 [$file, $target, $device] = $grant;
-                $observed = $versions[$device];
-                $success = $success && $observed === $target;
+                $reported = $versions[$device];
+                $observed = $reported['version'];
+                $success = $success && self::matchesGrantedVersion($target, $reported, $formats[$device] ?? '');
                 $evidence[$sha] = ['file' => $file, 'target' => $target, 'device' => $device, 'observed' => $observed];
             }
             $outcome = $success ? 'verified' : 'verification-failed';
@@ -359,6 +428,56 @@ final class MaintenanceInventory extends FOGBase
             HostFirmwareManager::replaceForHost((int)$host->get('id'), $rows ?? [], self::niceDate()->format('Y-m-d H:i:s'), []);
             return 200;
         });
+    }
+
+    /**
+     * fwupd reports a UEFI version as its raw 32-bit number after the reboot,
+     * because the verification boot loads no metadata. $format is the version
+     * format of the device in the metadata scan before the write. Without a
+     * format that rawVersionText() knows, a raw number never matches: one
+     * number is a different version in each format.
+     *
+     * A release can write a section with zeros in front: LVFS names a ThinkPad
+     * P53 BIOS 0.2.01, and the computer reports 0.2.1. fwupd compares the
+     * sections of a decimal format as numbers, so this does too.
+     */
+    private static function matchesGrantedVersion(string $target, array $reported, string $format): bool
+    {
+        $observed = $reported['version'];
+        if ($observed === $target) {
+            return true;
+        }
+        if ($reported['plugin'] === 'uefi_capsule' && $reported['versionFormat'] === 'number') {
+            $raw = (int)$observed;
+            if (!ctype_digit($observed) || $raw > 0xffffffff || (string)$raw !== $observed) {
+                return false;
+            }
+            $observed = self::rawVersionText($raw, $format);
+        } else {
+            $format = $reported['versionFormat'];
+        }
+        return $observed === $target || (isset(self::RAW_VERSION_FIELDS[$format])
+            && self::withoutLeadingZeros((string)$observed) === self::withoutLeadingZeros($target));
+    }
+
+    /** A version of a decimal format, with no zeros in front of a section. */
+    private static function withoutLeadingZeros(string $version): string
+    {
+        return (string)preg_replace('/(^|\.)0+(?=\d)/', '$1', $version);
+    }
+
+    /** The text fwupd shows for a raw number, or null for a format it cannot convert. */
+    private static function rawVersionText(int $raw, string $format): ?string
+    {
+        if ($format === 'hex') {
+            return sprintf('0x%08x', $raw);
+        }
+        $fields = [];
+        foreach (self::RAW_VERSION_FIELDS[$format] ?? [] as [$shift, $mask, $add]) {
+            $value = ($raw >> $shift) & $mask;
+            $fields[] = $format === 'bcd' ? ($value >> 4) * 10 + ($value & 0x0f) : $value + $add;
+        }
+        return $fields ? implode('.', $fields) : null;
     }
 
     /** Record a terminal attempt while the caller owns the host and task locks. */
@@ -447,14 +566,14 @@ final class MaintenanceInventory extends FOGBase
     }
 
     /** Resolve authenticated metadata and report requests on the main server. */
-    public static function requestTask(string $mac, string $proof, bool $completed = false): ?Task
+    public static function requestTask(string $mac, string $proof, ?int $ended = null): ?Task
     {
         $address = new MACAddress($mac);
         if (!$address->isValid() || '' === $proof || NodeWrites::active()) {
             return null;
         }
         self::getHostItem(false, false, true, false, false, (string)$address);
-        return BootToken::taskForMaintenance(self::$Host, (string)$address, $proof, true, $completed);
+        return BootToken::taskForMaintenance(self::$Host, (string)$address, $proof, true, $ended);
     }
 
     /**
@@ -496,9 +615,18 @@ final class MaintenanceInventory extends FOGBase
         string $version,
         string $file,
         string $sha,
-        string $device
+        string $device,
+        string $delivery = '',
+        ?string $nvramScopeHash = null
     ): bool {
-        if (!self::hasRecoverySchema() || !preg_match('/^[0-9a-f]{40}$/D', $device)) {
+        if (!in_array($delivery, ['', 'nvram'], true) || !self::hasRecoverySchema() || !preg_match('/^[0-9a-f]{40}$/D', $device)) {
+            return false;
+        }
+        // A missing hash is the legacy NVRAM request. An explicit hash is
+        // valid only for NVRAM and must be safe to return as a boot argument.
+        if ($nvramScopeHash !== null
+            && ($delivery !== 'nvram' || !preg_match('/^[0-9a-f]{64}$/D', $nvramScopeHash))
+        ) {
             return false;
         }
         $task = self::requestTask($mac, $proof);
@@ -507,7 +635,7 @@ final class MaintenanceInventory extends FOGBase
         }
         $id = (int)$task->get('id');
         $host = self::$Host;
-        $grant = static function () use ($id, $host, $mac, $proof, $version, $file, $sha, $device): bool {
+        $grant = static function () use ($id, $host, $mac, $proof, $version, $file, $sha, $device, $delivery, $nvramScopeHash): bool {
             $row = self::$DB->query(
                 'SELECT taskMaintenanceGrants FROM tasks WHERE taskID = :task AND taskStateID = :state FOR UPDATE',
                 [],
@@ -524,6 +652,10 @@ final class MaintenanceInventory extends FOGBase
             // A digest identifies the same content even if the vendor serves
             // a second name for the same package.
             if (!is_array($grants) || isset($grants[$sha]) || count($grants) >= HostFirmware::MAX_RELEASES) {
+                return false;
+            }
+            // One NVRAM capsule owns BootNext and the task's private ESP scope.
+            if (($delivery === 'nvram' && $grants) || in_array('nvram', array_column($grants, 3), true)) {
                 return false;
             }
             try {
@@ -545,10 +677,14 @@ final class MaintenanceInventory extends FOGBase
             )->fetch(\PDO::FETCH_ASSOC)->get();
             if (!$offer || $offer['foDeviceID'] !== $device || $offer['foVersion'] !== $version
                 || $offer['foCab'] !== $file || $offer['foSha256'] !== $sha || $offer['foPlugin'] === 'uefi_dbx'
+                || ($delivery === 'nvram' && $offer['foPlugin'] !== 'uefi_capsule')
             ) {
                 return false;
             }
-            $grants[$sha] = [$file, $version, $device];
+            $grants[$sha] = $delivery === 'nvram' ? [$file, $version, $device, $delivery] : [$file, $version, $device];
+            if ($nvramScopeHash !== null) {
+                $grants[$sha][] = $nvramScopeHash;
+            }
             self::$DB->query(
                 'UPDATE tasks SET taskMaintenanceGrants = :grants, taskCheckIn = :fresh, '
                 . 'taskMaintenanceDeadline = :deadline WHERE taskID = :task',

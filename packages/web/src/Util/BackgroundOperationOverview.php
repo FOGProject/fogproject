@@ -71,7 +71,9 @@ class BackgroundOperationOverview
 
     /**
      * Apply the common display shape. Optional fields have no default claim
-     * about activity, progress or future scheduling.
+     * about activity, progress or future scheduling. lastAttempt and
+     * lastSuccess are 'Y-m-d H:i:s', so that they sort. Their __display keys
+     * hold the same times as the viewer reads them.
      *
      * @param array $row Provider values with at least a recorded status.
      *
@@ -95,7 +97,9 @@ class BackgroundOperationOverview
             'message' => null,
             'recordedAt' => null,
             'lastAttempt' => null,
+            'lastAttempt__display' => null,
             'lastSuccess' => null,
+            'lastSuccess__display' => null,
             'nextRun' => null,
             'requested' => null,
             'automatic' => null,

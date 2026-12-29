@@ -19,6 +19,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
+use FOG\Service\NodeWrites;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
@@ -161,7 +162,25 @@ class TaskError extends FOGBase
             // task leaves self::$Host an empty Host; the host flow below is
             // unchanged when none was posted. A token that finds none throws:
             // the report gets a log line and the ack, nothing else.
-            $Task = BootToken::resolve();
+            try {
+                $Task = BootToken::resolve();
+            } catch (\Exception $e) {
+                // The proof of a check boot finds no active task. That refusal
+                // has no class of its own, so _verifyingTask() proves the
+                // whole claim itself. Any fault there keeps the first refusal.
+                $Task = null;
+                if (TaskLog::TYPE_WARNING === $type) {
+                    try {
+                        self::getHostItem(false);
+                        $Task = self::_verifyingTask();
+                    } catch (\Throwable $ignored) {
+                        $Task = null;
+                    }
+                }
+                if (null === $Task) {
+                    throw $e;
+                }
+            }
             if (null === $Task) {
                 self::getHostItem(false);
                 MaintenanceInventory::requireProof(self::$Host);
@@ -237,6 +256,43 @@ class TaskError extends FOGBase
             // active task from one without.
             self::_ack();
         }
+    }
+
+    /**
+     * The firmware update whose check boot sent this warning, if there is one.
+     *
+     * BootToken::resolve() refuses the proof of a check boot, because that
+     * proof may only confirm the update. This lets it add a warning to the log
+     * of its own task too, until the result is recorded. The caller asks for a
+     * warning only: an error would end the task.
+     *
+     * maintenanceReadback() also finds a task that still updates, is canceled
+     * or has its result, so those are refused here.
+     *
+     * @return Task|null
+     */
+    private static function _verifyingTask()
+    {
+        if (NodeWrites::active()) {
+            return null;
+        }
+        $Task = BootToken::maintenanceReadback(
+            self::$Host,
+            (string)(self::$requestMacs[0] ?? ''),
+            BootToken::posted()
+        );
+        if (null === $Task
+            || MaintenanceInventory::VERIFY !== MaintenanceInventory::mode($Task)
+            || (int)$Task->get('stateID') === (int)self::getCancelledState()
+        ) {
+            return null;
+        }
+        $row = self::$DB->query(
+            'SELECT taskID FROM tasks WHERE taskID = :task AND taskMaintenanceResult IS NULL',
+            [],
+            [':task' => (int)$Task->get('id')]
+        )->fetch(\PDO::FETCH_ASSOC)->get();
+        return $row ? $Task : null;
     }
 
     /**
@@ -368,6 +424,7 @@ class TaskError extends FOGBase
             ]
         );
     }
+
     /**
      * Always the same ack, always 200, whatever happened.
      *
@@ -385,20 +442,7 @@ class TaskError extends FOGBase
         echo '##';
         exit;
     }
-    /**
-     * Writes the report against the task.
-     *
-     * taskStateID is the state the task was in when the report arrived, not
-     * a new state: nothing here changes the task. It is the useful half of
-     * "when did this happen" -- a failure during In-Progress and a failure
-     * while still Queued are different problems.
-     *
-     * @param Task   $Task the task being reported against
-     * @param string $type the TaskLog type constant
-     * @param string $text the report body
-     *
-     * @return void
-     */
+
     /**
      * Moves the task to the Failed state.
      *
@@ -437,6 +481,21 @@ class TaskError extends FOGBase
         UbootTftpSync::remove($Task->getHost());
         return true;
     }
+
+    /**
+     * Writes the report against the task.
+     *
+     * taskStateID is the state the task was in when the report arrived, not
+     * a new state: nothing here changes the task. It is the useful half of
+     * "when did this happen" -- a failure during In-Progress and a failure
+     * while still Queued are different problems.
+     *
+     * @param Task   $Task the task being reported against
+     * @param string $type the TaskLog type constant
+     * @param string $text the report body
+     *
+     * @return void
+     */
     public static function _logRow($Task, $type, $text)
     {
         // Host and task type are copied onto the row, not left to the join.
@@ -460,6 +519,7 @@ class TaskError extends FOGBase
             ->set('taskTypeID', (int)$Task->get('typeID'))
             ->save();
     }
+
     /**
      * Reads the report type, as a TaskLog type constant.
      *

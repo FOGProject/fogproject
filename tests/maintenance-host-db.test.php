@@ -370,7 +370,7 @@ $t->check('an administrator cannot release a live task', $refused(static functio
 }, 409));
 $task->saveLive(['stateID' => TaskState::getCompleteState()]);
 $t->check('completed boot proof can acknowledge a lost checkout only',
-    MaintenanceInventory::requestTask($mac, $proof, true) !== null
+    MaintenanceInventory::requestTask($mac, $proof, (int)TaskState::getCompleteState()) !== null
     && MaintenanceInventory::requestTask($mac, $proof) === null);
 $t->check('administrator releases the ended reservation and the audit remains',
     Host::releaseMaintenance($admin, (int)$host->get('id')) && !Host::hasReservedMacs([$mac])

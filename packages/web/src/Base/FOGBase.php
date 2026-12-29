@@ -6711,18 +6711,22 @@ abstract class FOGBase
      * miss is one hash_hmac, so the cost is not worth a cache that could
      * then go stale against a rotated key.
      *
+     * @param bool $managerOnly leave out the keys of the nodes that this server
+     *                      manages, see validNodeSignature()
+     *
      * @return array Distinct non-empty keys.
      */
-    private static function _nodeVerificationKeys()
+    private static function _nodeVerificationKeys(bool $managerOnly = false)
     {
         // A storage node reads the database through views with no key in
         // them (#2998, ADR 0063). The main server signs a request to a node
         // with that node's own ngmKey, which the node cached with nodeCreds,
         // so the node accepts that key and no other. With no cached key (an
-        // old main server) the old reads below run.
+        // old main server) the old reads below run, but not
+        // for $managerOnly: the main server signs a log only with the node's key.
         if (\FOG\Service\FOGService::onStorageNodeInstall()) {
             $own = \FOG\Service\NodeCredsCache::ownKeys();
-            if (count($own) > 0) {
+            if (count($own) > 0 || $managerOnly) {
                 return $own;
             }
         }
@@ -6730,6 +6734,9 @@ abstract class FOGBase
         $global = trim((string) self::getSetting(self::NODE_API_KEY_SETTING));
         if ($global !== '') {
             $keys[] = $global;
+        }
+        if ($managerOnly) {
+            return $keys;
         }
         $rows = self::$DB->query(
             'SELECT `ngmKey` FROM `nfsGroupMembers` '
@@ -6804,7 +6811,10 @@ abstract class FOGBase
             $own = \FOG\Service\NodeCredsCache::ownKeys();
             $key = (string)($own[0] ?? '');
         }
-        if ($key === '') {
+        // Never the shared key for a log: the signature names no receiver, so a
+        // node could send it back here and read the logs of this server (#4283).
+        // The whole URL, decoded: the webroot of a node row can hold anything.
+        if ($key === '' && false === stripos(rawurldecode((string)$url), 'logtoview')) {
             $key = self::nodeApiKey();
         }
         if ($key === '') {
@@ -6849,9 +6859,12 @@ abstract class FOGBase
      * installation's shared key or a per-peer one, and the receiver cannot
      * tell which from the request.
      *
+     * @param bool $managerOnly accept only the server that manages this one: not
+     *                      a storage node that this server manages itself
+     *
      * @return bool
      */
-    public static function validNodeSignature()
+    public static function validNodeSignature(bool $managerOnly = false)
     {
         $timestamp = $_SERVER['HTTP_X_FOG_NODE_TIMESTAMP'] ?? null;
         $signature = $_SERVER['HTTP_X_FOG_NODE_SIGNATURE'] ?? null;
@@ -6865,7 +6878,7 @@ abstract class FOGBase
         if (abs(time() - (int) $timestamp) > self::NODE_SIGNATURE_WINDOW) {
             return false;
         }
-        $keys = self::_nodeVerificationKeys();
+        $keys = self::_nodeVerificationKeys($managerOnly);
         if (count($keys) < 1) {
             return false;
         }

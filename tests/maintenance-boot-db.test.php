@@ -54,6 +54,9 @@ if ('' !== $file) {
     if ('1' === getenv('MAINTENANCE_TLS')) {
         FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
     }
+    if ('1' === getenv('MAINTENANCE_NODE')) {
+        \FOG\Service\NodeWrites::useForTest(null, true);
+    }
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
     $hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
     if ('maintenance-reap' === $file) {
@@ -714,7 +717,9 @@ $r = $send('service/Pre_Stage1.php', $identity, $tls);
 $t->check('the native check-in accepts the update proof' . $show($r), false !== strpos($r['body'], '##@GO'));
 $r = $cache($identity + ['action' => 'policy']);
 $t->check('the task always receives required approval policy', $r['status'] === 200
-    && (json_decode($r['body'], true)['fwapproval'] ?? '') === 'required');
+    && (json_decode($r['body'], true)['fwapproval'] ?? '') === 'required'
+    && (json_decode($r['body'], true)['nvramTask'] ?? 0) === (int)$task['taskID']
+    && (json_decode($r['body'], true)['nvramScope'] ?? 0) === 1);
 $guid = '1c842681-4a14-42bf-9b74-4babda850a12';
 $report = json_encode(['Devices' => [[
     'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Plugin' => 'uefi_capsule',
@@ -742,7 +747,10 @@ $r = $send('service/firmware-cache.php', [], [
 ]);
 $t->check('temporary update cannot use the registered MAC-only CAB path', $r['status'] === 404);
 $pdo->exec("UPDATE firmwareDecision SET fdState = 'excluded' WHERE fdGuid = '$guid'");
-$grant = $identity + $file + ['action' => 'grant', 'device' => str_repeat('a', 40)];
+$scopeHash = hash('sha256', 'https://192.0.2.1/fog/|' . $updateMac . '|' . $task['taskID']);
+$grant = $identity + $file + [
+    'action' => 'grant', 'device' => str_repeat('a', 40), 'delivery' => 'nvram', 'nvramScopeHash' => $scopeHash,
+];
 $t->check('revocation after download refuses the write grant', $cache($grant)['status'] === 404);
 $pdo->exec("UPDATE firmwareDecision SET fdState = 'approved' WHERE fdGuid = '$guid'");
 $setting->execute(['FOG_FIRMWARE_MAX_CONCURRENT', '1']);
@@ -752,9 +760,18 @@ $pdo->exec(
 );
 $t->check('an existing registered firmware task consumes the shared cap', $cache($grant)['status'] === 404);
 $pdo->exec("DELETE FROM tasks WHERE taskName = 'cap fixture'");
+$t->check('an empty or malformed EFI directory hash and a hash on a disk grant are refused',
+    $cache(['nvramScopeHash' => ''] + $grant)['status'] === 404
+    && $cache(['nvramScopeHash' => [$scopeHash]] + $grant)['status'] === 404
+    && $cache(['nvramScopeHash' => '../' . $scopeHash] + $grant)['status'] === 404
+    && $cache(['delivery' => ''] + $grant)['status'] === 404);
 $r = $cache($grant);
 $t->check('an approved active attempt receives one grant' . $show($r),
-    $r['status'] === 204 && $cache($grant)['status'] === 404);
+    $r['status'] === 204 && $cache($grant)['status'] === 404
+    && $cache(['nvramScopeHash' => str_repeat('c', 64)] + $grant)['status'] === 404);
+$stored = $pdo->query('SELECT taskMaintenanceGrants FROM tasks WHERE taskID = ' . (int)$task['taskID'])->fetchColumn();
+$t->check('the original directory hash is stored with the grant after replay attempts',
+    json_decode((string)$stored, true) === [$digest => [$cab, '2.0', str_repeat('a', 40), 'nvram', $scopeHash]]);
 
 // The lock of the shared limit covers the start of a task only. A host that
 // the limit holds is answered while another host has the lock.
@@ -781,28 +798,34 @@ $bootReadback = static function (string $address) use ($send, $tls): array {
     return $send('service/ipxe/boot.php', ['mac0' => $address, 'arch' => 'x86_64', 'platform' => 'efi'], $tls);
 };
 $r = $bootReadback('02:00:00:00:24:09');
-$t->check('an unrelated MAC cannot resume the write', false === strpos($r['body'], 'mode=fwmaintenanceverify'));
+$t->check('an unrelated MAC cannot resume the write or obtain the hash',
+    false === strpos($r['body'], 'mode=fwmaintenanceverify') && false === strpos($r['body'], $scopeHash));
 $setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '0']);
+$setting->execute(['FOG_WEB_HOST', '192.0.2.7']);
 $r = $bootReadback($updateMac);
 preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $resume);
 $t->check('PXE boots verification on the same host and task with a fresh proof' . $show($r),
     isset($resume[1]) && $resume[1] !== $identity['fogtoken']
     && false !== strpos($r['body'], 'mode=fwmaintenanceverify')
     && false !== strpos($r['body'], 'mac=' . $updateMac . ' ')
+    && preg_match('/ fwnvramtask=' . (int)$task['taskID'] . '(\s|$)/', $r['body']) === 1
+    && preg_match('/ fwnvramhash=' . $scopeHash . '(\s|$)/', $r['body']) === 1
     && 1 === $count('tasks', 'taskID = ' . (int)$task['taskID'] . " AND taskMaintenanceMode = 'verify'"));
 $verifier = ['mac' => $updateMac, 'fogtoken' => $resume[1] ?? ''];
 $r = $bootReadback($updateMac);
 preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $resume);
 $latest = ['mac' => $updateMac, 'fogtoken' => $resume[1] ?? ''];
-$t->check('repeated PXE boots replace the previous verification proof', $latest['fogtoken'] !== $verifier['fogtoken']);
+$t->check('repeated PXE boots rotate the proof and retain the original directory hash',
+    $latest['fogtoken'] !== $verifier['fogtoken'] && false !== strpos($r['body'], 'fwnvramhash=' . $scopeHash));
+$setting->execute(['FOG_WEB_HOST', '192.0.2.1']);
 $setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
 $t->check('neither proof can download or grant firmware in verification',
     $cache($identity + $file)['status'] === 404 && $cache($latest + $file)['status'] === 404
     && $cache($latest + $file + ['action' => 'grant', 'device' => str_repeat('a', 40)])['status'] === 404);
-$deviceReport = static function (string $version): string {
-    return base64_encode((string)json_encode(['Devices' => [[
+$deviceReport = static function (string $version, array $otherDevices = [], array $systemFields = []): string {
+    return base64_encode((string)json_encode(['Devices' => array_merge([[
         'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Version' => $version
-    ]]]));
+    ] + $systemFields], $otherDevices)]));
 };
 $readback = static function (array $who, string $report) use ($send, $tls): array {
     return $send('service/firmware.php', $who + ['firmware' => $report, 'maintenance_status' => 'readback'], $tls);
@@ -812,8 +835,17 @@ $t->check('the old write proof and replaced verification proof cannot report',
     && $readback($verifier, $deviceReport('2.0'))['status'] === 403);
 $t->check('missing readback evidence leaves the attempt recoverable',
     $readback($latest, base64_encode('{"Devices":[]}'))['status'] === 422);
+$t->check('an empty or pending granted firmware version leaves the attempt recoverable',
+    $readback($latest, $deviceReport(''))['status'] === 422
+    && $readback($latest, $deviceReport('2.0', [], ['UpdateState' => 4]))['status'] === 422);
+$t->check('a duplicate granted device leaves the attempt recoverable', $readback($latest, $deviceReport('2.0', [[
+    'DeviceId' => str_repeat('a', 40), 'Name' => 'Duplicate BIOS', 'Version' => '2.0',
+]]))['status'] === 422);
 $setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '0']);
-$r = $readback($latest, $deviceReport('2.0'));
+$r = $readback($latest, $deviceReport('2.0', [
+    ['DeviceId' => str_repeat('b', 40), 'Name' => 'Processor'],
+    ['DeviceId' => str_repeat('c', 40), 'Name' => 'UEFI Platform Key', 'Version' => ''],
+]));
 $t->check('readback completes once and rejects contradictory evidence' . $show($r),
     $r['status'] === 200 && $readback($latest, $deviceReport('2.0'))['status'] === 200
     && $readback($latest, $deviceReport('2.1'))['status'] === 409
@@ -910,6 +942,28 @@ $t->check('an idle checked-in task without a grant ends after 24 hours',
     0 === $count('hostMAC', "hmMAC = '$idleMac'")
     && 1 === $count('auditLog', "alType = 'firmware.maintenance.abandoned-before-write'"));
 
+$failedMac = '02:00:00:00:24:0a';
+$r = $menu($failedMac, 'update', 'updater', $tls);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $failedProof);
+$failed = ['mac' => $failedMac, 'fogtoken' => $failedProof[1] ?? ''];
+$send('service/Pre_Stage1.php', $failed, $tls);
+$send('service/firmware.php', $failed + [
+    'firmware' => base64_encode((string)$report), 'maintenance_status' => 'metadata-verified'
+], $tls);
+$failedGrant = $failed + $file + ['action' => 'grant', 'device' => str_repeat('a', 40), 'delivery' => 'nvram'];
+$t->check('an unsupported delivery cannot consume the native write grant',
+    $cache(['delivery' => 'unknown'] + $failedGrant)['status'] === 404
+    && $cache($failedGrant)['status'] === 204);
+$r = $bootReadback($failedMac);
+$t->check('a legacy NVRAM grant still resumes with the task argument alone',
+    false !== strpos($r['body'], 'fwnvramtask=') && false === strpos($r['body'], 'fwnvramhash='));
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $failedProof);
+$failedVerifier = ['mac' => $failedMac, 'fogtoken' => $failedProof[1] ?? ''];
+$t->check('a rejected NVRAM capsule records the observed old version without authorizing another write',
+    $readback($failedVerifier, $deviceReport('1.0'))['status'] === 200
+    && $cache($failedVerifier + $failedGrant)['status'] === 404
+    && 1 === $count('auditLog', "alType = 'firmware.maintenance.verification-failed'"));
+
 /*
  * A dock whose MAC a temporary host reserves, on a registered computer. The
  * dock MAC is the only one it sends, and its firmware names host 1. The Secure
@@ -985,5 +1039,278 @@ $t->check('Create Host says that the MAC is reserved and names no host' . $show(
 $r = $create('02:00:00:00:01:01');
 $t->check('Create Host still names a regular host' . $show($r),
     false !== strpos($r['body'], 'A host with this mac already exists with name: registered'));
+
+// MP518's retained readback used the raw number 65588 for the approved
+// triplet 0.1.52. Recreate that format transition through the real endpoint.
+$setting->execute(['FOG_FIRMWARE_MAX_CONCURRENT', '99']);
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
+$numericMac = '02:00:00:00:24:0b';
+$numericTarget = '0.1.52';
+$pdo->prepare(
+    'INSERT INTO firmwareDecision (fdGuid, fdVersion, fdCab, fdSha256, fdState) '
+    . "VALUES (?, '0.1.52', ?, ?, 'approved')"
+)->execute([$guid, $cab, $digest]);
+$r = $menu($numericMac, 'update', 'updater', $tls);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $numericProof);
+$numericIdentity = ['mac' => $numericMac, 'fogtoken' => $numericProof[1] ?? ''];
+$numericTask = (int)$pdo->query("SELECT taskID FROM tasks WHERE taskMAC = '$numericMac'")->fetchColumn();
+$t->check('numeric readback fixture starts a native firmware task',
+    $numericTask > 0 && $numericIdentity['fogtoken'] !== '');
+$r = $send('service/Pre_Stage1.php', $numericIdentity, $tls);
+$t->check('numeric readback fixture checks in', false !== strpos($r['body'], '##@GO'));
+$numericReport = json_encode(['Devices' => [[
+    'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Plugin' => 'uefi_capsule',
+    'Version' => '0.1.51', 'VersionFormat' => 'triplet', 'Guid' => [$guid],
+    'Releases' => [['Version' => $numericTarget, 'FogCab' => $cab, 'FogSha256' => $digest]]
+]]]);
+$r = $send('service/firmware.php', $numericIdentity + [
+    'firmware' => base64_encode((string)$numericReport), 'maintenance_status' => 'metadata-verified'
+], $tls);
+$t->check('numeric readback fixture posts the original triplet', $r['status'] === 200);
+$numericGrant = $numericIdentity + [
+    'action' => 'grant', 'file' => $cab, 'sha256' => $digest, 'version' => $numericTarget,
+    'device' => str_repeat('a', 40), 'delivery' => 'nvram',
+];
+$t->check('numeric readback fixture gets one native grant', $cache($numericGrant)['status'] === 204);
+$r = $bootReadback($numericMac);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $numericProof);
+$numericVerifier = ['mac' => $numericMac, 'fogtoken' => $numericProof[1] ?? ''];
+$t->check('numeric readback fixture resumes the same task',
+    false !== strpos($r['body'], 'fwnvramtask=' . $numericTask)
+    && $numericVerifier['fogtoken'] !== $numericIdentity['fogtoken']);
+$rawReadback = $deviceReport('65588', [], ['VersionFormat' => 'number', 'Plugin' => 'uefi_capsule']);
+$r = $readback($numericVerifier, $rawReadback);
+$numericState = $pdo->query("SELECT taskStateID FROM tasks WHERE taskID = $numericTask")->fetchColumn();
+$t->check('recorded raw version completes the authenticated task without a second write' . $show($r),
+    $r['status'] === 200 && (int)$numericState === 4);
+
+// A Dell BIOS reports its raw number too. The dell-bios format of the scan
+// before the write tells the installed 1.15.2 (69378) from the old 1.15.1.
+$pdo->prepare(
+    'INSERT INTO firmwareDecision (fdGuid, fdVersion, fdCab, fdSha256, fdState) '
+    . "VALUES (?, '1.15.2', ?, ?, 'approved')"
+)->execute([$guid, $cab, $digest]);
+$dellReport = base64_encode((string)json_encode(['Devices' => [[
+    'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Plugin' => 'uefi_capsule',
+    'Version' => '1.15.1', 'VersionFormat' => 'dell-bios', 'Guid' => [$guid],
+    'Releases' => [['Version' => '1.15.2', 'FogCab' => $cab, 'FogSha256' => $digest]]
+]]]));
+foreach (['02:00:00:00:24:0c' => ['69378', 4], '02:00:00:00:24:0d' => ['69377', 6]] as $dellMac => [$raw, $state]) {
+    $r = $menu($dellMac, 'update', 'updater', $tls);
+    preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $dellProof);
+    $dell = ['mac' => $dellMac, 'fogtoken' => $dellProof[1] ?? ''];
+    $send('service/Pre_Stage1.php', $dell, $tls);
+    $send('service/firmware.php', $dell + ['firmware' => $dellReport, 'maintenance_status' => 'metadata-verified'], $tls);
+    $granted = $cache($dell + [
+        'action' => 'grant', 'file' => $cab, 'sha256' => $digest, 'version' => '1.15.2',
+        'device' => str_repeat('a', 40), 'delivery' => 'nvram',
+    ])['status'];
+    $r = $bootReadback($dellMac);
+    preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $dellProof);
+    $r = $readback(
+        ['mac' => $dellMac, 'fogtoken' => $dellProof[1] ?? ''],
+        $deviceReport($raw, [], ['VersionFormat' => 'number', 'Plugin' => 'uefi_capsule'])
+    );
+    $ended = (int)$pdo->query("SELECT taskStateID FROM tasks WHERE taskMAC = '$dellMac'")->fetchColumn();
+    $t->check("a dell-bios update to 1.15.2 that reports $raw ends {$states[$state]}, got $ended" . $show($r),
+        $granted === 204 && $r['status'] === 200 && $ended === $state);
+}
+
+/*
+ * The check boot of an update sends its warnings to taskerror.php. Its proof
+ * may add a warning to the log of its own task, and nothing else.
+ */
+$warned = [];
+foreach (['a' => '02:00:00:00:24:0e', 'b' => '02:00:00:00:24:0f'] as $name => $address) {
+    $r = $menu($address, 'update', 'updater', $tls);
+    preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $m);
+    $who = ['mac' => $address, 'fogtoken' => $m[1] ?? ''];
+    $send('service/Pre_Stage1.php', $who, $tls);
+    $send('service/firmware.php', $who + ['firmware' => $dellReport, 'maintenance_status' => 'metadata-verified'], $tls);
+    $granted = $cache($who + [
+        'action' => 'grant', 'file' => $cab, 'sha256' => $digest, 'version' => '1.15.2',
+        'device' => str_repeat('a', 40), 'delivery' => 'nvram',
+    ])['status'];
+    $t->check("warning fixture $name owns a write grant", $granted === 204);
+    $warned[$name] = ['update' => $who,
+        'task' => (int)$pdo->query("SELECT taskID FROM tasks WHERE taskMAC = '$address'")->fetchColumn()];
+}
+$warnTask = $warned['a']['task'];
+// All the report rows, and the state of both tasks.
+$reports = static function () use ($pdo, $warned): string {
+    $ids = $warned['a']['task'] . ', ' . $warned['b']['task'];
+    return (string)json_encode([
+        $pdo->query("SELECT taskID, logType, logText FROM taskLog WHERE logType IN ('error', 'warning') ORDER BY id")
+            ->fetchAll(\PDO::FETCH_NUM),
+        $pdo->query("SELECT taskID, taskStateID, taskMaintenanceMode, taskTokenHash FROM tasks WHERE taskID IN ($ids) ORDER BY taskID")
+            ->fetchAll(\PDO::FETCH_NUM),
+    ]);
+};
+$say = static function (array $who, array $fields = [], array $env = []) use ($send, $tls): array {
+    return $send('service/taskerror.php', $who + $fields + ['type' => 'warning', 'text' => 'check boot line'], $env + $tls);
+};
+$refused = static function (
+    string $name,
+    array $who,
+    array $fields = [],
+    array $env = [],
+    string $answer = 'No Active Task found for Host'
+) use (
+    $t,
+    $say,
+    $reports,
+    $show
+): void {
+    $before = $reports();
+    $r = $say($who, $fields, $env);
+    $t->check("$name writes nothing" . $show($r), $before === $reports());
+    $t->check("$name is refused" . $show($r), '##' === trim($r['body']) && false !== strpos($r['log'], $answer));
+};
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '0']);
+$refused('a warning with an update proof while updates are off', $warned['a']['update']);
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
+foreach (array_keys($warned) as $name) {
+    $r = $bootReadback($warned[$name]['update']['mac']);
+    preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $m);
+    $warned[$name]['verify'] = ['mac' => $warned[$name]['update']['mac'], 'fogtoken' => $m[1] ?? ''];
+}
+$checkBoot = $warned['a']['verify'];
+$refused('a check boot warning on a storage node', $checkBoot, [], ['MAINTENANCE_NODE' => '1']);
+$refused('an error with the check boot proof', $checkBoot, ['type' => 'error']);
+$refused('a report with no type and the check boot proof', $checkBoot, ['type' => '']);
+$refused('a report with an unknown type and the check boot proof', $checkBoot, ['type' => 'state']);
+$refused('a warning with a wrong proof', ['fogtoken' => str_repeat('0', 64)] + $checkBoot);
+$refused('a warning with no proof', ['mac' => $checkBoot['mac']], [], [], 'boot proof is missing or invalid');
+// The lookup of the check boot fails: the machine gets the first refusal.
+$pdo->exec('ALTER TABLE tasks RENAME COLUMN taskStateChangedTime TO hiddenTime');
+$refused('a warning while its lookup fails', $checkBoot);
+$pdo->exec('ALTER TABLE tasks RENAME COLUMN hiddenTime TO taskStateChangedTime');
+$refused('a warning with the replaced update proof', $warned['a']['update']);
+$refused('a warning with the proof of another task', ['fogtoken' => $warned['b']['verify']['fogtoken']] + $checkBoot);
+$refused('a warning over HTTP', $checkBoot, [], ['MAINTENANCE_TLS' => '0']);
+$deadline = $pdo->query("SELECT taskMaintenanceDeadline FROM tasks WHERE taskID = $warnTask")->fetchColumn();
+$pdo->exec("UPDATE tasks SET taskMaintenanceDeadline = '2000-01-07' WHERE taskID = $warnTask");
+$refused('a warning with an expired proof', $checkBoot);
+$pdo->exec("UPDATE tasks SET taskMaintenanceDeadline = '$deadline' WHERE taskID = $warnTask");
+$warnState = (int)$pdo->query("SELECT taskStateID FROM tasks WHERE taskID = $warnTask")->fetchColumn();
+$pdo->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = $warnTask");
+$refused('a warning for a canceled task', $checkBoot);
+$pdo->exec("UPDATE tasks SET taskStateID = $warnState WHERE taskID = $warnTask");
+
+$before = json_decode($reports(), true);
+$r = $say($checkBoot);
+$after = json_decode($reports(), true);
+$t->check('a check boot warning lands in the log of its own task and changes no task' . $show($r),
+    '##' === trim($r['body']) && $after[1] === $before[1]
+    && array_slice($after[0], count($before[0])) == [[$warnTask, 'warning', 'check boot line']]);
+$r = $readback($checkBoot, $deviceReport('1.15.2'));
+$t->check('the readback still completes the task after its warning' . $show($r), $r['status'] === 200
+    && 1 === $count('tasks', "taskID = $warnTask AND taskStateID = 4 AND taskMaintenanceResult IS NOT NULL"));
+$refused('a warning after the result is recorded', $checkBoot);
+
+/*
+ * FOS had an update, or could not find out, and wrote nothing: it sends
+ * unwritten=refused, and the task fails. Anything else completes, as before.
+ */
+$checkout = static function (array $who, array $fields = []) use ($send, $tls): array {
+    return $send('service/Post_Wipe.php', $who + $fields, $tls);
+};
+$start = static function (string $address, string $mode = 'update') use ($menu, $send, $tls): array {
+    $r = $menu($address, $mode, 'update' === $mode ? 'updater' : 'tech', $tls);
+    preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $m);
+    $who = ['mac' => $address, 'fogtoken' => $m[1] ?? ''];
+    $send('service/Pre_Stage1.php', $who, $tls);
+    return $who;
+};
+// The task, its state rows, its webhook events and its audit rows.
+$ending = static function (string $address) use ($pdo): array {
+    $task = (int)$pdo->query("SELECT taskID FROM tasks WHERE taskMAC = '$address' ORDER BY taskID DESC LIMIT 1")->fetchColumn();
+    $all = static function (string $sql) use ($pdo): array {
+        return $pdo->query($sql)->fetchAll(\PDO::FETCH_COLUMN);
+    };
+    return [
+        'state' => array_map('intval', $all("SELECT taskStateID FROM tasks WHERE taskID = $task")),
+        'log' => array_map('intval', $all(
+            "SELECT taskStateID FROM taskLog WHERE taskID = $task AND logType = 'state' AND taskStateID IN (4, 6)"
+        )),
+        'events' => $all("SELECT wevWireName FROM webhookEvents WHERE wevTaskID = $task ORDER BY wevID"),
+        'audit' => $all("SELECT alType FROM auditLog WHERE alText = '$address $task' ORDER BY alID"),
+        'row' => $all("SELECT CONCAT_WS('|', taskMaintenanceMode, taskTokenHash, taskStateChangedTime) FROM tasks WHERE taskID = $task"),
+    ];
+};
+$is = static function (array $end, int $state, string $event, string $audit): bool {
+    return [$state] === $end['state'] && [$state] === $end['log'] && [$event] === $end['events']
+        && ["firmware.maintenance.$audit"] === $end['audit'];
+};
+$noWrite = '02:00:00:00:24:10';
+$who = $start($noWrite);
+$say($who, ['text' => 'this model is not tested']);
+$r = $checkout($who, ['unwritten' => 'refused']);
+$first = $ending($noWrite);
+$t->check('a refused update ends as Failed, with one failed event and its audit row' . $show($r),
+    '##' === trim($r['body']) && $is($first, 6, 'task.failed', 'refused-before-write'));
+$t->check('the reason of the refusal is a warning in the log of the failed task',
+    1 === $count('taskLog', "logType = 'warning' AND logText = 'this model is not tested' "
+        . "AND taskID = (SELECT taskID FROM tasks WHERE taskMAC = '$noWrite')"));
+$r = $checkout($who, ['unwritten' => 'refused']);
+$t->check('a repeated refusal is acknowledged and changes nothing' . $show($r),
+    200 === $r['status'] && '##' === trim($r['body']) && $first === $ending($noWrite));
+$r = $checkout($who);
+$t->check('a repeat without the field does not complete the failed task' . $show($r), $first === $ending($noWrite));
+$r = $checkout(['fogtoken' => str_repeat('0', 64)] + $who, ['unwritten' => 'refused']);
+$t->check('a refusal with a wrong proof is not acknowledged' . $show($r),
+    '##' !== trim($r['body']) && $first === $ending($noWrite));
+
+foreach ([
+    '02:00:00:00:24:11' => [],
+    '02:00:00:00:24:12' => ['unwritten' => 'Refused'],
+    '02:00:00:00:24:13' => ['unwritten' => ''],
+    '02:00:00:00:24:14' => ['unwritten' => ['refused']],
+] as $address => $fields) {
+    $who = $start($address);
+    $r = $checkout($who, $fields);
+    $done = $ending($address);
+    $t->check('an update with ' . json_encode($fields) . ' completes' . $show($r),
+        '##' === trim($r['body']) && $is($done, 4, 'task.completed', 'no-write-granted'));
+    $r = $checkout($who, ['unwritten' => 'refused']);
+    $t->check('a later refusal does not change the completed task' . $show($r),
+        '##' === trim($r['body']) && $done === $ending($address));
+}
+$who = $start('02:00:00:00:24:15', 'inventory');
+$r = $checkout($who, ['unwritten' => 'refused']);
+$t->check('the field does not count for an inventory task' . $show($r),
+    '##' === trim($r['body']) && [4] === $ending('02:00:00:00:24:15')['state']);
+
+$grantMac = '02:00:00:00:24:16';
+$who = $start($grantMac);
+$send('service/firmware.php', $who + ['firmware' => $dellReport, 'maintenance_status' => 'metadata-verified'], $tls);
+$granted = $cache($who + [
+    'action' => 'grant', 'file' => $cab, 'sha256' => $digest, 'version' => '1.15.2',
+    'device' => str_repeat('a', 40), 'delivery' => 'nvram',
+])['status'];
+$before = $ending($grantMac);
+$r = $checkout($who, ['unwritten' => 'refused']);
+$t->check('a refusal after a write grant is a conflict' . $show($r),
+    204 === $granted && 409 === $r['status'] && $before === $ending($grantMac));
+$pdo->exec("UPDATE tasks SET taskStateID = 6 WHERE taskMAC = '$grantMac'");
+$before = $ending($grantMac);
+$r = $checkout($who, ['unwritten' => 'refused']);
+$t->check('so is a refusal of a failed task with a write grant' . $show($r),
+    409 === $r['status'] && $before === $ending($grantMac));
+
+// The reservation of a refused update stays as long as that of a completed one.
+$kept = static function (string $address) use ($count): bool {
+    return 1 === $count('hostMAC', "hmMAC = '$address'");
+};
+$errorMac = '02:00:00:00:24:17';
+$send('service/taskerror.php', $start($errorMac) + ['text' => 'fixture'], $tls);
+$send('maintenance-reap', []);
+$t->check('a refused and a completed update keep their reservation, a task with an error does not',
+    $kept($noWrite) && $kept('02:00:00:00:24:11') && !$kept($errorMac));
+$pdo->exec("UPDATE tasks SET taskStateChangedTime = '2000-01-01' WHERE taskMAC IN ('$noWrite', '02:00:00:00:24:11')");
+$send('maintenance-reap', []);
+$t->check('both reservations are released after 24 hours, and the audit row stays',
+    !$kept($noWrite) && !$kept('02:00:00:00:24:11')
+    && 1 === $count('auditLog', "alType = 'firmware.maintenance.refused-before-write'"));
 
 $t->finish();

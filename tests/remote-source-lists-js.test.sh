@@ -103,13 +103,13 @@ const texts = p => p.toasts.map(toast => toast[1]);
     await p.click(7, 'show-' + kind);
     const box = p.box(7, kind);
     same(kind + ': one DataTable with the ID of the server', ['remoteserver-' + kind + '-7', true],
-      [box.find('table').attr('id'), p.$.fn.dataTable.isDataTable(box.find('table')[0])]);
+      [box.find('table[id]').attr('id'), p.$.fn.dataTable.isDataTable(box.find('table[id]')[0])]);
     same(kind + ': no control in a row', 0, box.find('tbody').find('button, input, select').length);
     same(kind + ': the buttons are right after the container', true,
       box.find('.dt-container').next().is('.btn-actionbox[data-select-hint="Select one or more rows first"]'));
     same(kind + ': the button reads Hide', 'Hide source ' + kind, p.btn(7, 'show-' + kind).text());
   }
-  const heads = kind => p.box(7, kind).find('thead th').get().map(th => p.$(th).text());
+  const heads = kind => p.box(7, kind).find('.dt-scroll-head thead th').get().map(th => p.$(th).text());
   same('images: columns', ['Name', 'Generation', 'Size', 'Ready to pull', 'Local copy', 'Auto'], heads('images'));
   same('groups: columns', ['Host group'], heads('groups'));
   same('snapins: columns', ['Name', 'Size', 'SHA-512', 'Local copy'], heads('snapins'));
@@ -452,7 +452,7 @@ const texts = p => p.toasts.map(toast => toast[1]);
     same(kind + ': and its table is gone', 0, p.$.fn.dataTable.tables().length);
     await p.click(7, 'show-' + kind);
     same(kind + ': it opens again with one table and its rows', [1, 1, rows],
-      [p.box(7, kind).find('table').length, p.$.fn.dataTable.tables().length, p.rows(7, kind).length]);
+      [p.box(7, kind).find('table[id]').length, p.$.fn.dataTable.tables().length, p.rows(7, kind).length]);
 
     p.answers[SUBS[kind]] = null;
     await refresh(p, 7, kind);

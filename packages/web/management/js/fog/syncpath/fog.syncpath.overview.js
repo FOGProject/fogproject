@@ -650,81 +650,174 @@
         return;
     }
 
-    var snapshot = null,
-        pending = false,
-        i18n = operations.data('i18n'),
+    // ---------------------------------------------------------------
+    // BACKGROUND OPERATIONS TAB (#4293). The table starts when the tab opens
+    // for the first time, because its list is not cheap to read. All text comes
+    // from PHP in a data attribute.
+    var i18n = operations.data('i18n'),
         feedback = operations.find('[role="status"]'),
-        body = operations.find('tbody'),
-        search = $('#syncpath-operations-search'),
+        operationsTable = $('#syncpath-operations-table'),
+        operationsGrid = null,
+        // Does a read of the list run?
+        reading = false,
         operationType = $('#syncpath-operations-type'),
         statusFilter = $('#syncpath-operations-status');
 
-    function renderOperations() {
-        if (!snapshot) {
-            return;
+    // The texts of Source and Destination. One function, because a disabled
+    // row says so in its source, or in its destination when it has no source.
+    function operationPlaces(row) {
+        var source = [row.source, row.sourceGroup].filter(Boolean),
+            destination = [row.destination].filter(Boolean);
+        if (row.group && row.group !== row.destination) {
+            destination.push(row.group);
         }
-        var term = search.val().trim().toLocaleLowerCase(),
-            operation = operationType.val(),
-            status = statusFilter.val(),
-            fragment = document.createDocumentFragment();
-        snapshot.rows.forEach(function(row) {
-            var metadata = i18n.operations[row.operation],
-                matches = [row.source, row.configuredSource, row.sourceGroup, row.destination, row.group, row.image, row.targetImage].some(function(value) {
-                    return String(value || '').toLocaleLowerCase().indexOf(term) !== -1;
-                });
-            if (!metadata || !matches || (operation && row.operation !== operation)
-                || (status && row.operation + ':' + row.status !== status)) {
-                return;
-            }
-            var tr = document.createElement('tr'),
-                source = [row.source, row.sourceGroup].filter(Boolean),
-                destination = [row.destination].filter(Boolean),
-                image = [row.image, row.targetImage].filter(Boolean).join(' → '),
-                // Raw stored text, set through textContent below, never as HTML.
-                details = [row.sourceError, row.message].filter(Boolean);
-            if (row.group && row.group !== row.destination) {
-                destination.push(row.group);
-            }
-            if (row.configuredSource) {
-                source.push(i18n.configuredSource.replace('%s', function() {
-                    return row.configuredSource;
-                }));
-            }
-            if (row.configuredPool) {
-                destination.push(i18n.configuredPool.replace('%s', function() {
-                    return row.configuredPool;
-                }));
-            }
-            if (row.recordedAt) {
-                details.unshift(i18n.recordedAt.replace('%s', function() {
-                    return row.recordedAt;
-                }));
-            }
-            if (row.enabled === false) {
-                (source.length ? source : destination).push(i18n.disabled);
-            }
-            if (row.unreachableSince) {
-                source.push(i18n.unreachable.replace('%s', function() {
-                    return row.unreachableSince;
-                }));
-            }
-            var values = [
-                metadata.label, source.join(' · '), destination.join(' · '), image,
-                row.sourceGeneration, row.targetGeneration, metadata.states[row.status],
-                row.requested, row.automatic, row.lastAttempt, row.lastSuccess, details.join(' ')
-            ];
-            values.forEach(function(value) {
-                if (typeof value === 'boolean') {
-                    value = value ? i18n.yes : i18n.no;
+        if (row.configuredSource) {
+            source.push(fill(i18n.configuredSource, row.configuredSource));
+        }
+        if (row.configuredPool) {
+            destination.push(fill(i18n.configuredPool, row.configuredPool));
+        }
+        if (row.enabled === false) {
+            (source.length ? source : destination).push(i18n.disabled);
+        }
+        if (row.unreachableSince) {
+            source.push(fill(i18n.unreachable, row.unreachableSince));
+        }
+        return {source: source.join(' · '), destination: destination.join(' · ')};
+    }
+
+    // A column. text(row) is what the cell says, and sort(row) the sort value
+    // when that is not the text. The filter value is escaped too: DataTables
+    // decodes a value with a "&" as HTML before it searches.
+    function operationColumn(field, text, type, sort) {
+        return {
+            data: field,
+            type: type || 'string',
+            render: function(value, kind, row) {
+                if (kind === 'sort' || kind === 'type') {
+                    return (sort || text)(row);
                 }
-                tr.insertCell().textContent = value == null || value === '' ? '—' : value;
-            });
-            fragment.appendChild(tr);
+                return $.escapeHtml(text(row)) || (kind === 'display' ? '—' : '');
+            }
+        };
+    }
+
+    // An empty generation sorts before 0.
+    function operationGeneration(field) {
+        return operationColumn(field, function(row) {
+            return row[field];
+        }, 'num', function(row) {
+            return row[field] === null ? -1 : row[field];
         });
-        var message = !snapshot.rows.length ? i18n.empty
-            : (fragment.childNodes.length ? '' : i18n.noMatches);
-        feedback.text([message, snapshot.truncated ? i18n.truncated : ''].filter(Boolean).join(' '));
-        body.empty().append(fragment);
+    }
+
+    function operationYesNo(field) {
+        return operationColumn(field, function(row) {
+            return row[field] === null ? '' : (row[field] ? i18n.yes : i18n.no);
+        });
+    }
+
+    // A date sorts by the stored value. An empty one is '', before each date.
+    function operationDate(field) {
+        return operationColumn(field, function(row) {
+            return row[field + '__display'];
+        }, 'string', function(row) {
+            return row[field] || '';
+        });
+    }
+
+    // What the table says when it has no row: a key of the text.
+    function operationsSay(settings, key) {
+        settings.oLanguage.sEmptyTable = $.escapeHtml(i18n[key]);
+    }
+
+    function startOperations() {
+        // Scoped to this table by node identity: ext.search is global. It reads
+        // the data of the row, because infinite scroll draws only some rows.
+        $.fn.dataTable.ext.search.push(function(settings, data, dataIndex, row) {
+            var operation = operationType.val(),
+                status = statusFilter.val();
+            if (settings.nTable !== operationsTable[0]) {
+                return true;
+            }
+            return (!operation || row.operation === operation)
+                && (!status || row.operation + ':' + row.status === status);
+        });
+        // Bound first: an answer can come while DataTables starts.
+        operationsTable.on('preXhr.dt', function(e, settings) {
+            var api = new $.fn.dataTable.Api(settings);
+            reading = true;
+            if (!api.data().any()) {
+                operationsSay(settings, 'loading');
+                feedback.text('');
+                api.draw(false);
+            }
+        }).on('xhr.dt', function(e, settings, answer, jqXHR) {
+            // A newer read stopped this one.
+            if (jqXHR.statusText === 'abort') {
+                return true;
+            }
+            reading = false;
+            if (!answer) {
+                operationsSay(settings, 'loadFail');
+                feedback.text('');
+                new $.fn.dataTable.Api(settings).clear().draw();
+                // DataTables then skips its error report. The list reads again
+                // each minute, and a toast for each failure is too much.
+                return true;
+            }
+            // The page has no text for an operation that it did not get.
+            answer.rows = answer.rows.filter(function(row) {
+                return i18n.operations[row.operation];
+            });
+            operationsSay(settings, 'empty');
+            feedback.text(answer.truncated ? i18n.truncated : '');
+        });
+        operationsGrid = operationsTable.registerTable(null, {
+            order: [],
+            select: false,
+            serverSide: false,
+            language: {
+                loadingRecords: $.escapeHtml(i18n.loading),
+                zeroRecords: $.escapeHtml(i18n.noMatches)
+            },
+            ajax: {
+                url: '../management/index.php?node=syncpath&sub=getOverviewBackgroundOperations',
+                type: 'get',
+                timeout: 15000,
+                dataSrc: 'rows'
+            },
+            columns: [
+                operationColumn('operation', function(row) {
+                    return i18n.operations[row.operation].label;
+                }),
+                operationColumn('source', function(row) {
+                    return operationPlaces(row).source;
+                }),
+                operationColumn('destination', function(row) {
+                    return operationPlaces(row).destination;
+                }),
+                operationColumn('image', function(row) {
+                    return [row.image, row.targetImage].filter(Boolean).join(' → ');
+                }),
+                operationGeneration('sourceGeneration'),
+                operationGeneration('targetGeneration'),
+                operationColumn('status', function(row) {
+                    return i18n.operations[row.operation].states[row.status];
+                }),
+                operationYesNo('requested'),
+                operationYesNo('automatic'),
+                operationDate('lastAttempt'),
+                operationDate('lastSuccess'),
+                operationColumn('message', function(row) {
+                    return [
+                        row.recordedAt && fill(i18n.recordedAt, row.recordedAt),
+                        row.sourceError,
+                        row.message
+                    ].filter(Boolean).join(' ');
+                })
+            ]
+        });
     }
 
     function updateStatusOptions() {
@@ -749,35 +842,29 @@
     }
 
     function loadOperations() {
-        if (pending || !document.contains(operations[0]) || !operations.hasClass('active')) {
+        if (reading || !document.contains(operations[0]) || !operations.hasClass('active')) {
             return;
         }
-        pending = true;
-        if (!snapshot) {
-            feedback.text(i18n.loading);
+        // Not only from preXhr: the saved layout loads before the first read.
+        reading = true;
+        if (operationsGrid) {
+            operationsGrid.ajax.reload(null, false);
+        } else {
+            startOperations();
         }
-        $.ajax({
-            url: '../management/index.php?node=syncpath&sub=getOverviewBackgroundOperations',
-            dataType: 'json',
-            timeout: 15000
-        }).done(function(data) {
-            snapshot = data;
-            renderOperations();
-        }).fail(function() {
-            snapshot = null;
-            body.empty();
-            feedback.text(i18n.loadFail);
-        }).always(function() {
-            pending = false;
-        });
+    }
+
+    function filterOperations() {
+        if (operationsGrid) {
+            operationsGrid.draw();
+        }
     }
 
     updateStatusOptions();
-    search.on('input', renderOperations);
-    statusFilter.on('change', renderOperations);
+    statusFilter.on('change', filterOperations);
     operationType.on('change', function() {
         updateStatusOptions();
-        renderOperations();
+        filterOperations();
     });
     $('#syncpath-operations-tab').on('shown.bs.tab', loadOperations);
     setInterval(loadOperations, 60000);
