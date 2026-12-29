@@ -3926,12 +3926,12 @@ final class RouteRead extends FOGBase
      * the generic hostID column keeps ordering by the raw id, because the
      * name is not in its query and naming it would be an unknown column.
      *
-     * Why it is a CONCAT rather than just the name: these grids group their
-     * rows by host, and RowGroup repeats a group header whenever a group's
-     * rows are not contiguous. Two hosts sharing a name would interleave on
-     * the name alone, so the id follows it as a tie-break. The separator is
-     * a space, which sorts below every alphanumeric, so "ab 9" still comes
-     * before "abc 1" -- the name remains the primary key of the sort.
+     * Why it is a CONCAT rather than just the name: these grids sort by
+     * host first, so that the rows of one host stay together. Two hosts
+     * sharing a name would interleave on the name alone, so the id follows
+     * it as a tie-break. The separator is a space, which sorts below every
+     * alphanumeric, so "ab 9" still comes before "abc 1" -- the name
+     * remains the primary key of the sort.
      *
      * @param string $classname The lowercased class being listed.
      *

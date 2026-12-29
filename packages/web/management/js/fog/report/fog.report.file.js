@@ -38,11 +38,6 @@
           order: [
             [3, 'desc']
           ],
-          rowGroup: {
-            dataSrc: function(row) {
-              return moment(row.createdTime, moment.ISO_8601).format(document.documentElement.getAttribute('data-fog-date-format') || 'YYYY-MM-DD');
-            }
-          },
           buttons: reportFileButtons,
           columns: [
             {data: 'path'},
@@ -70,11 +65,6 @@
           order: [
             [1, 'desc']
           ],
-          rowGroup: {
-            dataSrc: function(row) {
-              return moment(row.createdTime, moment.ISO_8601).format(document.documentElement.getAttribute('data-fog-date-format') || 'YYYY-MM-DD');
-            }
-          },
           buttons: reportFileButtons,
           // Every column escapes. A history row records subject labels that
           // came from a machine on the network, and DataTables writes cell
@@ -114,22 +104,16 @@
             {data: 'username', render: $.fn.dataTable.render.text()},
             {data: 'hostLink'},
             {data: 'createdTime', render: $.fn.dataTable.render.text()},
+            // Hidden. It stays so that the saved layouts still fit.
             {data: 'hostname', render: $.fn.dataTable.render.text()}
           ],
           columnDefs: [
-            {
-              orderData: [3],
-              targets: [0]
-            },
             {
               targets: [3],
               visible: false,
               searchable: false
             }
           ],
-          rowGroup: {
-            dataSrc: 'hostLink'
-          },
           rowId: 'id',
           processing: true,
           serverSide: true,
@@ -164,9 +148,6 @@
               targets: [1]
             }
           ],
-          rowGroup: {
-            dataSrc: 'hostLink'
-          },
           rowId: 'id',
           processing: true,
           serverSide: true,
@@ -182,9 +163,8 @@
     case 'product keys':
       // Keys are masked by default (5x5 with the middle three groups
       // bulleted). The reveal button flips this closure flag and redraws;
-      // both the column and the row-group header honor it. The full key is
-      // still present in the JSON payload, so this guards shoulder-surfing,
-      // not a determined viewer.
+      // the column honors it. The full key is still present in the JSON
+      // payload, so this guards shoulder-surfing, not a determined viewer.
       var revealKeys = false;
       var hostTable = $('#hostkeys-table'),
         table = hostTable.registerTable(null, {
@@ -225,14 +205,6 @@
               }
             }
           ],
-          rowGroup: {
-            dataSrc: 'productKey',
-            startRender: function(rows, group) {
-              return revealKeys
-                ? $.escapeHtml(group)
-                : $.escapeHtml($.productKeyMask(group));
-            }
-          },
           rowId: 'id',
           processing: true,
           serverSide: true,
