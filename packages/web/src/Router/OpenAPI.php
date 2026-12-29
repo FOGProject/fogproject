@@ -4232,6 +4232,8 @@ class OpenAPI extends FOGBase
                             . self::_nodeStoreShared($class)
                             . self::_stateEnded($class)
                             . self::_wimPathInUse($class)
+                            // Image::save() refuses it (#3128).
+                            . ('image' === $class ? ' ' . _('Another `path` answers this too while FOG moves the files of the image to another storage pool, and nothing is written.') : '')
                             . self::_adminCheckBusy($class)
                             . self::_duplicateUpdate()
                         )
@@ -4257,6 +4259,8 @@ class OpenAPI extends FOGBase
                 . ('user' === $class ? ' ' . _('The same answer protects the last administrator who can sign in without an identity provider.') : '')
                 // Image::assertNoneChanging() refuses it (#3643).
                 . ('image' === $class ? ' ' . _('While FOG changes the imaging engine of the image (`dataState` is 2), the answer is 409 and nothing is deleted.') : '')
+                // Image::assertNoneMoving() refuses it (#3128).
+                . ('image' === $class ? ' ' . _('While FOG moves the files of the image to another storage pool, the answer is 409 and nothing is deleted.') : '')
                 . self::_takesAwayNote($class),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '

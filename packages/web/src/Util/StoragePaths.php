@@ -1345,6 +1345,56 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * The path of the storage pool that is selected for an image on a node,
+     * when that pool is turned off (#4353). The caller has read the values.
+     *
+     * An external node has no pools of its own, and an image that is being
+     * moved waits for the move.
+     *
+     * @param int|null    $isExternal The external flag of the node.
+     * @param int|null    $isMoving   The moving flag of the assignment, null for none.
+     * @param string|null $path       The path of the pool, null for no pool.
+     * @param int|null    $isEnabled  The switch of the pool, null for no pool.
+     */
+    public static function offPool(?int $isExternal, ?int $isMoving, ?string $path, ?int $isEnabled): ?string
+    {
+        return $isExternal || $isMoving || $isEnabled || '' === (string)$path ? null : $path;
+    }
+
+    /**
+     * The nodes that get no copy of an image, because the storage pool that is
+     * selected there is turned off (#4353). Only the nodes that
+     * ImageReplicationOverview::snapshot() lists as a target count.
+     *
+     * @return array<int, string> node ID => the path of the pool
+     *
+     * @throws \PDOException when the read fails
+     */
+    public static function offPools(int $imageID): array
+    {
+        $rows = self::selections(
+            $imageID,
+            'WHERE n.ngmIsEnabled = 1 AND EXISTS (SELECT 1 FROM images '
+            . 'INNER JOIN imageGroupAssoc ON igaImageID = imageID '
+            . 'WHERE imageID = ? AND igaStorageGroupID = n.ngmGroupID AND imageEnabled = 1 AND imageReplicate = 1 '
+            . 'AND (n.ngmIsMasterNode <> 1 OR n.ngmGroupID <> ' . ImageSource::sourceGroupSubquery('images.imageID') . '))',
+            [$imageID]
+        );
+        $paths = [];
+        foreach ($rows as $row) {
+            $pool = self::selectedPool($row);
+            // The node's own folder with no record has no switch.
+            $path = 'legacy' === $pool
+                ? null
+                : self::offPool($row['isExternal'], $row['moving'], $row[$pool . 'Path'], $row[$pool . 'Enabled']);
+            if (null !== $path) {
+                $paths[(int)$row['nodeID']] = $path;
+            }
+        }
+        return $paths;
+    }
+
+    /**
      * Is there a node, in any storage group, that cannot serve an image now?
      *
      * @param object $image The image that holds the files.
@@ -1517,18 +1567,22 @@ class StoragePaths extends FOGBase
     /**
      * Why a node cannot serve the copy of an image, from what is known now.
      *
-     * Only a pool that is off, or a disk that is not there, is a reason. A
-     * folder of the node itself is judged by its switch only.
+     * Only an image that moves, a pool that is off, or a disk that is not
+     * there, is a reason. A folder of the node itself is judged by the move and
+     * its switch only.
      *
      * @param array<string, mixed> $row A row of selections().
      *
-     * @return string 'off', 'gone' (this machine), 'recorded' (another node),
-     *                or '' when it can serve or nobody knows
+     * @return string 'moving' (#3128), 'off', 'gone' (this machine), 'recorded'
+     *                (another node), or '' when it can serve or nobody knows
      */
     private static function whyNotServed(array $row): string
     {
+        if ((int)$row['moving']) {
+            return 'moving';
+        }
         $pool = self::selectedPool($row);
-        if ('legacy' === $pool || (int)$row['isExternal'] || (int)$row['moving'] || '' === (string)$row[$pool . 'Path']) {
+        if ('legacy' === $pool || (int)$row['isExternal'] || '' === (string)$row[$pool . 'Path']) {
             return '';
         }
         if (!(int)$row[$pool . 'Enabled']) {
@@ -1573,7 +1627,11 @@ class StoragePaths extends FOGBase
     {
         $name = WimEdition::shownName((int)$image->get('id'), (string)$image->get('name'));
         if (!$named) {
-            $texts = [
+            $texts = 'moving' === $why ? [
+                'any' => _('The image %s cannot be deployed now. FOG moves its files to another storage pool, and no other storage node can serve it. Try again when the move is done.'),
+                'host' => _('The image %s cannot be deployed now. FOG moves its files to another storage pool, and no other storage node for this host can serve it. Try again when the move is done.'),
+                'multicast' => _('The image %s cannot be deployed now. FOG moves its files to another storage pool on the storage node that sends the multicast. Try again when the move is done.')
+            ] : [
                 'any' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.'),
                 'host' => _('The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node for this host can serve it.'),
                 'multicast' => _('The image %s cannot be deployed. Its storage pool on the storage node that sends the multicast is turned off, or its disk is not mounted.')
@@ -1582,16 +1640,19 @@ class StoragePaths extends FOGBase
         }
         $texts = [
             'any' => [
+                'moving' => _('The image %1$s cannot be deployed now. FOG moves its files to another storage pool on the storage node %3$s, and no other storage node can serve it. Try again when the move is done.'),
                 'off' => _('The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node can serve it.'),
                 'gone' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node can serve it.'),
                 'recorded' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
             ],
             'host' => [
+                'moving' => _('The image %1$s cannot be deployed now. FOG moves its files to another storage pool on the storage node %3$s, and no other storage node for this host can serve it. Try again when the move is done.'),
                 'off' => _('The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node for this host can serve it.'),
                 'gone' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node for this host can serve it.'),
                 'recorded' => _('The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node for this host can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
             ],
             'multicast' => [
+                'moving' => _('The image %1$s cannot be deployed now. Multicast sends from the storage node %3$s, and FOG moves the files of the image to another storage pool there. Try again when the move is done.'),
                 'off' => _('The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and its storage pool %2$s is turned off.'),
                 'gone' => _('The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and the disk of its storage pool %2$s is not mounted.'),
                 'recorded' => _('The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and the disk of its storage pool %2$s was not mounted at the last check. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again.')
@@ -2687,6 +2748,11 @@ class StoragePaths extends FOGBase
                 . "WHERE idsState IN ('preparing', 'ready') AND " . $archive . ' LIMIT 1',
                 [$poolID],
                 _('A deploy of an archived generation uses this storage pool. Wait until it ends or cancel it.')
+            ],
+            [
+                'SELECT ionImageID FROM imageOnNode WHERE ionPathID = ? AND ionMoving = 1 LIMIT 1 FOR UPDATE',
+                [$poolID],
+                _('FOG moves the files of an image in this storage pool. Turn off the pool when the move is done.')
             ]
         ];
         foreach ($uses as [$sql, $values, $refusal]) {
@@ -2816,8 +2882,10 @@ class StoragePaths extends FOGBase
     /** Minimum free bytes that must remain when a move stages its copy. */
     public static function currentMoveMinimum(int $nodeID, int $poolID): int
     {
-        return (int)self::statement('SELECT snpMinFree FROM storageNodePaths WHERE snpNodeID = ? AND snpID = ?',
-            [$nodeID, $poolID])->fetchColumn();
+        return (int)self::statement(
+            'SELECT snpMinFree FROM storageNodePaths WHERE snpNodeID = ? AND snpID = ?',
+            [$nodeID, $poolID]
+        )->fetchColumn();
     }
 
     /** Change the selected Current binding while keeping admission fenced. */

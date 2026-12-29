@@ -447,14 +447,52 @@ class Image extends FOGController
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
-        $query = self::$DB->link()->prepare('SELECT 1 FROM imageOnNode WHERE ionMoving = 1 AND ionImageID IN ('
-            . implode(',', array_fill(0, count($ids), '?')) . ') LIMIT 1');
+    }
+    /**
+     * Refuses to delete an image while FOG moves its files to another storage
+     * pool (#3128).
+     *
+     * The queued delete would read a place that is not certain. The text names
+     * no image and no storage node.
+     *
+     * @param array $ids the image ids about to be deleted
+     *
+     * @throws \Exception code 409
+     *
+     * @return void
+     */
+    public static function assertNoneMoving(array $ids): void
+    {
+        if (self::_isMoving($ids)) {
+            throw new \Exception(
+                _('FOG moves the files of an image to another storage pool. Wait until the move is done, then delete the image.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+    }
+    /**
+     * Does FOG move the files of one of these images, on any storage node?
+     *
+     * @param array $ids the image ids
+     *
+     * @throws \PDOException when the read fails, so the caller refuses
+     *
+     * @return bool
+     */
+    private static function _isMoving(array $ids): bool
+    {
+        $ids = self::positiveIntIds($ids);
+        if (count($ids) < 1) {
+            return false;
+        }
+        $query = self::$DB->link()->prepare(
+            'SELECT 1 FROM `imageOnNode` WHERE `ionMoving` = 1 AND `ionImageID` IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ') LIMIT 1'
+        );
         $query->execute($ids);
         $moving = $query->fetchColumn();
         $query->closeCursor();
-        if (false !== $moving) {
-            throw new \RuntimeException(_('An image is being moved. Wait until the move is done.'), HTTPResponseCodes::HTTP_CONFLICT);
-        }
+        return false !== $moving;
     }
     /**
      * The fields that a save gives a new or a changed value.
@@ -835,14 +873,12 @@ class Image extends FOGController
                     HTTPResponseCodes::HTTP_CONFLICT
                 );
             }
-            if ((int)$this->get('id') > 0 && !$this->editUntouched('path')) {
-                $query = self::$DB->link()->prepare('SELECT 1 FROM imageOnNode WHERE ionImageID = ? AND ionMoving = 1 LIMIT 1');
-                $query->execute([(int)$this->get('id')]);
-                $moving = $query->fetchColumn();
-                $query->closeCursor();
-                if (false !== $moving) {
-                    throw new \RuntimeException(_('The image path cannot change while the image is being moved.'), HTTPResponseCodes::HTTP_CONFLICT);
-                }
+            // A move copies the files of the stored path (#3128).
+            if (!$this->editUntouched('path') && self::_isMoving([$this->get('id')])) {
+                throw new \InvalidArgumentException(
+                    _('FOG moves the files of this image to another storage pool. Change the path when the move is done.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
             }
             // The path reaches the lftp script too: no control character.
             if (SyncPathRules::hasControlChar($path)) {

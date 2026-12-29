@@ -2819,7 +2819,8 @@ class ImageManagement extends FOGPage
      * The rows of ImageIntegrity::rows() for the Integrity tab. A node that
      * the newest copy of the image waits for has the text 'wait' (#4190). So
      * has one that FOG refuses to copy to, while its row shows the result of
-     * a check that found problems (#4338).
+     * a check that found problems (#4338). A storage pool that is turned off
+     * comes before both, unless the node has the current copy (#4353).
      *
      * @param int $imageID the image
      *
@@ -2844,9 +2845,22 @@ class ImageManagement extends FOGPage
             self::logFault('Integrity tab: ' . $e->getMessage());
             $waits = [];
         }
+        try {
+            $offPools = StoragePaths::offPools($imageID);
+        } catch (\Throwable $e) {
+            self::logFault('Integrity tab: ' . $e->getMessage());
+            $offPools = [];
+        }
         foreach ($rows as &$row) {
-            $wait = $waits[(int)$row['nodeID']] ?? null;
-            if (null !== $wait) {
+            $nodeID = (int)$row['nodeID'];
+            $wait = $waits[$nodeID] ?? null;
+            if (isset($offPools[$nodeID])
+                && !in_array($row['state'] ?? null, [ImageIntegrity::VERIFIED, ImageIntegrity::EXPIRED], true)
+            ) {
+                $row['wait'] = StoragePaths::canName($nodeID)
+                    ? sprintf(_('The storage pool %s is turned off.'), $offPools[$nodeID])
+                    : _('The storage pool of the image is turned off.');
+            } elseif (null !== $wait) {
                 $row['wait'] = sprintf(
                     null === $wait['refusal']
                         ? _('Waits for the newest copy since %1$s: %2$s')

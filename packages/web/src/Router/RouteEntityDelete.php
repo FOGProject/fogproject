@@ -1165,6 +1165,8 @@ final class RouteEntityDelete extends FOGBase
             'image' => static function (array $ids) {
                 // An image that FOG changes to the other engine stays (#3643).
                 Image::assertNoneChanging($ids);
+                // So does an image that FOG moves to another pool (#3128).
+                Image::assertNoneMoving($ids);
                 self::assertNoneProtected('image', $ids);
                 // An image that holds the WIM file of others stays (#3571),
                 // unless this delete removes those too (#3730). The foreign

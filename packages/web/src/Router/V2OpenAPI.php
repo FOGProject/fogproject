@@ -487,10 +487,16 @@ final class V2OpenAPI extends FOGBase
         if (null !== $live) {
             $operation['description'] = $live['description'];
         }
-        // Image::assertNoneChanging() refuses it (#3643).
+        // Image::assertNoneChanging() (#3643) and assertNoneMoving() (#3128)
+        // refuse it.
         if ('delete' === $op && 'image' === $class) {
             $operation['description'] = 'While FOG changes the imaging engine of the image (`dataState` is 2), '
-                . 'the answer is a 409 and nothing is deleted.';
+                . 'or moves its files to another storage pool, the answer is a 409 and nothing is deleted.';
+        }
+        // Image::save() refuses it (#3128).
+        if ('image' === $class && in_array($op, ['replace', 'patch'], true)) {
+            $operation['description'] = 'While FOG moves the files of the image to another storage pool, '
+                . 'another `path` answers a 409 and nothing is written.';
         }
         if ('startTask' === $op
             || (in_array($class, ['task', 'scheduledtask'], true) && in_array($op, ['create', 'replace', 'patch'], true))
@@ -527,6 +533,12 @@ final class V2OpenAPI extends FOGBase
                     'description' => 'Request ordered Snapin references after the host export advertises snapinAssignments. '
                         . 'The same token must be allowed to pull every assigned Snapin: one that it may not pull omits the '
                         . 'list of that host. The page then also holds the hosts that this server bound to another server.',
+                ];
+                $parameters[] = [
+                    'name' => 'hostSettings', 'in' => 'query',
+                    'schema' => ['$ref' => '#/components/schemas/PeerHostSettingsVersion'],
+                    'description' => 'Request the deployment settings of each host on each page after the host export '
+                        . 'advertises hostSettings. A host that another server owns has none.',
                 ];
             }
             if ('inventory' === $class) {
@@ -2186,6 +2198,18 @@ final class V2OpenAPI extends FOGBase
                 'nullable' => true,
                 'description' => 'null means the host explicitly has no image assignment.',
             ];
+            $schemas['PeerHostSettingsVersion'] = ['type' => 'integer', 'enum' => [1]];
+            $schemas[$record . 'Page']['properties']['hostSettings'] = [
+                '$ref' => '#/components/schemas/PeerHostSettingsVersion',
+            ];
+            $settings = array_keys(V2PeerExport::hostSettingsFields());
+            $schemas['PeerExportHostSettings'] = self::_object(
+                array_fill_keys($settings, ['type' => 'string']),
+                $settings
+            ) + [
+                'description' => 'The deployment settings of the host. An empty string means that the setting is not set.',
+            ];
+            $schemas[$record]['properties']['settings'] = ['$ref' => '#/components/schemas/PeerExportHostSettings'];
             $schemas['PeerSnapinAssignmentVersion'] = ['type' => 'integer', 'enum' => [1]];
             $schemas[$record . 'Page']['properties']['snapinAssignments'] = [
                 '$ref' => '#/components/schemas/PeerSnapinAssignmentVersion',

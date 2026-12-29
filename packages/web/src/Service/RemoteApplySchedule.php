@@ -169,6 +169,9 @@ final class RemoteApplySchedule extends FOGBase
         if (!empty($config['snapinAssignments']) && !$config['hosts']) {
             throw new \RuntimeException(_('Select hosts to apply Snapin assignments.'), 400);
         }
+        if (!empty($config['hostSettings']) && !$config['hosts']) {
+            throw new \RuntimeException(_('Select hosts to apply host deployment settings.'), 400);
+        }
         foreach ($config['groupIds'] as $group) {
             if (!is_int($group) || $group < 1 || $group > 2147483647) {
                 throw new \RuntimeException(_('Enter valid source group IDs.'), 400);
@@ -239,6 +242,7 @@ final class RemoteApplySchedule extends FOGBase
             'interval' => $config['interval'] ?? self::DEFAULT_MINUTES,
             'hosts' => $config['hosts'] ?? true, 'groups' => $config['groups'] ?? true,
             'imageAssignments' => $config['imageAssignments'] ?? false,
+            'hostSettings' => $config['hostSettings'] ?? false,
             'snapinAssignments' => $config['snapinAssignments'] ?? false,
             'groupIds' => $config['groupIds'] ?? [],
             'site' => $config['site'] ?? 0, 'next' => (int)$row['rasEnabled'] ? (int)$row['rasNext'] : 0,
@@ -324,7 +328,8 @@ final class RemoteApplySchedule extends FOGBase
                 $read,
                 $config['server'],
                 RemoteApply::FETCH_SECONDS,
-                !empty($config['imageAssignments'])
+                !empty($config['imageAssignments']),
+                !empty($config['hostSettings'])
             );
             $snapins = !empty($config['snapinAssignments']) ? self::snapins($read, $snapshot, $config) : null;
             RemoteApply::apply(
@@ -545,7 +550,8 @@ final class RemoteApplySchedule extends FOGBase
             'pending' => count($result['pending']), 'missing' => count($result['missing']),
             // Stored and shown, but nothing to review here.
             'unshared' => $result['unshared'],
-            'imageAssignmentsUnsupported' => !empty($result['imageAssignmentsUnsupported'])]
+            'imageAssignmentsUnsupported' => !empty($result['imageAssignmentsUnsupported']),
+            'hostSettingsUnsupported' => !empty($result['hostSettingsUnsupported'])]
             + array_intersect_key($result, array_flip(['snapinChanges', 'snapinPending', 'snapinWithheld', 'snapinAssignmentsUnsupported']));
         $changed = $counts['created'] + $counts['updated'] + $visibilityChanges;
         if ($changed) {

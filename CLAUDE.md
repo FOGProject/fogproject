@@ -919,6 +919,20 @@ the Copy button. A page never writes `<pre><code>` by hand
 A click anywhere on a row selects it. Never add a checkbox column. A row that
 opens something has an arrow for it.
 
+**An action on a row is never a button in the row.** It is one button below the
+list, for the selected rows (see **Button color and alignment**). These stay in a
+row: a link that opens something, the arrows that change an order, the pencil that
+edits a cell, and a retry that belongs to one failed run.
+
+- For a list that the server prints, pass `true` as the fourth parameter of
+  `listTable()`, only for a user who may do the action. Put the data of a row on
+  its `<tr>` with `self::dataAttributes()`, and `self::actionBox()` directly after
+  the table.
+- `$.registerRowActions()` turns the buttons on and off, with their hints. It
+  leaves out a selected row that a search hides.
+- `$.postForRows()` sends one request for each row, one after another, and shows
+  one message at the end. Its texts come from `self::runTexts()`.
+
 ### Create-and-associate on association tabs
 
 Any tab that associates a thing should also let you *create* that thing without

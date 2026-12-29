@@ -58,8 +58,8 @@ const compare = bound => {
     )($('panel'), {review: 'r', source: side, local: side, warning: true, bound: bound});
     return seen;
 };
-const conflict = (local, imageAssignments = false, fields = ['mac']) => {
-    const {$, seen} = page(imageAssignments ? ['.remoteserver-apply-images'] : []);
+const conflict = (local, imageAssignments = false, fields = ['mac'], checked = []) => {
+    const {$, seen} = page(imageAssignments ? ['.remoteserver-apply-images'] : checked);
     const item = Object.assign({type: 'host', id: 928, fields: fields}, local ? {local: {id: local, name: 'x'}} : {});
     new Function('$', 't', 'post', 'root', 'refreshSchedule', cut('  function applyExport(', '\n  }\n')
         + cut("  root.on('click', '.remoteserver-review-host'", '\n  });\n') + '; return applyExport;')(
@@ -72,9 +72,9 @@ const conflict = (local, imageAssignments = false, fields = ['mac']) => {
     if (/remoteserver-review-host/.test(seen.html)) { seen.click['.remoteserver-review-host'].call('link'); }
     return seen;
 };
-const card = summary => new Function('$', 't', 'e', cut('  function scheduleSection(s) {', '\n  }\n')
+const card = (summary, config = {}) => new Function('$', 't', 'e', cut('  function scheduleSection(s) {', '\n  }\n')
     + '; return scheduleSection;')(page().$, key => key === 'apply-sites' ? '[]' : key, String)(
-    {schedule: {status: 'success', ready: true, groupIds: [], summary: summary}});
+    {schedule: Object.assign({status: 'success', ready: true, groupIds: [], summary: summary}, config)});
 const pair = compare(false), bound = compare(true), known = conflict(11, true), hidden = conflict(0);
 Object.assign(checks, {
     'an unbound pair can be bound': /remoteserver-bind-host/.test(pair.html) && !pair.text.includes('hosts-bound'),
@@ -92,6 +92,17 @@ Object.assign(checks, {
         /schedule-images-unsupported/.test(card({imageAssignmentsUnsupported: true}))
         && !/schedule-images-unsupported/.test(card({imageAssignmentsUnsupported: false})),
     'manual Apply sends image assignments only when selected': known.apply.imageAssignments === '1' && hidden.apply.imageAssignments === '',
+    'a host settings conflict has no Compare hosts link':
+        !/remoteserver-review-host/.test(conflict(0, false, ['settings.kernelArgs']).html),
+    'the schedule card says when the source cannot share host settings':
+        /schedule-settings-unsupported/.test(card({hostSettingsUnsupported: true}))
+        && !/schedule-settings-unsupported/.test(card({hostSettingsUnsupported: false})),
+    'the schedule card has the host settings box, not ticked until it is stored':
+        /name="hostSettings" value="1">/.test(card({})) && /apply-host-settings-help/.test(card({}))
+        && /name="hostSettings" value="1" checked>/.test(card({}, {hostSettings: true})),
+    'manual Apply sends host settings only when selected':
+        conflict(0, false, ['mac'], ['.remoteserver-apply-host-settings']).apply.hostSettings === '1'
+        && hidden.apply.hostSettings === '',
 });
 const failed = Object.keys(checks).filter(name => !checks[name]);
 failed.forEach(name => console.log('FAIL: ' + name));
