@@ -2100,6 +2100,15 @@ return [
                 'sptExpires' => 'datetime NOT NULL',
             ],
         ],
+        'remotePrinters' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `remotePrinters` ( `rprPeerID` int(11) NOT NULL, `rprSourceServer` char(32) NOT NULL, `rprSourceID` int(11) NOT NULL, `rprLocalID` int(11) NOT NULL, PRIMARY KEY (`rprPeerID`,`rprSourceServer`,`rprSourceID`), KEY `fk_remotePrinters_rprLocalID` (`rprLocalID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'rprPeerID' => 'int(11) NOT NULL',
+                'rprSourceServer' => 'char(32) NOT NULL',
+                'rprSourceID' => 'int(11) NOT NULL',
+                'rprLocalID' => 'int(11) NOT NULL',
+            ],
+        ],
         'remoteSnapins' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `remoteSnapins` ( `rspID` int(11) NOT NULL AUTO_INCREMENT, `rspServerID` int(11) NOT NULL, `rspSourceID` int(11) NOT NULL, `rspLocalID` int(11) DEFAULT NULL, `rspSourceName` varchar(255) NOT NULL DEFAULT \'\', `rspHash` char(128) NOT NULL DEFAULT \'\', `rspSize` bigint(20) NOT NULL DEFAULT 0, `rspUserID` int(11) NOT NULL, `rspGroupID` int(11) NOT NULL, `rspSettings` text DEFAULT NULL, `rspState` varchar(16) NOT NULL DEFAULT \'failed\', `rspMessage` varchar(255) NOT NULL DEFAULT \'\', PRIMARY KEY (`rspID`), UNIQUE KEY `rspPairSource` (`rspServerID`,`rspSourceID`), UNIQUE KEY `rspLocalID` (`rspLocalID`), KEY `rspState` (`rspState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

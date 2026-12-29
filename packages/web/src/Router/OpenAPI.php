@@ -5011,6 +5011,7 @@ class OpenAPI extends FOGBase
             'imagetransfergrant' => 'Grant',
             'snapintransferlist' => 'List',
             'snapintransfergrant' => 'Grant',
+            'printercataloglist' => 'List',
             'peerversioninformation' => 'GetVersions',
             'peerfirmwarecache' => 'GetFirmwareCache',
             'peersharedsettings' => 'GetSharedSettings',
@@ -5098,6 +5099,7 @@ class OpenAPI extends FOGBase
             'imagetransfergrant' => 'Imagetransfer',
             'snapintransferlist' => 'Snapintransfer',
             'snapintransfergrant' => 'Snapintransfer',
+            'printercataloglist' => 'Printercatalog',
             'peerversioninformation' => 'Imagetransfer',
             'peerfirmwarecache' => 'Imagetransfer',
             'peersharedsettings' => 'Imagetransfer',
@@ -10034,7 +10036,7 @@ class OpenAPI extends FOGBase
                 'post' => self::_pluginInstallOp()
             ]
         ] + self::_webhookPaths() + self::_imageTransferPaths() + self::_snapinTransferPaths()
-            + self::_storagePoolPaths();
+            + self::_storagePoolPaths() + self::_printerCatalogPaths();
     }
 
     /**
@@ -10285,6 +10287,51 @@ class OpenAPI extends FOGBase
                     ]
                 ]
             ]
+        ];
+    }
+
+    /** @return array Paths of the read-only Remote FOG printer catalog. */
+    private static function _printerCatalogPaths()
+    {
+        if (!self::$_v1) {
+            return [];
+        }
+        return [
+            '/printercatalog' => ['get' => self::_op(
+                '', 'printercataloglist', _('List printers for remote mapping'),
+                _('Requires HTTPS and an explicit printercatalog.export bearer scope. File paths and local connection settings are omitted.'),
+                ['200' => [
+                    'description' => _('The source identity, visible printers and the next cursor.'),
+                    'content' => ['application/json' => ['schema' => [
+                        'type' => 'object',
+                        'required' => ['serverId', 'data', 'next'],
+                        'properties' => [
+                            'serverId' => ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$'],
+                            'next' => ['type' => 'integer', 'nullable' => true],
+                            'data' => ['type' => 'array', 'items' => [
+                                'type' => 'object',
+                                'additionalProperties' => false,
+                                'required' => ['id', 'name', 'type', 'hasDriver', 'hasConfig'],
+                                'properties' => [
+                                    'id' => ['type' => 'integer', 'minimum' => 1],
+                                    'name' => ['type' => 'string'],
+                                    'type' => ['type' => 'string', 'enum' => \FOG\Items\Printer::TYPES],
+                                    'hasDriver' => ['type' => 'boolean'],
+                                    'hasConfig' => ['type' => 'boolean'],
+                                ],
+                            ]],
+                        ],
+                    ]]],
+                ]] + self::_errorResponse('400', _('Invalid printer, cursor or limit.'))
+                    + self::_errorResponse('401', _('A Bearer API token is required.'))
+                    + self::_errorResponse('403', _('HTTPS and explicit printer catalog permission are required.'))
+                    + self::_errorResponse('503', _('The catalog is temporarily unavailable.')),
+                [
+                    ['name' => 'printer', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1]],
+                    ['name' => 'after', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1]],
+                    ['name' => 'limit', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100]],
+                ]
+            )],
         ];
     }
 

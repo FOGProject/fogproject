@@ -508,17 +508,7 @@ class PrinterManagement extends FOGPage
      */
     private function _normalizePrinterType($config)
     {
-        switch (strtolower((string)$config)) {
-            case 'local':
-                return 'Local';
-            case 'cups':
-                return 'Cups';
-            case 'iprint':
-                return 'iPrint';
-            case 'network':
-                return 'Network';
-        }
-        throw new \Exception(_('Please select a valid printer type.'));
+        return Printer::normalizeType((string)$config);
     }
     /**
      * Applies the default RAW port (9100) for port-based printer types when
@@ -531,10 +521,7 @@ class PrinterManagement extends FOGPage
      */
     private function _defaultPrinterPort($printertype, $port)
     {
-        if ($port === '' && in_array($printertype, ['Local', 'iPrint'], true)) {
-            return '9100';
-        }
-        return $port;
+        return Printer::defaultPort($printertype, $port);
     }
     /**
      * Forms for creating a new printer.

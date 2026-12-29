@@ -208,6 +208,8 @@ $storageRequired = [
     // RemoteApply always persists the confirmed identity and both comparison
     // baselines. A binding without them cannot distinguish concurrent changes.
     'remoteapplypeers' => ['rapserverid' => true],
+    // A printer mapping always names the confirmed source identity and ID.
+    'remoteprinters' => ['rprsourceserver' => true, 'rprsourceid' => true],
     'remoteapplyobjects' => [
         'raoserverid' => true, 'raotype' => true, 'raoseen' => true, 'raoapplied' => true,
     ],

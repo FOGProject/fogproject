@@ -39,6 +39,7 @@ use FOG\Service\RemoteHostSnapinApply;
 use FOG\Service\RemoteSnapinSource;
 use FOG\Service\RemoteApply;
 use FOG\Service\RemoteApplySchedule;
+use FOG\Service\RemotePrinterCatalog;
 use FOG\Service\RemotePull;
 use FOG\Service\RemoteSnapinPick;
 use FOG\Util\ImageChunker;
@@ -307,6 +308,25 @@ class RemoteServerManagement extends FOGPage
                     'may-pick-snapin' => self::mayPost('remoteserver', 'picksnapin')
                         && Authorization::can('snapin.create') ? '1' : '',
                     'show-snapins' => _('Show source snapins'),
+                    'may-map-printer' => self::mayPost('remoteserver', 'mapremoteprinter')
+                        && Authorization::can('printer.view') ? '1' : '',
+                    'may-create-printer' => Authorization::can('printer.create') ? '1' : '',
+                    'show-printers' => _('Show source printers'),
+                    'map-printer' => _('Map printer'),
+                    'local-printer' => _('Local printer'),
+                    'create-local-printer' => _('Create a local printer'),
+                    'no-source-printers' => _('The source has no visible printers.'),
+                    'source-driver-set' => _('Source driver path is set'),
+                    'source-config-set' => _('Source configuration path is set'),
+                    'printer-mapping-hidden' => _('Mapped to an unavailable local printer'),
+                    'printer-name' => _('Local name'),
+                    'printer-type' => _('Printer type'),
+                    'printer-address' => _('Local IP address or hostname'),
+                    'printer-port' => _('Local port'),
+                    'printer-model' => _('Local model'),
+                    'printer-driver' => _('Local driver file path'),
+                    'printer-config' => _('Local configuration file path'),
+                    'printer-uri' => _('Local printer URI'),
                     'pick-snapin' => _('Pick snapin'),
                     'snapin-file' => _('Local file name'),
                     'snapin-kind' => _('Snapin type'),
@@ -1054,6 +1074,83 @@ class RemoteServerManagement extends FOGPage
         } catch (\Exception $e) {
             self::sendFail($e, _('Source Images Fail'));
         }
+    }
+
+    public function getRemotePrinters()
+    {
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        try {
+            Authorization::assertPermission('remoteserver.edit');
+            $local = RemotePrinterCatalog::localPrinters();
+            $id = (int)self::requestParam('id', 0);
+            $after = max(0, (int)self::requestParam('after', 0));
+            $row = self::_serverRow($id);
+            $page = self::_printerCatalog($row, $after);
+            self::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode($page + [
+                'local' => $local,
+                'links' => RemotePrinterCatalog::links($id, $page['serverId'], $page['data']),
+            ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+        } catch (\Exception $error) {
+            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The printer catalog is unavailable.')) : $error, _('Remote printers'));
+        }
+    }
+
+    public function mapRemotePrinter()
+    {
+        $this->_postOnlyRefusal();
+    }
+
+    public function mapRemotePrinterPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        try {
+            Authorization::assertPermission('remoteserver.edit');
+            Authorization::assertPermission('printer.view');
+            $id = (int)self::requestParam('id', 0);
+            $source = (int)self::requestParam('source', 0);
+            $server = (string)self::requestParam('serverId', '');
+            $expected = (int)self::requestParam('expected', -1);
+            $target = (int)self::requestParam('target', 0);
+            $local = null;
+            if ('1' === (string)self::requestParam('create', '')) {
+                Authorization::assertPermission('printer.create');
+                $local = [];
+                foreach (['name','config','ip','port','model','file','configFile','uri'] as $field) {
+                    $local[$field] = self::requestParam($field, '');
+                }
+            }
+            if ($source < 1 || $source > 2147483647 || $expected < 0 || ($local === null && $target < 1)) {
+                throw new \InvalidArgumentException(_('Choose a source printer and a local target.'), 400);
+            }
+            $result = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $source, $server, $expected, $target, $local): array {
+                $row = self::_serverRow($id);
+                $page = self::_printerCatalog($row, 0, $source);
+                if ($server !== $page['serverId'] || !$page['data']) {
+                    throw new \RuntimeException(_('The source or printer changed. Reload the catalog and review it again.'), 409);
+                }
+                $lock = self::_applyPairLock($id, $row);
+                return RemotePrinterCatalog::map($id, $server, $source, $expected, $target, $local, static function () use ($held, $lock): void {
+                    $held();
+                    $lock();
+                });
+            });
+            Audit::identify('remoteserver', $id, '');
+            self::_sendDone(_('Printer mapping saved.'), _('Remote printers'), $result);
+        } catch (\Exception $error) {
+            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The printer mapping could not be saved.')) : $error, _('Remote printers'));
+        }
+    }
+
+    private static function _printerCatalog(array $row, int $after, int $source = 0): array
+    {
+        if (self::_stateOf($row) !== RemoteServer::STATE_READY || !(int)$row['rsEnabled']) {
+            throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
+        }
+        $path = RemotePrinterCatalog::PATH . ($source ? '?printer=' . $source : ($after ? '?after=' . $after : ''));
+        return RemotePrinterCatalog::decode(self::_request($row, self::_readyToken($row), $path, 'GET', 200,
+            RemotePrinterCatalog::MAX_BYTES, RemotePrinterCatalog::PERMISSION), $after, $source);
     }
     /**
      * Dispatch anchor for sub=addserver. A GET never does the work.

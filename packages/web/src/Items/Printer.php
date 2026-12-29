@@ -33,6 +33,21 @@ class Printer extends FOGController
      * type does not load; the compare ignores case.
      */
     const TYPES = ['Local', 'iPrint', 'Network', 'Cups'];
+
+    public static function normalizeType(string $value): string
+    {
+        foreach (self::TYPES as $type) {
+            if (strcasecmp($type, $value) === 0) {
+                return $type;
+            }
+        }
+        throw new \InvalidArgumentException(_('Please select a valid printer type.'), 400);
+    }
+
+    public static function defaultPort(string $type, string $port): string
+    {
+        return $port === '' && in_array($type, ['Local', 'iPrint'], true) ? '9100' : $port;
+    }
     /**
      * The printer table
      *

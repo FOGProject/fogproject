@@ -109,7 +109,7 @@
         + 'autocomplete="new-password" spellcheck="false" placeholder="' + e(t('token-placeholder')) + '">';
     } else {
       html += '<div class="remoteserver-images"></div><div class="remoteserver-groups"></div>'
-        + '<div class="remoteserver-snapins"></div>';
+        + '<div class="remoteserver-snapins"></div><div class="remoteserver-printers"></div>';
       if (t('may-apply-export')) {
         var sites = JSON.parse(t('apply-sites') || '[]');
         var siteID = 'remoteserver-apply-site-' + e(s.id);
@@ -287,7 +287,8 @@
     return actionGroup('end', 'primary', [
       {may: true, handler: 'remoteserver-show-images', text: t('show-images')},
       {may: true, handler: 'remoteserver-show-groups', text: t('show-groups')},
-      {may: t('may-pick-snapin'), handler: 'remoteserver-show-snapins', text: t('show-snapins')}
+      {may: t('may-pick-snapin'), handler: 'remoteserver-show-snapins', text: t('show-snapins')},
+      {may: t('may-map-printer'), handler: 'remoteserver-show-printers', text: t('show-printers')}
     ]) + actionGroup('end', 'secondary', [
       {may: s.canPullFirmware, handler: 'remoteserver-pull-firmware', text: t('pull-firmware')},
       {may: t('may-apply-host-snapins'), handler: 'remoteserver-host-snapins', text: t('apply-host-snapins')}
@@ -983,6 +984,109 @@
     dialog.one('hidden.bs.modal', function() { dialog.remove(); });
     dialog.modal('show');
   }
+
+  function printerEditor(card, response, entry, create) {
+    var dialog = $('<div class="modal fade" tabindex="-1" aria-labelledby="remoteserver-printer-title">').appendTo('body');
+    var frame = $('<div class="modal-dialog modal-dialog-scrollable">').appendTo(dialog);
+    var form = $('<form class="modal-content remoteserver-printer-editor">').appendTo(frame);
+    var header = $('<div class="modal-header">').appendTo(form);
+    $('<h5 class="modal-title" id="remoteserver-printer-title">').text(entry.name).appendTo(header);
+    var body = $('<div class="modal-body">').appendTo(form);
+    var footer = $('<div class="modal-footer">').appendTo(form);
+    function field(key, label, input) {
+      input.attr('name', key);
+      $('<label class="form-label d-block">').text(t(label)).append(input).appendTo(body);
+    }
+    if (create) {
+      var type = $('<select class="form-select" required>');
+      $.each(['Local', 'iPrint', 'Network', 'Cups'], function(_, choice) {
+        $('<option>').val(choice).text(choice).appendTo(type);
+      });
+      field('name', 'printer-name', $('<input class="form-control" maxlength="250" required>').val(entry.name));
+      field('config', 'printer-type', type.val(entry.type));
+      $.each({ip: 'printer-address', port: 'printer-port', model: 'printer-model', file: 'printer-driver',
+        configFile: 'printer-config', uri: 'printer-uri'}, function(key, label) {
+        field(key, label, $('<input class="form-control" type="text">'));
+      });
+    } else {
+      var target = $('<select class="form-select" required>').append($('<option>').val('').text(t('snapin-choose')));
+      $.each(response.local, function(_, printer) {
+        $('<option>').val(printer.id).text(printer.name).appendTo(target);
+      });
+      field('target', 'local-printer', target);
+    }
+    $('<button type="button" class="btn btn-secondary">').text(t('snapin-close'))
+      .on('click', function() { dialog.modal('hide'); }).appendTo(footer);
+    var save = $('<button type="submit" class="btn btn-primary">').text(t(create ? 'create-local-printer' : 'map-printer')).appendTo(footer);
+    form.on('submit', function(event) {
+      event.preventDefault();
+      var data = {id: card.data('id'), serverId: response.serverId, source: entry.id,
+        expected: response.links[entry.id] || 0, create: create ? 1 : 0};
+      $.each(form.serializeArray(), function(_, item) { data[item.name] = item.value; });
+      save.prop('disabled', true);
+      post('mapRemotePrinter', data, function(err) {
+        save.prop('disabled', false);
+        if (!err) {
+          dialog.modal('hide');
+          showPrinters(card, 0);
+        }
+      });
+    });
+    dialog.one('shown.bs.modal', function() { body.find('input, select').first().trigger('focus'); });
+    dialog.one('hidden.bs.modal', function() { dialog.remove(); });
+    dialog.modal('show');
+  }
+
+  function showPrinters(card, after) {
+    var box = card.find('.remoteserver-printers');
+    get('getRemotePrinters&id=' + encodeURIComponent(card.data('id')) + '&after=' + after, function(err, response) {
+      if (err) {
+        return;
+      }
+      box.empty();
+      if (!response.data.length) {
+        $('<p class="mt-2">').text(t('no-source-printers')).appendTo(box);
+        return;
+      }
+      var list = $('<ul class="list-group mt-2">').appendTo(box), localNames = {};
+      $.each(response.local, function(_, printer) { localNames[printer.id] = printer.name; });
+      $.each(response.data, function(_, entry) {
+        var link = response.links[entry.id], unavailable = link === null;
+        var row = $('<li class="list-group-item">').appendTo(list);
+        $('<strong>').text(entry.name).appendTo(row);
+        $('<span class="ms-2">').text(entry.type).appendTo(row);
+        if (entry.hasDriver) {
+          $('<div>').text(t('source-driver-set')).appendTo(row);
+        }
+        if (entry.hasConfig) {
+          $('<div>').text(t('source-config-set')).appendTo(row);
+        }
+        if (link || unavailable) {
+          $('<div>').text(unavailable ? t('printer-mapping-hidden') : t('local-printer') + ' ' + localNames[link]).appendTo(row);
+        }
+        var actions = $('<div>');
+        if (!unavailable && response.local.length) {
+          $('<button type="button" class="btn btn-secondary btn-sm mt-2 me-2">').text(t('map-printer'))
+            .on('click', function() { printerEditor(card, response, entry, false); }).appendTo(actions);
+        }
+        if (!unavailable && t('may-create-printer')) {
+          $('<button type="button" class="btn btn-secondary btn-sm mt-2">').text(t('create-local-printer'))
+            .on('click', function() { printerEditor(card, response, entry, true); }).appendTo(actions);
+        }
+        if (actions.children().length) {
+          row.append(actions);
+        }
+      });
+      if (response.next) {
+        $('<button type="button" class="btn btn-secondary mt-2">').text(t('snapin-next'))
+          .on('click', function() { showPrinters(card, response.next); }).appendTo(box);
+      }
+    });
+  }
+
+  root.on('click', '.remoteserver-show-printers', function() {
+    showPrinters($(this).closest('.remoteserver-card'), 0);
+  });
 
   addBtn.on('click', function() {
     addBtn.prop('disabled', true);

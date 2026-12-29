@@ -245,6 +245,7 @@ return [
     ['child' => 'remoteApplyObjects', 'column' => 'raoSourceID', 'parent' => '(raoServerID,raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'remoteApplyObjects', 'column' => 'raoLocalID', 'parent' => '(raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'remoteSnapins', 'column' => 'rspSourceID', 'parent' => '(rspServerID)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    ['child' => 'remotePrinters', 'column' => 'rprSourceID', 'parent' => '(rprPeerID,rprSourceServer)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 
     // ---- plugin tables (fog-plugins repo) -------------------------------
     //
@@ -617,6 +618,8 @@ return [
     // A pick belongs to the confirmed pairing and, on completion, its local Snapin.
     ['child' => 'remoteSnapins', 'column' => 'rspServerID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 35],
     ['child' => 'remoteSnapins', 'column' => 'rspLocalID', 'parent' => 'snapins', 'pcolumn' => 'sID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 35],
+    ['child' => 'remotePrinters', 'column' => 'rprPeerID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 43],
+    ['child' => 'remotePrinters', 'column' => 'rprLocalID', 'parent' => 'printers', 'pcolumn' => 'pID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 43],
     // The puller's tables (schema 563, ADR 0055, slice 3b). A remoteImages row
     // means nothing once its server or its local image is gone, so each goes
     // with its parent (`satellite`, CASCADE). The storage group of a server is

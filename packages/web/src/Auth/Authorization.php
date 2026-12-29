@@ -302,6 +302,8 @@ class Authorization extends FOGBase
             'getremoteimages' => 'remoteserver.view',
             'getremotesnapins' => 'remoteserver.edit',
             'picksnapin' => 'remoteserver.edit',
+            'getremoteprinters' => 'remoteserver.edit',
+            'mapremoteprinter' => 'remoteserver.edit',
             'getremotegroups' => 'remoteserver.view',
             // Test reads only, as the lists do: same node.
             'testserver' => 'remoteserver.view',
@@ -839,6 +841,7 @@ class Authorization extends FOGBase
         'imagetransfergrant' => 'imagetransfer.pull',
         'snapintransferlist' => 'snapintransfer.pull',
         'snapintransfergrant' => 'snapintransfer.pull',
+        'printercataloglist' => 'printercatalog.export',
         'peerversioninformation' => 'imagetransfer.pull',
         'peerfirmwarecache' => 'imagetransfer.pull',
         'peersharedsettings' => 'imagetransfer.pull',
@@ -1290,6 +1293,7 @@ class Authorization extends FOGBase
             'remoteserver' => _('Remote FOG Servers'),
             'imagetransfer' => _('Image Transfer'),
             'snapintransfer' => _('Snapin Transfer'),
+            'printercatalog' => _('Remote Printer Catalog'),
             'agentpeer' => _('Agent enrollment checks for an explicitly paired FOG server'),
             'firmware' => _('Firmware'),
             'bootpin' => _('Image Boot PINs'),
@@ -1539,6 +1543,7 @@ class Authorization extends FOGBase
             // administrator grants it.
             'imagetransfer' => ['pull'],
             'snapintransfer' => ['pull'],
+            'printercatalog' => ['export'],
             'agentpeer' => ['read'],
             // Approve, exclude or clear a firmware release (#2457, phase 3).
             // One approval flashes the whole fleet, so it is its own grant.

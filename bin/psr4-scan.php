@@ -171,6 +171,7 @@ const TABLE = [
     'RemoteHostSnapinApply' => 'Service',
     'RemotePull' => 'Service',
     'RemoteSnapinPick' => 'Service',
+    'RemotePrinterCatalog' => 'Service',
     'RemoteSnapinSource' => 'Service',
     // Managed replica file confirmations are queued and served by ImageVerify.
     'ReplicaFileHash' => 'Service',
@@ -348,6 +349,7 @@ const TABLE = [
     'RouteImages' => 'Router',
     'RouteSnapinTransfer' => 'Router',
     'RouteStoragePools' => 'Router',
+    'RoutePrinterCatalog' => 'Router',
     'RouteAgent' => 'Router',
     'RoutePreferences' => 'Router',
     'RouteImportExport' => 'Router',
