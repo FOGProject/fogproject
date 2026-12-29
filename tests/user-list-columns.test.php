@@ -73,10 +73,9 @@ $t->check(
     false !== strpos($headerBlock, "_('API Only?')")
 );
 $t->check(
-    'every column has a width attribute entry or an empty one',
+    'every column has an empty attribute entry, so its heading sets its width',
     (bool)preg_match(
-        '/attributes = \[\s*\[\],\s*\[\],\s*'
-        . "\['width' => 22\],\s*\['width' => 22\]\s*\];/s",
+        '/attributes = \[\s*\[\],\s*\[\],\s*\[\],\s*\[\]\s*\];/s',
         $pageSrc
     )
 );
