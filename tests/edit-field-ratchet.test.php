@@ -114,7 +114,7 @@ const RECORD = [
     'Printer' => [0, 'edit', []],
     'RegProfile' => [0, 'edit', []],
     // Role 6 -> 7 -> 0 and User 9 -> 0 (#2748 slice 4c). The 7 is the tasktype[]
-    // checkbox, which only a state with a task type draws (the 'tasktypes' state).
+    // input, which only a state with an allowed type draws (the 'tasktypes' state).
     'Role' => [0, 'edit', []],
     'Site' => [0, 'edit', []],
     'Snapin' => [0, 'edit', []],
@@ -295,10 +295,13 @@ function ratchetExtraStates()
             ],
             // The fake database holds no task types, so tasktype[] was never
             // drawn (#2748 slice 4c). A statement that holds the table name
-            // answers these rows.
+            // answers these rows. Only an allowed type has an input.
             'tasktypes' => [
-                ['@rows' => ['taskTypes' => [['ttID' => 1, 'ttName' => 'Deploy']]]],
-                'the Task Types tab with one task type and its checkbox'
+                [
+                    'permissions' => ['tasktype.1'],
+                    '@rows' => ['taskTypes' => [['ttID' => 1, 'ttName' => 'Deploy']]]
+                ],
+                'the Task Types tab with one allowed task type and its hidden input'
             ]
         ],
         'Group' => [

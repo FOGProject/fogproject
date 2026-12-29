@@ -16,6 +16,7 @@
  */
 
 use FOG\Items\Host;
+use FOG\Items\Role;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
@@ -38,7 +39,8 @@ $draw = static function ($node, $sub, $class, $method, array $perms, array $argu
     $page = $ref->newInstanceWithoutConstructor();
     $obj = $ref->getProperty('obj');
     $obj->setAccessible(true);
-    $obj->setValue($page, ('user' === $node ? new User() : new Host())->set('id', 7)->set('name', 'x'));
+    $edited = ['user' => User::class, 'role' => Role::class][$node] ?? Host::class;
+    $obj->setValue($page, (new $edited())->set('id', 7)->set('name', 'x'));
     $call = $ref->getMethod($method);
     $call->setAccessible(true);
     ob_start();
@@ -210,6 +212,11 @@ $rows = [
         [['*'], "$apply, secondary hardwaremodel-assign=Assign model to selected | primary hardwaremodel-create-rule=Create rule from selected"],
         [['host.view', 'host.edit', 'hardwaremodel.view'], 'secondary hardwaremodel-assign=Assign model to selected | '],
         [['host.view', 'hardwaremodel.view', 'hardwaremodel.create'], ' | primary hardwaremodel-create-rule=Create rule from selected']
+    ]],
+    ['role', 'edit', 'RoleManagement', 'roleTaskType', [
+        [['*'], 'secondary tasktype-allow=Allow selected [tasktype-deny=Do not allow selected] | '],
+        [['role.view', 'role.edit'], 'secondary tasktype-allow=Allow selected [tasktype-deny=Do not allow selected] | '],
+        [['role.view'], 'no row']
     ]],
     ['storagenode', 'edit', 'StorageNodeManagement', '_poolsCard', [
         [['*'], 'danger storagenode-pools-remove=Remove selected | primary storagenode-pools-add=Add storage pool'],

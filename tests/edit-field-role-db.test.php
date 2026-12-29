@@ -182,8 +182,12 @@ $tabs = [
         'states' => [true => array_merge($hostNames, ['image.view']), false => []]
     ],
     'role-tasktype' => [
+        // One hidden input for each allowed type, so none with no grant.
         'names' => ['tasktypeall', 'tasktype[]'],
-        'states' => [true => ['tasktype.1'], false => []]
+        'emptyNames' => ['tasktypeall'],
+        'states' => [true => ['tasktype.1'], false => []],
+        // What Allow selected and Do not allow selected make of the list.
+        'known' => ['tasktype[]' => ['tasktype.2']]
     ]
 ];
 // One throwaway post first: the first request after the tables are made
@@ -211,7 +215,7 @@ foreach ($tabs as $tabId => $spec) {
         $rows = efdElements($form);
         $names = array_values(array_unique(array_column($rows, 'name')));
         sort($names);
-        $want = $spec['names'];
+        $want = $perms ? $spec['names'] : ($spec['emptyNames'] ?? $spec['names']);
         sort($want);
         $t->check("$state: the form posts exactly [" . implode(',', $want) . '] [' . implode(',', $names) . ']', $want === $names);
 
@@ -246,7 +250,7 @@ foreach ($tabs as $tabId => $spec) {
             efoSeed($pdo, $perms);
             $isFull = !isset($full[$r['name']]);
             $full[$r['name']] = true;
-            $run = efoRun($pdo, $tabId, efdChanged($rows, $i), $isFull);
+            $run = efoRun($pdo, $tabId, efdChanged($rows, $i, $spec['known'] ?? []), $isFull);
             efdOptOutChecks($t, $what, 'Role', $r['name'], $map, $run, ['history']);
             if (!$isFull) {
                 // The post wrote rolePermissions rows (the allowlist's table).
@@ -477,6 +481,25 @@ foreach (
     $got = $post($held, $ticked);
     $t->check("no box: $what [$got]", '202  ' . $want === $got);
 }
+// The boxes that the Maintainer button ticks, posted as the browser does.
+// role-permission-page.test.php pins the list itself.
+efoSeed($pdo, []);
+$ticked = [];
+foreach (efdElements(efdGeneralForm(efoTab('role-permission'))) as $r) {
+    if (in_array('maintainer', explode(' ', $r['el']->getAttribute('data-perm-fills')), true)) {
+        $ticked[] = $r['el']->getAttribute('value');
+    }
+}
+sort($ticked);
+$got = $post([], $ticked);
+$t->check(
+    'the boxes of Maintainer are stored by name, and nothing else [' . $got . ']',
+    38 === count($ticked) && '202  ' . implode(',', $ticked) === $got
+);
+$t->check(
+    'Maintainer stores no Delete, no Users, no Roles and no Create or Edit on Tasks',
+    [] === preg_grep('/\.delete$|\*|^(user|usergroup|role|site|settings|system|apitoken)\.|^task\.(create|edit)$/', efoPerms($pdo))
+);
 // Administrator stores '*' alone, as before.
 efoSeed($pdo, ['host.view', 'location.view']);
 list($status) = efoPost('role-permission', [
