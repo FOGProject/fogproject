@@ -77,6 +77,7 @@ class RecycleBinManagement extends FOGPage
         $filter = '<label for="recycleBinType">' . _('Object type') . '</label>'
             . ' <select id="recycleBinType" class="form-select form-select-sm w-auto d-inline-block">'
             . $options . '</select>';
+        // Both act on the ticked rows, so both are on the left.
         $buttons = self::makeButton(
             'recycleBinPurge',
             _('Delete permanently'),
@@ -84,14 +85,21 @@ class RecycleBinManagement extends FOGPage
             'disabled'
         ) . self::makeButton(
             'recycleBinRestore',
-            _('Restore'),
-            'btn btn-primary float-end',
+            _('Restore selected'),
+            'btn btn-secondary float-start',
             'disabled'
         );
+        // The script writes the list, and shows the lines that belong to it.
         $modal = self::makeModal(
             'recycleBinPurgeModal',
             _('Confirm delete'),
-            '<p>' . _('The selected item will be deleted permanently.') . '</p>',
+            '<ul class="text-break" id="recycleBinPurgeList" style="max-height: 15em; overflow: auto"></ul>'
+            . '<p>' . _('This cannot be undone.') . '</p>'
+            . '<p class="d-none" id="recycleBinPurgeScripts">'
+            . _('The scripts of a storage group are deleted too.') . '</p>'
+            . '<p class="d-none" id="recycleBinPurgeFiles">'
+            . _('Files that wait for this delete are removed from the storage nodes.') . '</p>'
+            . '<p class="mb-0" id="recycleBinPurgeProgress" role="status"></p>',
             self::makeButton(
                 'cancelRecycleBinPurge',
                 _('Cancel'),
@@ -99,15 +107,36 @@ class RecycleBinManagement extends FOGPage
                 'data-bs-dismiss="modal"'
             ) . self::makeButton(
                 'confirmRecycleBinPurge',
-                _('Delete {0} {node}'),
+                _('Delete permanently'),
                 'btn btn-outline-secondary float-end'
             ),
             '',
             'danger'
         );
+        // The texts of fog.recyclebin.list.js.
+        $texts = '';
+        foreach ([
+            'title' => _('Recently Deleted'),
+            'progress' => _('%1$d of %2$d'),
+            'stop' => _('Stop'),
+            'delete-one' => _('Delete 1 item'),
+            'delete-many' => _('Delete %d items'),
+            'restore-one' => _('Restored: 1 item.'),
+            'restore-many' => _('Restored: %d items.'),
+            'purge-one' => _('Deleted permanently: 1 item.'),
+            'purge-many' => _('Deleted permanently: %d items.'),
+            'not-allowed' => _('You may not change this item, or its plugin is not installed.'),
+            'no-answer' => _('The server gave no answer.'),
+            // RecycleBin::restore() starts its answer with this one.
+            'menu-restored' => _('Restored %s.')
+        ] as $key => $text) {
+            $texts .= ' data-' . $key . '="' . \Initiator::e($text) . '"';
+        }
         echo $this->_box(
             $this->title,
-            $filter . $this->process(12, 'dataTable', $buttons, 'display table table-bordered table-striped', false),
+            '<div id="recycleBin"' . $texts . '>' . $filter
+            . $this->process(12, 'dataTable', $buttons, 'display table table-bordered table-striped', false)
+            . '</div>',
             ['footer' => $modal]
         );
     }
