@@ -20920,7 +20920,7 @@ downloadfiles() {
 # only an exact asset covered by the GitHub release digest, in private scratch
 # space, using the same leaf and trust anchor as the FOS kernel.
 _publishFwupdEfi() (
-    local metadata=$1 scratch=$2 asset=fwupdx64.efi tag count hash work cert anchor incoming
+    local metadata=$1 scratch=$2 asset=fwupdx64.efi tag count hash work cert anchor incoming kept
     local dest="${webdirdest%/}/service/ipxe/firmware"
     local -a chain=()
     # An older FOS release or a failed signing run must not offer a stale helper.
@@ -20932,6 +20932,27 @@ _publishFwupdEfi() (
         count=$(jq -er --arg name "$asset" '.assets | arrays | map(select(.name == $name)) | length' \
             <<<"$metadata" 2>>"$error_log")
     if [[ -z $tag || -z $count ]]; then
+        # configureHttpd() removed the web tree before this, so the earlier
+        # helper is only in the backup that _backupWebTree() made in this run.
+        # It goes back only when a private copy verifies against the current
+        # anchor: a server with new keys must not offer the old helper.
+        kept=${DB_backup_path:-}
+        kept="${kept%/}/fog_web_${version:-}.BACKUP/service/ipxe/firmware/$asset"
+        if [[ -n ${DB_backup_path:-} && -n ${version:-} && -f $kept && ! -L $kept && ! -L ${kept%/*} ]] &&
+            command -v sbverify >/dev/null &&
+            anchor=$(_secureBootAnchorPem) && [[ -n $anchor ]] &&
+            work=$(mktemp -d "$scratch/fwupd-efi.XXXXXXXX" 2>>"$error_log") && [[ -n $work ]]; then
+            trap 'rm -rf -- "$work"' EXIT
+            if cp -- "$kept" "$work/kept.efi" >>"$error_log" 2>&1 &&
+                sbverify --cert "$anchor" "$work/kept.efi" >>"$error_log" 2>&1 &&
+                install -d -o root -g root -m 0755 "$dest" >>"$error_log" 2>&1 &&
+                install -o root -g root -m 0644 "$work/kept.efi" "$dest/$asset" >>"$error_log" 2>&1; then
+                echo " * NVRAM firmware helper not updated: GitHub gave no usable release data. The earlier helper is kept. See $error_log."
+                return 0
+            fi
+            # A failed install must not leave a part of the file.
+            rm -f -- "$dest/$asset"
+        fi
         echo " * NVRAM firmware helper unavailable: GitHub gave no usable release data. See $error_log."
         return 0
     fi

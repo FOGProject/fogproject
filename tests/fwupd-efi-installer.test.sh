@@ -72,6 +72,61 @@ for data in "${unusable[@]}"; do
     [[ $said == ' * NVRAM firmware helper unavailable: GitHub gave no usable release data. '* ]] ||
         { echo "FAIL: release data '$data' printed: '$said'"; exit 1; }
 done
+# After unusable release data, the helper in this run's web backup goes back
+# when it verifies against the current anchor.
+limited='{"message":"API rate limit exceeded for 192.0.2.1."}'
+version=1.9.0.1
+DB_backup_path="$scratch/backup/"
+backup="$scratch/backup/fog_web_$version.BACKUP/service/ipxe/firmware"
+# The backup path that _backupWebTree() writes is the one read here.
+grep -qF 'local backup="${DB_backup_path%/}/fog_web_${version}.BACKUP"' "$root/lib/common/functions.sh" ||
+    { echo "FAIL: _backupWebTree() uses another backup path"; exit 1; }
+gone() { # <name> <release data> <what the line starts with, or empty for silence>
+    said=$(_publishFwupdEfi "$2" "$scratch")
+    [[ ! -e $dest/fwupdx64.efi ]] || { echo "FAIL: $1: the helper is published"; exit 1; }
+    [[ -n $3 && $said == "$3"* || -z $3 && -z $said ]] || { echo "FAIL: $1 printed: '$said'"; exit 1; }
+}
+unavailable=' * NVRAM firmware helper unavailable: GitHub gave no usable release data. '
+mkdir -p "$backup"
+printf 'signed from earlier fixture\n' > "$backup/fwupdx64.efi"
+said=$(_publishFwupdEfi "$limited" "$scratch")
+[[ $said == ' * NVRAM firmware helper not updated: GitHub gave no usable release data. The earlier helper is kept. '* ]] &&
+    cmp -s "$backup/fwupdx64.efi" "$dest/fwupdx64.efi" &&
+    [[ $(stat -c %a "$dest") == 755 && $(stat -c %a "$dest/fwupdx64.efi") == 644 ]] ||
+    { echo "FAIL: the earlier helper is not kept: '$said'"; exit 1; }
+[[ -z $(find "$scratch" -maxdepth 1 -name 'fwupd-efi.*') ]] || { echo "FAIL: a private copy is left"; exit 1; }
+gone 'a readable release without the asset' '{"tag_name":"old-release","assets":[]}' ''
+(
+    _secureBootAnchorPem() { printf '%s\n' "$scratch/other.pem"; }
+    gone 'a helper of another anchor' "$limited" "$unavailable"
+)
+(
+    _secureBootAnchorPem() { return 1; }
+    gone 'no anchor' "$limited" "$unavailable"
+)
+(
+    mktemp() { return 1; }
+    gone 'a failed mktemp' "$limited" "$unavailable"
+)
+(
+    install() { [[ $1 == -d ]] || { printf 'part' > "${!#}"; return 1; }; command mkdir -p "${!#}"; }
+    gone 'a failed install' "$limited" "$unavailable"
+)
+(
+    unset DB_backup_path
+    gone 'no backup path' "$limited" "$unavailable"
+)
+mv "$backup/fwupdx64.efi" "$scratch/earlier.efi"
+ln -s "$scratch/earlier.efi" "$backup/fwupdx64.efi"
+gone 'a link in the backup' "$limited" "$unavailable"
+rm "$backup/fwupdx64.efi"
+mkdir "$scratch/linked"
+mv "$scratch/earlier.efi" "$scratch/linked/fwupdx64.efi"
+rmdir "$backup"
+ln -s "$scratch/linked" "$backup"
+gone 'a linked folder in the backup' "$limited" "$unavailable"
+rm -r "$scratch/backup"
+gone 'no backup' "$limited" "$unavailable"
 # The asset is there, but its checksum is missing or listed twice.
 one='{"name":"fwupdx64.efi","digest":"sha256:'$hash'"}'
 for assets in '{"name":"fwupdx64.efi","digest":null}' "$one,$one"; do
