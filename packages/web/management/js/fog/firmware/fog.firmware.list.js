@@ -236,7 +236,7 @@
   }
 
   byHost.on('click', '.firmware-by-host-open', function() {
-    var host = byHostTable.row($(this).closest('tr')).data(),
+    var row = byHostTable.row($(this).closest('tr')).data(),
       mine = ++opening;
     // An answer counts only for the newest opening, and only while the dialog
     // has not closed since.
@@ -248,14 +248,14 @@
     function failed() {
       show('<span class="text-danger">' + $.escapeHtml(texts.failed) + '</span>');
     }
-    $('#firmware-by-host-title').text(devicesOf(host.host));
+    $('#firmware-by-host-title').text(devicesOf(row.host));
     devicesBox.text(texts.loading || '');
     devicesModal.modal('show');
     $.ajax({
       url: base + 'getHostDeviceList',
       type: 'post',
       dataType: 'json',
-      data: {hostID: host.hostID}
+      data: {hostID: row.hostID}
     }).done(function(res) {
       if (!res || !Array.isArray(res.data)) {
         failed();

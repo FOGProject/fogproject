@@ -245,9 +245,16 @@ async function groupPage(containerWidth, mode) {
         }
         w.jQuery.fogOverview.reloadGrid(hostsGrid, () => done++);
         check(mode + ': a poll sends one request, and is not done yet', [gridRequests(w).length - asked, done], [1, 0]);
-        reply(w, gridRequests(w)[asked], [Object.assign(member(3), {name: 'new-name'})]);
+        reply(w, gridRequests(w)[asked], [Object.assign(member(3), {
+            name: 'new-name', task: {type: 'Deploy', state: 'In-Progress', progress: 42}
+        })]);
         check(mode + ': its answer is drawn, and ends it one time',
             [w.jQuery('#group-overview-hosts tbody td').first().text(), done], ['new-name', 1]);
+        // A bar on a line of its own makes the row higher than the others,
+        // and infinite scroll needs one height.
+        const cell = w.jQuery('#group-overview-hosts tbody td').eq(5);
+        check(mode + ': a running task has its bar on the line of its text, ahead of it',
+            [cell.children().first().is('.progress.fog-task-progress'), cell.text()], [true, '42%Deploy (In-Progress)']);
         hostsGrid.draw('page');
         reply(w, gridRequests(w)[asked + 1], [member(3)]);
         check(mode + ': the draw after it does not end it again', done, 1);
