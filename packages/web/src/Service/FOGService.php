@@ -3663,6 +3663,10 @@ abstract class FOGService extends FOGBase
                 $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
                 $aliasRegex = str_replace('.', '[.]', \FOG\Util\ImageChunker::POOL_ALIAS_PREFIX);
                 $script .= '--exclude ' . self::_lftpQuote('(^|/)' . $aliasRegex . '[^/]*(/|$)') . ' ';
+                // A store can be in the folder of an image. A copy of its ID
+                // would name another folder (#4177).
+                $idFiles = str_replace('.', '[.]', \FOG\Util\StoreId::FILE . '|' . \FOG\Util\StoreId::COPY);
+                $script .= '--exclude ' . self::_lftpQuote('(^|/)(' . $idFiles . ')/?$') . ' ';
                 // lftp removes a target file that is larger than the source
                 // file before it opens the source (#3475). So it gets the
                 // regex of each file the source cannot read, or FTP cannot

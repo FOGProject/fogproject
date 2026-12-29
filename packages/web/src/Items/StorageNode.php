@@ -29,6 +29,7 @@ use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoreClash;
 
 /**
  * Storage node handler class.
@@ -301,7 +302,11 @@ class StorageNode extends FOGController
      * folder in or above an additional storage pool of the machine (#3995). It
      * is written first and then checked, so the check reads the stored rows.
      *
-     * @throws \Exception as assertAssignable(); code 409 for such a folder
+     * Two storage groups may not use one image store either (#4177). That check
+     * asks the nodes, so it runs before any row is locked.
+     *
+     * @throws \Exception as assertAssignable(); code 409 for such a folder or
+     *                    such a store
      *
      * @return bool|object
      */
@@ -309,6 +314,7 @@ class StorageNode extends FOGController
     {
         $this->assertAssignable();
         $nodeID = (int)$this->get('id');
+        $this->_assertNoStoreClash($nodeID);
         $isPlaced = $nodeID < 1 || [] !== array_filter(self::PLACE_FIELDS, [$this, 'isDirty']);
         if (!$isPlaced || !DatabaseManager::tableColumns('storageNodePaths')) {
             return parent::save();
@@ -365,6 +371,33 @@ class StorageNode extends FOGController
                 return false;
             }
             throw $e;
+        }
+    }
+    /**
+     * Refuses a save that gives one image store to two storage groups.
+     *
+     * @param int $nodeID this node, 0 for a new one
+     *
+     * @throws \RuntimeException code 409
+     *
+     * @return void
+     */
+    private function _assertNoStoreClash(int $nodeID): void
+    {
+        if ($nodeID > 0 && [] === array_filter(StoreClash::FIELDS, [$this, 'isDirty'])) {
+            return;
+        }
+        $settings = [];
+        foreach (StoreClash::FIELDS as $field) {
+            // save() keeps the stored value of a field that this edit did not
+            // change.
+            if (!$this->editUntouched($field)) {
+                $settings[$field] = $this->get($field);
+            }
+        }
+        $refusal = StoreClash::refusal($nodeID, $settings);
+        if (null !== $refusal) {
+            throw new \RuntimeException($refusal, HTTPResponseCodes::HTTP_CONFLICT);
         }
     }
     /**

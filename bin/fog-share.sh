@@ -612,8 +612,9 @@ CAPTURE_FILES=(-name 'd[0-9]*.mbr' -o -name 'd[0-9]*partitions' -o -name 'd[0-9]
     -o -name 'd[0-9]*p[0-9]*.lvm' -o -name 'd[0-9]*.size' -o -name 'sys.img.*' -o -name 'rec*.img.*'
     -o -name 'image.wim')
 # Files that mark a private folder of FOG. .mntcheck is in the root of every
-# image store and capture folder.
-PRIVATE_FILES=(-name '.mntcheck' -o -name '.srvprivate*' -o -name '.fogCA.key' -o -name '.fogsettings*')
+# image store and capture folder, and .fog-store-id with its copy in the root of
+# a store.
+PRIVATE_FILES=(-name '.mntcheck' -o -name '.fog-store-id' -o -name '.fog-store-id.copy' -o -name '.srvprivate*' -o -name '.fogCA.key' -o -name '.fogsettings*')
 
 # Resolve $1 and refuse a folder that FOG or the system keeps for itself. The
 # resolved path is in $REPLY, and IN_STORE says if it is below an image store.

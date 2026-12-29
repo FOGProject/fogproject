@@ -70,6 +70,8 @@ class SyncPath extends FOGController
     {
         $suffix = self::EXCLUDED_SUFFIX;
         return 1 === preg_match('~' . self::EXCLUDED_REGEX . '~', $relativePath)
+            // The ID of an image store stays in that store (#4177).
+            || in_array(basename($relativePath), [\FOG\Util\StoreId::FILE, \FOG\Util\StoreId::COPY], true)
             || $suffix === substr($relativePath, -strlen($suffix));
     }
     /**

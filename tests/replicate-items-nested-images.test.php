@@ -207,6 +207,17 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
+// An image store in the folder of the image: its ID is not copied (#4177).
+// ---------------------------------------------------------------------------
+$ids = ['.fog-store-id', 'sub/.fog-store-id', '.fog-store-id.copy', 'sub/.fog-store-id.copy'];
+$got = push($lab + array_fill_keys($ids, 'here'), ['a.img' => 'aaaa', 'sub/.fog-store-id' => 'there', '.fog-store-id.copy' => 'there'], []);
+$t->check(
+    'the ID file of a store is not sent, and the one on the target stays: ' . json_encode($got),
+    [1, [], ['sub/b.img']] === array_slice($got, 0, 3)
+        && $ids === left($got[3], array_merge($ids, ['.fog-store-id2', 'x.fog-store-id', '.fog-store-id.copy2', '.fog-store-id-copy', 'sub/b.img']))
+);
+
+// ---------------------------------------------------------------------------
 // Two levels down, a name with regex characters, letter case.
 // ---------------------------------------------------------------------------
 $got = push(

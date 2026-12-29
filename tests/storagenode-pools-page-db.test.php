@@ -386,12 +386,12 @@ $hidden->exchangeArray([]);
 
 // A GET, a POST without the token, and the session of a call that waits.
 $children = [];
-foreach (SPP_SUBS as $name) {
+foreach (array_merge(SPP_SUBS, ['storestate', 'storenew']) as $name) {
     foreach (['get' => 'This endpoint accepts POST only.', 'getPost' => 'Method Not Allowed', 'token' => 'CSRF'] as $mode => $want) {
         $children["$mode $name"] = $want;
     }
 }
-$children += ['session poolstate' => 'session closed', 'session poolcheck' => 'session closed', 'session poolremove' => 'session open'];
+$children += ['session storestate' => 'session closed', 'session storenew' => 'session closed', 'session poolstate' => 'session closed', 'session poolcheck' => 'session closed', 'session poolremove' => 'session open'];
 $run = [];
 foreach ($children as $name => $want) {
     $process = proc_open(

@@ -2056,7 +2056,7 @@ class StoragePaths extends FOGBase
     }
 
     /** Can the user see all of these storage nodes, so that a text can name them? */
-    private static function canName(int ...$nodeIDs): bool
+    public static function canName(int ...$nodeIDs): bool
     {
         // The installer and a service have no user to hide a name from.
         if (self::$FOGUser instanceof User && self::$FOGUser->isValid() && !Authorization::can('storagenode.view')) {

@@ -32,6 +32,7 @@ FogTestHarness::boot('filedeleter-engine-jobs');
 use FOG\Service\FileDeleter;
 use FOG\Service\NodeWrites;
 use FOG\Service\SyncReplicator;
+use FOG\Util\StoreNodes;
 
 /** The answer to one read of the jobs. The code wants a real statement. */
 class EngineJobStatement extends \PDOStatement
@@ -286,6 +287,24 @@ $t->check(
     "an error between two passes is logged, and the connection closes: $got " . file_get_contents($log),
     'left jobs' === $got && !$isOpen() && false !== strpos((string)file_get_contents($log), 'a fault in the code')
 );
+
+// What a pass read about the image stores decides about no later delete (#4177).
+$answers = static function (): array {
+    return FogTestHarness::getStatic(StoreNodes::class, '_answers');
+};
+$old = ['1 10.0.0.1 22' => ['/images' => null]];
+list($service) = $new();
+FogTestHarness::setStatic(StoreNodes::class, '_answers', $old);
+$service->idle();
+$t->check('a look with a job forgets what was read before', [] === $answers());
+$setting('0');
+FogTestHarness::setStatic(StoreNodes::class, '_answers', $old);
+$tick->setValue($service, 0);
+$service->idle();
+$t->check('a look with no job keeps it', $old === $answers());
+$service->serviceRun();
+$t->check('a pass forgets it', [] === $answers());
+$setting('1');
 
 // ----- 3. where no job runs
 

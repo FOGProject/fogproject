@@ -622,6 +622,9 @@ foreach ([
     ['packages/web/src/Util/StoragePools.php', 'public static function add(', 'Audit::STORAGENODE_POOL_ADDED', 'self::_audit('],
     ['packages/web/src/Util/StoragePools.php', 'public static function edit(', 'Audit::STORAGENODE_POOL_CHANGED', 'self::_audit('],
     ['packages/web/src/Util/StoragePools.php', 'public static function remove(', 'Audit::STORAGENODE_POOL_REMOVED', 'self::_audit('],
+    // A folder that becomes a new image store (#4177).
+    ['packages/web/src/Pages/StorageNodeManagement.php', 'public function storenewPost(', '$id', 'StoreStates::renew('],
+    ['packages/web/src/Util/StoreStates.php', 'public static function renew(', 'Audit::STORAGENODE_STORE_RENEWED', 'Audit::recordAside('],
 ] as $entry) {
     list($path, $sig, $row) = $entry;
     $recorder = isset($entry[3]) ? $entry[3] : 'Audit::record(';

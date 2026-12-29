@@ -99,6 +99,8 @@ $ca = $work . '/m-ftp/ssl/CA';
 file_put_contents($ca . '/.fogCA.pem', 'x');
 file_put_contents($ca . '/x.key', 'x');
 file_put_contents($ca . '/.srvprivate.crt', 'x');
+file_put_contents($ca . '/.fog-store-id', 'x');
+file_put_contents($ca . '/.fog-store-id.copy', 'x');
 file_put_contents($ca . '/sub/.sub.pem', 'x');
 file_put_contents($ca . '/sub/y.key', 'x');
 file_put_contents($work . '/m-ftp/full/a', 'x');
@@ -254,6 +256,11 @@ $t->check(
 );
 $script = $started[0] ?? '';
 $t->check(
+    'ssl/CA: the ID file of an image store is never listed, and lftp excludes it',
+    [] === preg_grep('/File does not exist.*fog-store-id/', $out)
+        && false !== strpos($script, '--exclude "(^|/)([.]fog-store-id|[.]fog-store-id[.]copy)/?$"')
+);
+$t->check(
     'ssl/CA: lftp gets --no-symlinks, --exclude-glob "*.key" and --exclude ".srvprivate"',
     false !== strpos($script, '--no-symlinks --exclude-glob "*.key"')
         && false !== strpos($script, '--exclude ".srvprivate"')
@@ -274,6 +281,9 @@ $tree = [
         ['.fogCA.pem', '-', 99],
         ['old.key', '-', 5],
         ['.srvprivate.crt', '-', 5],
+        // The ID of an image store (#4177), on this node too.
+        ['.fog-store-id', '-', 32],
+        ['.fog-store-id.copy', '-', 32],
         ['sub', 'd', 4096],
     ],
     'sub' => [
@@ -300,7 +310,7 @@ $t->check(
 $t->check(
     'ssl/CA: a remote *.key file and a remote .srvprivate file are never listed',
     false === strpos($seen, 'old.key') && false === strpos($seen, 'y.key')
-        && false === strpos($seen, 'srvprivate')
+        && false === strpos($seen, 'srvprivate') && false === strpos($seen, 'fog-store-id')
 );
 $t->check(
     'ssl/CA: the two real files are compared and nothing is missing',
