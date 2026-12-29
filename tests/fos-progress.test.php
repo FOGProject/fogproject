@@ -13,8 +13,8 @@
  *   - clock() writes HH:MM:SS as partclone does;
  *   - apply() writes the text the task list shows (the rate per minute in
  *     partclone's unit, the sizes, the times, the percent) and the link
- *     speed, and on a capture adds partition_bytes to the image size once;
- *   - apply() on a deploy never writes the image.
+ *     speed, and on a capture adds partition_bytes once, to the task;
+ *   - apply() on a deploy writes no partition size.
  *
  * Usage: php tests/fos-progress.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -97,7 +97,7 @@ function fpApply(int $type, array $report): array
 {
     global $db;
     $writes = [];
-    $db->responder = function ($sql, $params) use ($type, &$writes) {
+    $db->responder = function ($sql, $params) use ($db, $type, &$writes) {
         $sql = preg_replace('/\s+/', ' ', $sql);
         if (0 === strpos($sql, 'SELECT `tasks`.*')) {
             return hostlessRow([
@@ -106,10 +106,13 @@ function fpApply(int $type, array $report): array
                 'taskTokenHash' => '',
             ]);
         }
+        $db->affected = 0;
         if (preg_match('/^(INSERT INTO|UPDATE) `(\w+)`/', $sql, $m)
             && 'hookEvents' !== $m[2]
         ) {
             $writes[] = [$m[2], $params];
+            // The task takes the size: it is not in its list yet.
+            $db->affected = (int)(false !== strpos($sql, '`taskCapturedSize` = CONCAT('));
         }
         return null;
     };
@@ -122,7 +125,7 @@ $report = FosProgress::parse($good + ['link_mbps' => 1000, 'partition_bytes' => 
 $writes = fpApply(TaskType::CAPTURE, $report);
 $tables = array_column($writes, 0);
 $task = json_encode($writes[0][1] ?? []);
-$t->check('a capture writes the task, then the image', ['tasks', 'images'] === $tables);
+$t->check('a capture writes the task, then its partition size, and never the image', ['tasks', 'tasks'] === $tables);
 foreach ([
     'the rate per minute in partclone\'s unit' => '108.53 MB',
     'the elapsed time' => '00:01:23',
@@ -136,11 +139,11 @@ foreach ([
 }
 // The UPDATE looks for a duplicate itself: tests/image-captured-size-db.test.php.
 $t->check(
-    'the image write carries only the partition size and the image',
-    [':size' => '47458910208', ':id' => 5, ':entry' => '47458910208'] === ($writes[1][1] ?? null)
+    'the write of the size carries only the partition size and the task',
+    [':size' => '47458910208', ':entry' => '47458910208', ':id' => 7] === ($writes[1][1] ?? null)
 );
 
 $writes = fpApply(TaskType::DEPLOY, $report);
-$t->check('a deploy never writes the image', ['tasks'] === array_column($writes, 0));
+$t->check('a deploy writes no partition size', ['tasks'] === array_column($writes, 0));
 
 $t->finish();

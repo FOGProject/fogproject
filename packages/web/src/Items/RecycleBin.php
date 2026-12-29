@@ -21,6 +21,7 @@ use FOG\Base\FOGBase;
 use FOG\Db\NodeReadSchema;
 use FOG\Net\NetworkScopes;
 use FOG\Service\NodeWrites;
+use FOG\Util\FosScriptStore;
 use FOG\Util\StoragePools;
 use FOG\Webhook\EntityEvents;
 
@@ -909,6 +910,10 @@ class RecycleBin extends FOGBase
                 }
             }
             self::$DB->query('DELETE FROM `deletedObjects` WHERE `doID` = :id', [], [':id' => (int)$id]);
+            if (!$restore && 'storagegroup' === $type) {
+                // It waits for the COMMIT.
+                FosScriptStore::forgetGroups([$objectID]);
+            }
             self::_auditGeneric(
                 $type,
                 $restore ? 'restored' : 'purged',

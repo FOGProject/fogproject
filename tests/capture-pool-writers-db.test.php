@@ -11,7 +11,9 @@
  *  2. A REST edit makes no such capture, and moves none to such a node.
  *  3. A boot that sends a capture to such a node is refused.
  *  4. The check before a task: the storage account of a local node must run
- *     commands over SSH too. For an image that keeps older generations, the
+ *     commands over SSH too. A node that does not answer and one that refuses
+ *     the sign-in give two texts, and only a user who may see the node reads its
+ *     name (#4185). For an image that keeps older generations, the
  *     node must be able to keep them in a pool (#4001).
  *  5. The check for another image store (#3890) looks at the store where the
  *     capture goes.
@@ -55,8 +57,8 @@ require_once __DIR__ . '/lib/local-disk-ssh.php';
 /** The SSH session to a storage node, and what its account can do. */
 class CpwSsh extends LocalDiskSsh
 {
-    /** @var bool the account signs in */
-    public static $login = true;
+    /** @var string where the sign-in stops: connect, login or hostkey, '' for nowhere */
+    public static $failure = '';
     /** @var bool the account runs the pool check */
     public static $shell = true;
     /** @var bool the node can keep older generations in a pool */
@@ -68,7 +70,11 @@ class CpwSsh extends LocalDiskSsh
     }
     public function connect($a = '', $port = 22)
     {
-        return self::$login;
+        return '' === self::$failure;
+    }
+    public function lastFailure()
+    {
+        return self::$failure;
     }
     public function supportsPinnedCapture(string $webroot): bool
     {
@@ -248,6 +254,7 @@ $thrown = static function (callable $run) {
     return ['', ''];
 };
 $capture = Route::getItem('tasktype', 2);
+$signIn = 'FOG cannot sign in to the storage node over SSH, so the capture cannot start. Check the storage account of the node.';
 foreach ([
     'host' => static function ($id) {
         return new Host($id);
@@ -267,14 +274,17 @@ foreach ([
     $t->check("$label: a capture of an image on no pool has none ($text) " . $tasks(), '1:2:1:1:10,2:2:2:1:-' === $tasks());
     foreach ([
         'an account with no shell' => ['shell', false, 'storage account of the node can run commands'],
-        'an account that cannot sign in' => ['login', false, 'cannot sign in to the storage node over SSH'],
+        'an account that cannot sign in' => ['failure', 'login', $signIn],
+        'a node with another host key' => ['failure', 'hostkey', $signIn],
+        'a node that is off' => ['failure', 'connect', 'The storage node n1 does not answer over SSH.'],
     ] as $what => list($name, $value, $why)) {
         $seed();
+        $normal = CpwSsh::${$name};
         CpwSsh::${$name} = $value;
         list($class, $text) = $thrown(static function () use ($make, $capture) {
             $make(1)->createImagePackage($capture, 'Task');
         });
-        CpwSsh::${$name} = true;
+        CpwSsh::${$name} = $normal;
         $t->check("$label: $what makes no task ($class $text)", '' === $tasks() && false !== strpos($text, $why));
     }
     foreach ([[2, true], [2, false], [0, false]] as list($keep, $can)) {
@@ -353,6 +363,33 @@ file_put_contents($faultLog, preg_replace('/^\[[^]]+\]/m', '[2020-01-01 00:00:00
 $ask();
 $t->check('a line that is older than 10 minutes is written again: ' . $lines(), 2 === $lines());
 
+// The name of a node that is off: for a user who may see it, never for another
+// one or for a computer. The log has it each time.
+$seed();
+$off = static function () use ($thrown): string {
+    return $thrown(static function () {
+        StoragePaths::admitCapture(new Image(1), new StorageNode(1));
+    })[1];
+};
+$perms = FogTestHarness::getStatic('Authorization', '_permCache');
+$named = 'The storage node n1 does not answer over SSH.';
+$short = 'The storage node does not answer over SSH.';
+@unlink($faultLog);
+CpwSsh::$failure = 'connect';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$texts = [$off()];
+FogTestHarness::setStatic('Authorization', '_permCache', [(int)$user->get('id') => ['image.view', 'task.create']]);
+$texts[] = $off();
+FogTestHarness::setStatic('Authorization', '_permCache', $perms);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User());
+$texts[] = $off();
+FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
+unset($_SERVER['REQUEST_METHOD']);
+CpwSsh::$failure = '';
+$t->check('a node that is off, for a user, a user who may not see it, and a computer: ' . json_encode($texts), [$named, $short, $short] === $texts);
+$log = (string)@file_get_contents($faultLog);
+$t->check("the log names the node each time: $log", 3 === substr_count($log, "] Storage node n1: $short"));
+
 // ------------------------------------------------ the shared question
 
 $ask = static function ($image, $node, $pin) use ($thrown) {
@@ -402,10 +439,11 @@ if (null === $uuid) {
     CpwSsh::$archive = false;
     $t->check('a local node: it is this server, so it is not asked whether it can archive: ' . json_encode($admit()), ['', ''] === $admit());
     CpwSsh::$archive = true;
-    foreach (['shell' => 'can run commands', 'login' => 'cannot sign in'] as $name => $why) {
-        CpwSsh::${$name} = false;
+    foreach (['shell' => [false, 'can run commands'], 'failure' => ['login', $signIn]] as $name => list($value, $why)) {
+        $normal = CpwSsh::${$name};
+        CpwSsh::${$name} = $value;
         list($class, $text) = $admit();
-        CpwSsh::${$name} = true;
+        CpwSsh::${$name} = $normal;
         $t->check("a local node, no $name: refused before the capture ($class $text)", DeployRefused::class === $class && false !== strpos($text, $why));
     }
 }

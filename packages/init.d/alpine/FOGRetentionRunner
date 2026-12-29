@@ -38,7 +38,8 @@ supervisor=supervise-daemon
 respawn_delay=1
 respawn_max=0
 # Like FOGPluginRunner, this daemon runs as the web user rather than root: it
-# needs a database connection and nothing else. FOGWEBUSER is rewritten to
+# needs a database connection and the script store (#4185), which the web user
+# can write, and nothing else. FOGWEBUSER is rewritten to
 # $apacheuser in the installed copy by installInitScript().
 command_user="FOGWEBUSER"
 

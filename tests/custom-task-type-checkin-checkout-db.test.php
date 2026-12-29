@@ -213,8 +213,11 @@ foreach ([
     $t->check("$what checks in ($got)", '##@GO' === $got);
     $stored = $one("SELECT `taskStateID`, `taskNFSMemberID` FROM `tasks` WHERE `taskID` = $id");
     $t->check("$what runs on the master node: " . json_encode($stored), ['3', '2'] === $stored);
-    $size = $one("SELECT `imageSize` FROM `images` WHERE `imageID` = $id");
-    $t->check("check-in of $what clears the old image size: " . json_encode($size), [''] === $size);
+    $size = $one("SELECT `imageSize`, `taskCapturedSize` FROM `images` JOIN `tasks` ON `taskImageID` = `imageID` WHERE `imageID` = $id");
+    $t->check(
+        "check-in of $what keeps the image size, and starts an empty list on the task: " . json_encode($size),
+        ['old size', ''] === $size
+    );
 
     $dev = 'master/dev/' . str_replace(':', '', $mac($id));
     $put("master/image$id", 'the old image');

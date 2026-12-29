@@ -3325,7 +3325,8 @@ class NetworkManagement extends FOGPage
      * The storage nodes a scope can name as site nodes.
      *
      * @return array id => ['name' => node name, 'group' => group name,
-     *               'address' => ngmHostname], by group name, then node name
+     *               'address' => ngmHostname, 'extra' => its other addresses,
+     *               'serveHttps' => bool], by group name, then node name
      */
     private function _storageNodes()
     {
@@ -4070,11 +4071,15 @@ class NetworkManagement extends FOGPage
      * The "Site storage nodes" cell of a scope row: the names of the explicit
      * list, else "Storage group NAME:" and the names of its enabled nodes
      * (or "no enabled nodes"), else "Automatic: " and the names of the nodes
-     * whose address is inside the network, else an em dash. A site with no
-     * network that names neither has the warning "No storage nodes".
+     * whose address is inside the network, else an em dash. A node that only
+     * an extra address puts in the network has "(images only)" after its name,
+     * and one that serves HTTPS is not named: no deploy or capture chooses it
+     * (#4182). A site with no network that names neither has the warning "No
+     * storage nodes".
      *
      * @param array $scope     a NetworkScopeManager row
-     * @param array $nodes     _storageNodes(): id => name, group, address
+     * @param array $nodes     _storageNodes(): id => name, group, address,
+     *                         extra, serveHttps
      * @param array $addresses node id => string[], the resolved addresses
      *                         of each node (NetworkScopes::addressesByNode()),
      *                         [] when every scope names its nodes or its group
@@ -4089,11 +4094,16 @@ class NetworkManagement extends FOGPage
         array $groups = []
     ) {
         $e = ['Initiator', 'e'];
-        $names = function (array $ids) use ($nodes, $e) {
+        $names = function (array $ids, array $imagesOnly = []) use ($nodes, $e) {
             $out = [];
             foreach ($ids as $id) {
                 if (isset($nodes[(int)$id])) {
-                    $out[] = $e($nodes[(int)$id]['name']);
+                    $name = $nodes[(int)$id]['name'];
+                    $out[] = $e(
+                        in_array($id, $imagesOnly, true)
+                            ? sprintf(_('%s (images only)'), $name)
+                            : $name
+                    );
                 }
             }
             return implode(', ', $out);
@@ -4121,7 +4131,15 @@ class NetworkManagement extends FOGPage
             return '<span class="badge text-bg-warning">'
                 . $e(_('No storage nodes')) . '</span>';
         }
-        $auto = $names(NetworkScopes::siteNodeIDs($scope, $addresses));
+        $ids = NetworkScopes::siteNodeIDs($scope, $addresses);
+        $extra = [];
+        foreach ($nodes as $id => $node) {
+            $extra[$id] = empty($node['serveHttps']) ? $node['extra'] ?? [] : [];
+        }
+        $imagesOnly = array_diff(NetworkScopes::siteNodeIDs($scope, $extra), $ids);
+        $ids = array_merge($ids, $imagesOnly);
+        sort($ids);
+        $auto = $names($ids, $imagesOnly);
         return '' === $auto
             ? '&mdash;'
             : $e(_('Automatic:')) . ' ' . $auto;

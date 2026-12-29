@@ -32,8 +32,10 @@ use FOG\Items\Setting;
 use FOG\Items\TaskState;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
+use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\SettingManager;
 use FOG\Managers\UserPrefManager;
+use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\OwnedFile;
@@ -904,6 +906,87 @@ abstract class FOGBase
             );
         }
         return $address;
+    }
+    /**
+     * The node address a client images from over NFS (#4182).
+     *
+     * The network of the client is the scope that holds its address. The
+     * scope that a host is pinned to does not count. When the primary address
+     * is outside that scope and an extra address (nodeAddresses) is inside it,
+     * the extra address with the lowest ID is the answer. In every other case
+     * it is the primary address, unchanged: a boot never fails because of this
+     * choice.
+     *
+     * For unicast imaging only. A multicast session uses
+     * sessionNodeAddress().
+     *
+     * @param int    $nodeID   the storage node id
+     * @param string $primary  the node's primary address (ngmHostname)
+     * @param string $clientIP the address of the client, '' for none
+     *
+     * @return string
+     */
+    public static function nodeAddressForClient(int $nodeID, string $primary, string $clientIP): string
+    {
+        if (null === NetworkScopes::addressBinary($clientIP)) {
+            return $primary;
+        }
+        try {
+            // First: most nodes have none, and then nothing else is read.
+            // Not Route::getIds(): a failed read there can end the request.
+            $rows = self::$DB->query(
+                'SELECT `naAddress` FROM `nodeAddresses` '
+                . 'WHERE `naStorageNodeID` = :node ORDER BY `naID`',
+                [],
+                [':node' => $nodeID]
+            )->fetch('', 'fetch_all')->get();
+            self::_assertRead($rows);
+            if ([] === $rows) {
+                return $primary;
+            }
+            $scopes = (new NetworkScopeManager())->all();
+            self::_assertRead($scopes);
+            $scope = NetworkScopes::scopeForAddress($clientIP, $scopes);
+            if (null === $scope) {
+                return $primary;
+            }
+            foreach (NetworkScopes::nodeAddresses(self::canonicalIP($primary)) as $address) {
+                if (null !== NetworkScopes::scopeForAddress($address, [$scope])) {
+                    return $primary;
+                }
+            }
+            foreach (array_column($rows, 'naAddress') as $address) {
+                if (null !== NetworkScopes::scopeForAddress((string)$address, [$scope])) {
+                    return (string)$address;
+                }
+            }
+        } catch (\Throwable $e) {
+            self::logFault(
+                sprintf(
+                    'Storage node %d: its address for client %s could not be chosen, so the primary address is used: %s',
+                    $nodeID,
+                    $clientIP,
+                    $e->getMessage()
+                )
+            );
+        }
+        return $primary;
+    }
+    /**
+     * Throws when the last database read failed. PDODB reports a failed read
+     * on ->error and does not throw.
+     *
+     * @param mixed $rows what the read gave
+     *
+     * @throws \RuntimeException when it failed
+     *
+     * @return void
+     */
+    private static function _assertRead($rows): void
+    {
+        if (!is_array($rows) || !empty(self::$DB->error)) {
+            throw new \RuntimeException('A database read failed');
+        }
     }
     /**
      * Resolves a hostname to one address of one family, or ''.

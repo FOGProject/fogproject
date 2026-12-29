@@ -51,6 +51,7 @@ $allowed = [
     'packages/web/src/TaskHandling/TaskQueue.php' => [4, 'one image folder, the names beside it, and the two upload folders of one PC'],
     'packages/web/src/Util/CaptureLeftovers.php' => [2, 'the names in the upload staging folder, and one folder there'],
     'packages/web/src/Util/FosScriptImport.php' => [2, 'the FOS script folder'],
+    'packages/web/src/Util/FosScriptStore.php' => [1, 'one group folder of the FOS script store'],
     'packages/web/src/Util/ImageArchiveStore.php' => [3, 'one image folder and .chunks'],
     'packages/web/src/Util/ImageEngineChange.php' => [2, 'one image folder, and the names beside it'],
     'packages/web/src/Util/ScriptTree.php' => [1, 'the FOS script folder'],

@@ -123,6 +123,67 @@ $t->check(
     $first === $second && ['10.9.9.9'] === $first[22] && ['10.9.9.9'] === $first[23]
 );
 
+// The extra addresses (#4182) come after the resolved ones, only when asked
+// for, and never through the memo that two nodes with one name share.
+$twins = [
+    31 => ['address' => 'memo-a.test.invalid', 'extra' => ['10.0.2.5']],
+    32 => ['address' => 'memo-a.test.invalid', 'extra' => ['10.0.3.5', '10.0.4.5']],
+    33 => ['address' => 'memo-a.test.invalid'],
+];
+$t->check(
+    'withExtra adds the extra addresses of each node after the resolved ones, and a row with no extra has none',
+    [31 => ['10.9.9.9', '10.0.2.5'], 32 => ['10.9.9.9', '10.0.3.5', '10.0.4.5'], 33 => ['10.9.9.9']]
+        === N::addressesByNode($twins, $counting, true)
+);
+$t->check(
+    'without the parameter no node has an extra address, also after a call with it',
+    [31 => ['10.9.9.9'], 32 => ['10.9.9.9'], 33 => ['10.9.9.9']] === N::addressesByNode($twins, $counting)
+);
+
+// ---- A4: siteNodeIDsForHost() with and without the extra addresses (#4182) -
+$db = FogTestHarness::fakeDb();
+$scopeRow = ['nsID' => 1, 'nsName' => 'B', 'nsNetwork' => '10.0.2.0', 'nsPrefix' => 24] + array_fill_keys(
+    ['nsDescription', 'nsVLAN', 'nsKind', 'nsInterface', 'nsRangeStart', 'nsRangeEnd', 'nsRouter', 'nsDNS',
+        'nsLeaseTime', 'nsEnabled', 'nsState', 'nsMessage', 'nsUpdatedAt', 'nsRegProfileID'],
+    null
+);
+$scopeNodes = [];
+$db->responder = function ($sql) use (&$scopeRow, &$scopeNodes) {
+    if (false !== strpos($sql, 'FROM `networkScopes`')) {
+        return [$scopeRow];
+    }
+    if (false !== strpos($sql, 'FROM `networkScopeNodes`')) {
+        return $scopeNodes;
+    }
+    if (false !== strpos($sql, 'FROM `nodeAddresses`')) {
+        return [['naStorageNodeID' => 7, 'naAddress' => '10.0.2.5']];
+    }
+    if (false === strpos($sql, 'FROM `nfsGroupMembers`')) {
+        return null;
+    }
+    if (false === strpos($sql, 'ngmMemberName')) {
+        // The enabled nodes of the storage group of the scope.
+        return [['ngmGroupID' => 3, 'ngmID' => 9]];
+    }
+    $rows = [];
+    foreach ([7 => '10.0.1.5', 8 => '10.0.2.8', 9 => '10.0.9.9'] as $id => $ip) {
+        $rows[] = ['ngmID' => $id, 'ngmMemberName' => 'n' . $id, 'ngmHostname' => $ip, 'ngmServeHttps' => 0, 'ngName' => 'g'];
+    }
+    return $rows;
+};
+$t->check(
+    'siteNodeIDsForHost() without the parameter does not count an extra address',
+    [8] === N::siteNodeIDsForHost(null, '10.0.2.77') && [8] === N::siteNodeIDsForAddress('10.0.2.77')
+);
+$t->check('siteNodeIDsForHost() with the parameter counts it', [7, 8] === N::siteNodeIDsForHost(null, '10.0.2.77', true));
+$t->check('a client in no scope has no site node, with the parameter too', [] === N::siteNodeIDsForHost(null, '10.0.9.77', true));
+$scopeNodes = [['nsnScopeID' => 1, 'nsnNodeID' => 9]];
+$t->check('a scope with chosen nodes has the same nodes', [9] === N::siteNodeIDsForHost(null, '10.0.2.77', true));
+$scopeNodes = [];
+$scopeRow['nsStorageGroupID'] = 3;
+$t->check('a scope with a storage group has the same nodes', [9] === N::siteNodeIDsForHost(null, '10.0.2.77', true));
+$db->responder = null;
+
 // ---- B: the explicit site nodes of a scope --------------------------------
 $existing = [3, 4, 9];
 $list = function ($v) use ($existing) {

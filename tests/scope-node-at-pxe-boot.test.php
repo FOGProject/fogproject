@@ -22,7 +22,9 @@
  *   - a full site node is not moved out of the set;
  *   - a capture and a debug boot are unchanged;
  *   - falseTasking() takes the choice for a unicast deploy, not for a
- *     multicast join.
+ *     multicast join;
+ *   - a node that only an extra address puts in the scope counts for a unicast
+ *     deploy and a capture, not for multicast, WIM or HTTPS (#4182).
  *
  * The eligibility rule and the set rule are
  * tests/network-scope-storage-node.test.php's. The harness StorageGroup says
@@ -539,6 +541,137 @@ $results[] = [
         && !$has($out, 'storage=10.0.0.3:'),
     'falseTasking: a multicast join ignores the site nodes'
 ];
+
+// #4182: node 5 is a NAS outside the network. Only its extra address puts it
+// in the scope, for a unicast deploy and a capture. The master of group 1 is
+// node 1, so a task that does not choose the NAS stays on node 1.
+$nas = function (array $fields = []) use ($node) {
+    return $fields + ['ip' => '10.0.1.5', 'isMaster' => 1, 'storagegroupID' => 1] + $node(5);
+};
+$extra = [
+    'extraStorageNodes' => [$nas()],
+    'siteNodes' => [1 => '10.0.0.1', 5 => '10.0.1.5'],
+    'siteNodeExtra' => [5 => ['172.16.2.55']],
+    'scopeEligible' => [1 => [5]],
+    'nodeLoads' => [5 => 0.5],
+] + $base;
+$onNas = function ($out, $dir = '') use ($has) {
+    return $has($out, "storage=172.16.2.55:/images/$dir") && $has($out, '#harness-task-node 5');
+};
+$onMain = function ($out, $dir = '') use ($has) {
+    return $has($out, "storage=10.0.0.1:/images/$dir") && $has($out, '#harness-task-node 1');
+};
+// captureSiteMaster() reads the groups of the image.
+$captureHost = scopeTask($capture, ['storagegroups' => [1]]);
+$results[] = [
+    $onNas(renderScope($extra + ['host' => scopeTask($deploy)])),
+    'a node with only an extra address in the scope is chosen for a unicast deploy, at that address'
+];
+$results[] = [
+    $onNas(renderScope($extra + ['host' => $captureHost]), 'dev/'),
+    'a node with only an extra address in the scope is chosen for a capture, at that address'
+];
+$results[] = [
+    $onMain(renderScope(['siteNodeExtra' => []] + $extra + ['host' => scopeTask($deploy)])),
+    'without the extra address the deploy stays on the least-loaded node'
+];
+$results[] = [
+    $onMain(renderScope(
+        ['scopes' => [['storageNodeIDs' => [1]] + $scope[0]], 'scopeEligible' => [1 => [1, 5]]]
+        + $extra + ['host' => scopeTask($deploy)]
+    )),
+    'a scope with chosen nodes does not take the node with the extra address'
+];
+$out = renderScope(['falseTasking' => $image] + $extra);
+$results[] = [
+    $has($out, 'storage=172.16.2.55:/images/'),
+    'falseTasking: a unicast deploy takes the node with the extra address'
+];
+$out = renderScope(
+    ['falseTasking' => $image, 'falseTaskingSession' => ['id' => 1, 'port' => 53000, 'family' => 0]] + $extra
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/') && !$has($out, '172.16.2.55'),
+    'falseTasking: a multicast join does not count the extra address'
+];
+// A child is ready for node 5, so the client moves if the scope finds the node.
+$session = [
+    'host' => scopeTask($multicast),
+    'mcastAssoc' => [[
+        'id' => 1, 'taskID' => 1, 'msID' => 1, 'image' => 1,
+        'port' => 53000, 'maxwait' => 7, 'family' => 0,
+    ]],
+    'mcChild' => ['id' => 77, 'port' => 53100, 'parentID' => 1, 'nodeID' => 5],
+    'printSiteChild' => true,
+] + $extra;
+$out = renderScope($session);
+$results[] = [
+    $onMain($out) && $has($out, '#harness-child-calls []'),
+    'a multicast client stays in its session: the extra address makes no site child'
+];
+$out = renderScope(['siteNodes' => [5 => '172.16.2.5'] + $extra['siteNodes']] + $session);
+$results[] = [
+    !$has($out, '#harness-child-calls []'),
+    'control: the primary address in the scope asks for a site child'
+];
+
+// HTTPS and WIM use the primary address, so the NAS is not chosen for them.
+foreach ([
+    ['a deploy and serveHttps', scopeTask($deploy), ['serveHttps' => 1], '', false],
+    ['a deploy and acceptUpload', scopeTask($deploy), ['acceptUpload' => 1], '', true],
+    ['a capture and serveHttps', $captureHost, ['serveHttps' => 1], 'dev/', false],
+    ['a capture and acceptUpload', $captureHost, ['acceptUpload' => 1], 'dev/', false],
+] as list($what, $host, $fields, $dir, $chosen)) {
+    $out = renderScope(['extraStorageNodes' => [$nas($fields)]] + $extra + ['host' => $host]);
+    $results[] = [
+        $chosen ? $onNas($out, $dir) : $onMain($out, $dir),
+        "$what: the node with the extra address is " . ($chosen ? 'chosen' : 'not chosen')
+    ];
+}
+$out = renderScope(
+    [
+        'extraStorageNodes' => [$nas(['serveHttps' => 1, 'ip' => '172.16.2.5'])],
+        'siteNodes' => [1 => '10.0.0.1', 5 => '172.16.2.5'],
+    ] + $extra + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, 'storage=172.16.2.5:/images/') && $has($out, '#harness-task-node 5'),
+    'a node that serves HTTPS and is inside by its primary address is chosen as before'
+];
+$out = renderScope(
+    [
+        'extraStorageNodes' => [$nas(['serveHttps' => 1]), $node(2)],
+        'siteNodes' => [2 => '172.16.2.2'] + $extra['siteNodes'],
+        'scopeEligible' => [1 => [2, 5]],
+        'nodeLoads' => [2 => 0.9, 5 => 0.0],
+    ] + $extra + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, '#harness-task-node 2'),
+    'a dropped node leaves the other site node of the scope'
+];
+// A WIM task boots WinPE from a node that serves HTTPS. Node 1 does and the
+// NAS does not, so choosing the NAS would refuse the boot.
+$wim = [
+    'request' => ['arch' => 'x86_64', 'platform' => 'efi'],
+    'httpproto' => 'https',
+    'settings' => ['FOG_WEB_HOST' => '192.0.2.7'],
+    'storageNodeIp' => '192.0.2.7',
+    'storageNodeFields' => [
+        'tlsPin' => 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', 'serveHttps' => 1,
+        'acceptUpload' => 1, 'ftppath' => '/images', 'webroot' => 'fog',
+    ],
+    'winpeMedia' => [5 => ['pe-wim', true, true]],
+];
+foreach (['deploy' => [$deploy, ['verifiedNodes' => [1, 5]]], 'capture' => [$capture, []]] as $what => list($type, $more)) {
+    $host = scopeTask($type, ['engine' => 'wim', 'isEnabled' => 1, 'storagegroups' => [1]]);
+    $host['task']['hostID'] = 1;
+    $out = renderScope($wim + $more + $extra + ['host' => $host]);
+    $results[] = [
+        $has($out, '/ipxe/wimboot') && $has($out, '#harness-task-node 1'),
+        "a WIM $what does not count the extra address"
+    ];
+}
 
 $failed = 0;
 $firstFail = null;

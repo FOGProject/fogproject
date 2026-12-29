@@ -89,6 +89,7 @@ eval(
     . '  public static $capture = true;'
     . '  public static $uploadHash = "";'
     . '  public function isCapture() { return self::$capture; }'
+    . '  public function capturedSize() { return null; }'
     . '  public function get($k) { return "uploadTokenHash" === $k ? self::$uploadHash : ""; }'
     . '}'
     . 'class Ssh {'
