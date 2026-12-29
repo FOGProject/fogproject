@@ -1021,12 +1021,13 @@ class FOGSSH
     /** Check the pool mount and that its SFTP alias names the same directory. */
     public function matchesCapturePool(string $root, string $alias, string $uuid): bool
     {
-        $path = escapeshellarg($root);
-        $ftpPath = escapeshellarg($alias);
+        $path = self::_quote($root);
+        $ftpPath = self::_quote($alias);
         $command = "test \"$(realpath -- $path)\" = $path && "
             . "test \"$(stat -Lc '%d:%i' -- $path)\" = \"$(stat -Lc '%d:%i' -- $ftpPath)\" && "
-            . "findmnt -rn -o UUID --target $path";
-        return strtolower($this->_captureProbe($command)) === strtolower($uuid);
+            . "printf '\\nfog-pool ' && findmnt -rn -o UUID --target $path";
+        return 1 === preg_match('/^fog-pool ?(\S*)$/m', $this->_captureProbe($command), $match)
+            && strtolower($match[1]) === strtolower($uuid);
     }
 
     /**
@@ -1190,21 +1191,25 @@ class FOGSSH
     private function _sendsHeader(string $webroot, string $header): bool
     {
         foreach (['http', 'https'] as $scheme) {
-            $url = escapeshellarg(ContentToken::serviceUrl($scheme, '127.0.0.1', $webroot, 'service/content.php'));
+            $url = self::_quote(ContentToken::serviceUrl($scheme, '127.0.0.1', $webroot, 'service/content.php'));
             // TLS is inside this authenticated connection, to loopback only.
             // Do not follow redirects into another web site.
             $headers = $this->_captureProbe(
-                "curl -ksS --noproxy '*' --max-time 4 -o /dev/null -D - $url"
-                . " | tr -d '\\r' | grep -ix " . escapeshellarg($header)
+                "printf '\\n'; curl -ksS --noproxy '*' --max-time 4 -o /dev/null -D - $url"
+                . " | tr -d '\\r' | grep -ix " . self::_quote($header)
             );
-            if (0 === strcasecmp($headers, $header)) {
+            if (1 === preg_match('/^' . preg_quote($header, '/') . '$/mi', $headers)) {
                 return true;
             }
         }
         return false;
     }
 
-    private function _captureProbe(string $command, int $maxBytes = 256): string
+    /**
+     * What a command prints. The .bashrc of the account can print a text first
+     * (#4392), so a caller looks for a line of its own.
+     */
+    private function _captureProbe(string $command): string
     {
         $stream = @$this->exec($command);
         if (!is_resource($stream)) {
@@ -1213,7 +1218,7 @@ class FOGSSH
         try {
             stream_set_blocking($stream, true);
             stream_set_timeout($stream, 10);
-            return trim((string)stream_get_contents($stream, $maxBytes));
+            return trim((string)stream_get_contents($stream, 65536));
         } finally {
             fclose($stream);
         }
