@@ -6837,10 +6837,14 @@ function fogHoldPlace(table) {
  * @return {void}
  */
 function fogStayInList(table) {
-  var settled = null, // the number of rows that the place is right for
+  var own = table.settings()[0],
+    settled = null, // the number of rows that the place is right for
     kept = null; // the first row in view of a list in a hidden tab
+  if (!own) {
+    return; // the page of this person has no such list
+  }
   function check(e, settings) {
-    if (settings !== table.settings()[0]) {
+    if (settings !== own) {
       return; // a table inside a row of this one
     }
     var info = table.page.info(),
@@ -6894,7 +6898,7 @@ function fogStayInList(table) {
       }
     }, 20);
   }
-  table.settings()[0]._fogStayInList = check;
+  own._fogStayInList = check;
   table.on('draw.dt.fogInList', check);
 }
 /**
