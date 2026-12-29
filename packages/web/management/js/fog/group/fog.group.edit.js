@@ -558,11 +558,9 @@
             $.escapedColumn('username'),
             $.escapedColumn('description')
         ],
-        // Host first, because RowGroup only groups correctly when the
-        // grouped column is the primary sort -- otherwise a host's rows
-        // scatter and its group header repeats. Then createdTime
-        // descending, so newest is at the top WITHIN each host, which is
-        // what the three host-page tabs already do.
+        // Host first, so that the rows of one host stay together. Then
+        // createdTime descending, so newest is at the top WITHIN each host,
+        // which is what the three host-page tabs already do.
         //
         // Column 0 is hostLink. Sorting it ascending puts the hosts in
         // alphabetical order, not id order: the model joins `hosts` into
@@ -574,9 +572,6 @@
             [1, 'desc']
         ],
         rowId: 'id',
-        rowGroup: {
-            dataSrc: 'hostLink'
-        },
         processing: true,
         serverSide: true,
         select: false,
@@ -603,11 +598,9 @@
             // network wrote it, so it is escaped.
             {data: 'text', render: $.fn.dataTable.render.text()}
         ],
-        // Host first, because RowGroup only groups correctly when the
-        // grouped column is the primary sort -- otherwise a host's rows
-        // scatter and its group header repeats. Then createdTime
-        // descending, so newest is at the top WITHIN each host, which is
-        // what the three host-page tabs already do.
+        // Host first, so that the rows of one host stay together. Then
+        // createdTime descending, so newest is at the top WITHIN each host,
+        // which is what the three host-page tabs already do.
         //
         // Column 0 is hostLink. Sorting it ascending puts the hosts in
         // alphabetical order, not id order: the model joins `hosts` into
@@ -619,9 +612,6 @@
             [2, 'desc']
         ],
         rowId: 'id',
-        rowGroup: {
-            dataSrc: 'hostLink'
-        },
         processing: true,
         serverSide: true,
         select: false,
@@ -646,11 +636,9 @@
             {data: 'return'},
             {data: 'status'}
         ],
-        // Host first, because RowGroup only groups correctly when the
-        // grouped column is the primary sort -- otherwise a host's rows
-        // scatter and its group header repeats. Then checkin
-        // descending, so newest is at the top WITHIN each host, which is
-        // what the three host-page tabs already do.
+        // Host first, so that the rows of one host stay together. Then checkin
+        // descending, so newest is at the top WITHIN each host, which is what
+        // the three host-page tabs already do.
         //
         // Column 0 is hostLink. Sorting it ascending puts the hosts in
         // alphabetical order, not id order: the model joins `hosts` into
@@ -662,9 +650,6 @@
             [2, 'desc']
         ],
         rowId: 'id',
-        rowGroup: {
-            dataSrc: 'hostLink'
-        },
         processing: true,
         serverSide: true,
         select: false,

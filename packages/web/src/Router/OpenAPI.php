@@ -4162,6 +4162,7 @@ class OpenAPI extends FOGBase
                     self::_nameTaken() . self::_duplicateResource()
                     . self::_macOwned($class)
                     . self::_nodeAddressTaken($class)
+                    . self::_nodeStoreShared($class)
                     . ('image' === $class ? ' ' . _('`storage_pool.conflict`: the storage pool is turned off, '
                         . 'or the storage group has no master node.') : '')
                     . self::_idempotencyInProgress()
@@ -4228,6 +4229,7 @@ class OpenAPI extends FOGBase
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
                             . self::_nodeAddressTaken($class)
+                            . self::_nodeStoreShared($class)
                             . self::_stateEnded($class)
                             . self::_wimPathInUse($class)
                             . self::_adminCheckBusy($class)
@@ -4530,6 +4532,7 @@ class OpenAPI extends FOGBase
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
                         . ltrim(self::_nodeAddressTaken($class) . ' ')
+                        . ltrim(self::_nodeStoreShared($class) . ' ')
                         . ltrim(self::_stateEnded($class) . ' ')
                         . ltrim(self::_adminCheckBusy($class) . ' ')
                         . ltrim(self::_duplicateUpdate(true))
@@ -6557,6 +6560,25 @@ class OpenAPI extends FOGBase
             . '(compared without case or surrounding spaces) answers '
             . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
             . 'its own address on update.');
+    }
+    /**
+     * The sentence a storage node write adds for an image store that a node of
+     * another storage group uses (#4177). It starts with a space, to follow the
+     * text before it, and is empty for every other class. StorageNode::save()
+     * refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _nodeStoreShared($class)
+    {
+        if ('storagenode' !== $class) {
+            return '';
+        }
+        return ' ' . _('An image folder that is also the image store of a node '
+            . 'in another storage group answers `request.conflict`. Put both '
+            . 'nodes in one storage group, or use another folder.');
     }
     /**
      * The sentence an edit adds for a task that has ended (#3448). It starts
@@ -10076,6 +10098,7 @@ class OpenAPI extends FOGBase
                     ) + $noNode + self::_errorResponse(
                         '409',
                         _('`storage_pool.conflict`: the node does not answer, the folder is not ready, it overlaps another folder of FOG, '
+                            . 'it is the image store of a node in another storage group, '
                             . 'or it is on a shared disk and `sharedFilesystem` is not true. Nothing changed.')
                     ),
                     [$id],

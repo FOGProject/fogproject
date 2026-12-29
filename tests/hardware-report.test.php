@@ -59,6 +59,7 @@ $code = FogReportWiring::check(
     ]
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\InventoryStats');
+FogReportWiring::checkGraphs($t, $db, 'Hardware_Report', [InventoryStats::class, 'recordIDs']);
 FogReportWiring::checkTiles($t, 'Hardware_Report', ['recorded']);
 
 /*

@@ -71,6 +71,18 @@ class InventoryStats extends WindowedStats
     ];
 
     /**
+     * The graph of each breakdown, as graph ID => key of BREAKDOWNS.
+     *
+     * @var array
+     */
+    const GRAPHS = [
+        'hardware-vendor' => 'manufacturer',
+        'hardware-model' => 'model',
+        'hardware-memory' => 'memory',
+        'hardware-cpu' => 'cpu'
+    ];
+
+    /**
      * How many slices a breakdown chart shows before folding the tail.
      *
      * @var int
@@ -92,7 +104,85 @@ class InventoryStats extends WindowedStats
                        COUNT(*) AS `c`
                   FROM `inventory`" . Route::visibleSql('inventory', 'WHERE') . "
                  GROUP BY `label`
-                 ORDER BY `c` DESC";
+                 ORDER BY `c` DESC, `label` ASC";
+    }
+
+    /**
+     * The records behind a part of a graph.
+     *
+     * @param string $where the condition of _graphWhere()
+     *
+     * @return string SQL taking the binds of $where.
+     */
+    private static function _recordIDsSql($where)
+    {
+        return "SELECT `iID` AS `id`
+                  FROM `inventory`
+                 WHERE ($where)" . Route::visibleSql('inventory');
+    }
+
+    /**
+     * The condition for the records behind a part of a graph.
+     *
+     * @param array              $graph the graph filter, see partWhere()
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     *
+     * @return array [SQL condition, binds]
+     */
+    private static function _graphWhere(
+        array $graph,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end
+    ) {
+        $key = self::GRAPHS[$graph['graph']] ?? null;
+        if (null !== $key) {
+            return self::partWhere(
+                'TRIM(`inventory`.`' . self::BREAKDOWNS[$key] . '`)',
+                $graph,
+                $graph['other'] ? self::breakdown($key, $start, $end) : []
+            );
+        }
+        if ('hardware-recorded' === $graph['graph']) {
+            list($day, $binds) = self::dayWhere(
+                '`iCreateDate`',
+                $graph,
+                self::readWindow(self::_recordedPerDaySql(), $start, $end),
+                $start,
+                $end,
+                // A TIMESTAMP, as in recordedPerDay().
+                false
+            );
+            return ["`iCreateDate` BETWEEN :start AND :end AND $day", $binds];
+        }
+
+        return self::NO_ROWS;
+    }
+
+    /**
+     * The ids of the records behind a part of a graph, for
+     * Route::listem('inventory').
+     *
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     * @param array              $graph the graph filter
+     *
+     * @return int[]
+     */
+    public static function recordIDs(
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        array $graph
+    ) {
+        list($where, $binds) = self::_graphWhere($graph, $start, $end);
+        $rows = self::readWindow(
+            self::_recordIDsSql($where),
+            $start,
+            $end,
+            $binds
+        );
+
+        return array_map('intval', array_column($rows, 'id'));
     }
 
     /**
@@ -162,7 +252,7 @@ class InventoryStats extends WindowedStats
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   The as-of date, FOG's clock.
      *
-     * @return array Ordered list of ['label' => string, 'count' => int].
+     * @return array Ordered list, as topN() returns it.
      */
     public static function breakdown(
         $key,
@@ -182,14 +272,7 @@ class InventoryStats extends WindowedStats
 
         // NULL is the blank-column case the SQL folded together; it gets a
         // word rather than an empty legend entry. See the class docblock.
-        foreach ($rows as &$row) {
-            if (null === $row['label'] || '' === $row['label']) {
-                $row['label'] = _('Not reported');
-            }
-        }
-        unset($row);
-
-        return self::topN($rows, 'label', 'c', self::TOP_N);
+        return self::topN($rows, 'label', 'c', self::TOP_N, _('Not reported'));
     }
 
     /**

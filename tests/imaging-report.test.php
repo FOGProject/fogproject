@@ -48,6 +48,7 @@ $code = FogReportWiring::check(
     'imaging-table'
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\ImagingStats');
+FogReportWiring::checkGraphs($t, $db, 'Imaging_Report', ['FOG\Audit\ImagingStats', 'runs']);
 FogReportWiring::checkTiles($t, 'Imaging_Report');
 
 /*

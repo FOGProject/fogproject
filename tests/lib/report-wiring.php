@@ -395,7 +395,7 @@ class FogReportWiring
             );
             if ($filters && [] !== $builder) {
                 $sql = FogTestHarness::callStatic($builder[0], $builder[1], [$show]);
-                preg_match_all('/:[a-z_]+/i', $sql, $hits);
+                preg_match_all('/:[a-z_][a-z0-9_]*/i', $sql, $hits);
                 $t->check(
                     "$class: the rows of $show are filtered in SQL and bind each placeholder once",
                     $sql !== FogTestHarness::callStatic($builder[0], $builder[1])
@@ -415,6 +415,68 @@ class FogReportWiring
 
         FogTestHarness::setStatic('FOGBase', '_displayTimeZone', null);
         $GLOBALS['filter_input_fixture'] = $was;
+    }
+
+    /**
+     * The rows statement of each graph ID, with a part and with the fold.
+     *
+     * It is read off the fake database, so it is the statement that the report
+     * runs. tests/report-graphs-db.test.php counts its rows.
+     *
+     * @param FogChecks $t     the check collector
+     * @param FogFakeDb $db    the fake database
+     * @param string    $class unqualified class name, e.g. 'Snapin_Report'
+     * @param callable  $rows  runs the rows statement: fn($start, $end, array $graph)
+     * @param array     $parts graph ID => a part, when 'v1' is none
+     * @param array     $flat  the graph IDs without a fold that are no day
+     *
+     * @return void
+     */
+    public static function checkGraphs($t, $db, $class, callable $rows, array $parts = [], array $flat = [])
+    {
+        $start = new \DateTimeImmutable('2026-03-01', new \DateTimeZone('UTC'));
+        $end = new \DateTimeImmutable('2026-03-05', new \DateTimeZone('UTC'));
+        $was = $db->responder;
+        $params = [];
+        $db->responder = static function ($sql, $binds) use (&$params) {
+            $params = $binds;
+            if (false === strpos($sql, 'GROUP BY')) {
+                return null;
+            }
+            // More values than a graph names, and a slot in each hour.
+            $out = [];
+            for ($i = 0; $i < 12; $i++) {
+                $out[] = [
+                    'label' => "v$i", 'image' => "v$i", 'snapin' => "v$i", 'c' => (string)(20 - $i),
+                    'd' => sprintf('2026-03-03 %02d:00', $i)
+                ];
+            }
+            return $out;
+        };
+        $graphs = FogTestHarness::callStatic('FOG\\Reports\\' . $class, 'graphs');
+        $t->check("$class: it has graphs", count($graphs) > 0);
+        foreach ($graphs + ['no-such-graph' => []] as $id => $about) {
+            $day = !empty($about['day']);
+            $part = $day ? '2026-03-03' : ($parts[$id] ?? 'v1');
+            foreach ([$part => false, 'other=1' => true] as $name => $other) {
+                $rows($start, $end, ['graph' => $id, 'part' => $other ? '' : (string)$name, 'other' => $other]);
+                $sql = (string)end($db->log);
+                preg_match_all('/:[a-z_][a-z0-9_]*/i', $sql, $hits);
+                $t->check(
+                    "$class: the rows of $id, $name, bind each placeholder once",
+                    $hits[0] === array_unique($hits[0])
+                    && [] === array_diff($hits[0], array_keys($params))
+                );
+                $none = [] === $about || ($other && ($day || in_array($id, $flat, true)));
+                $t->check(
+                    "$class: the rows of $id, $name, are " . ($none ? 'none' : 'filtered in SQL'),
+                    $none === (false !== strpos($sql, '0 = 1'))
+                    && (!$day || $other || in_array('2026-03-03 11:00', $params, true))
+                    && ($none || !$other || (in_array('v0', $params, true) && !in_array('v11', $params, true)))
+                );
+            }
+        }
+        $db->responder = $was;
     }
 
     /**
@@ -482,7 +544,7 @@ class FogReportWiring
                 $m->getName(),
                 $args
             );
-            preg_match_all('/:[a-z_]+/i', $sql, $hits);
+            preg_match_all('/:[a-z_][a-z0-9_]*/i', $sql, $hits);
             $repeated = array_keys(
                 array_filter(
                     array_count_values($hits[0]),

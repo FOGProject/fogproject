@@ -13,7 +13,6 @@
 
 namespace FOG\Net;
 
-use FOG\Auth\CSRF;
 use FOG\Base\FOGBase;
 use FOG\Router\Route;
 
@@ -609,62 +608,7 @@ class FOGURLRequests extends FOGBase
         }
         if ($this->_headers) {
             $options[CURLOPT_HEADER] = 0;
-            /*
-             * The CSRF token goes to FOG's own hosts only. process() adds it
-             * so that a status endpoint on a storage node accepts the POST;
-             * on any other host it is a credential handed to a third party
-             * for no purpose. Same reasoning as the cookie below.
-             */
-            $options[CURLOPT_HTTPHEADER] = $isFogHost
-                ? (array)$this->_headers
-                : array_values(
-                    array_filter(
-                        (array)$this->_headers,
-                        function ($header) {
-                            return 0 !== stripos(
-                                (string)$header,
-                                'X-CSRF-Token:'
-                            );
-                        }
-                    )
-                );
-        }
-        /*
-         * The session cookie goes to FOG's own hosts only.
-         *
-         * This used to be sent on every request this class made, which meant
-         * the signed-in administrator's PHP session id was handed to
-         * api.github.com on every kernel listing and to fogproject.org on
-         * every version check. It is here because a node's status endpoint
-         * needs the caller's session to authorize the request -- that is a
-         * reason to send it to a node, and not a reason to send it anywhere
-         * else.
-         */
-        /*
-         * Only when there is actually a session to forward. session_id() is ''
-         * in any caller that never started one -- every CLI daemon, and any API
-         * request authenticated by token rather than cookie -- and the header
-         * was still being sent, as the bare "PHPSESSID=".
-         *
-         * An empty value is not nothing. isset($_COOKIE[session_name()]) is
-         * TRUE for it, so the receiving end's "resume a session only if one was
-         * presented" gate in commons/init.php opened, session_start() ran, and
-         * session.use_strict_mode -- having no id to resume -- minted a brand
-         * new empty session. Initiator::language() then wrote FOG_LANG into it
-         * and nothing ever read it again: an 18-byte file per request, left for
-         * gc. StorageNode::_getData() alone made ~3,000 of them an hour on a
-         * three-node install, because FOGMulticastManager re-reads its nodes
-         * every MULTICASTSLEEPTIME (10s by default).
-         *
-         * Sending nothing is also the honest signal. The request is
-         * unauthenticated either way -- getfiles.php answers 401 to both -- but
-         * an absent cookie says so without minting a session to prove it.
-         */
-        if ($isFogHost
-            && !isset($options[CURLOPT_COOKIE])
-            && session_id() !== ''
-        ) {
-            $options[CURLOPT_COOKIE] = session_name() . '=' . session_id();
+            $options[CURLOPT_HTTPHEADER] = (array)$this->_headers;
         }
         if ($available) {
             unset(
@@ -681,22 +625,15 @@ class FOGURLRequests extends FOGBase
         /*
          * Prove to FOG's own hosts that this request came from FOG.
          *
-         * The cookie above only works when a browser session exists to
-         * forward. Every CLI daemon and every token-authenticated API call
-         * has none, so StorageNode::_getData() went out unauthenticated,
-         * getfiles.php answered 401, and the loader turned that into an
-         * empty file list -- wrong data rather than an error. This is the
-         * credential those callers can actually hold: a shared secret in
-         * globalSettings, which master and node both read (GH-1312).
-         *
-         * Signed for every FOG host, not only the session-less case, so the
-         * browser path exercises the same code. A signature that stops
-         * verifying then shows up in the UI immediately instead of only in a
-         * daemon nobody is watching.
+         * The signature is the only credential of a request. The user's session
+         * cookie and CSRF token are never sent: a node does not have the
+         * session, so it can only keep them (#4294). Every node endpoint
+         * that FOG asks and that needs a credential accepts the signature: a shared secret that master and node hold
+         * (GH-1312), which a CLI daemon and an API call have too.
          *
          * Bound to the method actually about to be sent. $available turns the
          * request into a HEAD via CURLOPT_NOBODY, which is why this sits
-         * after that block rather than beside the cookie it belongs with.
+         * after that block.
          */
         if ($isFogHost) {
             if (!empty($options[CURLOPT_CUSTOMREQUEST])) {
@@ -793,16 +730,8 @@ class FOGURLRequests extends FOGBase
         if ($auth) {
             $this->options[CURLOPT_USERPWD] = $auth;
         }
-        // ---- BEGIN CSRF + session forwarding ----
-        // CSRF is namespaced (FOG\Auth\CSRF, imported above) and core classes
-        // are no longer bare-aliased into the global namespace (ADR 0013 SS2).
-        // class_exists() takes a string, which `use` does not rewrite, so
-        // class_exists('CSRF') always checked the global namespace, always
-        // got refused, and always fell back to '' -- silently sending every
-        // node-to-node request with no CSRF token at all.
-        $csrfToken = CSRF::token();
-
-        // Important: release the session lock so the called script can read it
+        // Release the session lock: an answer can take long, and it can come from
+        // this server, on a request that waits for the same session.
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_write_close();
         }
@@ -814,9 +743,6 @@ class FOGURLRequests extends FOGBase
                 continue; // remove legacy bypass header
             }
             $normalizedHeaders[] = $h;
-        }
-        if ($csrfToken !== '') {
-            $normalizedHeaders[] = 'X-CSRF-Token: ' . $csrfToken;
         }
 
         // If caller asked to send JSON, ensure header + encoding now
@@ -836,9 +762,8 @@ class FOGURLRequests extends FOGBase
             }
         }
 
-        // Assign headers (class merges via __set) and forward the cookie via options
+        // Assign headers (class merges via __set)
         $this->headers = $normalizedHeaders;
-        // ---- END CSRF + session forwarding ----
 
         if ($file) {
             $this->options[CURLOPT_FILE] = $file;

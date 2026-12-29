@@ -28,6 +28,7 @@ use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\StoragePools;
+use FOG\Util\StoreClash;
 
 /**
  * Displays the storage group information.
@@ -768,6 +769,11 @@ class StorageGroupManagement extends FOGPage
                 'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]
             ]
         );
+        if (isset($_POST['confirmadd']) && !empty($posted['additems'])) {
+            // It asks the nodes, and addNode() below keeps to the answer: no
+            // node is asked while rows are locked (#4177).
+            StoreClash::moveRefusal((int)$this->obj->get('id'), $posted['additems']);
+        }
         try {
             self::$DB->retryTransaction(function () use ($posted): void {
                 if (isset($_POST['confirmadd']) && !empty($posted['additems'])) {

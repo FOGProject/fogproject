@@ -337,6 +337,9 @@ require_once __DIR__ . '/../packages/web/src/Util/ImageChunker.php';
 require_once __DIR__ . '/lib/file-hash-fakes.php';
 FileHashFakes::install();
 require_once __DIR__ . '/../packages/web/src/Service/FileHashCache.php';
+// Only for StoreId::FILE.
+eval('namespace FOG\Base; abstract class FOGBase {}');
+require_once __DIR__ . '/../packages/web/src/Util/StoreId.php';
 eval($harness);
 
 /**

@@ -89,8 +89,7 @@
         Pace.track(reloadCatalog);
       }
     },
-    rowId: 'download',
-    rowGroup: {dataSrc: 'date'}
+    rowId: 'download'
   });
 
   table.on('draw', function() {

@@ -322,6 +322,11 @@ $rows = [
         [['storagenode.view', 'storagenode.edit'], 'secondary storagenode-pools-edit=Edit selected | '],
         [['storagenode.view'], 'no row']
     ], [[], 'fogproject']],
+    // Download fetches the selected certificate, for each user of the page (#4228).
+    ['about', 'certificates', 'FOGConfigurationPage', '_certificateChain', [
+        [['*'], ' | primary certificate-download=Download'],
+        [['settings.view'], ' | primary certificate-download=Download']
+    ], [['certificates' => [['slot' => 'root', 'present' => true, 'subject' => 'CN = root']]]]],
     // The page decides who may edit, and draws the table for that. The
     // arguments are $canEdit and, for Scopes, $siteOnly or, for Reservations,
     // $canGroup (#4204).

@@ -73,6 +73,36 @@ class Hardware_Report extends ReportManagement
         'recorded' => ['hardware-report-inventory', true]
     ];
     /**
+     * See ReportManagement::ALL_ROWS.
+     *
+     * @var string
+     */
+    const ALL_ROWS = 'inventory';
+    /**
+     * See ReportManagement::graphs().
+     *
+     * @return array
+     */
+    protected static function graphs()
+    {
+        $breakdown = [
+            'series' => _('Machines'),
+            'labels' => ['' => _('Not reported')]
+        ];
+
+        return [
+            'hardware-vendor' => ['title' => _('Manufacturers')] + $breakdown,
+            'hardware-model' => ['title' => _('Models')] + $breakdown,
+            'hardware-memory' => ['title' => _('Memory')] + $breakdown,
+            'hardware-cpu' => ['title' => _('Processors')] + $breakdown,
+            'hardware-recorded' => [
+                'title' => _('Inventory recorded per day'),
+                'series' => _('Records'),
+                'day' => true
+            ]
+        ];
+    }
+    /**
      * Display page.
      *
      * @return void
@@ -224,19 +254,21 @@ class Hardware_Report extends ReportManagement
                 [
                     'name' => _('Make and model'),
                     'id' => 'hardware-report-make',
-                    'generator' => function () use ($vendors, $models) {
+                    'generator' => function () use ($vendors, $models, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'hardware-vendor',
-                            _('Manufacturers'),
-                            self::_pie(_('Machines'), $vendors),
-                            6
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['hardware-vendor' => $vendors],
+                            6,
+                            $start,
+                            $end
                         );
-                        echo self::renderChartPanel(
-                            'hardware-model',
-                            _('Models'),
-                            self::_pie(_('Machines'), $models),
-                            6
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['hardware-model' => $models],
+                            6,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -244,19 +276,21 @@ class Hardware_Report extends ReportManagement
                 [
                     'name' => _('Capability'),
                     'id' => 'hardware-report-capability',
-                    'generator' => function () use ($memory, $cpus) {
+                    'generator' => function () use ($memory, $cpus, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'hardware-memory',
-                            _('Memory'),
-                            self::_pie(_('Machines'), $memory),
-                            6
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['hardware-memory' => $memory],
+                            6,
+                            $start,
+                            $end
                         );
-                        echo self::renderChartPanel(
-                            'hardware-cpu',
-                            _('Processors'),
-                            self::_pie(_('Machines'), $cpus),
-                            6
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['hardware-cpu' => $cpus],
+                            6,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -264,25 +298,14 @@ class Hardware_Report extends ReportManagement
                 [
                     'name' => _('Freshness'),
                     'id' => 'hardware-report-freshness',
-                    'generator' => function () use ($recorded) {
+                    'generator' => function () use ($recorded, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'hardware-recorded',
-                            _('Inventory recorded per day'),
-                            [
-                                'type' => 'line',
-                                'labels' => array_column($recorded, 'date'),
-                                'series' => [
-                                    [
-                                        'label' => _('Records'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($recorded, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            12
+                        echo self::renderGraph(
+                            'line',
+                            ['hardware-recorded' => $recorded],
+                            12,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -319,8 +342,15 @@ class Hardware_Report extends ReportManagement
      */
     protected function reportRows()
     {
-        if ('recorded' === self::shownFilter()) {
-            [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
+        [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
+        $graph = self::graphFilter();
+        if ([] !== $graph) {
+            // An empty list of ids is still a filter, and gives no rows.
+            Route::listem(
+                'inventory',
+                ['id' => InventoryStats::recordIDs($start, $end, $graph)]
+            );
+        } elseif ('recorded' === self::shownFilter()) {
             Route::listem(
                 'inventory',
                 InventoryStats::recordedFilter($start, $end)
@@ -334,29 +364,5 @@ class Hardware_Report extends ReportManagement
         // getList() re-encodes; that round trip costs a fraction of the
         // query it wraps and buys one read path instead of two.
         return (array) json_decode(Route::getData(), true);
-    }
-    /**
-     * One breakdown as a doughnut, which is the same shape four times.
-     *
-     * @param string $label the series label
-     * @param array  $slices the breakdown rows
-     *
-     * @return array the chart definition renderChartPanel() takes
-     */
-    private static function _pie($label, array $slices)
-    {
-        return [
-            'type' => 'doughnut',
-            'labels' => array_column($slices, 'label'),
-            'series' => [
-                [
-                    'label' => $label,
-                    'data' => array_map(
-                        'intval',
-                        array_column($slices, 'count')
-                    )
-                ]
-            ]
-        ];
     }
 }

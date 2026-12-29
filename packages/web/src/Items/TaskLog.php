@@ -89,17 +89,17 @@ class TaskLog extends FOGController
      *
      * The default template carries no join, so a grid can only ORDER BY the
      * listed table's own columns. That is fine for everything this class
-     * shows except one thing: the group page's Task History tab groups its
-     * rows by host, and RowGroup only groups correctly when the grouped
-     * column is also the primary sort -- so the group order is whatever the
-     * sort key is. Sorting on `logHostID` puts the hosts in id order, which
-     * is the order they were created in and means nothing to a reader.
+     * shows except one thing: the group page's Task History tab sorts by
+     * host first, so that the rows of one host stay together, and the sort
+     * key is then the order in which a reader meets the hosts. Sorting on
+     * `logHostID` puts the hosts in id order, which is the order they were
+     * created in and means nothing to a reader.
      *
      * `logHostName` cannot stand in for the join. It is a denormalized copy
      * taken at write time, so a host renamed midway through its history has
      * two different values against one id, and ordering on it would split
-     * that host into two runs with the group header repeated. The joined
-     * name is a function of the id alone, which is what grouping needs.
+     * that host into two runs. The joined name is a function of the id
+     * alone, which is what keeps the rows of a host together.
      *
      * LEFT OUTER so a row whose host has since been deleted is still listed
      * -- keeping those rows readable is why the name is denormalized at all.

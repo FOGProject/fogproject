@@ -240,7 +240,7 @@ run off media
 run on media
 is "$rc $(value media state)" "0 on" "a .wim file with a name of its own does not stop on"
 [[ $rc -eq 0 ]] || printf '%s\n' "$out"
-for n in image.wim sub/image.wim d1p1.img sub/d1p2.img.000 d1.mbr .mntcheck sub/.mntcheck .fogsettings sub/.srvprivate.key; do
+for n in image.wim sub/image.wim d1p1.img sub/d1p2.img.000 d1.mbr .mntcheck sub/.mntcheck .fog-store-id .fog-store-id.copy .fogsettings sub/.srvprivate.key; do
     run off media
     touch "$media/$n"
     refused "$media/$n" on media

@@ -72,6 +72,36 @@ class Storage_Report extends ReportManagement
         'stale' => ['storage-report-images', true]
     ];
     /**
+     * See ReportManagement::ALL_ROWS.
+     *
+     * @var string
+     */
+    const ALL_ROWS = 'images';
+    /**
+     * See ReportManagement::graphs().
+     *
+     * @return array
+     */
+    protected static function graphs()
+    {
+        return [
+            'storage-group' => [
+                'title' => _('Allocated bytes per storage group'),
+                'series' => _('Bytes'),
+                'labels' => ['' => _('Unassigned')]
+            ],
+            'storage-largest' => [
+                'title' => _('Largest images'),
+                'series' => _('Bytes')
+            ],
+            'storage-added' => [
+                'title' => _('Images added per day'),
+                'series' => _('Images'),
+                'day' => true
+            ]
+        ];
+    }
+    /**
      * Display page.
      *
      * @return void
@@ -101,7 +131,7 @@ class Storage_Report extends ReportManagement
         ];
 
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $totals = StorageStats::totals($start, $end);
+        $totals = StorageStats::totals($start, $end, self::graphFilter());
         $groups = StorageStats::sizeByGroup($start, $end);
         $largest = StorageStats::largest($start, $end);
         $added = StorageStats::addedPerDay($start, $end);
@@ -168,43 +198,21 @@ class Storage_Report extends ReportManagement
                 [
                     'name' => _('Where it lives'),
                     'id' => 'storage-report-where',
-                    'generator' => function () use ($groups, $largest) {
+                    'generator' => function () use ($groups, $largest, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'storage-group',
-                            _('Allocated bytes per storage group'),
-                            [
-                                'type' => 'doughnut',
-                                'labels' => array_column($groups, 'label'),
-                                'series' => [
-                                    [
-                                        'label' => _('Bytes'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($groups, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            5
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['storage-group' => $groups],
+                            5,
+                            $start,
+                            $end
                         );
-                        echo self::renderChartPanel(
-                            'storage-largest',
-                            _('Largest images'),
-                            [
-                                'type' => 'bar',
-                                'labels' => array_column($largest, 'label'),
-                                'series' => [
-                                    [
-                                        'label' => _('Bytes'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($largest, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            7
+                        echo self::renderGraph(
+                            'bar',
+                            ['storage-largest' => $largest],
+                            7,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -212,25 +220,14 @@ class Storage_Report extends ReportManagement
                 [
                     'name' => _('Growth'),
                     'id' => 'storage-report-growth',
-                    'generator' => function () use ($added) {
+                    'generator' => function () use ($added, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'storage-added',
-                            _('Images added per day'),
-                            [
-                                'type' => 'line',
-                                'labels' => array_column($added, 'date'),
-                                'series' => [
-                                    [
-                                        'label' => _('Images'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($added, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            12
+                        echo self::renderGraph(
+                            'line',
+                            ['storage-added' => $added],
+                            12,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -262,7 +259,12 @@ class Storage_Report extends ReportManagement
     protected function reportRows()
     {
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $rows = StorageStats::images($start, $end, self::shownFilter());
+        $rows = StorageStats::images(
+            $start,
+            $end,
+            self::shownFilter(),
+            self::graphFilter()
+        );
 
         $never = _('Never');
         $yes = _('Yes');

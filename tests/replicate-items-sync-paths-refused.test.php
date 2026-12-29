@@ -624,6 +624,7 @@ foreach ([
             . 'set net:timeout 30; mirror -c --parallel=20 -R '
             . '--ignore-time -vvv --exclude ".srvprivate" '
             . '--exclude "(^|/)[.]fog-pools-[^/]*(/|$)" '
+            . '--exclude "(^|/)([.]fog-store-id|[.]fog-store-id[.]copy)/?$" '
             . '--no-symlinks --exclude-glob "*.key" '
             . '"' . $rmftp . '/' . $path . '" "/images/' . $path . '";exit' . "\n";
     };

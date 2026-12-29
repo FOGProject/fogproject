@@ -1404,6 +1404,10 @@ class StoragePools extends FOGBase
             if (null !== $text && !$sharedFilesystem) {
                 $refuse(HTTPResponseCodes::HTTP_CONFLICT, $text);
             }
+            $text = StoreClash::poolRefusal((int)$node->get('id'), $path);
+            if (null !== $text) {
+                $refuse(HTTPResponseCodes::HTTP_CONFLICT, $text);
+            }
         }
         return $looked;
     }
