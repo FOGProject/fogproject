@@ -53,4 +53,17 @@ foreach ($wrong as $what => $how) {
 }
 $t->check('the page classes have handlers to compare', $seen > 100);
 $t->check('every handler name needs the permission of its sub', [] === $wrong);
+// The dispatcher reads the method in any case, so the permission must too.
+foreach (['POST', 'post', 'Post'] as $method) {
+    $_SERVER['REQUEST_METHOD'] = $method;
+    $t->check(
+        "the method $method: edit needs the edit permission",
+        'host.edit' === Authorization::resolvePagePermission('host', 'edit')
+    );
+}
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$t->check(
+    'the method GET: edit needs the view permission',
+    'host.view' === Authorization::resolvePagePermission('host', 'edit')
+);
 $t->finish();
