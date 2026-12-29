@@ -91,13 +91,13 @@
 
     // ---------------------------------------------------------------
     // TASKS TAB
-    var taskItem = $('.taskitem');
+    $.registerTaskTable('#group-tasks-table');
     // The loader for the task form is $.openGroupTaskForm() in fog.common.js:
     // the Tasks tab links and the info card's Deploy and Multi-Cast buttons
     // both open it, as do the Overview pane's buttons.
-    taskItem.on('click', function(e) {
+    $('#group-tasks-table').on('click', '.taskitem', function(e) {
         e.preventDefault();
-        $.openGroupTaskForm($(this).text(), $(this).attr('href'));
+        $.openGroupTaskForm($(this).text().trim(), $(this).attr('href'));
     });
     // The info card's group Deploy and Multi-Cast carry data-open-form (see
     // FOGPageRender::renderQuickTaskActions) and are skipped by the one-click

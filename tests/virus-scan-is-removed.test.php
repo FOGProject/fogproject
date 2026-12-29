@@ -13,7 +13,7 @@
  * an upgrade:
  *
  *   1. Nothing offers the scan any more. Task lists are built from the
- *      `taskTypes` table itself (FOGPageRender::taskTypeAccordion() reads it
+ *      `taskTypes` table itself (FOGPageRender::taskTypeRows() reads it
  *      through Route::getList('tasktype')), so the rows ARE the feature --
  *      re-seeding one puts the entry back on every page and in the API with
  *      no other code change.

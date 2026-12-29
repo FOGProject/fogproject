@@ -92,7 +92,7 @@ $mustCheck = [
     'src/Router/Route.php' => ['task', 'create', 'edit'],
     'src/Boot/IpxeBootMenu.php' => ['verifyCreds'],
     'src/Boot/Registration.php' => ['_deployHost'],
-    'src/Base/FOGPageRender.php' => ['renderQuickTaskActions', 'taskTypeAccordion'],
+    'src/Base/FOGPageRender.php' => ['renderQuickTaskActions', 'taskTypeRows'],
     // Retry incomplete hosts (#2259): Multi-Cast for two or more hosts,
     // Deploy for one, asserted before MulticastSession::retryHosts() runs.
     'src/Pages/TaskManagement.php' => ['retryhostsPost'],
