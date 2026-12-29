@@ -22281,6 +22281,9 @@ msgstr ""
 msgid "This storage node already has that address"
 msgstr "Una imagen ya existe con este nombre!"
 
+msgid "This storage node has no node key. Set one on the page of the storage node."
+msgstr ""
+
 msgid "This subnet overlaps a DHCP scope."
 msgstr ""
 

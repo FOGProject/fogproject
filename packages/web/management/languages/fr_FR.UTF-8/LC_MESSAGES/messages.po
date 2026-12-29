@@ -20798,6 +20798,9 @@ msgstr "Cela devrait faciliter la migration ou l'importation massive de nouveaux
 msgid "This storage node already has that address"
 msgstr "Un nœud de stockage existe déjà sous ce nom !"
 
+msgid "This storage node has no node key. Set one on the page of the storage node."
+msgstr ""
+
 msgid "This subnet overlaps a DHCP scope."
 msgstr ""
 

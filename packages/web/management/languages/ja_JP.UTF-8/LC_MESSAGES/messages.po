@@ -20336,6 +20336,9 @@ msgstr "これにより、移行や新しい項目の一括インポートが容
 msgid "This storage node already has that address"
 msgstr "この名前のストレージノードは既に存在します！"
 
+msgid "This storage node has no node key. Set one on the page of the storage node."
+msgstr ""
+
 msgid "This subnet overlaps a DHCP scope."
 msgstr ""
 
