@@ -155,8 +155,8 @@ the scheduler, the status page and `content.php`.
   is missing. While one file waits, nothing on the target is deleted or sent,
   also when the size of another file differs: a copy never holds the files of
   two versions while FOG waits (#4183). When every file has an answer, one pass
-  replaces each file that differs. A file that differs and that the storage
-  account of the source cannot read is a wait too. A file that exists only on the target is
+  replaces each file that differs. A file that differs and that the source
+  or its storage account cannot read is a wait too. A file that exists only on the target is
   deleted without a hash, but not while another file waits. A
   source file that does not match its own manifest stops the pass for that
   target. A result that is not available prevents deletion and hand-back, and

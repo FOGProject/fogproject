@@ -928,6 +928,16 @@ $t->check(
     [11] === groupPass($rep) && [null] === $waited() && !logHas($unconfirmed)
 );
 \FOGTest\Svc::$accountUnreadable = [];
+if (0 !== posix_geteuid()) {
+    // Root reads a file of any mode.
+    chmod("$work/n51/img1/d1p2.img", 0);
+    [$rep, $ftp] = $pass();
+    $t->check(
+        'a file with another size that this node cannot read stops the others too',
+        $untouched($rep, $ftp) && logHas('/is not confirmed: a file on this node/') && ['source'] === $waited()
+    );
+    chmod("$work/n51/img1/d1p2.img", 0644);
+}
 [$rep, $ftp] = $pass();
 $replaced = array_values(preg_grep('#/n11/#', $ftp->deleted));
 sort($replaced);

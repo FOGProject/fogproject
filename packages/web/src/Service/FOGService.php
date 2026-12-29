@@ -3068,6 +3068,13 @@ abstract class FOGService extends FOGBase
                         )] = 'source';
                         break;
                     }
+                    // A file with another size was not read above.
+                    if ([] === $managedWaits && null === $pair['local']['sha256']
+                        && '' === self::getHash($sourceFolder . '/' . $filename)
+                    ) {
+                        $managedWaits[(string)ImageCopyWaitManager::reasonText('source')] = 'source';
+                        break;
+                    }
                 }
                 // Before the copy: it can stop for another reason, such as no
                 // space, and the answer about the files stays true.
