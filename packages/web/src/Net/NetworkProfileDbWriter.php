@@ -125,8 +125,7 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
         // The row is stored with its flag in the same statement, so no
         // moment exists where a disabled scope is enabled.
         $id = $manager->add($values + ['enabled' => $enabled], $this->_userId);
-        $what = $values['name'] . ' ' . $values['network'] . '/'
-            . $values['prefix'];
+        $what = NetworkScopes::label($values);
         $this->_audit('netscope.added', $id, 'dhcp scope', $what);
         if (!$enabled) {
             $this->_audit('netscope.disabled', $id, 'dhcp scope', $what);
@@ -154,8 +153,7 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
     ): void {
         $manager = new NetworkScopeManager();
         $manager->edit($id, $values);
-        $what = $values['name'] . ' ' . $values['network'] . '/'
-            . $values['prefix'];
+        $what = NetworkScopes::label($values);
         $this->_audit('netscope.changed', $id, 'dhcp scope', $what);
         if ($enabledChanged) {
             $manager->setEnabled($id, $enabled);
@@ -241,7 +239,7 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
      * @param int    $menuID    the menu entry id
      * @param string $scopeName the scope's name
      *
-     * @throws \Exception when no scope has the name
+     * @throws \Exception when no scope has the name, or it has no network
      *
      * @return void
      */
@@ -251,6 +249,9 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
         $scopeID = 0;
         foreach ($manager->all() as $row) {
             if (0 === strcasecmp($row['name'], $scopeName)) {
+                if (!NetworkScopes::hasNetwork($row)) {
+                    throw new \Exception('The scope has no network.');
+                }
                 $scopeID = (int)$row['id'];
                 break;
             }

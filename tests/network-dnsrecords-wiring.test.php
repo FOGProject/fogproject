@@ -71,6 +71,11 @@ $t->check(
     'settings.view' === Authorization::resolvePagePermission('network', 'netdnsrecords', false)
 );
 $t->check(
+    'the list sub getnetdnsrecords needs settings.view, and checks authorization and CSRF first',
+    'settings.view' === Authorization::resolvePagePermission('network', 'getnetdnsrecords', false)
+    && 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', methodBody($pageSrc, 'getnetdnsrecords'))
+);
+$t->check(
     'the rule is the one of DNS Names',
     Authorization::resolvePagePermission('network', 'netdns', true)
     === Authorization::resolvePagePermission('network', 'netdnsrecords', true)
@@ -127,28 +132,18 @@ $t->check(
     && 'network.dns' === \FOG\Net\NetworkAuditRows::dnsRecord('t', 1, 'x')['permission']
 );
 $view = methodBody($pageSrc, '_dnsRecordsView');
-// The escaping checks read the view with its whitespace collapsed, so a
-// reformat (the PSR-2 fixer, an editor) does not fail them.
-$flat = (string)preg_replace('/\s+/', ' ', $view);
+// tests/network-tables-js.test.sh proves that the script escapes the text
+// columns.
 $t->check(
-    'every value of a row goes through $e(): type, name, address, state, message',
-    false !== strpos($flat, "\$e(\$r['type'])")
-    && false !== strpos($flat, "\$e(\$this->_netDnsRecordType(\$r['type']))")
-    && false !== strpos($flat, "\$e(\$r['name'])")
-    && false !== strpos($flat, "\$e(\$r['value'])")
-    && false !== strpos($flat, "\$e(\$r['value6'])")
-    && false !== strpos($flat, "\$e(\$r['message'])")
-    && false !== strpos($flat, "\$e(\$this->_netStateLabel(\$r['state']))")
+    'every column is plain text: the rows hold no HTML, and the script escapes each one with column()',
+    false === strpos(methodBody($pageSrc, '_dnsRecordRows'), '<')
+    && 0 === preg_match("/data: '/", $src('management/js/fog/network/fog.network.netdnsrecords.js'))
 );
 $t->check(
-    'and no name, message or type is used outside $e(), and the address cell is one $e() over the whole text',
-    0 === preg_match_all("/(?<!\\\$e\()(?<!_netDnsRecordType\()\\\$r\['(name|message|type)'\]/", $flat)
-    // _netDnsRecordType() returns an unknown type as it is, so each call
-    // must itself sit inside $e().
-    && substr_count($flat, "_netDnsRecordType(\$r['type'])")
-        === substr_count($flat, "\$e(\$this->_netDnsRecordType(\$r['type']))")
-    // \s* so the check holds with or without a line break after $e(.
-    && 1 === preg_match("/'<td>' \\. \\\$e\\(\\s*'' === \\\$r\\['value6'\\]/", $view)
+    'getnetdnsrecords() answers with the rows, and the page draws the table with no row of its own',
+    false !== strpos(methodBody($pageSrc, 'getnetdnsrecords'), "['data' => \$this->_dnsRecordRows()]")
+    && false !== strpos($view, '$this->_dnsRecordsTable($canEdit)')
+    && false === strpos($view, '->listing()')
 );
 $t->check(
     'the buttons exist only for network.dns on a server that serves DNS',
@@ -166,7 +161,7 @@ $t->check(
 );
 $t->check(
     'the card holds the table and both modals',
-    false !== strpos($view, 'id="dnsRecordsTable"')
+    false !== strpos(methodBody($pageSrc, '_dnsRecordsTable'), "'dnsRecordsTable',")
     && false !== strpos($view, "\$modals['form'] . \$modals['delete']")
 );
 
@@ -212,7 +207,7 @@ $t->check(
     'the script posts to sub=netdnsrecords and holds the save, delete and toggle handlers',
     false !== strpos($jsText, 'node=network&sub=netdnsrecords')
     && false !== strpos($jsText, '#dnsRecordSave') && false !== strpos($jsText, '#dnsRecordDeleteConfirm')
-    && false !== strpos($jsText, '.dnsrecord-toggle')
+    && false !== strpos($jsText, "action: 'toggle'")
 );
 $t->check(
     'bin/psr4-scan.php places NetworkDnsRecords in Net',

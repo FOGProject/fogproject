@@ -99,6 +99,8 @@ const page = (file, path) => {
     same(file + ': the path follows the name, with no space', 'Win11', p.path());
     p.type('name', 'Win 11 Lab');
     same(file + ': and follows it again', 'Win11Lab', p.path());
+    p.type('name', 'Lab/Win\\11');
+    same(file + ': the path from the name has no slash and no backslash', 'LabWin11', p.path());
     p.type('path', 'lab/w11');
     p.visit();
     same(file + ': a click into the name keeps a typed path', 'lab/w11', p.path());

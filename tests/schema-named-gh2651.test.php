@@ -84,12 +84,31 @@ foreach (['hardwareManufacturers', 'hardwareManufacturerAliases', 'hardwareModel
         $m
     ) ? $m[0] : '';
     $table = $manifest['tables'][$name] ?? null;
-    // The manifest is the end state. A later named step added the firmware
-    // policy column to hardwareModels, so take it out before the compare.
+    // The manifest is the end state. Later named steps added the firmware
+    // policy and shutdown columns to hardwareModels, so take them out before
+    // the compare.
     if ('hardwareModels' === $name && null !== $table) {
         $table['create'] = str_replace(
-            ' `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT \'\',',
+            [
+                ' `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT \'\',',
+                ' `hwmShutdown` tinyint(1) NOT NULL DEFAULT 0,'
+            ],
             '',
+            $table['create']
+        );
+    }
+    // And gh3584-rule-any-manufacturer made this column nullable,
+    // gh3829-hardware-rule-order added the order, and gh3828-rule-conditions
+    // the other conditions with their place in the unique key.
+    if ('hardwareModelRules' === $name && null !== $table) {
+        $table['create'] = str_replace(
+            [
+                '`hwrManufacturerID` int(11) DEFAULT NULL,',
+                ' `hwrOrder` int(11) DEFAULT NULL,',
+                " `hwrConditions` text DEFAULT NULL, `hwrConditionsKey` varchar(64) NOT NULL DEFAULT '',",
+                ',`hwrConditionsKey`)'
+            ],
+            ['`hwrManufacturerID` int(11) NOT NULL,', '', '', ')'],
             $table['create']
         );
     }
@@ -103,8 +122,8 @@ foreach (['hardwareManufacturers', 'hardwareManufacturerAliases', 'hardwareModel
 
 $rules = $manifest['tables']['hardwareModelRules'] ?? ['create' => '', 'columns' => []];
 $t->check(
-    'a rule is unique on manufacturer, source, mode and pattern',
-    false !== strpos($rules['create'], 'UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`)')
+    'a rule is unique on the manufacturer and all of its conditions',
+    false !== strpos($rules['create'], 'UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`,`hwrConditionsKey`)')
 );
 $t->check(
     'the rule source and mode are varchar, not enum (an enum stores an index, and an ALTER can invert it)',
@@ -127,11 +146,11 @@ $t->check(
         && false !== strpos($manifest['tables']['hardwareModels']['create'], 'UNIQUE KEY `hwmName` (`hwmName`)')
 );
 $t->check(
-    'the ids match, as a foreign key needs (int(11) NOT NULL)',
+    'the ids match, as a foreign key needs (int(11); the manufacturer of a rule may be NULL)',
     'int(11) NOT NULL' === $manifest['tables']['hardwareModels']['columns']['hwmID']
         && 'int(11) NOT NULL' === $manifest['tables']['hardwareManufacturers']['columns']['hwfID']
         && 'int(11) NOT NULL' === $rules['columns']['hwrModelID']
-        && 'int(11) NOT NULL' === $rules['columns']['hwrManufacturerID']
+        && 'int(11) DEFAULT NULL' === $rules['columns']['hwrManufacturerID']
         && 'int(11) NOT NULL' === $manifest['tables']['hardwareManufacturerAliases']['columns']['hwaManufacturerID']
 );
 

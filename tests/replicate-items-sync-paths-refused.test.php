@@ -601,7 +601,7 @@ $t->check(
 
 // ---------------------------------------------------------------------------
 // Regression: the built-in items mirror exactly as before. The lftp command
-// is the one the code before #2336 started, byte for byte.
+// differs from the original command only by the reserved pool alias exclusion.
 // ---------------------------------------------------------------------------
 foreach ([
     'postdownloadscripts' => 'fog.postdownload',
@@ -623,6 +623,7 @@ foreach ([
             . 'set ftp:list-options -a;set ftp:use-utf8 no;set net:max-retries 10;'
             . 'set net:timeout 30; mirror -c --parallel=20 -R '
             . '--ignore-time -vvv --exclude ".srvprivate" '
+            . '--exclude "(^|/)[.]fog-pools-[^/]*(/|$)" '
             . '--no-symlinks --exclude-glob "*.key" '
             . '"' . $rmftp . '/' . $path . '" "/images/' . $path . '";exit' . "\n";
     };
@@ -631,7 +632,7 @@ foreach ([
         [] === refusals($out) && 2 === count($started)
     );
     $t->check(
-        "$path: the lftp command is the same as before #2336",
+        "$path: the built-in lftp command includes the reserved alias exclusion",
         [$cmd(2), $cmd(3)] === $started
     );
     if ([$cmd(2), $cmd(3)] !== $started) {

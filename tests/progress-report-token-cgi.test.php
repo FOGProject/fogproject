@@ -4,19 +4,20 @@
  * that carries the report token of the host's task (#2549).
  *
  * THE RISK. progress.php has no credential FOS could present. Field 7 of the
- * status line is appended to the image's size, so anyone who knew a MAC could
- * write text into the image record of any image the host was capturing.
+ * status line is a partition size, which ends up in the image record (#4188),
+ * so anyone who knew a MAC could write text into the image that the host was
+ * capturing.
  *
  * WHAT THIS PINS, by running the real service in a php-cgi child with a real
  * POST body, as tests/report-token-endpoints-cgi.test.php does:
  *
  *   - a capture post with the valid token saves the progress fields and
- *     appends the partition size to the image;
+ *     appends the partition size to the sizes on the task;
  *   - no token, a wrong token, another host's token, an earlier boot's token,
  *     and a task with no token issued: the progress fields are still saved,
- *     and the image is not written. A FOS that does not send the token keeps
+ *     and no partition size is written. A FOS that does not send the token keeps
  *     showing progress;
- *   - a deploy never writes the image, token or not;
+ *   - a deploy writes no partition size, token or not;
  *   - a type that an administrator made does as its Kernel Arguments say
  *     (#3759).
  *
@@ -64,6 +65,7 @@ if ('cli' !== PHP_SAPI) {
     // Every write the service sends: [table, params].
     $writes = [];
     $db->responder = function ($sql, $params) use (
+        $db,
         $case,
         $hostRow,
         $task,
@@ -97,10 +99,13 @@ if ('cli' !== PHP_SAPI) {
         if (0 === strpos($sql, 'SELECT `images`.*')) {
             return ['imageID' => 5, 'imageName' => 'win11-base', 'imageSize' => ''];
         }
+        $db->affected = 0;
         if (preg_match('/^(INSERT INTO|UPDATE) `(\w+)`/', $sql, $m)
             && 'hookEvents' !== $m[2]
         ) {
             $writes[] = [$m[2], $params];
+            // The task takes the size: it is not in its list yet.
+            $db->affected = (int)(false !== strpos($sql, '`taskCapturedSize` = CONCAT('));
         }
         return null;
     };
@@ -195,17 +200,17 @@ $run = prtRun([], []);
 $t->check(
     'a capture with the valid token saves the progress and the partition size',
     null !== $run
-    && ['tasks', 'images'] === $run['tables']
+    && ['tasks', 'tasks'] === $run['tables']
     && false !== strpos($run['json'], PRT_SIZE)
 );
-// The bare size, and no other image column: the list is put together by the
+// The bare size, and no other column: the list is put together by the
 // UPDATE, not from a list this request read earlier (#4085).
 $t->check(
-    'the image write carries only the reported size and the image',
+    'the write of the size carries only the reported size and the task',
     null !== $run
     && false !== strpos(
         $run['json'],
-        '["images",{":size":"' . PRT_SIZE . '",":id":5,":entry":"' . PRT_SIZE . '"}]'
+        '["tasks",{":size":"' . PRT_SIZE . '",":entry":"' . PRT_SIZE . '",":id":7}]'
     )
 );
 
@@ -237,7 +242,7 @@ $run = prtRun(['type' => 101, 'args' => 'type=up my=arg'], []);
 $t->check(
     'a custom type=up with the valid token saves the partition size',
     null !== $run
-    && ['tasks', 'images'] === $run['tables']
+    && ['tasks', 'tasks'] === $run['tables']
     && false !== strpos($run['json'], PRT_SIZE)
 );
 $run = prtRun(['type' => 101, 'args' => 'type=up my=arg'], ['fogreporttoken' => null]);

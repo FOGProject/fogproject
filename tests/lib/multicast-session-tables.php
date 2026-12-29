@@ -155,7 +155,7 @@ class MulticastSessionTables
             return [['total' => count($hits)]];
         }
         // The single-row loader selects `table`.* and reads ONE row.
-        if (false !== strpos($sql, '.*')) {
+        if (false !== strpos($sql, '.*') || 'SELECT `msSessClients`' === substr($sql, 0, 22)) {
             return $hits ? $this->rows[$table][$hits[0]] : [];
         }
         $cols = FogFakePdo::selectedColumns($sql);

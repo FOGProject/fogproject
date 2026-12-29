@@ -8,6 +8,7 @@
         e.preventDefault();
     });
     $('.slider').slider();
+    $('#image-create-form').initImagePoolUI();
     // The path follows the name until the user changes the path.
-    $('#image').mirror('#path', /[^\w+\/\.-]/g);
+    $('#image').mirror('#path', /[^\w+\.-]/g);
 })(jQuery);

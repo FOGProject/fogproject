@@ -32,12 +32,19 @@ use FOG\Managers\SettingManager;
 use FOG\Net\NodeCertIssuer;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Service\RemotePull;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
+use FOG\Util\Notices;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\StoredSecret;
+use FOG\Util\UpdateInformation;
+use FOG\Util\UpdateStatus;
 use FOG\Util\UploadLimit;
 use FOG\Util\VersionLabel;
+use FOG\Util\WebLogo;
+use FOG\Util\WimEdition;
 
 /**
  * The FOG Configuration Page display.
@@ -136,7 +143,7 @@ class FOGConfigurationPage extends FOGPage
      */
     public function version()
     {
-        $this->title = _('FOG Version Information');
+        $this->title = _('Versions & Updates');
 
         // Get our storage node urls.
         $StorageNodes = Route::getList('storagenode');
@@ -190,20 +197,16 @@ class FOGConfigurationPage extends FOGPage
         // Main Grouping
         echo '<div id="fogversion" data-commit-label="' . \Initiator::e(_('Commit')) . '">';
 
-        // FOG Version Information. fog.about.home.js adds the version check
-        // via the .placehere hook (it reads the vers attribute).
-        echo $this->_box(
-            $this->title,
-            '<p><strong>' . _('Installed FOG version') . '</strong> '
-            . VersionLabel::installedHtml() . '</p>'
-            // The one place that shows the number: advisories name a fixed build by it.
-            . '<p class="text-body-secondary">' . _('Full build number') . ' '
-            . \Initiator::e(FOG_VERSION) . '</p>',
-            [
-                'bodyClass' => 'placehere',
-                'bodyAttrs' => 'vers="' . FOG_VERSION . '"'
-            ]
-        );
+        echo $this->_box($this->title, $this->_localVersionPanel());
+
+        echo $this->_box(_('Installed FOS boot files'), $this->_installedFosTable());
+
+        echo $this->_box(_('Automatic updates'), (new UpdateStatus())->panel());
+
+        if (Authorization::can('remoteserver.view')) {
+            $peers = RemotePull::rows('SELECT `rsID`, `rsName` FROM `remoteServers` ORDER BY `rsName`');
+            echo $this->_box(_('Paired FOG Servers'), $this->_peerVersionTable($peers));
+        }
 
         // Per-node kernel versions. The grouping div id is the accordion parent
         // (#nodekernvers) referenced by each node panel in $renderNodes.
@@ -216,6 +219,174 @@ class FOGConfigurationPage extends FOGPage
         // End Main Grouping
         echo '</div>';
     }
+
+    /**
+     * Download the log of the last automatic update.
+     *
+     * @return void
+     */
+    public function updatelog()
+    {
+        (new UpdateStatus())->download();
+    }
+
+    /**
+     * The installed FOG version and the asynchronous channel summary.
+     *
+     * @return string
+     */
+    private function _localVersionPanel()
+    {
+        return '<p><strong>' . _('Installed FOG version') . '</strong> '
+            . VersionLabel::installedHtml() . '</p>'
+            // Advisories name a fixed build by this number.
+            . '<p class="text-body-secondary">' . _('Full build number') . ' '
+            . \Initiator::e(FOG_VERSION) . '</p>'
+            . '<div id="fog-update-information" aria-live="polite" data-copy="' . \Initiator::e(_('Copy'))
+            . '" data-command="' . \Initiator::e(_('Update command'))
+            . '" data-copied="' . \Initiator::e(_('Copied.'))
+            . '" data-copy-failed="' . \Initiator::e(_('Could not copy. Select and copy the value manually.')) . '">'
+            . '<p class="fog-update-loading">' . _('Checking available versions…') . '</p>'
+            . '<p class="fog-update-unavailable d-none">' . _('Available versions could not be loaded.') . '</p>'
+            . '<div class="table-responsive"><table class="table table-striped d-none"><thead><tr>'
+            . '<th scope="col">' . _('Channel') . '</th>'
+            . '<th scope="col">' . _('Available FOG version') . '</th>'
+            // The script shows this column when a channel has a status text.
+            . '<th scope="col" class="fog-update-status d-none">' . _('Status') . '</th>'
+            . '<th scope="col">' . _('Update command') . '</th>'
+            . '</tr></thead><tbody></tbody></table></div>'
+            . '<p class="form-text d-none" id="fog-update-command-help">'
+            . _('Run the update command as root, in the bin folder of the FOG source on this server.')
+            . ' <span id="fog-update-command-status" role="status"></span></p></div>';
+    }
+
+    /**
+     * Render local peer names. Version requests run independently in the browser.
+     *
+     * @param array $peers Visible pairing records
+     *
+     * @return string
+     */
+    private function _peerVersionTable(array $peers)
+    {
+        if (!$peers) {
+            return '<p class="text-body-secondary mb-0">' . _('No paired FOG servers.') . '</p>';
+        }
+        $unavailable = _('Unavailable');
+        $html = '<div id="fog-peer-versions" class="table-responsive" data-unavailable="'
+            . \Initiator::e($unavailable) . '" data-no-update="'
+            . \Initiator::e(_('No newer comparable version')) . '">'
+            . '<table class="table table-striped"><thead><tr>'
+            . '<th scope="col">' . _('Server') . '</th>'
+            . '<th scope="col">' . _('Installed FOG version') . '</th>'
+            . '<th scope="col">' . _('Installed FOS boot files') . '</th>'
+            . '<th scope="col">' . _('Available FOG updates') . '</th>'
+            . '<th scope="col">' . _('Status') . '</th>'
+            . '<th scope="col">' . _('Last successful version check') . '</th>'
+            . '</tr></thead><tbody>';
+        foreach ($peers as $peer) {
+            $html .= '<tr data-peer-id="' . (int)$peer['rsID'] . '">'
+                . '<th scope="row" class="text-break">' . \Initiator::e($peer['rsName']) . '</th>'
+                . '<td class="peer-version text-break">' . $unavailable . '</td>'
+                . '<td class="peer-fos text-break">' . $unavailable . '</td>'
+                . '<td class="peer-updates">' . $unavailable . '</td>'
+                . '<td class="peer-status" aria-live="polite">' . _('Checking…') . '</td>'
+                . '<td class="peer-time">' . $unavailable . '</td></tr>';
+        }
+        return $html . '</tbody></table></div>';
+    }
+
+    /**
+     * The installed FOS files beside the FOS Release and Latest builds.
+     *
+     * The rows are JSON on the table, and fog.about.home.js draws them. The
+     * browser fills FOS Release and Latest from the FOS catalog.
+     *
+     * @return string
+     */
+    private function _installedFosTable()
+    {
+        $directory = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
+        // Not read-only: after an update the rows are old, and this view must
+        // show the release tags.
+        $files = UpdateInformation::installedFos($directory, false);
+        $backupNames = self::backupBootFiles(array_column($files, 'name'));
+        $rows = [];
+        $backups = [];
+        foreach ($files as $file) {
+            if (in_array($file['name'], $backupNames, true)) {
+                $backups[] = $file;
+                continue;
+            }
+            $rows[$file['name']] = [
+                'name' => $file['name'],
+                'role' => $file['role'],
+                // A kernel names its builder after the version. That does not fit
+                // here, and the storage node table still shows all of it.
+                'version' => explode(' ', $file['kernelVersion'])[0],
+                'tag' => $file['releaseTag'],
+                // Empty for a file that is not a FOS release file.
+                'arch' => self::FOS_FILES[$file['role']][self::fosFileOf($file['name'])] ?? '',
+                'backup' => false,
+                'backups' => []
+            ];
+        }
+        // Newest first, then by name.
+        usort($backups, static function (array $a, array $b): int {
+            return $b['mtime'] <=> $a['mtime'] ?: strcmp($a['name'], $b['name']);
+        });
+        foreach ($backups as $file) {
+            $backup = [
+                'name' => $file['name'],
+                'version' => $file['kernelVersion'],
+                'tag' => $file['releaseTag']
+            ];
+            $of = self::fosFileOf($file['name']);
+            if (isset($rows[$of])) {
+                $rows[$of]['backups'][] = $backup;
+                continue;
+            }
+            // Its file is gone, so the backup has a row of its own.
+            $rows[$file['name']] = $backup
+                + ['role' => $file['role'], 'arch' => '', 'backup' => true, 'backups' => []];
+        }
+        $head = '';
+        foreach ([_('File'), _('Role'), _('Installed'), _('FOS Release'), _('Latest'), _('Backups')] as $column) {
+            $head .= '<th scope="col">' . $column . '</th>';
+        }
+        $texts = '';
+        foreach ([
+            self::BOOT_ROLE_KERNEL => _('FOS Kernel'),
+            self::BOOT_ROLE_INIT => _('FOS Init'),
+            'release' => _('FOS Release'),
+            'latest' => _('Latest'),
+            'checking' => _('Checking…'),
+            'unavailable' => _('Unavailable'),
+            'missing' => _('Not published'),
+            'other' => _('Not a FOS release file'),
+            'tag-label' => _('Release tag'),
+            'update' => _('Update available'),
+            'backup' => _('Backup'),
+            'no-backup' => _('No backup'),
+            'empty' => _('No readable FOS boot files found in the configured boot directory.')
+        ] as $key => $text) {
+            $texts .= ' data-' . $key . '="' . \Initiator::e($text) . '"';
+        }
+        // JSON_HEX_AMP: e() keeps an entity that is there already, so a file
+        // name with "&lt;" in it would change.
+        $json = json_encode(array_values($rows), JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE);
+        return '<div id="fog-fos-versions"' . $texts . '>'
+            // The table is not a live region: each redraw would be read out.
+            . '<p class="visually-hidden" id="fog-fos-status" aria-live="polite"></p>'
+            . '<table id="fos-files-table" class="display table table-bordered table-striped" data-rows="'
+            . \Initiator::e($json) . '"><thead><tr>' . $head . '</tr></thead><tbody></tbody></table>'
+            . ($backups ? '<p class="form-text">' . sprintf(
+                _('A backup is the file from before an update. To go back to it, open %s, tab Local files.'),
+                '<a href="?node=kernels&amp;sub=kernel">' . \Initiator::e(_('Kernels & Inits')) . '</a>'
+            ) . '</p>' : '')
+            . '</div>';
+    }
+
     /**
      * Ask the PKI helper a question, as root, through sudo.
      *
@@ -321,9 +492,10 @@ class FOGConfigurationPage extends FOGPage
      * scrolling past 2400px of prose to do it.
      *
      * Inside the first tab every certificate is a ROW: subject, what signed
-     * it, expiry, fingerprint, download. The root's subject and fingerprint
-     * used to be prose in one card and the imported root's prose in another,
-     * while the six slots that were already tabulated carried neither.
+     * it, expiry, fingerprint. One Download button below the table gets the
+     * selected one. The root's subject and fingerprint used to be prose in one
+     * card and the imported root's prose in another, while the six slots that
+     * were already tabulated carried neither.
      *
      * The two ALARMS stay outside the tab card, above it. A condition an
      * administrator must act on cannot live behind a tab they have to know to
@@ -586,66 +758,63 @@ class FOGConfigurationPage extends FOGPage
                 _('A root CA uploaded on this page. Absent unless one was imported.')
             ]
         ];
-        $rows = '';
+        $rows = [];
         foreach ($labels as $slot => $meta) {
             $cert = self::_pkiCert($status, $slot);
             if (!$cert || empty($cert['present'])) {
                 continue;
             }
             $count = (int) ($cert['count'] ?? 1);
-            $sub = '<td><code>' . \Initiator::e($cert['subject']) . '</code>';
+            $notes = [];
             // Issuer, not as its own column: a second distinguished name that
             // wide would push the fingerprint off the table on any laptop, and
             // what the reader wants from it is which row above signed this one.
             if (!empty($cert['self_signed'])) {
-                $sub .= '<br><small class="text-muted">'
-                    . _('Self-signed') . '</small>';
+                $notes[] = _('Self-signed');
             } elseif (!empty($cert['issuer'])) {
-                $sub .= '<br><small class="text-muted">' . sprintf(
-                    _('Issued by %s'),
-                    \Initiator::e($cert['issuer'])
-                ) . '</small>';
+                $notes[] = sprintf(_('Issued by %s'), $cert['issuer']);
             }
             if ($count > 1) {
-                $sub .= '<br><small class="text-muted">' . sprintf(
-                    _('%d certificates in this file'),
-                    $count
-                ) . '</small>';
+                $notes[] = sprintf(_('%d certificates in this file'), $count);
             }
-            $sub .= '</td>';
-            $rows .= '<tr><td><strong>' . \Initiator::e($meta[0]) . '</strong>'
-                . '<br><small class="text-muted">' . \Initiator::e($meta[1])
-                . '</small></td>'
-                . $sub
-                . '<td>' . self::_certExpiry($cert) . '</td>'
-                // user-select-all so one click takes the whole fingerprint --
-                // it is 95 characters and it exists to be pasted somewhere
-                // else. break-all rather than the text-break utility, which is
-                // word-wrap and will not break a colon-separated hex run.
-                . '<td><small class="font-monospace user-select-all"'
-                . ' style="word-break:break-all">'
-                . \Initiator::e($cert['sha256'] ?? '') . '</small></td>'
-                . '<td class="text-end text-nowrap">'
-                . '<a class="btn btn-sm btn-secondary" href="'
-                . \Initiator::e(
-                    '?node=about&sub=certificatedownload&slot=' . $slot
-                ) . '">' . _('Download') . '</a></td></tr>';
+            $expiresAt = strtotime((string) ($cert['not_after'] ?? ''));
+            // Text, which the script escapes. Only `expires` is HTML.
+            $rows[] = [
+                'slot' => $slot,
+                'name' => $meta[0],
+                'about' => $meta[1],
+                'subject' => (string) ($cert['subject'] ?? ''),
+                'notes' => $notes,
+                'expires' => self::_certExpiry($cert),
+                'expiresAt' => false === $expiresAt ? null : $expiresAt,
+                'sha256' => (string) ($cert['sha256'] ?? '')
+            ];
         }
-        if ('' === $rows) {
+        if (!$rows) {
             return '';
         }
+        $head = '';
+        foreach ([_('Certificate'), _('Subject'), _('Expires'), _('SHA-256')] as $column) {
+            $head .= '<th scope="col">' . $column . '</th>';
+        }
+        // JSON_HEX_AMP: e() keeps an entity that is there already, so a
+        // subject with "&lt;" in it would change.
+        $json = json_encode($rows, JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE);
         $body = '<p class="form-text">' . _(
             'FOG uses certificates for three unrelated jobs: the web server, '
             . 'the encrypted fog-client check-in, and the signature on the FOS '
             . 'kernels. They are issued by separate CAs beneath one anchor, so '
             . 'replacing any one of them leaves the other two alone.'
         ) . '</p>';
-        $body .= '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle">';
-        $body .= '<thead><tr><th>' . _('Certificate') . '</th><th>' . _('Subject')
-            . '</th><th>' . _('Expires') . '</th><th>' . _('SHA-256')
-            . '</th><th></th></tr></thead>';
-        $body .= '<tbody>' . $rows . '</tbody></table></div>';
+        $body .= '<table id="certificate-table" class="display table table-bordered table-striped" data-rows="'
+            . \Initiator::e($json) . '"><thead><tr>' . $head . '</tr></thead><tbody></tbody></table>';
+        $body .= self::actionBox(self::makeButton(
+            'certificate-download',
+            _('Download'),
+            'btn btn-primary float-end',
+            'type="button" disabled="disabled" data-hint="'
+            . \Initiator::e(_('Select a certificate first')) . '"'
+        ));
         $body .= '<p class="form-text">' . _(
             'Each of these is a public certificate. Downloading one is how you '
             . 'add this server to another machine\'s trust store, hand an '
@@ -1628,6 +1797,7 @@ class FOGConfigurationPage extends FOGPage
                 $res['out'] ?: _('That certificate was refused')
             );
         }
+        Notices::forgetCertificate($_SESSION);
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_SUCCESS,
             [
@@ -1739,6 +1909,7 @@ class FOGConfigurationPage extends FOGPage
                 $res['out'] ?: _('That certificate was refused')
             );
         }
+        Notices::forgetCertificate($_SESSION);
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_SUCCESS,
             [
@@ -2008,6 +2179,7 @@ class FOGConfigurationPage extends FOGPage
                 $res['out'] ?: _('That certificate was refused')
             );
         }
+        Notices::forgetCertificate($_SESSION);
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_SUCCESS,
             [
@@ -2633,12 +2805,14 @@ class FOGConfigurationPage extends FOGPage
      * range(1, 65535) membership arrays) avoids allocating hundreds of
      * thousands of array elements on every settings load/save.
      *
-     * @return array{checkbox:array,numeric:array,ip:array,refresh:array,hidden:array}
+     * @return array{checkbox:array,numeric:array,ip:array,refresh:array,hidden:array,when:array}
      */
     private function _settingsMeta()
     {
         $checkbox = [
             'FOG_REGISTRATION_ENABLED' => true,
+            'FOG_REGISTRATION_SB_SETUP' => true,
+            'FOG_REGISTRATION_SB_CONFIRM_REBOOT' => true,
             'FOG_PXE_MENU_HIDDEN' => true,
             'FOG_QUICKREG_AUTOPOP' => true,
             'FOG_CLIENT_AUTOUPDATE' => true,
@@ -2655,6 +2829,7 @@ class FOGConfigurationPage extends FOGPage
             'FOG_DISABLE_CHKDSK' => true,
             'FOG_HOST_LOOKUP' => true,
             'FOG_CAPTUREIGNOREPAGEHIBER' => true,
+            'FOG_CAPTURE_AUTO_REPAIR' => true,
             'FOG_USE_ANIMATION_EFFECTS' => true,
             'FOG_USE_LEGACY_TASKLIST' => true,
             'FOG_USE_SLOPPY_NAME_LOOKUPS' => true,
@@ -2704,9 +2879,17 @@ class FOGConfigurationPage extends FOGPage
             // Accept a Bearer token on /api/v1 over plain HTTP (schema 568):
             // a 1/0 flag, so a checkbox.
             'FOG_API_ALLOW_HTTP' => true,
+            // Refuse Basic auth and the legacy token pair (#3216): a 1/0
+            // flag, so a checkbox.
+            'FOG_API_REFUSE_LEGACY_AUTH' => true,
             // Firmware CAB files from a site storage node (schema 570): a
             // 1/0 flag, so a checkbox.
             'FOG_FIRMWARECACHE_NODES' => true,
+            'FOG_FIRMWARECACHE_OFFLINE' => true,
+            'FOG_FIRMWARE_MAINTENANCE_HOSTS' => true,
+            'FOG_FIRMWARE_MAINTENANCE_INVENTORY' => true,
+            'FOG_FIRMWARE_MAINTENANCE_AVAILABILITY' => true,
+            'FOG_FIRMWARE_MAINTENANCE_UPDATE' => true,
             'FOG_ENABLE_SHOW_PASSWORDS' => true,
             'FOG_IMAGE_LIST_MENU' => true,
             'FOG_LOG_INFO' => true,
@@ -2716,10 +2899,32 @@ class FOGConfigurationPage extends FOGPage
             'FOG_FOS_SECRETS_REQUIRE_BOOT_IP' => true,
             // Ask for the target disk on a boot-menu deploy (schema 548).
             'FOG_DISKSELECT_CONSOLE' => true,
+            // Archived generations in the boot menu (#3129): a 1/0 flag.
+            'FOG_PXE_ARCHIVE_DEPLOY' => true,
+            // The server color and name in the boot menu (#4175).
+            'FOG_IPXE_USE_SERVER_COLOR' => true,
+            'FOG_IPXE_SHOW_SERVER' => true,
             // The fog-agent reports the machine name (schema 549): a 1/0 flag.
             'FOG_AGENT_NAME_FROM_CLIENT' => true,
             // The REST API rate limit switch (schema 553): a 1/0 flag.
             'FOG_API_RATE_LIMIT_ENABLED' => true,
+            // The switches of the retention runner, the agent release sync
+            // and the plugin task runner: 1/0 flags too.
+            'RETENTIONGLOBALENABLED' => true,
+            'AGENTRELEASESYNCGLOBALENABLED' => true,
+            'PLUGINRUNNERGLOBALENABLED' => true,
+            // Other 1/0 flags that read an empty value as off. A flag that
+            // reads empty as on stays a text box, so that an unchecked box
+            // never stands for on. tests/settings-switches-are-checkboxes
+            // holds the list.
+            'WEBHOOKSENDERGLOBALENABLED' => true,
+            'FOG_AGENT_INVENTORY_ENABLED' => true,
+            'FOG_AGENT_WAKE_RELAY_ENABLED' => true,
+            'FOG_CLIENT_SOFTWARE_ENABLED' => true,
+            'FOG_DIRECTORY_PLACEMENT_ENABLED' => true,
+            'FOG_IMPERSONATION_NOTIFY' => true,
+            'FOG_PLUGIN_UI_INSTALL_ENABLED' => true,
+            'FOG_WEBHOOK_ALLOW_SELF' => true,
         ];
         self::$HookManager->processEvent(
             'NEEDSTOBECHECKBOX',
@@ -2846,6 +3051,8 @@ class FOGConfigurationPage extends FOGPage
         //   FOG_TABLE_SCROLL_MODE  -> shell #scrollMode (other/index.php)
         //   FOG_PLUGINSYS_ENABLED  -> plugin menus/pages loaded at boot
         $refresh = [
+            WebLogo::SETTING => true,
+            WebLogo::BRAND_SETTING => true,
             'FOG_THEME' => true,
             'FOG_VIEW_DEFAULT_SCREEN' => true,
             'FOG_TABLE_SCROLL_MODE' => true,
@@ -2868,12 +3075,77 @@ class FOGConfigurationPage extends FOGPage
             ['hidden' => &$hidden]
         );
 
+        // Settings that have no effect while another setting turns their
+        // feature off (#3385): setting => show rule, as fieldWhen() takes it.
+        // The page does not show them then; a search still does. A setting is
+        // here only when no code reads it while the rule does not hold, and
+        // docs/development/conditional-fields-audit.md names the reader of
+        // each one that is not. A rule names every controller: if B depends
+        // on A and C depends on B, C names A and B.
+        $on = ['checked'];
+        $retention = ['RETENTIONGLOBALENABLED' => $on];
+        $releaseSync = ['AGENTRELEASESYNCGLOBALENABLED' => $on];
+        $filled = ['not' => ['']];
+        $registration = ['FOG_REGISTRATION_ENABLED' => $on];
+        $quickReg = $registration + ['FOG_QUICKREG_AUTOPOP' => $on];
+        $hiddenMenu = ['FOG_PXE_MENU_HIDDEN' => $on];
+        $rateLimit = ['FOG_API_RATE_LIMIT_ENABLED' => $on];
+        $pingHosts = ['PINGHOSTGLOBALENABLED' => $on];
+        $verify = ['IMAGEVERIFYGLOBALENABLED' => $on];
+        $replicate = ['SYNCREPLICATORGLOBALENABLED' => $on];
+        $multicast = ['MULTICASTGLOBALENABLED' => $on];
+        $when = [
+            'FOG_PROXY_PORT' => ['FOG_PROXY_IP' => $filled],
+            'FOG_PROXY_USERNAME' => ['FOG_PROXY_IP' => $filled],
+            'FOG_PROXY_PASSWORD' => [
+                'FOG_PROXY_IP' => $filled,
+                'FOG_PROXY_USERNAME' => $filled
+            ],
+            'FOG_PXE_HIDDENMENU_TIMEOUT' => $hiddenMenu,
+            'FOG_KEY_SEQUENCE' => $hiddenMenu,
+            'FOG_REGISTRATION_SB_SETUP' => $registration,
+            'FOG_QUICKREG_AUTOPOP' => $registration,
+            'FOG_QUICKREG_PROD_KEY_BIOS' => $registration,
+            'FOG_QUICKREG_IMG_ID' => $quickReg,
+            // Read-only text made from FOG_QUICKREG_IMG_ID.
+            'FOG_QUICKREG_OS_ID' => $quickReg,
+            'FOG_QUICKREG_IMG_WHEN_REG' => $quickReg,
+            'FOG_QUICKREG_GROUP_ASSOC' => $quickReg,
+            'FOG_QUICKREG_SYS_NAME' => $quickReg,
+            'FOG_QUICKREG_SYS_NUMBER' => $quickReg,
+            'FOG_API_RATE_LIMIT_PER_MINUTE' => $rateLimit,
+            'FOG_API_RATE_LIMIT_ANON_PER_MINUTE' => $rateLimit,
+            'FOG_API_AUTH_FAIL_LIMIT' => $rateLimit,
+            'FOG_API_AUTH_FAIL_WINDOW' => $rateLimit,
+            'PINGHOSTPORT' => $pingHosts,
+            'PINGHOSTTIMEOUT' => $pingHosts,
+            'PINGHOSTUSEICMP' => $pingHosts,
+            'IMAGEVERIFYSCHEDULE' => $verify,
+            'IMAGEVERIFYMAXJOBS' => $verify,
+            'IMAGEVERIFYREADLIMIT' => $verify,
+            'SYNCREPLICATORSNAPINSENABLED' => $replicate,
+            'SYNCREPLICATORSYNCPATHSENABLED' => $replicate,
+            'FOG_AUDIT_RETENTION_DAYS' => $retention,
+            'FOG_HISTORY_RETENTION_DAYS' => $retention,
+            'FOG_TASKLOG_RETENTION_DAYS' => $retention,
+            'FOG_HOSTUSERSESSION_RETENTION_DAYS' => $retention,
+            'FOG_STORAGESCRIPT_HISTORY_RETENTION_DAYS' => $retention,
+            'FOG_DISKHEALTH_RETENTION_DAYS' => $retention,
+            'FOG_NETDISCOVERY_HISTORY_RETENTION_DAYS' => $retention,
+            'FOG_WEBHOOK_RETENTION_DAYS' => $retention,
+            'FOG_AGENT_KEEP_VERSIONS' => $releaseSync,
+            'FOG_MULTICAST_ADDRESS' => $multicast,
+            'FOG_MULTICAST_DUPLEX' => $multicast,
+            'FOG_MULTICAST_BUDGET_ADMISSION' => $multicast,
+        ];
+
         return [
             'checkbox' => $checkbox,
             'numeric' => $numeric,
             'ip' => $ip,
             'refresh' => $refresh,
             'hidden' => (array)$hidden,
+            'when' => $when,
         ];
     }
     /**
@@ -3000,6 +3272,31 @@ class FOGConfigurationPage extends FOGPage
                 false,
                 true
             );
+        }
+        if (StoredSecret::isSecretSetting($row['settingKey'])) {
+            // Secrets that never go into the page (#3156): every setting
+            // that is stored sealed, which includes FOG_AD_DEFAULT_PASSWORD
+            // and FOG_API_ETAG_KEY (the key of the API entity tags,
+            // ETag::key()). The mask stands for the stored value, and the
+            // save below keeps the stored value when the mask comes back.
+            // Whether the row is empty is read from the stored text, so a
+            // sealed value that does not open still shows the mask and a
+            // save does not clear it.
+            $input = '<div class="input-group">'
+                . self::makeInput(
+                    'form-control',
+                    $row['settingID'],
+                    '',
+                    'password',
+                    $row['settingKey'],
+                    (
+                        $row['settingValue'] ?
+                        '********************************' :
+                        ''
+                    )
+                )
+                . '</div>';
+            return $input . self::_apiHttpNote($row['settingKey']);
         }
         switch ($row['settingKey']) {
             /**
@@ -3213,6 +3510,19 @@ class FOGConfigurationPage extends FOGPage
                     $vals
                 );
                 break;
+            case 'FOG_FIRMWARE_WITH_DEPLOY':
+                $vals = [
+                    _('Off') => 'off',
+                    _('Before every deploy') => 'before',
+                    _('After every deploy') => 'after'
+                ];
+                $input = self::_selectInput(
+                    $row['settingID'],
+                    $row['settingKey'],
+                    $row['settingValue'],
+                    $vals
+                );
+                break;
             case 'FOG_FIRMWARE_WINDOW':
             case 'FOG_FIRMWARE_MAX_CONCURRENT':
                 // The firmware hold (#2457). The placeholder shows the shape
@@ -3329,6 +3639,7 @@ class FOGConfigurationPage extends FOGPage
                 $input = ob_get_clean();
                 break;
             case 'FOG_COMPANY_COLOR':
+            case 'FOG_SERVER_COLOR': // #3044: same color picker
                 $input = self::makeInput(
                     'fog-jscolor form-control',
                     $row['settingID'],
@@ -3373,6 +3684,21 @@ class FOGConfigurationPage extends FOGPage
                     . '">'
                     . $osname
                     . '</p>';
+                break;
+            case WebLogo::SETTING:
+                $hasLogo = WebLogo::url() !== '';
+                if (!$mayEdit) {
+                    $input = '<span class="form-control-plaintext">'
+                        . ($hasLogo ? _('Organization logo configured') : _('Default branding'))
+                        . '</span>';
+                    break;
+                }
+                $input = '<input class="form-control" type="file" id="FOG_WEB_LOGO" '
+                    . 'name="FOG_WEB_LOGO" accept=".png,.jpg,.jpeg,image/png,image/jpeg">';
+                if ($hasLogo) {
+                    $input .= '<button type="button" class="btn btn-danger btn-sm mt-2" '
+                        . 'id="fog-web-logo-remove">' . _('Remove logo') . '</button>';
+                }
                 break;
             case 'FOG_CLIENT_BANNER_IMAGE':
                 $input = '<div class="input-group">'
@@ -3432,14 +3758,18 @@ class FOGConfigurationPage extends FOGPage
                 );
                 break;
             case 'FOG_API_TOKEN':
+                // Show-once (#3169): only the token's hash is stored, so the
+                // field renders empty. Reset Token shows the new token once.
                 $input = '<div class="input-group">';
                 $input .= self::makeInput(
                     'form-control token',
                     $row['settingID'],
-                    '',
+                    '' !== (string)$row['settingValue']
+                        ? _('Unchanged - use Reset Token to replace')
+                        : '',
                     'text',
                     $row['settingKey'],
-                    base64_encode($row['settingValue']),
+                    '',
                     false,
                     false,
                     -1,
@@ -3453,27 +3783,13 @@ class FOGConfigurationPage extends FOGPage
                     'btn btn-warning resettoken'
                 );
                 $input .= '</div>';
-                break;
-            case 'FOG_AD_DEFAULT_PASSWORD':
-            case 'FOG_API_ETAG_KEY':
-                // Secrets that never go into the page. FOG_API_ETAG_KEY is the
-                // key of the API entity tags (ETag::key()). The mask stands
-                // for the stored value, and the save below keeps the stored
-                // value when the mask comes back.
-                $input = '<div class="input-group">'
-                    . self::makeInput(
-                        'form-control',
-                        $row['settingID'],
-                        '',
-                        'password',
-                        $row['settingKey'],
-                        (
-                            $row['settingValue'] ?
-                            '********************************' :
-                            ''
-                        )
+                $input .= '<small class="form-text text-muted">'
+                    . _(
+                        'FOG keeps only a hash of this token. '
+                        . 'A new token is shown once: copy it before you '
+                        . 'leave this page.'
                     )
-                    . '</div>';
+                    . '</small>';
                 break;
             case (preg_match('#pass#i', $row['settingKey'])
                 && !preg_match('#(valid|min)#i', $row['settingKey'])):
@@ -3594,7 +3910,8 @@ class FOGConfigurationPage extends FOGPage
         return $input . self::_apiHttpNote($row['settingKey']);
     }
     /**
-     * The warning under the plain-HTTP API settings (schema 568).
+     * The warning under the plain-HTTP API settings (schema 568) and under
+     * FOG_API_REFUSE_LEGACY_AUTH (#3216).
      *
      * Names the risk before an administrator turns the setting on. Each
      * sentence is its own msgid.
@@ -3610,6 +3927,12 @@ class FOGConfigurationPage extends FOGPage
                 _('Turning this on lets an API credential cross the network in clear text: a Bearer token, a Basic auth password, or the fog-api-token and fog-user-token headers.'),
                 _('Anyone on the path can read it and use it until it expires or you change or revoke it.'),
                 _('The token endpoint (oauth/token) refuses plain HTTP whatever this setting says.'),
+            ];
+        } elseif ('FOG_API_REFUSE_LEGACY_AUTH' === $key) {
+            $lines = [
+                _('Turning this on stops every script that signs in to the API with a user name and password, or with the fog-api-token and fog-user-token headers.'),
+                _('Move those scripts to a fog_ API token from the API tab of a user, or to an OAuth client, first.'),
+                _('Each request that still uses them logs a line that starts with FOG API deprecated, so you can find them.'),
             ];
         } elseif ('FOG_API_TRUSTED_PROXIES' === $key) {
             $lines = [
@@ -3671,6 +3994,12 @@ class FOGConfigurationPage extends FOGPage
         header('Content-type: application/json');
         self::$HookManager->processEvent('SETTINGS_POST');
         $meta = $this->_settingsMeta();
+        if (isset($_FILES[WebLogo::SETTING])
+            || self::hasRequestParam(WebLogo::SETTING)
+            || self::hasRequestParam('webLogoUpload')
+        ) {
+            $this->_saveWebLogo(isset($meta['hidden'][WebLogo::SETTING]));
+        }
         $checkbox = $meta['checkbox'];
         $needstobenumeric = $meta['numeric'];
         $needstobeip = $meta['ip'];
@@ -3713,21 +4042,33 @@ class FOGConfigurationPage extends FOGPage
                 if (isset($meta['hidden'][$name])) {
                     continue;
                 }
+                // Only the upload and removal handler can write the logo.
+                if ($name === WebLogo::SETTING) {
+                    continue;
+                }
                 if (!$pxemenuEventFired
                     && in_array($name, self::PXEMENU_EVENT_KEYS, true)
                 ) {
                     self::$HookManager->processEvent('PXEMENU_POST');
                     $pxemenuEventFired = true;
                 }
+                // getItem() hands back the opened value of a sealed setting
+                // (#3156), so this compares the plain text. A post that
+                // sends the mask keeps the stored value untouched.
                 $val = trim($Setting->value);
                 if ($val && $val == ($set ?? '')) {
+                    continue;
+                }
+                if (StoredSecret::isSecretSetting($name)
+                    && preg_match('/^\*{32}$/', (string)($set ?? ''))
+                ) {
                     continue;
                 }
                 // A new image or group is checked like its own page. Before
                 // the range check, whose list a plugin can shorten. The column
                 // of the name compares without case.
                 if ('FOG_QUICKREG_IMG_ID' === strtoupper($name)) {
-                    Authorization::requirePageObjectScope('image', (int)($set ?? 0));
+                    WimEdition::requirePageMayGive((int)($set ?? 0));
                 } elseif ('FOG_QUICKREG_GROUP_ASSOC' === strtoupper($name)) {
                     Authorization::requirePageObjectScope('group', (int)($set ?? 0));
                 }
@@ -3770,16 +4111,12 @@ class FOGConfigurationPage extends FOGPage
                 Setting::assertRoleSetting($name, $set ?? '', $val);
                 Setting::assertLogFileName($name, (string)($set ?? ''), $val);
                 switch ($name) {
-                    case 'FOG_AD_DEFAULT_PASSWORD':
-                    case 'FOG_API_ETAG_KEY':
-                        $set = (
-                            preg_match('/^\*{32}$/', $set) ?
-                            self::getSetting($name) :
-                            $set
-                        );
-                        break;
                     case 'FOG_API_TOKEN':
-                        $set = base64_decode($set);
+                        // Stored as its hash (#3169). The field renders
+                        // empty, so an empty post keeps the stored token.
+                        $set = '' === trim((string)$set)
+                            ? self::getSetting($name)
+                            : self::apiTokenHash(base64_decode($set));
                         break;
                     case 'FOG_API_TRUSTED_PROXIES':
                         // The proxies whose X-Forwarded-Proto is believed
@@ -3869,6 +4206,14 @@ class FOGConfigurationPage extends FOGPage
                         if (!\FOG\Util\FirmwareApproval::isValidMode($set ?? '')) {
                             throw new \Exception(
                                 $name . ' ' . _('must be off or required')
+                            );
+                        }
+                        break;
+                    case 'FOG_FIRMWARE_WITH_DEPLOY':
+                        // $set is unset when the key came as a file upload.
+                        if (!in_array($set ?? '', \FOG\Util\FirmwareApproval::DEPLOY_MODES, true)) {
+                            throw new \Exception(
+                                $name . ' ' . _('must be off, before or after')
                             );
                         }
                         break;
@@ -4034,6 +4379,16 @@ class FOGConfigurationPage extends FOGPage
                         );
                     }
                 }
+                // A secret setting is stored sealed (#3156). A sealed value
+                // this server's key does not open is refused with a normal
+                // save error, not a 500.
+                if (StoredSecret::isSecretSetting($name)) {
+                    try {
+                        $set = StoredSecret::seal((string)$set);
+                    } catch (\InvalidArgumentException $e) {
+                        throw new \Exception($name . ' ' . $e->getMessage());
+                    }
+                }
                 $items[] = [
                     $id,
                     $name,
@@ -4137,6 +4492,51 @@ class FOGConfigurationPage extends FOGPage
             );
         }
         $this->jsonSend($code, $msg);
+    }
+
+    /**
+     * Save the uploaded logo or perform the explicit remove action.
+     *
+     * @param bool $hidden Whether a plugin has taken this setting over.
+     *
+     * @return never
+     */
+    private function _saveWebLogo(bool $hidden)
+    {
+        self::requirePostMethod();
+        $title = _('Organization Logo Update');
+        if ($hidden || Authorization::refuses('settings.edit')) {
+            $this->_jsonExit(HTTPResponseCodes::HTTP_FORBIDDEN, [
+                'error' => _('You do not have permission to change the organization logo.'),
+                'title' => $title,
+            ]);
+        }
+        try {
+            $upload = $_FILES[WebLogo::SETTING] ?? null;
+            $remove = filter_input(INPUT_POST, WebLogo::SETTING) === 'remove';
+            if ($remove && $upload === null) {
+                WebLogo::remove();
+            } elseif (!$remove && is_array($upload)) {
+                WebLogo::upload($upload);
+            } else {
+                throw new \InvalidArgumentException(_('Choose a PNG or JPEG file to upload, or remove the current logo.'));
+            }
+        } catch (\InvalidArgumentException | UploadException $e) {
+            $this->_jsonExit(HTTPResponseCodes::HTTP_BAD_REQUEST, [
+                'error' => $e->getMessage(),
+                'title' => $title,
+            ]);
+        } catch (\Exception $e) {
+            self::error('Organization logo update: ' . $e->getMessage());
+            $this->_jsonExit(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, [
+                'error' => _('The organization logo could not be updated. Check the FOG log.'),
+                'title' => $title,
+            ]);
+        }
+        $this->_jsonExit(HTTPResponseCodes::HTTP_ACCEPTED, [
+            'msg' => _('Organization logo updated.'),
+            'title' => $title,
+        ]);
     }
     /**
      * Flushes the per-process settings cache and raises the cross-process
@@ -4243,18 +4643,22 @@ class FOGConfigurationPage extends FOGPage
         echo $this->_renderSettings();
         echo '</div>';
         echo '<div class="card-footer">';
-        if (self::mayPost('about', 'cacheFlushPost')) {
-            echo '<button type="button" id="settings-cache-flush" '
-                . 'class="btn btn-warning">'
-                . _('Flush Settings Cache')
-                . '</button> ';
-        }
+        // The primary is emitted first, so it lands rightmost. The wrapper
+        // contains the floats, so the cache numbers start below them.
+        echo '<div class="clearfix">';
         if (self::mayPost('about', 'cacheRefreshPost')) {
             echo '<button type="button" id="settings-cache-refresh" '
-                . 'class="btn btn-primary">'
+                . 'class="btn btn-primary float-end">'
                 . _('Refresh Settings Cache')
                 . '</button>';
         }
+        if (self::mayPost('about', 'cacheFlushPost')) {
+            echo '<button type="button" id="settings-cache-flush" '
+                . 'class="btn btn-warning float-end">'
+                . _('Flush Settings Cache')
+                . '</button>';
+        }
+        echo '</div>';
         // Read-only cache snapshot for this request. On the web tier static
         // state is reset per request, so these counts reflect the work done to
         // render this page (boot, auth, routing, plugins); reload to re-sample.
@@ -4363,6 +4767,11 @@ class FOGConfigurationPage extends FOGPage
             if ($row['settingKey'] === Snapins::SECRET_SETTING) {
                 continue;
             }
+            // The canary (#3156): a sealed known text FOG writes and reads
+            // itself. An edit would break the stored-key check.
+            if ($row['settingKey'] === StoredSecret::CANARY_SETTING) {
+                continue;
+            }
             // Taken over by a plugin (SETTINGS_HIDDEN in _settingsMeta()).
             if (isset($meta['hidden'][$row['settingKey']])) {
                 continue;
@@ -4427,6 +4836,7 @@ class FOGConfigurationPage extends FOGPage
                 $haystack = strtolower(
                     $row['settingKey'] . ' ' . $desc . ' '
                     . (Route::isSensitiveSetting($row['settingKey'])
+                        || StoredSecret::isSecretSetting($row['settingKey'])
                         ? ''
                         : substr((string) $row['settingValue'], 0, 200))
                     . ($wantsrefresh ? ' refresh reload hard refresh' : '')
@@ -4437,6 +4847,13 @@ class FOGConfigurationPage extends FOGPage
                 $tip = $desc;
                 if ($wantsrefresh) {
                     $tip .= ($tip !== '' ? '  —  ' : '') . $refreshtip;
+                }
+                // The rule sits on a wrapper: on the input it would hide the
+                // input's .row, which is the whole page. The search hides the
+                // row inside, so the two never write one element.
+                $when = $meta['when'][$row['settingKey']] ?? [];
+                if ($when) {
+                    echo '<div class="settings-when"' . self::fieldWhen($when) . '>';
                 }
                 echo '<div class="form-group settings-row" '
                     . 'data-search="'
@@ -4456,10 +4873,47 @@ class FOGConfigurationPage extends FOGPage
                         . ' aria-hidden="true"></i>';
                 }
                 echo '</label>';
-                echo '<div class="settings-control">' . $input . '</div>';
+                echo '<div class="settings-control">' . $input;
+                if ($when) {
+                    // Shown only when a search shows a row whose rule does
+                    // not hold (fog-default-ui.scss).
+                    echo '<div class="form-text text-muted settings-when-note">'
+                        . \Initiator::e(
+                            sprintf(
+                                _('This setting has no effect now. It depends on %s.'),
+                                implode(', ', array_keys($when))
+                            )
+                        )
+                        . '</div>';
+                }
                 echo '</div>';
+                echo '</div>';
+                if ($when) {
+                    echo '</div>'; // .settings-when
+                }
             }
             echo '</fieldset>';
+            // When every row of the category can leave the screen, a line
+            // says why the panel is empty; countSettings() shows it.
+            $needs = [];
+            foreach ($catRows as $row) {
+                $rule = $meta['when'][$row['settingKey']] ?? [];
+                if (!$rule) {
+                    $needs = [];
+                    break;
+                }
+                $needs += $rule;
+            }
+            if ($needs) {
+                echo '<div class="form-text text-muted settings-empty-note d-none">'
+                    . \Initiator::e(
+                        sprintf(
+                            _('The settings here have no effect now. They depend on %s.'),
+                            implode(', ', array_keys($needs))
+                        )
+                    )
+                    . '</div>';
+            }
             if (self::EMAIL_CATEGORY === $cat) {
                 echo $this->_renderEmailTest($catRows, $mayEdit);
             }
@@ -4524,7 +4978,7 @@ class FOGConfigurationPage extends FOGPage
         } else {
             $warning = Mailer::serviceWarning();
             if (null !== $warning) {
-                echo '<small class="form-text text-warning">'
+                echo '<small class="form-text text-warning-emphasis">'
                     . \Initiator::e($warning) . '</small>';
             }
         }
@@ -4703,6 +5157,27 @@ class FOGConfigurationPage extends FOGPage
     {
         echo $this->_renderSettings();
         exit;
+    }
+    /**
+     * AJAX: the server identity the page shell renders (#3135).
+     *
+     * The settings JS reads it after FOG_SERVER_LABEL or FOG_SERVER_COLOR
+     * is saved, so the header follows without a page reload. The contrast
+     * color comes from the same helper the shell uses.
+     *
+     * @return void
+     */
+    public function serverIdentityJson()
+    {
+        $id = FOGPage::serverIdentity();
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode([
+                'label' => $id['label'],
+                'color' => $id['color'],
+                'textColor' => $id['textColor'],
+            ])
+        );
     }
     /**
      * Log Viewer, which now lives at its own node.
@@ -5033,6 +5508,8 @@ class FOGConfigurationPage extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Import failed!'));
                 }
+                // The settings are now those of the imported database.
+                self::clearSettingsCache();
                 $code = HTTPResponseCodes::HTTP_ACCEPTED;
                 $hook = 'CONFIG_IMPORT_SUCCESS';
                 $msg = json_encode(

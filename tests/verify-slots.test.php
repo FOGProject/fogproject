@@ -319,7 +319,7 @@ $verify = (int)strpos($src, 'function _verifyImage(');
 $body = substr($src, $verify, (int)strpos($src, 'public static function withSlot(') - $verify);
 $t->check(
     '_verifyImage() runs serveImage() inside withSlot() with IMAGEVERIFYMAXJOBS',
-    1 === preg_match('/self::withSlot\(\s*function \(\) use \(.*?return self::serveImage\(/s', $body)
+    1 === preg_match('/self::withSlot\(\s*function \(\) use \(.*?\$recorded = self::serveImage\(/s', $body)
         && false !== strpos($body, "(int)self::getSetting('IMAGEVERIFYMAXJOBS')")
 );
 

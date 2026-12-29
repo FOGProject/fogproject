@@ -17,6 +17,10 @@ class LocalDiskSsh
     {
         return true;
     }
+    public function failureText(string $text): string
+    {
+        return $text;
+    }
     public function disconnect()
     {
         return true;
@@ -29,6 +33,10 @@ class LocalDiskSsh
     {
         clearstatcache();
         return file_exists($path);
+    }
+    public function isFolder($path)
+    {
+        return is_dir($path);
     }
     public function isGone($path)
     {
