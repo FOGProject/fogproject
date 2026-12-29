@@ -209,7 +209,9 @@ final class RemoteSnapinPick extends FOGBase
         self::permissions($peer);
         $server = self::server($peer);
         $entry = (new RemoteSnapinSource($server))->grant($source)['snapin'];
-        if ($entry['name'] !== ($input['sourceName'] ?? null) || $entry['sha512'] !== ($input['sourceHash'] ?? null)) {
+        // FOG trims each posted value, so the name of the source loses its outer
+        // spaces here too (#4397).
+        if (trim($entry['name']) !== trim((string)($input['sourceName'] ?? '')) || $entry['sha512'] !== ($input['sourceHash'] ?? null)) {
             throw new \RuntimeException(_('The source has a different name or file. Reload the catalog and review the pick.'), 409);
         }
         if ($entry['hasArguments'] && trim($settings['args']) === '' && trim($settings['rwa']) === ''
