@@ -457,16 +457,22 @@ const vm = require('vm');
 // The page without fog.apidocs.snippets.js: Swagger UI's own panel shows the token.
 let options = {};
 const node = () => ({ isConnected: true, getAttribute: () => null, setAttribute() {}, appendChild() {} });
-const container = Object.assign(node(), { getAttribute: (name) => (name === 'data-spec-url' ? '/spec' : null) });
+const attributes = { 'data-definitions': '[{"name":"v1","url":"/spec"}]', 'data-texts': '{}' };
+const container = Object.assign(node(), { getAttribute: (name) => attributes[name] || null });
 const SwaggerUIBundle = (given) => { options = given; };
 SwaggerUIBundle.presets = { apis: {} };
 vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
     SwaggerUIBundle,
+    SwaggerUIStandalonePreset: [],
     window: {},
     document: { readyState: 'complete', getElementById: () => container, createElement: node }
 });
-const wrap = ((options.plugins || [])[0] || {}).wrapComponents || {};
-const hidden = typeof wrap.curl === 'function' && wrap.curl(() => 'token')({}) === null
+const plugins = options.plugins || [];
+const wrap = (plugins[0] || {}).wrapComponents || {};
+// The introduction of the page comes last, also here.
+const introduction = plugins.length === 2 && typeof plugins[1] === 'function'
+    && typeof plugins[1]({ React: {} }).wrapComponents.InfoContainer === 'function';
+const hidden = introduction && typeof wrap.curl === 'function' && wrap.curl(() => 'token')({}) === null
     && fs.readFileSync(process.argv[3], 'utf8').includes('curl:Curl');
 console.log((hidden ? 'PASS: ' : 'FAIL: ') + 'without the snippets file, no command is drawn');
 process.exit(hidden ? 0 : 1);

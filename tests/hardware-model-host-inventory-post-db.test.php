@@ -191,5 +191,18 @@ $t->check(
     'a user with host.view alone does not see the select',
     false === strpos($view(['host.view']), 'id="hardwaremodel"')
 );
+// Automatic names what a rule of any manufacturer gives the host (#3584).
+$pdo->exec("UPDATE `inventory` SET `iSysman` = 'Nobody', `iSysserial` = 'S-1', `iCaseasset` = 'T-1' WHERE `iHostID` = 1");
+foreach (['sysserial' => 'S-1', 'caseasset' => 'T-1'] as $source => $pattern) {
+    $pdo->exec('DELETE FROM `hardwareModelRules`');
+    $pdo->exec(
+        'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) '
+        . "VALUES (2, NULL, '$source', 'exact', '$pattern')"
+    );
+    $t->check(
+        "Automatic names the model a rule of any on $source gives",
+        false !== strpos($view(['host.view', 'host.edit']), 'Automatic (now: Yoga A)')
+    );
+}
 
 $t->finish();

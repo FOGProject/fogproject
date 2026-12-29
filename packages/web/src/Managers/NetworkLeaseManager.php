@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
+use FOG\Items\Host;
 use FOG\Router\Route;
 
 /**
@@ -267,12 +268,30 @@ class NetworkLeaseManager extends FOGManagerController
         return $out;
     }
     /**
+     * The site scope each host is pinned to, for the hosts the acting user
+     * may see, in one query. A host with no pin is left out.
+     *
+     * @return array host ID => scope ID
+     */
+    public function hostPins()
+    {
+        $visible = $this->_visibleHostIds();
+        $stmt = self::$DB->link()->prepare(
+            'SELECT `hostID`,`hostSiteScopeID` FROM `hosts` WHERE `hostSiteScopeID` IS NOT NULL'
+        );
+        $stmt->execute();
+        $pins = array_map('intval', $stmt->fetchAll(\PDO::FETCH_KEY_PAIR));
+        $stmt->closeCursor();
+        return null === $visible ? $pins : array_intersect_key($pins, $visible);
+    }
+    /**
      * The FOG hosts the given MACs belong to, in one query.
      *
      * The match itself is not scoped, so "no host has this MAC" stays true
      * for the user who is scoped. A host the acting user may not see comes
      * back with visible false and no id and no name, so a site-scoped
-     * administrator learns nothing about it but that it exists.
+     * administrator learns nothing about it but that it exists. A temporary
+     * firmware host (#3146) comes back that way for every user.
      *
      * @param array $macs lower-case colon MACs
      *
@@ -285,10 +304,11 @@ class NetworkLeaseManager extends FOGManagerController
             return [];
         }
         $visible = $this->_visibleHostIds();
+        $regular = Host::regularHostWhere('`h`.`hostID`') ?? '1';
         $found = [];
         foreach (array_chunk($macs, 500) as $chunk) {
             $stmt = self::$DB->link()->prepare(
-                'SELECT `m`.`hmMAC`,`h`.`hostID`,`h`.`hostName`'
+                'SELECT `m`.`hmMAC`,`h`.`hostID`,`h`.`hostName`,(' . $regular . ') AS `regular`'
                 . ' FROM `hostMAC` `m`'
                 . ' INNER JOIN `hosts` `h` ON `h`.`hostID` = `m`.`hmHostID`'
                 . ' WHERE `m`.`hmMAC` IN ('
@@ -297,7 +317,7 @@ class NetworkLeaseManager extends FOGManagerController
             $stmt->execute($chunk);
             foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
                 $id = (int)$r['hostID'];
-                $seen = null === $visible || isset($visible[$id]);
+                $seen = $r['regular'] && (null === $visible || isset($visible[$id]));
                 $found[strtolower((string)$r['hmMAC'])] = [
                     'id' => $seen ? $id : 0,
                     'name' => $seen ? (string)$r['hostName'] : '',

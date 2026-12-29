@@ -15,19 +15,29 @@ namespace FOG\Service;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Items\Image;
+use FOG\Items\RecycleBin;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
+use FOG\Managers\ImageCopyWaitManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\SyncStateManager;
+use FOG\Net\ContentEndpoint;
+use FOG\Net\ContentToken;
+use FOG\Net\NodeIdentity;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ServiceLog;
+use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -57,6 +67,9 @@ abstract class FOGService extends FOGBase
      * @var int
      */
     const IDLE_TICK_CAP = 5;
+
+    /** Placement used by each running image push. */
+    protected array $replicaPlacements = [];
     /**
      * The causes startTasking() leaves in $startFailure when it refuses.
      *
@@ -166,6 +179,22 @@ abstract class FOGService extends FOGBase
      * @var string
      */
     protected $transferLogPath = '';
+    /**
+     * What the items in Recently Deleted need, as itemNeedingAt() of
+     * RecycleBin keeps it for a push pass (#3834). FOGReplicator empties it
+     * when a pass starts.
+     *
+     * @var array
+     */
+    protected $binNeeds = [];
+    /**
+     * The copies of an image that waited, and wait no more in this push pass
+     * (#3834): "image ID|node ID" => true. No check has read them yet, so
+     * they are no source until the next pass. Emptied with $binNeeds.
+     *
+     * @var array
+     */
+    protected $freedCopies = [];
     /**
      * Process pipes
      *
@@ -304,6 +333,28 @@ abstract class FOGService extends FOGBase
         return in_array($ip, self::$ips);
     }
     /**
+     * The storage node records at the addresses of this machine, masters or
+     * not.
+     *
+     * @param array $where Which records to look at. The address of each one is
+     *                     looked up, and a name that does not resolve can take
+     *                     seconds.
+     *
+     * @return int[]
+     */
+    public static function ownNodeIDs(array $where = ['isEnabled' => 1]): array
+    {
+        self::getIPAddress();
+        return array_values(
+            array_filter(
+                array_map('intval', (array)Route::getIds('storagenode', $where)),
+                static function (int $id): bool {
+                    return self::isLocalNode($id);
+                }
+            )
+        );
+    }
+    /**
      * Which storage node records an installer step may write: the filter for
      * the records of this machine.
      *
@@ -311,8 +362,9 @@ abstract class FOGService extends FOGBase
      * network cards can hold the other one (#4065), so there each address of
      * the machine counts. On a storage node install only the given one does.
      *
-     * A record with a name never matches: the caller writes credentials, and a
-     * wrong DNS entry could point the name here.
+     * Narrower than ownNodeIDs(), because the caller writes credentials or
+     * trusts a key: a record with a name never matches, as a wrong DNS entry
+     * could point it here, and neither does an external node (a NAS).
      *
      * @param string $ip The address the installer uses.
      *
@@ -328,7 +380,7 @@ abstract class FOGService extends FOGBase
                 }
             }
         }
-        return ['ip' => array_values(array_unique($addresses))];
+        return ['ip' => array_values(array_unique($addresses)), 'isExternal' => 0];
     }
     /**
      * Checks if the node runnning this is indeed the master
@@ -769,9 +821,10 @@ abstract class FOGService extends FOGBase
      * Kept while a transfer is live: waitUntilDue() reaps it through
      * doHousekeeping(), which can query. The idle wait otherwise reads
      * nothing from the database, and run() reconnects before the next pass.
-     * ImageVerify is the exception: its waitUntilDue() override looks for a
-     * verify request every minute, so it reconnects for that look
-     * (waitDbReady()) and calls this method again when the look is done.
+     * ImageVerify, SyncReplicator and FileDeleter are the exceptions: their
+     * waitUntilDue() overrides look for work every minute, so they reconnect
+     * for that look (waitDbReady()) and call this method again when the look
+     * is done.
      *
      * @return void
      */
@@ -916,6 +969,9 @@ abstract class FOGService extends FOGBase
     ) {
         $dir = $rel === '' ? $path : "$path/$rel";
         $files = [];
+        if (SyncPathRules::isPoolAliasPath($dir) || SyncPathRules::isPoolAliasPath(realpath($dir) ?: $dir)) {
+            return $files;
+        }
         $names = @scandir($dir);
         if (false === $names) {
             // An unreadable folder has no files to list. Casting false to an
@@ -931,7 +987,7 @@ abstract class FOGService extends FOGBase
             return $files;
         }
         foreach ($names as $name) {
-            if (in_array($name, ['.', '..'], true)) {
+            if ($name === '.' || $name === '..' || SyncPathRules::isPoolAliasPath($name)) {
                 continue;
             }
             $full = "$dir/$name";
@@ -971,6 +1027,151 @@ abstract class FOGService extends FOGBase
         }
         return $files;
     }
+    /** Resolve an image placement after checking the live engine state. */
+    protected function imageReplicaPlacement(Image $image, $node, bool $local): array
+    {
+        $refusal = Image::changingRefusal((int)$image->get('id'));
+        if ('' !== $refusal) {
+            throw new \RuntimeException($refusal);
+        }
+        $placement = StoragePaths::placement($image, new StorageNode((int)$node->id), $local);
+        if ('' === trim($placement['ftppath']) && (!$local || !$placement['managed'])) {
+            throw new \RuntimeException(_('The image storage alias is unavailable'));
+        }
+        if ($local && !$placement['managed']) {
+            $placement['path'] = $placement['ftppath'];
+        }
+        return $placement;
+    }
+
+    /**
+     * Why the pool of an image on a target takes no new files now
+     * (StoragePools::copySpaceRefusal()).
+     *
+     * @throws \RuntimeException when the image has no usable place there
+     *
+     * @return array{text: string, isNews: bool}|null
+     */
+    protected function copySpaceRefusal(Image $image, int $nodeID): ?array
+    {
+        return StoragePools::copySpaceRefusal($image, $nodeID);
+    }
+
+    /** Read the source generation's authoritative whole-file hashes. */
+    protected function replicaSourceManifest(int $imageID, int $generation): array
+    {
+        return (new ImageManifestFileManager())->forGeneration($imageID, $generation);
+    }
+
+    /**
+     * Ask the selected recipient to confirm one managed replica file.
+     *
+     * The file is confirmed when 'sha256' is set. Otherwise 'why' is the
+     * reason for the log, and 'code' its code in
+     * ImageCopyWaitManager::reasonText(). 'size' is the size the recipient
+     * sees now, null when it is not known. 'all' is true when the reason holds
+     * for every file of the image, so there is no use in asking about the next
+     * one.
+     *
+     * @return array{size: int|null, sha256: string|null, code: string, why: string, all: bool}
+     */
+    protected function replicaFileInfo($source, $target, int $imageID, string $path): array
+    {
+        // $why is for a reason whose log line says more than its code.
+        $unconfirmed = static function (string $code, bool $all, ?int $size = null, ?string $why = null): array {
+            return [
+                'size' => $size,
+                'sha256' => null,
+                'code' => $code,
+                'why' => $why ?? (string)ImageCopyWaitManager::reasonText($code),
+                'all' => $all
+            ];
+        };
+        $pin = trim((string)$target->tlsPin);
+        $sourceIP = trim((string)$source->ip);
+        if (!FosTlsPin::isPin($pin)) {
+            return $unconfirmed('pin', true);
+        }
+        if (!filter_var($sourceIP, FILTER_VALIDATE_IP)) {
+            return $unconfirmed('address', true);
+        }
+        // The target answers 400 to such a name, as an older version does.
+        if (ContentEndpoint::REPLICA_IMAGE_FILE !== $path && !ImageArchiveStore::validNewPath($path)) {
+            return $unconfirmed('name', false);
+        }
+        $op = ContentEndpoint::REPLICA_FILE_INFO;
+        $senderID = (string)(int)$source->id;
+        $recipientID = (string)(int)$target->id;
+        $time = (string)time();
+        $signature = NodeIdentity::signText(
+            NodeIdentity::keyFile(),
+            ContentEndpoint::nodeText($op, (string)$imageID, $recipientID, $path, $senderID, $time)
+        );
+        if (null === $signature) {
+            return $unconfirmed('key', true);
+        }
+        $query = ['op' => $op, 'imageid' => $imageID, 'nodeid' => $recipientID, 'path' => $path];
+        $url = ContentToken::urlFor(trim((string)$target->ip), (string)$target->webroot)
+            . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+        $body = '';
+        $answer = ImagePull::fetch(
+            $url,
+            [
+                CURLOPT_PINNEDPUBLICKEY => 'sha256//' . $pin,
+                CURLOPT_SSL_VERIFYPEER => false,
+                CURLOPT_SSL_VERIFYHOST => 0,
+                CURLOPT_CONNECTTIMEOUT => ImagePull::CONNECT_TIMEOUT,
+                CURLOPT_TIMEOUT => 20,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_INTERFACE => $sourceIP,
+                CURLOPT_NOPROXY => '*',
+                CURLOPT_HTTPHEADER => [
+                    'X-FOG-Node-Id: ' . $senderID,
+                    'X-FOG-Node-Time: ' . $time,
+                    'X-FOG-Node-Sig: ' . $signature
+                ]
+            ],
+            static function (string $chunk, int $status) use (&$body): bool {
+                if (!in_array($status, [200, 202], true) || strlen($body) + strlen($chunk) > 1024) {
+                    return false;
+                }
+                $body .= $chunk;
+                return true;
+            }
+        );
+        $status = (int)($answer['status'] ?? 0);
+        if (in_array($status, [400, 404], true)) {
+            return $unconfirmed('older', true, null, sprintf(_('the target runs an older FOG version (HTTP %d)'), $status));
+        }
+        if (in_array($status, [401, 403], true)) {
+            // An older version asks for the master of the group first: 403.
+            return $unconfirmed(
+                'refused',
+                true,
+                null,
+                sprintf(_('the target refused the request, or runs an older FOG version (HTTP %d)'), $status)
+            );
+        }
+        $unable = sprintf(_('the target could not answer (HTTP %d)'), $status);
+        if (0 !== $status && !in_array($status, [200, 202], true)) {
+            return $unconfirmed('unable', false, null, $unable);
+        }
+        if (0 === $status || 0 !== ($answer['errno'] ?? 0)) {
+            return $unconfirmed('silent', true);
+        }
+        $result = json_decode($body, true);
+        $size = $result['size'] ?? null;
+        $size = is_int($size) && $size >= 0 ? $size : null;
+        if (202 === $status) {
+            return $unconfirmed('reading', false, $size);
+        }
+        $sha256 = $result['sha256'] ?? null;
+        if (null === $size || !is_string($sha256) || 1 !== preg_match('/\A[0-9a-f]{64}\z/', $sha256)) {
+            return $unconfirmed('unable', false, null, $unable);
+        }
+        return ['size' => $size, 'sha256' => $sha256, 'code' => '', 'why' => '', 'all' => false];
+    }
+
     /**
      * Replicates data without having to keep repeating
      *
@@ -983,6 +1184,30 @@ abstract class FOGService extends FOGBase
      * @param array  $pullNodeIDs      the target nodes that pull this image
      *                                 over HTTPS, so get no FTP push (ADR
      *                                 0046, step 2).
+     * @param array|null $only         null, or a Sync now of a sync item
+     *                                 (#3848), for some of the targets:
+     *                                 'nodes' => int[], the chosen node IDs;
+     *                                 the pass touches no other node.
+     *                                 'checkOnly' => bool, compare only:
+     *                                 nothing is deleted and nothing starts.
+     *                                 'outcome' => callable(int $nodeID,
+     *                                 string $state, string $message, array
+     *                                 $detail): what the pass did with a
+     *                                 chosen node. $state is one that
+     *                                 syncStates has, or `differs` from a
+     *                                 compare only. $detail has the count
+     *                                 `partial` for a pending target with the
+     *                                 right files, some compared in part
+     *                                 only; `unread`, how many of these gave
+     *                                 no hash, so that only the size is
+     *                                 compared; `unreadSmall`, how many of
+     *                                 those are smaller than 10 MiB;
+     *                                 `removed` for a pending
+     *                                 target that lost its extra files;
+     *                                 `blocked` for a pending target that
+     *                                 mayChangeTarget() refused; and
+     *                                 `transfer`, the keys in procRef, for
+     *                                 copying.
      *
      * @return void
      */
@@ -992,7 +1217,8 @@ abstract class FOGService extends FOGBase
         $Obj,
         $master = false,
         $deleteTargetOnlyFiles = true,
-        array $pullNodeIDs = []
+        array $pullNodeIDs = [],
+        ?array $only = null
     ) {
         // Compared as text. An array key would turn the name 1 into a number,
         // and array_filter() without a test drops the name 0 (#3475).
@@ -1065,7 +1291,12 @@ abstract class FOGService extends FOGBase
         // is logged and never ends the pass.
         $stateKind = $isSyncItem ? 'syncpath' : ($isSnapin ? 'snapin' : null);
         $stateItemID = (int)$Obj->get('id');
-        $recordState = function ($nodeID, $state, $message = '') use ($stateKind, $stateItemID) {
+        $recordState = function ($nodeID, $state, $message = '', array $detail = []) use ($stateKind, $stateItemID, $only) {
+            if (null !== $only) {
+                ($only['outcome'])((int)$nodeID, $state, (string)$message, $detail);
+            }
+            // The overview has no state for a compare that copies nothing.
+            $state = 'differs' === $state ? 'failed' : $state;
             if (null === $stateKind) {
                 return;
             }
@@ -1087,20 +1318,212 @@ abstract class FOGService extends FOGBase
                 );
             }
         };
+        // Whether a Sync now leaves a node out.
+        $notChosen = function ($nodeID) use ($only) {
+            return null !== $only && !in_array((int)$nodeID, $only['nodes'], true);
+        };
         // The same state for every target node of the item: the nodes of
         // the pass but this one, and, for a group to group pass, but the
         // nodes of this group.
-        $recordTargets = function ($state, $message) use ($recordState, $StorageNodes, $master, $myStorageNodeID, $myStorageGroupID) {
-            foreach ($StorageNodes as $target) {
-                if ($target->id == $myStorageNodeID) {
-                    continue;
-                }
-                if ($master && $target->storagegroupID == $myStorageGroupID) {
-                    continue;
-                }
+        $targets = array_filter(
+            $StorageNodes,
+            function ($target) use ($master, $myStorageNodeID, $myStorageGroupID, $notChosen) {
+                return $target->id != $myStorageNodeID
+                    && !($master && $target->storagegroupID == $myStorageGroupID)
+                    && !$notChosen($target->id);
+            }
+        );
+        $recordTargets = function ($state, $message) use ($recordState, $targets) {
+            foreach ($targets as $target) {
                 $recordState($target->id, $state, $message);
             }
         };
+        // Shows on the image page why the image is not copied to a node; null
+        // takes that back. A copy that is right keeps its row: it waits for
+        // nothing, and a Failed row can stop the deploys from the node. One
+        // with the problems of a check is not right, whatever its state says
+        // now (#4338).
+        $showRefused = function ($nodeID, $reason) use ($Obj) {
+            try {
+                $rows = new ImageVerificationManager();
+                $imageID = (int)$Obj->get('id');
+                $generation = (int)$Obj->get('generation');
+                if (null === $reason) {
+                    $isRefused = $rows->isRefused($imageID, $nodeID);
+                    if ($isRefused) {
+                        $this->freedCopies[$imageID . '|' . $nodeID] = true;
+                    }
+                    $rows->clearRefused($imageID, $nodeID, $isRefused);
+                } elseif (!self::copyConfirmed($imageID, $nodeID, $generation, true)
+                    || $rows->sourceFailed($imageID, $nodeID, $generation)
+                ) {
+                    $rows->markRefused($imageID, $nodeID, $reason);
+                }
+            } catch (\Throwable $e) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('Could not record the sync state of node %1$d: %2$s'),
+                        $nodeID,
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        };
+        // Keeps the row that says since when the newest copy of the image waits
+        // for a node, and why (#4190). $code is a code of
+        // ImageCopyWaitManager::reasonText(), and null removes the row. A
+        // confirmed copy is the newest one, so it waits for nothing, unless
+        // $differs: then a file of it is not the one of the source now. No
+        // failure here ends the pass.
+        $keepWait = function (int $nodeID, ?string $code, bool $differs = false) use ($Obj, $shownName): void {
+            try {
+                $imageID = (int)$Obj->get('id');
+                $waits = new ImageCopyWaitManager();
+                $wrote = null === $code
+                    || (!$differs && self::copyConfirmed($imageID, $nodeID, (int)$Obj->get('generation'), true))
+                    ? $waits->clear($imageID, $nodeID)
+                    : $waits->store($imageID, $nodeID, $code);
+                $error = false === $wrote ? _('the write failed') : null;
+            } catch (\Throwable $e) {
+                $error = $e->getMessage();
+            }
+            if (null !== $error) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('%1$s: could not record whether the copy on node %2$d waits: %3$s'),
+                        $shownName,
+                        $nodeID,
+                        addcslashes($error, "\0..\37\177")
+                    )
+                );
+            }
+        };
+        // Whether an image in Recently Deleted needs the files that a copy of
+        // this image to a node would replace (#3834): a restore would find
+        // other files. It logs the reason and shows it at the node. The reason
+        // names no image. $destination is where the copy goes on that node
+        // (imageReplicaPlacement()), and $left is what Image::copyRefusal()
+        // takes.
+        $imageRefused = function ($StorageNode, array $destination, ?array $left) use ($Obj, $shownName, $showRefused) {
+            $reason = Image::copyRefusal(
+                $StorageNode,
+                (string)$destination['ftppath'],
+                (string)$Obj->get('path'),
+                (int)$Obj->get('id'),
+                $left,
+                $this->binNeeds
+            );
+            if (null !== $reason) {
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: not copying to %2$s: %3$s'),
+                        $shownName,
+                        addcslashes((string)$StorageNode->name, "\0..\37\177"),
+                        addcslashes((string)Image::refusalText($reason, (string)$Obj->get('path')), "\0..\37\177")
+                    )
+                );
+                $showRefused((int)$StorageNode->id, $reason);
+            }
+            return null !== $reason;
+        };
+        // The nodes of a group often wait for the same entry in Recently
+        // Deleted. A pass whose source cannot send ends before it asks for
+        // them, so each shows its reason, or loses an old one, here. With no
+        // place for the copy there is nothing to ask: its transfer stops, as
+        // in the pass, and the row stays as it is.
+        $showWaiting = function () use ($targets, $Obj, $shownName, $imageRefused, $showRefused, $itemType, $procKey) {
+            foreach ($targets as $i => $target) {
+                try {
+                    $destination = $this->imageReplicaPlacement($Obj, $target, false);
+                } catch (\RuntimeException $error) {
+                    $this->stopTransfers($itemType, $procKey, $i);
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%1$s: not copying to %2$s: %3$s'),
+                            $shownName,
+                            addcslashes((string)$target->name, "\0..\37\177"),
+                            addcslashes($error->getMessage(), "\0..\37\177")
+                        )
+                    );
+                    continue;
+                }
+                if ($imageRefused($target, $destination, null)) {
+                    $this->stopTransfers($itemType, $procKey, $i);
+                } else {
+                    $showRefused((int)$target->id, null);
+                }
+            }
+        };
+        // This node waited for its own copy when another node was the source
+        // (#3834). Nothing copies to a source, so nothing else takes the old
+        // reason back. The files here can be older than the image, so a check
+        // is due, and no copy leaves this node in the pass that asks for it:
+        // an image is asked for its groups and then for its nodes, and the
+        // pass of another group can take the reason back first.
+        $free = 'Image' === $objType && isset($this->freedCopies[(int)$Obj->get('id') . '|' . (int)$myStorageNodeID]);
+        $waits = 'Image' === $objType && !$free
+            && (new ImageVerificationManager())->isRefused((int)$Obj->get('id'), (int)$myStorageNodeID);
+        if ($waits) {
+            try {
+                $free = null === Image::copyRefusal(
+                    $myStorageNode,
+                    (string)$this->imageReplicaPlacement($Obj, $myStorageNode, false)['ftppath'],
+                    (string)$Obj->get('path'),
+                    (int)$Obj->get('id'),
+                    null,
+                    $this->binNeeds
+                );
+            } catch (\RuntimeException $error) {
+                // No place for the copy: the row stays, as for a target.
+                self::outall(' | ' . $shownName . ': ' . addcslashes($error->getMessage(), "\0..\37\177"));
+            }
+            if ($free) {
+                $showRefused((int)$myStorageNodeID, null);
+            }
+        } elseif ('Image' === $objType && !$free && !Image::isReplicationSource($myStorageGroupID, (int)$Obj->get('id'))
+            && !self::copyConfirmed((int)$Obj->get('id'), (int)$myStorageNodeID, (int)$Obj->get('generation'))
+            && !self::_sourceFailed($objType, $Obj, $myStorageNodeID)
+        ) {
+            // The pass of the group that this copy comes from can be later in
+            // the cycle, or on another machine. The files here can still be
+            // those of the deleted image, so do not wait for its answer.
+            try {
+                $waits = $imageRefused($myStorageNode, $this->imageReplicaPlacement($Obj, $myStorageNode, false), null);
+            } catch (\RuntimeException $error) {
+                $waits = true;
+                self::outall(' | ' . $shownName . ': ' . addcslashes($error->getMessage(), "\0..\37\177"));
+            }
+        }
+        if ($free) {
+            $showWaiting();
+            self::outall(
+                ' * ' . sprintf(
+                    _('%s: nothing stops the copy on this node any more. It is replicated from here in a later pass.'),
+                    $shownName
+                )
+            );
+            return;
+        }
+        if ($waits) {
+            // Whatever generation the reason is of (#3834).
+            $showWaiting();
+            self::outall(
+                ' * ' . sprintf(
+                    _('%s: this node waits for its own copy, so it is not replicated from here. The image page says why.'),
+                    $shownName
+                )
+            );
+            return;
+        }
+        // Nothing copies to a source, so nothing else takes back the reason
+        // from the time when another node was the source (#4338). Asked before
+        // the count: the last node of a group is a source too.
+        $sourceFailed = self::_sourceFailed($objType, $Obj, $myStorageNodeID);
+        if ($sourceFailed
+            && Image::isReplicationSource($myStorageGroupID, (int)$Obj->get('id'))
+        ) {
+            $showRefused((int)$myStorageNodeID, null);
+        }
         if ($groupOrNodeCount < $counttest) {
             self::outall(
                 ' * ' . _('Not syncing') . ' ' . $objType . ' '
@@ -1136,9 +1559,10 @@ abstract class FOGService extends FOGBase
         // every good replica file a mismatch: it is deleted and the corrupt
         // file is uploaded, and a file the master lacks is deleted on every
         // replica. Skip the image for this cycle, before any delete or
-        // transfer. Only a failure at the
-        // current generation blocks, until a check passes.
-        if (self::_sourceFailed($objType, $Obj, $myStorageNodeID)) {
+        // transfer. Only a failure at the current generation blocks, until a
+        // check passes.
+        if ($sourceFailed) {
+            $showWaiting();
             self::outall(
                 ' * ' . sprintf(
                     _('%s: the copy on this node failed verification; it is not replicated until it verifies'),
@@ -1171,6 +1595,7 @@ abstract class FOGService extends FOGBase
         $repairOn = self::_repairEnabled($objType);
         if ($repairOn) {
             if (!self::_sourceVerified($Obj, $myStorageNodeID)) {
+                $showWaiting();
                 self::outall(
                     ' * ' . sprintf(
                         _('%s: the copy on this node is not verified; it is not replicated until it verifies'),
@@ -1214,6 +1639,7 @@ abstract class FOGService extends FOGBase
             // The source is trusted again: a later skip is a new event.
             self::_auditForget($noSourceKey);
             if (ImageIntegrity::isBeingCaptured((int)$Obj->get('id'))) {
+                $showWaiting();
                 self::outall(
                     ' * ' . sprintf(
                         _('%s: a capture is queued or running; it is not replicated until the capture ends'),
@@ -1226,6 +1652,9 @@ abstract class FOGService extends FOGBase
             // Setting off: only the Failed guard above can skip an image,
             // and it did not.
             self::_auditForget($noSourceKey);
+        }
+        if (null !== $only) {
+            $groupOrNodeCount = count($targets);
         }
         self::outall(
             ' * ' . _('Found') . ' ' . _($objType) . ' ' . _('to transfer to')
@@ -1246,7 +1675,18 @@ abstract class FOGService extends FOGBase
             $pathField = 'snapinpath';
             $fileField = 'file';
         }
-        $myDir = '/' . trim($myStorageNode->{$pathField}, '/') . '/';
+        $sourcePlacement = null;
+        if ('Image' === $objType) {
+            try {
+                $sourcePlacement = $this->imageReplicaPlacement($Obj, $myStorageNode, true);
+            } catch (\RuntimeException $error) {
+                $this->stopTransfers($itemType, $procKey);
+                $showWaiting();
+                self::outall(' | ' . addcslashes($error->getMessage(), "\0..\37\177"));
+                return;
+            }
+        }
+        $myDir = '/' . trim($sourcePlacement['path'] ?? $myStorageNode->{$pathField}, '/') . '/';
         $myFile = $Obj->get($fileField);
         $myAdd = "{$myDir}{$myFile}";
         // A sync item path is refused with a log line (#2336): one for the
@@ -1395,6 +1835,7 @@ abstract class FOGService extends FOGBase
             )
             : 0;
         $generationAtCompare = (int)$Obj->get('generation');
+        $sourceManifest = null;
         // A landing flag (2) that never confirmed stays the source and never
         // hands back, so the image is not copied to the other groups. Say so
         // once per cycle, on the master of the stuck group (#2961). This only
@@ -1415,7 +1856,37 @@ abstract class FOGService extends FOGBase
                 )
             );
         }
-        $pushBlocked = function ($StorageNode, $nodename) use ($guardPush, $imageIDForPush, $myStorageGroupID, $shownName) {
+        $pushBlocked = function ($StorageNode, $nodename, ?array $destination) use (
+            $guardPush,
+            $imageIDForPush,
+            $myStorageGroupID,
+            $shownName,
+            $Obj,
+            $myStorageNode,
+            $sourcePlacement,
+            $recordState
+        ) {
+            if (!$this->mayChangeTarget()) {
+                $why = sprintf(
+                    _('Another copy of this item runs, or FOG could not lock the item. Nothing is changed on %s now.'),
+                    $nodename
+                );
+                self::outall(' | ' . $shownName . ': ' . $why);
+                $recordState($StorageNode->id, 'pending', $why, ['blocked' => true]);
+                return true;
+            }
+            if (null !== $sourcePlacement) {
+                try {
+                    $same = $sourcePlacement === $this->imageReplicaPlacement($Obj, $myStorageNode, true)
+                        && $destination === $this->imageReplicaPlacement($Obj, $StorageNode, false);
+                } catch (\RuntimeException $error) {
+                    $same = false;
+                }
+                if (!$same) {
+                    self::outall(' | ' . _('The image storage placement is no longer available'));
+                    return true;
+                }
+            }
             if (!$guardPush || ImageSource::pushAllowed(
                 $imageIDForPush,
                 (int)$StorageNode->storagegroupID,
@@ -1540,8 +2011,46 @@ abstract class FOGService extends FOGBase
         // The same folders for the lftp excludes, as name => true, with each
         // spelling the source has: its disk can ignore letter case.
         $nestedNames = array_fill_keys($nested, true);
+        // Whether an item in Recently Deleted needs the files that a copy to
+        // this node would replace (#3834). The compare takes minutes, so this
+        // is asked again before each delete, and before lftp starts for an
+        // image.
+        $binRefuses = function ($StorageNode, ?array $destination) use ($isSnapin, $myFile, $nested, $refuseSync, $imageRefused) {
+            if (null !== $destination) {
+                return $imageRefused($StorageNode, $destination, $nested);
+            }
+            if (!$isSnapin) {
+                return false;
+            }
+            $reason = null;
+            try {
+                // Most files are in no entry: then the places are not read.
+                $places = RecycleBin::itemNeedsPath('snapin', (string)$myFile, $this->binNeeds, true)
+                    ? StoragePaths::snapinPlaces($StorageNode)
+                    : [];
+                foreach ($places as list($group, $ip, $folder)) {
+                    if (null !== RecycleBin::itemNeedingAt('snapin', (string)$myFile, $group, $ip, $folder, $this->binNeeds, true)) {
+                        $reason = _('A snapin in Recently Deleted still needs the file %s on this node. Delete it there for good, or give this snapin a file with another name. If you do not see it there, ask an administrator. The file is not replaced.');
+                        break;
+                    }
+                }
+            } catch (\Throwable $e) {
+                self::logFault(sprintf('Check of Recently Deleted for the snapin file %s: %s', $myFile, $e->getMessage()));
+                $reason = RecycleBin::OLD_VIEWS === $e->getCode()
+                    ? _('This storage node cannot check whether a snapin in Recently Deleted needs the file %s on this node: its view of the database is from an older version of FOG. Update the main FOG server first. If it is up to date, run its installer again. The file is not replaced.')
+                    : _('FOG could not check whether a snapin in Recently Deleted needs the file %s on this node. The FOG error log has the cause. The file is not replaced.');
+            }
+            if (null !== $reason) {
+                $refuseSync(sprintf($reason, $myFile), $StorageNode->name, (int)$StorageNode->id);
+            }
+            return null !== $reason;
+        };
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
+                continue;
+            }
+            // Here, not in the list: $i is the key of a running transfer.
+            if ($notChosen($StorageNode->id)) {
                 continue;
             }
             // The node pulls this image over HTTPS (ADR 0046, step 2). No
@@ -1643,10 +2152,35 @@ abstract class FOGService extends FOGBase
                 );
                 continue;
             }
+            $destination = null;
+            $placementKey = null;
+            if (null !== $sourcePlacement) {
+                try {
+                    $destination = $this->imageReplicaPlacement($Obj, $StorageNode, false);
+                } catch (\RuntimeException $error) {
+                    $this->stopTransfers($itemType, $procKey, $i);
+                    $refuseValue((int)$StorageNode->id, $StorageNode->name, addcslashes($error->getMessage(), "\0..\37\177"));
+                    continue;
+                }
+                $placementKey = [$StorageNode->id, $StorageNode->ip, $sourcePlacement, $destination];
+                // Before the running-transfer skip, as for a pending capture:
+                // a transfer that began before the delete still writes there.
+                if ($binRefuses($StorageNode, $destination)) {
+                    $this->stopTransfers($itemType, $procKey, $i);
+                    continue;
+                }
+                $showRefused((int)$StorageNode->id, null);
+            }
             // Skip an item whose transfer is still going. Without this the
             // checks below see the half-copied remote file, delete it for a
             // size mismatch, and killTasking() restarts lftp from nothing.
             $running = $this->_transferRunning($itemType, $procKey, $i);
+            if (null !== $running && null !== $placementKey
+                && ($this->replicaPlacements[$itemType][$procKey][$i] ?? $placementKey) !== $placementKey
+            ) {
+                $this->stopTransfers($itemType, $procKey, $i);
+                $running = null;
+            }
             if (null !== $running) {
                 self::outall(
                     ' | ' . _('Replication already running with PID')
@@ -1731,8 +2265,8 @@ abstract class FOGService extends FOGBase
             // Verified, so it is sent at once.
             if ('Image' === $objType
                 && (int)$Obj->get('generation') > 0
-                && self::_copyConfirmed($Obj, $StorageNode->id, true)
-                && !self::_copyConfirmed($Obj, $myStorageNodeID)
+                && self::copyConfirmed((int)$Obj->get('id'), (int)$StorageNode->id, (int)$Obj->get('generation'), true)
+                && !self::copyConfirmed((int)$Obj->get('id'), (int)$myStorageNodeID, (int)$Obj->get('generation'))
             ) {
                 self::outall(
                     ' | ' . sprintf(
@@ -1742,6 +2276,8 @@ abstract class FOGService extends FOGBase
                         addcslashes((string)$myStorageNode->name, "\0..\37\177")
                     )
                 );
+                // The target has the newest copy, so it does not wait for one.
+                $keepWait((int)$StorageNode->id, null);
                 continue;
             }
             // A sync item or snapin that was not there for rule D is not
@@ -1968,8 +2504,33 @@ abstract class FOGService extends FOGBase
                 }
                 $syncTargetDir = rtrim((string)$realBase, '/') . '/';
             }
+            $removeDir = '/' . trim($destination['ftppath'] ?? $StorageNode->{$pathField}, '/') . '/';
+            $effective = self::$FOGFTP->realDir($removeDir);
+            if (SyncPathRules::isPoolAliasPath($removeDir) || SyncPathRules::isPoolAliasPath($effective ?: '')) {
+                $refuseValue((int)$StorageNode->id, $nodename, _('The storage folder uses the reserved NFS pool alias path.'));
+                continue;
+            }
+            if ($destination['managed'] ?? false) {
+                // The alias is "/" for an FTP account whose root is the pool.
+                $alias = rtrim($removeDir, '/') ?: '/';
+                $reason = null;
+                if (false !== $effective
+                    && !in_array($effective, [$alias, rtrim($destination['path'], '/') ?: '/'], true)
+                ) {
+                    $reason = sprintf(
+                        _('FOG expected the storage pool folder %1$s, but the server reported %2$s'),
+                        addcslashes($alias, "\0..\37\177"),
+                        addcslashes($effective, "\0..\37\177")
+                    );
+                } elseif (false === $effective || !self::$FOGFTP->exists($removeDir . '.mntcheck')) {
+                    $reason = _('The assigned storage pool is unavailable');
+                }
+                if (null !== $reason) {
+                    $refuseValue((int)$StorageNode->id, $nodename, $reason);
+                    continue;
+                }
+            }
             $encpassword = urlencode($password);
-            $removeDir = '/' . trim($StorageNode->{$pathField}, '/') . '/';
             // A sync item or snapin is compared and copied to the real path
             // it was checked on, not the ftppath text.
             if ($isSyncItem || $isSnapin) {
@@ -2173,10 +2734,11 @@ abstract class FOGService extends FOGBase
                 }
                 // A sync folder with no file at all is what a missing mount
                 // looks like, so it never empties a target, whatever the
-                // item's delete option says.
+                // item's delete option says. A Sync now must not call an
+                // empty target done either.
                 if ($isSyncItem
                     && [] === $localfilescheck
-                    && [] !== array_filter((array)$remotefilescheck)
+                    && (null !== $only || [] !== array_filter((array)$remotefilescheck))
                 ) {
                     self::outall(
                         ' | ' . sprintf(
@@ -2336,7 +2898,7 @@ abstract class FOGService extends FOGBase
             try {
                 array_map(
                     [self::class, '_lftpQuote'],
-                    [$logname, $includeFile, $myAddItem ?? '', $remItem, "{$username},{$password}", $ip]
+                    [$logname, $includeFile, $myAddItem, $remItem, "{$username},{$password}", $ip]
                 );
             } catch (\InvalidArgumentException $e) {
                 $refuseValue($StorageNode->id, $nodename, $e->getMessage());
@@ -2346,7 +2908,7 @@ abstract class FOGService extends FOGBase
             $testavail = array_filter(
                 self::$FOGURLRequests->isAvailable($ip, 1, 80, 'tcp')
             );
-            $avail = true;
+            $avail = !($destination['managed'] ?? false);
             if (!$testavail) {
                 $avail = false;
             }
@@ -2362,6 +2924,197 @@ abstract class FOGService extends FOGBase
             $transfer = false;
             // Files that matched in size and in the compared part only.
             $unconfirmedCount = 0;
+            // Those of them that gave no hash: only the size is compared.
+            $unhashedCount = 0;
+            // How many of these the partial compare covers in full.
+            $unhashedSmall = 0;
+            // Files whose size on the target is not known.
+            $unsizedCount = 0;
+            // Files that were only on the target, and are deleted now.
+            $removedCount = 0;
+            // A compare only ends at the first difference, before a file is
+            // deleted or sent.
+            $stopHere = function () use ($only, $StorageNode, $nodename, $recordState) {
+                if (null === $only || !$only['checkOnly']) {
+                    return false;
+                }
+                $recordState(
+                    $StorageNode->id,
+                    'differs',
+                    sprintf(_('The files on %s differ from the source.'), $nodename)
+                );
+                return true;
+            };
+            // Whether the pool of an image on this target has no room for new
+            // files (#4097). It is asked once for the target, when the first
+            // file needs a copy: before a file is deleted, and before the
+            // copy is marked as repairing. The next pass asks again.
+            $askedSpace = false;
+            $refusesSpace = function () use (
+                &$askedSpace,
+                $objType,
+                $Obj,
+                $StorageNode,
+                $nodename,
+                $shownName,
+                $refuseValue,
+                $recordState
+            ) {
+                if ($askedSpace || 'Image' !== $objType) {
+                    return false;
+                }
+                $askedSpace = true;
+                try {
+                    $noSpace = $this->copySpaceRefusal($Obj, (int)$StorageNode->id);
+                } catch (\RuntimeException $error) {
+                    $refuseValue((int)$StorageNode->id, $nodename, addcslashes($error->getMessage(), "\0..\37\177"));
+                    return true;
+                }
+                if (null === $noSpace) {
+                    return false;
+                }
+                if ($noSpace['isNews']) {
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%1$s: not copying to %2$s: %3$s'),
+                            $shownName,
+                            addcslashes((string)$nodename, "\0..\37\177"),
+                            addcslashes($noSpace['text'], "\0..\37\177")
+                        )
+                    );
+                }
+                $recordState($StorageNode->id, 'pending', $noSpace['text']);
+                return true;
+            };
+            // Confirm all managed target files before doing any deletions
+            // (ADR 0063, D15). $managedComparisons has the files that are
+            // decided. While one file is not confirmed, nothing is deleted or
+            // sent, also when the size of another file differs: the copy would
+            // hold the files of two versions (#4183).
+            $managed = $destination['managed'] ?? false;
+            $managedComparisons = [];
+            // Why a file is not confirmed, as reason => its code.
+            $managedWaits = [];
+            if ($managed) {
+                $sourceFolder = isset($path) ? realpath($path) : false;
+                if (false === $sourceFolder) {
+                    continue;
+                }
+                clearstatcache(true);
+                $sourceManifest = $sourceManifest ?? $this->replicaSourceManifest($imageIDForPush, $generationAtCompare);
+                $confirmed = [];
+                $mayAsk = true;
+                // A source file that is not the one its manifest names.
+                $notInManifest = null;
+                foreach (array_intersect($remotefilescheck, $localfilescheck) as $filename) {
+                    $size = self::getFilesize($sourceFolder . '/' . $filename);
+                    if (isset($sourceManifest[$filename]) && $sourceManifest[$filename]['size'] !== $size) {
+                        $notInManifest = $filename;
+                        break;
+                    }
+                    if (!$mayAsk) {
+                        continue;
+                    }
+                    $remote = $this->replicaFileInfo(
+                        $myStorageNode,
+                        $StorageNode,
+                        $imageIDForPush,
+                        $singleFile ? ContentEndpoint::REPLICA_IMAGE_FILE : $filename
+                    );
+                    if (null !== $remote['size'] && $remote['size'] !== $size) {
+                        $managedComparisons[$filename] = [
+                            'local' => ['size' => $size, 'sha256' => null],
+                            'remote' => ['size' => $remote['size'], 'sha256' => $remote['sha256']]
+                        ];
+                    } elseif (null !== $remote['sha256']) {
+                        $confirmed[$filename] = ['size' => $remote['size'], 'sha256' => $remote['sha256']];
+                    } else {
+                        $managedWaits[$remote['why']] = $remote['code'];
+                        $mayAsk = !$remote['all'];
+                    }
+                }
+                // Read the source only when no answer is missing: it can take
+                // hours, and FileHashCache keeps the hash.
+                $hashed = [];
+                foreach (null === $notInManifest && [] === $managedWaits ? $confirmed : [] as $filename => $remote) {
+                    $filename = (string)$filename;
+                    $local = $sourceManifest[$filename] ?? null;
+                    if (null === $local || $local['sha256'] !== $remote['sha256']) {
+                        // The manifest alone does not prove that the target is
+                        // wrong: the source can have changed since.
+                        $read = FileHashCache::hashFor(
+                            $myStorageNodeID,
+                            (string)realpath($sourceFolder . '/' . $filename),
+                            false,
+                            $singleFile ? null : FileHashCache::normalizePath($myAdd . '/' . $filename)
+                        );
+                        if (null === $read) {
+                            $managedWaits[(string)ImageCopyWaitManager::reasonText('source')] = 'source';
+                            continue;
+                        }
+                        if (null !== $local && $read['sha256'] !== $local['sha256']) {
+                            $notInManifest = $filename;
+                            break;
+                        }
+                        $local = ['size' => $read['size'], 'sha256' => $read['sha256']];
+                    }
+                    $hashed[$filename] = ['local' => $local, 'remote' => $remote];
+                }
+                if (null !== $notInManifest) {
+                    $reason = sprintf(
+                        _('%1$s on this node does not match the manifest of the image, so nothing is deleted or copied on %2$s in this pass'),
+                        addcslashes($notInManifest, "\0..\37\177"),
+                        $nodename
+                    );
+                    self::outall(' | ' . $shownName . ': ' . $reason);
+                    $recordState($StorageNode->id, 'failed', $reason);
+                    continue;
+                }
+                // lftp could not send a file that the storage account cannot
+                // read, so the old one would stay beside the new files.
+                $differs = false;
+                foreach ($managedComparisons + $hashed as $filename => $pair) {
+                    if ($pair['local'] === $pair['remote']) {
+                        continue;
+                    }
+                    $differs = true;
+                    if ($within((string)$filename, $accountUnreadable ?? [])) {
+                        $managedWaits[sprintf(
+                            _('the storage account cannot read %s on this node'),
+                            addcslashes((string)$filename, "\0..\37\177")
+                        )] = 'source';
+                        break;
+                    }
+                    // A file with another size was not read above.
+                    if ([] === $managedWaits && null === $pair['local']['sha256']
+                        && '' === self::getHash($sourceFolder . '/' . $filename)
+                    ) {
+                        $managedWaits[(string)ImageCopyWaitManager::reasonText('source')] = 'source';
+                        break;
+                    }
+                }
+                // Before the copy: it can stop for another reason, such as no
+                // space, and the answer about the files stays true.
+                $keepWait(
+                    (int)$StorageNode->id,
+                    [] === $managedWaits ? null : reset($managedWaits),
+                    $differs
+                );
+                if ([] !== $managedWaits) {
+                    $reason = sprintf(
+                        _('the copy on %1$s is not confirmed: %2$s'),
+                        $nodename,
+                        implode('; ', array_keys($managedWaits))
+                    );
+                    self::outall(' | ' . $shownName . ': ' . $reason);
+                    $recordState($StorageNode->id, 'pending', $reason);
+                    continue;
+                }
+                $managedComparisons += $hashed;
+            } elseif ('Image' === $objType) {
+                // Only a copy in an extra pool waits. The image left it.
+                $keepWait((int)$StorageNode->id, null);
+            }
             foreach ($filescheck as $j => &$filename) {
                 $filesequal = false;
                 // True when the hashes agree but only a part of the file was
@@ -2385,6 +3138,9 @@ abstract class FOGService extends FOGBase
                     ) {
                         continue;
                     }
+                    if ($refusesSpace()) {
+                        continue 2;
+                    }
                     $transfer = true;
                     self::outall(
                         '  # '
@@ -2395,6 +3151,9 @@ abstract class FOGService extends FOGBase
                         . $filename
                         . '(' . $nodename . ')'
                     );
+                    if ($stopHere()) {
+                        continue 2;
+                    }
                     // The copy on the target is incomplete: Pending is the
                     // true state until the transfer is verified, so it is
                     // marked before the transfer starts (#2429, #4321). Once
@@ -2439,6 +3198,9 @@ abstract class FOGService extends FOGBase
                         );
                         continue;
                     }
+                    if ($stopHere()) {
+                        continue 2;
+                    }
                     self::outall(
                         '  # '
                         . $shownName
@@ -2454,7 +3216,7 @@ abstract class FOGService extends FOGBase
                     // Verified while the file is gone.
                     // The source or a pending capture may have changed since
                     // the compare began (#2961): stop before the delete.
-                    if ($pushBlocked($StorageNode, $nodename)) {
+                    if ($pushBlocked($StorageNode, $nodename, $destination) || $binRefuses($StorageNode, $destination)) {
                         continue 2;
                     }
                     if ($repairOn) {
@@ -2480,10 +3242,11 @@ abstract class FOGService extends FOGBase
                     // the compare below must not run on the missing file: it
                     // reads two missing sizes and two missing hashes as equal.
                     $allsynced = false;
+                    $removedCount++;
                     continue;
                 }
-                $localsize = self::getFilesize($localfilename);
-                $remotesize = null;
+                $localsize = $managed ? $managedComparisons[$filename]['local']['size'] : self::getFilesize($localfilename);
+                $remotesize = $managed ? $managedComparisons[$filename]['remote']['size'] : null;
                 if ($avail) {
                     $rsize = self::$FOGURLRequests->process(
                         $sizeurl,
@@ -2521,9 +3284,18 @@ abstract class FOGService extends FOGBase
                 // The hash of this file, once the compare has read it.
                 $localhash = null;
                 $fresh = false;
-                if (false === $remotesize) {
+                if ($managed) {
+                    $local = $managedComparisons[$filename]['local'];
+                    $remote = $managedComparisons[$filename]['remote'];
+                    $localhash = $local['sha256'];
+                    $filesequal = $local === $remote;
+                    $errorMsg = '  # ' . $shownName . ': '
+                        . ($localsize === $remotesize ? _('File hash mismatch') : _('File size mismatch'))
+                        . ' - ' . $filename;
+                } elseif (false === $remotesize) {
                     // The listing failed, so there is no size to compare.
                     $unconfirmed = true;
+                    $unsizedCount++;
                 } elseif ($localsize == $remotesize) {
                     // #2429: compare the whole file, not only its first and
                     // last 10 MiB. The master's own service-side cache gives
@@ -2535,9 +3307,12 @@ abstract class FOGService extends FOGBase
                     // partial compare below is only a quick filter.
                     // The target's row is looked up first, and the local file
                     // is hashed in full only when the row can decide: a
-                    // snapin or a sync file has no row and never pays for a
-                    // whole-file hash. The key is normalized by lookup(), the
-                    // same way the node's own service keys the row.
+                    // snapin has no row and never pays for a whole-file hash.
+                    // A file of a sync item has one when the target's
+                    // FOGImageVerify hashed the item: in its hourly pass, or
+                    // within a minute or two for a Sync now (#2429, #3848).
+                    // The key is normalized by lookup(), the same way the
+                    // node's own service keys the row.
                     $localfull = null;
                     $remoterow = FileHashCache::lookup(
                         $StorageNode->id,
@@ -2632,6 +3407,8 @@ abstract class FOGService extends FOGBase
                             // as unconfirmed and left in place.
                             $unconfirmed = true;
                         }
+                        $unhashedCount += $unconfirmed ? 1 : 0;
+                        $unhashedSmall += $unconfirmed && $partialIsFull ? 1 : 0;
                     }
                     // Strict: a hash that is missing ('' or false) never equals
                     // another missing hash, and two numeric-looking strings
@@ -2702,25 +3479,35 @@ abstract class FOGService extends FOGBase
                     );
                     continue;
                 }
+                // Before the line below: a pool with no room gets one line in
+                // an hour. A file that is never sent needs no room.
+                if (!$lftpSkips($filename) && $refusesSpace()) {
+                    continue 2;
+                }
                 self::outall($errorMsg);
                 $allsynced = false;
                 if ($keepUnsent($filename)) {
                     continue;
                 }
                 $transfer = true;
+                if ($stopHere()) {
+                    continue 2;
+                }
                 self::outall(
                     ' | ' . _('Deleting remote file') . ': '
                     . $filename
                 );
                 // An image on the target is due for a check now, not at the
                 // next full pass. A snapin or a sync file has no
-                // verification row: its row is only forgotten, and the next
-                // full pass hashes it again. That wait is accepted. The mark
+                // verification row: its hash row is only forgotten, and the
+                // next full pass hashes a sync file again. That wait is
+                // accepted. For a Sync now the target hashes it at its next
+                // look (ImageVerify::_hashSyncNow(), #3848). The mark
                 // comes before the delete (#2429, #4321): the row must
                 // not say Verified while the file is gone.
                 // The source or a pending capture may have changed since the
                 // compare began (#2961): stop before the delete.
-                if ($pushBlocked($StorageNode, $nodename)) {
+                if ($pushBlocked($StorageNode, $nodename, $destination) || $binRefuses($StorageNode, $destination)) {
                     continue 2;
                 }
                 if ($repairOn) {
@@ -2795,6 +3582,9 @@ abstract class FOGService extends FOGBase
             if (!$transfer) {
                 // Nothing to copy. "All files synced" is true only when no
                 // file was left unconfirmed.
+                if ($managed && $allsynced && $pushBlocked($StorageNode, $nodename, $destination)) {
+                    continue;
+                }
                 if ($allsynced) {
                     self::outall(
                         ' * ' . _('All files synced for this item')
@@ -2835,11 +3625,20 @@ abstract class FOGService extends FOGBase
                     // Only an unconfirmed file or a source that could not be
                     // read in full gets here with no transfer: a file could
                     // not be read, or the sizes match and the full hash, or
-                    // the list, is not complete.
+                    // the list, is not complete. A Sync now waits for a full
+                    // hash, and it checks again after a delete. Nothing else
+                    // here ends by itself.
+                    $settled = !$incomplete && [] === $unsent && [] === $unreadable && 0 === $unsizedCount;
                     $recordState(
                         $StorageNode->id,
                         'pending',
-                        $unconfirmedText
+                        $unconfirmedText,
+                        [
+                            'partial' => $settled ? $unconfirmedCount : 0,
+                            'unread' => $unhashedCount,
+                            'unreadSmall' => $unhashedSmall,
+                            'removed' => $settled ? $removedCount : 0
+                        ]
                     );
                 }
                 continue;
@@ -2897,6 +3696,12 @@ abstract class FOGService extends FOGBase
                 // The --exclude is SyncPath::EXCLUDED_REGEX, which the
                 // listings of a sync item skip too.
                 $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
+                $aliasRegex = str_replace('.', '[.]', \FOG\Util\ImageChunker::POOL_ALIAS_PREFIX);
+                $script .= '--exclude ' . self::_lftpQuote('(^|/)' . $aliasRegex . '[^/]*(/|$)') . ' ';
+                // A store can be in the folder of an image. A copy of its ID
+                // would name another folder (#4177).
+                $idFiles = str_replace('.', '[.]', \FOG\Util\StoreId::FILE . '|' . \FOG\Util\StoreId::COPY);
+                $script .= '--exclude ' . self::_lftpQuote('(^|/)(' . $idFiles . ')/?$') . ' ';
                 // lftp removes a target file that is larger than the source
                 // file before it opens the source (#3475). So it gets the
                 // regex of each file the source cannot read, or FTP cannot
@@ -3010,11 +3815,17 @@ abstract class FOGService extends FOGBase
             );
             // The last look before lftp starts (#2961): the compare above can
             // take minutes, and a capture may be pending into the target's
-            // group, or the source may have moved, since it began.
-            if ($pushBlocked($StorageNode, $nodename)) {
+            // group, or the source may have moved, since it began. A snapin
+            // file that is not there replaces nothing, and the delete above
+            // asked for one that is.
+            if ($pushBlocked($StorageNode, $nodename, $destination)
+                || (!$isSnapin && $binRefuses($StorageNode, $destination))
+            ) {
                 continue;
             }
-            unset($includeFile, $remItem, $myAddItem);
+            unset($includeFile, $remItem);
+            // Not unset: the pass for the next node reads it.
+            $myAddItem = false;
             $started = $this->startTasking(
                 $cmd,
                 $logname,
@@ -3025,6 +3836,9 @@ abstract class FOGService extends FOGBase
                 $stdin
             );
             unset($stdin);
+            if (false !== $started && null !== $placementKey) {
+                $this->replicaPlacements[$itemType][$procKey][$i] = $placementKey;
+            }
             if (false === $started) {
                 // One line per cause of the refusal (see startTasking()).
                 if (self::START_FAILED_LAUNCH === $this->startFailure) {
@@ -3063,7 +3877,7 @@ abstract class FOGService extends FOGBase
             // it: "copying" means the copy started, never that it finished.
             // The next pass compares again and says insync, or starts the
             // copy again.
-            $recordState($StorageNode->id, 'copying');
+            $recordState($StorageNode->id, 'copying', '', ['transfer' => [$itemType, $procKey, $i]]);
             unset($StorageNode);
         }
     }
@@ -3141,22 +3955,11 @@ abstract class FOGService extends FOGBase
             // (ADR 0055) runs on its own, and the sweep of each storage root
             // runs once after both.
             $nodes = ImagePull::localPullNodes();
-            $runAs = static::_runAsAccount();
-            // The installed imagepull.php, beside the daemon's own script.
-            $self = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
-            $script = false === $self ? '' : dirname($self) . '/imagepull.php';
-            $script = '' !== $script && !is_link($script) && is_file($script)
-                ? $script
-                : null;
-            (new ImagePull(
-                $runAs,
-                static::_setprivPath(),
-                $runAs ? static::_runAsEnv($runAs) : [],
-                $script,
+            static::imagePull(
                 function ($line) {
                     static::outall($line);
                 }
-            ))->run($nodes);
+            )->run($nodes);
         } catch (\Throwable $e) {
             // A failed pull pass must not end the daemon child.
             static::outall(
@@ -3166,6 +3969,32 @@ abstract class FOGService extends FOGBase
                 )
             );
         }
+    }
+    /**
+     * The image pull of this machine, with what its child needs to run as the
+     * storage account. The snapin pick (#3089) writes its file with the same
+     * child.
+     *
+     * @param callable $log fn(string $line)
+     *
+     * @return ImagePull
+     */
+    public static function imagePull(callable $log): ImagePull
+    {
+        $runAs = static::_runAsAccount();
+        // The installed imagepull.php, beside the daemon's own script.
+        $self = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
+        $script = false === $self ? '' : dirname($self) . '/imagepull.php';
+        $script = '' !== $script && !is_link($script) && is_file($script)
+            ? $script
+            : null;
+        return new ImagePull(
+            $runAs,
+            static::_setprivPath(),
+            $runAs ? static::_runAsEnv($runAs) : [],
+            $script,
+            $log
+        );
     }
     /**
      * The refusal line when a transfer cannot run as the storage account
@@ -3303,8 +4132,8 @@ abstract class FOGService extends FOGBase
         // The last line is '/', which is no name: without it the walk did not
         // end. The daemon can reap the child first, so the exit status that
         // proc_close() gives is not the proof.
-        $walk = '$w = function ($p, $r) use (&$w) {'
-            . ' if (is_link($p)) { return; }'
+        $walk = '$alias = $argv[2]; $w = function ($p, $r) use (&$w, $alias) {'
+            . ' if (is_link($p) || 0 === strpos(basename($p), $alias)) { return; }'
             . ' $d = is_dir($p);'
             . ' $n = is_readable($p) && (!$d || is_executable($p)) ? ($d ? @scandir($p) : []) : false;'
             . ' if (false === $n) { echo $r, "\0"; return; }'
@@ -3323,7 +4152,8 @@ abstract class FOGService extends FOGBase
                 '-r',
                 $walk,
                 '--',
-                (string)$path
+                (string)$path,
+                \FOG\Util\ImageChunker::POOL_ALIAS_PREFIX
             ],
             [
                 0 => ['file', '/dev/null', 'r'],
@@ -3691,17 +4521,18 @@ abstract class FOGService extends FOGBase
      * Neither holds for a target in which a check found problems since: no
      * check has passed after it, so the copy is bad (#4341).
      *
-     * @param object $Obj    The image.
-     * @param int    $nodeID The storage node of the copy.
-     * @param bool   $target True for the copy that a push would replace.
+     * @param int  $imageID    The image.
+     * @param int  $nodeID     The storage node of the copy.
+     * @param int  $generation The image's generation now.
+     * @param bool $target     True for the copy that a push or a pull would
+     *                         replace.
      *
      * @return bool
      */
-    private static function _copyConfirmed($Obj, $nodeID, $target = false)
+    public static function copyConfirmed(int $imageID, int $nodeID, int $generation, bool $target = false): bool
     {
         $rows = new ImageVerificationManager();
-        $row = $rows->currentRow((int)$Obj->get('id'), (int)$nodeID);
-        $generation = (int)$Obj->get('generation');
+        $row = $rows->currentRow($imageID, $nodeID);
         if (null === $row || $generation !== $row['generation']) {
             return false;
         }
@@ -3712,7 +4543,7 @@ abstract class FOGService extends FOGBase
                 && ImageIntegrity::DUE !== $row['requested']))
         ) {
             return $generation === $row['lastSuccessGeneration']
-                && !$rows->sourceFailed((int)$Obj->get('id'), (int)$nodeID, $generation);
+                && !$rows->sourceFailed($imageID, $nodeID, $generation);
         }
         return ImageIntegrity::VERIFIED === $row['state']
             && ImageIntegrity::DUE !== $row['requested'];
@@ -4266,6 +5097,12 @@ abstract class FOGService extends FOGBase
         // handle is closed below, and cleanupProcList() walks procRef
         // expecting a live resource with matching pipes still beside it.
         unset($this->procRef[$itemType][$filename][$index]);
+        if (isset($this->replicaPlacements[$itemType][$filename][$index])) {
+            unset($this->replicaPlacements[$itemType][$filename][$index]);
+            if ([] === $this->replicaPlacements[$itemType][$filename]) {
+                unset($this->replicaPlacements[$itemType][$filename]);
+            }
+        }
         return $this->_terminateProc($procRef);
     }
     /**
@@ -4293,6 +5130,19 @@ abstract class FOGService extends FOGBase
         foreach ($indexes as $each) {
             $this->killTasking($each, $itemType, $procKey);
         }
+    }
+    /**
+     * May the running pass change a target now?
+     *
+     * replicateItems() asks right before each delete and before lftp starts:
+     * the compare before that can take hours. The replicator of the sync items
+     * answers no when it lost the lock of the item (#3848).
+     *
+     * @return bool
+     */
+    protected function mayChangeTarget(): bool
+    {
+        return true;
     }
     /**
      * Gets the pid of the running reference
@@ -4450,10 +5300,10 @@ abstract class FOGService extends FOGBase
                     if (is_resource($proc)) {
                         proc_close($proc);
                     }
-                    unset($this->procRef[$item][$image][$i]);
+                    unset($this->procRef[$item][$image][$i], $this->replicaPlacements[$item][$image][$i]);
                 }
                 if (empty($this->procRef[$item][$image])) {
-                    unset($this->procRef[$item][$image]);
+                    unset($this->procRef[$item][$image], $this->replicaPlacements[$item][$image]);
                 }
                 if (empty($this->procPipes[$item][$image])) {
                     unset($this->procPipes[$item][$image]);

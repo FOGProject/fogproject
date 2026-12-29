@@ -4,9 +4,8 @@
  *
  * THE RISK. Hardware Information printed each value of the node's
  * status/hw.php as it came, so a node could put a script into the page of the
- * user who looks at it. The interface name was also the element ID, so the
- * card of eth0.10 did not open: Bootstrap reads `#eth0.10` as an ID and a
- * class. A node with no interface raised PHP warnings.
+ * user who looks at it. A node with no interface raised PHP warnings. The
+ * layout of that page is in server-info-page.test.php (#4225).
  *
  * FOG Version Information printed the name of a storage node the same way, and
  * made the element ID from it. The Version tab of a node printed the HTML that
@@ -173,6 +172,19 @@ function nieTargets(string $html): array
     return [$hrefs[1], $ids[1]];
 }
 
+/**
+ * The rows of the interface table, as the browser reads them.
+ *
+ * @param string $html the page
+ *
+ * @return array|null null when the attribute holds no JSON
+ */
+function nieRows(string $html): ?array
+{
+    preg_match('/<table id="hwinfo-nic-table"[^>]* data-rows="([^"]*)"/', $html, $found);
+    return json_decode(html_entity_decode($found[1] ?? '', ENT_QUOTES, 'UTF-8'), true);
+}
+
 $general = [
     'kernel', 'hostname', 'uptimeload', 'cputype', 'cpucount', 'cpumodel',
     'cpuspeed', 'cpucache', 'totmem', 'usedmem', 'freemem'
@@ -203,12 +215,7 @@ list($html, $messages) = nieInfo($hostile, 'nodename' . NIE_RAW);
 $t->check('hostile: no raw tag is in the page', false === stripos($html, '<script'));
 $t->check('hostile: nothing is escaped twice', false === strpos($html, '&amp;lt;'));
 $t->check('hostile: no PHP message: ' . implode('; ', $messages), [] === $messages);
-$shown = array_merge(
-    $general,
-    $filesys,
-    ['nodename', 'nicname', 'label', 'errs', 'drop', 'mac']
-);
-foreach ($shown as $key) {
+foreach (array_merge($general, $filesys, ['nodename']) as $key) {
     $t->check(
         "hostile: $key shows as text",
         false !== strpos($html, $key . NIE_ESCAPED)
@@ -216,8 +223,18 @@ foreach ($shown as $key) {
 }
 $t->check(
     'hostile: the version line shows as text',
-    false !== strpos($html, NIE_ESCAPED . '</div></div><div class="card')
+    false !== strpos($html, '>FOG Version</dt><dd>fogversion' . NIE_ESCAPED . '</dd>')
 );
+// The script of the page escapes these: server-info-page-js.test.sh.
+$row = nieRows($html)[0] ?? [];
+foreach (['name' => 'label', 'received' => 'rx', 'sent' => 'tx', 'errors' => 'errs', 'dropped' => 'drop', 'mac' => 'mac'] as $key => $prefix) {
+    $t->check("hostile: $key is whole in the rows", $prefix . NIE_RAW === ($row[$key] ?? null));
+}
+// e() keeps an entity that is there already, and this one would end the text.
+$entity = $hostile;
+$entity['nic'] = ['e' => 'e&quot;,&quot;x&quot;:&quot;$$1$$2$$3$$4'];
+list($html) = nieInfo($entity);
+$t->check('hostile: an entity in a name stays a part of the name', 'e&quot;,&quot;x&quot;:&quot;' === (nieRows($html)[0]['name'] ?? null));
 
 // A node on an older release sends no commit: the other version branch.
 $old = $hostile;
@@ -259,23 +276,17 @@ $t->check(
     'normal: the version line keeps its link',
     false !== strpos($html, '/commit/' . $commit . '" target="_blank"')
 );
+$rows = nieRows($html);
 $t->check(
-    'normal: the MAC keeps its vendor icon',
-    false !== strpos($html, '00:11:22:33:44:55 <i class="fas fa-circle-info')
-    && false !== strpos($html, 'title="A &amp; B"></i>')
+    'normal: the MAC keeps its vendor',
+    ['00:11:22:33:44:55', 'A & B'] === [$rows[0]['mac'] ?? null, $rows[0]['vendor'] ?? null]
 );
 $t->check(
     'normal: the sizes and the counts of eth0.10 show',
-    false !== strpos($html, '>eth0.10 TX</div><div class="col-md-9 float-end">1.00 KiB<')
-    && false !== strpos($html, '>eth0.10 RX</div><div class="col-md-9 float-end">2.00 KiB<')
-    && false !== strpos($html, '>eth0.10 Errors</div><div class="col-md-9 float-end">5<')
-    && false !== strpos($html, '>eth0.10 Dropped</div><div class="col-md-9 float-end">6<')
-);
-$t->check('normal: eth0.10 is named', false !== strpos($html, '">eth0.10 Information</a>'));
-list($hrefs, $ids) = nieTargets($html);
-$t->check(
-    'normal: each link opens its own card: ' . json_encode([$hrefs, $ids]),
-    ['nodeinfo-nic-0', 'nodeinfo-nic-1'] === $hrefs && $hrefs === $ids
+    ['eth0.10', '2.00 KiB', '1.00 KiB', '5', '6'] === [
+        $rows[1]['name'] ?? null, $rows[1]['received'] ?? null, $rows[1]['sent'] ?? null,
+        $rows[1]['errors'] ?? null, $rows[1]['dropped'] ?? null
+    ]
 );
 
 // -------------------------- no interface, and values that are not text
@@ -286,8 +297,7 @@ list($html, $messages) = nieInfo($none);
 $t->check('no interface: no PHP message: ' . implode('; ', $messages), [] === $messages);
 $t->check(
     'no interface: the network card is there, and is empty',
-    false !== strpos($html, 'Network Information')
-    && false !== strpos($html, '<div id="accordion"></div>')
+    false !== strpos($html, 'Network Interfaces') && [] === nieRows($html)
 );
 
 $odd = ['general' => [], 'filesys' => [], 'nic' => ['eth9' => ['list']]];
@@ -301,14 +311,14 @@ list($html, $messages) = nieInfo($odd);
 $t->check('not a scalar: no PHP message: ' . implode('; ', $messages), [] === $messages);
 $t->check(
     'not a scalar: an empty text shows',
-    false !== strpos($html, '>Kernel</div><div class="col-md-8 float-end"></div>')
-    && false !== strpos($html, '>Free Disk Space</div><div class="col-md-8 float-end"></div>')
+    false !== strpos($html, '>Kernel</dt><dd></dd>')
+    && false !== strpos($html, '>Disk</dt><dd></dd>')
     && false === strpos($html, 'Array')
 );
 
 list($html, $messages) = nieInfo(['other' => 1]);
 $t->check('no part at all: no PHP message: ' . implode('; ', $messages), [] === $messages);
-$t->check('no part at all: the page is whole', false !== strpos($html, 'Network Information'));
+$t->check('no part at all: the page is whole', false !== strpos($html, 'Network Interfaces'));
 
 // ---------------------------- FOG Version Information, the node panels
 
@@ -418,7 +428,7 @@ $t->check(
 );
 
 $row = [];
-foreach (['name', 'role', 'version', 'release', 'note', 'role_label', 'installed'] as $key) {
+foreach (['name', 'role', 'version', 'release', 'note', 'role_label', 'installed', 'mtime'] as $key) {
     $row[$key] = $key . NIE_RAW;
 }
 $answer = [
@@ -461,11 +471,12 @@ $t->check(
     'version tab: the table has the same heads and cells as before',
     false !== strpos(
         $html,
-        '<table class="table table-striped"><tbody><tr><th>File</th><th>Role</th><th>Version</th>'
-        . '<th>FOS Release</th><th>Installed Date</th></tr>'
-        . '<tr><td>bzImage</td><td>FOS Kernel</td><td>6.12.1</td><td>20261227</td><td>2026-12-27 10:00:00</td></tr>'
+        '<table id="storagenodeBootFilesTable" class="display table table-bordered table-striped" data-fog-list>'
+        . '<thead><tr><th>File</th><th>Role</th><th>Version</th>'
+        . '<th>FOS Release</th><th>Installed Date</th></tr></thead><tbody>'
+        . '<tr><td>bzImage</td><td>FOS Kernel</td><td>6.12.1</td><td>20261227</td><td data-order="-1">2026-12-27 10:00:00</td></tr>'
         . '<tr><td>init.xz</td><td>FOS Init</td><td><span class="text-muted">not readable</span></td>'
-        . '<td><span class="text-muted">no attr binary</span></td><td>' . \FOG\Base\FOGCore::formatTime('@1798365601', 'Y-m-d H:i:s') . '</td></tr></tbody></table>'
+        . '<td><span class="text-muted">no attr binary</span></td><td data-order="1798365601">' . \FOG\Base\FOGCore::formatTime('@1798365601', 'Y-m-d H:i:s') . '</td></tr></tbody></table>'
     )
 );
 
