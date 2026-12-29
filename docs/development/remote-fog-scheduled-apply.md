@@ -44,8 +44,8 @@ Each field is compared on its own:
 | Apply never set the field, and the local value is empty | The source value applies |
 | The local value equals the source value | Apply takes it over, and a later source value applies |
 | The local value was set or changed here | It stays, and the run reports a conflict that names the field |
-| `kernelArgs` or `kernelDevice` has a word that is `&&`, `\|\|` or `;`, or that starts with `#`, or the value ends in `\` | It stays, with a conflict for that field only. iPXE would read a new command or a comment, or join the next line |
-| The host joins an AD domain here, and `adDomain` would change, also to or from an empty value | It stays, with a reason. The join account of this server would go to another domain. Change the domain by hand. `adOu` still applies |
+| `kernelArgs` or `kernelDevice` has a word that is `&&`, `\|\|` or `;`, or that starts with `#` or ends in `\`. The characters that the boot menu removes (`&`, `\|`, `$`, `{`, `}`) do not hide such a word | It stays, with a conflict for that field only. iPXE would read a new command or a comment, or join the next line |
+| The host joins an AD domain here, and `adDomain` would change, also to or from an empty value | It stays, with a reason. The join account of this server would go to another domain. Change the domain by hand. `adOu` still applies. Letter case does not count. With the join off here, the domain applies: check it before you turn the join on |
 | A kernel or init name that is not in this server's kernel folder | It stays, with a reason. A folder that cannot be read refuses every name. An empty value is valid and means the default |
 | A control character, a value too long for the column, an unknown exit type, or a missing field | It stays, with a conflict for that field only |
 

@@ -739,6 +739,9 @@ foreach ([
     'an iPXE semicolon' => ['kernelArgs', 'quiet ; x'],
     'an iPXE comment' => ['kernelArgs', 'quiet #x'],
     'a backslash at the end, which joins the next line' => ['kernelArgs', 'quiet \\'],
+    'a semicolon that the boot menu uncovers' => ['kernelArgs', ';& chain http://x/y'],
+    'a semicolon before a variable' => ['kernelDevice', ';${} chain http://x/y'],
+    'a word that ends in a backslash' => ['kernelArgs', 'quiet x\\ fogcontent=1'],
     'a separator in the primary disk' => ['kernelDevice', '/dev/sda && reboot'],
 ] as $what => [$field, $value]) {
     $before = $settingsOf();
@@ -767,8 +770,8 @@ $t->check('and a later value applies', 202 === $status && 'quiet' === $settingsO
 $joins = static function (string $value) use ($pdo): void {
     $pdo->prepare('UPDATE hosts SET hostUseAD=? WHERE hostID=11')->execute([$value]);
 };
-$domain = 'Conflict: host 31 source-host (This host joins the domain with an account of this server.'
-    . ' Change the domain by hand: settings.adDomain)';
+$domain = 'Conflict: host 31 source-host (This host joins the domain with an account of this server, so'
+    . ' settings.adDomain stays. To change it, set it by hand. The source has "%s".)';
 $joins('1');
 [$status, $body] = $apply();
 $t->check('a joining host with an equal domain is no conflict', 202 === $status && [] === $held($body));
@@ -781,9 +784,13 @@ foreach (['other.test', 'other.test', ''] as $value) {
     [$status, $body] = $apply();
     $t->check("a joining host keeps its domain when the source sends '$value': " . json_encode($body), 202 === $status
         && 'example.test' === $settingsOf()['adDomain'] && ['adDomain'] === $held($body)
-        && in_array($domain, $body['details'] ?? [], true) && 'example.test' === $baseline()['adDomain']
+        && in_array(sprintf($domain, $value), $body['details'] ?? [], true) && 'example.test' === $baseline()['adDomain']
         && '1' === $pdo->query('SELECT hostUseAD FROM hosts WHERE hostID=11')->fetchColumn());
 }
+$offer('adDomain', 'EXAMPLE.TEST');
+[$status, $body] = $apply();
+$t->check('a domain in another letter case is no conflict: ' . json_encode($body), 202 === $status
+    && 'example.test' === $settingsOf()['adDomain'] && [] === $held($body));
 $offer('adDomain', 'other.test');
 $joins('0');
 [$status, $body] = $apply();

@@ -215,11 +215,13 @@ final class RemoteApply extends FOGBase
             }
             // These two go into the kernel line as they are. iPXE starts a new
             // command at these words, ends the line at a comment, and joins the
-            // next line to one that ends in a backslash.
+            // next line to one that ends in a backslash. The boot menu also
+            // prints them without the characters & | $ { }, so `;&` is a `;` there.
             if ($valid && in_array($key, ['kernelArgs', 'kernelDevice'], true)) {
-                $valid = '\\' !== substr($value, -1);
-                foreach (explode(' ', $value) as $word) {
-                    if (in_array($word, ['&&', '||', ';'], true) || '#' === substr($word, 0, 1)) {
+                foreach (explode(' ', $value . ' ' . preg_replace('/[&|${}]/', '', $value)) as $word) {
+                    if (in_array($word, ['&&', '||', ';'], true) || '#' === substr($word, 0, 1)
+                        || '\\' === substr($word, -1)
+                    ) {
                         $valid = false;
                         break;
                     }
@@ -1309,6 +1311,10 @@ final class RemoteApply extends FOGBase
             }, $names);
         };
         $remote = $offer['values'];
+        // A domain has no letter case, so another spelling is no change.
+        if (isset($remote['adDomain']) && 0 === strcasecmp($remote['adDomain'], $current['adDomain'])) {
+            $remote['adDomain'] = $current['adDomain'];
+        }
         self::conflict($summary, $server, 'host', $id, $row, $named($offer['bad']));
         // A boot file must exist here. A folder that cannot be read lists nothing, so it refuses too.
         foreach (['kernel', 'init'] as $field) {
@@ -1347,8 +1353,9 @@ final class RemoteApply extends FOGBase
             unset($changes['adDomain'], $tracked['adDomain']);
             $tracked += array_intersect_key($baseline, ['adDomain' => true]);
             self::conflict($summary, $server, 'host', $id, $row, $named(['adDomain']), [], sprintf(
-                _('This host joins the domain with an account of this server. Change the domain by hand: %s'),
-                'settings.adDomain'
+                _('This host joins the domain with an account of this server, so %1$s stays. To change it, set it by hand. The source has "%2$s".'),
+                'settings.adDomain',
+                $remote['adDomain']
             ));
         }
         if ($changes && self::hasActiveTask($host)) {
