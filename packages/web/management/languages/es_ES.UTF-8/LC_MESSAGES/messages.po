@@ -14432,6 +14432,10 @@ msgid "MAC Update Fail"
 msgstr "Grupo Error de creación"
 
 #, fuzzy
+msgid "MAC address"
+msgstr "Dirección MAC de lista de origen: "
+
+#, fuzzy
 msgid "MAC addresses"
 msgstr "Dirección MAC de lista de origen: "
 
@@ -31027,6 +31031,10 @@ msgstr "No disponible"
 msgid "Unregistered"
 msgstr "Registrado"
 
+#, fuzzy
+msgid "Unregistered hosts"
+msgstr "Registrado"
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr ""
@@ -32875,6 +32883,10 @@ msgstr "La gestión de contraseñas"
 msgid "a rule matches"
 msgstr "Lista de host"
 
+#, fuzzy
+msgid "a saved link"
+msgstr "Remoto"
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -33682,6 +33694,10 @@ msgstr ""
 msgid "must be specified"
 msgstr "No hay imagen especificada"
 
+#, fuzzy
+msgid "name"
+msgstr "Nombre de usuario"
+
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr ""
 
@@ -33882,6 +33898,10 @@ msgstr "%s se requiere"
 
 msgid "owner may no longer receive this event"
 msgstr ""
+
+#, fuzzy
+msgid "path"
+msgstr "Camino"
 
 #, fuzzy
 msgid "per host"
@@ -34374,6 +34394,10 @@ msgstr "el usuario no pudo iniciar sesión"
 
 msgid "user successfully logged in"
 msgstr "el usuario ha iniciado sesión con éxito en"
+
+#, fuzzy
+msgid "value"
+msgstr "Valor"
 
 msgid "value is not in the required range"
 msgstr ""
@@ -35747,10 +35771,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove this alias?"
 #~ msgstr "Remoto"
-
-#, fuzzy
-#~ msgid "Rename"
-#~ msgstr "Nombre de usuario"
 
 #, fuzzy
 #~ msgid "Rename the manufacturer"

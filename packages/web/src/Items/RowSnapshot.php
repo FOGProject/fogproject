@@ -768,10 +768,10 @@ class RowSnapshot extends FOGBase
                 RecyclePolicy::inScope($entry, $holderID)
                     ? sprintf(
                         _('Not restored: %1$s #%2$d (%3$s) already uses the saved %4$s.'),
-                        self::_label($table),
+                        self::_refusalType($table),
                         $holderID,
                         (string)($holder[$entry['name']] ?? ''),
-                        implode(', ', $columns)
+                        self::_refusalFields($table, $columns)
                     )
                     : _('Not restored: the saved id or a saved unique value is already in use.'),
                 409
@@ -809,7 +809,7 @@ class RowSnapshot extends FOGBase
                 throw new \RuntimeException(
                     sprintf(
                         _('Not restored: it needs %1$s #%2$d, which no longer exists or is outside your scope.'),
-                        self::_label($ptable),
+                        self::_refusalType($ptable),
                         (int)$value
                     ),
                     409
@@ -1618,6 +1618,29 @@ class RowSnapshot extends FOGBase
         return RecyclePolicy::tableEntry($table)['class'] ?? (string)$table;
     }
 
+    /** The class name of a table for a refusal, which never prints a table name. */
+    private static function _refusalType($table)
+    {
+        return RecyclePolicy::tableEntry($table)['class'] ?? _('a saved link');
+    }
+
+    /**
+     * The names of columns for a refusal, which never prints a column name.
+     * The field and not its value: a unique column can hold a secret.
+     */
+    private static function _refusalFields($table, array $columns)
+    {
+        $class = RecyclePolicy::tableEntry($table)['class'] ?? null;
+        $fields = null === $class ? [] : array_flip(RouteRead::_classVars($class)['databaseFields']);
+        $words = ['name' => _('name'), 'path' => _('path'), 'mac' => _('MAC address')];
+        $names = [];
+        foreach ($columns as $column) {
+            $field = $fields[$column] ?? null;
+            $names[] = null === $field ? _('value') : ($words[$field] ?? $field);
+        }
+        return implode(', ', $names);
+    }
+
     /** Points one surviving row back while it is still clear. */
     private static function _update($table, array $set, $key, $id, $column)
     {
@@ -1768,10 +1791,10 @@ class RowSnapshot extends FOGBase
                 && (null !== $entry ? RecyclePolicy::inScope($entry, $id) : self::_visible($table, $id))
                 ? sprintf(
                     _('Not restored: %1$s #%2$d (%3$s) already uses the saved %4$s.'),
-                    self::_label($table),
+                    self::_refusalType($table),
                     $id,
                     (string)($holder[$holderEntry['name']] ?? ''),
-                    implode(', ', $columns)
+                    self::_refusalFields($table, $columns)
                 )
                 : _('A live record conflicts with this snapshot.'),
             409

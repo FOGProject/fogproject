@@ -13623,6 +13623,10 @@ msgid "MAC Update Fail"
 msgstr "Échec de la mise à jour MAC"
 
 #, fuzzy
+msgid "MAC address"
+msgstr "Adresses MAC"
+
+#, fuzzy
 msgid "MAC addresses"
 msgstr "Adresses MAC"
 
@@ -29634,6 +29638,10 @@ msgstr "injoignable"
 msgid "Unregistered"
 msgstr "Inscrit"
 
+#, fuzzy
+msgid "Unregistered hosts"
+msgstr "hôtes inscrits"
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr "Nom d'hôte non sécurisé saisi, veuillez réessayer : %s"
@@ -31407,6 +31415,10 @@ msgstr "Afficher le mot de passe"
 msgid "a rule matches"
 msgstr "Correspondances regroupées."
 
+#, fuzzy
+msgid "a saved link"
+msgstr "Échec de la suppression"
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr "un compte de service : il peut contenir des jetons d’API et ne peut jamais se connecter à cette interface"
 
@@ -32152,6 +32164,10 @@ msgstr "doit être désactivé, épinglé ou dernière version"
 msgid "must be specified"
 msgstr "doit être spécifié"
 
+#, fuzzy
+msgid "name"
+msgstr "Nom d'utilisateur"
+
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr ""
 
@@ -32342,6 +32358,10 @@ msgstr "%s est requis"
 
 msgid "owner may no longer receive this event"
 msgstr ""
+
+#, fuzzy
+msgid "path"
+msgstr "Chemin FTP"
 
 msgid "per host"
 msgstr "par hôte"
@@ -32812,6 +32832,10 @@ msgstr "l'utilisateur n'a pas réussi à se connecter"
 
 msgid "user successfully logged in"
 msgstr "l'utilisateur s'est connecté avec succès"
+
+#, fuzzy
+msgid "value"
+msgstr "Valeur"
 
 msgid "value is not in the required range"
 msgstr "La valeur ne se situe pas dans la plage requise"
@@ -34256,10 +34280,6 @@ msgstr "%s est marqué pour conservation. Désactivez d’abord cette protection
 
 #~ msgid "Removing this role would leave no user with administrator access."
 #~ msgstr "La suppression de ce rôle ne laisserait aucun utilisateur avec un accès administrateur."
-
-#, fuzzy
-#~ msgid "Rename"
-#~ msgstr "Nom d'utilisateur"
 
 #, fuzzy
 #~ msgid "Rename the manufacturer"

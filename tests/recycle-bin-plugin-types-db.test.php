@@ -632,9 +632,11 @@ $pdo->exec("INSERT IGNORE INTO LDAPGroups (lgID,lgServerID,lgName) VALUES (835,8
 $r = $call('restore', [], 'remitems[]=' . $entry('ldapgroup', 834));
 $status('group 834: a live group that took its name refuses the restore', 409, $r);
 $t->check(
-    '#3310: the composite plugin key conflict names its live holder and columns',
+    '#3310, #4384: the composite plugin key conflict names its live holder and the fields, not the columns '
+        . substr($r['body'], 0, 300),
     false !== strpos($r['body'], '#835') && false !== strpos($r['body'], 'u6-renamed')
-    && false !== strpos($r['body'], 'lgServerID, lgName')
+    && 1 === preg_match('/already uses the saved \w+, name\./', $r['body'])
+    && false === strpos($r['body'], 'lgServerID') && false === strpos($r['body'], 'lgName')
 );
 $t->check(
     'group 834: the refused restore keeps the entry and writes nothing',
