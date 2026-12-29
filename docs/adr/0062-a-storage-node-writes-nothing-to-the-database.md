@@ -92,10 +92,13 @@ and fail on a node: see "Known gaps".
     reads it. It takes the generation and the path from the image. It writes
     nothing when the copy on the target is confirmed (`copyConfirmed()`): a
     Failed row can stop the deploys from that node, and the word of another
-    node is not enough for that. It writes nothing when a check found problems
-    in the copy at this generation: without that result, the bad copy could be
-    a source later. The write itself has both conditions. It writes nothing
-    when the row already says the same.
+    node is not enough for that. It leaves the verify row alone when a check
+    found problems in the copy at this generation: without that result, the bad
+    copy could be a source later. The reason then
+    goes to the row of `verify waiting` (#4338), and `verify unrefused` removes
+    it. The write of the verify row has both conditions, and it writes nothing
+    when the row already says the same. An older node does not send the refusal
+    of a copy with problems, and an older main server ignores it.
   - `verify waiting` says that the newest copy of an image waits for a node,
     and why (#4190). The node sends a reason code here too, and the main server
     refuses a code that it does not know. The main server gives the row its

@@ -607,7 +607,7 @@ eval(
     . FogTestHarness::liftMethod($web . '/src/Pages/ImageManagement.php', 'verifyimagePost')
     . FogTestHarness::liftMethod($web . '/src/Pages/ImageManagement.php', '_integrityRows')
     . '}'
-    // The waits of an image (#4190): node ID => since and reason, or an
+    // The waits of an image (#4190): node ID => since, reason and refusal, or an
     // exception. The SQL runs in tests/image-copy-wait-db.test.php.
     . 'class ImageCopyWaitManager {'
     . '  public static $waits = [];'
@@ -631,10 +631,17 @@ $t->check(
         && 202 === $code && [['nodeID' => 1]] === $body['rows']
 );
 $auditRows = \FOG\IntegrityStub\Audit::$rows;
-\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [1 => ['since' => 'T1', 'reason' => 'reading'], 2 => ['since' => 'T2', 'reason' => 'pin']];
+\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [
+    1 => ['since' => 'T1', 'reason' => 'reading', 'refusal' => null], 2 => ['since' => 'T2', 'reason' => 'pin', 'refusal' => null]
+];
 $t->check(
     'its rows say since when the newest copy waits, and why (#4190)',
     [['nodeID' => 1, 'wait' => 'Waits for the newest copy since <T1>: the target is still reading its files']] === $post(5)[1]['rows']
+);
+\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [1 => ['since' => 'T1', 'reason' => 'deleted', 'refusal' => 'why']];
+$t->check(
+    'or since when FOG refuses the copy, and why (#4338)',
+    [['nodeID' => 1, 'wait' => 'Not copied to this storage node since <T1>: why']] === $post(5)[1]['rows']
 );
 \FOG\IntegrityStub\ImageCopyWaitManager::$waits = new \RuntimeException('no table');
 list($code, $body) = $post(5);
