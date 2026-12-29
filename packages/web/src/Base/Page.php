@@ -462,6 +462,11 @@ class Page extends FOGBase
         if ('network' === $node && 'netleases' === $sub) {
             $files[] = 'js/fog/network/fog.network.netreservations.js';
         }
+        // The Information tab of a storage node is the page of node=hwinfo, so
+        // its script loads there too.
+        if ('storagenode' === $node && 'edit' === $sub) {
+            $files[] = 'js/fog/hwinfo/fog.hwinfo.list.js';
+        }
         if ($this->isHomepage
             && self::$FOGUser->isValid()
             && ($node == 'home'
