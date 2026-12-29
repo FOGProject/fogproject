@@ -112,8 +112,10 @@ class ImageIntegrity extends FOGBase
      */
     const REQUESTED = 1;
     /**
-     * ivRequested: the replicator recopied a file of the image on the node.
-     * The pass hashes only what changed, and the row keeps its state.
+     * ivRequested: a capture landed on the node, or the replicator recopies a
+     * file of the image there. The pass hashes only what changed. The flag
+     * itself does not change the state; the replicator's mark also sets
+     * Pending (ImageVerificationManager::markRepairing()).
      *
      * @var int
      */

@@ -353,7 +353,8 @@ class SchedFakeVerifications
     public function repairedAfter($imageID, $nodeID, $time)
     {
         $at = $this->row['repairAt'] ?? null;
-        return null !== $at && (string)$at >= (string)$time;
+        return null !== $at
+            && max((string)$at, (string)($this->row['requestedAt'] ?? '')) >= (string)$time;
     }
 
     public function clearRequested($imageID, $nodeID, $passStart)
@@ -758,7 +759,7 @@ $t->check(
     isset($mf0->sets['20|0']) && 'verified' === $iv0->get('state')
 );
 
-// ---- 4b. The repair window (IMAGEVERIFYREPAIR, phase 4) --------------------
+// ---- 4b. The repair window (#2429 phase 4, #4321) --------------------------
 // After the replicator recopied a file, any pass inside the window records
 // only a Verified result. The window is the full pass interval. A Verified
 // result clears ivRepairAt and the attempts.
@@ -869,17 +870,88 @@ $t->check(
     'inside the window a due look still withholds a Failed result and keeps its flag',
     !$ok && 0 === $iv->recordCount() && ImageIntegrity::DUE === $iv->get('requested')
 );
-// The setting off: the window is not asked, and a Failed result records.
+// The setting off (#4321): the row alone decides, so the same rules hold. The
+// replicator marked the copy Pending an hour ago and counts no attempt.
 $repairSettings(false);
-$iv->resetAsked();
-$iv->window = true;
-$iv->row['requested'] = ImageIntegrity::SCHEDULED;
+$offMark = function ($requested) {
+    global $iv;
+    $iv->row['state'] = 'pending';
+    $iv->row['requested'] = $requested;
+    $iv->row['repairAt'] = date('Y-m-d H:i:s', time() - 3600);
+    $iv->row['requestedAt'] = $iv->row['repairAt'];
+    $iv->row['repairAttempts'] = 0;
+    $iv->window = true;
+    $iv->resetAsked();
+    $iv->records = 0;
+};
+$offMark(ImageIntegrity::DUE);
 FileHashFakes::$now = '2030-02-01 12:00:00';
 $ok = schedPass(false);
 $t->check(
-    'with the setting off the window is not asked and a Failed result is recorded as before',
-    $ok && 'failed' === $iv->get('state') && [] === $iv->askedWindows()
+    'setting off, inside the window: the full pass writes no Failed result and the row stays Pending',
+    !$ok && 0 === $iv->recordCount() && 'pending' === $iv->get('state')
+        && [3600] === $iv->askedWindows()
 );
+$offMark(ImageIntegrity::REQUESTED);
+$ok = schedPass(true);
+$t->check(
+    'setting off, inside the window: an administrator\'s request records its Failed result and keeps the window',
+    $ok && 1 === $iv->recordCount() && 'failed' === $iv->get('state')
+        && null !== $iv->get('repairAt')
+);
+$offMark(ImageIntegrity::DUE);
+$iv->window = false;
+$ok = schedPass(false);
+$t->check(
+    'setting off, after the window: the Failed result is recorded and clears the window',
+    $ok && 1 === $iv->recordCount() && 'failed' === $iv->get('state')
+        && null === $iv->get('repairAt')
+);
+file_put_contents($folder . '/d1.img', str_repeat('A', 4000));
+touch($folder . '/d1.img', $old);
+FileHashCache::forget(2, FileHashCache::remoteKey($folder, '', 'd1.img'));
+$offMark(ImageIntegrity::DUE);
+$ok = schedPass(true);
+$t->check(
+    'setting off, inside the window: a Verified result is recorded and closes the window',
+    $ok && 1 === $iv->recordCount() && 'verified' === $iv->get('state')
+        && null === $iv->get('repairAt')
+);
+// The replicator marks the copy while the pass runs. $current runs after the
+// files are read and before the result is written.
+$offMark(ImageIntegrity::DUE);
+$iv->row['state'] = 'verified';
+$iv->row['repairAt'] = null;
+$iv->row['requestedAt'] = null;
+$current = function () {
+    global $iv;
+    $iv->row['state'] = 'pending';
+    $iv->row['repairAt'] = $iv->row['requestedAt'] = $iv->dbNow();
+    return true;
+};
+$ok = schedPass(true);
+$t->check(
+    'setting off: a pass that began before the first mark writes no Verified result',
+    !$ok && 0 === $iv->recordCount() && 'pending' === $iv->get('state')
+        && ImageIntegrity::DUE === $iv->get('requested')
+);
+// The second mark in one window moves ivRequestedAt only.
+$offMark(ImageIntegrity::DUE);
+$current = function () {
+    global $iv;
+    $iv->row['requestedAt'] = $iv->dbNow();
+    return true;
+};
+$ok = schedPass(true);
+$t->check(
+    'setting off: a pass that began before the second mark in one window writes no Verified result',
+    !$ok && 0 === $iv->recordCount() && 'pending' === $iv->get('state')
+        && null !== $iv->get('repairAt') && ImageIntegrity::DUE === $iv->get('requested')
+);
+$current = function () {
+    return true;
+};
+$iv->row['repairAt'] = null;
 // Restore the file and the settings for the sections below.
 file_put_contents($folder . '/d1.img', str_repeat('A', 4000));
 touch($folder . '/d1.img', $old);
