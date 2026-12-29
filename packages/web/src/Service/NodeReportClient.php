@@ -45,6 +45,12 @@ class NodeReportClient
      */
     const LOG_EVERY = 3600;
     /**
+     * The most characters of the main server's error text in a log line.
+     *
+     * @var int
+     */
+    const MAX_ERROR = 200;
+    /**
      * The node records of this machine.
      *
      * @var int[]
@@ -272,11 +278,16 @@ class NodeReportClient
                     $ok[$i]();
                 }
             } else {
+                // One short line: the text and the index come from the main
+                // server, and must not forge or fill the log of the node.
+                $error = $result['error'] ?? '';
                 $this->note(
                     sprintf(
                         _('The main server refused a %1$s result: %2$s'),
-                        (string)$ops[$i]['op'],
-                        (string)($result['error'] ?? '')
+                        (string)($ops[$i]['op'] ?? ''),
+                        is_string($error)
+                            ? substr((string)preg_replace('/[^\x20-\x7e]+/', ' ', $error), 0, self::MAX_ERROR)
+                            : ''
                     )
                 );
             }

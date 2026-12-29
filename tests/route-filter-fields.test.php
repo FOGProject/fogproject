@@ -2,7 +2,7 @@
 /**
  * Guards the "filter key the class does not declare" bug class.
  *
- * Route::_buildSql() resolves a filter key to a column with
+ * RouteQuery::_buildSql() resolves a filter key to a column with
  * $classVars['databaseFields'][$key]. A key the class does not declare used
  * to resolve to nothing, emitting `WHERE `` = :where_0`, which the database
  * rejects (ER_BAD_FIELD_ERROR). Callers that do not check their return --

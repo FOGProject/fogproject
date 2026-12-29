@@ -112,19 +112,12 @@ $is('member: one query matches the MACs of all four rows with no host id', [4], 
     return substr_count($sql, '?');
 }, $matches));
 
-// ---- 2. The page they read ------------------------------------------------
-$page = $ask(2, NetworkManagement::class, 'netreservations');
-// The Host cell is the sixth of a row.
-$cell = static function ($html, $id) {
-    if (!preg_match('/<tr data-id="' . $id . '".*?<\/tr>/s', $html, $m)) {
-        return null;
-    }
-    preg_match_all('/<td>(.*?)<\/td>/s', $m[0], $cells);
-    return $cells[1][5] ?? null;
-};
-$is('member: the Host column of the row says so', 'Not in your sites', $cell($page['body'], 3));
-$is('member: the Host column of a MAC no host has is a dash', '&mdash;', $cell($page['body'], 5));
-$t->check('member: the name pc-7 is not in the page', '' !== $page['body'] && false === strpos($page['body'], 'pc-7'));
+// ---- 2. The rows of the table they read -----------------------------------
+$page = $ask(2, NetworkManagement::class, 'getnetreservations');
+$cells = array_column(json_decode($page['body'], true)['data'] ?? [], 'host', 'id');
+$is('member: the FOG host column of the row says so', 'Not in your sites', $cells[3] ?? null);
+$is('member: the FOG host column of a MAC no host has is a dash', '&mdash;', $cells[5] ?? null);
+$t->check('member: the name pc-7 is not in the rows', '' !== $page['body'] && false === strpos($page['body'], 'pc-7'));
 
 // ---- 3. The people with no limit ------------------------------------------
 list($hosts, $matches) = $listing(1);

@@ -104,6 +104,7 @@ class ReportManagement extends FOGPage
         'fleet report',
         'hardware report',
         'imaging report',
+        'performance report',
         'run history',
         'snapin report',
         'storage report'
@@ -186,6 +187,7 @@ class ReportManagement extends FOGPage
             'printer deployment' => _('Printer Deployment'),
             'user sessions' => _('User Sessions'),
             'pending mac list' => _('Pending MAC Addresses'),
+            'performance report' => _('Performance Report'),
             'product keys' => _('Host Product Keys'),
             'run history' => _('Run History'),
             'snapin list' => _('Snapin List'),
@@ -277,6 +279,383 @@ class ReportManagement extends FOGPage
         }
 
         return self::titleFor(str_replace('_', ' ', strtolower($short)));
+    }
+    /**
+     * What `show` in the URL can name: key => [tab id, filters the rows].
+     *
+     * A tile of a report opens the tab that holds its answer. When the tile
+     * counts a subset of the rows, the entry also filters them. Each report
+     * with tiles has its own list. A value that is not in it is ignored.
+     *
+     * A filter needs a second entry with the same tab and no filter: that
+     * is where "Show all" goes.
+     *
+     * @var array<string, array{string, bool}>
+     */
+    const SHOW = [];
+    /**
+     * The entry of SHOW with every row in the table, for a report with graphs.
+     *
+     * A part of a graph opens its tab. SHOW has it before any other entry of
+     * that tab with no filter, so "Show all" goes to it too.
+     *
+     * @var string
+     */
+    const ALL_ROWS = '';
+    /**
+     * What `graph` in the URL can name: graph ID => what the page says of it.
+     *
+     * A click on a part of a graph opens its rows (#4296). Each report with
+     * graphs has its own list. The SQL of each ID is in the stats class of the
+     * report. A graph with two lines has an entry for each line.
+     *
+     * - title: the title of the graph
+     * - series: what the graph counts
+     * - day: true when a part is a day
+     * - line: true when the graph has two lines, so a label names its line
+     * - labels: the label of a raw value that is not its own label
+     *
+     * A METHOD RATHER THAN A CONST because the values are _() calls.
+     *
+     * @return array<string, array{title: string, series: string, day?: bool, line?: bool, labels?: array<int|string, string>}>
+     */
+    protected static function graphs()
+    {
+        return [];
+    }
+    /**
+     * The part of a graph that filters the rows of this request, or [].
+     *
+     * `other` is the fold of a graph. It is no value of `part`, because an
+     * image can have the name "Other". An empty `part` is the blank value.
+     *
+     * @return array{}|array{graph: string, part: string, other: bool}
+     */
+    protected static function graphFilter()
+    {
+        $graph = filter_input(INPUT_GET, 'graph');
+        // false for an array, and null when it is not there.
+        $part = filter_input(INPUT_GET, 'part');
+        $other = '1' === filter_input(INPUT_GET, 'other');
+        if (!is_string($graph)
+            || !isset(static::graphs()[$graph])
+            || (!$other && !is_string($part))
+        ) {
+            return [];
+        }
+
+        return [
+            'graph' => $graph,
+            'part' => $other ? '' : $part,
+            'other' => $other
+        ];
+    }
+    /**
+     * The parameters of a graph filter, for a link or a form.
+     *
+     * @param array $graph what graphFilter() returns, not []
+     *
+     * @return array
+     */
+    private static function _graphParams(array $graph)
+    {
+        return ['graph' => $graph['graph']]
+            + ($graph['other'] ? ['other' => '1'] : ['part' => $graph['part']]);
+    }
+    /**
+     * The name of a part of a graph with two lines, for sprintf().
+     *
+     * @return string
+     */
+    private static function _lineFormat()
+    {
+        /* translators: 1: the name of a line in a graph, 2: a day */
+        return _('%1$s, %2$s');
+    }
+    /**
+     * The name of a graph filter, as the page says it.
+     *
+     * The value of the request or a fixed label. It is never looked up.
+     *
+     * @param array $graph what graphFilter() returns, not []
+     *
+     * @return string not escaped
+     */
+    private static function _graphName(array $graph)
+    {
+        $about = static::graphs()[$graph['graph']];
+        $label = $graph['other']
+            ? _('Other')
+            : ($about['labels'][$graph['part']] ?? $graph['part']);
+        if (!empty($about['line'])) {
+            $label = sprintf(self::_lineFormat(), $about['series'], $label);
+        }
+
+        return sprintf(
+            /* translators: 1: the title of a graph, 2: the name of a part of it */
+            _('Filter: %1$s: %2$s.'),
+            $about['title'],
+            $label
+        );
+    }
+    /**
+     * One graph of the report, with a link for each part that counts a row.
+     *
+     * @param string    $type  doughnut, line or bar
+     * @param array     $lines graph ID => its entries. The first ID is also the
+     *                         id of the panel. An entry has a `count` and a
+     *                         `date`, or a `count`, a `label`, a `part` and for
+     *                         the fold `other`.
+     * @param int       $cols  bootstrap columns at md and up
+     * @param \DateTime $start current lower bound
+     * @param \DateTime $end   current upper bound
+     *
+     * @return string the markup
+     */
+    protected static function renderGraph($type, array $lines, $cols, $start, $end)
+    {
+        $graphs = static::graphs();
+        $id = (string)array_key_first($lines);
+        $series = [];
+        foreach ($lines as $graph => $entries) {
+            $links = [];
+            foreach ($entries as $entry) {
+                $links[] = (int)$entry['count'] < 1 ? '' : http_build_query(
+                    self::_graphParams([
+                        'graph' => $graph,
+                        'part' => $entry['part'] ?? $entry['date'],
+                        'other' => $entry['other'] ?? false
+                    ])
+                );
+            }
+            $series[] = [
+                'label' => $graphs[$graph]['series'],
+                'data' => array_map('intval', array_column($entries, 'count')),
+                'links' => $links
+            ];
+        }
+
+        return self::renderChartPanel(
+            $id,
+            $graphs[$id]['title'],
+            [
+                'type' => $type,
+                'labels' => array_column(
+                    $lines[$id],
+                    empty($graphs[$id]['day']) ? 'label' : 'date'
+                ),
+                'series' => $series,
+                'lineFormat' => self::_lineFormat(),
+                'url' => self::reportUrl($start, $end) . '&'
+            ],
+            $cols
+        );
+    }
+    /**
+     * The entry of SHOW that the URL names, or '' for none.
+     *
+     * A graph filter wins over it.
+     *
+     * @return string
+     */
+    protected static function shown()
+    {
+        if ([] !== self::graphFilter()) {
+            return '';
+        }
+        $show = (string)filter_input(INPUT_GET, 'show');
+
+        return isset(static::SHOW[$show]) ? $show : '';
+    }
+    /**
+     * The tab that the URL opens, or '' for the first one.
+     *
+     * @return string
+     */
+    protected static function shownTab()
+    {
+        $show = [] === self::graphFilter() ? self::shown() : static::ALL_ROWS;
+
+        return static::SHOW[$show][0] ?? '';
+    }
+    /**
+     * The entry of SHOW that filters the rows of this request, or ''.
+     *
+     * @return string
+     */
+    protected static function shownFilter()
+    {
+        $show = self::shown();
+
+        return (static::SHOW[$show][1] ?? false) ? $show : '';
+    }
+    /**
+     * This report with the same dates, on the tab of one entry of SHOW.
+     *
+     * @param string    $show  a key of SHOW
+     * @param \DateTime $start current lower bound
+     * @param \DateTime $end   current upper bound
+     * @param array     $more  other parameters of the report to keep
+     *
+     * @return string the URL, not escaped
+     */
+    protected static function showUrl($show, $start, $end, array $more = [])
+    {
+        return self::reportUrl($start, $end, $more + ['show' => $show]);
+    }
+    /**
+     * This report with the same dates.
+     *
+     * The dates are written in the zone of the viewer, because that is how
+     * ReportWindow reads them back.
+     *
+     * @param \DateTime $start current lower bound
+     * @param \DateTime $end   current upper bound
+     * @param array     $more  more parameters
+     *
+     * @return string the URL, not escaped
+     */
+    protected static function reportUrl($start, $end, array $more = [])
+    {
+        return '../management/index.php?' . http_build_query(
+            [
+                'node' => 'report',
+                'sub' => 'file',
+                'f' => (string)filter_input(INPUT_GET, 'f'),
+                'start' => self::toDisplay($start)->format('Y-m-d H:i:s'),
+                'end' => self::toDisplay($end)->format('Y-m-d H:i:s')
+            ] + $more
+        );
+    }
+    /**
+     * Gives each tile with a `show` key its link.
+     *
+     * A tile that filters and counts 0 gets none: there is no row to open.
+     *
+     * @param array     $tiles the tiles, as renderStatTiles() takes them
+     * @param \DateTime $start current lower bound
+     * @param \DateTime $end   current upper bound
+     * @param array     $more  other parameters of the report to keep
+     *
+     * @return array the tiles
+     */
+    protected static function linkTiles(array $tiles, $start, $end, array $more = [])
+    {
+        foreach ($tiles as $i => $tile) {
+            $show = $tile['show'] ?? '';
+            if (!isset(static::SHOW[$show])
+                || (static::SHOW[$show][1] && (int)$tile['value'] < 1)
+            ) {
+                continue;
+            }
+            $tiles[$i]['href'] = self::showUrl($show, $start, $end, $more);
+        }
+
+        return $tiles;
+    }
+    /**
+     * The line above a filtered table: which filter is on, and the way out.
+     *
+     * @param array     $tiles the tiles; their filter has the label of its tile
+     * @param \DateTime $start current lower bound
+     * @param \DateTime $end   current upper bound
+     * @param array     $more  other parameters of the report to keep
+     *
+     * @return string the markup, or '' when no filter is on
+     */
+    protected static function filterLine(array $tiles, $start, $end, array $more = [])
+    {
+        $graph = self::graphFilter();
+        $filter = self::shownFilter();
+        if ([] !== $graph) {
+            $name = self::_graphName($graph);
+        } elseif ('' !== $filter) {
+            $name = array_column($tiles, 'label', 'show')[$filter] ?? $filter;
+        } else {
+            return '';
+        }
+        $all = (string)array_search([self::shownTab(), false], static::SHOW, true);
+
+        return sprintf(
+            '<p><strong>%s</strong> <a href="%s">%s</a></p>',
+            \Initiator::e($name),
+            \Initiator::e(self::showUrl($all, $start, $end, $more)),
+            \Initiator::e(_('Show all'))
+        );
+    }
+    /**
+     * The row limit warning of a report that counts its totals in SQL.
+     *
+     * A filter comes before the limit, so the count of its tile decides. With
+     * a graph filter, `truncated` is about the filtered rows already.
+     *
+     * @param array $totals the totals; a filter is also a key of them
+     * @param int   $max    the row limit
+     *
+     * @return string the markup, or '' when no row is cut
+     */
+    protected static function renderTotalsCap(array $totals, $max)
+    {
+        $filter = self::shownFilter();
+
+        return self::renderReportCap(
+            '' === $filter ? $totals['truncated'] : $totals[$filter] > $max,
+            $max
+        );
+    }
+    /**
+     * A value for a hidden field that comes back exactly as it is.
+     *
+     * Initiator::e() leaves a literal "&amp;" as it is, and
+     * Initiator::sanitizeOutput() makes one space of many. Processor names
+     * have runs of spaces, and a changed name matches no row.
+     *
+     * @param string $value the value
+     *
+     * @return string escaped
+     */
+    private static function _exactValue($value)
+    {
+        return strtr(
+            htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+            [' ' => '&#32;', "\t" => '&#9;', "\n" => '&#10;', "\r" => '&#13;']
+        );
+    }
+    /**
+     * The window picker, which keeps a filter when the dates change.
+     *
+     * An entry of SHOW that only opens a tab is not kept: the form can choose
+     * something that opens another tab, such as a model. A day is not kept
+     * either: it can be outside the new dates.
+     *
+     * @param string $slug  id prefix for the form and its fields
+     * @param string $start current lower bound, 'Y-m-d H:i:s'
+     * @param string $end   current upper bound, 'Y-m-d H:i:s'
+     * @param string $extra already-escaped markup for report-specific controls
+     *
+     * @return string
+     */
+    public static function renderReportWindow(
+        $slug,
+        $start,
+        $end,
+        $extra = ''
+    ) {
+        $graph = self::graphFilter();
+        $filter = self::shownFilter();
+        $keep = '' === $filter ? [] : ['show' => $filter];
+        if ([] !== $graph && empty(static::graphs()[$graph['graph']]['day'])) {
+            $keep = self::_graphParams($graph);
+        }
+        foreach ($keep as $name => $value) {
+            $extra .= sprintf(
+                '<input type="hidden" name="%s" value="%s">',
+                $name,
+                self::_exactValue($value)
+            );
+        }
+
+        return parent::renderReportWindow($slug, $start, $end, $extra);
     }
     /**
      * The rows this report serves, as a DataTables payload.

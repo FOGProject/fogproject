@@ -110,7 +110,7 @@ class BootPinManagement extends FOGPage
             // Unattended or Interactive for an image PIN (#2639); blank for
             // a session PIN, which always shows its join screen.
             _('Mode'),
-            // Reveal PIN: a button, or why there is none.
+            // Whether Reveal PIN applies, or why it does not.
             _('PIN')
         ];
         $this->attributes = [
@@ -130,6 +130,19 @@ class BootPinManagement extends FOGPage
             _('Revoke selected'),
             'btn btn-danger float-start'
         );
+
+        // Reveal PIN (#2213) acts on the one selected PIN, so it is gray and
+        // sits beside Revoke. The user needs bootpin.reveal, as the modal does; the JS
+        // keeps it off until a PIN that can be shown is selected.
+        if (Authorization::can('bootpin.reveal')) {
+            $buttons .= self::makeButton(
+                'bootpinReveal',
+                _('Reveal PIN'),
+                'btn btn-secondary float-start',
+                ' type="button" disabled="disabled" data-hint="'
+                    . \Initiator::e(_('Select one PIN that can be revealed')) . '"'
+            );
+        }
 
         $modals = self::makeModal(
             'bootpinRevokeModal',
@@ -293,9 +306,9 @@ class BootPinManagement extends FOGPage
                     ? ($pin['unattended'] ? _('Unattended') : _('Interactive'))
                     : '',
                 'canReveal' => $canReveal,
-                // The button's label, or the reason there is none.
+                // Whether the PIN can be shown, or the reason it cannot.
                 'reveal' => $canReveal
-                    ? _('Reveal')
+                    ? _('Can be revealed')
                     : (($isImage
                         && ('active' !== $pin['state'] || !$pin['hasSecret']))
                         ? _('Not recoverable')

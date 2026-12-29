@@ -22,6 +22,11 @@ require_once __DIR__ . '/lib/assoc-where.php';
 
 FogTestHarness::boot('primary-group-removal');
 $db = FogTestHarness::fakeDb();
+// Image::save() asks for the names of the images that are editions, which can
+// have no storage group (#3571). None is.
+$db->pdo->rowFactory = static function (array $columns, $n) {
+    return ['imageName'] === $columns ? null : FogFakePdo::defaultRow($columns, $n);
+};
 
 $t = new FogChecks();
 
@@ -229,6 +234,8 @@ foreach ($cases as $name => $case) {
             'imagePartitionTypeName' => 'part',
             'imagePartitionTypeValue' => 'part',
         ];
+        // Not an edition: that one can have no storage group (#3571).
+        $itemRow['imageWimSourceID'] = null;
     }
     $db->responder = function ($sql, $params) use ($store, $entity, $itemRow) {
         if (preg_match($entity, $sql)) {

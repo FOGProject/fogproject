@@ -272,29 +272,29 @@ if (false !== getenv('BCS_CHILD_DB')) {
             } elseif ('restput' === $spec['kind']) {
                 // The PUT route's own scope check, with the body it would read.
                 FogTestHarness::callStatic(
-                    'Route',
+                    'RouteEntityWrite',
                     '_assertEditReferences',
                     [
-                        FogTestHarness::callStatic('Route', '_newEntity', [$spec['class'], (int)$spec['id']]),
+                        FogTestHarness::callStatic('RouteRead', '_newEntity', [$spec['class'], (int)$spec['id']]),
                         $spec['class'],
-                        FogTestHarness::callStatic('Route', '_classVars', [$spec['class']]),
+                        FogTestHarness::callStatic('RouteRead', '_classVars', [$spec['class']]),
                         (object)$spec['body'],
                     ]
                 );
             } elseif ('restapply' === $spec['kind']) {
                 // The body as PUT applies it.
-                $row = FogTestHarness::callStatic('Route', '_newEntity', [$spec['class'], (int)$spec['id']]);
-                $vars = FogTestHarness::callStatic('Route', '_classVars', [$spec['class']]);
-                FogTestHarness::callStatic('Route', '_applyEditFields', [$row, $spec['class'], $vars, (object)$spec['body']]);
+                $row = FogTestHarness::callStatic('RouteRead', '_newEntity', [$spec['class'], (int)$spec['id']]);
+                $vars = FogTestHarness::callStatic('RouteRead', '_classVars', [$spec['class']]);
+                FogTestHarness::callStatic('RouteEntityWrite', '_applyEditFields', [$row, $spec['class'], $vars, (object)$spec['body']]);
                 $row->save();
             } elseif ('restschedput' === $spec['kind']) {
                 // A scheduled task PUT: apply the body, then the group-task
                 // edit rule, as Route::edit() does.
-                $row = FogTestHarness::callStatic('Route', '_newEntity', ['scheduledtask', (int)$spec['id']]);
-                $vars = FogTestHarness::callStatic('Route', '_classVars', ['scheduledtask']);
-                $before = FogTestHarness::callStatic('Route', '_scheduledKey', [$row, 'scheduledtask', $vars]);
-                FogTestHarness::callStatic('Route', '_applyEditFields', [$row, 'scheduledtask', $vars, (object)$spec['body']]);
-                FogTestHarness::callStatic('Route', '_assertScheduledEditInScope', [$row, 'scheduledtask', $vars, $before]);
+                $row = FogTestHarness::callStatic('RouteRead', '_newEntity', ['scheduledtask', (int)$spec['id']]);
+                $vars = FogTestHarness::callStatic('RouteRead', '_classVars', ['scheduledtask']);
+                $before = FogTestHarness::callStatic('RouteEntityWrite', '_scheduledKey', [$row, 'scheduledtask', $vars]);
+                FogTestHarness::callStatic('RouteEntityWrite', '_applyEditFields', [$row, 'scheduledtask', $vars, (object)$spec['body']]);
+                FogTestHarness::callStatic('RouteEntityWrite', '_assertScheduledEditInScope', [$row, 'scheduledtask', $vars, $before]);
             } elseif ('restdecide' === $spec['kind']) {
                 Route::agentEnrollmentDecide((int)$spec['id'], $spec['action']);
             } else {
@@ -725,6 +725,21 @@ foreach ($one as $what => $spec) {
 }
 
 $database = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+// An action that is not there: the answer must not tell a hidden enrollment
+// from a missing one.
+bcsSeed($pdo);
+$enrollments = $pdo->query('SELECT * FROM `agentEnrollment` ORDER BY 1')->fetchAll(\PDO::FETCH_ASSOC);
+foreach (['hidden' => 2, 'missing' => 99, 'visible' => 1] as $which => $id) {
+    $run = bcsRun($database, $restRow(2, 'restdecide', '', $id, ['action' => 'nosuchaction']));
+    $t->check(
+        "REST agent enrollment, made-up action, $which: 404 unknown action [" . substr($run['out'], 0, 200) . ']',
+        404 === ($run['result']['status'] ?? 0) && false !== strpos((string)$run['result']['error'], 'unknown action')
+    );
+}
+$t->check(
+    'REST agent enrollment: a made-up action changes no row',
+    $enrollments === $pdo->query('SELECT * FROM `agentEnrollment` ORDER BY 1')->fetchAll(\PDO::FETCH_ASSOC)
+);
 foreach ($cases as $name => list($spec, $refused, $changes, $keeps)) {
     bcsSeed($pdo);
     foreach ($spec['sql'] ?? [] as $sql) {

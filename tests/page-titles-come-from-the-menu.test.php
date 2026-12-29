@@ -9,6 +9,9 @@
  * only the list is left, so a title read after that was the page's name
  * ("Printer Management") for a user who may only view printers.
  *
+ * The export page of a user who may import too has both parts, so its title is
+ * "Import & Export" (#4220). Its export card keeps the label of the entry.
+ *
  * This runs the real FOGPage methods with a fake database and a fake user.
  *
  * Usage: php tests/page-titles-come-from-the-menu.test.php
@@ -138,9 +141,11 @@ foreach (['an administrator' => ['*'], 'a view-only user' => null] as $who => $h
         list($got) = $page($node, $class, 'index');
         $t->check("$who, $node list: \"$got\"", $list === $got);
         list($got, $html) = $page($node, $class, 'export');
+        // Only an administrator may import, on a node whose menu has an import.
+        $alone = null === $held || 'Import Items' === $import;
         $t->check(
             "$who, $node export: \"$got\"",
-            $export === $got && false !== strpos($html, '>' . $export . '</h4>')
+            ($alone ? $export : 'Import & Export') === $got && false !== strpos($html, '>' . $export . '</h4>')
         );
         list($got) = $page($node, $class, 'import');
         $t->check("$who, $node import: \"$got\"", $import === $got);

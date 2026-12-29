@@ -207,6 +207,18 @@ class Snapin
     }
 }
 
+/**
+ * The snapins in Recently Deleted (#3834): none here. The real check runs in
+ * tests/node-copy-keeps-deleted-items-db.test.php.
+ */
+class RecycleBin
+{
+    public static function itemNeedsPath($type, $path, array &$read, $skipLost)
+    {
+        return false;
+    }
+}
+
 class Node
 {
     private $f;
@@ -246,6 +258,7 @@ class Svc
     public static $FOGFTP;
     public static $FOGURLRequests;
     public $procRef = [];
+    protected $binNeeds = [];
 
     // Is this a storage node install (#2998)? A node takes the login of a
     // push target from the credential cache of nodeCreds.
@@ -312,16 +325,21 @@ class Svc
     public static $out = [];
     private function _transferRunning($t, $n, $i) { return self::$running; }
     public function getPID($p) { return 4242; }
+    protected function mayChangeTarget() { return true; }
 HARNESS;
 
 $harness .= "\n" . $method . "\n}\n";
 
 // A snapin now runs the path rules, so load the real class they live in.
 require_once __DIR__ . '/../packages/web/src/Util/SyncPathRules.php';
+require_once __DIR__ . '/../packages/web/src/Util/ImageChunker.php';
 // Each file's hash key comes from FileHashCache::remoteKey() (#2429).
 require_once __DIR__ . '/lib/file-hash-fakes.php';
 FileHashFakes::install();
 require_once __DIR__ . '/../packages/web/src/Service/FileHashCache.php';
+// Only for StoreId::FILE.
+eval('namespace FOG\Base; abstract class FOGBase {}');
+require_once __DIR__ . '/../packages/web/src/Util/StoreId.php';
 eval($harness);
 
 /**
