@@ -14,6 +14,7 @@
 use FOG\Auth\Authorization;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGPage;
+use FOG\Boot\FosTlsPin;
 use FOG\Items\StorageNode;
 use FOG\Util\FOGLogPaths;
 
@@ -228,7 +229,7 @@ if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
 // the address of a node row that the user sees counts then.
 $here = $signed
     || $ip === filter_input(INPUT_SERVER, 'SERVER_ADDR')
-    || (FOGCore::isOwnAddress($ip) && true === StorageNode::visibleAt($address));
+    || (FosTlsPin::ownsAddress($ip) && true === StorageNode::visibleAt($address));
 $visible = $signed ? true : StorageNode::visibleAt($here ? $ip : $address, $here);
 if (false === $visible || (null === $visible && !$here)) {
     http_response_code(403);

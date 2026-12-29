@@ -8151,6 +8151,19 @@ abstract class FOGPage extends FOGBase
             . '</label>';
     }
     /**
+     * The names of the boot file roles, in the language of the user.
+     *
+     * @return string[] role => name
+     */
+    public static function bootRoleLabels(): array
+    {
+        return [
+            self::BOOT_ROLE_KERNEL => _('FOS Kernel'),
+            self::BOOT_ROLE_INIT => _('FOS Init'),
+            self::BOOT_ROLE_PAYLOAD => _('Boot Payload')
+        ];
+    }
+    /**
      * What a file in the FOS boot directory is FOR.
      *
      * A FOS Kernel boots the imaging environment; a FOS Init is the initramfs
