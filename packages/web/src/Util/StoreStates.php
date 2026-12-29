@@ -233,9 +233,17 @@ final class StoreStates extends FOGBase
         $isUnread = false;
         $copy = StoreId::copied($ssh, $folder, $isUnread);
         if ($isUnread) {
-            return 'unreadcopy';
+            return $ssh->isStuck() ? null : 'unreadcopy';
         }
-        return null !== $copy && [] !== StorePlaces::places($copy) ? 'copy' : 'new';
+        if (null !== $copy && [] !== StorePlaces::places($copy)) {
+            return 'copy';
+        }
+        // A folder that takes no file never gets an ID. Only a file shows it:
+        // the mode says nothing about a share or a disk that is read-only.
+        if (null === StoreId::clock($ssh, $folder)) {
+            return $ssh->isStuck() ? null : 'blocked';
+        }
+        return 'new';
     }
 
     /** Reads one store. $row has the folder and the record. */
@@ -257,7 +265,12 @@ final class StoreStates extends FOGBase
             $state = self::_state($ssh, $nodeID, $row, $key, $isNas, $end);
         }
         $row['canRenew'] = in_array($key, self::RENEWABLE, true);
-        $state['texts'] = array_merge($state['texts'], self::_sameID($ssh, $nodeID, $row, $end));
+        $isUsedTwice = false;
+        $state['texts'] = array_merge($state['texts'], self::_sameID($ssh, $nodeID, $row, $end, $isUsedTwice));
+        // The badge must not say OK beside that line. A warning stays as it is.
+        if ($isUsedTwice && 'success' === $state['color']) {
+            $state = self::_badge('warning', _('Shared by two groups'), ...$state['texts']);
+        }
         return $row + $state;
     }
 
@@ -338,9 +351,11 @@ final class StoreStates extends FOGBase
      * the same ID on record. Two storage groups must not use one image store
      * (StoreClash), and a refusal at a save needs an answer of both nodes.
      *
+     * @param bool $isUsedTwice is set to true when both groups use one folder
+     *
      * @return string[] one text for each such store
      */
-    private static function _sameID(?FOGSSH $ssh, int $nodeID, array $row, float $end): array
+    private static function _sameID(?FOGSSH $ssh, int $nodeID, array $row, float $end, bool &$isUsedTwice): array
     {
         $id = '' !== $row['live'] ? $row['live'] : $row['record'];
         if ('' === $id) {
@@ -354,6 +369,10 @@ final class StoreStates extends FOGBase
         foreach (StorePlaces::places($id) as $place) {
             $group = $groups[$place['node']] ?? null;
             if (null === $group || (int)$group['id'] === (int)($groups[$nodeID]['id'] ?? 0)) {
+                continue;
+            }
+            // The other node does not use this folder any more.
+            if (!StoreNodes::isRoot($place['node'], $place['path'])) {
                 continue;
             }
             $isShared = null;
@@ -376,6 +395,7 @@ final class StoreStates extends FOGBase
                 )
                 : _('An image store in another storage group has the same ID.');
             if ($isShared) {
+                $isUsedTwice = true;
                 $texts[] = _('Both groups use one folder, and a delete in one removes the images of the other.');
             } elseif ($isLive) {
                 $texts[] = _('It is a copy. To make it a store of its own, delete .fog-store-id and .fog-store-id.copy in this folder, then click the button.');

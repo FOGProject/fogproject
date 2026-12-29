@@ -243,7 +243,7 @@ final class RouteJoining extends FOGBase
                 $copy->assertMacsFree((array)$vars->macs, 'macs');
             }
             if ('storagenode' === $classname) {
-                RouteEntityWrite::askStoreClash((int)$row->id);
+                RouteEntityWrite::askStoreClash((int)$row->id, array_column($classes->data, 'id'));
             }
         }
         // The task-type gate and the storage-group rule read the values

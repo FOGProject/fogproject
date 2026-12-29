@@ -5,7 +5,8 @@
  * THE RISK. The service that deletes files asks each node. A network mount
  * whose server is off never answers, and then the service stops for ever, or it
  * leaves one more process on the node in each run. And a node that is healthy
- * must not be taken for one that hangs: then no delete ends.
+ * must not be taken for one that hangs: then no delete ends. A person who saves a
+ * storage node, or opens its page, must not wait for ever either.
  *
  * The real StoreIdPass, FileDeleter and FOGSSH run against a real database and
  * a real sshd (tests/lib/store-pass-rig.php). A node hangs in three ways: its
@@ -28,11 +29,15 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 
+use FOG\Base\FOGBase;
 use FOG\Exception\StoreUnread;
+use FOG\Items\User;
 use FOG\Net\FOGSSH;
 use FOG\Service\FileDeleter;
+use FOG\Util\StoreClash;
 use FOG\Util\StoreId;
 use FOG\Util\StoreNodes;
+use FOG\Util\StoreStates;
 use FOG\Util\StoreUser;
 
 [
@@ -705,6 +710,97 @@ $t->check('a dead folder is back: the hangs in it are over too', $isHung && $isB
 FogTestHarness::setStatic(StoreNodes::class, '_waitSeconds', 0);
 storeSshdDead("$disk/apart/sub");
 $t->check('with no wait too, one call asks for a dead folder once', null === StoreNodes::session(3, "$disk/apart/sub") && 1 === $asks());
+storeSshdDead();
+
+// ---- a person who waits: the save of a node, and the image stores on its page ------------------------------------------
+// The limit of these two is 10 s, so the one of this test must be longer.
+StoreIdSsh::$limit = 60;
+FogTestHarness::setStatic(StoreNodes::class, '_waitSeconds', 600);
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class {
+    // The web server of a node: none answers here, and nothing waits for it.
+    public function isAvailable($urls, $timeout = 1, $port = -1)
+    {
+        return [false];
+    }
+});
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+foreach (['FOGBase', 'Authorization'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', new User(1));
+}
+/** Another request: it has no answers and no sessions. */
+$request = static function (): void {
+    FogTestHarness::setStatic(StoreClash::class, '_answers', []);
+    FogTestHarness::setStatic(StoreNodes::class, '_hangs', []);
+    StoreNodes::clear();
+    StoreIdSsh::forget();
+};
+/** Node 2 has its store on record, and node 3 has a pool. */
+$start = static function () use ($reset, $request, $mark, $record, $addPool): void {
+    $reset();
+    $mark('nas/images', OLD . "\n");
+    $record(2, 'mount/images', OLD);
+    $addPool(3, 'nas');
+    $request();
+};
+/** Saves a new node of group 3 on the store of node 2. Returns 'saved' or the refusal, and the seconds. */
+$save = static function (int $sshPort) use ($disk, $user): array {
+    // By a name in a variable: other tests declare a class with this name, and PHPStan reads that one.
+    $class = 'StorageNode';
+    $new = FOGBase::getClass($class);
+    foreach ([
+        'name' => 'new', 'ip' => '10.9.0.9', 'path' => "$disk/nas/images", 'ftppath' => "$disk/nas/images", 'snapinpath' => '/snapins',
+        'user' => $user, 'pass' => 'p', 'sshport' => $sshPort, 'storagegroupID' => 3, 'isEnabled' => 1
+    ] as $key => $value) {
+        $new->set($key, $value);
+    }
+    $since = microtime(true);
+    try {
+        $said = false === $new->save() ? 'failed' : 'saved';
+    } catch (\Exception $e) {
+        $said = $e->getCode() . ' ' . $e->getMessage();
+    }
+    return [$said, microtime(true) - $since];
+};
+/** The image stores on the page of node 3: folder => [the label, the sentences], and the seconds. */
+$states = static function () use ($disk): array {
+    $since = microtime(true);
+    $rows = [];
+    foreach (StoreStates::listing(3) as $row) {
+        $rows[str_replace("$disk/", '', $row['folder'])] = [$row['label'], implode(' ', $row['texts'])];
+    }
+    return [$rows, microtime(true) - $since];
+};
+$noAnswer = ['Not checked', 'This folder or its storage node does not answer in time. Check its disk, its network share and the SSH server of the node.'];
+
+// A node that takes the connection and says nothing.
+StoreIdSsh::$isOld = false;
+[$ownPort, $ownPid] = storeSshdSecond();
+$start();
+[$said] = $save($ownPort);
+$t->check("control: the save is refused while the node answers: $said", 0 === strpos($said, '409 This folder is the image store of the storage node node2'));
+$request();
+storeSshdFreeze($ownPid);
+[$said, $took] = $save($ownPort);
+$t->check(sprintf('a node that says nothing is saved after 10 s (%.1f s): %s', $took, $said), 'saved' === $said && $took >= 9 && $took < 15);
+$t->check('a node that says nothing: one line in the log', 1 === $logged('did not answer in time'));
+$start();
+$setNode(3, 'ngmSshPort', $ownPort);
+[$rows, $took] = $states();
+storeSshdWake([$ownPid]);
+$t->check(sprintf('the page of a node that says nothing waits 10 s, once for both folders (%.1f s): %s', $took, json_encode($rows)), ['apart' => $noAnswer, 'nas' => $noAnswer] === $rows
+    && $took >= 9 && $took < 15);
+
+// A dead folder, and an ext-ssh2 that cannot limit a call.
+StoreIdSsh::$isOld = true;
+$start();
+storeSshdDead("$disk/nas/images");
+[$said, $took] = $save($port);
+$t->check(sprintf('a new node with a dead folder is saved after 10 s (%.1f s): %s', $took, $said), 'saved' === $said && $took >= 9 && $took < 15);
+$start();
+storeSshdDead("$disk/apart");
+[$rows, $took] = $states();
+$t->check(sprintf('the page of a node with a dead folder waits 10 s, and shows the other folder (%.1f s): %s', $took, json_encode($rows)), $noAnswer === $rows['apart']
+    && 'New' === $rows['nas'][0] && $took >= 9 && $took < 15);
 storeSshdDead();
 
 $t->finish();

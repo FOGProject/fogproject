@@ -161,6 +161,25 @@ final class StoreNodes extends FOGBase
         return $roots;
     }
 
+    /**
+     * Whether a folder on record is an image folder of its node now. A folder
+     * that the node left keeps its record until the next pass.
+     *
+     * @param int    $nodeID the node
+     * @param string $folder the folder on record
+     *
+     * @return bool true too when FOG cannot read the image folders
+     */
+    public static function isRoot(int $nodeID, string $folder): bool
+    {
+        try {
+            $roots = self::roots()[$nodeID] ?? [];
+        } catch (\Throwable $e) {
+            return true;
+        }
+        return in_array(StorePlaces::spelled($folder), array_map([StorePlaces::class, 'spelled'], $roots), true);
+    }
+
     /** The name of a node, '' for one that is gone. */
     public static function name(int $nodeID): string
     {

@@ -212,6 +212,20 @@ $start($onStore + ['ngmGroupID' => 2]);
 $record(3, 'nas/images', OLD);
 $is('control: with a record, but in one group before, it is refused', $refused, $try([$item('StorageNode', 3)->set('storagegroupID', 3), 'save']));
 
+// The record of a folder that a node left stays until the next pass.
+$start();
+$setNode(2, 'ngmFTPPath', "$disk/apart");
+$is('the store that the other node left: saved', 'saved', $try([$new('nas/images', 3), 'save']));
+$start();
+$setNode(2, 'ngmFTPPath', "$disk/apart");
+$addPool(2, 'mount//images');
+$is('control: the other node still has it as a pool, spelled in another way: refused', $refused, $try([$new('nas/images', 3), 'save']));
+$request();
+$pdo->exec('RENAME TABLE `storageNodePaths` TO `zz_paths`');
+$got = StoreClash::poolRefusal(3, "$disk/nas/images");
+$pdo->exec('RENAME TABLE `zz_paths` TO `storageNodePaths`');
+$is('FOG cannot read the folders of the nodes: still refused', CLASH, $got);
+
 // ---- doubt --------------------------------------------------------------------
 foreach (['10.9.0.9' => 'the new node is off', '10.9.0.2' => 'the other node is off'] as $address => $label) {
     $start();
@@ -281,31 +295,6 @@ foreach (['10.9.0.9', '10.9.0.2'] as $address) {
     } while ($hasHung && $at < 50);
     $t->check("$address: each call was one that hangs ($at)", $at > 3 && $at < 50 && $refused === $got);
 }
-
-// The real waits: a node that takes the connection and says nothing.
-$start();
-[$frozen, $pid] = storeSshdSecond();
-$is('control: on the second server it is refused', $refused, $try([$new('nas/images', 3, ['sshport' => $frozen]), 'save']));
-$request();
-storeSshdFreeze($pid);
-$since = hrtime(true);
-$got = $try([$new('nas/images', 3, ['sshport' => $frozen]), 'save']);
-$seconds = (hrtime(true) - $since) / 1e9;
-posix_kill($pid, SIGCONT);
-$is('a node that says nothing: saved', 'saved', $got);
-$t->check(sprintf('after the limit of 10 seconds (%.1f)', $seconds), $seconds >= 9 && $seconds < 15);
-$is('with one line in the log', 1, $logged('did not answer in time'));
-
-// A folder that hangs, on an ext-ssh2 that has no limit of its own.
-StoreIdSsh::$isOld = true;
-$start();
-storeSshdDead("$disk/nas/images");
-$since = hrtime(true);
-$is('a dead folder of the new node: saved', 'saved', $try([$new('nas/images', 3), 'save']));
-$seconds = (hrtime(true) - $since) / 1e9;
-$t->check(sprintf('after the limit of 10 seconds too (%.1f)', $seconds), $seconds >= 9 && $seconds < 15);
-storeSshdDead();
-StoreIdSsh::$isOld = false;
 
 $start();
 $addPool(3, 'nas/images');
@@ -431,6 +420,17 @@ $start($onStore + ['ngmGroupID' => 2]);
 unlink("$disk/nas/images/.fog-store-id");
 $body(['ids' => [1, 3], 'storagegroupID' => 3]);
 $is('control: with no ID both move', ['saved', '3', '3'], [$join(), (string)$row(1)['ngmGroupID'], (string)$row(3)['ngmGroupID']]);
+$start($onStore + ['ngmGroupID' => 2]);
+// With no store on record in another group FOG asks nothing.
+$record(1, 'nas', OTHER);
+$body(['ids' => [2, 3], 'storagegroupID' => 4]);
+$is('REST bulk edit: both nodes of a store move together, and nothing is asked in the transaction', ['saved', [], '4', '4'], [
+    $join(), $inside->getArrayCopy(), (string)$row(2)['ngmGroupID'], (string)$row(3)['ngmGroupID']
+]);
+$t->check('and it did ask', [] !== StoreIdSsh::$signIns);
+$start($onStore + ['ngmGroupID' => 2]);
+$body(['ids' => [3], 'storagegroupID' => 4]);
+$is('control: one of the two alone is refused', [$refused, [], '2'], [$join(), $inside->getArrayCopy(), (string)$row(3)['ngmGroupID']]);
 $body([]);
 
 // ---- the import ---------------------------------------------------------------

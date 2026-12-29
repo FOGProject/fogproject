@@ -217,7 +217,12 @@ class FOGSSH
         // collect processes. It is tried first: a node can have none, or an old
         // BusyBox with other options. -L: the folder can be a link to the mount.
         $script = sprintf('t="timeout -s KILL %d"; $t true 2>/dev/null || t=; exec $t stat -L -- "$1"', (int)$this->data['limit'] + 5);
-        $stream = @ssh2_exec($this->_link, sprintf('sh -c %s sh %s', escapeshellarg($script), escapeshellarg($folder)));
+        // Not escapeshellarg(): it drops each byte that the locale does not know,
+        // such as an umlaut in the C locale, and then names another folder.
+        $quote = static function (string $text): string {
+            return "'" . str_replace("'", "'\\''", $text) . "'";
+        };
+        $stream = @ssh2_exec($this->_link, sprintf('sh -c %s sh %s', $quote($script), $quote($folder)));
         if (!is_resource($stream)) {
             return;
         }
@@ -320,7 +325,8 @@ class FOGSSH
     /** Limits each call of this session, when ext-ssh2 can. */
     private function _setLimit(int $seconds, int $microseconds = 0): void
     {
-        if ($this->canLimit() && is_resource($this->_link)) {
+        // Asked here too: PHPStan knows no ssh2 function that is not loaded.
+        if ($this->canLimit() && function_exists('ssh2_set_timeout') && is_resource($this->_link)) {
             ssh2_set_timeout($this->_link, $seconds, $microseconds);
         }
     }
@@ -1257,7 +1263,7 @@ class FOGSSH
      *                           "/", the parent of what is directly in it
      *
      * @return string[]|null the names without . and .., null when the
-     *                       directory cannot be read
+     *                       directory cannot be read, or has a name twice
      */
     public function listDir($remote_dir)
     {
@@ -1267,7 +1273,9 @@ class FOGSSH
             $this->sftp();
             return @scandir("ssh2.sftp://{$this->_sftp}{$dir}");
         }, false, $dir);
-        if (false === $names) {
+        // On PHP 7.4 ext-ssh2 drops the first bytes of a name that are not
+        // UTF-8. The same name twice shows it: one of the two is not seen.
+        if (false === $names || count($names) !== count(array_unique($names))) {
             return null;
         }
         return array_values(array_diff($names, ['.', '..']));

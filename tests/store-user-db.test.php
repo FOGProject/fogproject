@@ -883,15 +883,24 @@ foreach ($changes as $label => list($isKept, $change)) {
 }
 
 // ---- a name that is not UTF-8 --------------------------------------------------------------------------------------
-$reset();
-mkdir("$disk/nas/gone");
-rename("$disk/nas/images", "$disk/nas/gone/\xe92");
-unlink("$disk/mount/images");
-symlink("$disk/nas/gone/\xe92", "$disk/mount/images");
-$files("nas/gone/\xe92/win");
-// The planted one comes first, and its answer is not the one of the store.
-$mark("nas/gone/\xe91", INNER);
-$stays('a planted ID and a store, both with a name that is not UTF-8', $delete(1, 'gone'), "nas/gone/\xe92/win", FileDeleter::USED, true, 'it holds the image store');
+// On PHP 7.4 ext-ssh2 lists \xe91 as 1. FOG cannot look into it then, and the
+// files stay. With a real folder 1 beside it, the list has that name twice.
+list($result, $says) = PHP_VERSION_ID < 80000 ? [FileDeleter::FAILED, 'cannot read which image store'] : [FileDeleter::USED, 'it holds the image store'];
+foreach (['' => false, ', beside a folder with the rest of the name' => true] as $label => $hasTwin) {
+    $reset();
+    mkdir("$disk/nas/gone");
+    rename("$disk/nas/images", "$disk/nas/gone/\xe92");
+    unlink("$disk/mount/images");
+    symlink("$disk/nas/gone/\xe92", "$disk/mount/images");
+    $files("nas/gone/\xe92/win");
+    // The planted one comes first, and its answer is not the one of the store.
+    $mark("nas/gone/\xe91", INNER);
+    if ($hasTwin) {
+        unlink("$disk/nas/gone/\xe91/.fog-store-id");
+        $files('nas/gone/1', 'nas/gone/2');
+    }
+    $stays("a planted ID and a store, both with a name that is not UTF-8$label", $delete(1, 'gone'), "nas/gone/\xe92/win", $result, true, $says);
+}
 
 // ---- the SSH port of the node --------------------------------------------------------------------------------------
 $reset();

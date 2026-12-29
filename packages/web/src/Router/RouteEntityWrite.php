@@ -3379,11 +3379,13 @@ final class RouteEntityWrite extends FOGBase
      * nodes. StoreClash keeps the answer, and StorageNode::save() refuses with
      * it, so each other refusal of the request keeps its place.
      *
-     * @param int $id the storage node, 0 for a new one
+     * @param int   $id     the storage node, 0 for a new one
+     * @param int[] $allIDs each storage node that this request edits, in a bulk
+     *                      edit. A storage group in the body is that of all
      *
      * @return void
      */
-    public static function askStoreClash(int $id): void
+    public static function askStoreClash(int $id, array $allIDs = []): void
     {
         $body = RouteRequest::_requestBody();
         if (!is_object($body)) {
@@ -3407,7 +3409,7 @@ final class RouteEntityWrite extends FOGBase
                 return;
             }
         }
-        StoreClash::refusal($id, $settings);
+        StoreClash::refusal($id, $settings, isset($settings['storagegroupID']) ? $allIDs : []);
     }
     /**
      * Refuses a storage node create or edit that sets another node's address.

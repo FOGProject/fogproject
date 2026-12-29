@@ -33,9 +33,9 @@ if (!getenv('FOG_TEST_DSN')) {
 // rawRequestParam() reads filter_input(), which the CLI answers with null.
 require_once __DIR__ . '/lib/filter-input-fixture.php';
 [
-    'pdo' => $pdo, 'work' => $work, 'port' => $port, 't' => $t, 'disk' => $disk, 'mark' => $mark, 'text' => $text,
+    'pdo' => $pdo, 't' => $t,'disk' => $disk, 'mark' => $mark, 'text' => $text,
     'copied' => $copied, 'addPool' => $addPool, 'setNode' => $setNode, 'reset' => $reset, 'records' => $records,
-    'record' => $record, 'copy' => $copy, 'isClean' => $isClean, 'pass' => $pass, 'delete' => $delete, 'logged' => $logged
+    'record' => $record, 'copy' => $copy, 'isClean' => $isClean
 ] = require __DIR__ . '/lib/store-pass-rig.php';
 
 use FOG\Items\User;
@@ -227,6 +227,31 @@ $copy('apart', OTHER . "\n");
 $is('a copy with an ID on no record', ['secondary New', 'FOG gives it an ID in the next pass.', false], $states()['apart']);
 $start();
 $is('no ID, no record', ['secondary New', 'FOG gives it an ID in the next pass.', false], $states()['apart']);
+$is('and no probe file is left', true, $isClean());
+chmod("$disk/apart", 0500);
+clearstatcache();
+$t->check('control: the user of this test cannot write in a folder with the mode 0500, so it is not root', !is_writable("$disk/apart"));
+$is('no ID, no record, and no right to write', ['danger No ID', 'FOG cannot write .fog-store-id. Check the rights, and that it is no folder.', false], $states()['apart']);
+chmod("$disk/apart", 0700);
+// A call that hangs says nothing about the rights.
+$said = [];
+$at = 0;
+do {
+    $start();
+    $request();
+    $calls = 0;
+    $hasRun = false;
+    StoreIdSsh::$onCall = static function () use ($at, &$calls, &$hasRun): ?string {
+        $isNow = $calls++ === $at;
+        $hasRun = $hasRun || $isNow;
+        return $isNow ? 'hangs' : null;
+    };
+    $said[] = implode(' ', StoreStates::listing(3)[0]['texts']);
+    $at++;
+} while ($hasRun && $at < 50);
+StoreIdSsh::$onCall = null;
+$is("each of $at calls hangs: never that FOG cannot write", [], preg_grep('/cannot write/', $said));
+$t->check('and the run with no fault says new', $at > 5 && $at < 50 && 'FOG gives it an ID in the next pass.' === end($said));
 $start();
 $setNode(1, 'ngmFTPPath', "$disk/nas/dev");
 $record(1, 'nas/dev', OLD);
@@ -242,32 +267,6 @@ FogTestHarness::setStatic(StoreStates::class, '_seconds', 0);
 $is('no time left: not checked', ['secondary Not checked', 'The other folders took too long, so FOG did not read this one. Refresh the list to read it.', false], $states()['apart']);
 $is('and nothing is asked', [], StoreIdSsh::$greetings);
 FogTestHarness::setStatic(StoreStates::class, '_seconds', 30);
-
-// The real wait: a node that takes the connection and says nothing.
-$start();
-$addPool(3, 'nas');
-[$frozen, $pid] = storeSshdSecond();
-$setNode(3, 'ngmSshPort', $frozen);
-storeSshdFreeze($pid);
-$since = hrtime(true);
-$got = $states();
-$seconds = (hrtime(true) - $since) / 1e9;
-posix_kill($pid, SIGCONT);
-$hung = ['secondary Not checked', 'This folder or its storage node does not answer in time. Check its disk, its network share and the SSH server of the node.', false];
-$is('a node that says nothing', ['apart' => $hung, 'nas' => $hung], $got);
-$t->check(sprintf('after the limit of 10 seconds, once for the node (%.1f)', $seconds), $seconds >= 9 && $seconds < 15);
-$start();
-$addPool(3, 'nas');
-// On an ext-ssh2 that has no limit of its own.
-StoreIdSsh::$isOld = true;
-storeSshdDead("$disk/apart");
-$since = hrtime(true);
-$got = $states();
-$seconds = (hrtime(true) - $since) / 1e9;
-storeSshdDead();
-StoreIdSsh::$isOld = false;
-$is('a dead folder, and the other folder of the node', [$hung, 'secondary New'], [$got['apart'], $got['nas'][0]]);
-$t->check(sprintf('after the limit of 10 seconds (%.1f)', $seconds), $seconds >= 9 && $seconds < 15);
 
 // ---- the same ID in another storage group ------------------------------------------------
 $same = 'The image store mount/images of the storage node node2 in the storage group g2 has the same ID.';
@@ -285,12 +284,18 @@ $pair = static function (string $folder) use ($start, $mark, $copy, $record, $se
     $setNode(3, 'ngmFTPPath', "$disk/$folder");
 };
 $pair('nas/images');
-$is('one folder in two groups: a line below the badge', ['success OK', "$same $one", false], $states()['nas/images']);
+$is('one folder in two groups: an amber badge and a line below it', ['warning Shared by two groups', "$same $one", false], $states()['nas/images']);
 $is('no probe file is left', true, $isClean());
 $setNode(2, 'ngmGroupID', 3);
-$is('control: in one group there is no line', '', $states()['nas/images'][1]);
+$is('control: in one group the badge is green, with no line', ['success OK', '', false], $states()['nas/images']);
+$pair('nas/images');
+unlink("$disk/nas/images/.fog-store-id.copy");
+$is('one folder in two groups, and a warning of its own: that badge stays', ['warning No second copy', "$noCopy $same $one", false], $states()['nas/images']);
+$pair('nas/images');
+$setNode(2, 'ngmFTPPath', "$disk/apart");
+$is('the other node left the folder, and its record is still there: no line', ['success OK', '', false], $states()['nas/images']);
 $pair('apart');
-$is('a copy: both show the ID now', "$same $two", $states()['apart'][1]);
+$is('a copy: both show the ID now', ['success OK', "$same $two", false], $states()['apart']);
 unlink("$disk/nas/images/.fog-store-id");
 $is('the other folder shows no ID now: nobody can tell', "$same $unknown", $states()['apart'][1]);
 $pair('apart');

@@ -87,10 +87,14 @@ final class StoreClash extends FOGBase
      * @param int   $nodeID   the node, 0 for a new one
      * @param array $settings the values that will be saved, of FIELDS. One that
      *                        is not there keeps the stored value
+     * @param int[] $together the nodes that move to the storage group of this one
+     *                        in the same request. The groups are compared as they
+     *                        are after the whole move. The kept answer does not
+     *                        name them, so the save of each node finds it
      *
      * @return string|null the text for the user, null for no refusal
      */
-    public static function refusal(int $nodeID, array $settings): ?string
+    public static function refusal(int $nodeID, array $settings, array $together = []): ?string
     {
         if (!self::_isOn()) {
             return null;
@@ -113,7 +117,7 @@ final class StoreClash extends FOGBase
         ) {
             return null;
         }
-        return self::_kept(['node', $nodeID, $after], static function () use ($nodeID, $before, $after): ?string {
+        return self::_kept(['node', $nodeID, $after], static function () use ($nodeID, $before, $after, $together): ?string {
             $roots = StoreNodes::roots()[$nodeID] ?? [];
             // StoragePaths::syncLegacyDefault() moves the record of the old
             // folder with the node.
@@ -121,7 +125,8 @@ final class StoreClash extends FOGBase
             if ('' !== $after['ftppath']) {
                 $roots = [$after['ftppath'] => $after['ftppath']] + $roots;
             }
-            return self::_find($nodeID, $roots, [$nodeID => $after['storagegroupID']], self::_sessions($after));
+            $changes = array_fill_keys(array_merge([$nodeID], $together), $after['storagegroupID']);
+            return self::_find($nodeID, $roots, $changes, self::_sessions($after));
         });
     }
 
@@ -266,6 +271,10 @@ final class StoreClash extends FOGBase
                 // A pair that shared this store before is no result of this
                 // change, and it must not block a new address.
                 if (!isset($apart[$other]) || ($hadIt && $before[$other] !== ($before[$nodeID] ?? null))) {
+                    continue;
+                }
+                // The other node does not use this folder any more.
+                if (!StoreNodes::isRoot($other, $place['path'])) {
                     continue;
                 }
                 if (hrtime(true) >= $end) {

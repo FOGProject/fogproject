@@ -441,10 +441,10 @@
 2 2 storagenode-listing-names.test.php
 0 4 storagenode-pin-read-db.test.php
 0 8 storagenode-shares-page-db.test.php
-0 95 storagenode-stores-page-db.test.php
-0 35 store-clash-db.test.php
+0 75 storagenode-stores-page-db.test.php
+0 13 store-clash-db.test.php
 0 165 store-fault-db.test.php
-0 109 store-hang-db.test.php
+0 151 store-hang-db.test.php
 0 2 store-id-db.test.php
 0 44 store-id-pass-db.test.php
 1 1 store-id.test.php
