@@ -29,7 +29,7 @@ $cases = [
     ['triplet fields must fit the fwupd 32-bit layout', '0.256.52', $report('16777268', 'number', 'uefi_capsule'), false],
 ];
 foreach ($cases as [$name, $target, $reported, $expected]) {
-    if ($matches->invoke(null, $target, $reported, '') !== $expected) {
+    if ($matches->invoke(null, $target, $reported, 'triplet') !== $expected) {
         fwrite(STDERR, "FAIL: $name\n");
         exit(1);
     }
@@ -76,11 +76,17 @@ foreach ($formats as $format => [$raw, $target, $neighbor]) {
         $expect("$format: stored as $wrong, $raw is not $target", false, $target, (string)$raw, $wrong);
     }
     $expect("$format: stored as an unlisted format, $raw is not $target", false, $target, (string)$raw, 'later-format');
-    // With no usable format only the triplet layout is read, as before.
+    // With no usable format the number has no known meaning.
     foreach (['', 'number', 'plain', 'unknown'] as $none) {
-        $expect("$format: stored as '$none'", $format === 'triplet', $target, (string)$raw, $none);
+        $expect("$format: stored as '$none', $raw is not $target", false, $target, (string)$raw, $none);
     }
 }
+// 17760258 is 1.15.2 as a triplet and 15.0.2 as a dell-bios version. So it
+// proves an update to 1.15.2 only when the stored format is triplet.
+foreach (['triplet' => true, 'dell-bios' => false, '' => false, 'number' => false] as $format => $same) {
+    $expect("17760258 stored as '$format' for the target 1.15.2", $same, '1.15.2', '17760258', $format);
+}
+$expect('17760258 stored as dell-bios is 15.0.2', true, '15.0.2', '17760258', 'dell-bios');
 if ($failed) {
     fwrite(STDERR, "$failed stored format checks failed\n");
     exit(1);
@@ -99,7 +105,7 @@ if (isset($argv[1])) {
     if (!is_array($rows) || count($rows) !== 1
         || $rows[0]['version'] !== '65588'
         || $rows[0]['versionFormat'] !== 'number'
-        || $matches->invoke(null, $fixture['approvedTarget'], $rows[0], '') !== true
+        || $matches->invoke(null, $fixture['approvedTarget'], $rows[0], 'triplet') !== true
     ) {
         throw new \RuntimeException('The recorded physical readback did not match the approved target');
     }

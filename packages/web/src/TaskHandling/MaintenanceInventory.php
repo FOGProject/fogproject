@@ -412,7 +412,9 @@ final class MaintenanceInventory extends FOGBase
     /**
      * fwupd reports a UEFI version as its raw 32-bit number after the reboot,
      * because the verification boot loads no metadata. $format is the version
-     * format of the device in the metadata scan before the write.
+     * format of the device in the metadata scan before the write. Without a
+     * format that rawVersionText() knows, a raw number never matches: one
+     * number is a different version in each format.
      */
     private static function matchesGrantedVersion(string $target, array $reported, string $format): bool
     {
@@ -425,22 +427,9 @@ final class MaintenanceInventory extends FOGBase
         ) {
             return false;
         }
-        if (!in_array($format, ['', 'number', 'plain', 'unknown'], true)) {
-            $raw = (int)$observed;
-            return $raw <= 0xffffffff && (string)$raw === $observed
-                && self::rawVersionText($raw, $format) === $target;
-        }
-        // No usable format is stored, so only a triplet target is compared.
-        if (!preg_match('/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,5})$/D', $target, $parts)) {
-            return false;
-        }
-        $major = (int)$parts[1];
-        $minor = (int)$parts[2];
-        $patch = (int)$parts[3];
-        if ($major > 255 || $minor > 255 || $patch > 65535) {
-            return false;
-        }
-        return $observed === (string)(($major << 24) | ($minor << 16) | $patch);
+        $raw = (int)$observed;
+        return $raw <= 0xffffffff && (string)$raw === $observed
+            && self::rawVersionText($raw, $format) === $target;
     }
 
     /** The text fwupd shows for a raw number, or null for a format it cannot convert. */
