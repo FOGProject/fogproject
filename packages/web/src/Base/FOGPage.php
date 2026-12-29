@@ -6162,6 +6162,16 @@ abstract class FOGPage extends FOGBase
         return count($names) > 0 ? $names[0] : $id;
     }
     /**
+     * Empties the id/name lookup maps. They hold what one user sees, and a
+     * background service acts for more than one user (#3089).
+     *
+     * @return void
+     */
+    public static function forgetAssociationMaps(): void
+    {
+        self::$associationMaps = [];
+    }
+    /**
      * Builds (and caches) the id/name lookup maps for a class.
      *
      * @param string $class     the class to look up

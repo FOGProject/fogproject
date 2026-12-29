@@ -61,9 +61,11 @@ $pdo->exec(
     . " ('synthetic-client', 'test-hash', 1, 'fixture', '[]')"
 );
 $pdo->exec(
-    "INSERT INTO remoteServers (rsName, rsURL, rsPin, rsPendingPin, rsTokenCipher, rsPeerApprovalPull, rsPeerApprovalTokenID) VALUES"
-    . " ('peer', 'https://peer.example.test', 'fixture-pin', 'pending-pin', 'fixture-cipher', 1, 1)"
+    "INSERT INTO remoteServers (rsName, rsURL, rsPin, rsPendingPin, rsTokenCipher, rsPeerApprovalPull, rsPeerApprovalTokenID,"
+    . ' rsPullAll, rsPullAllUser, rsPullAllError) VALUES'
+    . " ('peer', 'https://peer.example.test', 'fixture-pin', 'pending-pin', 'fixture-cipher', 1, 1, 1, 1, 'the refusal')"
 );
+$pdo->exec("INSERT INTO remoteImageOffers VALUES (1, 7, ''), (1, 8, 'An image named x exists already.')");
 $pdo->exec("INSERT INTO remoteImages (riRemoteServerID, riRemoteImageID, riLocalImageID, riAuto, riPullRequested)"
     . " VALUES (1, 7, 9, 1, 1)");
 $pdo->exec("INSERT INTO remoteApplyPeers (rapServerID, rapRemoteID) VALUES ('" . str_repeat('c', 32) . "', 1)");
@@ -72,7 +74,7 @@ $pdo->exec("INSERT INTO remoteApplySchedules (rasRemoteID,rasEnabled) VALUES (1,
 
 $checksums = static function () use ($pdo): array {
     return $pdo->query(
-        'CHECKSUM TABLE peerExportIdentity, hosts, `groups`, deletedObjects, remoteServers, remoteImages,'
+        'CHECKSUM TABLE peerExportIdentity, hosts, `groups`, deletedObjects, remoteServers, remoteImages, remoteImageOffers,'
         . ' remoteApplyPeers, remoteApplyObjects, remoteApplySchedules,'
         . ' apiTokens, oauthClients, users, globalSettings'
     )->fetchAll(\PDO::FETCH_KEY_PAIR);
@@ -117,6 +119,11 @@ $t->check('the copied pairing has no confirmed pin, credential, or automatic pul
     1 === (int)$pdo->query("SELECT COUNT(*) FROM remoteServers WHERE rsEnabled = 0 AND rsPin = ''"
         . " AND rsPendingPin = '' AND rsTokenCipher IS NULL AND rsPeerApprovalPull = 0 AND rsPeerApprovalTokenID IS NULL")->fetchColumn()
     && 1 === (int)$pdo->query('SELECT COUNT(*) FROM remoteImages WHERE riAuto = 0 AND riPullRequested = 0 AND riWasEnabled = 1')->fetchColumn());
+$t->check('the copied pairing does not pull all images and names no user for it',
+    ['rsPullAll' => 0, 'rsPullAllUser' => 0, 'rsPullAllError' => '']
+        == $pdo->query('SELECT rsPullAll, rsPullAllUser, rsPullAllError FROM remoteServers')->fetch(\PDO::FETCH_ASSOC));
+$t->check('the handled images stay handled, and the reasons for another user are gone',
+    [7] == $pdo->query('SELECT rioRemoteImageID FROM remoteImageOffers')->fetchAll(\PDO::FETCH_COLUMN));
 $t->check('the clone holds no server ID and no binding of a peer',
     0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplyPeers')->fetchColumn()
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplyObjects')->fetchColumn());

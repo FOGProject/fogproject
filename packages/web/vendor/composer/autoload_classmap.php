@@ -613,6 +613,7 @@ return array(
     'FOG\\Service\\RemoteApply' => $baseDir . '/src/Service/RemoteApply.php',
     'FOG\\Service\\RemoteApplySchedule' => $baseDir . '/src/Service/RemoteApplySchedule.php',
     'FOG\\Service\\RemoteHostSnapinApply' => $baseDir . '/src/Service/RemoteHostSnapinApply.php',
+    'FOG\\Service\\RemoteImagePick' => $baseDir . '/src/Service/RemoteImagePick.php',
     'FOG\\Service\\RemotePull' => $baseDir . '/src/Service/RemotePull.php',
     'FOG\\Service\\RemoteSnapinPick' => $baseDir . '/src/Service/RemoteSnapinPick.php',
     'FOG\\Service\\RemoteSnapinSource' => $baseDir . '/src/Service/RemoteSnapinSource.php',
