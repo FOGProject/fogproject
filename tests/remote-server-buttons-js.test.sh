@@ -57,12 +57,13 @@ function check(name, cond, got) {
 const texts = {
   'edit': 'Edit', 'test': 'Test', 'delete-server': 'Delete server', 'pull-firmware': 'Pull firmware cache',
   'show-images': 'Show source images', 'show-groups': 'Show source groups', 'show-snapins': 'Show source snapins',
+  'show-printers': 'Show source printers', 'hide-printers': 'Hide source printers',
   'hide-images': 'Hide source images', 'hide-groups': 'Hide source groups', 'hide-snapins': 'Hide source snapins',
   'apply-host-snapins': 'Apply host Snapin assignments', 'confirm-pin': 'Confirm pin',
   'confirm-new-pin': 'Confirm new pin', 'save-token': 'Save token and test', 'toggle-menu': 'Toggle Dropdown',
   'states': JSON.stringify({pinNew: 'n', pinChanged: 'c', needsToken: 't', ready: 'r'})
 };
-const all = ['edit', 'delete', 'pick-snapin', 'apply-host-snapins'];
+const all = ['edit', 'delete', 'pick-snapin', 'map-printer', 'apply-host-snapins'];
 
 // One page with one card. may: the rights the page gives. server: over a ready one.
 function open(may, server) {
@@ -115,13 +116,15 @@ const show = 'right primary Show source images > Show source groups';
 
 // ---- What the card shows. On the right, the first in the markup is the rightmost.
 drawn('a ready server with all rights: four buttons and three menus', all, {},
-  left + ' | ' + show + ', Show source snapins | right secondary Pull firmware cache > Apply host Snapin assignments');
+  left + ' | ' + show + ', Show source snapins, Show source printers | right secondary Pull firmware cache > Apply host Snapin assignments');
 drawn('no edit right: Test is a plain button', ['delete', 'pick-snapin'], {canPullFirmware: false},
   'left danger Delete server | left secondary Test | ' + show + ', Show source snapins');
 drawn('no right to pull a snapin: Show source snapins is not in the menu', ['edit', 'delete', 'apply-host-snapins'], {},
   left + ' | ' + show + ' | right secondary Pull firmware cache > Apply host Snapin assignments');
+drawn('no right to map a printer: Show source printers is not in the menu', ['edit', 'delete', 'pick-snapin'], {canPullFirmware: false},
+  left + ' | ' + show + ', Show source snapins');
 drawn('no Pull firmware cache: Apply host Snapin assignments is a plain button', all, {canPullFirmware: false},
-  left + ' | ' + show + ', Show source snapins | right secondary Apply host Snapin assignments');
+  left + ' | ' + show + ', Show source snapins, Show source printers | right secondary Apply host Snapin assignments');
 drawn('no Apply host Snapin assignments: Pull firmware cache is a plain button', ['edit', 'delete', 'pick-snapin'], {},
   left + ' | ' + show + ', Show source snapins | right secondary Pull firmware cache');
 drawn('no delete right: Edit is the first on the left', ['edit'], {canPullFirmware: false},
@@ -145,12 +148,13 @@ check('the handler class is the last class', $('.card-footer button').not(arrows
 // ---- Each action runs, from the button or from the menu.
 const last = calls => calls[calls.length - 1] || {url: ''};
 for (const [handler, sub] of [['show-images', 'getRemoteImages'], ['show-groups', 'getRemoteGroups'],
-  ['show-snapins', 'getRemoteSnapins']]) {
+  ['show-snapins', 'getRemoteSnapins'], ['show-printers', 'getRemotePrinters']]) {
   page.btn(handler).trigger('click');
   check(handler + ' asks the source', last(page.gets).url.includes('sub=' + sub + '&id=7'), last(page.gets).url);
 }
 for (const [kind, sub, answer] of [['images', 'getRemoteImages', {data: []}], ['groups', 'getRemoteGroups', {data: [], sites: []}],
-  ['snapins', 'getRemoteSnapins', {data: [], next: null, picks: [], groups: []}]]) {
+  ['snapins', 'getRemoteSnapins', {data: [], next: null, picks: [], groups: []}],
+  ['printers', 'getRemotePrinters', {data: [], next: null, local: []}]]) {
   const name = texts['show-' + kind], text = () => page.btn('show-' + kind).text();
   page.gets.find(g => g.url.includes('sub=' + sub)).success(answer);
   check(name + ' shows its list', $('.remoteserver-' + kind + ' table[id]').length === 1);

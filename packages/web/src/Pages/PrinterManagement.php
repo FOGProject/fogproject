@@ -135,15 +135,9 @@ class PrinterManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        $printerTypes = [
-            'Local' => _('TCP/IP Port Printer'),
-            'iPrint' => _('iPrint Printer'),
-            'Network' => _('Network Printer'),
-            'Cups' => _('CUPS Printer'),
-        ];
         $printerSel = self::selectForm(
             'printertype',
-            $printerTypes,
+            Printer::typeNames(),
             $config,
             true,
             '',
@@ -497,46 +491,6 @@ class PrinterManagement extends FOGPage
             . '</div>';
     }
     /**
-     * Normalizes a submitted printer type to its canonical form, rejecting
-     * anything the model does not accept.
-     *
-     * @param string $config the raw submitted printertype
-     *
-     * @throws \Exception when the type is empty or unknown
-     *
-     * @return string the canonical type (Local|Cups|iPrint|Network)
-     */
-    private function _normalizePrinterType($config)
-    {
-        switch (strtolower((string)$config)) {
-            case 'local':
-                return 'Local';
-            case 'cups':
-                return 'Cups';
-            case 'iprint':
-                return 'iPrint';
-            case 'network':
-                return 'Network';
-        }
-        throw new \Exception(_('Please select a valid printer type.'));
-    }
-    /**
-     * Applies the default RAW port (9100) for port-based printer types when
-     * the port was left blank.
-     *
-     * @param string $printertype the canonical printer type
-     * @param string $port        the submitted port value
-     *
-     * @return string the port to store
-     */
-    private function _defaultPrinterPort($printertype, $port)
-    {
-        if ($port === '' && in_array($printertype, ['Local', 'iPrint'], true)) {
-            return '9100';
-        }
-        return $port;
-    }
-    /**
      * Forms for creating a new printer.
      *
      * @return void
@@ -662,8 +616,8 @@ class PrinterManagement extends FOGPage
                         _('A printer already exists with this name!')
                     );
                 }
-                $printertype = $this->_normalizePrinterType($config);
-                $port = $this->_defaultPrinterPort($printertype, $port);
+                $printertype = Printer::normalizeType((string)$config);
+                $port = Printer::defaultPort($printertype, $port);
                 if ($printertype === 'Local' && $ip === '') {
                     throw new \Exception(
                         _('A TCP/IP port printer requires an IP address or hostname.')
@@ -842,8 +796,8 @@ class PrinterManagement extends FOGPage
                 _('A printer already exists with this name!')
             );
         }
-        $printertype = $this->_normalizePrinterType($config);
-        $port = $this->_defaultPrinterPort($printertype, $port);
+        $printertype = Printer::normalizeType((string)$config);
+        $port = Printer::defaultPort($printertype, $port);
         if ($printertype === 'Local' && $ip === '') {
             throw new \Exception(
                 _('A TCP/IP port printer requires an IP address or hostname.')

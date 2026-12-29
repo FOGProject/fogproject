@@ -2053,6 +2053,7 @@ class Route extends FOGBase
         // $validClasses. Both handlers answer 404 unless the request is on
         // /api/v1, so the frozen unversioned answers do not change.
         self::_registerRoute($r, 'GET', '/snapintransfer', [__CLASS__, 'snapinTransferList'], 'snapintransferlist');
+        self::_registerRoute($r, 'GET', '/printercatalog', [__CLASS__, 'printerCatalogList'], 'printercataloglist');
         self::_registerRoute($r, 'POST', '/snapintransfer/[i:id]', [__CLASS__, 'snapinTransferGrant'], 'snapintransfergrant');
         self::_registerRoute($r, 'GET', '/imagetransfer', [__CLASS__, 'imageTransferList'], 'imagetransferlist');
         self::_registerRoute($r, 'POST', '/imagetransfer/[i:id]', [__CLASS__, 'imageTransferGrant'], 'imagetransfergrant');
@@ -3618,6 +3619,14 @@ class Route extends FOGBase
     public static function snapinTransferList()
     {
         $body = self::_handle([RouteSnapinTransfer::class, 'catalog']);
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+
+    /** @return void */
+    public static function printerCatalogList()
+    {
+        $body = self::_handle([RoutePrinterCatalog::class, 'catalog']);
+        header('Cache-Control: no-store');
         self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
 

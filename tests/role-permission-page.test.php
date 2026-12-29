@@ -210,7 +210,7 @@ $wantGroups = [
     'Imaging' => ['image', 'postdownload', 'fossecret', 'ipxe', 'winpe', 'bootpin'],
     'Infrastructure' => [
         'storagegroup', 'storagenode', 'nodeshare', 'syncpath',
-        'remoteserver', 'imagetransfer', 'snapintransfer', 'agentpeer', 'network'
+        'remoteserver', 'imagetransfer', 'snapintransfer', 'printercatalog', 'agentpeer', 'network'
     ],
     'Agent' => ['service', 'module', 'bundle', 'software', 'snapin', 'printer', 'agent'],
     'Reports' => ['report', 'firmware', 'activity', 'audit', 'logviewer', 'agentactivity', 'usertracking'],
@@ -303,6 +303,7 @@ $oldHelp = [
     'remoteserver' => 'pull image bytes from another FOG server',
     'imagetransfer' => 'pull image bytes to an independent FOG server',
     'snapintransfer' => 'pull snapin bytes to an independent FOG server',
+    'printercatalog' => 'list printer names and types for an independent FOG server',
     'firmware' => 'one approval flashes the whole fleet',
     'bootpin' => 'read an issued PIN again',
     'plugin' => 'uploading a plugin needs full access',

@@ -46,7 +46,7 @@ async function open(root, jsdom, html, servers, answers) {
   const run = file => w.eval(fs.readFileSync(path.join(root, 'packages/web/management/js', file), 'utf8'));
   ['jquery.min.js', 'bootstrap5.bundle.min.js', 'moment.min.js', 'datatables.min.js', 'dataTables.dateTime.min.js',
     'fog/fog.conditional.fields.js', 'fog/fog.common.js'].forEach(run);
-  const $ = w.$, page = {w, $, errors, sent: [], reads: [], toasts: [], prefs: [], holdPrefs: false, confirms: 0};
+  const $ = w.$, page = {w, $, errors, sent: [], reads: [], toasts: [], prefs: [], holdPrefs: false, confirms: 0, forms: []};
   page.servers = servers;
   page.answers = Object.assign({
     getRemoteServerList: () => ({data: page.servers.map(server =>
@@ -66,7 +66,16 @@ async function open(root, jsdom, html, servers, answers) {
         reply: (status, body) => complete(status, 'x', {text: JSON.stringify(body)}, 'Content-Type: application/json'),
         drop: () => complete(0, 'error', {}, '')
       };
-      if (query.get('node') !== 'remoteserver' || !/^(get|pick|unlink|accept|set|pull|test|add|edit|delete)/i.test(sub)) {
+      // The create form of the printer page (#3089): page.printerForm, or it waits.
+      if (query.get('node') === 'printer' && sub === 'addModal') {
+        one.html = form => complete(form ? 200 : 500, 'x', {text: form}, 'Content-Type: text/html');
+        page.forms.push(one);
+        if (page.printerForm) {
+          one.html(page.printerForm);
+        }
+        return;
+      }
+      if (query.get('node') !== 'remoteserver' || !/^(get|pick|unlink|accept|set|pull|test|add|edit|delete|map)/i.test(sub)) {
         page.prefs.push(one);
         if (!page.holdPrefs) {
           one.reply(200, {});
