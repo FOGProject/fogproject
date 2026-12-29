@@ -2395,7 +2395,7 @@ abstract class FOGBase
      */
     protected static function formatByteSize($size)
     {
-        $units = ['iB', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB', 'ZiB', 'YiB'];
+        $units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB', 'ZiB', 'YiB'];
         $size = (float)$size;
         if ($size <= 0) {
             return sprintf('%3.2f %s', 0, $units[0]);
