@@ -64,9 +64,8 @@ log=/var/log/fogcustom/fogimagesize.log dev=/dev/tty3 zzz=3600
   [set Image#32 srvsize=11]
   [save Image#32]
    * Trying image size for: item33, ID: 33
-   * Getting image size for: item33.
-   | Size: 11
-  [set Image#33 srvsize=11]
+  | item33: Path is unavailable
+  [set Image#33 srvsize=0]
   [save Image#33]
    * Trying image size for: item34, ID: 34
   | item34: Path is unavailable
