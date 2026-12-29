@@ -54,9 +54,9 @@ class SnapinTask extends FOGController
      * The grid list query, with the host joined in through the job.
      *
      * Same reason as TaskLog's, which carries the full explanation: the
-     * group page's Snapin History tab groups by host, RowGroup needs the
-     * grouped column to be the primary sort, and without a host name in the
-     * query the only thing to sort on is an id.
+     * group page's Snapin History tab sorts by host first, so that the rows
+     * of one host stay together, and without a host name in the query the
+     * only thing to sort on is an id.
      *
      * Two hops, because a snapin task holds no host of its own -- it points
      * at the job, and the job points at the host. That is the same route the

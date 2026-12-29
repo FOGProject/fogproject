@@ -204,6 +204,10 @@ if ($t->check('the Log Viewer finds a log by its setting', $found)) {
 $direct = [];
 foreach (glob($web . 'Service/*.php') as $file) {
     $src = (string)file_get_contents($file);
+    // Not a service: its own private $log is not FOGService::$log.
+    if (1 === preg_match('/^\s*private static \$log;/m', $src)) {
+        $src = preg_replace('/self::\$log\s*=/', '', $src);
+    }
     preg_match_all('/(?:static|self)::\$log\s*=\s*([^;]*);/', $src, $m);
     foreach ($m[1] as $value) {
         if (0 !== strpos($value, 'self::serviceLogFile(')) {

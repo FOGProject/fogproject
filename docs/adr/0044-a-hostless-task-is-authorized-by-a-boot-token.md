@@ -4,6 +4,48 @@
 
 accepted
 
+## Amended 2026-12-26 — a WIM deploy can be hostless too
+
+Until now a hostless Task was always a FOS task, and a WIM image needed a
+registered host. The FOG WinPE script got a host key before it got its Task,
+and a computer with no host record has no key. #3880 gave the script a way to
+use the boot token, and #3576 starts the deploy. A login or a boot PIN at the
+boot menu now makes a hostless Task for a WIM image, with the properties below.
+
+**Only the plain unicast deploy is allowed, and only when the Task is made.**
+`ImagingEngine::taskRefusal()` accepts the boot token in place of a registered
+host for a new Task of type Deploy. A computer with no host record still cannot
+capture a WIM image, join a multicast of one, run a debug deploy of one, or
+deploy one by its hardware model. An edit of a stored hostless Task cannot make
+it a WIM Task, and it cannot change the image of a WIM Task. The read token that
+the Task gave out would open the new image.
+
+**The token goes to WinPE in `fog.ini`, not on a kernel line.** WinPE has no
+kernel line that the script can read. iPXE posts the token to
+`service/winpe/config.php` with a `##params` list, and that file returns it as
+the last line of `fog.ini`. The token is in no URL, so it is in no access log.
+
+**Without a saved token the deploy is refused.** This is the opposite of the
+rule for FOS in the last paragraph of the decision. FOS has its image, storage
+and disk on the kernel line, so it images with no token. The script gets all of
+that from the Task, and the token is the only way to the Task. A boot with no
+token could only fail in WinPE, after a long start.
+
+**`service/winpe/taskinfo.php` trades the token for the Task while it is
+Queued.** The token and a MAC of the request must match, as on every FOS
+endpoint. The reply has the values of that one deploy and one read token for its
+image on its node. After the check-in the endpoint answers no more, so a boot
+token that leaks from a running deploy gets no read token.
+
+**The deploy starts on the main server.** A storage node writes nothing, and its
+operation `bootToken` refuses a WIM image. A node key can therefore not make
+such a Task.
+
+**The Task has the MAC of the card that booted.** A hostless FOS Task has the
+first MAC that the iPXE menu sent, or the MAC in the record of a pending host.
+WinPE does not send a card with no cable, so that MAC would not match when its
+card has none.
+
 ## Context
 
 Forum 18086 reported that a deploy to an unregistered host leaves no useful
@@ -45,7 +87,7 @@ with no host.** The Task has these properties:
   start also means `maxClients` now applies to unregistered deploys. That is a
   visible change.
 - A pending host is treated as an unregistered host. It gets the same hostless
-  Task and `capone=1`.
+  Task and `hostless=1` (named `capone=1` until 1.9, #3584).
 
 **The raw token is `bin2hex(random_bytes(32))`: 64 hex characters.** The
 server stores only the hash. It puts the raw token on the kernel line as
@@ -61,6 +103,8 @@ check-in, progress, completion, error, and blame. When a request carries a
   request.
 - It uses that Task if it finds one. The host in the request is a new, invalid
   `Host`.
+- Else it looks for the firmware Task of a temporary host, with the same token
+  and MAC, and that host stays the host of the request.
 - It refuses the request, with the answer for "no active task", if the
   `fogtoken` is a token (64 hex characters) and that lookup finds no Task or
   fails. The deploy of the token can have ended (#3877). Its Task can also be
@@ -69,9 +113,9 @@ check-in, progress, completion, error, and blame. When a request carries a
   act on the Task of its host.
 - It runs the normal host flow, unchanged, if the `fogtoken` is not a token.
 
-A registered host sends no token in a normal deploy. `falseTasking()` is the one
-place that writes `fogtoken=` on a kernel line, and it runs only for an
-unregistered or a pending host. A computer that is registered or approved while
+A registered host sends no token. Only a deploy of an unregistered or a pending
+host (`falseTasking()`, `_printHostlessArchive()`) and the firmware Task of a
+temporary host write `fogtoken=` on a kernel line. A computer that is registered or approved while
 its hostless deploy runs still reports to that deploy: the lookup of an active
 Task comes first.
 

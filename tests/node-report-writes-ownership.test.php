@@ -173,9 +173,10 @@ foreach (['demote' => [], 'clearRequested' => ['passStart' => '2099-01-01 00:00:
     $r = wrOne('A', ['op' => 'verify', 'kind' => $kind, 'image' => 10, 'node' => 3] + $more);
     $t->check("verify $kind of a member of the mastered group is refused", false === $r['ok'] && 3 === $req3());
 }
-// The marks of the replicator, for a copy it changes: a member of the mastered
-// group, or the master of another group of the image.
-foreach (['due' => [], 'repairing' => ['generation' => 1]] as $kind => $more) {
+// The marks of the replicator, for a copy it changes or may not change: a
+// member of the mastered group, or the master of another group of the image.
+$refusedOp = ['reason' => 'deleted'];
+foreach (['due' => [], 'repairing' => ['generation' => 1], 'refused' => $refusedOp] as $kind => $more) {
     $mark = static function (string $who, int $image, int $node) use ($kind, $more) {
         return wrOne($who, ['op' => 'verify', 'kind' => $kind, 'image' => $image, 'node' => $node] + $more)['ok'];
     };
@@ -192,6 +193,121 @@ foreach (['due' => [], 'repairing' => ['generation' => 1]] as $kind => $more) {
         $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = $off");
     }
 }
+// A copy that a node does not get, and that nothing stops any more (#3834).
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` IN (11, 12)');
+$state = static function (int $image, int $node) use ($pdo) {
+    return $pdo->query(
+        'SELECT CONCAT_WS("|", `ivState`, `ivMessage`, `ivGeneration`, IFNULL(`ivFailures`, "none")) FROM `imageVerifications`'
+        . " WHERE `ivImageID` = $image AND `ivNodeID` = $node"
+    )->fetchColumn();
+};
+$mark = static function (string $who, string $kind, int $node, array $more = []) {
+    return wrOne($who, ['op' => 'verify', 'kind' => $kind, 'image' => 12, 'node' => $node] + $more)['ok'];
+};
+// The text is of the main server: it names the path of the image itself.
+$why = static function (string $code) use ($pdo): string {
+    return 'failed|' . \FOG\Items\Image::refusalText($code, (string)wrVal($pdo, 'SELECT `imagePath` FROM `images` WHERE `imageID` = 12')) . '|1|[]';
+};
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 1 WHERE `imageID` = 12');
+$mark('A', 'refused', 3, $refusedOp);
+$t->check(
+    'verify refused stores Failed, the reason and an empty list of problems (' . $state(12, 3) . ')',
+    $why('deleted') === $state(12, 3) && false !== strpos($why('deleted'), 'An image in Recently Deleted still has its files in the folder ')
+);
+foreach ([
+    'no reason' => [],
+    'an unknown reason' => ['reason' => 'why'],
+    'a reason that is no text' => ['reason' => ['deleted']],
+    'a text' => ['reason' => 'deleted', 'message' => 'why'],
+    'a generation' => ['reason' => 'deleted', 'generation' => 1],
+    'the fields of an older node' => ['generation' => 1, 'message' => 'why'],
+    'an unknown field' => $refusedOp + ['state' => 'verified'],
+] as $what => $more) {
+    $t->check("verify refused with $what is refused", false === $mark('A', 'refused', 3, $more) && $why('deleted') === $state(12, 3));
+}
+// The main server decides: the word of a node does not make a copy that is
+// right Failed, which can stop the deploys from it.
+$pdo->exec("UPDATE `imageVerifications` SET `ivLastAttempt` = '2000-01-01 00:00:00' WHERE `ivImageID` = 12");
+$tried = static function () use ($pdo) {
+    return wrVal($pdo, 'SELECT `ivLastAttempt` FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = 3');
+};
+$t->check('the same refusal again writes nothing', true === $mark('A', 'refused', 3, $refusedOp) && '2000-01-01 00:00:00' === $tried());
+$mark('A', 'refused', 3, ['reason' => 'live']);
+$t->check('another reason is written', $why('live') === $state(12, 3) && '2000-01-01 00:00:00' !== $tried());
+foreach ([
+    'Verified' => ["`ivState` = 'verified', `ivGeneration` = 1", false],
+    'Pending on request, and Verified before' => ["`ivState` = 'pending', `ivGeneration` = 1, `ivRequested` = 1, `ivLastSuccessGeneration` = 1", false],
+    'Verified at an older generation' => ["`ivState` = 'verified', `ivGeneration` = 0", true],
+    'Verified, but due' => ["`ivState` = 'verified', `ivGeneration` = 1, `ivRequested` = 2", true],
+    'Failed in a check' => ["`ivState` = 'failed', `ivGeneration` = 1, `ivFailures` = '{\"count\":1,\"items\":[]}'", false],
+    'Failed in a check at an older generation' => ["`ivState` = 'failed', `ivGeneration` = 0, `ivFailures` = '{\"count\":1,\"items\":[]}'", true],
+] as $what => list($set, $writes)) {
+    $pdo->exec("UPDATE `imageVerifications` SET `ivMessage` = '', `ivFailures` = NULL, `ivRequested` = 0, $set WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
+    $before = $state(12, 3);
+    $mark('A', 'refused', 3, $refusedOp);
+    $t->check(
+        "verify refused of a copy that is $what: " . ($writes ? 'written' : 'the row stays') . ' (' . $state(12, 3) . ')',
+        ($writes ? $why('deleted') : $before) === $state(12, 3)
+    );
+}
+$pdo->exec("UPDATE `imageVerifications` SET `ivRequested` = 0 WHERE `ivImageID` = 12");
+$t->check('verify unrefused for a node of another key is refused', false === $mark('B', 'unrefused', 3) && $why('deleted') === $state(12, 3));
+$t->check('verify unrefused with an unknown field is refused', false === $mark('A', 'unrefused', 3, ['message' => 'x']) && $why('deleted') === $state(12, 3));
+$t->check('verify unrefused makes it Not Verified, without the reason', true === $mark('A', 'unrefused', 3) && 'notverified||1|none' === $state(12, 3));
+$t->check(
+    'and a check is due',
+    \FOG\Util\ImageIntegrity::DUE === (int)wrVal($pdo, 'SELECT `ivRequested` FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = 3')
+);
+foreach (['a check' => "'[{}]'", 'a pull that stopped' => 'NULL'] as $what => $failures) {
+    $pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'failed', `ivMessage` = 'x', `ivFailures` = $failures WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
+    $mark('A', 'unrefused', 3);
+    $t->check("verify unrefused leaves the result of $what", 0 === strpos((string)$state(12, 3), 'failed|x|1|'));
+}
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 12');
+// The newest copy of an image waits for a node, and does not any more (#4190).
+$waits = static function (int $image = 12) use ($pdo): array {
+    return $pdo->query(
+        "SELECT `icwNodeID`, `icwReason` FROM `imageCopyWaits` WHERE `icwImageID` = $image ORDER BY `icwNodeID`"
+    )->fetchAll(\PDO::FETCH_KEY_PAIR);
+};
+$reading = ['reason' => 'reading'];
+$t->check('verify waiting of a member of the mastered group works', true === $mark('A', 'waiting', 3, $reading) && [3 => 'reading'] === $waits());
+$t->check('verify waiting of the master of another group of the image works', true === $mark('A', 'waiting', 2, $reading) && [2 => 'reading', 3 => 'reading'] === $waits());
+$t->check('verify waiting of a plain member of that group is refused', false === $mark('A', 'waiting', 4, $reading) && !isset($waits()[4]));
+$t->check('verify unwaiting for a node of another key is refused', false === $mark('B', 'unwaiting', 3) && isset($waits()[3]));
+$t->check('verify unwaiting with an unknown field is refused', false === $mark('A', 'unwaiting', 3, $reading) && isset($waits()[3]));
+$t->check('verify unwaiting removes the row of that node only', true === $mark('A', 'unwaiting', 3) && [2 => 'reading'] === $waits());
+$t->check('verify waiting for a node of another key is refused', false === $mark('B', 'waiting', 3, $reading) && !isset($waits()[3]));
+$t->check(
+    'verify waiting is refused when no group of the key holds the image',
+    false === wrOne('A', ['op' => 'verify', 'kind' => 'waiting', 'image' => 11, 'node' => 2] + $reading)['ok'] && [] === $waits(11)
+);
+foreach ([
+    'no reason' => [],
+    'an unknown reason' => ['reason' => 'why'],
+    'the text of a reason' => ['reason' => 'the target is still reading its files'],
+    'a reason that is no text' => ['reason' => ['reading']],
+    'a time' => $reading + ['since' => '2000-01-01 00:00:00'],
+] as $what => $more) {
+    $t->check("verify waiting with $what is refused", false === $mark('A', 'waiting', 3, $more) && !isset($waits()[3]));
+}
+$pdo->exec('DELETE FROM `imageCopyWaits`');
+// The refusal of a copy with the problems of a check (#4338): the same
+// operations, and the main server puts the reason in the row of a wait.
+$pdo->exec(
+    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivMessage`, `ivGeneration`, `ivFailures`)'
+    . " SELECT 12, 3, 'failed', 'x', `imageGeneration`, '{\"count\":1,\"items\":[]}' FROM `images` WHERE `imageID` = 12"
+);
+$before = $state(12, 3);
+$t->check('verify refused of a copy with problems stores the reason beside them', true === $mark('A', 'refused', 3, $refusedOp) && [3 => 'deleted'] === $waits() && $before === $state(12, 3));
+$t->check('verify waiting takes no code of a refusal', false === $mark('A', 'waiting', 3, $refusedOp) && [3 => 'deleted'] === $waits());
+$t->check('verify unrefused of it for a node of another key is refused', false === $mark('B', 'unrefused', 3) && [3 => 'deleted'] === $waits());
+$t->check('verify unrefused removes it, and the problems stay', true === $mark('A', 'unrefused', 3) && [] === $waits() && $before === $state(12, 3));
+$mark('A', 'waiting', 3, $reading);
+$mark('A', 'unrefused', 3);
+$t->check('verify unrefused leaves a wait', [3 => 'reading'] === $waits());
+$pdo->exec('DELETE FROM `imageCopyWaits`');
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 12');
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1, 3]]);
 $t->check('verify scheduled names own nodes only', false === $r['ok']);
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1]]);
@@ -721,6 +837,8 @@ $r = wrOne('A', $mk(['sysuuid' => '87654321-1234-1234-1234-123456789ABC', 'mbser
 $t->check('hostIdentity replaces the UUID and fills an empty serial', true === $r['ok'] && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID') && 'MB1' === $inv(100, 'iMBSerial'));
 $fp = str_repeat('a1', 20);
 $t->check('hostIdentity writes a memory fingerprint', true === wrOne('A', $mk(['memserials' => $fp], false))['ok'] && $fp === $inv(100, 'iMemSerials'));
+// #3089: the firmware identity of a boot is no hardware report.
+$t->check('hostIdentity sets no collection time', null === $inv(100, 'iObservedAt'));
 $t->check('hostIdentity with a UUID that is no UUID is refused', false === wrOne('A', $mk(['sysuuid' => '<b>x</b>'], false))['ok']);
 $t->check('hostIdentity with a fingerprint that is no SHA-1 is refused', false === wrOne('A', $mk(['memserials' => 'zz'], false))['ok']);
 $t->check('hostIdentity with a field that is not an identity field is refused', false === wrOne('A', $mk(['sysman' => 'Dell'], false))['ok']);
@@ -748,6 +866,12 @@ $t->check('and the main server stores only the hash, and arms the task for the a
 $t->check('bootToken for a node of a group of another key is refused', false === wrOne('A', ['node' => 2, 'image' => 11] + $tok)['ok'] && 1 === $tasks());
 $t->check('bootToken for a member of the own group works', true === wrOne('A', ['node' => 3] + $tok)['ok'] && 2 === $tasks());
 $t->check('bootToken of an image that is not in the group of the node is refused', false === wrOne('A', ['image' => 11] + $tok)['ok'] && 2 === $tasks());
+// A node starts no WIM deploy (#3576), and Task::save() lets a new hostless
+// one through.
+$engine = wrVal($pdo, 'SELECT `imageEngine` FROM `images` WHERE `imageID` = 10');
+$pdo->exec("UPDATE `images` SET `imageEngine` = 'wim' WHERE `imageID` = 10");
+$t->check('bootToken of a WIM image is refused, with no task', false === wrOne('A', $tok)['ok'] && 2 === $tasks());
+$pdo->prepare('UPDATE `images` SET `imageEngine` = ? WHERE `imageID` = 10')->execute([$engine]);
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 3");
 $t->check('bootToken for a disabled node is refused', false === wrOne('A', ['node' => 3] + $tok)['ok'] && 2 === $tasks());
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = 3");

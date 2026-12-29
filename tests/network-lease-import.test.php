@@ -43,6 +43,7 @@ use FOG\Managers\NetworkLeaseManager;
 use FOG\Net\LeaseImport;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('network-lease-import');
 $fake = new class extends FogFakeDb {
@@ -129,7 +130,7 @@ CountingStream::$size = 10;
 $t->check('a small body is returned whole', 'aaaaaaaaaa' === LeaseImport::readBody('leasecount://x'));
 $t->check('php://input is empty under the CLI and reads as an empty string', '' === LeaseImport::readBody());
 
-$route = $src('src/Router/Route.php');
+$route = fogRouteSource();
 $start = strpos($route, 'public static function networkLeaseImport()');
 $handler = false === $start ? '' : substr($route, $start, 3500);
 $t->check(

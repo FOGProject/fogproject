@@ -58,6 +58,18 @@ foreach (
     $t->check("step 553 seeds $key = $default in API System", 1 === preg_match("/'" . $key . "','[^']*','" . $default . "','API System'/", $s553));
 }
 
+// The limit counts a user or an OAuth client, not a token (#3216).
+$step = require $web . '/commons/schema-named/gh3216-rate-limit-text.php';
+$sql = $step['run']();
+$t->check(
+    'the later step changes the text of FOG_API_RATE_LIMIT_PER_MINUTE only, to one user or OAuth client',
+    1 === count($sql)
+    && 1 === preg_match(
+        "/^UPDATE `globalSettings` SET `settingDesc` = '[^']*one user or OAuth client[^']*' WHERE `settingKey` = 'FOG_API_RATE_LIMIT_PER_MINUTE'$/",
+        $sql[0]
+    )
+);
+
 $manifest = require $web . '/commons/schema-expected.php';
 $keys = $manifest['tables']['apiIdempotencyKeys'] ?? [];
 $t->check(

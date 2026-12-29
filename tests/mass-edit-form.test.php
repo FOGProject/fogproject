@@ -437,38 +437,26 @@ $check(
 
 // --- Where the button sits ------------------------------------------------
 //
-// The toolbar is split on a real distinction: the LEFT half acts on the rows
-// that are already ticked (Delete selected, Mass edit) and the RIGHT-hand
-// btn-group brings something new into existence (Queue Task, Add to group,
-// Add). Mass edit shipped in the right-hand group by mistake and was moved.
-//
-// Position is not something the rendering checks above can see -- they call
-// massEditActions() and get a button back with no toolbar around it -- so
-// this reads the emission order out of FOGPage::process(), which is what
-// actually decides it. Two floated buttons stack in emission order, so
-// "after deleteSelected and before the btn-group opens" IS "to the right of
-// Delete".
+// The toolbar is split on a real distinction: the LEFT side acts on the rows
+// that are already ticked (Delete selected, then Edit with its menu) and the
+// RIGHT side starts something new (Deploy with its menu, Add). Floated buttons
+// stack in emission order, so this reads the order out of FOGPage::process().
+// tests/list-create-button-needs-permission.test.php reads the drawn markup.
 $page = (string)@file_get_contents(
     $root . '/packages/web/src/Base/FOGPage.php'
 );
 $posDelete = strpos($page, "'deleteSelected',");
 $posMass = strpos($page, "massEditActions')");
-$posGroup = strpos($page, '<div class="btn-group float-end">');
+$posEdit = strpos($page, "self::makeActionGroup(\$edit, 'left')");
+$posAdd = strpos($page, "'createnew',");
 $check(
-    'FOGPage::process() still emits all three toolbar landmarks',
-    false !== $posDelete && false !== $posMass && false !== $posGroup
+    'the button that holds Mass edit comes after Delete selected and before the right side',
+    false !== $posDelete && false !== $posMass && false !== $posEdit && false !== $posAdd
+        && $posDelete < $posMass && $posMass < $posEdit && $posEdit < $posAdd
 );
 $check(
-    'Mass edit is emitted after Delete selected and before the right group',
-    false !== $posDelete && false !== $posMass && false !== $posGroup
-        && $posDelete < $posMass && $posMass < $posGroup
-);
-$check(
-    'the Mass edit button floats left, so it lands beside Delete',
-    1 === preg_match(
-        "/'massEditSelected',\s*_\('Mass edit'\),\s*'[^']*\bfloat-start\b/",
-        $source
-    )
+    'the list calls Mass edit Edit, under the same ID',
+    1 === preg_match("/'id' => 'massEditSelected', 'text' => _\('Edit'\)/", $source)
 );
 
 // -------------------------------------------------------------------------
@@ -670,6 +658,7 @@ $where = [
     'sbenrolled' => 'general',
     'sbenrollvia' => 'general',
     'sbenrollcert' => 'general',
+    'sitescope' => 'general',
 ];
 $wrong = [];
 foreach ($where as $key => $tab) {
@@ -687,7 +676,7 @@ $check(
 // reason the value-control checks above drop them -- standing a schema up to
 // watch ImageManager build a select would make this an install rehearsal --
 // and the tab question is unaffected by which control a pane contains.
-$needsDb = ['image' => 1, 'arch' => 1, 'biosexit' => 1, 'efiexit' => 1, 'ring' => 1];
+$needsDb = ['image' => 1, 'arch' => 1, 'sitescope' => 1, 'biosexit' => 1, 'efiexit' => 1, 'ring' => 1];
 // The ring picker reads FOG_AGENT_UPDATE_RINGS, so it is pinned at the spec
 // level instead: a picker, never free text, because a typed ring reaches
 // every selected host.

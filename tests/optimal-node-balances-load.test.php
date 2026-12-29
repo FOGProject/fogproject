@@ -291,6 +291,41 @@ class LoadImage
     }
 }
 
+/**
+ * Stands in for the storage pools: the nodes that cannot serve the image.
+ */
+class LoadStoragePaths
+{
+    /** @var int[] */
+    public static $out = [];
+    /** @var int how often it was asked */
+    private static $_asked = 0;
+    /**
+     * How often it was asked since the last call.
+     *
+     * @phpstan-impure
+     *
+     * @return int
+     */
+    public static function asked(): int
+    {
+        $asked = self::$_asked;
+        self::$_asked = 0;
+        return $asked;
+    }
+    /**
+     * @param int   $imageID The image.
+     * @param int[] $nodeIDs The nodes.
+     *
+     * @return int[]
+     */
+    public static function servableNodes(int $imageID, array $nodeIDs): array
+    {
+        self::$_asked++;
+        return array_values(array_diff($nodeIDs, self::$out));
+    }
+}
+
 // Uniquely named stubs, aliased onto the names the real file imports.
 // Declaring `class Route` here would give PHPStan's tests pass a second
 // FOG\Route beside the other tests' stubs, and it would check their calls
@@ -301,9 +336,11 @@ class_alias(LoadRoute::class, 'FOG\\Router\\Route');
 class_alias(LoadStorageNode::class, 'FOG\\Items\\StorageNode');
 class_alias(LoadBase::class, 'FOG\\Base\\FOGBase');
 class_alias(LoadImage::class, 'FOG\\Items\\Image');
+class_alias(LoadStoragePaths::class, 'FOG\\Util\\StoragePaths');
 // The real policy and the real rule it reads, over the stubs above.
 require_once dirname(__DIR__) . '/packages/web/src/Exception/DeployRefused.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ImageIntegrity.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/WimEdition.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/DeployPolicy.php';
 require_once dirname(__DIR__) . '/packages/web/src/Items/StorageGroup.php';
 
@@ -669,6 +706,36 @@ $results[] = [
     [1, 2] === $got,
     'getMasterStorageNode() lists every node when none is enabled (got ' . json_encode($got) . ')'
 ];
+// A storage pool that is off or not mounted (#4172).
+$two = [1 => ['max' => 10, 'busy' => 0], 2 => ['max' => 10, 'busy' => 5]];
+foreach ([
+    'the idle node cannot serve, so the busy one is picked' => [[1], $two, 5, 2],
+    'no node can serve, so the pick stays' => [[1, 2], $two, 5, 1],
+    'a pick with no image does not ask' => [[1], $two, null, 1],
+    'one node is no choice, so nothing is asked' => [[1], [1 => $two[1]], 5, 1]
+] as $what => list($out, $nodes, $imageID, $want)) {
+    LoadStoragePaths::$out = $out;
+    LoadStoragePaths::asked();
+    $got = pick($nodes, $imageID);
+    $asks = null !== $imageID && count($nodes) > 1 ? 1 : 0;
+    $results[] = [$want === $got && $asks === LoadStoragePaths::asked(), "storage pools: $what (got $got)"];
+}
+$full = [1 => ['max' => 1, 'busy' => 5], 2 => $idle, 3 => ['max' => 10, 'busy' => 5], 4 => ['max' => 1, 'busy' => 1]];
+LoadStoragePaths::$out = [2];
+LoadStoragePaths::asked();
+takeLog();
+$got = overflow($full, 5);
+$results[] = [3 === $got && 1 === LoadStoragePaths::asked(), 'storage pools: an overflow skips a node that cannot serve, and asks once (got ' . $got . ')'];
+LoadStoragePaths::$out = [2, 3];
+$got = overflow($full, 5);
+$results[] = [
+    null === $got && false !== strpos(takeLog(), 'the storage pool of the image on node id 2 is off or not mounted, or the image moves'),
+    'storage pools: with no other node that can serve the host stays, and the log says why'
+];
+LoadStoragePaths::asked();
+overflow([1 => ['max' => 1, 'busy' => 5], 4 => $full[4]], 5);
+$results[] = [0 === LoadStoragePaths::asked(), 'storage pools: with every node full nothing is asked'];
+LoadStoragePaths::$out = [];
 unlink($log);
 
 $failed = 0;
