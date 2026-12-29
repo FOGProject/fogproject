@@ -45,12 +45,16 @@ use FOG\Items\Host;
 class NetworkFacts extends FOGBase
 {
     /**
-     * Most interface addresses accepted from one host.
+     * Most interface addresses stored for one host.
      *
      * A machine running containers legitimately carries dozens, so this is
      * generous rather than tight. It is here because the list is input from
      * an enrolled but otherwise untrusted host: a machine claiming a
-     * million interfaces must fail this check rather than the database.
+     * million interfaces must not put a million rows in the database.
+     *
+     * A longer list is cut to this many, the most useful ones first
+     * (_mostUseful()), and logged. The poll goes on. A cut is safe here
+     * because the rows are replaced as a set and no removal is recorded.
      */
     const MAX_INTERFACES = 128;
 
@@ -78,7 +82,8 @@ class NetworkFacts extends FOGBase
      * @param Host  $Host  the host the certificate bound
      * @param array $block the reported network block
      *
-     * @throws \RuntimeException with an HTTP code when refused
+     * @throws \PDOException when the database refuses a write, never for a
+     *                       list that is too long
      *
      * @return void
      */
@@ -88,12 +93,13 @@ class NetworkFacts extends FOGBase
         if (!is_array($list)) {
             $list = [];
         }
-        if (count($list) > self::MAX_INTERFACES) {
-            throw new \RuntimeException('interface list too large', 413);
-        }
 
         $hostID = (int)$Host->get('id');
         $incoming = self::clean($list);
+        $count = count($incoming);
+        if ($count > self::MAX_INTERFACES) {
+            $incoming = self::_mostUseful($incoming);
+        }
         $now = self::niceDate()->setTimezone(self::storageTimeZone())
             ->format('Y-m-d H:i:s');
 
@@ -109,6 +115,57 @@ class NetworkFacts extends FOGBase
             );
             self::insert($hostID, $incoming, $now);
         });
+        if ($count > self::MAX_INTERFACES) {
+            error_log(
+                sprintf(
+                    'fog agent: host %d: network list of %d entries, limit %d: kept %d',
+                    $hostID,
+                    $count,
+                    self::MAX_INTERFACES,
+                    self::MAX_INTERFACES
+                )
+            );
+        }
+    }
+
+    /**
+     * The MAX_INTERFACES entries that matter most to the wake relay.
+     *
+     * The agent sorts by name, so on a container host the bridges come
+     * before the wired card, and a plain cut would drop the one interface
+     * WakeRelay::senders() needs. The name is no criterion: a host can call
+     * an interface anything.
+     *
+     * @param array $incoming key => normalized row
+     *
+     * @return array key => normalized row, the most useful first
+     */
+    private static function _mostUseful(array $incoming)
+    {
+        $rank = [];
+        foreach ($incoming as $key => $row) {
+            // The bridges of Docker have the locally administered bit set.
+            // An entry with no readable MAC ranks with them.
+            $octet = (string)substr($row['mac'], 0, 2);
+            $universal = ctype_xdigit($octet) && 0 === (hexdec($octet) & 0x02);
+            $rank[$key] = [
+                $row['up'] ? 0 : 1,
+                $row['wireless'],
+                '' === $row['broadcast'] ? 1 : 0,
+                $universal ? 0 : 1,
+                // The position in the report, a key of its own because a
+                // sort is not stable in PHP 7.4.
+                count($rank)
+            ];
+        }
+        uksort(
+            $incoming,
+            static function ($a, $b) use ($rank) {
+                return $rank[$a] <=> $rank[$b];
+            }
+        );
+
+        return array_slice($incoming, 0, self::MAX_INTERFACES, true);
     }
 
     /**

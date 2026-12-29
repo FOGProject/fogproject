@@ -269,24 +269,50 @@ foreach (['cups' => 'cups', 'WINSPOOL' => 'winspool', '<b>evil</b>' => '',
     );
 }
 
-$threw = 0;
-try {
-    \FOG\Agent\PrinterFacts::report(
-        pfHost(7),
-        ['installed' => array_fill(
-            0,
-            \FOG\Agent\PrinterFacts::MAX_PRINTERS + 1,
-            ['name' => 'x']
-        )]
-    );
-} catch (\RuntimeException $e) {
-    $threw = $e->getCode();
+// ------------------------------------------------- the list that is too long
+
+// A queue that is not in the list is recorded as removed, so a cut list would
+// write false removals. Nothing is stored instead, and the poll goes on.
+$queues = [];
+for ($i = 0; $i <= \FOG\Agent\PrinterFacts::MAX_PRINTERS; $i++) {
+    $queues[] = ['name' => 'Q' . $i, 'uri' => 'ipp://p/' . $i];
+}
+$two = [['hpName' => 'Accounts'], ['hpName' => 'Reception']];
+
+$log = null;
+$lines = FogTestHarness::errorLogOf(function () use ($db, $queues, $two, &$log) {
+    list($log) = pfReport($db, ['subsystem' => 'cups', 'installed' => $queues], $two);
+});
+$t->check(
+    'one queue past MAX_PRINTERS sends no statement, so the rows of the last'
+        . ' good report stay and no audit row is written',
+    [] === $log
+);
+$t->check(
+    'and logs one line: ' . implode(' / ', $lines),
+    ['fog agent: host 7: printers list of 513 entries, limit 512: not stored'] === $lines
+);
+
+// The limit counts what is left after the cleaning: the queue sent twice and
+// the one with no name do not count.
+$binds = [];
+$atLimit = array_slice($queues, 0, \FOG\Agent\PrinterFacts::MAX_PRINTERS);
+$atLimit[] = $queues[0];
+$atLimit[] = ['name' => ' '];
+$lines = FogTestHarness::errorLogOf(function () use ($db, $atLimit, $two, &$binds) {
+    list(, $binds) = pfReport($db, ['subsystem' => 'cups', 'installed' => $atLimit], $two);
+});
+$stored = 0;
+foreach ($binds as list($sql, $params)) {
+    if (false !== strpos($sql, 'INSERT INTO `hostPrinter`')) {
+        $stored = count(preg_grep('/^:r\d+_n$/', array_keys($params)));
+    }
 }
 $t->check(
-    'a list past MAX_PRINTERS is refused with a 413 rather than being'
-        . ' handed to the database',
-    413 === $threw
+    'exactly MAX_PRINTERS different queues are all stored: ' . $stored,
+    \FOG\Agent\PrinterFacts::MAX_PRINTERS === $stored
 );
+$t->check('and log nothing', [] === $lines);
 
 // ------------------------------------------------------------- the registry
 
