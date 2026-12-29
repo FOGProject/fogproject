@@ -1427,13 +1427,16 @@ abstract class FOGPage extends FOGBase
         $subItems = array_filter(
             self::_buildSubMenuItems($link)
         );
-        // Both add storage nodes, which needs full access
-        // (StorageNode::assertAssignable()). Not in _buildSubMenuItems():
-        // importPost() reads that, and would answer "no import" in place of
-        // the reason.
-        if ('storagenode' === $link && !Authorization::can('*')) {
+        // Not in _buildSubMenuItems(): importPost() reads that, and would
+        // answer "no import" in place of the reason.
+        if (!self::_mayAddItemsOf($link)) {
             unset($subItems['add'], $subItems['import']);
         }
+        // The joined entry has the key `export`, and it is the active one on
+        // the import page too.
+        $joined = isset($subItems['export'], $subItems['import']);
+        $activeSub = $joined && 'import' == $sub ? 'export' : $sub;
+        $subItems = self::_sidebarItems($link, $subItems);
         $hasChildren = count($subItems ?: []) > 0;
         // AL4: parents with children get .nav-item (+ .menu-open when active
         // so the treeview JS renders them expanded on load); the link is a
@@ -1479,7 +1482,7 @@ abstract class FOGPage extends FOGBase
                     . (
                         null !== $target ?
                         ($node == $target[0] ? ' active' : '') :
-                        ($node == $link && $sub == $subItem ? ' active' : '')
+                        ($node == $link && $activeSub == $subItem ? ' active' : '')
                     )
                     . '" '
                     . 'href="../management/index.php?node='
@@ -1495,6 +1498,50 @@ abstract class FOGPage extends FOGBase
             echo '</ul>';
         }
         echo '</li>';
+    }
+    /**
+     * Whether this user has the full access that adding an item of this node
+     * needs, by hand or by import. Only a storage node needs it
+     * (StorageNode::assertAssignable()). The create right of the node is a
+     * separate check.
+     *
+     * @param string $node The node key.
+     *
+     * @return bool
+     */
+    private static function _mayAddItemsOf($node): bool
+    {
+        return 'storagenode' !== $node || Authorization::can('*');
+    }
+    /**
+     * The sub items as the sidebar draws them.
+     *
+     * Export and Import become one entry, at the place of the first of the
+     * two. It opens the export page, which has both parts. A user who has
+     * only one of them keeps that one, with its own words.
+     *
+     * Only the drawing: _buildSubMenuItems() keeps both keys for the plugin
+     * hooks, the page titles and importPost().
+     *
+     * @param string $link     The node key.
+     * @param array  $subItems sub => label, the entries this user may open.
+     *
+     * @return array the same form, [] when only the list is left
+     */
+    private static function _sidebarItems($link, array $subItems): array
+    {
+        if (isset($subItems['export'], $subItems['import'])) {
+            $items = [];
+            foreach ($subItems as $key => $text) {
+                if ('export' === $key || 'import' === $key) {
+                    $items['export'] = _('Import & Export');
+                    continue;
+                }
+                $items[$key] = $text;
+            }
+            $subItems = $items;
+        }
+        return ['list'] === array_keys($subItems) ? [] : $subItems;
     }
     /**
      * Drop section labels that have nothing left under them.
@@ -5512,6 +5559,16 @@ abstract class FOGPage extends FOGBase
         return _('The file must be CSV with a header row, or JSON.');
     }
     /**
+     * Whether this user may import here: what the menu offers.
+     *
+     * @return bool
+     */
+    private function _mayImport(): bool
+    {
+        return self::_mayAddItemsOf($this->node)
+            && isset(self::_buildSubMenuItems($this->node)['import']);
+    }
+    /**
      * Presents the importer elements
      *
      * @return void
@@ -5519,7 +5576,17 @@ abstract class FOGPage extends FOGBase
     public function import()
     {
         $this->title = $this->importTitle();
-
+        $this->importCard($this->title);
+    }
+    /**
+     * The import form in its card, for the import page and the export page.
+     *
+     * @param string $title The title of the card.
+     *
+     * @return void
+     */
+    protected function importCard(string $title)
+    {
         $fields = [
             self::makeLabel(
                 'col-sm-3 col-form-label',
@@ -5602,10 +5669,15 @@ abstract class FOGPage extends FOGBase
         $rendered = self::formFields($fields);
         unset($fields);
 
+        // Not $this->formAction, which names the open page. On the export page
+        // that is sub=export, which imports nothing.
+        $action = '../management/index.php?' . http_build_query(
+            ['node' => $this->node, 'sub' => 'import']
+        );
         echo self::makeFormTag(
             '',
             'import-form',
-            \Initiator::e($this->formAction),
+            \Initiator::e($action),
             'post',
             'multipart/form-data',
             true
@@ -5613,7 +5685,7 @@ abstract class FOGPage extends FOGBase
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
-        echo $this->title;
+        echo $title;
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
@@ -9997,7 +10069,8 @@ abstract class FOGPage extends FOGBase
         exit;
     }
     /**
-     * Present the export information.
+     * Present the export information, and below it the import form when this
+     * user may import.
      *
      * @return void
      */
@@ -10020,11 +10093,13 @@ abstract class FOGPage extends FOGBase
             $this->attributes[] = [];
         }
 
-        $this->title = $this->_menuLabel('export') ?? _('Export Items');
+        $exportTitle = $this->_menuLabel('export') ?? _('Export Items');
+        $mayImport = $this->_mayImport();
+        $this->title = $mayImport ? _('Import & Export') : $exportTitle;
         // The Excel button names its file after the page title. Keep the
         // name it had before the title came from the menu.
         $fileTitle = 'PXEMenuOptions' == $this->childClass ?
-            $this->title :
+            $exportTitle :
             sprintf(
                 _('Export %s'),
                 ucfirst(strtolower($this->childClass)) . 's'
@@ -10035,7 +10110,7 @@ abstract class FOGPage extends FOGBase
             . '">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
-        echo $this->title;
+        echo $exportTitle;
         echo '</h4>';
         echo '<p class="form-text">';
         echo _('Click "CSV (All)" or "JSON (All)" to export every matching item.');
@@ -10057,6 +10132,9 @@ abstract class FOGPage extends FOGBase
         $this->render(12, $this->node.'-export-table');
         echo '</div>';
         echo '</div>';
+        if ($mayImport) {
+            $this->importCard($this->importTitle());
+        }
     }
     /**
      * Build the shared export query pieces and column map used by
