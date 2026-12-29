@@ -179,7 +179,9 @@
       $.escapedColumn('deletedAt'),
       $.escapedColumn('deletedBy'),
       $.escapedColumn('retention')
-    ]
+    ],
+    // A phone shows the name first: the type alone does not say which item.
+    columnDefs: [{responsivePriority: -1, targets: 1}]
   });
 
   filter.on('change', reload);
