@@ -54,6 +54,9 @@ if ('' !== $file) {
     if ('1' === getenv('MAINTENANCE_TLS')) {
         FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
     }
+    if ('1' === getenv('MAINTENANCE_NODE')) {
+        \FOG\Service\NodeWrites::useForTest(null, true);
+    }
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
     $hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
     if ('maintenance-reap' === $file) {
@@ -1112,5 +1115,82 @@ foreach (['02:00:00:00:24:0c' => ['69378', 4], '02:00:00:00:24:0d' => ['69377', 
     $t->check("a dell-bios update to 1.15.2 that reports $raw ends {$states[$state]}, got $ended" . $show($r),
         $granted === 204 && $r['status'] === 200 && $ended === $state);
 }
+
+/*
+ * The check boot of an update sends its warnings to taskerror.php. Its proof
+ * may add a warning to the log of its own task, and nothing else.
+ */
+$warned = [];
+foreach (['a' => '02:00:00:00:24:0e', 'b' => '02:00:00:00:24:0f'] as $name => $address) {
+    $r = $menu($address, 'update', 'updater', $tls);
+    preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $m);
+    $who = ['mac' => $address, 'fogtoken' => $m[1] ?? ''];
+    $send('service/Pre_Stage1.php', $who, $tls);
+    $send('service/firmware.php', $who + ['firmware' => $dellReport, 'maintenance_status' => 'metadata-verified'], $tls);
+    $granted = $cache($who + [
+        'action' => 'grant', 'file' => $cab, 'sha256' => $digest, 'version' => '1.15.2',
+        'device' => str_repeat('a', 40), 'delivery' => 'nvram',
+    ])['status'];
+    $t->check("warning fixture $name owns a write grant", $granted === 204);
+    $warned[$name] = ['update' => $who,
+        'task' => (int)$pdo->query("SELECT taskID FROM tasks WHERE taskMAC = '$address'")->fetchColumn()];
+}
+$warnTask = $warned['a']['task'];
+// All the report rows, and the state of both tasks.
+$reports = static function () use ($pdo, $warned): string {
+    $ids = $warned['a']['task'] . ', ' . $warned['b']['task'];
+    return (string)json_encode([
+        $pdo->query("SELECT taskID, logType, logText FROM taskLog WHERE logType IN ('error', 'warning') ORDER BY id")
+            ->fetchAll(\PDO::FETCH_NUM),
+        $pdo->query("SELECT taskID, taskStateID, taskMaintenanceMode, taskTokenHash FROM tasks WHERE taskID IN ($ids) ORDER BY taskID")
+            ->fetchAll(\PDO::FETCH_NUM),
+    ]);
+};
+$say = static function (array $who, array $fields = [], array $env = []) use ($send, $tls): array {
+    return $send('service/taskerror.php', $who + $fields + ['type' => 'warning', 'text' => 'check boot line'], $env + $tls);
+};
+$refused = static function (string $name, array $who, array $fields = [], array $env = []) use ($t, $say, $reports, $show): void {
+    $before = $reports();
+    $r = $say($who, $fields, $env);
+    $t->check("$name is refused and writes nothing" . $show($r), $before === $reports()
+        && '##' === trim($r['body']) && false !== strpos($r['log'], 'boot proof is missing or invalid'));
+};
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '0']);
+$refused('a warning with an update proof while updates are off', $warned['a']['update']);
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
+foreach (array_keys($warned) as $name) {
+    $r = $bootReadback($warned[$name]['update']['mac']);
+    preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $m);
+    $warned[$name]['verify'] = ['mac' => $warned[$name]['update']['mac'], 'fogtoken' => $m[1] ?? ''];
+}
+$checkBoot = $warned['a']['verify'];
+$refused('a check boot warning on a storage node', $checkBoot, [], ['MAINTENANCE_NODE' => '1']);
+$refused('an error with the check boot proof', $checkBoot, ['type' => 'error']);
+$refused('a report with no type and the check boot proof', $checkBoot, ['type' => '']);
+$refused('a report with an unknown type and the check boot proof', $checkBoot, ['type' => 'state']);
+$refused('a warning with a wrong proof', ['fogtoken' => str_repeat('0', 64)] + $checkBoot);
+$refused('a warning with no proof', ['mac' => $checkBoot['mac']]);
+$refused('a warning with the replaced update proof', $warned['a']['update']);
+$refused('a warning with the proof of another task', ['fogtoken' => $warned['b']['verify']['fogtoken']] + $checkBoot);
+$refused('a warning over HTTP', $checkBoot, [], ['MAINTENANCE_TLS' => '0']);
+$deadline = $pdo->query("SELECT taskMaintenanceDeadline FROM tasks WHERE taskID = $warnTask")->fetchColumn();
+$pdo->exec("UPDATE tasks SET taskMaintenanceDeadline = '2000-01-07' WHERE taskID = $warnTask");
+$refused('a warning with an expired proof', $checkBoot);
+$pdo->exec("UPDATE tasks SET taskMaintenanceDeadline = '$deadline' WHERE taskID = $warnTask");
+$warnState = (int)$pdo->query("SELECT taskStateID FROM tasks WHERE taskID = $warnTask")->fetchColumn();
+$pdo->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = $warnTask");
+$refused('a warning for a canceled task', $checkBoot);
+$pdo->exec("UPDATE tasks SET taskStateID = $warnState WHERE taskID = $warnTask");
+
+$before = json_decode($reports(), true);
+$r = $say($checkBoot);
+$after = json_decode($reports(), true);
+$t->check('a check boot warning lands in the log of its own task and changes no task' . $show($r),
+    '##' === trim($r['body']) && $after[1] === $before[1]
+    && array_slice($after[0], count($before[0])) == [[$warnTask, 'warning', 'check boot line']]);
+$r = $readback($checkBoot, $deviceReport('1.15.2'));
+$t->check('the readback still completes the task after its warning' . $show($r), $r['status'] === 200
+    && 1 === $count('tasks', "taskID = $warnTask AND taskStateID = 4 AND taskMaintenanceResult IS NOT NULL"));
+$refused('a warning after the result is recorded', $checkBoot);
 
 $t->finish();

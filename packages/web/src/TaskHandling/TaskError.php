@@ -19,6 +19,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
+use FOG\Service\NodeWrites;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
@@ -163,6 +164,11 @@ class TaskError extends FOGBase
             $Task = BootToken::resolve();
             if (null === $Task) {
                 self::getHostItem(false);
+                $Task = TaskLog::TYPE_WARNING === $type
+                    ? self::_verifyingTask()
+                    : null;
+            }
+            if (null === $Task) {
                 MaintenanceInventory::requireProof(self::$Host);
                 $Task = self::$Host->get('task');
             }
@@ -326,6 +332,43 @@ class TaskError extends FOGBase
             // told a caller apart a MAC with an active task from one without.
             self::_ack();
         }
+    }
+
+    /**
+     * The firmware update whose check boot sent this warning, if there is one.
+     *
+     * BootToken::resolve() refuses the proof of a check boot, because that
+     * proof may only confirm the update. This lets it add a warning to the log
+     * of its own task too, until the result is recorded. The caller asks for a
+     * warning only: an error would end the task.
+     *
+     * maintenanceReadback() also finds a task that still updates, is canceled
+     * or has its result, so those are refused here.
+     *
+     * @return Task|null
+     */
+    private static function _verifyingTask()
+    {
+        if (NodeWrites::active()) {
+            return null;
+        }
+        $Task = BootToken::maintenanceReadback(
+            self::$Host,
+            (string)(self::$requestMacs[0] ?? ''),
+            BootToken::posted()
+        );
+        if (null === $Task
+            || MaintenanceInventory::VERIFY !== MaintenanceInventory::mode($Task)
+            || (int)$Task->get('stateID') === (int)self::getCancelledState()
+        ) {
+            return null;
+        }
+        $row = self::$DB->query(
+            'SELECT taskID FROM tasks WHERE taskID = :task AND taskMaintenanceResult IS NULL',
+            [],
+            [':task' => (int)$Task->get('id')]
+        )->fetch(\PDO::FETCH_ASSOC)->get();
+        return $row ? $Task : null;
     }
 
     /**
