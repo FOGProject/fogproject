@@ -14316,6 +14316,10 @@ msgstr "Treść żądania musi być obiektem JSON"
 msgid "Request body must be a JSON object with source and leases"
 msgstr "Treść żądania musi być obiektem JSON"
 
+#, fuzzy
+msgid "Request refused"
+msgstr "Zażądano"
+
 msgid "Requested"
 msgstr "Zażądano"
 

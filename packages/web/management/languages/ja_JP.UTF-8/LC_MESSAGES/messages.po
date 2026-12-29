@@ -14065,6 +14065,10 @@ msgstr ""
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
 
+#, fuzzy
+msgid "Request refused"
+msgstr "要求済み"
+
 msgid "Requested"
 msgstr "要求済み"
 
