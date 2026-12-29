@@ -194,7 +194,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
     same('the headings', p.table.columns().header().toArray().map(th => p.$(th).text()),
         ['File', 'Role', 'Installed', 'FOS Release', 'Latest', 'Backups']);
     same('the toolbar', p.$('#fog-fos-versions .dt-buttons button').toArray().map(b => p.$(b).text().trim()),
-        ['Filter', 'Saved filters', 'Column search', 'Column Visibility']);
+        ['Filter', 'Saved filters', 'Column search', 'Column Visibility', 'Group by']);
     p.table.column(1).visible(false);
     same('a column can be hidden', texts(p, 'bzImage').length, 5);
     p.table.column(1).visible(true);
