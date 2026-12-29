@@ -1556,8 +1556,9 @@ final class V2Entity extends FOGBase
             return $macs ? _('This field takes a list of MAC addresses.') : _('This field takes a list of ids.');
         }
         $members = null !== $stored && self::isMemberList($relation);
-        if (!$macs && RouteFieldPolicy::isListTooLong($value, $members ? $stored : null)) {
-            return RouteFieldPolicy::listTooLongMessage($members);
+        $max = $macs ? Route::MACS_MAX_ITEMS : null;
+        if (RouteFieldPolicy::isListTooLong($value, $members ? $stored : null, $max)) {
+            return RouteFieldPolicy::listTooLongMessage($members, $max);
         }
         foreach ($value as $item) {
             if ($macs

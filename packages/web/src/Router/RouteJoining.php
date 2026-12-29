@@ -547,6 +547,7 @@ final class RouteJoining extends FOGBase
         }
         // Before any group is created (#2295).
         RouteFieldPolicy::assertListSize('hosts', $vars->hosts ?? null);
+        RouteFieldPolicy::assertListSize('names', $vars->names ?? null, null, Route::NAMES_MAX_ITEMS);
         RouteEntityWrite::_assertListsInScope($vars);
         // Only `hosts` is applied here. A bad id refuses before the first
         // group is made (#3392).

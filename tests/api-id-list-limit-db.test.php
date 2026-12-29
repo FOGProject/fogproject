@@ -149,6 +149,19 @@ foreach (['/fog' => [400, $old], '/fog/api/v1' => [422, $old], '/fog/api/v2' => 
     }
 }
 
+// A list in another field of a body filter has the same limit.
+foreach (['/fog' => 400, '/fog/api/v1' => 422] as $prefix => $status) {
+    $names = array_map('strval', $ids($limit + 1));
+    $r = $req('GET', $prefix . '/host', ['name' => $names]);
+    $t->check(
+        "GET $prefix/host: one name too many is a $status: " . substr($r['body'], 0, 200),
+        $status === $r['status'] && ['name'] === array_column($r['json']['errors'] ?? [], 'field')
+        && false !== strpos($r['body'], "at most $limit items")
+    );
+    $r = $req('GET', $prefix . '/host', ['name' => array_slice($names, 1)]);
+    $t->check("GET $prefix/host: $limit names are not too many: {$r['status']}", 200 === $r['status']);
+}
+
 // A group that already has more hosts than that.
 $pdo->exec('DELETE FROM `groupMembers`');
 foreach (array_chunk(range(10, 10 + $limit), 500) as $chunk) {
