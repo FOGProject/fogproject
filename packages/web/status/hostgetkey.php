@@ -40,7 +40,11 @@ try {
     #if (FOGCore::$useragent) {
     #    throw new Exception(_('Accessed inappropriately'));
     #}
-    if (!FOGCore::$Host->get('task')->isValid()) {
+    // A temporary maintenance host gets no token for its MAC alone (#3146).
+    // The same answer as for a host with no task.
+    if (FOGCore::$Host->isMaintenanceOnly()
+        || !FOGCore::$Host->get('task')->isValid()
+    ) {
         throw new \Exception(_('Invalid Tasking'));
     }
     /**

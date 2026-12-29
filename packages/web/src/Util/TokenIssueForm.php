@@ -51,6 +51,13 @@ final class TokenIssueForm
     const MODE_FULL = 'full';
     const MODE_READONLY = 'readonly';
     const MODE_CUSTOM = 'custom';
+    /**
+     * The actions with a column of their own in a permission grid. Every
+     * other action is a labeled box in the column Other.
+     *
+     * @var array
+     */
+    const COLUMNS = ['view', 'create', 'edit', 'delete', 'task'];
 
     /**
      * Every permission string the Custom list offers.
@@ -94,13 +101,31 @@ final class TokenIssueForm
     }
 
     /**
+     * The name of a permission area, with what it grants small below it.
+     *
+     * For this grid and for the Permissions tab of a role.
+     *
+     * @param string $node the registry node
+     *
+     * @return string
+     */
+    public static function areaName($node)
+    {
+        $help = Authorization::permNodeHelp()[$node] ?? '';
+        return \Initiator::e(Authorization::permNodeLabels()[$node] ?? ucfirst($node))
+            . ('' === $help ? '' : '<small class="text-muted d-block">' . \Initiator::e($help) . '</small>');
+    }
+
+    /**
      * The permission grid of a Custom list: area rows by action columns, as
      * in the role editor, with an All column first (the row's 'node.*').
      *
      * Every cell is a checkbox whose value is the raw scope and whose name
-     * is $inputName, so the handlers read the same array as before. The page
-     * JS ($.syncScopeMatrix() in fog.common.js) ticks and disables a row's
-     * cells with its All box, and disables the grid under the '*' box.
+     * is $inputName, so the handlers read the same array as before. A row's
+     * cells are disabled under its All box, and the grid under the '*' box,
+     * by the rule on each box (fog.conditional.fields.js). The page JS
+     * ($.scopeMatrix change handler in fog.common.js) ticks a row's cells with
+     * its All box.
      * The columns are Area, All, View, Create, Edit, Delete, Task and Other.
      * Other holds the rest of a row's actions as labeled checkboxes. The Task
      * types row has the All cell and one Other box per task type.
@@ -124,7 +149,6 @@ final class TokenIssueForm
     ) {
         $offered = array_flip($choices);
         $can = array_flip($grantable);
-        $nodeLabels = Authorization::permNodeLabels();
         $actionLabels = Authorization::permActionLabels();
         $registry = Authorization::registry();
         // The task type actions are ttIDs: they go in the Other cell of
@@ -132,20 +156,38 @@ final class TokenIssueForm
         $typeIDs = array_map('strval', (array)($registry['tasktype'] ?? []));
         $typeNames = Authorization::taskTypeNames();
         unset($registry['tasktype']);
-        $columns = ['view', 'create', 'edit', 'delete', 'task'];
+        $columns = self::COLUMNS;
         $rows = [];
         foreach ($registry as $node => $nodeActions) {
             if (isset($offered[$node . '.*'])) {
                 $rows[$node] = array_map('strval', (array)$nodeActions);
             }
         }
-        $box = static function ($scope, $id, $class) use ($can, $inputName) {
+        $box = static function (
+            $scope,
+            $id,
+            $class,
+            array $enable = []
+        ) use (
+            $can,
+            $inputName
+        ) {
             $locked = !isset($can[$scope]);
             return '<input type="checkbox" class="form-check-input '
                 . $class . ($locked ? ' text-muted' : '') . '" name="'
                 . \Initiator::e($inputName) . '" id="' . \Initiator::e($id)
                 . '" value="' . \Initiator::e($scope) . '"'
-                . ($locked ? ' disabled data-locked="1"' : '') . '/>';
+                . ($locked ? ' disabled data-locked="1"' : '')
+                . FOGPage::fieldWhen([], [], $enable) . '/>';
+        };
+        // The Administrator box covers the whole grid, and a row's All box
+        // covers its other cells: a covered cell is disabled, so it does not
+        // post. A grid with no Administrator box must not name one.
+        $admin = isset($offered['*'])
+            ? [$idPrefix . '-admin' => 'unchecked']
+            : [];
+        $inRow = static function ($node) use ($admin, $idPrefix) {
+            return $admin + [$idPrefix . '-' . $node . '-all' => 'unchecked'];
         };
         $html = '<div class="scope-matrix-wrap" id="'
             . \Initiator::e($idPrefix) . '">';
@@ -158,9 +200,9 @@ final class TokenIssueForm
                 . '</label></div>';
         }
         // One labeled box for the Other cell.
-        $inline = static function ($scope, $id, $label) use ($box, $can) {
+        $inline = static function ($scope, $id, $label, array $enable) use ($box, $can) {
             return '<div class="form-check form-check-inline">'
-                . $box($scope, $id, 'scope-box')
+                . $box($scope, $id, 'scope-box', $enable)
                 . '<label class="form-check-label'
                 . (isset($can[$scope]) ? '' : ' text-muted') . '" for="'
                 . \Initiator::e($id) . '">' . \Initiator::e($label)
@@ -180,9 +222,9 @@ final class TokenIssueForm
             . '</tr></thead><tbody>';
         foreach ($rows as $node => $nodeActions) {
             $html .= '<tr><td>'
-                . \Initiator::e($nodeLabels[$node] ?? ucfirst($node))
+                . self::areaName($node)
                 . '</td><td class="text-center">'
-                . $box($node . '.*', $idPrefix . '-' . $node . '-all', 'scope-all scope-box')
+                . $box($node . '.*', $idPrefix . '-' . $node . '-all', 'scope-all scope-box', $admin)
                 . '</td>';
             foreach ($columns as $action) {
                 $html .= '<td class="text-center">';
@@ -192,7 +234,8 @@ final class TokenIssueForm
                     $html .= $box(
                         $node . '.' . $action,
                         $idPrefix . '-' . $node . '-' . $action,
-                        'scope-box'
+                        'scope-box',
+                        $inRow($node)
                     );
                 }
                 $html .= '</td>';
@@ -205,7 +248,8 @@ final class TokenIssueForm
                     $html .= $inline(
                         $node . '.' . $action,
                         $idPrefix . '-' . $node . '-' . $action,
-                        $actionLabels[$action] ?? ucfirst($action)
+                        $actionLabels[$action] ?? ucfirst($action),
+                        $inRow($node)
                     );
                 }
             }
@@ -214,7 +258,7 @@ final class TokenIssueForm
         if (isset($offered['tasktype.*'])) {
             $html .= '<tr><td>' . \Initiator::e(_('Task types'))
                 . '</td><td class="text-center">'
-                . $box('tasktype.*', $idPrefix . '-tasktype-all', 'scope-all scope-box')
+                . $box('tasktype.*', $idPrefix . '-tasktype-all', 'scope-all scope-box', $admin)
                 . '</td>'
                 . str_repeat('<td></td>', count($columns))
                 . '<td>';
@@ -223,7 +267,8 @@ final class TokenIssueForm
                     $html .= $inline(
                         'tasktype.' . $id,
                         $idPrefix . '-tasktype-' . $id,
-                        $typeNames[(int)$id] ?? ('#' . $id)
+                        $typeNames[(int)$id] ?? ('#' . $id),
+                        $inRow('tasktype')
                     );
                 }
             }
@@ -390,7 +435,8 @@ final class TokenIssueForm
 
         // The grid is wide, so it takes a row of its own under the Access row.
         $owner = null === $ownerID ? $issuerID : $ownerID;
-        $html .= '<div class="row mb-3 d-none" id="newtokenscopes-row">';
+        $html .= '<div class="row mb-3 d-none" id="newtokenscopes-row"'
+            . FOGPage::fieldWhen(['newtokenmode-custom' => 'checked']) . '>';
         $html .= '<div class="col-12">'
             . '<div class="form-label fw-bold">'
             . \Initiator::e(_('Permissions')) . '</div>'

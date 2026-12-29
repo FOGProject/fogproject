@@ -124,6 +124,11 @@ class BfmFakeSsh
         return $this->connectOk;
     }
 
+    public function failureText(string $text): string
+    {
+        return $text;
+    }
+
     public function sftp()
     {
         $this->log[] = 'sftp';

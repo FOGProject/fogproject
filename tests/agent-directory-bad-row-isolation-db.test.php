@@ -148,7 +148,7 @@ $t->check(
     false !== strpos($html, 'name="rejoin_clear_review"')
 );
 
-$guard = new \ReflectionMethod(FOG\Router\Route::class, '_assertNoDirectoryReview');
+$guard = new \ReflectionMethod('FOG\Router\RouteEntityDelete', '_assertNoDirectoryReview');
 $guard->setAccessible(true);
 $refusal = static function ($ids) use ($guard) {
     try {

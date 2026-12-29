@@ -106,8 +106,11 @@ $check(
 // Ordering: the id only exists after the save, and "was this an insert"
 // only exists before it. Getting either the wrong side of parent::save()
 // gives a join that silently never happens, or happens on every update.
+// _saveRow() is the call of parent::save() (#4226).
 $posNew = strpos($saveCode, '$isNew');
-$posSave = strpos($saveCode, 'parent::save()');
+$posSave = false !== strpos((string)$bodyOf($user, 'private function _saveRow('), 'return parent::save()')
+    ? strpos($saveCode, '$this->_saveRow(')
+    : false;
 $posJoin = strpos($saveCode, 'SiteScope::joinCatchAll(');
 $check(
     'User::save() must decide it is an insert BEFORE parent::save() (which '

@@ -27,7 +27,10 @@
  *    second run; the report file holds each file and its sha256;
  *  - a file whose newest revision differs is marked "changed outside the
  *    editor";
- *  - importOne() imports one group and clears its pending mark.
+ *  - importOne() imports one group and clears its pending mark;
+ *  - a failed and a good import change the list through
+ *    FosScriptStore::changePending(), which writes nothing when the list
+ *    already has the change.
  *
  * Usage: php tests/fos-scripts-import.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -493,6 +496,31 @@ $t->check(
     'importOne() of a failing group leaves no folder and lists it pending',
     !$r['ok'] && !file_exists($store . '/5') && in_array(5, FosScriptStore::pending(), true)
 );
+
+// A good and a failed import in one run, with other groups in the list. Then
+// each of the three callers with a list that has the change already: the file
+// stays the same file, so the change went through changePending().
+$store = $fresh();
+$ssh = $mkShare();
+FosScriptStore::setPending([4, 9]);
+ImportWorld::$connectFail = [5 => 'the group has no master node'];
+FosScriptImport::run($io([1, 5]));
+$t->check(
+    'run() adds the failed group to the list and keeps the others in order',
+    "4\n5\n9\n" === file_get_contents($store . '/' . FosScriptStore::PENDING)
+);
+$inode = function () use (&$store): int {
+    clearstatcache();
+    return (int)fileinode($store . '/' . FosScriptStore::PENDING);
+};
+$before = $inode();
+FosScriptImport::importOne(5, $io([5]));
+$t->check('importOne() of a failing group that is in the list writes no new list', $before === $inode());
+$r = FosScriptImport::importOne(2, $io([2]));
+$t->check('importOne() of a good group that is not in the list writes no new list', $r['ok'] && $before === $inode());
+unlink($store . '/' . FosScriptStore::DONE);
+$r = FosScriptImport::run($io([5]));
+$t->check('run() with a failed group that is in the list writes no new list', [5] === $r['failed'] && $before === $inode());
 
 // The import never opens a path it was not given: no write to the share at all.
 $t->check('no case wrote to the share double', [] === $ssh->writes);

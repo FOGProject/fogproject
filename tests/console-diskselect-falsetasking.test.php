@@ -8,6 +8,9 @@
  * carries it for a multicast join, an mpa image, an unattended Boot PIN, or
  * when FOG_NONREG_DEVICE names the disk (fdrive= is the explicit choice).
  *
+ * WinPE has no kernel line, so a WIM image puts the same answer in its task
+ * (#3576): diskselect 2 or 0.
+ *
  * Each scenario renders once in a child process of tests/lib/bootmenu-render.php
  * (see tests/lib/hostinfo-parity.php), as tests/disk-health-kernel-arg.test.php
  * does. Requires no database.
@@ -107,5 +110,34 @@ $t->check(
     'setting on, mpa image: diskselect is not sent',
     !array_key_exists('diskselect', $vars)
 );
+
+// A WIM image: the same cases, read from the task.
+$wim = [
+    'request' => ['arch' => 'x86_64', 'platform' => 'efi', 'macboot' => 'aa:bb:cc:dd:ee:ff'],
+    'httpproto' => 'https',
+    'storageNodeIp' => '192.0.2.7',
+    'storageNodeFields' => ['tlsPin' => str_repeat('A', 43) . '=', 'serveHttps' => 1, 'ftppath' => '/images', 'webroot' => 'fog'],
+    'verifiedNodes' => [1],
+    'winpeMedia' => [5 => ['pe-wim', true, true]],
+    'printBootTokenTask' => true,
+] + $false;
+$wim['falseTasking'] = ['engine' => 'wim', 'imagetype' => 'n', 'isEnabled' => 1] + $false['falseTasking'];
+$mpaWim = $wim;
+$mpaWim['falseTasking']['imagetype'] = 'mpa';
+$cases = [
+    'setting on' => [$wim, ['FOG_DISKSELECT_CONSOLE' => '1'], 2],
+    'setting off' => [$wim, ['FOG_DISKSELECT_CONSOLE' => '0'], 0],
+    'setting on, FOG_NONREG_DEVICE set' => [$wim, ['FOG_DISKSELECT_CONSOLE' => '1', 'FOG_NONREG_DEVICE' => '/dev/sdb'], 0],
+    'setting on, unattended Boot PIN' => [['falseTaskingNoAsk' => true] + $wim, ['FOG_DISKSELECT_CONSOLE' => '1'], 0],
+    'setting on, mpa image' => [$mpaWim, ['FOG_DISKSELECT_CONSOLE' => '1'], 0],
+];
+foreach ($cases as $name => list($scenario, $settings, $want)) {
+    list(, , $out) = renderParity(['settings' => $settings + ['FOG_WEB_HOST' => '192.0.2.7']] + $scenario);
+    $task = preg_match('/^#boottoken-task (.*)$/m', $out, $m) ? json_decode($m[1], true) : [];
+    $t->check(
+        "WIM image, $name: diskselect of the task is $want, and WinPE boots " . json_encode($task),
+        1 === count($task) && $want === $task[0]['wim']['diskselect'] && false !== strpos($out, '/ipxe/wimboot')
+    );
+}
 
 $t->finish();

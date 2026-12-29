@@ -65,6 +65,19 @@ class MACAddressAssociation extends FOGController
         'host'
     ];
     /**
+     * Stores the MAC, unless a temporary maintenance host holds it.
+     *
+     * @throws \RuntimeException 409 for a reserved MAC
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        return Host::withUnreservedMacs([$this->get('mac')], function () {
+            return parent::save();
+        });
+    }
+    /**
      * Returns the host associated
      *
      * @return object
