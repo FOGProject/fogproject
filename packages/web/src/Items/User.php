@@ -18,6 +18,8 @@ use FOG\Auth\Authorization;
 use FOG\Auth\Identity;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Managers\UserPrefManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -47,6 +49,24 @@ class User extends FOGController
      * @var bool
      */
     const SIGN_IN_KEEPS_ACCOUNT = true;
+    /**
+     * Says that API access stays off when an administrator turned it off
+     * (#4226).
+     *
+     * A sign-in plugin reads whether this constant exists. With it, the
+     * plugin uses directoryApi(), endDirectoryApi() and startDirectoryApi(),
+     * and never sets `api` itself. Do not remove it.
+     *
+     * @var bool
+     */
+    const SIGN_IN_KEEPS_API_OFF = true;
+    /**
+     * The value of `apiOffBy` when a sign-in turned API access off, so a
+     * later sign-in may turn it on again.
+     *
+     * @var string
+     */
+    public const API_OFF_BY_SIGN_IN = 'signin';
     /**
      * The sign-in page for local accounts, in place of a domain.
      *
@@ -128,8 +148,18 @@ class User extends FOGController
         'apionly' => 'uAPIOnly',
         // '1' = the account is turned off: no way in accepts it. See
         // isDisabled() and schema step gh3158-user-disabled.
-        'disabled' => 'uDisabled'
+        'disabled' => 'uDisabled',
+        // Who turned `api` off: 'signin' = a sign-in plugin did. '' = an
+        // administrator, or nobody knows. Only save() decides it. See
+        // directoryApi() and schema step gh4226-user-api-off-by.
+        'apiOffBy' => 'uAPIOffBy'
     ];
+    /**
+     * Whether a sign-in set `api` on this object, for the next save() only.
+     *
+     * @var bool
+     */
+    private $_apiBySignIn = false;
     /**
      * The required fields
      *
@@ -1245,7 +1275,185 @@ class User extends FOGController
         ) {
             $value = self::apiTokenHash($value);
         }
+        // Set after a sign-in did, this is the decision of the new caller.
+        if ('api' === $this->key($key)) {
+            $this->_apiBySignIn = false;
+        }
         return parent::set($key, $value);
+    }
+    /**
+     * Applies the "Allow API" of a server or provider at a sign-in (#4226).
+     *
+     * The rule for every sign-in plugin, and the only place where a sign-in
+     * turns API access on for an account that exists:
+     *
+     *   on,              not allowed       -> off, by the sign-in
+     *   off by sign-in,  allowed and sure  -> on
+     *   everything else                    -> nothing is written
+     *
+     * So an off by an administrator stays off. The row is read and locked in
+     * the transaction that writes it, so an administrator who turns API
+     * access off at the same time wins.
+     *
+     * @param bool $allowed whether the server or provider allows API access
+     * @param bool $sure    false when a server before it did not answer
+     *
+     * @throws \Throwable when the account cannot be read or stored
+     *
+     * @return void
+     */
+    public function directoryApi(bool $allowed, bool $sure): void
+    {
+        $hasOffBy = self::_hasApiOffBy();
+        $this->_withApiLock(function () use ($allowed, $sure, $hasOffBy) {
+            $row = self::_lockedApi((int)$this->get('id'), $hasOffBy);
+            if (null === $row) {
+                throw self::_unreadable();
+            }
+            // What the row holds now, not what this object loaded.
+            $this->data = $row + $this->data;
+            $this->original = $row + $this->original;
+            unset($this->dirty['api'], $this->dirty['apiOffBy']);
+            if (1 === $row['api']) {
+                if ($allowed) {
+                    return;
+                }
+                $this->endDirectoryApi();
+            } elseif ($allowed && $sure && self::API_OFF_BY_SIGN_IN === ($row['apiOffBy'] ?? '')) {
+                $this->startDirectoryApi(true);
+            } else {
+                return;
+            }
+            if (!$this->save()) {
+                throw new \Exception(
+                    _('The API access of the account could not be stored.'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+        });
+    }
+    /**
+     * Turns API access off on this object, by the sign-in. An object that is
+     * off stays as it is, so an off by an administrator stays theirs.
+     *
+     * Saves nothing. For a caller that holds the lock on the row already.
+     *
+     * @return void
+     */
+    public function endDirectoryApi(): void
+    {
+        if (1 === self::_flag($this->get('api'))) {
+            $this->startDirectoryApi(false);
+        }
+    }
+    /**
+     * Sets the API access that a new account of a directory starts with.
+     *
+     * Saves nothing.
+     *
+     * @param bool $allowed false: off, until a sure sign-in allows it
+     *
+     * @return void
+     */
+    public function startDirectoryApi(bool $allowed): void
+    {
+        $this->set('api', (int)$allowed)
+            ->set('apiOffBy', $allowed ? '' : self::API_OFF_BY_SIGN_IN);
+        $this->_apiBySignIn = true;
+    }
+    /**
+     * Whether users.uAPIOffBy exists. New code runs before its schema step
+     * does, and nobody may be locked out then.
+     *
+     * @throws \Exception code 500 when the columns cannot be read
+     *
+     * @return bool
+     */
+    private static function _hasApiOffBy(): bool
+    {
+        try {
+            $columns = DatabaseManager::tableColumns('users');
+        } catch (\PDOException $e) {
+            $columns = [];
+        }
+        // An empty list is a failed read, not a table without the column.
+        if (!$columns) {
+            throw self::_unreadable();
+        }
+        return in_array('uapioffby', $columns, true);
+    }
+    /**
+     * The error of an account that could not be read. Such a read must never
+     * count as "no such account" or as "a sign-in did it".
+     *
+     * @return \Exception
+     */
+    private static function _unreadable(): \Exception
+    {
+        return new \Exception(
+            _('The account could not be read.'),
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+        );
+    }
+    /**
+     * Reads the API access of a stored account and locks its row.
+     *
+     * A locking read gives the newest row. A plain SELECT inside a
+     * transaction gives the row as it was at the first read.
+     *
+     * @param int  $id       the account
+     * @param bool $hasOffBy the answer of _hasApiOffBy()
+     *
+     * @throws \Exception when the read fails
+     *
+     * @return array|null `api` as 0 or 1, and `apiOffBy` when the column
+     *                    exists; null when there is no such account
+     */
+    private static function _lockedApi($id, $hasOffBy): ?array
+    {
+        try {
+            $rows = self::_accountRows(
+                'SELECT `uAllowAPI`' . ($hasOffBy ? ', `uAPIOffBy`' : '')
+                . ' FROM `users` WHERE `uId` = :value FOR UPDATE',
+                $id
+            );
+        } catch (\PDOException $e) {
+            // The transaction is gone, so the error is for its owner (#3437).
+            if (PDODB::askedToRestart($e)) {
+                throw $e;
+            }
+            throw self::_unreadable();
+        }
+        if (!$rows) {
+            return null;
+        }
+        $row = ['api' => (int)(0 !== (int)$rows[0]['uAllowAPI'])];
+        if ($hasOffBy) {
+            $row['apiOffBy'] = (string)$rows[0]['uAPIOffBy'];
+        }
+        return $row;
+    }
+    /**
+     * Runs work that locks the row of an account, in the open transaction or
+     * in a new one. On a failure this object is as it was before.
+     *
+     * @param callable $work the work; its return value is returned
+     *
+     * @throws \Throwable what $work, or the server, threw
+     *
+     * @return mixed
+     */
+    private function _withApiLock(callable $work)
+    {
+        $state = [$this->data, $this->original, $this->dirty, $this->editWritten];
+        try {
+            return self::$DB->hasActiveTransaction()
+                ? $work()
+                : self::$DB->transaction($work);
+        } catch (\Throwable $e) {
+            [$this->data, $this->original, $this->dirty, $this->editWritten] = $state;
+            throw $e;
+        }
     }
     /**
      * Tests if an object is valid
@@ -1672,11 +1880,14 @@ class User extends FOGController
      *
      * The bulk edit asks this before its transaction.
      *
+     * @param int|null $storedApi the stored `api` when save() has locked the
+     *                            row, null to read it here
+     *
      * @throws \Exception code 403 when the caller may not make the change
      *
      * @return void
      */
-    public function assertAssignable()
+    public function assertAssignable($storedApi = null)
     {
         Authorization::assertCanAssignRoles($this->assocAdded('RoleUser', 'role'));
         Authorization::assertCanJoinUserGroups(
@@ -1689,10 +1900,10 @@ class User extends FOGController
         );
         $id = $this->_storedID();
         $stored = new self($id);
-        $differs = function ($key) use ($stored) {
+        $differs = function ($key) use ($stored, $storedApi) {
             // Off is stored as '0', '' or null. Names compare without case,
             // as the column does.
-            $was = trim((string)$stored->get($key)) ?: '';
+            $was = trim((string)('api' === $key && null !== $storedApi ? $storedApi : $stored->get($key))) ?: '';
             $now = trim((string)$this->get($key)) ?: '';
             if ('name' === $key && 0 === strcasecmp($was, $now)) {
                 return false;
@@ -1760,10 +1971,7 @@ class User extends FOGController
             ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
             : [];
         if (!empty($res->error)) {
-            throw new \Exception(
-                _('The account could not be read.'),
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-            );
+            throw self::_unreadable();
         }
         return $rows ?: [];
     }
@@ -1791,6 +1999,9 @@ class User extends FOGController
      */
     public function save()
     {
+        // The mark lasts for one save, also for one that fails.
+        $bySignIn = $this->_apiBySignIn;
+        $this->_apiBySignIn = false;
         // A user built from an array did not pass through set().
         $refusals = [
             'apionly' => _('The API-only setting must be 0 or 1.'),
@@ -1824,14 +2035,12 @@ class User extends FOGController
             $this->_assertApiOnlyKeepsInteractiveLogin($taken);
             $this->_assertTypeKeepsSignIn($taken);
             $this->_assertDisableAllowed($taken);
-            // Before the row is written, so a refusal leaves no half-made user.
-            $this->assertAssignable();
             // Captured before the save, because that is what stamps the id on.
             $isNew = (int)$this->get('id') < 1;
             // Propagate a failed write rather than reporting success; the
             // association work below has no row to attach to either. See
             // tests/save-propagates-failure.test.php.
-            if (!parent::save()) {
+            if (!$this->_saveRow($bySignIn)) {
                 return false;
             }
             if ($isNew && !SiteScope::sitesInUse()) {
@@ -1845,6 +2054,88 @@ class User extends FOGController
             if ($adminLocked) {
                 Authorization::unlockAdminGuard();
             }
+        }
+    }
+    /**
+     * Writes the row, and decides `apiOffBy` when the save writes `api`.
+     *
+     * '' for everybody but a sign-in, so an off by the page, the API, a bulk
+     * edit or an import is the decision of an administrator, also when API
+     * access was off already. A value that other code set is not stored.
+     *
+     * @param bool $bySignIn whether a sign-in set `api` (see directoryApi())
+     *
+     * @throws \Exception as assertAssignable(); code 500 when the row cannot
+     *                    be read
+     *
+     * @return bool|object false when the write failed
+     */
+    private function _saveRow($bySignIn)
+    {
+        unset($this->data['apiOffBy'], $this->dirty['apiOffBy'], $this->editBaseline['apiOffBy']);
+        if (isset($this->original['apiOffBy'])) {
+            $this->data['apiOffBy'] = $this->original['apiOffBy'];
+        }
+        // A row that load() did not find is written whole; see parent::save().
+        $whole = !$this->found || (int)$this->get('id') < 1;
+        $writesApi = $whole
+            ? (int)$this->get('id') > 0 || array_key_exists('api', $this->data)
+            : $this->isDirty('api') && !$this->editUntouched('api');
+        // With a taken name, a new object can write an account that exists.
+        $id = $writesApi ? $this->_storedID() : 0;
+        $offBy = $bySignIn && 1 !== self::_flag($this->get('api'))
+            ? self::API_OFF_BY_SIGN_IN
+            : '';
+        if ($id < 1) {
+            if ($whole) {
+                unset($this->data['apiOffBy']);
+            }
+            // The column starts as '', so only a sign-in has to name it.
+            if ($writesApi && '' !== $offBy && self::_hasApiOffBy()) {
+                parent::set('apiOffBy', $offBy);
+            }
+            // Before the row is written, so a refusal leaves no half-made user.
+            $this->assertAssignable();
+            return parent::save();
+        }
+        // Before the transaction: it is no part of what is locked.
+        $hasOffBy = self::_hasApiOffBy();
+        $fields = $this->databaseFields;
+        try {
+            return $this->_withApiLock(function () use ($id, $whole, $bySignIn, $offBy, $hasOffBy) {
+                $row = self::_lockedApi($id, $hasOffBy);
+                if (null !== $row) {
+                    // Never over an off by an administrator, also when a new
+                    // account has the name of one that exists.
+                    if ($bySignIn && 0 === $row['api']
+                        && self::API_OFF_BY_SIGN_IN !== ($row['apiOffBy'] ?? '')
+                    ) {
+                        parent::set('api', 0);
+                        $offBy = '';
+                    }
+                    if (!$whole) {
+                        // parent::save() writes what differs from this.
+                        $this->original = $row + $this->original;
+                    }
+                }
+                if ($hasOffBy) {
+                    parent::set('apiOffBy', $offBy);
+                } else {
+                    unset($this->databaseFields['apiOffBy']);
+                }
+                $this->assertAssignable($row['api'] ?? null);
+                return parent::save();
+            });
+        } catch (\PDOException $e) {
+            // Inside a caller's transaction the caller's work is gone too, so
+            // the error is the caller's, which runs it again (#3437).
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            self::logFault($e->getMessage());
+            return false;
+        } finally {
+            $this->databaseFields = $fields;
         }
     }
     /**

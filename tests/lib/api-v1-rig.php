@@ -94,6 +94,7 @@ function v1GoldenOverrides()
             'uAllowAPI' => '1',
             'uAPIOnly' => '0',
             'uDisabled' => '0',
+            'uAPIOffBy' => '',
         ],
         'setting' => [
             'settingValue' => 'plain',

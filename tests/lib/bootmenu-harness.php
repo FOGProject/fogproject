@@ -2672,6 +2672,30 @@ class StorageNode extends StubModel
      */
     public static $loads = [];
     /**
+     * Whether a storage node renders the menu (#4193).
+     *
+     * @var bool
+     */
+    public static $onNodeInstall = false;
+    /**
+     * The rule of the real method, which
+     * tests/network-scope-storage-node.test.php tests.
+     *
+     * @param bool     $serveHttps the box of the node
+     * @param string   $tlsPin     the stored pin
+     * @param string[] $addresses  the primary addresses
+     *
+     * @return bool
+     */
+    public static function canServeHttps(bool $serveHttps, string $tlsPin, array $addresses): bool
+    {
+        return $serveHttps && (
+            self::$onNodeInstall
+            || \FOG\Boot\FosTlsPin::isPin($tlsPin)
+            || [] !== array_filter($addresses, [\FOG\Boot\FosTlsPin::class, 'isLocalAddress'])
+        );
+    }
+    /**
      * This node's load of clients.
      *
      * @return float

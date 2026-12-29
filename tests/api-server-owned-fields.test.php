@@ -310,6 +310,12 @@ $check(
     in_array('token', Route::serverOwnedFields('user'), true)
 );
 
+$check(
+    'user.apiOffBy is not server-owned (#4226); a client that writes signin '
+    . 'lets a sign-in give back the API access an administrator took',
+    in_array('apiOffBy', Route::serverOwnedFields('user'), true)
+);
+
 // The router hands class names in mixed case (the URL segment is
 // lowercased, the model name is not), so the lookup cannot be case
 // sensitive or the guard silently finds nothing.

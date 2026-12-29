@@ -27,7 +27,7 @@ if ('' !== $dir) {
     FogTestHarness::boot('logout-ends-every-session-id-server');
     // The Beta line reads the stored account at a sign-in.
     FogTestHarness::fakeDb()->responder = static function ($sql) {
-        $columns = ['uPass', 'uCreateDate', 'uCreateBy', 'uType', 'uDisplay', 'uAllowAPI', 'uAPIToken', 'uAuthSource', 'uDisabled', 'uAPIOnly'];
+        $columns = ['uPass', 'uCreateDate', 'uCreateBy', 'uType', 'uDisplay', 'uAllowAPI', 'uAPIToken', 'uAuthSource', 'uDisabled', 'uAPIOnly', 'uAPIOffBy'];
         return false !== strpos($sql, 'FROM `users`') ? ['uId' => 5, 'uName' => 'somebody'] + array_fill_keys($columns, 0) : null;
     };
     FogTestHarness::setStatic('FOGBase', '_settingsCache', [

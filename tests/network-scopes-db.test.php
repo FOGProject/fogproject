@@ -531,6 +531,7 @@ $pdo->exec('CREATE TABLE `nfsGroups` (`ngID` int(11) NOT NULL AUTO_INCREMENT, `n
 $pdo->exec(
     'CREATE TABLE `nfsGroupMembers` (`ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL,'
     . ' `ngmHostname` varchar(250) NOT NULL, `ngmGroupID` int(11) NOT NULL, `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1,'
+    . ' `ngmTlsPin` varchar(64) NOT NULL DEFAULT \'\','
     . ' PRIMARY KEY (`ngmID`)) ENGINE=InnoDB'
 );
 // The extra addresses of a node (#4182), as schema step 478 makes the table.
@@ -597,12 +598,13 @@ $t->check(
 );
 $byID = array_column($mgr->enabled(), null, 'id');
 $t->check('enabled() and bound() rows carry storageNodeIDs too', isset($byID[$sP]) && [] === $byID[$sP]['storageNodeIDs'] && !isset($byID[$sN]));
-$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmServeHttps` = 0 WHERE `ngmID` = 5');
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmServeHttps` = 0, `ngmTlsPin` = 'pin5' WHERE `ngmID` = 5");
 $nodes = $mgr->storageNodes();
 $t->check(
-    'storageNodes() carries the address (ngmHostname), the extra addresses and serveHttps beside name and group',
-    ['name' => 'siteb-1', 'group' => 'default', 'address' => '172.16.2.5', 'extra' => ['10.0.2.5'], 'serveHttps' => false] === $nodes[5]
+    'storageNodes() carries the address (ngmHostname), the extra addresses, serveHttps and tlsPin beside name and group; no pin is an empty text',
+    ['name' => 'siteb-1', 'group' => 'default', 'address' => '172.16.2.5', 'extra' => ['10.0.2.5'], 'serveHttps' => false, 'tlsPin' => 'pin5'] === $nodes[5]
     && 'siteb-2.example.org' === $nodes[6]['address'] && [] === $nodes[6]['extra'] && true === $nodes[6]['serveHttps']
+    && '' === $nodes[6]['tlsPin']
 );
 $refused = false;
 try {

@@ -375,6 +375,10 @@ msgid "%1$s or %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s used of %2$s, %3$s free"
+msgstr ""
+
+#, php-format
 msgid "%1$s used, %2$s free, %3$s total"
 msgstr ""
 
@@ -955,6 +959,12 @@ msgid "%s AND conditions that FOG cannot read, so this rule matches no computer"
 msgstr ""
 
 #, php-format
+msgid "%s CPU"
+msgid_plural "%s CPUs"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%s Image Transfer Log"
 msgstr ""
 
@@ -992,6 +1002,10 @@ msgstr ""
 
 #, php-format
 msgid "%s at %s"
+msgstr ""
+
+#, php-format
+msgid "%s cache"
 msgstr ""
 
 #, php-format
@@ -1041,6 +1055,10 @@ msgstr ""
 
 #, php-format
 msgid "%s does not exist. Re-run the FOG installer."
+msgstr ""
+
+#, php-format
+msgid "%s free"
 msgstr ""
 
 #, php-format
@@ -1197,6 +1215,14 @@ msgstr ""
 
 #, php-format
 msgid "%s to %s"
+msgstr ""
+
+#, php-format
+msgid "%s total"
+msgstr ""
+
+#, php-format
+msgid "%s used"
 msgstr ""
 
 #, php-format
@@ -1864,7 +1890,7 @@ msgstr ""
 msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
-msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses of this server. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
 msgid "A name must be a string"
@@ -2140,6 +2166,9 @@ msgid "A share can be turned on or off."
 msgstr ""
 
 msgid "A short summary, translated."
+msgstr ""
+
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
 msgstr ""
 
 #, php-format
@@ -2438,6 +2467,9 @@ msgstr ""
 msgid "API Tokens Updated"
 msgstr ""
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr ""
 
@@ -2664,9 +2696,6 @@ msgstr ""
 msgid "Add WinPE boot media failed!"
 msgstr ""
 
-msgid "Add a Server Name"
-msgstr ""
-
 msgid "Add a remote FOG server"
 msgstr ""
 
@@ -2782,6 +2811,9 @@ msgid "Add selected as groups"
 msgstr ""
 
 msgid "Add server"
+msgstr ""
+
+msgid "Add server name"
 msgstr ""
 
 msgid "Add site failed!"
@@ -4596,12 +4628,6 @@ msgstr ""
 msgid "CAB files in the local cache: %d."
 msgstr ""
 
-msgid "CPU Cache"
-msgstr ""
-
-msgid "CPU Count"
-msgstr ""
-
 msgid "CPU Current Speed"
 msgstr ""
 
@@ -4614,16 +4640,7 @@ msgstr ""
 msgid "CPU Maximum Speed"
 msgstr ""
 
-msgid "CPU Model"
-msgstr ""
-
 msgid "CPU Normal Speed"
-msgstr ""
-
-msgid "CPU Speed"
-msgstr ""
-
-msgid "CPU Type"
 msgstr ""
 
 msgid "CPU Version"
@@ -7130,6 +7147,9 @@ msgstr ""
 msgid "Disk issues"
 msgstr ""
 
+msgid "Disk usage"
+msgstr ""
+
 msgid "Disks and Partitions"
 msgstr ""
 
@@ -8243,6 +8263,9 @@ msgstr ""
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr ""
 
+msgid "FOG issues the web certificate again without this name."
+msgstr ""
+
 msgid "FOG keeps only a hash of this token. A new token is shown once: copy it before you leave this page."
 msgstr ""
 
@@ -8695,9 +8718,6 @@ msgstr ""
 msgid "File System"
 msgstr ""
 
-msgid "File System Information"
-msgstr ""
-
 msgid "File delete targets must be recorded on the main server"
 msgstr ""
 
@@ -9045,12 +9065,6 @@ msgstr ""
 msgid "Free"
 msgstr ""
 
-msgid "Free Disk Space"
-msgstr ""
-
-msgid "Free Memory"
-msgstr ""
-
 msgid "Free space is not available for external storage"
 msgstr ""
 
@@ -9114,9 +9128,6 @@ msgid "GUIDs"
 msgstr ""
 
 msgid "General"
-msgstr ""
-
-msgid "General Information"
 msgstr ""
 
 msgid "Generate a new signing request"
@@ -12164,6 +12175,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load"
+msgstr ""
+
 msgid "Load (Used + Queued / Max Clients)"
 msgstr ""
 
@@ -12590,6 +12604,9 @@ msgstr ""
 msgid "Memory limit cannot be less than 128"
 msgstr ""
 
+msgid "Memory usage"
+msgstr ""
+
 msgid "Memtest payload"
 msgstr ""
 
@@ -12961,9 +12978,6 @@ msgid "Network (on the wire)"
 msgstr ""
 
 msgid "Network Discovery"
-msgstr ""
-
-msgid "Network Information"
 msgstr ""
 
 msgid "Network Interface"
@@ -15893,6 +15907,9 @@ msgstr ""
 msgid "Problems"
 msgstr ""
 
+msgid "Processor"
+msgstr ""
+
 msgid "Processors"
 msgstr ""
 
@@ -16121,9 +16138,6 @@ msgstr ""
 msgid "REST API reference"
 msgstr ""
 
-msgid "RX"
-msgstr ""
-
 msgid "Range"
 msgstr ""
 
@@ -16247,6 +16261,9 @@ msgid "Receive Bandwidth (Kbps)"
 msgstr ""
 
 msgid "Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps."
+msgstr ""
+
+msgid "Received"
 msgstr ""
 
 msgid "Received, in megabits per second, rounded to 2 places."
@@ -16588,6 +16605,9 @@ msgid "Remove saved key"
 msgstr ""
 
 msgid "Remove selected"
+msgstr ""
+
+msgid "Remove server name"
 msgstr ""
 
 msgid "Remove software"
@@ -17771,6 +17791,10 @@ msgstr ""
 msgid "Seconds left to confirm"
 msgstr ""
 
+#, php-format
+msgid "Seconds left to confirm: %d"
+msgstr ""
+
 msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
 msgstr ""
 
@@ -17973,6 +17997,9 @@ msgstr ""
 msgid "Select one client to rotate."
 msgstr ""
 
+msgid "Select one confirmed VLAN"
+msgstr ""
+
 msgid "Select one deleted item."
 msgstr ""
 
@@ -17983,6 +18010,9 @@ msgid "Select one image"
 msgstr ""
 
 msgid "Select one image that is not a WIM image"
+msgstr ""
+
+msgid "Select one name"
 msgstr ""
 
 msgid "Select one or more compared settings."
@@ -18082,6 +18112,9 @@ msgid "Send the path of the folder as a text."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
+msgstr ""
+
+msgid "Sent"
 msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
@@ -19870,9 +19903,6 @@ msgstr ""
 msgid "TTL"
 msgstr ""
 
-msgid "TX"
-msgstr ""
-
 msgid "Table"
 msgstr ""
 
@@ -20324,6 +20354,9 @@ msgstr ""
 
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
+msgstr ""
+
+msgid "The API access of the account could not be stored."
 msgstr ""
 
 msgid "The API is disabled"
@@ -22623,6 +22656,10 @@ msgstr ""
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
+#, php-format
+msgid "The new VLAN %s waits for confirmation."
+msgstr ""
+
 msgid "The new `dataState` of the image."
 msgstr ""
 
@@ -23182,6 +23219,10 @@ msgid "The remote snapin storage address is unavailable."
 msgstr ""
 
 msgid "The remote snapin transfer grant is invalid."
+msgstr ""
+
+#, php-format
+msgid "The removal of %s waits for confirmation."
 msgstr ""
 
 msgid "The renewed certificate, leaf then chain."
@@ -25513,6 +25554,9 @@ msgstr ""
 msgid "This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token)."
 msgstr ""
 
+msgid "This server reported no network interfaces."
+msgstr ""
+
 msgid "This server signs its FOS kernels for UEFI Secure Boot. Each computer must trust the certificate of this server one time."
 msgstr ""
 
@@ -25862,12 +25906,6 @@ msgid "Topic successfully added!"
 msgstr ""
 
 msgid "Total Clients"
-msgstr ""
-
-msgid "Total Disk Space"
-msgstr ""
-
-msgid "Total Memory"
 msgstr ""
 
 msgid "Total rows the caller may see, unfiltered. For a site-restricted user this is the total within their sites, not the server total."
@@ -26731,12 +26769,6 @@ msgstr ""
 msgid "Used"
 msgstr ""
 
-msgid "Used Disk Space"
-msgstr ""
-
-msgid "Used Memory"
-msgstr ""
-
 msgid "Used blocks"
 msgstr ""
 
@@ -26834,6 +26866,9 @@ msgid "User Update Fail"
 msgstr ""
 
 msgid "User Update Success"
+msgstr ""
+
+msgid "User Update Warning"
 msgstr ""
 
 msgid "User added!"
@@ -29238,6 +29273,10 @@ msgid "the name of a file has a character that cannot be sent"
 msgstr ""
 
 msgid "the query failed"
+msgstr ""
+
+#, php-format
+msgid "the storage account cannot read %s on this node"
 msgstr ""
 
 msgid "the target could not answer"
