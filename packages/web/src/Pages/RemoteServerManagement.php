@@ -21,7 +21,6 @@ use FOG\Boot\FosTlsPin;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\APIToken;
 use FOG\Items\AuditLog;
-use FOG\Items\Image;
 use FOG\Items\RemoteImage;
 use FOG\Items\RemoteServer;
 use FOG\Items\Setting;
@@ -39,10 +38,10 @@ use FOG\Service\RemoteHostSnapinApply;
 use FOG\Service\RemoteSnapinSource;
 use FOG\Service\RemoteApply;
 use FOG\Service\RemoteApplySchedule;
+use FOG\Service\RemoteImagePick;
 use FOG\Service\RemotePull;
 use FOG\Service\RemoteSnapinPick;
 use FOG\Util\ImageChunker;
-use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
 use FOG\Util\SharedSettings;
 use FOG\Util\StoragePools;
@@ -98,11 +97,11 @@ class RemoteServerManagement extends FOGPage
      */
     const REQUEST_TIMEOUT = 30;
     /**
-     * The longest image name, in characters (images.imageName is varchar(40)).
+     * The longest image name, in characters.
      *
      * @var int
      */
-    const IMAGE_NAME_MAX = 40;
+    const IMAGE_NAME_MAX = RemoteImagePick::NAME_MAX;
     /**
      * The largest group or host export read from a source, in bytes.
      *
@@ -1673,10 +1672,7 @@ class RemoteServerManagement extends FOGPage
             // Before the source is asked: a pick puts an image in this group.
             $master = self::_seenMaster((int)$row['rsStorageGroupID']);
             if (null === $master) {
-                throw new \Exception(
-                    _('The master node of the storage group is not on this machine.'),
-                    HTTPResponseCodes::HTTP_CONFLICT
-                );
+                throw RemoteImagePick::noMaster();
             }
             $remoteID = (int)self::requestParam('remoteid', 0);
             $name = trim((string)self::requestParam('name', ''));
@@ -1694,116 +1690,18 @@ class RemoteServerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
-            self::_checkName(
-                $name,
-                self::IMAGE_NAME_MAX,
-                sprintf(_('The image name must be 1 to %d characters.'), self::IMAGE_NAME_MAX),
-                HTTPResponseCodes::HTTP_CONFLICT
-            );
-            if (self::_imageNameTaken($name)) {
-                throw new \Exception(
-                    sprintf(_('An image named %s exists already.'), $name),
-                    HTTPResponseCodes::HTTP_CONFLICT
-                );
-            }
-            $reason = RemotePull::localPathAllowed($path, ImagePull::rootOf($master), (int)$row['rsStorageGroupID']);
-            if (null !== $reason) {
-                throw new \Exception($reason, HTTPResponseCodes::HTTP_CONFLICT);
-            }
-            if ([] !== RemotePull::rows(
-                'SELECT `riID` FROM `remoteImages` WHERE `riRemoteServerID` = :s AND `riRemoteImageID` = :r',
-                [':s' => (int)$row['rsID'], ':r' => $remoteID]
-            )) {
-                throw new \Exception(_('This image is picked already.'), HTTPResponseCodes::HTTP_CONFLICT);
-            }
+            RemoteImagePick::assertFree($row, $remoteID, $name, $path, ImagePull::rootOf($master));
             $definition = self::_grantImage($row, $token, $remoteID);
-            $reason = RemotePull::imageRefusal($definition, null);
-            if (null !== $reason) {
-                throw new \Exception($reason, HTTPResponseCodes::HTTP_CONFLICT);
-            }
-            $ids = [];
-            foreach ([
-                'osID' => ['OS', _('This server has no operating system named %s.')],
-                'imageTypeID' => ['ImageType', _('This server has no image type named %s.')],
-                'imagePartitionTypeID' => ['ImagePartitionType', _('This server has no partition type named %s.')]
-            ] as $key => $meta) {
-                $unresolved = [];
-                $found = self::resolveAssociationIds($meta[0], 'name', [(string)($definition[$key] ?? '')], $unresolved);
-                if ([] === $found) {
-                    throw new \Exception(
-                        sprintf(
-                            $meta[1],
-                            (string)($definition[$key] ?? '')
-                        ),
-                        HTTPResponseCodes::HTTP_CONFLICT
-                    );
-                }
-                $ids[$key] = $found[0];
-            }
-            $format = (int)($definition['format'] ?? 0);
-            $compress = (int)($definition['compress'] ?? 6);
-            $wasEnabled = (int)(1 === (int)($definition['isEnabled'] ?? 1));
-            $groupID = (int)$row['rsStorageGroupID'];
+            $ids = RemoteImagePick::references($definition);
             $created = self::$DB->retryTransaction(
-                function () use ($name, $path, $definition, $ids, $format, $compress, $groupID, $row, $remoteID, $listed, $wasEnabled, $auto) {
-                    $Image = (new Image())
-                        ->set('name', $name)
-                        ->set('description', (string)($definition['description'] ?? ''))
-                        ->set('osID', $ids['osID'])
-                        ->set('path', $path)
-                        ->set('imageTypeID', $ids['imageTypeID'])
-                        ->set('imagePartitionTypeID', $ids['imagePartitionTypeID'])
-                        ->set('format', $format >= Image::FORMAT_MIN && $format <= Image::FORMAT_MAX ? $format : 0)
-                        ->set('compress', $compress >= 0 && $compress <= 22 ? $compress : 6)
-                        ->set('isEnabled', 0)
-                        ->set('allowRemotePull', 0)
-                        // Fixed from here on: no later pull changes it (#3577).
-                        ->set('engine', RemotePull::imageEngine($definition))
-                        ->addGroup([$groupID]);
-                    // The architecture, sector size, size and capture time of
-                    // the source image (#3050), and the three values of a WIM
-                    // image (#3577). A key the source did not send stays unset.
-                    foreach (RemotePull::imageMetadata($definition) as $key => $value) {
-                        $Image->set($key, $value);
+                static function () use ($row, $remoteID, $listed, $name, $path, $auto, $definition, $ids): int {
+                    // One at a time with the pull pass, which locks this row
+                    // too and can link the same image (#3089).
+                    self::_serverRow((int)$row['rsID'], true);
+                    if (RemoteImagePick::linked((int)$row['rsID'], $remoteID)) {
+                        throw RemoteImagePick::pickedAlready();
                     }
-                    // The recovery partition option (#3578) and the Fast
-                    // Startup option (#3790) are copied here only. What a
-                    // deploy does is a choice of the server that deploys, so
-                    // no later pull changes them. Only a WIM image has a
-                    // recovery partition; both engines have the other (#4014).
-                    $options = ImagingEngine::WIM === $Image->get('engine')
-                        ? ['wimRecovery', 'wimFastStartupOff']
-                        : ['wimFastStartupOff'];
-                    foreach ($options as $key) {
-                        if (1 === (int)($definition[$key] ?? 0)) {
-                            $Image->set($key, 1);
-                        }
-                    }
-                    // The boot entry cleanup (#3989) too. A WIM deploy has
-                    // none. Any other value than 1 or 2 stays off here.
-                    if (ImagingEngine::PARTCLONE === $Image->get('engine')
-                        && in_array($definition['cleanBootEntries'] ?? 0, [1, '1', 2, '2'], true)
-                    ) {
-                        $Image->set('cleanBootEntries', (int)$definition['cleanBootEntries']);
-                    }
-                    if (!self::savePlainInsert($Image, _('Add image failed!'))) {
-                        throw new \Exception(_('Add image failed!'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
-                    }
-                    Image::setPrimaryGroup($groupID, $Image->get('id'));
-                    $Link = (new RemoteImage())
-                        ->set('remoteServerID', (int)$row['rsID'])
-                        ->set('remoteImageID', $remoteID)
-                        ->set('remoteName', (string)$listed['name'])
-                        ->set('localImageID', (int)$Image->get('id'))
-                        ->set('auto', $auto)
-                        ->set('pullRequested', 1)
-                        ->set('wasEnabled', $wasEnabled)
-                        ->set('state', RemoteImage::STATE_NEW)
-                        ->set('message', '');
-                    if (!$Link->save()) {
-                        throw new \Exception(_('The link could not be saved.'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
-                    }
-                    return (int)$Image->get('id');
+                    return RemoteImagePick::create($row, $remoteID, (string)$listed['name'], $name, $path, $auto, $definition, $ids);
                 }
             );
             Audit::identify('remoteserver', (int)$row['rsID'], $name);
@@ -1817,6 +1715,9 @@ class RemoteServerManagement extends FOGPage
             // A database error: its text is for the log, not the page (#3490).
             self::logFault('Remote image not added: ' . $e->getMessage());
             self::sendFail(new \Exception(_('Add image failed!')), _('Pull Pick Fail'));
+        } catch (DuplicateKey $e) {
+            // Another request linked the image meanwhile.
+            self::sendFail(RemoteImagePick::pickedAlready(), _('Pull Pick Fail'));
         } catch (\Exception $e) {
             self::sendFail($e, _('Pull Pick Fail'));
         }
@@ -3687,8 +3588,7 @@ class RemoteServerManagement extends FOGPage
         }
     }
     /**
-     * RemotePull::localMaster() for the user. A group that the user cannot see,
-     * or whose master node the user cannot see, reads as a missing one (#4165).
+     * RemoteImagePick::seenMaster(): the master node that this user can see.
      *
      * @param int $groupID The storage group.
      *
@@ -3696,7 +3596,7 @@ class RemoteServerManagement extends FOGPage
      */
     private static function _seenMaster(int $groupID)
     {
-        return null === StoragePools::hiddenGroup([$groupID]) ? RemotePull::localMaster($groupID) : null;
+        return RemoteImagePick::seenMaster($groupID);
     }
     /**
      * The storage group, or 0 when the user cannot see it: a server whose group
@@ -3968,7 +3868,7 @@ class RemoteServerManagement extends FOGPage
             return $row;
         }
         $row['defaultName'] = self::_freeName($item['name']);
-        $row['defaultPath'] = self::_freePath($item['name'], $root);
+        $row['defaultPath'] = RemoteImagePick::freePath($item['name'], $root);
         return $row;
     }
     /**
@@ -3984,24 +3884,13 @@ class RemoteServerManagement extends FOGPage
     {
         $try = mb_substr($name, 0, self::IMAGE_NAME_MAX);
         for ($i = 2; $i < 1000; $i++) {
-            if (!self::_imageNameTaken($try)) {
+            if (!RemoteImagePick::nameTaken($try)) {
                 return $try;
             }
             $suffix = ' (' . $i . ')';
             $try = mb_substr($name, 0, self::IMAGE_NAME_MAX - mb_strlen($suffix)) . $suffix;
         }
         return $try;
-    }
-    /**
-     * Whether a local image has this name.
-     *
-     * @param string $name The image name.
-     *
-     * @return bool
-     */
-    private static function _imageNameTaken(string $name): bool
-    {
-        return [] !== RemotePull::rows('SELECT `imageID` FROM `images` WHERE `imageName` = :n', [':n' => $name]);
     }
     /**
      * The pin of the key a source presents, which must be a pin.
@@ -4026,22 +3915,18 @@ class RemoteServerManagement extends FOGPage
     /**
      * Checks that a name is not empty and not longer than a column holds.
      *
-     * @param string $name     The name.
-     * @param int    $max      The longest name, in characters.
-     * @param string $message  The answer for a name that fails.
-     * @param int    $overCode The status for a name that is too long.
+     * @param string $name    The name.
+     * @param int    $max     The longest name, in characters.
+     * @param string $message The answer for a name that fails.
      *
-     * @throws \Exception 400 for an empty name, $overCode for a long one.
+     * @throws \Exception 400
      *
      * @return void
      */
-    private static function _checkName(string $name, int $max, string $message, int $overCode = HTTPResponseCodes::HTTP_BAD_REQUEST): void
+    private static function _checkName(string $name, int $max, string $message): void
     {
-        if ('' === $name) {
+        if ('' === $name || mb_strlen($name) > $max) {
             throw new \Exception($message, HTTPResponseCodes::HTTP_BAD_REQUEST);
-        }
-        if (mb_strlen($name) > $max) {
-            throw new \Exception($message, $overCode);
         }
     }
     /**
@@ -4085,32 +3970,6 @@ class RemoteServerManagement extends FOGPage
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }
-    }
-    /**
-     * A local image path that is allowed: the source name made safe, then
-     * with a number.
-     *
-     * @param string $name The source name.
-     * @param string $root The target storage root.
-     *
-     * @return string
-     */
-    private static function _freePath(string $name, string $root): string
-    {
-        $safe = trim((string)preg_replace('/[^A-Za-z0-9._-]+/', '_', $name), '._');
-        if ('' === $safe) {
-            $safe = 'image';
-        }
-        $try = $safe;
-        for ($i = 2; $i < 1000; $i++) {
-            // 0: a proposal does not look in Recently Deleted. When that read
-            // fails it refuses every name, and pickPost() asks it anyway.
-            if (null === RemotePull::localPathAllowed($try, $root, 0)) {
-                return $try;
-            }
-            $try = $safe . '-' . $i;
-        }
-        return $try;
     }
     /**
      * Sends the answer of a write that worked.

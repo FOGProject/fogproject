@@ -169,6 +169,7 @@ const TABLE = [
     'RemoteApply' => 'Service',
     'RemoteApplySchedule' => 'Service',
     'RemoteHostSnapinApply' => 'Service',
+    'RemoteImagePick' => 'Service',
     'RemotePull' => 'Service',
     'RemoteSnapinPick' => 'Service',
     'RemoteSnapinSource' => 'Service',
