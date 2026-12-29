@@ -68,7 +68,6 @@ function jquery(page, answer) {
     $.each = (list, fn) => list.forEach((v, i) => fn(i, v));
     $.trim = (v) => String(v).trim();
     $.registerGeneralTab = () => {};
-    $.guardConfirm = () => ({canceled: () => false});
     $.registerRuleConditions = () => ({fill: () => {}, values: () => [], fields: () => ({})});
     $.registerApplyRules = () => {};
     $.registerReloadToggle = () => { seen.toggle = true; };

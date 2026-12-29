@@ -189,7 +189,7 @@ p.click('wim-readiness-send');
 p.posts[0].cb({status: 409}, {error: 'changed'});
 check('an answer inside the show fade waits for its end', p.modal, ['wim-readiness-modal show']);
 fade._isTransitioning = false;
-p.$('#wim-readiness-modal').trigger('shown.bs.modal');
+p.win.document.getElementById('wim-readiness-modal').dispatchEvent(new p.win.Event('shown.bs.modal'));
 check('and then closes the dialog', p.modal, ['wim-readiness-modal show', 'wim-readiness-modal hide']);
 
 // ----- two at once, and an error

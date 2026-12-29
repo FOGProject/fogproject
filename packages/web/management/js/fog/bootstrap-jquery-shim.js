@@ -38,6 +38,60 @@
     });
   };
 
+  // Closing a dialog is final, also while it fades.
+  //
+  // Bootstrap drops a hide() during the fade-in, without an event. And the
+  // buttons of a dialog still work during its fade-out. So Cancel and a fast
+  // click on the other button still sent what the user had canceled. This
+  // covers every dialog: core, plugins and bootbox.
+  var hide = bs.Modal.prototype.hide,
+    opens = function (inst) { return inst._isShown && inst._isTransitioning; },
+    closes = function (inst) {
+      return inst._isTransitioning && (inst._fogClosing || !inst._isShown);
+    };
+  bs.Modal.prototype.hide = function () {
+    var inst = this, event = window.event;
+    if (!opens(inst)) {
+      return hide.apply(inst, arguments);
+    }
+    // The second click of a double click lands beside the dialog that the
+    // first one opened. It does not close that dialog.
+    if (inst._fogClosing || (event && event.type === 'click' && event.target === inst._element)) {
+      return;
+    }
+    inst._fogClosing = true;
+    // Not through jQuery: a page can remove the jQuery handlers of a dialog.
+    inst._element.addEventListener('shown.bs.modal', function () {
+      inst._fogClosing = false;
+      inst.hide();
+    }, {once: true});
+  };
+  // On window, in the capture phase: before the handlers of the dialog, and
+  // before Bootstrap, which closes on a click of Cancel in that phase too.
+  ['click', 'submit', 'keydown'].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      var modal = e.target.closest && e.target.closest('.modal'),
+        inst = modal && bs.Modal.getInstance(modal);
+      if (inst && closes(inst) && (type !== 'keydown' || e.key === 'Enter')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  });
+  // The focus is not in the dialog during its fade-in, so Bootstrap does not
+  // see Escape.
+  window.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') {
+      return;
+    }
+    document.querySelectorAll('.modal.show').forEach(function (modal) {
+      var inst = bs.Modal.getInstance(modal);
+      if (inst && opens(inst) && inst._config.keyboard) {
+        inst.hide();
+      }
+    });
+  });
+
   $.fn.tab = function (arg) {
     return this.each(function () {
       var inst = bs.Tab.getOrCreateInstance(this);
