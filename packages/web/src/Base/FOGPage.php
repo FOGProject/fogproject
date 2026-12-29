@@ -1262,7 +1262,7 @@ abstract class FOGPage extends FOGBase
      *
      * @return array List of ['label' => string, 'nodes' => array|null].
      */
-    private static function _menuSections()
+    protected static function _menuSections()
     {
         return [
             ['label' => '', 'nodes' => ['home']],

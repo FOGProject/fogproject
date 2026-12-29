@@ -1251,12 +1251,12 @@ class Authorization extends FOGBase
      */
     private static $_exemptNodes = null;
     /**
-     * Display labels for registry nodes: the role editor's matrix rows and
+     * Display names for registry nodes: the role editor's matrix rows and
      * the Custom grid of an API token or OAuth client.
      *
      * Every core node has one. A plugin node has none and reads as
-     * ucfirst() of its name. A node that grants something wide carries a
-     * short parenthetical saying what.
+     * ucfirst() of its name. permNodeHelp() says what a node grants when the
+     * name does not.
      *
      * @return array registry node => label
      */
@@ -1268,50 +1268,79 @@ class Authorization extends FOGBase
             'image' => _('Images'),
             'snapin' => _('Snapins'),
             'software' => _('Software'),
-            'bundle' => _('Bundles (named lists of software, snapins and printers)'),
-            'regprofile' => _('Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)'),
-            'hardwaremodel' => _('Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)'),
-            'winpe' => _('WinPE Boot Media (upload the files a WinPE boot menu entry loads, and delete them)'),
+            'bundle' => _('Bundles'),
+            'regprofile' => _('Quick Registration Profiles'),
+            'hardwaremodel' => _('Hardware Models'),
+            'winpe' => _('WinPE Boot Media'),
             'printer' => _('Printers'),
             'module' => _('Modules'),
             'user' => _('Users'),
             'usergroup' => _('User Groups'),
             'role' => _('Roles'),
-            'apitoken' => _('API Tokens (issue, disable and delete the API credentials of users)'),
+            'apitoken' => _('API Tokens'),
             'storagenode' => _('Storage Nodes'),
-            'nodeshare' => _('Shares of Storage Nodes (turn on or off a share that was marked for the web page on the node)'),
+            'nodeshare' => _('Shares of Storage Nodes'),
             'storagegroup' => _('Storage Groups'),
-            'syncpath' => _('Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)'),
+            'syncpath' => _('Storage Sync'),
             'ipxe' => _('iPXE Menu'),
-            'postdownload' => _('Post-download Scripts (runs as root on every deploy)'),
-            'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
-            'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
-            'imagetransfer' => _('Image Transfer (pull image bytes to an independent FOG server)'),
-            'snapintransfer' => _('Snapin Transfer (pull snapin bytes to an independent FOG server)'),
+            'postdownload' => _('Post-download Scripts'),
+            'fossecret' => _('FOS Secrets'),
+            'remoteserver' => _('Remote FOG Servers'),
+            'imagetransfer' => _('Image Transfer'),
+            'snapintransfer' => _('Snapin Transfer'),
             'agentpeer' => _('Agent enrollment checks for an explicitly paired FOG server'),
-            'firmware' => _('Firmware (one approval flashes the whole fleet)'),
-            'bootpin' => _('Image Boot PINs (read an issued PIN again)'),
+            'firmware' => _('Firmware'),
+            'bootpin' => _('Image Boot PINs'),
             'task' => _('Tasks'),
             'service' => _('Client Settings'),
             'settings' => _('FOG Settings'),
             'report' => _('Reports'),
-            'plugin' => _('Plugins (uploading a plugin needs full access)'),
+            'plugin' => _('Plugins'),
             'webhook' => _('Webhooks'),
             'oauthclient' => _('OAuth Clients'),
-            'savedfilter' => _('Global Saved Filters (appear in every user\'s filter picker)'),
+            'savedfilter' => _('Global Saved Filters'),
             'site' => _('Sites'),
             'usertracking' => _('User Tracking'),
             'activity' => _('Activity'),
-            'audit' => _('Audit Log (shows attempted usernames; Manage sets how long it is kept)'),
+            'audit' => _('Audit Log'),
             'agentactivity' => _('Agent Activity'),
             'logviewer' => _('Log Viewer'),
-            'network' => _('Network (VLAN interfaces, DNS and lease import on this server)'),
-            'impersonate' => _('Impersonation (act as another user)'),
-            'agent' => _('Agent Credentials (token scopes only; changes no session check)'),
-            // system.export puts a new one-checkbox column in the role
-            // matrix. Labeled so it does not read as the ucfirst() fallback,
-            // and because the export is every secret on the server.
-            'system' => _('System (database export with every stored secret; trusted certificate authorities)')
+            'network' => _('Network'),
+            'impersonate' => _('Impersonation'),
+            'agent' => _('Agent Credentials'),
+            'system' => _('System')
+        ];
+    }
+    /**
+     * What a registry node grants, for a node whose name does not say it.
+     * Shown small below the name.
+     *
+     * @return array registry node => text
+     */
+    public static function permNodeHelp()
+    {
+        return [
+            'bundle' => _('named lists of software, snapins and printers'),
+            'regprofile' => _('decide how a host that registers at boot is named, imaged and grouped'),
+            'hardwaremodel' => _('name the kinds of machine, and the rules that give a host its model from its inventory'),
+            'winpe' => _('upload the files a WinPE boot menu entry loads, and delete them'),
+            'apitoken' => _('issue, disable and delete the API credentials of users'),
+            'nodeshare' => _('turn on or off a share that was marked for the web page on the node'),
+            'syncpath' => _('decides which folders are copied to every node, and which storage groups receive the root-run scripts'),
+            'postdownload' => _('runs as root on every deploy'),
+            'fossecret' => _('values reach FOS for the root-run scripts'),
+            'remoteserver' => _('pull image bytes from another FOG server'),
+            'imagetransfer' => _('pull image bytes to an independent FOG server'),
+            'snapintransfer' => _('pull snapin bytes to an independent FOG server'),
+            'firmware' => _('one approval flashes the whole fleet'),
+            'bootpin' => _('read an issued PIN again'),
+            'plugin' => _('uploading a plugin needs full access'),
+            'savedfilter' => _('appear in every user\'s filter picker'),
+            'audit' => _('shows attempted usernames; Manage sets how long it is kept'),
+            'network' => _('VLAN interfaces, DNS and lease import on this server'),
+            'impersonate' => _('act as another user'),
+            'agent' => _('token scopes only; changes no session check'),
+            'system' => _('database export with every stored secret; trusted certificate authorities')
         ];
     }
     /**

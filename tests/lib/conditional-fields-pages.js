@@ -161,7 +161,7 @@ function page(body) {
     // ----- Role grids
     for (const [name, all, table] of [
         ['roleperm', 'role-perm-all', 'role-perm-table'],
-        ['roletask', 'role-tasktype-all', 'role-tasktype-table']
+        ['roletask', 'role-tasktype-all', 'role-tasktype-list']
     ]) {
         p = page('<form>' + fragments[name] + '</form>');
         // A grid with no rows from the fake database still needs a cell.
