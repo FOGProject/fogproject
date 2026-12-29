@@ -11986,6 +11986,10 @@ msgstr "没有打印机管理"
 msgid "No Report"
 msgstr "报告"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "会话超时"
+
 msgid "No access is allowed"
 msgstr ""
 

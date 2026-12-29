@@ -11832,6 +11832,10 @@ msgstr "No Printer Management"
 msgid "No Report"
 msgstr "rapporto"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Timeout della sessione"
+
 msgid "No access is allowed"
 msgstr "Nessun accesso è consentito"
 
