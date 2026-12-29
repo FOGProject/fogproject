@@ -324,6 +324,45 @@ be corrected later:
 - The Remote FOG puller refused an export with a field it did not know. It leaves
   such a field out now.
 
+## Amended 2026-12-29 — v2 can be corrected until 1.9.0 is on `stable`, and a list of ids has a limit
+
+Approved by the maintainer on 2026-12-29.
+
+**The freeze is complete when 1.9.0 is on `stable`.** Until then the maintainer can
+approve a correction that the change policy would send to a v3, because no release has
+v2 yet. The test `tests/openapi-versioned-frozen.test.php` still stops each one, and the
+release notes still name it. After that, the policy has no exception for 1.9.
+
+**A list of ids in a request body takes at most `Route::EXPAND_MAX_ITEMS` (2500) ids.** This is
+a break on the unversioned routes and on v1 too, which are frozen. The maintainer
+approved it for all three in 1.9, because one request could ask for work with no bound.
+
+| Prefix | Before | Now |
+|---|---|---|
+| unversioned | accepted | 400 |
+| `/api/v1` and `/api/v2` | accepted | 422 |
+
+- The limit is the largest
+  page that a list with `expand` answers, so a client can send back every id of a page.
+- `errors[]` names the field and the limit. Nothing is written.
+- The documents say it as `maxItems`. The link lists of a v1 object have no type in the
+  v1 document, so they have no `maxItems` there.
+- The lists of an answer have no limit, and no `maxItems`.
+- **An edit of the hosts or the users of an object counts only the ids that it adds.** A
+  write replaces the whole list, so a limit on its length would stop each change of a
+  group with more hosts than that, also the removal of one. The maintainer asked for
+  this exception. It is `hosts` on v1 and the unversioned routes, and `hostIds` and
+  `userIds` on v2. The document gives them no `maxItems` on an edit, because no keyword
+  says it: the text of the operation does.
+- An upload with more files than PHP takes is refused too, 413, or 422 on v2. PHP
+  dropped the rest and FOG answered 204. That was a false success.
+
+**The v2 document says what the server already does.** It has a `format` for every
+integer, a `maxLength` where the server refuses a longer text, `maxItems` for `sort`,
+a description for every operation, and a contact. The freeze
+rule reads a new limit as a break, and these are the case "the document was wrong".
+`tests/openapi-v2-limits.test.php` holds each text limit to the check of the server.
+
 ## Amended 2026-12-28 — a deploy that no storage node can serve is refused (#4172)
 
 Approved by the maintainer on 2026-12-28: version 2 refuses a deploy or a multicast

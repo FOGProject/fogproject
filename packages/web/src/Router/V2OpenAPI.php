@@ -17,8 +17,10 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
+use FOG\Items\HostFirmware;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\StoredSecret;
 use FOG\Util\TokenIssueForm;
 use FOG\Webhook\EventBody;
 
@@ -40,6 +42,15 @@ use FOG\Webhook\EventBody;
  */
 final class V2OpenAPI extends FOGBase
 {
+    /**
+     * The keywords whose keys are names, so a key such as `type` in them is no
+     * keyword.
+     */
+    const NAME_MAPS = ['properties', 'schemas', 'parameters', 'headers', 'paths', 'responses', 'content'];
+    /**
+     * The largest value of an int32.
+     */
+    const INT32_MAX = 2147483647;
     /**
      * The description of each tag, by resource group.
      */
@@ -239,6 +250,7 @@ final class V2OpenAPI extends FOGBase
                     . 'accept a field, and a value of an enum, that it does '
                     . 'not know. The release notes name each bug fix that '
                     . 'changes an answer. Version 1 stays supported.',
+                'contact' => ['name' => 'FOG Project', 'url' => 'https://fogproject.org'],
                 'license' => ['name' => 'GPL-3.0', 'identifier' => 'GPL-3.0-only'],
             ],
             'servers' => [['url' => V2Router::base()]],
@@ -275,12 +287,49 @@ final class V2OpenAPI extends FOGBase
             ],
         ];
         if (!$forDisplay) {
-            return OpenAPI::to31($doc);
+            return self::_integerFormats(OpenAPI::to31($doc));
         }
         $doc['openapi'] = OpenAPI::OAS_VERSION;
         unset($doc['webhooks'], $doc['info']['license']['identifier']);
 
-        return self::_to30($doc);
+        return self::_integerFormats(self::_to30($doc));
+    }
+    /**
+     * Gives each integer that has no `format` one: int32 when its values fit
+     * 32 bits, and int64 for the others.
+     *
+     * It runs on the finished document. A format on one arm of a oneOf would
+     * stop OpenAPI::to31() from making one list of types of it.
+     *
+     * @param array $node  The document, or a part of it.
+     * @param bool  $named Whether the keys are names, as in _to30().
+     *
+     * @return array
+     */
+    private static function _integerFormats(array $node, bool $named = false)
+    {
+        foreach ($node as $key => $value) {
+            if (is_array($value) && ($named || !self::_isData($key))) {
+                $node[$key] = self::_integerFormats($value, !$named && in_array($key, self::NAME_MAPS, true));
+            }
+        }
+        if (!$named && !isset($node['format']) && in_array('integer', (array)($node['type'] ?? []), true)) {
+            $values = array_filter($node['enum'] ?? [$node['const'] ?? $node['maximum'] ?? PHP_INT_MAX], 'is_int');
+            $node['format'] = $values && max($values) <= self::INT32_MAX ? 'int32' : 'int64';
+        }
+
+        return $node;
+    }
+    /**
+     * Whether a keyword of a schema holds data, not schemas.
+     *
+     * @param int|string $key The keyword.
+     *
+     * @return bool
+     */
+    private static function _isData($key)
+    {
+        return in_array($key, ['enum', 'example', 'examples', 'default'], true) || 0 === strpos((string)$key, 'x-');
     }
     /**
      * Gives each schema of a document its OpenAPI 3.0 form.
@@ -300,16 +349,10 @@ final class V2OpenAPI extends FOGBase
             if (!is_array($value)) {
                 continue;
             }
-            // Data, not schemas.
-            if (!$named && (in_array($key, ['enum', 'example', 'examples', 'default'], true)
-                || 0 === strpos((string)$key, 'x-'))
-            ) {
+            if (!$named && self::_isData($key)) {
                 continue;
             }
-            $node[$key] = self::_to30(
-                $value,
-                !$named && in_array($key, ['properties', 'schemas', 'parameters', 'headers', 'paths', 'responses', 'content'], true)
-            );
+            $node[$key] = self::_to30($value, !$named && in_array($key, self::NAME_MAPS, true));
         }
         if ($named) {
             return $node;
@@ -535,9 +578,52 @@ final class V2OpenAPI extends FOGBase
                 ],
             ];
         }
+        if (!isset($operation['description'])) {
+            $operation['description'] = self::_describe($op, $class);
+        }
         $operation['responses'] = self::_responses($route, $name);
 
         return $operation;
+    }
+    /**
+     * The description of an operation that needs no text of its own.
+     *
+     * @param string $op    The operation.
+     * @param string $class The lowercased class.
+     *
+     * @return string
+     */
+    private static function _describe($op, $class)
+    {
+        $tag = V2Routes::hasTag($class);
+        $texts = [
+            'openapi' => 'The server makes the document for each request, so it has the resources of the installed plugins too.',
+            'serverInformation' => 'A fact that the server does not know is null.',
+            'getFirmwareMinimums' => 'Each entry has the GUID of a device, the lowest version that is accepted, and the format of that version.',
+            'list' => 'Answers one page of the objects that the caller can see, and `page.nextCursor` gives the next page.',
+            'get' => 'Answers the object with its `etag`, or a 304 with no body when `If-None-Match` holds the current one.',
+            'create' => $tag
+                ? 'Answers the new object, with its path in the `Location` header.'
+                : 'Answers the new object.',
+            'replace' => 'A body that leaves a writable field out is refused with a 422. Use PATCH to change some fields.',
+            'patch' => 'A field that the body leaves out keeps its value, and a list in the body replaces the whole list.',
+            'delete' => $tag
+                ? 'Send `If-Match` to delete the object only when it is still the version that you read.'
+                : 'The answer has no body.',
+        ];
+        if (isset(V2Routes::SERVICES[$class]['deletesLater'])) {
+            $texts['delete'] = 'The server removes the files later, and the object has the state `deleting` until then.';
+        }
+
+        if ('replace' === $op || 'patch' === $op) {
+            foreach (V2Entity::relations($class) as $field => $relation) {
+                if (V2Entity::READ_ONLY !== ($relation['mode'] ?? '') && V2Entity::isMemberList($relation)) {
+                    $texts[$op] .= sprintf(' `%s` can have any length, but one request can add at most %d ids to it.', $field, Route::EXPAND_MAX_ITEMS);
+                }
+            }
+        }
+
+        return $texts[$op];
     }
     /**
      * The id of an operation, as `<Noun>_<Action>`: Host_List, Host_StartTask,
@@ -971,7 +1057,8 @@ final class V2OpenAPI extends FOGBase
                     )
                 ),
                 true
-            )
+            ),
+            ['maxItems' => Route::SORT_MAX_KEYS]
         );
     }
     /**
@@ -1055,10 +1142,11 @@ final class V2OpenAPI extends FOGBase
      * @param string $name  The parameter.
      * @param string $text  Its description.
      * @param array  $names The $ref of the enum of the names.
+     * @param array  $limit The `maxItems`, when the server has a limit.
      *
      * @return array
      */
-    private static function _listParameter($name, $text, array $names)
+    private static function _listParameter($name, $text, array $names, array $limit = [])
     {
         return [
             'name' => $name,
@@ -1066,7 +1154,7 @@ final class V2OpenAPI extends FOGBase
             'style' => 'form',
             'explode' => false,
             'description' => $text,
-            'schema' => ['type' => 'array', 'items' => $names],
+            'schema' => ['type' => 'array', 'items' => $names] + $limit,
         ];
     }
     /**
@@ -1318,7 +1406,12 @@ final class V2OpenAPI extends FOGBase
                 $update[$field] = ['readOnly' => true] + $list;
                 continue;
             }
-            $read[$field] = $create[$field] = $update[$field] = $list;
+            $read[$field] = $list;
+            // Not in the answer: a stored list can be longer.
+            $limit = 'macs' === $field ? [] : ['maxItems' => Route::EXPAND_MAX_ITEMS];
+            $create[$field] = $list + $limit;
+            // An edit counts only the ids that it adds, which no keyword says.
+            $update[$field] = $list + (V2Entity::isMemberList($relation) ? [] : $limit);
         }
         $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
         $schemas[$name . 'List'] = self::_pageOf($name);
@@ -1440,8 +1533,44 @@ final class V2OpenAPI extends FOGBase
         if (isset(self::TEXTS[$class][$name])) {
             $schema['description'] = self::TEXTS[$class][$name];
         }
+        $type = strtolower((string)strtok($def['definition'], ' ('));
+        // An enum becomes a component, which _integerFormats() gives its own.
+        if ('integer' === ($schema['type'] ?? '') && !isset($schema['enum'])) {
+            // An id, also of a row with no foreign key, and a column that
+            // can pass 32 bits.
+            $wide = 'id' === $name || 'Id' === substr($name, -2) || null !== $def['parent'] || 'bigint' === $type
+                || ('int' === $type && false !== stripos($def['definition'], 'unsigned'));
+            $schema += ['format' => $wide ? 'int64' : 'int32'];
+        }
 
-        return $schema;
+        return $schema + self::_textLimit($class, $name, $def, $schema);
+    }
+    /**
+     * The `maxLength` of a text column that a request writes, as
+     * RouteEntityWrite::_assertFieldLengths() refuses a longer value. That
+     * method does not check the value of a setting, and nor does this.
+     *
+     * @param string $class  The lowercased class.
+     * @param string $name   The v2 name.
+     * @param array  $def    The entry of V2Entity::fields().
+     * @param array  $schema The schema so far.
+     *
+     * @return array The keyword, or [].
+     */
+    private static function _textLimit($class, $name, array $def, array $schema)
+    {
+        $type = strtolower((string)strtok($def['definition'], ' ('));
+        if ('string' !== ($schema['type'] ?? '') || !isset(RouteEntityWrite::TEXT_BYTES[$type]) || 'longtext' === $type
+            || V2Entity::READ_ONLY === $def['mode'] || null !== V2Entity::values($class, $name)
+            || in_array($def['key'], Route::SAVE_REWRITES[$class] ?? [], true)
+            || !array_intersect(['create', 'replace', 'patch'], V2Routes::operations($class))
+        ) {
+            return [];
+        }
+        $vars = RouteRead::_classVars($class);
+        $plain = StoredSecret::plainLimit($vars['databaseTable'], $vars['databaseFields'][$def['key']] ?? '');
+
+        return ['maxLength' => $plain > 0 ? $plain : RouteEntityWrite::TEXT_BYTES[$type]];
     }
     /**
      * An enum of values the server writes, as a component a client must not
@@ -1767,7 +1896,7 @@ final class V2OpenAPI extends FOGBase
             ),
             'FirmwareMinimumChange' => self::_object([
                 'guid' => ['type' => 'string', 'format' => 'uuid'],
-                'version' => ['type' => 'string', 'nullable' => true],
+                'version' => ['type' => 'string', 'nullable' => true, 'maxLength' => HostFirmware::MAX_VERSION],
                 'versionFormat' => ['type' => 'string', 'description' => 'The fwupd VersionFormat. Required when setting a version.'],
             ], ['guid', 'version']),
             'FirmwareMinimumList' => self::_object([
@@ -1961,7 +2090,7 @@ final class V2OpenAPI extends FOGBase
                 'properties' => [
                     'type' => $text,
                     'title' => $text,
-                    'status' => ['type' => 'integer'],
+                    'status' => ['type' => 'integer', 'format' => 'int32'],
                     'detail' => $text,
                     'instance' => ['type' => 'string', 'description' => 'urn:fog:request: and the request id.'],
                     'code' => ['$ref' => '#/components/schemas/ProblemCode'],
@@ -2106,8 +2235,8 @@ final class V2OpenAPI extends FOGBase
      */
     private static function _parameters()
     {
-        $header = static function ($name, $text) {
-            return ['name' => $name, 'in' => 'header', 'description' => $text, 'schema' => ['type' => 'string']];
+        $header = static function ($name, $text, array $limit = []) {
+            return ['name' => $name, 'in' => 'header', 'description' => $text, 'schema' => ['type' => 'string'] + $limit];
         };
 
         return [
@@ -2132,14 +2261,15 @@ final class V2OpenAPI extends FOGBase
                 'name' => 'cursor',
                 'in' => 'query',
                 'description' => 'nextCursor or prevCursor of an earlier page. It works only with the same filter, sort and fields as that page: another query answers 422. The limit can change.',
-                'schema' => ['type' => 'string'],
+                'schema' => ['type' => 'string', 'maxLength' => RouteQuery::SEALED_CURSOR_MAX],
             ],
             'IdempotencyKey' => $header(
                 'Idempotency-Key',
                 'Makes a retry safe: the same key and request answers the first answer again for 24 hours. A caller with other permissions, sites or token scopes gets a 422. '
                 . 'A repeat gets a 409 while the first request runs. It also gets one when that request changed something and ended without an answer. '
                 . 'A 5xx with `Idempotent-Replayed` comes from a request that had changed something. Read the object, then use a new key. '
-                . 'After any other 5xx, repeat the request with the same key.'
+                . 'After any other 5xx, repeat the request with the same key.',
+                ['maxLength' => Idempotency::MAX_KEY]
             ),
             'IfMatch' => $header('If-Match', 'The `etag` field of the version to change, as it is in the body. Another version answers 412, and so does a weak tag. A web server can change the ETag header when it compresses an answer, so do not send that one.'),
             'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),

@@ -184,6 +184,10 @@ final class RoutePreferences extends FOGBase
         }
         $body = RouteRequest::_jsonBody();
         $mayGlobal = self::_mayManageGlobalFilters('edit');
+        // Before the rename: a refused request writes nothing.
+        foreach ((array)($body['shares'] ?? []) as $kind => $ids) {
+            RouteFieldPolicy::assertListSize('shares.' . $kind, $ids);
+        }
         // A PUT may carry either half, or both. Absent is not empty: a body
         // with no `shares` key must leave the share list alone, while one
         // carrying an empty list means "shared with nobody" and has to clear

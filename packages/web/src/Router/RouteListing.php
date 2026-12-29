@@ -643,9 +643,14 @@ final class RouteListing extends FOGBase
             $find = [];
             $classname = $class;
             $class = RouteRead::_newEntity($class);
+            $references = RouteFieldPolicy::_referenceColumns((string)$classVars['databaseTable']);
             foreach ($classVars['databaseFields'] as &$key) {
+                $isReference = isset($references[$key]);
                 $key = $class->key($key);
                 if (isset($vars->$key)) {
+                    if ($isReference || 'id' === $key || 'ID' === substr($key, -2)) {
+                        RouteFieldPolicy::assertListSize($key, $vars->$key);
+                    }
                     $find[$key] = $vars->$key;
                 }
                 unset($key);

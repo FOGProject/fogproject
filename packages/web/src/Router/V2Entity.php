@@ -1182,7 +1182,7 @@ final class V2Entity extends FOGBase
                 continue;
             }
             if (isset($relations[$name])) {
-                $problem = self::_listProblem($relations[$name], $value, null === $entity);
+                $problem = self::_listProblem($relations[$name], $value, null === $entity ? null : (array)($stored[$name] ?? []));
                 if ('' !== $problem) {
                     $errors[] = self::fieldError($name, 'validation.invalid', $problem);
                     continue;
@@ -1526,20 +1526,38 @@ final class V2Entity extends FOGBase
         return $ok ? $stored : null;
     }
     /**
-     * What is wrong with a related list, or ''.
+     * Whether a list holds the members of the object: its hosts or its users.
+     * It can be longer than the limit of a request, so an edit counts only the
+     * ids that it adds.
      *
      * @param array $relation One entry of RELATIONS.
-     * @param mixed $value    The value the client sent.
-     * @param bool  $create   Whether the object is new. A new host may have
-     *                        no MAC address; a stored one keeps at least one.
+     *
+     * @return bool
+     */
+    public static function isMemberList(array $relation)
+    {
+        return in_array($relation['node'] ?? '', ['host', 'user'], true);
+    }
+    /**
+     * What is wrong with a related list, or ''.
+     *
+     * @param array      $relation One entry of RELATIONS.
+     * @param mixed      $value    The value the client sent.
+     * @param array|null $stored   The list the object has, or null for a new
+     *                             object. A new host may have no MAC address;
+     *                             a stored one keeps at least one.
      *
      * @return string
      */
-    private static function _listProblem(array $relation, $value, $create)
+    private static function _listProblem(array $relation, $value, ?array $stored)
     {
         $macs = 'macaddressassociation' === $relation['class'];
         if (!is_array($value)) {
             return $macs ? _('This field takes a list of MAC addresses.') : _('This field takes a list of ids.');
+        }
+        $members = null !== $stored && self::isMemberList($relation);
+        if (!$macs && RouteFieldPolicy::isListTooLong($value, $members ? $stored : null)) {
+            return RouteFieldPolicy::listTooLongMessage($members);
         }
         foreach ($value as $item) {
             if ($macs
@@ -1551,7 +1569,7 @@ final class V2Entity extends FOGBase
                     : _('Each id is a whole number above 0.');
             }
         }
-        if ($macs && !$create && !count($value)) {
+        if ($macs && null !== $stored && !count($value)) {
             return _('A host needs at least one MAC address.');
         }
 

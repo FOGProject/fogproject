@@ -550,13 +550,13 @@ $t->check(
 );
 $t->check(
     'the boot entry cleanup of an image is 0, 1 or 2',
-    ['type' => 'integer', 'enum' => [0, 1, 2]] === ($schemas['ImageCleanBootEntries'] ?? null)
+    ['type' => 'integer', 'enum' => [0, 1, 2], 'format' => 'int32'] === ($schemas['ImageCleanBootEntries'] ?? null)
     && '#/components/schemas/ImageCleanBootEntries' === ($schemas['ImagePatch']['properties']['cleanBootEntries']['$ref'] ?? '')
 );
 // A tinyint(1) reads as a boolean, so one that holds a third value lies (#4049).
 $t->check(
     'the disk choice of a task is 0, 1 or 2',
-    ['type' => 'integer', 'enum' => [0, 1, 2]] === ($schemas['TaskDiskSelect'] ?? null)
+    ['type' => 'integer', 'enum' => [0, 1, 2], 'format' => 'int32'] === ($schemas['TaskDiskSelect'] ?? null)
     && '#/components/schemas/TaskDiskSelect' === ($schemas['TaskPatch']['properties']['diskSelect']['$ref'] ?? '')
 );
 $t->check('the data state of an image is a number', 'integer' === ($schemas['Image']['properties']['dataState']['type'] ?? ''));

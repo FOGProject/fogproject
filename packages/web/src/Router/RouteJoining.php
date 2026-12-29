@@ -179,6 +179,8 @@ final class RouteJoining extends FOGBase
         // this path (expandSearchWildcards() runs only for URL and search
         // input), so they would have matched nothing.
         $ids = self::_joinIds($vars);
+        RouteFieldPolicy::assertListSize('ids', $vars->ids ?? null);
+        RouteEntityWrite::_assertListSizes($classname, $vars);
         // Before _assertEditReferences() below reads it.
         RouteEntityWrite::_normalizeGroupFlag($classname, $vars);
         // Before the first object is touched (#2295).
@@ -544,6 +546,7 @@ final class RouteJoining extends FOGBase
             }
         }
         // Before any group is created (#2295).
+        RouteFieldPolicy::assertListSize('hosts', $vars->hosts ?? null);
         RouteEntityWrite::_assertListsInScope($vars);
         // Only `hosts` is applied here. A bad id refuses before the first
         // group is made (#3392).

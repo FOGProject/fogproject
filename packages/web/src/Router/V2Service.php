@@ -23,6 +23,7 @@ use FOG\Items\Plugin;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\FirmwareCompliance;
 use FOG\Util\ImagingEngine;
+use FOG\Util\UploadLimit;
 use FOG\Util\WimEdition;
 use FOG\Webhook\Endpoints;
 use FOG\Webhook\EventBody;
@@ -887,6 +888,11 @@ final class V2Service extends FOGBase
                 if (!is_array($files['name'] ?? null) || '' === implode('', $files['name'])) {
                     throw V2Entity::refuse([
                         V2Entity::fieldError(self::UPLOAD_FIELD, 'validation.required', _('Send one or more files in this multipart field.'))
+                    ]);
+                }
+                if (UploadLimit::filesDropped()) {
+                    throw V2Entity::refuse([
+                        V2Entity::fieldError(self::UPLOAD_FIELD, 'validation.invalid', UploadLimit::tooManyMessage())
                     ]);
                 }
                 $_FILES[self::UPLOAD_SOURCE] = $files;
