@@ -10228,10 +10228,11 @@ abstract class FOGPage extends FOGBase
             // sbstate among them), and leaving them out would change those
             // exports. A storage node's tlsPin is left out too (ADR 0046):
             // import refuses it, and the column is new, so no export changes.
+            // A user's apiOffBy is left out for the same reason (#4226).
             // childClass is ucfirst($node), so the storage node page's is
             // "Storagenode"; compare in lower case.
             $owner = strtolower($this->childClass);
-            if (in_array($owner, ['image', 'storagenode'], true)
+            if (in_array($owner, ['image', 'storagenode', 'user'], true)
                 && in_array($common, Route::serverOwnedFields($owner), true)
             ) {
                 continue;

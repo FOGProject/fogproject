@@ -2142,6 +2142,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2441,6 +2444,9 @@ msgstr ""
 msgid "API Tokens Updated"
 msgstr ""
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr ""
 
@@ -2671,6 +2677,9 @@ msgid "Add a rule"
 msgstr ""
 
 msgid "Add a storage pool to a storage node"
+msgstr ""
+
+msgid "Add address"
 msgstr ""
 
 msgid "Add alias"
@@ -5512,6 +5521,9 @@ msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
+msgstr ""
+
+msgid "Commands to run on the node"
 msgstr ""
 
 msgid "Commit"
@@ -13006,9 +13018,6 @@ msgstr ""
 msgid "New"
 msgstr ""
 
-msgid "New Address"
-msgstr ""
-
 msgid "New image"
 msgstr ""
 
@@ -13467,9 +13476,6 @@ msgid "No menu items were sent."
 msgstr ""
 
 msgid "No module matches."
-msgstr ""
-
-msgid "No more addresses"
 msgstr ""
 
 msgid "No need to sync"
@@ -14602,9 +14608,6 @@ msgstr ""
 msgid "On reboot we will try to find a new node"
 msgstr ""
 
-msgid "On the node"
-msgstr ""
-
 msgid "On the source server"
 msgstr ""
 
@@ -14740,9 +14743,6 @@ msgid "Only a user with full access can change how an account is linked to an id
 msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
-msgstr ""
-
-msgid "Only a user with full access can change these addresses."
 msgstr ""
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
@@ -16542,6 +16542,9 @@ msgstr ""
 msgid "Remove a storage pool"
 msgstr ""
 
+msgid "Remove addresses"
+msgstr ""
+
 msgid "Remove agent seat"
 msgstr ""
 
@@ -16603,6 +16606,9 @@ msgstr ""
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -16610,6 +16616,9 @@ msgid "Remove the selected images from this model? The boot menu no longer deplo
 msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
+msgstr ""
+
+msgid "Remove {0} selected"
 msgstr ""
 
 msgid "Removed"
@@ -19586,6 +19595,9 @@ msgstr ""
 msgid "Storage pool updated."
 msgstr ""
 
+msgid "Storage pools"
+msgstr ""
+
 msgid "Storage pools must be added on the main server."
 msgstr ""
 
@@ -20299,6 +20311,9 @@ msgstr ""
 
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
+msgstr ""
+
+msgid "The API access of the account could not be stored."
 msgstr ""
 
 msgid "The API is disabled"
@@ -26756,6 +26771,9 @@ msgid "User Update Fail"
 msgstr ""
 
 msgid "User Update Success"
+msgstr ""
+
+msgid "User Update Warning"
 msgstr ""
 
 msgid "User added!"

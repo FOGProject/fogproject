@@ -2238,6 +2238,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2579,6 +2582,9 @@ msgstr "Conexão FTP falhou"
 msgid "API Tokens Updated"
 msgstr "Conexão FTP falhou"
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr ""
 
@@ -2848,6 +2854,10 @@ msgstr "Adicionar snap-in falhou!"
 #, fuzzy
 msgid "Add a storage pool to a storage node"
 msgstr " | Este não é o nó mestre"
+
+#, fuzzy
+msgid "Add address"
+msgstr "Endereço de IP"
 
 #, fuzzy
 msgid "Add alias"
@@ -6136,6 +6146,10 @@ msgstr ""
 #, fuzzy
 msgid "Command"
 msgstr "Snapin Command"
+
+#, fuzzy
+msgid "Commands to run on the node"
+msgstr "Imagem não encontrada no nó"
 
 #, fuzzy
 msgid "Commit"
@@ -14868,10 +14882,6 @@ msgid "New"
 msgstr "Novo"
 
 #, fuzzy
-msgid "New Address"
-msgstr "Endereço de IP"
-
-#, fuzzy
 msgid "New image"
 msgstr "Imagem"
 
@@ -15416,10 +15426,6 @@ msgstr ""
 #, fuzzy
 msgid "No module matches."
 msgstr "anfitrião Localização"
-
-#, fuzzy
-msgid "No more addresses"
-msgstr "Endereço de IP"
 
 msgid "No need to sync"
 msgstr ""
@@ -16722,10 +16728,6 @@ msgid "On reboot we will try to find a new node"
 msgstr ""
 
 #, fuzzy
-msgid "On the node"
-msgstr "Removido"
-
-#, fuzzy
 msgid "On the source server"
 msgstr "Eu não sou o servidor web nevoeiro"
 
@@ -16872,10 +16874,6 @@ msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
-
-#, fuzzy
-msgid "Only a user with full access can change these addresses."
-msgstr "Falha ao criar Snapin Job"
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
@@ -18957,6 +18955,10 @@ msgid "Remove a storage pool"
 msgstr "Grupo de armazenamento primário"
 
 #, fuzzy
+msgid "Remove addresses"
+msgstr "Endereço de IP"
+
+#, fuzzy
 msgid "Remove agent seat"
 msgstr "Removido"
 
@@ -19030,6 +19032,9 @@ msgstr "Removido"
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -19038,6 +19043,10 @@ msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove {0} selected"
+msgstr "Remover snapins selecionados"
 
 msgid "Removed"
 msgstr "Removido"
@@ -22541,6 +22550,10 @@ msgid "Storage pool updated."
 msgstr "Nó de Armazenamento Atualizado"
 
 #, fuzzy
+msgid "Storage pools"
+msgstr "ID de acolhimento"
+
+#, fuzzy
 msgid "Storage pools must be added on the main server."
 msgstr "Não existem grupos neste servidor."
 
@@ -23386,6 +23399,10 @@ msgstr ""
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "foi atualizado com sucesso"
 
 #, fuzzy
 msgid "The API is disabled"
@@ -30695,6 +30712,10 @@ msgid "User Update Success"
 msgstr "Instalar / Atualizar sucesso!"
 
 #, fuzzy
+msgid "User Update Warning"
+msgstr "atualização do utilizador falhou"
+
+#, fuzzy
 msgid "User added!"
 msgstr "Nome da impressora"
 
@@ -34657,6 +34678,10 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #~ msgid "Network  Settings"
 #~ msgstr "impressora de rede"
 
+#, fuzzy
+#~ msgid "New Address"
+#~ msgstr "Endereço de IP"
+
 #~ msgid "New Search"
 #~ msgstr "Nova pesquisa"
 
@@ -34717,8 +34742,16 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #~ msgstr "Associação imagem"
 
 #, fuzzy
+#~ msgid "On the node"
+#~ msgstr "Removido"
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "estado"
+
+#, fuzzy
+#~ msgid "Only a user with full access can change these addresses."
+#~ msgstr "Falha ao criar Snapin Job"
 
 #, fuzzy
 #~ msgid "Only allowed to have"
@@ -35012,10 +35045,6 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 #~ msgstr "Falha ao criar tarefa"
 
 #, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "foi atualizado com sucesso"
-
-#, fuzzy
 #~ msgid "The firmware model policy is ambiguous."
 #~ msgstr "O método não existe"
 
@@ -35301,10 +35330,6 @@ msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado d
 
 #, fuzzy
 #~ msgid "not found on disk"
-#~ msgstr "Imagem não encontrada no nó"
-
-#, fuzzy
-#~ msgid "not found on this node"
 #~ msgstr "Imagem não encontrada no nó"
 
 #, fuzzy

@@ -4080,6 +4080,7 @@
 "additionalProperties": true,
 "properties": {
 "api": {"default":true,"type":"boolean","x-fog-column":"uAllowAPI"},
+"apiOffBy": {"maxLength":20,"readOnly":true,"type":"string","x-fog-column":"uAPIOffBy","x-fog-server-owned":true},
 "apionly": {"default":false,"type":"boolean","x-fog-column":"uAPIOnly"},
 "authsource": {"maxLength":32,"type":"string","x-fog-column":"uAuthSource"},
 "createdBy": {"maxLength":255,"readOnly":true,"type":["string","null"],"x-fog-column":"uCreateBy"},
@@ -4115,6 +4116,7 @@
 "additionalProperties": true,
 "properties": {
 "api": {"default":true,"type":"boolean","x-fog-column":"uAllowAPI"},
+"apiOffBy": {"maxLength":20,"readOnly":true,"type":"string","x-fog-column":"uAPIOffBy","x-fog-server-owned":true},
 "apionly": {"default":false,"type":"boolean","x-fog-column":"uAPIOnly"},
 "authsource": {"maxLength":32,"type":"string","x-fog-column":"uAuthSource"},
 "createdBy": {"maxLength":255,"readOnly":true,"type":["string","null"],"x-fog-column":"uCreateBy"},

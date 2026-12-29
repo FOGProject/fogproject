@@ -2238,6 +2238,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2579,6 +2582,9 @@ msgstr "FTP Connection has failed"
 msgid "API Tokens Updated"
 msgstr "FTP Connection has failed"
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr ""
 
@@ -2848,6 +2854,10 @@ msgstr "Add snapin failed!"
 #, fuzzy
 msgid "Add a storage pool to a storage node"
 msgstr " | This is not the master node"
+
+#, fuzzy
+msgid "Add address"
+msgstr "IP Address"
 
 #, fuzzy
 msgid "Add alias"
@@ -6135,6 +6145,10 @@ msgstr ""
 #, fuzzy
 msgid "Command"
 msgstr "Snapin Command"
+
+#, fuzzy
+msgid "Commands to run on the node"
+msgstr "Image not found on node"
 
 #, fuzzy
 msgid "Commit"
@@ -14879,10 +14893,6 @@ msgid "New"
 msgstr "New"
 
 #, fuzzy
-msgid "New Address"
-msgstr "IP Address"
-
-#, fuzzy
 msgid "New image"
 msgstr "Image"
 
@@ -15427,10 +15437,6 @@ msgstr ""
 #, fuzzy
 msgid "No module matches."
 msgstr "Host Location"
-
-#, fuzzy
-msgid "No more addresses"
-msgstr "IP Address"
 
 msgid "No need to sync"
 msgstr ""
@@ -16733,10 +16739,6 @@ msgid "On reboot we will try to find a new node"
 msgstr ""
 
 #, fuzzy
-msgid "On the node"
-msgstr "Removed"
-
-#, fuzzy
 msgid "On the source server"
 msgstr "I am not the fog web server"
 
@@ -16883,10 +16885,6 @@ msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
-
-#, fuzzy
-msgid "Only a user with full access can change these addresses."
-msgstr "Failed to create Snapin Job"
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
@@ -18968,6 +18966,10 @@ msgid "Remove a storage pool"
 msgstr "Primary Storage Group"
 
 #, fuzzy
+msgid "Remove addresses"
+msgstr "IP Address"
+
+#, fuzzy
 msgid "Remove agent seat"
 msgstr "Removed"
 
@@ -19041,6 +19043,9 @@ msgstr "Removed"
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -19049,6 +19054,10 @@ msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove {0} selected"
+msgstr "Remove selected snapins"
 
 msgid "Removed"
 msgstr "Removed"
@@ -22552,6 +22561,10 @@ msgid "Storage pool updated."
 msgstr "Storage Node Updated"
 
 #, fuzzy
+msgid "Storage pools"
+msgstr "Host ID"
+
+#, fuzzy
 msgid "Storage pools must be added on the main server."
 msgstr "There are no groups on this server."
 
@@ -23397,6 +23410,10 @@ msgstr ""
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "has been successfully updated"
 
 #, fuzzy
 msgid "The API is disabled"
@@ -30705,6 +30722,10 @@ msgid "User Update Success"
 msgstr "Install / Update Successful!"
 
 #, fuzzy
+msgid "User Update Warning"
+msgstr "User update failed"
+
+#, fuzzy
 msgid "User added!"
 msgstr "Printer Name"
 
@@ -34665,6 +34686,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Network  Settings"
 #~ msgstr "Network Printer"
 
+#, fuzzy
+#~ msgid "New Address"
+#~ msgstr "IP Address"
+
 #~ msgid "New Search"
 #~ msgstr "New Search"
 
@@ -34725,8 +34750,16 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgstr "Image Association"
 
 #, fuzzy
+#~ msgid "On the node"
+#~ msgstr "Removed"
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "Status"
+
+#, fuzzy
+#~ msgid "Only a user with full access can change these addresses."
+#~ msgstr "Failed to create Snapin Job"
 
 #, fuzzy
 #~ msgid "Only allowed to have"
@@ -35020,10 +35053,6 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgstr "Failed to create task"
 
 #, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "has been successfully updated"
-
-#, fuzzy
 #~ msgid "The firmware model policy is ambiguous."
 #~ msgstr "Method does not exist"
 
@@ -35309,10 +35338,6 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 
 #, fuzzy
 #~ msgid "not found on disk"
-#~ msgstr "Image not found on node"
-
-#, fuzzy
-#~ msgid "not found on this node"
 #~ msgstr "Image not found on node"
 
 #, fuzzy

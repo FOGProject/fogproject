@@ -2235,6 +2235,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2577,6 +2580,9 @@ msgstr "FTP-Verbindung fehlgeschlagen"
 msgid "API Tokens Updated"
 msgstr "FTP-Verbindung fehlgeschlagen"
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr ""
 
@@ -2846,6 +2852,10 @@ msgstr "Hinzufügen fehlgeschlagen"
 #, fuzzy
 msgid "Add a storage pool to a storage node"
 msgstr " | Dies ist nicht der Master-Knoten"
+
+#, fuzzy
+msgid "Add address"
+msgstr "IP-Adresse"
 
 #, fuzzy
 msgid "Add alias"
@@ -6139,6 +6149,10 @@ msgstr ""
 #, fuzzy
 msgid "Command"
 msgstr "Befehl"
+
+#, fuzzy
+msgid "Commands to run on the node"
+msgstr "auf diesem Knoten nicht gefunden"
 
 #, fuzzy
 msgid "Commit"
@@ -14879,10 +14893,6 @@ msgid "New"
 msgstr "Neu"
 
 #, fuzzy
-msgid "New Address"
-msgstr "IP-Adresse"
-
-#, fuzzy
 msgid "New image"
 msgstr "Image"
 
@@ -15428,10 +15438,6 @@ msgstr ""
 #, fuzzy
 msgid "No module matches."
 msgstr "Host Standort"
-
-#, fuzzy
-msgid "No more addresses"
-msgstr "IP-Adresse"
 
 msgid "No need to sync"
 msgstr "Synchronisierung nicht erforderlich"
@@ -16736,10 +16742,6 @@ msgid "On reboot we will try to find a new node"
 msgstr "Beim Neustart versuchen wir, automatisch"
 
 #, fuzzy
-msgid "On the node"
-msgstr "Entfernen fehlgeschlagen"
-
-#, fuzzy
 msgid "On the source server"
 msgstr "Ich bin nicht der FOG-Web-Server"
 
@@ -16886,10 +16888,6 @@ msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
-
-#, fuzzy
-msgid "Only a user with full access can change these addresses."
-msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
@@ -18975,6 +18973,10 @@ msgid "Remove a storage pool"
 msgstr "bildet ab zu einer Speichergruppe"
 
 #, fuzzy
+msgid "Remove addresses"
+msgstr "IP-Adresse"
+
+#, fuzzy
 msgid "Remove agent seat"
 msgstr "Entfernen fehlgeschlagen"
 
@@ -19048,6 +19050,9 @@ msgstr "Entfernen fehlgeschlagen"
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -19056,6 +19061,10 @@ msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove {0} selected"
+msgstr "Ausgewählte entfernen "
 
 msgid "Removed"
 msgstr "Entfernt"
@@ -22561,6 +22570,10 @@ msgid "Storage pool updated."
 msgstr "Speicherknoten aktualisiert"
 
 #, fuzzy
+msgid "Storage pools"
+msgstr "Verlaufs-ID"
+
+#, fuzzy
 msgid "Storage pools must be added on the main server."
 msgstr "Es gibt keine Gruppen auf diesem Server."
 
@@ -23408,6 +23421,10 @@ msgstr ""
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "wurde abgebrochen"
 
 #, fuzzy
 msgid "The API is disabled"
@@ -30718,6 +30735,10 @@ msgid "User Update Success"
 msgstr "Benutzeraktualisierung erfolgreich!"
 
 #, fuzzy
+msgid "User Update Warning"
+msgstr "Benutzer-Update fehlgeschlagen"
+
+#, fuzzy
 msgid "User added!"
 msgstr "Benutzer hinzugefügt"
 
@@ -34741,6 +34762,10 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 #~ msgid "Network  Settings"
 #~ msgstr "Netzwerk-Installer"
 
+#, fuzzy
+#~ msgid "New Address"
+#~ msgstr "IP-Adresse"
+
 #~ msgid "New Search"
 #~ msgstr "Neue Suche"
 
@@ -34805,8 +34830,16 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 #~ msgstr "Site Zugehörigkeit"
 
 #, fuzzy
+#~ msgid "On the node"
+#~ msgstr "Entfernen fehlgeschlagen"
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "Status"
+
+#, fuzzy
+#~ msgid "Only a user with full access can change these addresses."
+#~ msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
 #, fuzzy
 #~ msgid "Only allowed to have"
@@ -35120,10 +35153,6 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 #, fuzzy
 #~ msgid "The created task."
 #~ msgstr "Fehler beim Erstellen eines Tasks"
-
-#, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "wurde abgebrochen"
 
 #, fuzzy
 #~ msgid "The firmware model policy is ambiguous."
@@ -35493,10 +35522,6 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 
 #, fuzzy
 #~ msgid "not found on disk"
-#~ msgstr "auf diesem Knoten nicht gefunden"
-
-#, fuzzy
-#~ msgid "not found on this node"
 #~ msgstr "auf diesem Knoten nicht gefunden"
 
 #, fuzzy

@@ -2238,6 +2238,9 @@ msgstr ""
 msgid "A short summary, translated."
 msgstr ""
 
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2579,6 +2582,9 @@ msgstr "FTP连接失败"
 msgid "API Tokens Updated"
 msgstr "FTP连接失败"
 
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
 msgid "API class is not mapped to a permission node"
 msgstr ""
 
@@ -2848,6 +2854,10 @@ msgstr "添加管理单元失败！"
 #, fuzzy
 msgid "Add a storage pool to a storage node"
 msgstr "|这不是主节点"
+
+#, fuzzy
+msgid "Add address"
+msgstr "IP地址"
 
 #, fuzzy
 msgid "Add alias"
@@ -6136,6 +6146,10 @@ msgstr ""
 #, fuzzy
 msgid "Command"
 msgstr "管理单元命令"
+
+#, fuzzy
+msgid "Commands to run on the node"
+msgstr "图片没有节点发现"
 
 #, fuzzy
 msgid "Commit"
@@ -14868,10 +14882,6 @@ msgid "New"
 msgstr "新"
 
 #, fuzzy
-msgid "New Address"
-msgstr "IP地址"
-
-#, fuzzy
 msgid "New image"
 msgstr "图片"
 
@@ -15416,10 +15426,6 @@ msgstr ""
 #, fuzzy
 msgid "No module matches."
 msgstr "主机位置"
-
-#, fuzzy
-msgid "No more addresses"
-msgstr "IP地址"
 
 msgid "No need to sync"
 msgstr ""
@@ -16722,10 +16728,6 @@ msgid "On reboot we will try to find a new node"
 msgstr ""
 
 #, fuzzy
-msgid "On the node"
-msgstr "去除"
-
-#, fuzzy
 msgid "On the source server"
 msgstr "我不是雾Web服务器"
 
@@ -16872,10 +16874,6 @@ msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
-
-#, fuzzy
-msgid "Only a user with full access can change these addresses."
-msgstr "无法创建管理单元工作"
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
@@ -18957,6 +18955,10 @@ msgid "Remove a storage pool"
 msgstr "主存储组"
 
 #, fuzzy
+msgid "Remove addresses"
+msgstr "IP地址"
+
+#, fuzzy
 msgid "Remove agent seat"
 msgstr "去除"
 
@@ -19030,6 +19032,9 @@ msgstr "去除"
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -19038,6 +19043,10 @@ msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove {0} selected"
+msgstr "删除选定snapins"
 
 msgid "Removed"
 msgstr "去除"
@@ -22541,6 +22550,10 @@ msgid "Storage pool updated."
 msgstr "存储节点更新"
 
 #, fuzzy
+msgid "Storage pools"
+msgstr "主机ID"
+
+#, fuzzy
 msgid "Storage pools must be added on the main server."
 msgstr "有此服务器上没有组。"
 
@@ -23386,6 +23399,10 @@ msgstr ""
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "已成功更新"
 
 #, fuzzy
 msgid "The API is disabled"
@@ -30695,6 +30712,10 @@ msgid "User Update Success"
 msgstr "安装/升级成功！"
 
 #, fuzzy
+msgid "User Update Warning"
+msgstr "用户更新失败"
+
+#, fuzzy
 msgid "User added!"
 msgstr "打印机名称"
 
@@ -34657,6 +34678,10 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgid "Network  Settings"
 #~ msgstr "网络打印机"
 
+#, fuzzy
+#~ msgid "New Address"
+#~ msgstr "IP地址"
+
 #~ msgid "New Search"
 #~ msgstr "新搜索"
 
@@ -34717,8 +34742,16 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgstr "图像协会"
 
 #, fuzzy
+#~ msgid "On the node"
+#~ msgstr "去除"
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "状态"
+
+#, fuzzy
+#~ msgid "Only a user with full access can change these addresses."
+#~ msgstr "无法创建管理单元工作"
 
 #, fuzzy
 #~ msgid "Only allowed to have"
@@ -35012,10 +35045,6 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgstr "无法创建任务"
 
 #, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "已成功更新"
-
-#, fuzzy
 #~ msgid "The firmware model policy is ambiguous."
 #~ msgstr "方法不存在"
 
@@ -35301,10 +35330,6 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 #, fuzzy
 #~ msgid "not found on disk"
-#~ msgstr "图片没有节点发现"
-
-#, fuzzy
-#~ msgid "not found on this node"
 #~ msgstr "图片没有节点发现"
 
 #, fuzzy
