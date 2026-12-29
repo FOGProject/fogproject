@@ -158,6 +158,10 @@ $t->check('v2: the stored list can be sent back: ' . substr($r['body'], 0, 200),
 // The way the release notes give to change the members of such a group.
 $r = $req('POST', '/fog/api/v1/groupassociation/create', ['groupID' => 1, 'hostID' => 1]);
 $t->check('v1: one more host can join it: ' . $r['status'] . ' ' . substr($r['body'], 0, 200), in_array($r['status'], [200, 201], true));
+$link = (int)$pdo->query('SELECT `gmID` FROM `groupMembers` WHERE `gmHostID` = 1')->fetchColumn();
+$r = $req('DELETE', '/fog/api/v1/groupassociation/' . $link, []);
+$gone = 0 === (int)$pdo->query('SELECT COUNT(*) FROM `groupMembers` WHERE `gmHostID` = 1')->fetchColumn();
+$t->check("v1: one host can leave it: {$r['status']} " . substr($r['body'], 0, 200), $link > 0 && $gone);
 $r = $req('PATCH', '/fog/api/v1/group/1', ['description' => 'edited']);
 $t->check('v1: an edit without the list is accepted: ' . $r['status'], 200 === $r['status']);
 
