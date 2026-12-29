@@ -4,7 +4,8 @@
  * extra address (nodeAddresses), as for the node's primary address.
  *
  * The class has no REST route, so this drives the real Addresses tab of the
- * storage node page, and the model for what the tab does not reach.
+ * storage node page, and the model for what the tab does not reach. Any user
+ * who may view the node reads the list of the tab (#4200).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
@@ -12,6 +13,7 @@
  * Exit status 0 = pass or skip, 1 = fail.
  */
 
+use FOG\Auth\Authorization;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageNode;
 use FOG\Items\User;
@@ -97,33 +99,66 @@ FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class extends \FOG\Ne
         return [false];
     }
 });
-$form = static function () {
-    return efdGeneralForm(['class' => NafPage::class, 'node' => 'storagenode', 'tab' => 'storagenode-addresses']);
+/** Which of the table, the form and the two buttons the page has. */
+$parts = static function () {
+    $page = efdParse(efdRender(NafPage::class, 'storagenode'));
+    return array_values(array_filter(
+        ['storagenode-addresses-table', 'storagenode-addresses-form', 'storagenode-addresses-add', 'storagenode-addresses-remove'],
+        static function ($id) use ($page) {
+            return null !== $page->getElementById($id);
+        }
+    ));
 };
-$names = static function ($form) {
-    $found = [];
-    foreach (['input', 'button'] as $tag) {
-        foreach ($form->getElementsByTagName($tag) as $element) {
-            $found[] = $element->getAttribute('name') ?: $element->getAttribute('id');
+$reset();
+$got = $parts();
+$t->check('the tab: full access has the form and both buttons, got ' . implode(' ', $got), 4 === count($got));
+$as($limited);
+$got = $parts();
+$t->check(
+    'the tab: a limited user has the table, and neither the form nor a button, got ' . implode(' ', $got),
+    ['storagenode-addresses-table'] === $got
+);
+
+// The list that fills the table. The page dispatcher checks the permission of
+// the sub and the scope of the node before it calls the method.
+$pdo->exec(
+    'INSERT INTO `nodeAddresses` (`naID`, `naStorageNodeID`, `naAddress`, `naFamily`, `naInterface`)'
+    . " VALUES (2, 2, '192.0.2.99', 4, ''), (3, 1, '192.0.2.88', 4, '<b>eth1</b>')"
+);
+$list = static function ($id) {
+    efdRequest('storagenode', '', []);
+    $GLOBALS['sub'] = 'getAddressList';
+    $GLOBALS['id'] = $id;
+    try {
+        (new NafPage())->getAddressList();
+    } catch (EfdSent $sent) {
+        return [(int)$sent->status, $sent->body];
+    }
+    return [0, []];
+};
+$want = [200, ['data' => [
+    ['id' => 1, 'address' => '2001:db8::10', 'family' => 'IPv6', 'interface' => 'eth0'],
+    ['id' => 3, 'address' => '192.0.2.88', 'family' => 'IPv4', 'interface' => '<b>eth1</b>']
+]]];
+$got = $list(1);
+$t->check('the list: only the addresses of its own node, got ' . json_encode($got), $want === $got);
+$got = Authorization::resolvePagePermission('storagenode', 'getAddressList', false);
+$t->check("the list takes storagenode.view, got $got", 'storagenode.view' === $got);
+$as(['image.view']);
+$t->check('a user who may not view the node does not have it', !Authorization::can($got));
+$as($limited);
+$t->check('a node in the scope of the user is allowed', Authorization::objectInScope('storagenode', 1));
+$hidden = [1];
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'OBJECT_SCOPE_CHECK',
+    static function ($arguments) use (&$hidden) {
+        if ('storagenode' === $arguments['node'] && in_array((int)$arguments['id'], $hidden, true)) {
+            $arguments['allowed'] = false;
         }
     }
-    return $found;
-};
-$controls = ['address', 'interface', 'removeaddresses[]', 'storagenode-addresses-add', 'storagenode-addresses-remove'];
-$note = 'Only a user with full access can change these addresses.';
-$reset();
-$shown = $form();
-$t->check(
-    'the tab: full access shows every control and no note',
-    [] === array_diff($controls, $names($shown)) && false === strpos($shown->textContent, $note)
 );
-$as($limited);
-$shown = $form();
-$t->check(
-    'the tab: a limited user sees the addresses and the note, and no control',
-    [] === array_intersect($controls, $names($shown))
-    && false !== strpos($shown->textContent, $note) && false !== strpos($shown->textContent, '2001:db8::10')
-);
+$t->check('a node outside the scope of the user is refused', !Authorization::objectInScope('storagenode', 1));
+$hidden = [];
 
 $code = static function (callable $call) {
     try {

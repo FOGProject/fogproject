@@ -1683,6 +1683,28 @@ $t->check(
     false !== strpos($html, 'data-state-paused="Paused"')
     && false !== strpos($html, 'linkPulling') && false !== strpos($html, 'linkMoving') && false !== strpos($html, 'linkConflict')
 );
+// The labels of the three source lists (#4207). An old one that nothing reads is gone.
+$labels = [
+    'hide-snapins' => 'Hide source snapins', 'unlink' => 'Unlink selected', 'auto-on' => 'Turn on Auto',
+    'auto-off' => 'Turn off Auto', 'col-auto' => 'Auto', 'no-answer' => 'The server gave no answer.',
+    'snapins-too-many' => 'The source sent too many snapins to list.', 'select-hint' => 'Select one or more rows first'
+];
+$t->check(
+    'the page hands the JS the labels of the source lists',
+    [] === array_filter($labels, static function (string $text, string $key) use ($html): bool {
+        return false === strpos($html, ' data-' . $key . '="' . $text . '"');
+    }, ARRAY_FILTER_USE_BOTH)
+);
+$t->check(
+    'the page has no label of the old row buttons',
+    0 === preg_match('/ data-(update|auto|snapin-next|dest-site)="/', $html)
+);
+$t->check(
+    'the warning for a moving image quotes the label of that state',
+    1 === preg_match('/ data-confirm-unlink-moving="[^"]*marked &quot;Moving files&quot; are moving now/', $html)
+    && false !== strpos($html, ' data-state-' . \FOG\Items\RemoteImage::STATE_MOVING . '="Moving files"')
+);
+$t->check('a user who may not edit gets no dialog for the ticked rows', false === strpos($html, 'remoteserver-rows-modal'));
 $t->check('the index page carries no token or pin', false === strpos($html, RPF_API_TOKEN) && false === strpos($html, RSP_PIN_A));
 
 // An update onto a taken unique name (a race) answers the sentence with a 409,

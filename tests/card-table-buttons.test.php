@@ -217,9 +217,14 @@ $rows = [
         [['host.view', 'host.edit', 'hardwaremodel.view'], 'secondary hardwaremodel-assign=Assign model to selected | '],
         [['host.view', 'hardwaremodel.view', 'hardwaremodel.create'], ' | primary hardwaremodel-create-rule=Create rule from selected']
     ]],
-    ['storagenode', 'edit', 'StorageNodeManagement', '_poolsCard', [
-        [['*'], 'danger storagenode-pools-remove=Remove selected | primary storagenode-pools-add=Add storage pool'],
+    ['storagenode', 'edit', 'StorageNodeManagement', 'storagenodeAddresses', [
+        [['*'], 'danger storagenode-addresses-remove=Remove selected | primary storagenode-addresses-add=Add address'],
         [['storagenode.view', 'storagenode.edit'], 'no row'],
+        [['storagenode.view'], 'no row']
+    ]],
+    ['storagenode', 'edit', 'StorageNodeManagement', '_poolsCard', [
+        [['*'], 'danger storagenode-pools-remove=Remove selected, secondary storagenode-pools-edit=Edit selected | primary storagenode-pools-add=Add storage pool'],
+        [['storagenode.view', 'storagenode.edit'], 'secondary storagenode-pools-edit=Edit selected | '],
         [['storagenode.view'], 'no row']
     ], [[], 'fogproject']],
     // The page decides who may edit, and draws the table for that. The

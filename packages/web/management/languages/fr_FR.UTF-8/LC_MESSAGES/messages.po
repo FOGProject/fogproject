@@ -256,6 +256,10 @@ msgstr "%1$s (au %2$s)"
 msgid "%1$s (connected)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s (only with the certificate of this server in %2$s)"
+msgstr "Il n'y a aucun emplacement sur ce serveur."
+
 #, php-format
 msgid "%1$s (the %2$s plugin is not installed)"
 msgstr ""
@@ -350,6 +354,10 @@ msgid "%1$s on %2$s: %3$s"
 msgstr "%1$s sur %2$s : %3$s"
 
 #, php-format
+msgid "%1$s on %2$s: %3$s. Computers can still get the older copy from there."
+msgstr ""
+
+#, php-format
 msgid "%1$s on the storage node %2$s holds a kept copy of another image. Move that copy out first."
 msgstr ""
 
@@ -435,6 +443,10 @@ msgstr ""
 msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s: could not record whether the copy on node %2$d waits: %3$s"
+msgstr "Impossible d'enregistrer les cibles autorisées"
+
 #, php-format
 msgid "%1$s: not copied now, because FOG could not lock the item: %2$s"
 msgstr ""
@@ -497,6 +509,18 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: these folders inside its folder belong to other images, so they are left out: %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$sFrom the boot menu:%2$s open \"Secure Boot Enrollment\" and choose \"Enroll Secure Boot Key (MOK attended setup)\". It gets the certificate over the network."
+msgstr ""
+
+#, php-format
+msgid "%1$sSecure Boot is off:%2$s schedule the task \"Enroll Secure Boot\" for the host or the group. Write down the one-time password that the computer shows. Let the computer start from the network again."
+msgstr ""
+
+#, php-format
+msgid "%1$sWith a USB stick:%2$s see \"Enroll with a USB stick\" below."
 msgstr ""
 
 #, php-format
@@ -620,6 +644,12 @@ msgid "%d hour"
 msgid_plural "%d hours"
 msgstr[0] "heure"
 msgstr[1] "heure"
+
+#, fuzzy, php-format
+msgid "%d image has no newest copy in a storage pool"
+msgid_plural "%d images have no newest copy in a storage pool"
+msgstr[0] "Impossible d'accéder au fichier ou au chemin d'accès"
+msgstr[1] "Impossible d'accéder au fichier ou au chemin d'accès"
 
 #, php-format
 msgid "%d image of this server pulls each new generation, and no chunk index is built here, so each file of a new generation downloads whole."
@@ -880,6 +910,10 @@ msgid "%s (disabled)"
 msgstr "désactivé"
 
 #, fuzzy, php-format
+msgid "%s (images only)"
+msgstr "Images uniquement"
+
+#, fuzzy, php-format
 msgid "%s (landing not confirmed)"
 msgstr "La préférence a été enregistrée."
 
@@ -898,6 +932,18 @@ msgstr "Plugins installés"
 #, php-format
 msgid "%s (no network)"
 msgstr ""
+
+#, php-format
+msgid "%s (starts the script)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s (the USB script)"
+msgstr "Script Bash"
+
+#, fuzzy, php-format
+msgid "%s (the certificate)"
+msgstr "Installez le certificat signé"
 
 #, fuzzy, php-format
 msgid "%s (unavailable type)"
@@ -1482,6 +1528,10 @@ msgstr "Une clé Windows existe déjà avec cette clé de produit !"
 msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
 msgstr ""
 
+#, php-format
+msgid "A backup is the file from before an update. To go back to it, open %s, tab Local files."
+msgstr ""
+
 msgid "A broadcast already exists with this name!"
 msgstr "Une diffusion porte déjà ce nom !"
 
@@ -1533,6 +1583,15 @@ msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first reque
 msgstr ""
 
 msgid "A completed download is already staged."
+msgstr ""
+
+msgid "A computer is in Setup Mode when its platform key is cleared. Most firmware shows this as \"Custom\" or \"Custom mode\". Only then can FOG write the Secure Boot keys."
+msgstr ""
+
+msgid "A computer needs this one time. Choose the way by the state of its firmware."
+msgstr ""
+
+msgid "A computer with Secure Boot off still has its platform key and refuses the new keys. The task then only makes a request, and someone must confirm it at the computer."
 msgstr ""
 
 #, fuzzy
@@ -2274,7 +2333,8 @@ msgstr ""
 msgid "A storage pool cannot be a system folder, or a folder in one or above one."
 msgstr ""
 
-msgid "A storage pool cannot be the home folder of the storage account, or a folder in it or above it."
+#, php-format
+msgid "A storage pool cannot be the home folder of the storage account %s, or a folder in it or above it."
 msgstr ""
 
 #, fuzzy, php-format
@@ -2496,11 +2556,16 @@ msgstr "Jeton API émis !"
 msgid "API v1"
 msgstr ""
 
-msgid "API v1 requires HTTPS on this server. Open API Documentation over HTTPS to use API v1."
-msgstr ""
-
 msgid "API v2"
 msgstr ""
+
+#, fuzzy
+msgid "API v2 (newest)"
+msgstr "à examiner."
+
+#, fuzzy
+msgid "API version"
+msgstr "Toute version"
 
 msgid "API?"
 msgstr "API ?"
@@ -2521,6 +2586,9 @@ msgstr "Signalé"
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
 msgstr "Opération interrompue suite à l'échec de « %s » avec le code de sortie %s"
+
+msgid "About this API"
+msgstr ""
 
 msgid "Absent"
 msgstr "Absent"
@@ -3173,6 +3241,10 @@ msgstr "Tous les hôtes"
 msgid "All statuses"
 msgstr "Tous les hôtes"
 
+#, php-format
+msgid "All steps are in the guide: %s"
+msgstr ""
+
 msgid "All task types, including types added later"
 msgstr "Tous les types de tâches, y compris les types ajoutés ultérieurement"
 
@@ -3489,6 +3561,10 @@ msgid "An image cannot be moved to another pool."
 msgstr "Le fichier est illisible."
 
 #, fuzzy
+msgid "An image has no newest copy in a storage pool"
+msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
+
+#, fuzzy
 msgid "An image in Recently Deleted is using this storage pool"
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
@@ -3653,11 +3729,11 @@ msgid "Another image uses the folder of this image, or a folder inside it. Give 
 msgstr ""
 
 #, php-format
-msgid "Another image, or an image in Recently Deleted, needs %1$s on %2$s, so FOG did not delete it. Correct that, then retry."
+msgid "Another image, or an image in Recently Deleted, needs %1$s on %2$s, so FOG did not delete it. FOG also counts a path of another storage node, because two storage nodes can use the same folder. Correct that, then retry."
 msgstr ""
 
 #, php-format
-msgid "Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s."
+msgid "Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s. FOG also counts a path of another storage node, because two storage nodes can use the same folder."
 msgstr ""
 
 #, fuzzy
@@ -3714,6 +3790,10 @@ msgstr ""
 #, fuzzy
 msgid "Another storage node already uses this address."
 msgstr "Un nœud de stockage existe déjà sous ce nom !"
+
+#, fuzzy
+msgid "Another update of the list runs now. Try again when it is done."
+msgstr "L'utilisateur actuel n'est pas valide."
 
 #, fuzzy, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -4205,6 +4285,10 @@ msgstr ""
 msgid "Area"
 msgstr "Zone"
 
+#, fuzzy
+msgid "Ask an administrator for the reason."
+msgstr "Choisissez un utilisateur"
+
 msgid "Ask the source administrator whether its certificate changed, then confirm the new pin."
 msgstr ""
 
@@ -4361,7 +4445,11 @@ msgstr "automatiquement"
 msgid "Automatic (now: none, %s)"
 msgstr ""
 
-msgid "Automatic enrollment (Setup/Custom Mode)"
+msgid "Automatic enrollment is not ready. You can still enroll a computer by hand. See \"Why automatic enrollment is not ready\" below."
+msgstr ""
+
+#, fuzzy
+msgid "Automatic enrollment is ready."
 msgstr "Inscription automatique (Configuration/Mode personnalisé)"
 
 #, fuzzy
@@ -4436,8 +4524,16 @@ msgid "Background Operations"
 msgstr "Options de démarrage"
 
 #, fuzzy
+msgid "Backup"
+msgstr "Service backend"
+
+#, fuzzy
 msgid "Backup boot files"
 msgstr "Fichiers de démarrage"
+
+#, fuzzy
+msgid "Backups"
+msgstr "Service backend"
 
 #, fuzzy
 msgid "Bad request"
@@ -4473,6 +4569,9 @@ msgstr ""
 msgid "Batch Script"
 msgstr "Script par lots"
 
+msgid "Be at the computer before you start."
+msgstr ""
+
 msgid "Bearer API Tokens"
 msgstr "Jetons d'API Bearer"
 
@@ -4481,6 +4580,9 @@ msgid "Before every deploy"
 msgstr "Redémarrer après le déploiement"
 
 msgid "Before the first recorded save"
+msgstr ""
+
+msgid "Before you start a computer from the network with Secure Boot on, check the DHCP boot file."
 msgstr ""
 
 msgid "Below the minimum"
@@ -4669,9 +4771,6 @@ msgstr "Parcourir"
 
 msgid "Browse Directory"
 msgstr "Parcourir le répertoire"
-
-msgid "Building the blobs failed."
-msgstr "La construction des blobs a échoué."
 
 msgid "Built-in"
 msgstr ""
@@ -5119,12 +5218,6 @@ msgstr "Certificats"
 msgid "Certificate Names"
 msgstr "Certificats"
 
-msgid "Certificate SHA-1"
-msgstr "Empreinte SHA-1 du certificat"
-
-msgid "Certificate SHA-256"
-msgstr "Empreinte SHA-256 du certificat"
-
 msgid "Certificate Status"
 msgstr "Statut du certificat"
 
@@ -5136,6 +5229,14 @@ msgstr "Échec de la modification du certificat"
 
 msgid "Certificate download failed"
 msgstr "Échec du téléchargement du certificat"
+
+#, fuzzy
+msgid "Certificate fingerprint, SHA-1."
+msgstr "Empreinte SHA-1 du certificat"
+
+#, fuzzy
+msgid "Certificate fingerprint, SHA-256."
+msgstr "Empreinte SHA-256 du certificat"
 
 msgid "Certificate in use"
 msgstr "Certificat en cours d'utilisation"
@@ -5307,6 +5408,10 @@ msgstr ""
 msgid "Check if the imaging engine of an image can change"
 msgstr ""
 
+#, fuzzy
+msgid "Check that the FOGImageVerify service runs on that storage node."
+msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
+
 msgid "Check that the source is on, and that its web server answers over https."
 msgstr ""
 
@@ -5321,9 +5426,6 @@ msgstr "Vérifier l'identité de l'agent en activité"
 
 msgid "Check the password stored for this node"
 msgstr "Vérifiez le mot de passe enregistré pour ce nœud"
-
-msgid "Check this value against what the enrollment tool shows before confirming, whether the certificate reached the client on a USB stick or over the network. That comparison is what stops the wrong key being trusted."
-msgstr "Vérifiez cette valeur par rapport à celle affichée par l'outil d'inscription avant de confirmer, que le certificat ait été transmis au client via une clé USB ou par le réseau. Cette comparaison permet d'éviter qu'une clé incorrecte ne soit validée."
 
 #, fuzzy
 msgid "Check:"
@@ -5385,6 +5487,9 @@ msgstr ""
 #, fuzzy
 msgid "Choose"
 msgstr "Choisissez un utilisateur"
+
+msgid "Choose \"Continue\" and \"Yes\". Enter the one-time password if the screen asks for it. Restart."
+msgstr ""
 
 msgid "Choose a PNG or JPEG file to upload, or remove the current logo."
 msgstr ""
@@ -5483,6 +5588,11 @@ msgid "Choose a user"
 msgstr "Choisissez un utilisateur"
 
 msgid "Choose a version, or all versions."
+msgstr ""
+
+#. translators: %s is the name of a button.
+#, php-format
+msgid "Choose a version, then click %s and enter a token before you try a call."
 msgstr ""
 
 #, fuzzy
@@ -5778,20 +5888,11 @@ msgstr "Secret du client"
 msgid "Client type"
 msgstr "Types d'événements"
 
-msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
-msgstr "Les clients ayant déjà activé le démarrage sécurisé ne peuvent pas exécuter cette tâche, car ils ne démarreront pas FOS. Veuillez suivre les étapes manuelles ci-dessous."
-
 msgid "Clients can be created only for an API-only user, and clients of a user who is no longer API-only stop working."
 msgstr ""
 
 msgid "Clients can be created only for an API-only user."
 msgstr ""
-
-msgid "Clients cannot use this pool yet. Run the FOG installer again on this node, as root."
-msgstr ""
-
-msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
-msgstr "Les clients en mode configuration peuvent être inscrits en planifiant la tâche « Inscrire le démarrage sécurisé » : aucun périphérique USB, image live, écran MOK Manager ni mot de passe ne sont nécessaires."
 
 msgid "Clients on this network load the FOS kernel and init from a site node that holds the same files as this server. HTTPS boots use a node only when it serves HTTPS with a certificate from this FOG server. Otherwise, and if the node does not answer, clients use this server."
 msgstr ""
@@ -5850,6 +5951,9 @@ msgid "Compare hosts"
 msgstr "hôte"
 
 msgid "Compare settings again before applying."
+msgstr ""
+
+msgid "Compare the fingerprint before you confirm a key on a computer."
 msgstr ""
 
 msgid "Compare the hosts again before binding."
@@ -6396,6 +6500,10 @@ msgstr "Impossible d'initialiser les cibles autorisées"
 msgid "Could not read the logo upload."
 msgstr "Impossible de préparer le fichier téléversé."
 
+#, fuzzy
+msgid "Could not read the partition sizes of this capture."
+msgstr "Impossible d'enregistrer les cibles autorisées"
+
 msgid "Could not read the recorded grants"
 msgstr "Impossible de lire les autorisations enregistrées"
 
@@ -6876,6 +6984,10 @@ msgstr "Périmètres d'autorisation (scopes)"
 #, fuzzy
 msgid "DHCP Scopes"
 msgstr "Périmètres d'autorisation (scopes)"
+
+#, fuzzy
+msgid "DHCP boot files for Secure Boot"
+msgstr "Pour démarrer en PXE avec Secure Boot activé"
 
 #, fuzzy
 msgid "DHCP enabled"
@@ -7610,6 +7722,10 @@ msgstr ""
 msgid "Do not list on menu"
 msgstr "Ne pas afficher dans le menu"
 
+#, php-format
+msgid "Do not use the files in %s. Their iPXE cannot trust a private CA. It stops at the boot menu with \"Permission denied\"."
+msgstr ""
+
 msgid "Documentation"
 msgstr "Documentation"
 
@@ -7743,6 +7859,10 @@ msgstr "Le fichier téléchargé n'est pas une image de noyau amorçable."
 msgid "Downloading"
 msgstr "Télécharger"
 
+#, fuzzy
+msgid "Downloads:"
+msgstr "Télécharger"
+
 msgid "Drag a row, or use its buttons, then press Save order. Nothing changes before you save."
 msgstr ""
 
@@ -7790,9 +7910,6 @@ msgstr ""
 
 msgid "Each address must be a valid email address. Separate addresses with commas."
 msgstr ""
-
-msgid "Each client needs this certificate enrolled once, by someone physically at the machine"
-msgstr "Chaque client doit obtenir ce certificat une seule fois, par une personne physiquement présente à la machine."
 
 #, fuzzy
 msgid "Each id is a whole number above 0."
@@ -7974,8 +8091,15 @@ msgstr "Ingénieur"
 msgid "Enroll"
 msgstr "SB Inscrit"
 
+#, fuzzy
+msgid "Enroll a computer"
+msgstr "est maintenant terminé"
+
 msgid "Enroll from the command line"
 msgstr "Inscrivez-vous depuis la ligne de commande"
+
+msgid "Enroll with a USB stick"
+msgstr ""
 
 #, fuzzy
 msgid "Enrolled"
@@ -7996,9 +8120,6 @@ msgstr "Le certificat enregistré doit être une empreinte SHA-256 (64 caractèr
 
 msgid "Enrollment Token"
 msgstr "Jeton d'inscription"
-
-msgid "Enrollment kit"
-msgstr "Kit d'inscription"
 
 msgid "Enter a firmware version that matches the selected format."
 msgstr ""
@@ -8531,7 +8652,7 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
-msgid "FOG cannot sign in to the storage node over SSH, so the capture could not be moved to its storage pool. Check the storage account of the node."
+msgid "FOG cannot sign in to the storage node over SSH, so the capture cannot start. Check the storage account of the node."
 msgstr ""
 
 msgid "FOG cannot store this subject."
@@ -8582,6 +8703,14 @@ msgstr ""
 msgid "FOG could not delete %1$s on %2$s. The log of the file delete queue says why. FOG tries again each minute."
 msgstr ""
 
+#, php-format
+msgid "FOG could not look for older generations of images in this storage pool. They are in the folder %s, if there are any. FOG does not delete them."
+msgstr ""
+
+#, php-format
+msgid "FOG could not look for uploads of failed captures in this storage pool. They are in the folder %s, if there are any. FOG does not delete them later."
+msgstr ""
+
 msgid "FOG could not read a folder of another storage node on the same machine, so it cannot tell whether the new folder overlaps it."
 msgstr ""
 
@@ -8618,6 +8747,10 @@ msgid "FOG deletes the files of this image now. The page shows the progress."
 msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
 #, fuzzy
+msgid "FOG deletes the list."
+msgstr "Le serveur FOG se trouve par défaut dans le dossier"
+
+#, fuzzy
 msgid "FOG deletes these archived generations: {numbers}"
 msgstr "Le nœud est le distributeur des images"
 
@@ -8626,6 +8759,9 @@ msgid "FOG deletes these folders:"
 msgstr "Le serveur FOG se trouve par défaut dans le dossier"
 
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
+msgstr ""
+
+msgid "FOG did not find the NFS export of this pool, or a .mntcheck file in it. A capture to it, or a deploy from it over NFS, can fail. Run the FOG installer again on this node, as root."
 msgstr ""
 
 msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
@@ -8671,6 +8807,9 @@ msgid "FOG does not serve DHCP on this server, so it does not serve relay scopes
 msgstr ""
 
 msgid "FOG does not serve DNS on this server. Turn on \"FOG DNS (dnsmasq)\" in the Network Settings, and DNS records work."
+msgstr ""
+
+msgid "FOG downloads the list and imports it. This can take a minute or two. Keep this page open."
 msgstr ""
 
 #, php-format
@@ -8725,6 +8864,10 @@ msgstr ""
 #, fuzzy
 msgid "FOG host"
 msgstr "Forums FOG"
+
+#, php-format
+msgid "FOG imported %s makers."
+msgstr ""
 
 #, fuzzy
 msgid "FOG interface"
@@ -8808,6 +8951,12 @@ msgstr ""
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
 msgstr ""
 
+msgid "FOG shows no command for this folder. It belongs to another account and has files in it, so another program can need it. Use a new or empty folder."
+msgstr ""
+
+msgid "FOG shows no command for this folder. It belongs to another account, and FOG cannot see what is in it. Use a new or empty folder."
+msgstr ""
+
 msgid "FOG signs in to the node and checks the folder. The folder must be there, and the storage account must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, except the folder of the node when the node has no default. Run the FOG installer on the node to export the folder. Needs full access: a user, and the scopes of a token, that hold `*`."
 msgstr ""
 
@@ -8817,7 +8966,7 @@ msgstr ""
 msgid "FOG starts to delete the files of this image within a few minutes."
 msgstr ""
 
-msgid "FOG stops using this folder. The files on the disk stay. The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk."
+msgid "FOG stops using this folder and deletes the uploads of captures that were cut off. The other files on the disk stay. The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk."
 msgstr ""
 
 msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
@@ -8832,6 +8981,9 @@ msgstr ""
 
 msgid "FOG uses certificates for three unrelated jobs: the web server, the encrypted fog-client check-in, and the signature on the FOS kernels. They are issued by separate CAs beneath one anchor, so replacing any one of them leaves the other two alone."
 msgstr "FOG utilise des certificats pour trois fonctions distinctes : le serveur web, l’authentification chiffrée du client FOG et la signature des noyaux FOS. Ces certificats sont émis par des autorités de certification différentes sous une même ancre ; par conséquent, le remplacement de l’un d’eux n’affecte pas les deux autres."
+
+msgid "FOG uses the address in the network of the client for image deploys and captures over NFS. Add the network under Network Management."
+msgstr ""
 
 #, php-format
 msgid "FOG waits until the storage nodes delete these archived generations: %s. FOGImageVerify does this in its next pass, which can take an hour or more."
@@ -8910,9 +9062,6 @@ msgstr "Noyau par défaut, x86_64"
 
 msgid "FOS kernel releases available to download"
 msgstr "Versions du noyau FOS disponibles au téléchargement"
-
-msgid "FOS kernels on this server are signed for UEFI Secure Boot"
-msgstr "Les noyaux FOS de ce serveur sont signés pour le démarrage sécurisé UEFI"
 
 #, php-format
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
@@ -9303,10 +9452,6 @@ msgstr "Taille du fichier"
 msgid "Filesystem"
 msgstr "Système"
 
-#, fuzzy, php-format
-msgid "Filesystem UUID does not match storage path %s."
-msgstr "La taille ou le hachage ne correspond pas au manifeste"
-
 msgid "Filter"
 msgstr "Filtre"
 
@@ -9329,10 +9474,6 @@ msgid "Finding any snapins associated"
 msgstr "Recherche de tous les snapins associés"
 
 msgid "Finish or cancel the live firmware task before releasing the host."
-msgstr ""
-
-#, php-format
-msgid "Finish or cancel the queued image delete for %s before removing this storage pool."
 msgstr ""
 
 msgid "Finished"
@@ -9506,9 +9647,6 @@ msgstr "dossier non valide"
 msgid "For a directory rejoin result: awaiting_reboot, verified, failed or unknown."
 msgstr "Pour un résultat de réintégration à l’annuaire : `awaiting_reboot`, `verified`, `failed` ou `unknown`."
 
-msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot the client from a stock Ubuntu or Debian live image with Secure Boot left ON, and run the launcher. No firmware changes are needed."
-msgstr "Pour une inscription via une clé USB live, copiez les trois fichiers sur une clé USB, démarrez le client à partir d'une image live Ubuntu ou Debian standard avec le démarrage sécurisé activé, puis exécutez le lanceur. Aucune modification du firmware n'est nécessaire."
-
 msgid "For a network/SMB share use its path, e.g."
 msgstr "Pour un partage réseau/SMB, indiquez son chemin, par exemple"
 
@@ -9644,9 +9782,6 @@ msgstr ""
 #, fuzzy
 msgid "Full build number"
 msgstr "Numéro de série"
-
-msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
-msgstr "Vous trouverez des instructions détaillées pour cette procédure et pour l'inscription directe depuis le menu de démarrage PXE, sans clé USB, dans le guide de démarrage sécurisé :"
 
 msgid "Function"
 msgstr "Fonction"
@@ -10019,6 +10154,9 @@ msgstr "Code d'erreur HTML"
 msgid "HTTP"
 msgstr ""
 
+msgid "HTTP netboot, or HTTPS netboot with a public certificate"
+msgstr ""
+
 msgid "HTTP service (TCP 80)"
 msgstr ""
 
@@ -10035,6 +10173,12 @@ msgstr "Certificat"
 
 msgid "HTTPS netboot is one decision, not three."
 msgstr "Le démarrage réseau HTTPS ne nécessite qu'une seule décision, et non trois."
+
+msgid "HTTPS netboot with a certificate from a private CA"
+msgstr ""
+
+msgid "HTTPS netboot with a private CA"
+msgstr ""
 
 #, fuzzy
 msgid "HTTPS or the pairing permission is required."
@@ -10835,11 +10979,11 @@ msgstr "Impossible de créer un inventaire pour cet hôte"
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr "Si cette option est désactivée, le client n'effectuera aucune modification tant que tous les utilisateurs ne seront pas déconnectés."
 
-msgid "If none is ticked, every event is sent."
+msgid "If it is not the same as here, do not confirm. This check stops you from trusting the wrong key, from a USB stick and from the network."
 msgstr ""
 
-msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
-msgstr "Si cette chaîne se charge mais que le réseau ne s'établit jamais, la pile réseau UEFI du firmware est en cause. Indiquez le nom du fichier de démarrage à"
+msgid "If none is ticked, every event is sent."
+msgstr ""
 
 msgid "If the account has a link to another LDAP server, that server must accept the same sign-in. To let a new directory entry use the account, remove every link that belongs to the old one."
 msgstr ""
@@ -10847,8 +10991,7 @@ msgstr ""
 msgid "If the account signs in only with an identity provider, nobody can sign in to it after its last identity is unlinked."
 msgstr ""
 
-#, php-format
-msgid "If the network never comes up, use %1$s instead (arm64: %2$s)."
+msgid "If the disk uses BitLocker, save the recovery key first. New Secure Boot keys can start BitLocker recovery."
 msgstr ""
 
 msgid "If the new subnet contains the address you connect from, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
@@ -11394,6 +11537,10 @@ msgstr "Importer"
 #, php-format
 msgid "Import %s from a fog-export document or a CSV"
 msgstr ""
+
+#, fuzzy
+msgid "Import & Export"
+msgstr "Hôtes d'importation"
 
 msgid "Import Broadcasts"
 msgstr "Importer les diffusions"
@@ -12074,6 +12221,14 @@ msgstr "Son accès est limité à l'utilisateur root, ce qui le protège contre 
 
 msgid "It must be between 3 and 50 characters."
 msgstr "Il doit comporter entre 3 et 50 caractères."
+
+#, php-format
+msgid "It must be the shim, %1$s. The file %2$s is signed only by this server, so a computer that does not have this server's certificate in %3$s refuses it. When FOG runs your DHCP server, FOG sets the file. For arm64, and for HTTPS netboot with a private CA, see \"DHCP boot files for Secure Boot\" below."
+msgstr ""
+
+#, fuzzy
+msgid "It needs an API token."
+msgstr "Émettre un jeton Bearer"
 
 #, fuzzy
 msgid "It no longer exists."
@@ -13130,6 +13285,22 @@ msgstr "Adresses MAC"
 msgid "MAC or DUID"
 msgstr ""
 
+#, fuzzy
+msgid "MAC vendor list deleted"
+msgstr "Aucun hôte n'est sélectionné"
+
+#, fuzzy
+msgid "MAC vendor list not deleted"
+msgstr "Aucun hôte n'est sélectionné"
+
+#, fuzzy
+msgid "MAC vendor list not updated"
+msgstr "Plugins mis à jour !"
+
+#, fuzzy
+msgid "MAC vendor list updated"
+msgstr "Hôte mis à jour !"
+
 msgid "MSI -- Network Installer"
 msgstr "MSI -- Programme d'installation réseau"
 
@@ -13562,6 +13733,10 @@ msgstr "6 mois"
 msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
 msgstr ""
 
+#, fuzzy
+msgid "More information"
+msgstr "Information"
+
 msgid "More install examples"
 msgstr "Plus d'exemples d'installation"
 
@@ -13606,7 +13781,8 @@ msgstr "Version de la carte mère"
 msgid "Mount folder"
 msgstr "dossier non valide"
 
-msgid "Mount the disk and put it in /etc/fstab first. Then make the folders of the pool, and give them to the storage account:"
+#, php-format
+msgid "Mount the disk and put it in /etc/fstab first. Then make the folders of the pool, and give them to the storage account %s:"
 msgstr ""
 
 msgid "Move"
@@ -14041,6 +14217,10 @@ msgstr "agent"
 msgid "No agent has reported a version yet."
 msgstr "Aucun hôte associé à ce groupe pour le moment"
 
+#, fuzzy
+msgid "No answer from the server"
+msgstr "Aucune réponse du serveur"
+
 msgid "No applicable peer approval."
 msgstr ""
 
@@ -14069,6 +14249,10 @@ msgstr "qu’occupe cette image sur le serveur."
 #, fuzzy
 msgid "No background operations match."
 msgstr "Correspondances regroupées."
+
+#, fuzzy
+msgid "No backup"
+msgstr "Inscrit via"
 
 msgid "No bandwidth budget for this node; starting the session"
 msgstr ""
@@ -14856,6 +15040,9 @@ msgstr "Aucune adresse MAC utilisable"
 msgid "No viable storage groups found"
 msgstr "Aucun groupe de stockage viable trouvé"
 
+msgid "Nobody has to confirm anything at the computer. You need no USB stick and no password, and no blue screen opens."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr "%1$s de %2$s sur %3$s : %4$s"
@@ -15040,6 +15227,14 @@ msgid "Not deleting image folder %1$s on %2$s: could not check whether another i
 msgstr ""
 
 #, php-format
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) has the image path %5$s. It can use these files, because two storage nodes can use the same folder. Before you delete the folder by hand, check that the storage nodes of that image do not use the same folder."
+msgstr ""
+
+#, php-format
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted has the image path %5$s. It can use these files, because two storage nodes can use the same folder. The delete waits until that image is restored or deleted for good."
+msgstr ""
+
+#, php-format
 msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted still needs it."
 msgstr ""
 
@@ -15060,7 +15255,15 @@ msgid "Not deleting snapin file %1$s on %2$s: could not check whether another sn
 msgstr ""
 
 #, php-format
+msgid "Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) in Recently Deleted names the file %5$s. It can use this file, because two storage nodes can use the same folder. The delete waits until that snapin is restored or deleted for good."
+msgstr ""
+
+#, php-format
 msgid "Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) in Recently Deleted still needs it."
+msgstr ""
+
+#, php-format
+msgid "Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) names the file %5$s. It can use this file, because two storage nodes can use the same folder. Before you delete the file by hand, check that the storage nodes of that snapin do not use the same folder."
 msgstr ""
 
 #, php-format
@@ -15269,6 +15472,10 @@ msgid "Not set follows the module default, and a group may also enable this modu
 msgstr "L'option « Non configuré » correspond au comportement par défaut du module ; un groupe peut également activer ce module. L'option « Désactivé » est la réponse propre à l'hôte et aucun groupe ne peut la modifier."
 
 msgid "Not signed in"
+msgstr "Non connecté"
+
+#, fuzzy
+msgid "Not signed."
 msgstr "Non connecté"
 
 msgid "Not syncing"
@@ -15579,6 +15786,9 @@ msgstr "En ligne"
 msgid "Offline mode is on."
 msgstr "En ligne"
 
+msgid "Old addresses without a version (deprecated)"
+msgstr ""
+
 msgid "Old files of failed captures are not deleted now"
 msgstr ""
 
@@ -15588,6 +15798,10 @@ msgstr ""
 
 msgid "Old key must be a string"
 msgstr "L'ancienne clé doit être une chaîne de caractères"
+
+#, php-format
+msgid "Older copies that belong to no image any more stay on %1$s too: %2$s"
+msgstr ""
 
 #, php-format
 msgid "Older copy of the image removed from %1$s: %2$s"
@@ -15860,6 +16074,9 @@ msgstr ""
 msgid "Only when no Authorization header is sent."
 msgstr ""
 
+msgid "Open \"View key\" and compare the fingerprint with this page."
+msgstr ""
+
 #, fuzzy
 msgid "Open Plugins"
 msgstr "Plugins"
@@ -15869,6 +16086,13 @@ msgstr "Ouvrir une connexion VNC à"
 
 #, fuzzy
 msgid "Open the client page"
+msgstr "Créer une nouvelle tâche de session"
+
+msgid "Open the firmware of the computer and put it in Setup Mode. Most firmware calls this \"Custom mode\". If the firmware can remove only the platform key (PK), for example with \"Reset to Setup Mode\", use that. \"Erase all Secure Boot settings\" or \"Clear Secure Boot keys\" also deletes the keys of the maker, and FOG cannot bring them back."
+msgstr ""
+
+#, fuzzy
+msgid "Open the image"
 msgstr "Créer une nouvelle tâche de session"
 
 #, fuzzy
@@ -16708,9 +16932,6 @@ msgstr "Plugins désinstallés !"
 msgid "Plugins updated!"
 msgstr "Plugins mis à jour !"
 
-msgid "Point your DHCP boot filename at"
-msgstr "Indiquez le nom de votre fichier de démarrage DHCP à"
-
 msgid "Pool"
 msgstr ""
 
@@ -17171,6 +17392,9 @@ msgstr "Impossible d'émettre le jeton !"
 msgid "Pushbullet did not answer"
 msgstr "Comptes Pushbullet"
 
+msgid "Put a normal Ubuntu or Debian live image on a USB stick. Copy all three files from \"Downloads\" to the same stick."
+msgstr ""
+
 msgid "Put a rule for a few machines above a general rule that matches them too. A new order changes no host until the inventory is read again or you press Apply rules now."
 msgstr ""
 
@@ -17257,9 +17481,6 @@ msgstr "Intervalle de retransmission du message Hello"
 
 msgid "Re-check Interval"
 msgstr "Intervalle de revérification"
-
-msgid "Re-run the installer and read what it prints under \"Publishing Secure Boot variable updates\" -- it names which of the three applied here."
-msgstr "Relancez le programme d'installation et lisez ce qui s'affiche sous « Publication des mises à jour des variables de démarrage sécurisé » : cela indique laquelle des trois s'appliquait ici."
 
 msgid "Re-run the installer on that node to install the key. After that, you can disable password logins."
 msgstr "Réexécutez le programme d'installation sur ce nœud pour installer la clé. Ensuite, vous pourrez désactiver la connexion par mot de passe."
@@ -17835,7 +18056,7 @@ msgstr "Supprimé"
 msgid "Removed: %s"
 msgstr "Supprimé"
 
-msgid "Removes the pool from FOG. The files on the disk stay. Needs full access: a user, and the scopes of a token, that hold `*`."
+msgid "Removes the pool from FOG. The files on the disk stay, except the uploads of captures that were cut off. Needs full access: a user, and the scopes of a token, that hold `*`."
 msgstr ""
 
 #, fuzzy
@@ -18136,6 +18357,9 @@ msgstr "Redémarrer"
 #, fuzzy, php-format
 msgid "Restart all %d hosts in this group?"
 msgstr "à tous les nœuds du groupe"
+
+msgid "Restart, confirm the key on the blue screen, and enter that password. If the blue screen does not open, start from the same stick again, or from the network with the shim. A start of Windows does not open it."
+msgstr ""
 
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr "Redémarre les machines sélectionnées. Comme pour l'arrêt complet, le client FOG effectue cette opération lors de sa prochaine connexion."
@@ -18560,6 +18784,10 @@ msgstr ""
 msgid "Rules"
 msgstr "Modules"
 
+#, php-format
+msgid "Run %s from the stick. Compare the fingerprint that it shows with the SHA-256 on this page. Choose a one-time password when the script asks."
+msgstr ""
+
 msgid "Run History"
 msgstr "Historique des exécutions"
 
@@ -18589,6 +18817,10 @@ msgstr ""
 
 msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
 msgstr ""
+
+#, fuzzy
+msgid "Run the installer again. Read what it prints under \"Publishing Secure Boot variable updates\". It names the reason."
+msgstr "Relancez le programme d'installation et lisez ce qui s'affiche sous « Publication des mises à jour des variables de démarrage sécurisé » : cela indique laquelle des trois s'appliquait ici."
 
 msgid "Run the installer on this node. If its node key waits for approval, approve it first."
 msgstr ""
@@ -18829,6 +19061,9 @@ msgstr "Planifier une action d'alimentation"
 #, fuzzy
 msgid "Schedule saved."
 msgstr "Planifier plus tard"
+
+msgid "Schedule the task \"Enroll Secure Boot\" for the host or the group."
+msgstr ""
 
 #, fuzzy
 msgid "Scheduled Apply"
@@ -19139,21 +19374,23 @@ msgstr "Démarrage sécurisé désactivé"
 msgid "Secure Boot ON"
 msgstr "Démarrage sécurisé activé"
 
-msgid "Secure Boot does not need to be enabled on a client to enroll its key -- either route works the same way with it off, which lets you stage enrollment fleet-wide before ever turning it on."
-msgstr "Le démarrage sécurisé n'a pas besoin d'être activé sur un client pour enregistrer sa clé ; les deux méthodes fonctionnent de la même manière avec cette option désactivée, ce qui vous permet de préparer l'enregistrement à l'échelle du parc avant même de l'activer."
+msgid "Secure Boot can be off when you enroll the key. So you can enroll all computers first, and turn Secure Boot on later."
+msgstr ""
 
 msgid "Secure Boot enrollment date is not a valid date"
 msgstr "La date d'inscription du certificat Secure Boot est invalide."
-
-msgid "Secure Boot enrollment material is switched off for this install, or no signing key is configured -- so no platform keys were minted."
-msgstr "Le matériel d'inscription au démarrage sécurisé est désactivé pour cette installation, ou aucune clé de signature n'est configurée ; par conséquent, aucune clé de plateforme n'a été générée."
 
 #, fuzzy
 msgid "Secure Boot enrollment skipped: the server is missing an enrollment file."
 msgstr "La date d'inscription du certificat Secure Boot est invalide."
 
-msgid "Secure Boot kernel signing is not configured on this server"
+#, fuzzy
+msgid "Secure Boot is already on, and the computer does not trust this server?"
 msgstr "La signature du noyau Secure Boot n'est pas configurée sur ce serveur."
+
+#, fuzzy
+msgid "Secure Boot off is not Setup Mode."
+msgstr "Certificat Secure Boot inscrit"
 
 #, fuzzy
 msgid "Secure Boot signatures"
@@ -19310,8 +19547,20 @@ msgid "Select one or more compared settings."
 msgstr ""
 
 #, fuzzy
+msgid "Select one or more disabled rows"
+msgstr "La purge des données anciennes a supprimé des lignes de"
+
+#, fuzzy
+msgid "Select one or more enabled rows"
+msgstr "La purge des données anciennes a supprimé des lignes de"
+
+#, fuzzy
 msgid "Select one or more rows first"
 msgstr "La purge des données anciennes a supprimé des lignes de"
+
+#, fuzzy
+msgid "Select one row"
+msgstr "Créez un %s"
 
 #, fuzzy
 msgid "Select one webhook"
@@ -19731,6 +19980,9 @@ msgstr "Défini pour tous"
 msgid "Set on all"
 msgstr "Défini pour tous"
 
+msgid "Set the DHCP boot file to the shim first (see below), also when Secure Boot is off. Without the shim, the blue screen does not open after the task."
+msgstr ""
+
 msgid "Set the IP address of this storage node first. \"Turn on for WIM imaging\" does not change a node with no address."
 msgstr ""
 
@@ -19806,9 +20058,6 @@ msgstr "La mise à jour des paramètres a échoué !"
 
 msgid "Setup Mode (unattended enrollment)"
 msgstr "Mode de configuration (enregistrement automatique)"
-
-msgid "Setup Mode -- shown as \"Custom\" or \"Custom mode\" in most firmware menus -- is the state a machine is in when its platform key has been cleared, and it is the only state in which these databases can be written. Turning Secure Boot OFF is not the same thing and does not help: a machine with Secure Boot disabled still has a platform key, and still refuses the write. Look for \"Custom mode\", \"Erase all Secure Boot settings\" or \"Clear Secure Boot keys\" in the firmware."
-msgstr "Le mode de configuration (affiché comme « Personnalisé » ou « Mode personnalisé » dans la plupart des menus du firmware) correspond à l'état d'une machine lorsque sa clé de plateforme a été effacée. C'est le seul état dans lequel ces bases de données peuvent être écrites. Désactiver le démarrage sécurisé est inefficace : une machine dont le démarrage sécurisé est désactivé possède toujours une clé de plateforme et refuse toujours l'écriture. Recherchez « Mode personnalisé », « Effacer tous les paramètres de démarrage sécurisé » ou « Effacer les clés de démarrage sécurisé » dans le firmware."
 
 #, fuzzy
 msgid "Share Change Fail"
@@ -19984,15 +20233,16 @@ msgstr "Se connecter"
 msgid "Sign-in failed"
 msgstr "Échec de la connexion"
 
+#, fuzzy
+msgid "Signed"
+msgstr "Attribué"
+
 #, php-format
 msgid "Signed in as %s."
 msgstr "Connecté en tant que %s."
 
 msgid "Signed metadata verified"
 msgstr ""
-
-msgid "Signing is already done on this server. The remaining work is per-client and has to be done by someone at the machine -- that is what makes enrollment a deliberate act rather than something a server can do to a client remotely."
-msgstr "La signature est déjà effectuée sur ce serveur. Le reste du travail incombe à chaque client et doit être réalisé par un utilisateur devant sa machine ; c’est ce qui fait de l’inscription une action délibérée et non une opération qu’un serveur peut effectuer à distance sur un client."
 
 msgid "Signing request generated"
 msgstr "Demande de signature générée"
@@ -20527,6 +20777,9 @@ msgstr "Description courte de cet élément."
 msgid "Somebody added or removed a rule since you opened this list. Nothing was saved. Reload the page and set the order again."
 msgstr ""
 
+msgid "Someone must be at the computer. Secure Boot can be on or off."
+msgstr ""
+
 msgid "Source"
 msgstr "Source"
 
@@ -20631,6 +20884,12 @@ msgstr "Heure de départ"
 
 msgid "Start one directory rejoin attempt"
 msgstr "Lancer une tentative de réintégration à l’annuaire"
+
+msgid "Start the computer from the stick. Leave Secure Boot on. You do not have to change the firmware."
+msgstr ""
+
+msgid "Start the enrollment in one of these ways:"
+msgstr ""
 
 #, fuzzy
 msgid "Start the sessions"
@@ -21717,14 +21976,8 @@ msgstr "Ce fichier n'est plus disponible."
 msgid "That is longer than the maximum of %s."
 msgstr "L'archive est plus volumineuse que la limite %s."
 
-msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
-msgstr "Cela correspond à une seule visite de l'écran du firmware par machine, et il peut s'agir de la même visite qui activera ensuite le démarrage sécurisé."
-
 msgid "That is the recommended state. Restore it only to issue a new intermediate or a certificate for a new storage node, then move it back."
 msgstr "C’est l’état recommandé. Ne le restaurez que pour émettre un nouveau certificat intermédiaire ou pour un nouveau nœud de stockage, puis rétablissez-le dans son état initial."
-
-msgid "That is the signed chain staged by the installer; the default boot file is unsigned and a Secure Boot client will refuse it. This applies to HTTP netboot and to HTTPS netboot with a publicly-issued certificate -- see below for a private CA"
-msgstr "Il s'agit de la chaîne signée utilisée par le programme d'installation ; le fichier de démarrage par défaut n'est pas signé et un client Secure Boot le refusera. Ceci s'applique au démarrage réseau HTTP et au démarrage réseau HTTPS avec un certificat public (voir ci-dessous pour une autorité de certification privée)."
 
 #, fuzzy
 msgid "That item is no longer in Recently Deleted."
@@ -21817,10 +22070,6 @@ msgstr ""
 msgid "The %s operator on %s needs one non-empty value."
 msgstr ""
 
-#, php-format
-msgid "The %s package is not installed and could not be built from source."
-msgstr "Le paquet %s n'est pas installé et n'a pas pu être compilé à partir des sources."
-
 #, fuzzy, php-format
 msgid "The %s permission."
 msgstr "Autorisation"
@@ -21904,9 +22153,6 @@ msgstr "La préférence a été enregistrée."
 #, fuzzy
 msgid "The DNS record was enabled."
 msgstr "La préférence a été validée."
-
-msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
-msgstr "La tâche « Enregistrer le démarrage sécurisé » automatise toutes ces opérations : elle est planifiée sur un hôte ou un groupe via la planification des tâches, et le client démarre FOS, qui prépare la requête, ou effectue l’enregistrement directement sans confirmation si la machine est en mode de configuration. L’option « Enregistrer la clé de démarrage sécurisé » permet de répondre manuellement à une requête en attente ou d’effectuer un enregistrement à partir d’un support local sur une machine que FOS ne peut pas démarrer."
 
 msgid "The FOG Client key changed since this page loaded. Reload the page and check again."
 msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
@@ -22031,6 +22277,10 @@ msgstr "Le plugin est installé et son schéma est à jour."
 msgid "The MAC is being assigned. Retry in a moment."
 msgstr ""
 
+#, fuzzy
+msgid "The MAC vendor list is empty now."
+msgstr "qui est vide"
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -22152,6 +22402,10 @@ msgstr ""
 msgid "The URL points at this server (%s)"
 msgstr "Il n'y a pas de %s sur ce serveur"
 
+#, fuzzy
+msgid "The USB script shows this value."
+msgstr "La préférence a été enregistrée."
+
 #, php-format
 msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
 msgstr ""
@@ -22269,6 +22523,9 @@ msgid "The answer of the check."
 msgstr "L'autorité de certification racine importée a été supprimée."
 
 msgid "The answer of the main server is ignored: it asks for more than the shares of this machine."
+msgstr ""
+
+msgid "The answer of the site had no list in it. The old list stays."
 msgstr ""
 
 msgid "The approval could not be saved."
@@ -22408,6 +22665,16 @@ msgid "The bearer token is not valid."
 msgstr "L'utilisateur actuel n'est pas valide."
 
 #, php-format
+msgid "The blue MOK Manager screen opens. Press a key at once. Choose \"Enroll MOK\". After the boot menu, choose \"Enroll key from disk\" and %s."
+msgstr ""
+
+msgid "The blue MOK Manager screen shows this value under \"View key\"."
+msgstr ""
+
+msgid "The blue screen closes after about 10 seconds with no key, and the computer starts without the new key. The request is then gone, and you must make it again. The screen also restarts the computer after a few minutes with no input. FOG cannot change these times."
+msgstr ""
+
+#, php-format
 msgid "The body has an unknown key: %s."
 msgstr ""
 
@@ -22532,7 +22799,7 @@ msgstr "qu’occupe cette image sur le serveur."
 msgid "The caller must also hold bundle.edit and must not be limited to sites. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
-msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. The answer is also 409 for an edit of the path, pathtype, storagegroupID or stateID of a row that FOG queued with the delete of an image: use /filedeletequeue/{id}/cancel to stop it. The files stay on a node while an image or a snapin there uses them, and the row is still completed."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. The answer is also 409 for an edit of the path, pathtype, storagegroupID or stateID of a row that FOG queued with the delete of an image: use /filedeletequeue/{id}/cancel to stop it. The files stay when an image of any storage node has the path, a path inside it or a path around it, or when a snapin of any storage node names the file. The row is still completed, or waits while FOG moves that image to another storage pool or does not know its pool. While such an image or snapin is in Recently Deleted, the files stay too, and the row waits."
 msgstr ""
 
 msgid "The caller must also hold image.edit and must not be limited to sites. Otherwise the answer is 403 and nothing is written."
@@ -22699,9 +22966,19 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 msgid "The command took too long on the node, and the share could not be turned off again. Turn it off here."
 msgstr ""
 
+msgid "The computer is in Setup Mode"
+msgstr ""
+
+#, fuzzy
+msgid "The computer is not in Setup Mode"
+msgstr "Le fichier n'existe pas."
+
 #, fuzzy
 msgid "The computer reported this at the capture."
 msgstr "Choisissez un utilisateur"
+
+msgid "The computer starts FOS, enrolls the keys and finishes. Secure Boot can turn on at the next start. If it does not, turn it on in the firmware."
+msgstr ""
 
 msgid "The configured LDAPS CA path cannot be read by the web server, so it is being ignored and the system trust store used instead; verification against a private CA will fail until the path is readable"
 msgstr "Le chemin d'accès à l'autorité de certification LDAPS configurée est illisible par le serveur web ; il est donc ignoré et le magasin de certificats de confiance du système est utilisé à la place. La vérification auprès d'une autorité de certification privée échouera jusqu'à ce que le chemin d'accès soit lisible."
@@ -22772,7 +23049,15 @@ msgid "The database could not be read"
 msgstr "Impossible de lire l’archive."
 
 #, fuzzy
+msgid "The database could not delete the list. The PHP error log has the cause."
+msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
+
+#, fuzzy
 msgid "The database could not read it. The fault log has the details."
+msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
+
+#, fuzzy
+msgid "The database could not save the list. The old list stays. The PHP error log has the cause."
 msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
 
 #, fuzzy
@@ -22884,7 +23169,15 @@ msgstr "%s n'a pas pu être supprimé."
 msgid "The disabled storage nodes that FOG did not check. Old files can still be there. Delete them before you enable the node again."
 msgstr ""
 
-msgid "The disk of this pool is not mounted. FOG does not write here. Mount it. An export that was there works again without the installer."
+#, fuzzy, php-format
+msgid "The disk of the storage pool %s is not mounted, or another disk is mounted there."
+msgstr "Le groupe ne possède aucun nœud maître activé."
+
+#, fuzzy
+msgid "The disk of the storage pool of the image is not mounted, or another disk is mounted there."
+msgstr "Impossible de joindre le fournisseur d'identité"
+
+msgid "The disk of this pool is not mounted. FOG does not write here. Mount it. If a computer still cannot open it then, restart the NFS server of the node."
 msgstr ""
 
 msgid "The document \"JSON (All)\" writes on the Export page, with no search applied: the same columns, foreign keys by name, the associations column, and the same export hook. The body is the document itself, not the usual envelope. It never includes a password hash. Only the rows the caller's site scope allows, as the list. Up to 10,000 rows: \"truncated\" is true, and the X-FOG-Truncated header is 1, when more exist. POST it back to /import on this or another server."
@@ -22934,6 +23227,10 @@ msgstr "images"
 
 msgid "The enrollment is no longer pending."
 msgstr "L'inscription n'est plus en attente."
+
+#, fuzzy
+msgid "The enrollment material is off for this installation, or there is no signing key. So the installer made no platform keys."
+msgstr "Le matériel d'inscription au démarrage sécurisé est désactivé pour cette installation, ou aucune clé de signature n'est configurée ; par conséquent, aucune clé de plateforme n'a été générée."
 
 #, fuzzy
 msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
@@ -23069,12 +23366,20 @@ msgstr ""
 msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
 msgstr ""
 
+#, php-format
+msgid "The files %1$s, %2$s and %3$s are not on this server. There are three possible reasons:"
+msgstr ""
+
 msgid "The files are stored, but the database was not updated. The media is incomplete."
 msgstr ""
 
 #, fuzzy
 msgid "The files could not be kept in Recently Deleted, so nothing was deleted."
 msgstr "Le compte rendu n'a pas pu être établi."
+
+#, php-format
+msgid "The files of the image %s are in this storage pool, and their delete still waits. It runs by itself. Remove the storage pool after that. To see the delete or to cancel it, open Task Management, tab Queued Path Deletions."
+msgstr ""
 
 #, php-format
 msgid "The files of the image %s in Recently Deleted are in this storage pool. Restore the image or delete it permanently in Recently Deleted before removing this storage pool."
@@ -23200,6 +23505,14 @@ msgstr "Le fichier est illisible."
 #, fuzzy, php-format
 msgid "The folder %s cannot be read."
 msgstr "Le fichier est illisible."
+
+#, php-format
+msgid "The folder %s on the storage node has the upload of a failed capture. Copy what you need, delete the folder, and remove the storage pool again."
+msgstr ""
+
+#, php-format
+msgid "The folder %s stays on the disk. It can hold older generations of images. FOG does not delete it."
+msgstr ""
 
 msgid "The folder can hold old and new files while the copy runs."
 msgstr ""
@@ -23530,6 +23843,54 @@ msgstr ""
 msgid "The image \"%1$s\" now has its files in the folder %2$s. Change the path of this image. Nothing was moved or deleted."
 msgstr ""
 
+#, php-format
+msgid "The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node for this host can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and its storage pool %2$s is turned off."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and the disk of its storage pool %2$s is not mounted."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and the disk of its storage pool %2$s was not mounted at the last check. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node for this host can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node for this host can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again."
+msgstr ""
+
+#, php-format
+msgid "The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node for this host can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %s cannot be deployed. Its storage pool on the storage node that sends the multicast is turned off, or its disk is not mounted."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The image %s changed during the import. Nothing was imported. Try again."
 msgstr "L'autorité de certification racine importée a été supprimée."
@@ -23830,7 +24191,14 @@ msgstr ""
 msgid "The installed file does not match the main server's SHA-256"
 msgstr "La taille ou le hachage ne correspond pas au manifeste"
 
+#, fuzzy
+msgid "The installer could not build the files."
+msgstr "%s n'a pas pu être supprimé."
+
 msgid "The installer has not recorded this name. Run the installer again."
+msgstr ""
+
+msgid "The installer puts these files on each server, also with an HTTPS web interface. The web interface and netboot have separate protocol settings. A public certificate on a full host name needs no other iPXE."
 msgstr ""
 
 msgid "The installer recorded no boot file names on this server, so there are no examples."
@@ -24090,9 +24458,6 @@ msgstr "La taille ou le hachage ne correspond pas au manifeste"
 #, fuzzy, php-format
 msgid "The manifest request failed: %s"
 msgstr "L'importation a échoué !"
-
-msgid "The manual enrollment steps below are unaffected."
-msgstr "Les étapes d'inscription manuelle ci-dessous restent inchangées."
 
 #, fuzzy
 msgid "The manufacturer does not exist."
@@ -24523,6 +24888,10 @@ msgstr ""
 
 msgid "The other spellings in x-fog-deprecated-aliases still answer, with a Deprecation header and a Link rel=\"successor-version\" to this path. A {filter} segment is the same field=value string as ?filter=, sent in the path."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The package %s is not installed, and the installer could not build it from source."
+msgstr "Le paquet %s n'est pas installé et n'a pas pu être compilé à partir des sources."
 
 #, fuzzy
 msgid "The pairing changed during the download."
@@ -25125,6 +25494,13 @@ msgstr "L'ancienne orthographe de /unisearch?q=. Un entier optionnel à la fin l
 msgid "The same search with q and limit sent as form fields instead of in the query string. Also reachable as /search."
 msgstr "La même recherche, avec les options q et limit, est envoyée sous forme de champs de formulaire plutôt que dans la chaîne de requête. Elle est également accessible via /search."
 
+msgid "The same, when the boot file loads but the network does not start"
+msgstr ""
+
+#, fuzzy
+msgid "The same, when the network does not start"
+msgstr "Le fichier ou le chemin d'accès est introuvable."
+
 #, fuzzy
 msgid "The saved SSH host keys cannot be read."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
@@ -25271,6 +25647,9 @@ msgstr "Le filtre a été supprimé."
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
+msgid "The second file of each pair uses the network drivers of iPXE. The first one uses the network driver of the firmware."
+msgstr ""
+
 #, fuzzy
 msgid "The secret could not be saved."
 msgstr "%s n'a pas pu être supprimé."
@@ -25374,6 +25753,10 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 #, fuzzy
 msgid "The server gave no answer."
 msgstr "L’archive ne s’est pas extraite comme prévu."
+
+#, fuzzy
+msgid "The server gave no answer. Reload this page to see the count."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
 
 msgid "The server has no key to protect a secret, so nothing was saved."
 msgstr ""
@@ -25516,6 +25899,9 @@ msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
 msgid "The signing key file of this server is missing or bad, so no secret can be stored. Nothing was saved. The problem code is `webhook.key_unavailable`."
 msgstr ""
 
+msgid "The signing on this server is done. What is left is one step for each computer. Someone at the computer must confirm it, so a server cannot make a computer trust a key from a distance. Only a computer in Setup Mode needs no confirmation."
+msgstr ""
+
 msgid "The signing request could not be generated"
 msgstr "La demande de signature n'a pas pu être générée."
 
@@ -25528,6 +25914,13 @@ msgid "The site of the same name as on the source"
 msgstr "« Présent » signifie masqué dans la liste de l'interface utilisateur."
 
 msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+#, php-format
+msgid "The site standards-oui.ieee.org answered with the error %d. The old list stays."
+msgstr ""
+
+msgid "The site standards-oui.ieee.org did not answer. The old list stays."
 msgstr ""
 
 #, fuzzy
@@ -25907,19 +26300,20 @@ msgstr "Le plugin préparé ne correspond plus à son manifeste."
 msgid "The staged pulls could not be checked. The cleanup was skipped."
 msgstr "Le compte rendu n'a pas pu être établi."
 
-msgid "The storage account cannot write to this folder. Check that its disk is not mounted read-only, and correct it as root on the node."
-msgstr ""
-
-#, fuzzy
-msgid "The storage account does not own this folder. Correct it as root on the node."
-msgstr "Le groupe ne possède aucun nœud maître activé."
-
-#, fuzzy
-msgid "The storage account of the node cannot write to this folder."
+#, fuzzy, php-format
+msgid "The storage account %s cannot write to this folder."
 msgstr "Le fichier est illisible."
 
-#, fuzzy
-msgid "The storage account of the node does not own this folder. Change the owner on the node."
+#, fuzzy, php-format
+msgid "The storage account %s cannot write to this folder. Check that its disk is not mounted read-only, and correct it as root on the node."
+msgstr "Le groupe ne possède aucun nœud maître activé."
+
+#, fuzzy, php-format
+msgid "The storage account %s does not own this folder. Change the owner on the node."
+msgstr "Le groupe ne possède aucun nœud maître activé."
+
+#, fuzzy, php-format
+msgid "The storage account %s does not own this folder. Correct it as root on the node."
 msgstr "Le groupe ne possède aucun nœud maître activé."
 
 #, fuzzy
@@ -25968,6 +26362,10 @@ msgstr ""
 msgid "The storage node %s could not be read over SSH. Nothing was changed."
 msgstr "Le compte rendu n'a pas pu être établi."
 
+#, fuzzy, php-format
+msgid "The storage node %s does not answer over SSH."
+msgstr "Le fichier n'existe pas."
+
 #, php-format
 msgid "The storage node %s has no FTP path, so FOG cannot check it for data. Set its FTP path first."
 msgstr ""
@@ -25990,6 +26388,10 @@ msgstr "Le fichier n'existe pas."
 
 #, fuzzy
 msgid "The storage node does not answer"
+msgstr "Le fichier n'existe pas."
+
+#, fuzzy
+msgid "The storage node does not answer over SSH."
 msgstr "Le fichier n'existe pas."
 
 msgid "The storage node does not confirm support for captures on additional pools. Update the node and try again."
@@ -26017,9 +26419,17 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 msgid "The storage path %s has a .. folder."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
+#, fuzzy
+msgid "The storage path of the image is unavailable."
+msgstr "La ressource n'est pas annulable."
+
 #, php-format
 msgid "The storage pool %1$s has %2$s free, and its minimum is %3$s."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The storage pool %s is turned off."
+msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
 #, fuzzy
 msgid "The storage pool cannot be added, changed or removed now"
@@ -26031,6 +26441,14 @@ msgstr "La ressource n'est pas annulable."
 
 #, fuzzy
 msgid "The storage pool is not mounted"
+msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
+
+#, fuzzy
+msgid "The storage pool of the archived image is unavailable."
+msgstr "La recherche de cibles est indisponible."
+
+#, fuzzy
+msgid "The storage pool of the image is turned off."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
 msgid "The storage pool of the image on the master node of its primary storage group. null is the default pool. A create can name a pool of that node. An edit can only send the value that the image has, because an image cannot be moved to another pool."
@@ -26094,8 +26512,9 @@ msgstr ""
 msgid "The target of the symlink %s cannot be read."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
-msgid "The task finishes on the client with nobody at the keyboard"
-msgstr "La tâche se termine sur le client sans que personne ne soit au clavier."
+#, php-format
+msgid "The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See \"HTTPS netboot with a certificate from a private CA\" below."
+msgstr ""
 
 #, fuzzy
 msgid "The task is not an imaging task, or its image is not valid."
@@ -26466,6 +26885,10 @@ msgstr "La préférence a été enregistrée."
 msgid "There is no relay scope yet."
 msgstr "Il n'y a pas de filtre à enregistrer"
 
+#, php-format
+msgid "There is no shim for arm64 here. An arm64 computer with Secure Boot on needs the certificate of this server in %s. The MOK list is not enough."
+msgstr ""
+
 #, fuzzy
 msgid "There is no such field."
 msgstr "Il n'y a pas de filtre à enregistrer"
@@ -26486,9 +26909,6 @@ msgstr "Il n'y a rien à répliquer"
 #, fuzzy
 msgid "These belong to this server"
 msgstr "Il n'y a pas de %s sur ce serveur"
-
-msgid "These binaries are staged on every install, HTTPS included. An HTTPS web interface has no bearing on netboot, which has its own protocol setting. HTTPS netboot only needs a rebuilt iPXE when the certificate comes from a private CA -- a publicly-issued one on an FQDN needs no rebuild and keeps the signed shim."
-msgstr "Ces fichiers binaires sont installés à chaque fois, y compris en HTTPS. Une interface web HTTPS n'a aucune incidence sur le démarrage réseau, qui possède son propre protocole. Le démarrage réseau HTTPS nécessite une reconstruction d'iPXE uniquement lorsque le certificat provient d'une autorité de certification privée ; un certificat émis publiquement sur un nom de domaine pleinement qualifié (FQDN) ne nécessite aucune reconstruction et conserve le shim signé."
 
 msgid "These decide what the NEXT installer run does. Nothing here takes effect until the installer runs again -- this page records the preference, it does not rewrite the web server configuration or reissue a certificate."
 msgstr "Ces paramètres déterminent le comportement du prochain programme d'installation. Aucune modification ne sera prise en compte lors de la prochaine exécution du programme d'installation ; cette page enregistre la préférence, mais ne modifie pas la configuration du serveur web ni ne réémet de certificat."
@@ -26672,11 +27092,6 @@ msgstr "Choisissez un utilisateur"
 msgid "This computer sent no valid network address."
 msgstr "Le fichier n'existe pas."
 
-#. translators: %1$s and %2$s are OpenAPI versions, %3$s a URL.
-#, php-format
-msgid "This console uses OpenAPI %1$s for faster browsing. For webhook definitions, see the full API v1 OpenAPI %2$s document at %3$s."
-msgstr ""
-
 msgid "This copy brings back access mappings. Restoring it needs the full administrator permission."
 msgstr ""
 
@@ -26804,10 +27219,12 @@ msgstr "La valeur du mois est invalide"
 msgid "This folder does not answer. Check its disk on the node."
 msgstr "Le fichier n'existe pas."
 
-msgid "This folder has no dev folder that the storage account owns and can write to. Correct it as root on the node."
-msgstr ""
+#, fuzzy, php-format
+msgid "This folder has no dev folder that the storage account %s owns and can write to. Correct it as root on the node."
+msgstr "Le groupe ne possède aucun nœud maître activé."
 
-msgid "This folder has no usable dev folder. Make a folder dev in it that the storage account owns and can write to."
+#, php-format
+msgid "This folder has no usable dev folder. Make a folder dev in it that the storage account %s owns and can write to."
 msgstr ""
 
 msgid "This folder is a symbolic link, or is under one. Enter the real path."
@@ -27197,9 +27614,6 @@ msgstr "Ce jeton ne sera affiché qu'une seule fois. FOG n'en conserve qu'un hac
 msgid "This is the only time the secret will be shown. FOG stores only a hash of it. If you lose it, rotate the secret."
 msgstr "Ce jeton ne sera affiché qu'une seule fois. FOG n'en conserve qu'un hachage et ne peut pas le réafficher. Si vous le perdez, supprimez ce jeton et générez-en un nouveau."
 
-msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
-msgstr "Voici ce que l'écran de la clé View de MokManager affiche après l'inscription depuis le menu PXE ; cette méthode n'exécute jamais le script ci-dessus, vérifiez donc plutôt sa valeur par rapport à celle-ci."
-
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr "Il s'agit des logiciels que les hôtes signalent comme installés (signalés par l'agent), et non du logiciel que FOG est configuré pour installer."
 
@@ -27312,6 +27726,9 @@ msgstr ""
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
 
+msgid "This page shows a short form of each document. The full documents, with the webhook definitions, are here:"
+msgstr ""
+
 #, fuzzy
 msgid "This parameter takes one value."
 msgstr "Le nom de la classe doit être une chaîne de caractères."
@@ -27411,9 +27828,6 @@ msgstr "Ce serveur FOG"
 msgid "This server ID already belongs to another pairing."
 msgstr "est déjà envoyé par un autre nœud"
 
-msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
-msgstr "Ce serveur devient propriétaire de la plateforme ; par conséquent, les certificats d'autorité de certification publiés par Microsoft sont enregistrés aux côtés de ceux de FOG. Cette étape est indispensable : Microsoft signe le shim dans la chaîne PXE de démarrage sécurisé de FOG. Une base de données dépourvue de ce shim empêcherait ce serveur de démarrer les clients qu'il a enregistrés et perturberait le fonctionnement de Windows."
-
 #, fuzzy
 msgid "This server could not read this information."
 msgstr "Le serveur web risque de ne pas pouvoir lire ce fichier."
@@ -27422,7 +27836,19 @@ msgstr "Le serveur web risque de ne pas pouvoir lire ce fichier."
 msgid "This server does not offer settings sync. Update it to use this."
 msgstr " | Cela ne veut pas le nœud maître"
 
+#, php-format
+msgid "This server does not sign its FOS kernels for Secure Boot. Unless you chose %s, run the installer again. Then look in the installation log for a key generation error or a signing error."
+msgstr ""
+
 msgid "This server does not support the WinPE script protocol version sent."
+msgstr ""
+
+#, php-format
+msgid "This server has its own files for this case. The shim of Microsoft starts the iPXE that has your CA. The computer needs the key of this server first. It is in the MOK list, or in %s when the computer was enrolled in Setup Mode."
+msgstr ""
+
+#, php-format
+msgid "This server has no files with a shim for this case. Run the installer with %1$s. It makes the folder %2$s, or it says why it cannot. Without that folder, only the files in the main TFTP folder can have your CA, and a computer with Secure Boot on starts them only when the certificate of this server is in %3$s. The MOK list is not enough."
 msgstr ""
 
 #, fuzzy
@@ -27455,9 +27881,6 @@ msgstr ""
 msgid "This server has no route to the scope router, so it cannot send an offer back to the relay. Add a route to the router."
 msgstr ""
 
-msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
-msgstr "Ce serveur n'a pas publié les fichiers blob d'inscription au démarrage sécurisé automatique (PK.auth, KEK.auth et db.auth), l'inscription automatique est donc indisponible. Cela peut être dû à trois raisons :"
-
 msgid "This server is already serving a certificate managed outside FOG, so FOG will not reissue or re-key it. That is derived from where the certificate actually is, not from a setting."
 msgstr "Ce serveur utilise déjà un certificat géré en dehors de FOG ; FOG ne le réémettra donc pas et ne le modifiera pas. Cela dépend de l'emplacement réel du certificat, et non d'un paramètre."
 
@@ -27471,8 +27894,14 @@ msgstr "Ce serveur enregistre quelle personne s'est connectée à quelle machine
 msgid "This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token)."
 msgstr ""
 
+msgid "This server signs its FOS kernels for UEFI Secure Boot. Each computer must trust the certificate of this server one time."
+msgstr ""
+
 #, php-format
 msgid "This server signs requests to this node with the new key, and stops accepting the old one, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you run %s on it with the new key; its services pick the change up within 5 minutes."
+msgstr ""
+
+msgid "This server then becomes the owner of the platform. FOG enrolls the certificates of Microsoft together with its own. You cannot leave them out. Microsoft signs the shim, the first file that FOG starts with Secure Boot on. Without these certificates, neither FOG nor Windows can start on the computer with Secure Boot on."
 msgstr ""
 
 #, php-format
@@ -27717,9 +28146,6 @@ msgstr "Titre"
 
 msgid "To"
 msgstr "À"
-
-msgid "To PXE boot with Secure Boot on"
-msgstr "Pour démarrer en PXE avec Secure Boot activé"
 
 msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
 msgstr ""
@@ -28013,9 +28439,6 @@ msgstr ""
 
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
 msgstr ""
-
-msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
-msgstr "Deux méthodes sont décrites dans le guide mentionné ci-dessus : une clé USB live avec le kit ci-dessus, ou le démarrage PXE du client et le choix de « Enregistrer la clé de démarrage sécurisé », qui récupère désormais MOK.der sur le réseau automatiquement, sans clé USB."
 
 msgid "Txt must be a string"
 msgstr "La valeur de Txt doit être une chaîne de caractères."
@@ -28448,9 +28871,6 @@ msgstr "Une erreur de téléversement inconnue s'est produite."
 msgid "Unknown — re-run the installer"
 msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
 
-msgid "Unless it was declined with"
-msgstr "À moins qu'elle n'ait été refusée avec"
-
 msgid "Unlimited"
 msgstr "Illimité"
 
@@ -28562,9 +28982,6 @@ msgstr ""
 #, fuzzy
 msgid "Until permanently deleted"
 msgstr "Supprimer la sélection"
-
-msgid "Unversioned (frozen)"
-msgstr ""
 
 msgid "Unversioned (frozen, deprecated) contract"
 msgstr ""
@@ -28716,8 +29133,8 @@ msgstr "Téléversez le certificat émis par votre autorité de certification à
 msgid "Uptime"
 msgstr "Durée de fonctionnement"
 
-msgid "Use Authorize to enter your API tokens before trying a call. The server-wide token is under FOG Configuration > FOG Settings > API System; your personal token is on the API tab of your user account."
-msgstr "Utilisez la fonction d'autorisation pour saisir vos jetons d'API avant de tenter un appel. Le jeton global du serveur se trouve dans Configuration FOG > Paramètres FOG > Système API ; votre jeton personnel se trouve dans l'onglet API de votre compte utilisateur."
+msgid "Use \"Enroll Secure Boot Key (MOK attended setup)\" in the boot menu to answer a request that waits, or for a computer that cannot start FOS. It can also read the certificate from a USB stick."
+msgstr ""
 
 msgid "Use Display Name from Directory"
 msgstr "Utiliser le nom d’affichage de l’annuaire"
@@ -28737,6 +29154,9 @@ msgstr "Utilisez [FOG_SNAPIN_PATH] dans les arguments pour indiquer le dossier o
 #, fuzzy
 msgid "Use a folder on this disk"
 msgstr "ne contient aucun code sur le disque"
+
+msgid "Use a new or empty folder: the command changes its owner. Mount the disk first. Then run this command on the node, as root, and check the folder again. FOG never runs it from this page."
+msgstr ""
 
 msgid "Use a valid cursor and a limit from 1 to 100."
 msgstr ""
@@ -29068,6 +29488,29 @@ msgstr "Version"
 msgid "Version %s"
 msgstr "Versions"
 
+#. translators: %s is the name of a tab.
+#, php-format
+msgid "Version 1 also takes your older personal token, which is on the %s tab of your user account, and the server-wide token. The server-wide token is in FOG Configuration > FOG Settings > API System."
+msgstr ""
+
+msgid "Version 1 and version 2 take API tokens over HTTPS only on this server. Open this page over HTTPS to try a call."
+msgstr ""
+
+#. translators: %s is an OpenAPI version.
+#, fuzzy, php-format
+msgid "Version 1, OpenAPI %s:"
+msgstr "Versions"
+
+#. translators: %1$s is the start of a token, %2$s the name of a tab.
+#, php-format
+msgid "Version 2 takes an API token that starts with %1$s. Make one on the %2$s tab of your user account. It is shown one time."
+msgstr ""
+
+#. translators: %s is an OpenAPI version.
+#, fuzzy, php-format
+msgid "Version 2, OpenAPI %s:"
+msgstr "Versions"
+
 msgid "Version after the last run"
 msgstr ""
 
@@ -29293,6 +29736,10 @@ msgstr ""
 msgid "Waiting: the image storage placement changed"
 msgstr ""
 
+#, php-format
+msgid "Waits for the newest copy since %1$s: %2$s"
+msgstr ""
+
 msgid "Wake On Lan"
 msgstr "Wake-on-LAN (réveil réseau)"
 
@@ -29434,14 +29881,11 @@ msgstr ""
 msgid "What FOG remembers for you. After a reset, the page loads again when you close this dialog."
 msgstr ""
 
-msgid "What Setup Mode means (firmware usually calls it \"Custom\")"
-msgstr "Que signifie le mode de configuration (le firmware l'appelle généralement « personnalisé ») ?"
+msgid "What Setup Mode is, and which keys FOG enrolls"
+msgstr ""
 
 msgid "What a person reads when the folder overlaps another folder of the same machine. It names the folders only when the user can see both storage nodes. Otherwise null."
 msgstr ""
-
-msgid "What gets enrolled"
-msgstr "Qu'est-ce qui est inscrit ?"
 
 msgid "What is left of the limit, as `\"<name>\";r=<remaining>;t=<seconds until the window resets>`."
 msgstr ""
@@ -29473,9 +29917,6 @@ msgstr ""
 
 msgid "What to do"
 msgstr "Ce qu'il faut faire"
-
-msgid "What to do next"
-msgstr "Que faire ensuite ?"
 
 msgid "What went wrong, translated. A 5xx carries a generic sentence, never the cause."
 msgstr ""
@@ -29531,9 +29972,6 @@ msgstr "Indique si cette installation collecte des données (FOG_AGENT_INVENTORY
 msgid "Which side of a deploy each architecture may be picked on. An architecture set to Hosts only is not offered on an image, and one set to Images only is not offered on a host. This never affects what a host reports at boot or what a capture records -- only what a person may choose."
 msgstr "On peut choisir sur quel côté d'un déploiement chaque architecture est disponible. Une architecture configurée pour les hôtes uniquement n'est pas proposée dans une image, et une architecture configurée pour les images uniquement n'est pas proposée dans un hôte. Cela n'affecte jamais les informations transmises par un hôte au démarrage ni les données enregistrées lors d'une capture ; cela n'affecte que le choix de l'utilisateur."
 
-msgid "Whichever route is used, MokManager -- the blue enrollment screen -- has its own timeouts FOG cannot change: it gives up and boots normally if nothing is pressed within about 10 seconds of appearing, and reboots if left idle partway through for a few minutes. Be at the console before starting."
-msgstr "Quel que soit le chemin emprunté, MokManager (l'écran d'inscription bleu) possède ses propres délais d'attente que FOG ne peut pas modifier : il abandonne et démarre normalement si aucune action n'est effectuée dans les 10 secondes suivant son apparition, et redémarre si l'on reste inactif pendant quelques minutes. Assurez-vous d'être devant la console avant de commencer."
-
 msgid "While FOG changes the imaging engine of the image (`dataState` is 2), the answer is 409 and nothing is deleted."
 msgstr ""
 
@@ -29550,12 +29988,20 @@ msgid "Who a filter can be shared with"
 msgstr "Avec qui un filtre peut-il être partagé ?"
 
 #, fuzzy
+msgid "Why automatic enrollment is not ready"
+msgstr "Inscription automatique (Configuration/Mode personnalisé)"
+
+#, fuzzy
 msgid "Why it waits: unknown-host, known-host-no-agent, rebind, new-seat (new OS on a host that already has an agent), identity-conflict, reissue, seat-removed (an admin removed this key's seat)."
 msgstr "Motif d’attente : `unknown-host`, `known-host-no-agent`, `rebind`, `identity-conflict` ou `reissue`."
 
 #, fuzzy
 msgid "Why no model"
 msgstr "Marque et modèle"
+
+#, fuzzy
+msgid "Why someone must be at the computer"
+msgstr "noyau pour démarrer les ordinateurs clients"
 
 msgid "Why the attempt failed. Only for a caller that holds webhook.edit."
 msgstr ""
@@ -29715,14 +30161,6 @@ msgstr ""
 
 #, php-format
 msgid "With ?expand=%s: true when the array holds fewer than all of them."
-msgstr ""
-
-#, fuzzy, php-format
-msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: upstream's signed iPXE cannot trust that CA and stops at the boot menu with \"Permission denied\". Point the boot filename at %1$s in the TFTP root instead (arm64: %2$s). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot."
-msgstr "Avec le démarrage réseau HTTPS et une autorité de certification privée, n'utilisez pas la chaîne secureboot/ : l'iPXE signé en amont ne peut pas faire confiance à cette autorité de certification et s'arrête au menu de démarrage avec le message « Permission refusée ». Indiquez le nom du fichier de démarrage à"
-
-#, php-format
-msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: upstream's signed iPXE cannot trust that CA and stops at the boot menu with \"Permission denied\". This server stages its own chain for that case. Point the boot filename at %1$s instead (arm64: %2$s). Microsoft's signed shim loads the iPXE that carries your CA. A Secure Boot client needs this server's MOK enrolled, or this server's certificate in db when the machine is in Setup Mode."
 msgstr ""
 
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
@@ -30112,6 +30550,9 @@ msgstr "Vous devez sélectionner une action à effectuer."
 msgid "You need permission to change reservations and to view groups."
 msgstr "Vous n'êtes pas autorisé à modifier les droits d'accès au site."
 
+msgid "You open the firmware one time for each computer. On many computers you can turn Secure Boot on in the same visit. It takes effect after the enrollment."
+msgstr ""
+
 msgid "You own it, so you may rename, re-share or delete it."
 msgstr "Vous en êtes propriétaire, vous pouvez donc le renommer, le partager à nouveau ou le supprimer."
 
@@ -30194,7 +30635,7 @@ msgstr ""
 msgid "`storage_pool.conflict`: the pool is the default or is in use, so it cannot be turned off, or it cannot be the default. Nothing changed."
 msgstr ""
 
-msgid "`storage_pool.conflict`: the pool is the default, or an image, an archived generation or a task uses it. Nothing changed."
+msgid "`storage_pool.conflict`: the pool is the default, or an image, an archived generation or a task uses it, or it has the upload of a failed capture. Nothing changed."
 msgstr ""
 
 msgid "`storage_pool.conflict`: the storage pool is turned off, or the storage group has no master node."
@@ -30321,9 +30762,6 @@ msgstr ""
 #, fuzzy, php-format
 msgid "archive sweep of %s"
 msgstr "L'archive ne contient pas de %s."
-
-msgid "arm64 has no shim here, so a Secure Boot arm64 client needs this server's certificate in db; the MOK alone is not enough."
-msgstr ""
 
 msgid "as FOG will attempt to go out to the internet"
 msgstr "FOG tentera de se connecter à Internet."
@@ -30804,9 +31242,6 @@ msgstr "Le délai d'attente doit être un nombre entier de secondes, zéro ou pl
 msgid "initrd (Initial Ramdisk) Update"
 msgstr "Mise à jour d'initrd (disque RAM initial)"
 
-msgid "instead, which uses iPXE's built-in NIC drivers rather than the firmware's. Arm64 clients use the files under secureboot/arm64-efi/"
-msgstr "Il utilise en revanche les pilotes de carte réseau intégrés d'iPXE plutôt que ceux du firmware. Les clients Arm64 utilisent les fichiers situés dans secureboot/arm64-efi/."
-
 msgid "invalid_client, when the client used an Authorization: Basic header. Carries WWW-Authenticate: Basic realm=\"fog\". An unknown client, a wrong secret, a disabled client and a client refused by its user's allowed networks all answer the same."
 msgstr ""
 
@@ -31175,9 +31610,6 @@ msgstr "Ce fichier est trop volumineux pour être un certificat."
 msgid "queued, files, archives, settling or failed. A client must accept a state it does not know."
 msgstr ""
 
-msgid "re-run the installer and check the installation log for a key generation or signing failure"
-msgstr "Relancez le programme d'installation et vérifiez le journal d'installation pour détecter un échec de génération de clé ou de signature."
-
 msgid "read-only"
 msgstr "lecture seule"
 
@@ -31431,6 +31863,10 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 msgid "the query failed"
 msgstr "Échec lié à la clé privée"
 
+#, fuzzy
+msgid "the target could not answer"
+msgstr "L’archive ne s’est pas extraite comme prévu."
+
 #, php-format
 msgid "the target could not answer (HTTP %d)"
 msgstr ""
@@ -31446,9 +31882,16 @@ msgstr "Adresse"
 msgid "the target is still reading its files"
 msgstr ""
 
+msgid "the target refused the request, or runs an older FOG version"
+msgstr ""
+
 #, php-format
 msgid "the target refused the request, or runs an older FOG version (HTTP %d)"
 msgstr ""
+
+#, fuzzy
+msgid "the target runs an older FOG version"
+msgstr "Adresse"
 
 #, php-format
 msgid "the target runs an older FOG version (HTTP %d)"
@@ -31459,6 +31902,10 @@ msgstr "Le serveur web risque de ne pas pouvoir lire ce fichier."
 
 msgid "the web server may not run external commands"
 msgstr "Le serveur web ne peut pas exécuter de commandes externes."
+
+#, fuzzy
+msgid "the write failed"
+msgstr "Échec de l'enregistrement de la base de données"
 
 #, php-format
 msgid "this %s"
@@ -31729,10 +32176,6 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "A value already exists with this content!"
 #~ msgstr "Une image existe déjà avec ce nom!"
 
-#, fuzzy
-#~ msgid "API v2 (preview)"
-#~ msgstr "à examiner."
-
 #~ msgid "Access Control Management"
 #~ msgstr "Gestion de contrôle d'accès"
 
@@ -31911,6 +32354,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Boot files from site nodes"
 #~ msgstr "Fichiers de démarrage à partir de"
 
+#~ msgid "Building the blobs failed."
+#~ msgstr "La construction des blobs a échoué."
+
 #, fuzzy
 #~ msgid "Buildroot Version"
 #~ msgstr "CPU Version"
@@ -31963,6 +32409,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Channel not found"
 #~ msgstr "Canal introuvable"
 
+#~ msgid "Check this value against what the enrollment tool shows before confirming, whether the certificate reached the client on a USB stick or over the network. That comparison is what stops the wrong key being trusted."
+#~ msgstr "Vérifiez cette valeur par rapport à celle affichée par l'outil d'inscription avant de confirmer, que le certificat ait été transmis au client via une clé USB ou par le réseau. Cette comparaison permet d'éviter qu'une clé incorrecte ne soit validée."
+
 #, fuzzy
 #~ msgid "Chunk index is on."
 #~ msgstr "Valeur des minutes invalide"
@@ -31975,6 +32424,12 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 #~ msgid "Client"
 #~ msgstr "Client"
+
+#~ msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
+#~ msgstr "Les clients ayant déjà activé le démarrage sécurisé ne peuvent pas exécuter cette tâche, car ils ne démarreront pas FOS. Veuillez suivre les étapes manuelles ci-dessous."
+
+#~ msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
+#~ msgstr "Les clients en mode configuration peuvent être inscrits en planifiant la tâche « Inscrire le démarrage sécurisé » : aucun périphérique USB, image live, écran MOK Manager ni mot de passe ne sont nécessaires."
 
 #~ msgid "Configuration"
 #~ msgstr "Configuration"
@@ -32072,6 +32527,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Domain username"
 #~ msgstr "Domaine Nom d'utilisateur"
 
+#~ msgid "Each client needs this certificate enrolled once, by someone physically at the machine"
+#~ msgstr "Chaque client doit obtenir ce certificat une seule fois, par une personne physiquement présente à la machine."
+
 #~ msgid "Edit Capone"
 #~ msgstr "Modifier Capone"
 
@@ -32096,6 +32554,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 #~ msgid "End Time"
 #~ msgstr "Heure de fin"
+
+#~ msgid "Enrollment kit"
+#~ msgstr "Kit d'inscription"
 
 #~ msgid "Equipment Loan"
 #~ msgstr "Prêt de matériel"
@@ -32172,6 +32633,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "FOG password"
 #~ msgstr "Afficher le mot de passe"
 
+#~ msgid "FOS kernels on this server are signed for UEFI Secure Boot"
+#~ msgstr "Les noyaux FOS de ce serveur sont signés pour le démarrage sécurisé UEFI"
+
 #~ msgid "Failed to add/update snapin file"
 #~ msgstr "Impossible d'ajouter le fichier de snapin / mise à jour"
 
@@ -32210,12 +32674,22 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Files do not match on server"
 #~ msgstr "Je ne suis pas le serveur web de brouillard"
 
+#, fuzzy, php-format
+#~ msgid "Filesystem UUID does not match storage path %s."
+#~ msgstr "La taille ou le hachage ne correspond pas au manifeste"
+
+#~ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot the client from a stock Ubuntu or Debian live image with Secure Boot left ON, and run the launcher. No firmware changes are needed."
+#~ msgstr "Pour une inscription via une clé USB live, copiez les trois fichiers sur une clé USB, démarrez le client à partir d'une image live Ubuntu ou Debian standard avec le démarrage sécurisé activé, puis exécutez le lanceur. Aucune modification du firmware n'est nécessaire."
+
 #~ msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
 #~ msgstr "Pour les éléments liés aux commandes ipxe (par exemple, couleur, cpair, etc.), cliquez "
 
 #, fuzzy
 #~ msgid "Force start"
 #~ msgstr "Démarrage du service"
+
+#~ msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
+#~ msgstr "Vous trouverez des instructions détaillées pour cette procédure et pour l'inscription directe depuis le menu de démarrage PXE, sans clé USB, dans le guide de démarrage sécurisé :"
 
 #, php-format
 #~ msgid "Generated from this server's own routing and model metadata, so it describes the classes and routes this install exposes. The raw document is at %s."
@@ -32435,6 +32909,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "If credentials are correct"
 #~ msgstr "Si les informations d'identification sont correctes"
 
+#~ msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
+#~ msgstr "Si cette chaîne se charge mais que le réseau ne s'établit jamais, la pile réseau UEFI du firmware est en cause. Indiquez le nom du fichier de démarrage à"
+
 #~ msgid "If this is an upgrade"
 #~ msgstr "S'il s'agit d'une mise à niveau"
 
@@ -32482,10 +32959,6 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 #, fuzzy
 #~ msgid "Import Module"
-#~ msgstr "Hôtes d'importation"
-
-#, fuzzy
-#~ msgid "Import Reports"
 #~ msgstr "Hôtes d'importation"
 
 #, fuzzy
@@ -32831,6 +33304,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Please use another module name"
 #~ msgstr "Veuillez utiliser un autre nom de module"
 
+#~ msgid "Point your DHCP boot filename at"
+#~ msgstr "Indiquez le nom de votre fichier de démarrage DHCP à"
+
 #~ msgid "Port is not valid ldap/ldaps port"
 #~ msgstr "Le port n'est pas un port LDAP/LDAPS valide"
 
@@ -32962,6 +33438,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Search Key"
 #~ msgstr "Clé de recherche"
 
+#~ msgid "Secure Boot does not need to be enabled on a client to enroll its key -- either route works the same way with it off, which lets you stage enrollment fleet-wide before ever turning it on."
+#~ msgstr "Le démarrage sécurisé n'a pas besoin d'être activé sur un client pour enregistrer sa clé ; les deux méthodes fonctionnent de la même manière avec cette option désactivée, ce qui vous permet de préparer l'enregistrement à l'échelle du parc avant même de l'activer."
+
 #~ msgid "Server Shell"
 #~ msgstr "Shell du serveur"
 
@@ -32970,6 +33449,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 #~ msgid "Session timeout"
 #~ msgstr "Expiration de la session"
+
+#~ msgid "Setup Mode -- shown as \"Custom\" or \"Custom mode\" in most firmware menus -- is the state a machine is in when its platform key has been cleared, and it is the only state in which these databases can be written. Turning Secure Boot OFF is not the same thing and does not help: a machine with Secure Boot disabled still has a platform key, and still refuses the write. Look for \"Custom mode\", \"Erase all Secure Boot settings\" or \"Clear Secure Boot keys\" in the firmware."
+#~ msgstr "Le mode de configuration (affiché comme « Personnalisé » ou « Mode personnalisé » dans la plupart des menus du firmware) correspond à l'état d'une machine lorsque sa clé de plateforme a été effacée. C'est le seul état dans lequel ces bases de données peuvent être écrites. Désactiver le démarrage sécurisé est inefficace : une machine dont le démarrage sécurisé est désactivé possède toujours une clé de plateforme et refuse toujours l'écriture. Recherchez « Mode personnalisé », « Effacer tous les paramètres de démarrage sécurisé » ou « Effacer les clés de démarrage sécurisé » dans le firmware."
 
 #~ msgid "Short Name"
 #~ msgstr "Nom court"
@@ -32984,6 +33466,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #, fuzzy
 #~ msgid "Sign in to (optional)"
 #~ msgstr "Expire"
+
+#~ msgid "Signing is already done on this server. The remaining work is per-client and has to be done by someone at the machine -- that is what makes enrollment a deliberate act rather than something a server can do to a client remotely."
+#~ msgstr "La signature est déjà effectuée sur ce serveur. Le reste du travail incombe à chaque client et doit être réalisé par un utilisateur devant sa machine ; c’est ce qui fait de l’inscription une action délibérée et non une opération qu’un serveur peut effectuer à distance sur un client."
 
 #, fuzzy
 #~ msgid "Site Association"
@@ -33098,12 +33583,21 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Text"
 #~ msgstr "Texte"
 
+#~ msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
+#~ msgstr "Cela correspond à une seule visite de l'écran du firmware par machine, et il peut s'agir de la même visite qui activera ensuite le démarrage sécurisé."
+
+#~ msgid "That is the signed chain staged by the installer; the default boot file is unsigned and a Secure Boot client will refuse it. This applies to HTTP netboot and to HTTPS netboot with a publicly-issued certificate -- see below for a private CA"
+#~ msgstr "Il s'agit de la chaîne signée utilisée par le programme d'installation ; le fichier de démarrage par défaut n'est pas signé et un client Secure Boot le refusera. Ceci s'applique au démarrage réseau HTTP et au démarrage réseau HTTPS avec un certificat public (voir ci-dessous pour une autorité de certification privée)."
+
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "Le paramètre « Est le nœud maître » définit lequel"
 
 #, fuzzy
 #~ msgid "The API-only flags could not be read, so this change is refused."
 #~ msgstr "Le compte rendu n'a pas pu être établi."
+
+#~ msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
+#~ msgstr "La tâche « Enregistrer le démarrage sécurisé » automatise toutes ces opérations : elle est planifiée sur un hôte ou un groupe via la planification des tâches, et le client démarre FOS, qui prépare la requête, ou effectue l’enregistrement directement sans confirmation si la machine est en mode de configuration. L’option « Enregistrer la clé de démarrage sécurisé » permet de répondre manuellement à une requête en attente ou d’effectuer un enregistrement à partir d’un support local sur une machine que FOS ne peut pas démarrer."
 
 #, fuzzy
 #~ msgid "The FOG account no longer exists"
@@ -33140,6 +33634,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "The image associated does not have a valid OS!"
 #~ msgstr "L'image associée ne possède pas de système d'exploitation valide !"
 
+#~ msgid "The manual enrollment steps below are unaffected."
+#~ msgstr "Les étapes d'inscription manuelle ci-dessous restent inchangées."
+
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "Les objets auxquels appliquer ces valeurs. Une liste vide ou absente ne correspond à rien et ne modifie rien."
 
@@ -33164,6 +33661,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "The settings tend to be global which affects all hosts."
 #~ msgstr "Les paramètres sont généralement globaux et affectent tous les hôtes."
 
+#~ msgid "The task finishes on the client with nobody at the keyboard"
+#~ msgstr "La tâche se termine sur le client sans que personne ne soit au clavier."
+
 #, fuzzy, php-format
 #~ msgid "The upload is kept in %s. Nothing was moved or deleted."
 #~ msgstr "Le filtre enregistré."
@@ -33185,6 +33685,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "There you can download utilities such as FOG Prep"
 #~ msgstr "Vous pouvez y télécharger des utilitaires tels que FOG Prep"
 
+#~ msgid "These binaries are staged on every install, HTTPS included. An HTTPS web interface has no bearing on netboot, which has its own protocol setting. HTTPS netboot only needs a rebuilt iPXE when the certificate comes from a private CA -- a publicly-issued one on an FQDN needs no rebuild and keeps the signed shim."
+#~ msgstr "Ces fichiers binaires sont installés à chaque fois, y compris en HTTPS. Une interface web HTTPS n'a aucune incidence sur le démarrage réseau, qui possède son propre protocole. Le démarrage réseau HTTPS nécessite une reconstruction d'iPXE uniquement lorsque le certificat provient d'une autorité de certification privée ; un certificat émis publiquement sur un nom de domaine pleinement qualifié (FQDN) ne nécessite aucune reconstruction et conserve le shim signé."
+
 #, fuzzy
 #~ msgid "This FOG server"
 #~ msgstr "Ce serveur FOG"
@@ -33195,6 +33698,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "This is especially useful if you have multiple"
 #~ msgstr "C'est particulièrement utile si vous avez plusieurs"
 
+#~ msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
+#~ msgstr "Voici ce que l'écran de la clé View de MokManager affiche après l'inscription depuis le menu PXE ; cette méthode n'exécute jamais le script ci-dessus, vérifiez donc plutôt sa valeur par rapport à celle-ci."
+
 #, fuzzy
 #~ msgid "This links the identity to the account."
 #~ msgstr "Ce n'est pas le maître de ce groupe"
@@ -33202,6 +33708,12 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #, fuzzy
 #~ msgid "This location does not exist."
 #~ msgstr "Le fichier n'existe pas."
+
+#~ msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
+#~ msgstr "Ce serveur devient propriétaire de la plateforme ; par conséquent, les certificats d'autorité de certification publiés par Microsoft sont enregistrés aux côtés de ceux de FOG. Cette étape est indispensable : Microsoft signe le shim dans la chaîne PXE de démarrage sécurisé de FOG. Une base de données dépourvue de ce shim empêcherait ce serveur de démarrer les clients qu'il a enregistrés et perturberait le fonctionnement de Windows."
+
+#~ msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
+#~ msgstr "Ce serveur n'a pas publié les fichiers blob d'inscription au démarrage sécurisé automatique (PK.auth, KEK.auth et db.auth), l'inscription automatique est donc indisponible. Cela peut être dû à trois raisons :"
 
 #~ msgid "This setting"
 #~ msgstr "Ce réglage"
@@ -33237,6 +33749,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Too many MACs"
 #~ msgstr "Trop d’adresses MAC"
 
+#~ msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
+#~ msgstr "Deux méthodes sont décrites dans le guide mentionné ci-dessus : une clé USB live avec le kit ci-dessus, ou le démarrage PXE du client et le choix de « Enregistrer la clé de démarrage sécurisé », qui récupère désormais MOK.der sur le réseau automatiquement, sans clé USB."
+
 #~ msgid "Unable to connect using ip, user, and/or password provided!"
 #~ msgstr "Impossible de se connecter avec l'adresse IP, l'utilisateur et/ou le mot de passe fournis !"
 
@@ -33268,6 +33783,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Unauthenticated."
 #~ msgstr "Non authentifié."
 
+#~ msgid "Unless it was declined with"
+#~ msgstr "À moins qu'elle n'ait été refusée avec"
+
 #, fuzzy
 #~ msgid "Update Master Node"
 #~ msgstr "Node Master"
@@ -33288,6 +33806,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 #~ msgid "Uploaded file too large."
 #~ msgstr "Fichier téléversé trop volumineux."
+
+#~ msgid "Use Authorize to enter your API tokens before trying a call. The server-wide token is under FOG Configuration > FOG Settings > API System; your personal token is on the API tab of your user account."
+#~ msgstr "Utilisez la fonction d'autorisation pour saisir vos jetons d'API avant de tenter un appel. Le jeton global du serveur se trouve dans Configuration FOG > Paramètres FOG > Système API ; votre jeton personnel se trouve dans l'onglet API de votre compte utilisateur."
 
 #~ msgid "Use extreme caution with this setting"
 #~ msgstr "Utilisez ce paramètre avec la plus grande prudence."
@@ -33346,6 +33867,22 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #, fuzzy
 #~ msgid "WIM (WinPE imaging unavailable)"
 #~ msgstr "Le nœud est indisponible."
+
+#~ msgid "What Setup Mode means (firmware usually calls it \"Custom\")"
+#~ msgstr "Que signifie le mode de configuration (le firmware l'appelle généralement « personnalisé ») ?"
+
+#~ msgid "What gets enrolled"
+#~ msgstr "Qu'est-ce qui est inscrit ?"
+
+#~ msgid "What to do next"
+#~ msgstr "Que faire ensuite ?"
+
+#~ msgid "Whichever route is used, MokManager -- the blue enrollment screen -- has its own timeouts FOG cannot change: it gives up and boots normally if nothing is pressed within about 10 seconds of appearing, and reboots if left idle partway through for a few minutes. Be at the console before starting."
+#~ msgstr "Quel que soit le chemin emprunté, MokManager (l'écran d'inscription bleu) possède ses propres délais d'attente que FOG ne peut pas modifier : il abandonne et démarre normalement si aucune action n'est effectuée dans les 10 secondes suivant son apparition, et redémarre si l'on reste inactif pendant quelques minutes. Assurez-vous d'être devant la console avant de commencer."
+
+#, fuzzy, php-format
+#~ msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: upstream's signed iPXE cannot trust that CA and stops at the boot menu with \"Permission denied\". Point the boot filename at %1$s in the TFTP root instead (arm64: %2$s). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot."
+#~ msgstr "Avec le démarrage réseau HTTPS et une autorité de certification privée, n'utilisez pas la chaîne secureboot/ : l'iPXE signé en amont ne peut pas faire confiance à cette autorité de certification et s'arrête au menu de démarrage avec le message « Permission refusée ». Indiquez le nom du fichier de démarrage à"
 
 #~ msgid "You are currently running PHP Version"
 #~ msgstr "Vous utilisez actuellement la version PHP"
@@ -33457,6 +33994,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "in the TFTP root instead (arm64: arm64-efi/snponly.efi). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot"
 #~ msgstr "Dans le répertoire racine TFTP (arm64 : arm64-efi/snponly.efi). L’image iPXE reconstruite contient votre autorité de certification et est signée avec la clé de ce serveur. Par conséquent, un client Secure Boot a besoin de la clé MOK de ce serveur pour pouvoir démarrer sur le réseau."
 
+#~ msgid "instead, which uses iPXE's built-in NIC drivers rather than the firmware's. Arm64 clients use the files under secureboot/arm64-efi/"
+#~ msgstr "Il utilise en revanche les pilotes de carte réseau intégrés d'iPXE plutôt que ceux du firmware. Les clients Arm64 utilisent les fichiers situés dans secureboot/arm64-efi/."
+
 #~ msgid "it will distribute its store"
 #~ msgstr "elle distribuera son magasin"
 
@@ -33508,6 +34048,9 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 #~ msgid "previous install if needed"
 #~ msgstr "installation précédente si nécessaire"
+
+#~ msgid "re-run the installer and check the installation log for a key generation or signing failure"
+#~ msgstr "Relancez le programme d'installation et vérifiez le journal d'installation pour détecter un échec de génération de clé ou de signature."
 
 #~ msgid "row(s) converted from 0 to NULL"
 #~ msgstr "ligne(s) convertie(s) de 0 à NULL"
