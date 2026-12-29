@@ -10389,11 +10389,11 @@ function clearAllIntervals(){
 
 /**
  * The sections of the side menu that this user closed (#4238). The page gets
- * them from the server, and fogMenuToggle() keeps them up to date.
+ * them from the server, and fogSideMenuToggle() keeps them up to date.
  *
  * @return {Array} their keys
  */
-function fogMenuClosed() {
+function fogSideMenuClosed() {
   return ($('#fog-menu').attr('data-closed') || '').split(',').filter(Boolean);
 }
 
@@ -10404,10 +10404,10 @@ function fogMenuClosed() {
  *
  * @return {void}
  */
-function fogMenuToggle(heading) {
+function fogSideMenuToggle(heading) {
   var key = heading.attr('data-section'),
     open = heading.attr('aria-expanded') !== 'true',
-    closed = fogMenuClosed().filter(function(other) { return other !== key; });
+    closed = fogSideMenuClosed().filter(function(other) { return other !== key; });
   if (!open) {
     closed.push(key);
   }
@@ -10421,17 +10421,17 @@ function fogMenuToggle(heading) {
  *
  * @return {void}
  */
-function fogMenuAreas() {
+function fogSideMenuSyncArrows() {
   $('.sidebar-menu .nav-item').each(function() {
     $(this).children('button').attr('aria-expanded', String($(this).hasClass('menu-open')));
   });
 }
 
 $(document)
-  .on('click', '.fog-menu-heading', function() { fogMenuToggle($(this)); })
+  .on('click', '.fog-menu-heading', function() { fogSideMenuToggle($(this)); })
   // AdminLTE opens and closes the areas. It listens on the list, so it is done
   // when the click gets here. It can close other areas too.
-  .on('click', '.sidebar-menu', fogMenuAreas);
+  .on('click', '.sidebar-menu', fogSideMenuSyncArrows);
 
 /**
  *  Handle 'ajax-ified' links.
@@ -10506,28 +10506,67 @@ $(document)
     return to.pathname + to.search;
   }
 
-  // The place of a page in the side menu: its entry, and any link of its area.
-  // The page of one item (sub=edit) has no entry, only an area, as in
-  // FOGPage::_renderMenuNode(). The name of an area is no .ajax-page-link, so
-  // it is never the entry.
-  function menuPlace(page, clicked){
+  // The entry of a page in the side menu. data-also names the other pages of an
+  // entry (FOGPage::_renderMenuEntry()). The name of an area is no
+  // .ajax-page-link, so it is never the entry.
+  function menuEntry(page, clicked){
     var links = $('.sidebar-menu .ajax-page-link'),
-      url = new URL(page, window.location.href),
-      node = url.searchParams.get('node') || 'home',
-      entry = links.filter(clicked).first();
+      entry = links.filter(clicked).first(),
+      node = page.searchParams.get('node') || 'home',
+      sub = page.searchParams.get('sub');
     [
-      url.search,
-      '?node=' + node + '&sub=' + url.searchParams.get('sub'),
-      '?node=' + node
-    ].forEach(function(search){
-      if(!entry.length) entry = links.filter(function(){ return this.search === search; }).first();
+      [page.search],
+      ['?node=' + node + '&sub=' + sub, node + '/' + sub],
+      ['?node=' + node, node]
+    ].forEach(function(names){
+      if(entry.length) return;
+      entry = links.filter(function(){
+        return this.search === names[0] || names[1] && $(this).attr('data-also') === names[1];
+      }).first();
     });
-    return {
-      entry: entry,
-      link: entry.length ? entry : links.filter(function(){
-        return new URL(this.href).searchParams.get('node') === node;
-      }).first()
-    };
+    return entry;
+  }
+
+  // Marks a page in the side menu and opens its area and its section, as
+  // FOGPage::buildMainMenuItems() draws them for that page.
+  function showInMenu(address, clicked){
+    var page = new URL(address, window.location.href),
+      entry = menuEntry(page, clicked),
+      // The page of one item (sub=edit) has no entry, only an area.
+      inArea = entry.length ? entry : $('.sidebar-menu .ajax-page-link').filter(function(){
+        return new URL(this.href).searchParams.get('node') === page.searchParams.get('node');
+      }).first();
+
+    // AL4 treeview visibility is gated purely by the .menu-open class on the
+    // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
+    // branch that does not contain the page. AL4's own expand animation
+    // leaves an inline "display:block" on the .nav-treeview; removing the class
+    // alone would leave that inline style winning over the CSS, so strip it too.
+    $(".sidebar-menu .nav-item.menu-open").each(function(){
+      if($(this).find(inArea).length === 0){
+        $(this).removeClass('menu-open')
+          .children('.nav-treeview').removeAttr('style');
+      }
+    });
+
+    // Update the sidebar. AL4: active highlights the .nav-link; parent
+    // branches get .menu-open (which the CSS expands) and their own .nav-link
+    // marked active so the open ancestor is visibly highlighted too.
+    $(".sidebar-menu .nav-link").removeClass('active').removeAttr('aria-current');
+    entry.addClass('active').attr('aria-current', 'page');
+    // Clear any inline style AL4 left from a prior collapse (display:none)
+    // so the CSS .menu-open rule can expand this branch.
+    inArea.parents('.nav-treeview').removeAttr('style')
+      .parent().addClass('menu-open').children('.nav-link').addClass('active');
+    // The sections as FOGPage::menuSectionButton() draws them.
+    $('.fog-menu-section').each(function(){
+      var heading = $(this).children('.fog-menu-heading');
+      heading.attr('aria-expanded', String(
+        $(this).find(inArea).length > 0
+        || fogSideMenuClosed().indexOf(heading.attr('data-section')) === -1
+      ));
+    });
+    fogSideMenuSyncArrows();
   }
 
   function doPageLoad(targetPage, targetElement, shouldPushState){
@@ -10601,38 +10640,7 @@ $(document)
       ajaxPageLoading = false;
 
       // After a redirect, the page on the screen is not the one of the link.
-      var place = menuPlace(landed || targetPage, landed ? $() : targetElement);
-
-      // AL4 treeview visibility is gated purely by the .menu-open class on the
-      // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
-      // branch that does not contain the page. AL4's own expand animation
-      // leaves an inline "display:block" on the .nav-treeview; removing the class
-      // alone would leave that inline style winning over the CSS, so strip it too.
-      $(".sidebar-menu .nav-item.menu-open").each(function(){
-        if($(this).find(place.link).length === 0){
-          $(this).removeClass('menu-open')
-            .children('.nav-treeview').removeAttr('style');
-        }
-      });
-
-      // Update the sidebar. AL4: active highlights the .nav-link; parent
-      // branches get .menu-open (which the CSS expands) and their own .nav-link
-      // marked active so the open ancestor is visibly highlighted too.
-      $(".sidebar-menu .nav-link").removeClass('active').removeAttr('aria-current');
-      place.entry.addClass('active').attr('aria-current', 'page');
-      // Clear any inline style AL4 left from a prior collapse (display:none)
-      // so the CSS .menu-open rule can expand this branch.
-      place.link.parents('.nav-treeview').removeAttr('style')
-        .parent().addClass('menu-open').children('.nav-link').addClass('active');
-      // The sections as FOGPage::menuSectionButton() draws them.
-      $('.fog-menu-section').each(function(){
-        var heading = $(this).children('.fog-menu-heading');
-        heading.attr('aria-expanded', String(
-          $(this).find(place.link).length > 0
-          || fogMenuClosed().indexOf(heading.attr('data-section')) === -1
-        ));
-      });
-      fogMenuAreas();
+      showInMenu(landed || targetPage, landed ? $() : targetElement);
     }).fail(function(req, status){
       // The next page load aborted this one, and the loading state is its.
       if (status === 'abort') return;
@@ -10802,7 +10810,7 @@ $(document)
     });
     var list = $(name).closest('.nav-item').addClass('menu-open')
       .children('.nav-treeview').removeAttr('style');
-    fogMenuAreas();
+    fogSideMenuSyncArrows();
     doPageLoad(name.getAttribute('href'), list.find('.ajax-page-link').filter(function(){
       return this.href === name.href;
     }));

@@ -173,7 +173,7 @@ $t->check(
     && strpos($all, 'node=role') < strpos($all, '>Plugins</span>')
 );
 // The nodes of the core that have both. No entry of one of the two is left.
-preg_match_all('#\?node=(\w+)&sub=export"><i [^>]*></i><p>Import & Export</p>#', $all, $m);
+preg_match_all('#\?node=(\w+)&sub=export"[^>]*><i [^>]*></i><p>Import & Export</p>#', $all, $m);
 $joined = $m[1];
 sort($joined);
 $t->check(

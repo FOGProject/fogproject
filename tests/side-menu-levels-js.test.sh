@@ -201,6 +201,21 @@ const open = async (page = {}) => {
   tab.entry('?node=home');
   check('after a redirect, the mark is on the page that answered', ['Network', '?node=network&sub=netoverview'], tab.marked());
 
+  // The other pages of an entry: the script marks what PHP marks on a full load.
+  for (const [node, sub, marked] of [
+    ['module', 'edit', ['?node=service']],
+    ['host', 'import', ['Hosts', '?node=host&sub=export']],
+    ['hardwaremanufacturer', 'edit', ['Hardware Models', '?node=hardwaremanufacturer&sub=list']],
+  ]) {
+    tab = await open({ node, sub, closed: 'inventory,agent,imaging' });
+    const full = [tab.marked(), tab.current(), tab.areas(), tab.closed()];
+    check(node + '/' + sub + ': a full load marks', marked, full[0]);
+    tab.entry('?node=image&sub=list');
+    await tab.back();
+    check(node + '/' + sub + ': Back marks the same, and opens the same',
+      full, [tab.marked(), tab.current(), tab.areas(), tab.closed()]);
+  }
+
   // ----- the search box
   tab = await open({ closed: 'inventory,reports' });
   const hosts = tab.search('host');

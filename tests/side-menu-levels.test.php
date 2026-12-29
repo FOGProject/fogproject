@@ -250,6 +250,9 @@ foreach (
         ['audit', 'list', ['Logging'], ['audit']],
         ['role', 'list', [], ['role']],
         ['hardwaremanufacturer', 'list', ['Hardware Models'], ['hardwaremanufacturer/list']],
+        ['hardwaremanufacturer', 'edit', ['Hardware Models'], ['hardwaremanufacturer/list']],
+        ['host', 'import', ['Hosts'], ['host/export']],
+        ['module', 'edit', [], ['service']],
     ] as list($node, $sub, $open, $current)
 ) {
     $menu = new SideMenu(['node' => $node, 'sub' => $sub]);

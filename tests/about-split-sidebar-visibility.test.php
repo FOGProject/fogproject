@@ -35,10 +35,10 @@ $GLOBALS['node'] = 'home';
 /**
  * Builds the sidebar for a user holding these permissions.
  *
- * @param array $perms the permission names
- *
  * The name of an area has the address of its first entry (#4238). It is taken
  * out, so that each check below finds the entry itself.
+ *
+ * @param array $perms the permission names
  *
  * @return array [main markup, resources markup]
  */

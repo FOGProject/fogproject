@@ -1528,6 +1528,28 @@ abstract class FOGPage extends FOGBase
         return "../management/index.php?node=$node&sub=$sub";
     }
     /**
+     * Renders the link of one page.
+     *
+     * @param string $address the address of the page
+     * @param string $icon    its icon class
+     * @param string $text    its name
+     * @param bool   $active  whether it is the page on the screen
+     * @param string $also    the other pages that this link is active on, as
+     *                        node or node/sub. The page loader reads it.
+     *
+     * @return void
+     */
+    private static function _renderMenuEntry($address, $icon, $text, bool $active, $also = '')
+    {
+        echo '<a class="nav-link ajax-page-link' . ($active ? ' active' : '')
+            . '" href="' . $address . '"'
+            . ('' === $also ? '' : ' data-also="' . $also . '"')
+            . ($active ? ' aria-current="page"' : '') . '>';
+        echo '<i class="nav-icon ' . $icon . '"></i>';
+        echo '<p>' . $text . '</p>';
+        echo '</a>';
+    }
+    /**
      * Renders a single top-level (or nested) menu node and its sub items.
      *
      * The name of a node with sub items is a link to the first of them, and
@@ -1576,7 +1598,6 @@ abstract class FOGPage extends FOGBase
                 break;
             }
         }
-        $class = 'nav-link' . ($activelink ? ' active' : '');
         // AL4: parents with children get .nav-item (+ .menu-open when active
         // so the treeview JS renders them expanded on load). Leaf items get
         // the .ajax-page-link so ADR-0004's chrome refresh handles the click.
@@ -1585,24 +1606,26 @@ abstract class FOGPage extends FOGBase
             . '">';
         if ($hasChildren && null === $first) {
             self::_renderMenuToggle($title[0], $title[1], $activelink);
-        } else {
-            echo $hasChildren
-                ? '<a class="fog-menu-name ' . $class . '" href="'
-                . self::_menuEntryAddress($link, $first) . '">'
-                : '<a class="nav-link ajax-page-link' . ($activelink ? ' active' : '')
-                . '" href="../management/index.php?node=' . $link . '"'
-                . ($activelink ? ' aria-current="page"' : '') . '>';
+        } elseif ($hasChildren) {
+            echo '<a class="fog-menu-name nav-link' . ($activelink ? ' active' : '')
+                . '" href="' . self::_menuEntryAddress($link, $first) . '">';
             echo '<i class="nav-icon ' . $title[1] . '"></i>';
             echo '<p>' . $title[0] . '</p>';
             echo '</a>';
-            if ($hasChildren) {
-                echo '<button type="button" class="fog-menu-arrow" aria-expanded="'
-                    . ($activelink ? 'true' : 'false') . '" aria-label="'
-                    . \Initiator::e(
-                        self::_composeMenuLabel(_('Show or hide %s'), $title[0])
-                    )
-                    . '"><i class="nav-arrow fas fa-angle-left"></i></button>';
-            }
+            echo '<button type="button" class="fog-menu-arrow" aria-expanded="'
+                . ($activelink ? 'true' : 'false') . '" aria-label="'
+                . \Initiator::e(
+                    self::_composeMenuLabel(_('Show or hide %s'), $title[0])
+                )
+                . '"><i class="nav-arrow fas fa-angle-left"></i></button>';
+        } else {
+            self::_renderMenuEntry(
+                "../management/index.php?node=$link",
+                $title[1],
+                $title[0],
+                $activelink,
+                'service' === $link ? 'module' : ''
+            );
         }
         if ($hasChildren) {
             echo '<ul class="nav nav-treeview">';
@@ -1619,14 +1642,15 @@ abstract class FOGPage extends FOGBase
                 $active = null !== $target
                     ? $node == $target[0]
                     : $node == $link && $activeSub == $subItem;
+                $also = $joined && 'export' === $subItem ? "$link/import" : '';
                 echo '<li class="nav-item">';
-                echo '<a class="nav-link ajax-page-link' . ($active ? ' active' : '')
-                    . '" href="' . self::_menuEntryAddress($link, $subItem) . '"'
-                    . ($active ? ' aria-current="page"' : '')
-                    . '>';
-                echo '<i class="nav-icon far fa-circle"></i>';
-                echo '<p>' . $text . '</p>';
-                echo '</a>';
+                self::_renderMenuEntry(
+                    self::_menuEntryAddress($link, $subItem),
+                    'far fa-circle',
+                    $text,
+                    $active,
+                    $target[0] ?? $also
+                );
                 echo '</li>';
             }
             echo '</ul>';
