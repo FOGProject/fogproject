@@ -411,10 +411,6 @@ function fogApplyOrder(api) {
   for (i = 0; i < columns.length; i++) {
     lookup[fogColName(columns[i])] = i;
   }
-  if (api.settings()[0]._fogGroup) {
-    // The group sorts by its column already: see fogGroupTable().
-    delete lookup[api.settings()[0]._fogGroup.key];
-  }
   for (i = 0; i < loaded.fogOrder.length; i++) {
     if (loaded.fogOrder[i][0] in lookup) {
       wanted.push([lookup[loaded.fogOrder[i][0]], loaded.fogOrder[i][1]]);
@@ -8237,6 +8233,52 @@ if ($.fn.dataTable) {
 }
 
 /**
+ * The heading of a group from the HTML of a cell.
+ *
+ * A checkbox or a text field stays to look at. It loses its class, name and
+ * ID, or the script of the page takes it for the one in the row.
+ *
+ * @param {string} html what the cell shows
+ *
+ * @return {string}
+ */
+function fogGroupHeading(html) {
+  if (!/<(input|select|textarea|button)\b/i.test(html)) {
+    return html;
+  }
+  var body = new DOMParser().parseFromString(html, 'text/html').body;
+  $(body).find('input, select, textarea, button').each(function() {
+    var field = this;
+    Array.from(field.attributes).forEach(function(attribute) {
+      if (['type', 'checked', 'value'].indexOf(attribute.name) < 0) {
+        field.removeAttribute(attribute.name);
+      }
+    });
+    field.setAttribute('disabled', '');
+  });
+  return body.innerHTML;
+}
+
+/**
+ * Puts the rows of each group together, in the order of the first one.
+ *
+ * The sort key of a column can be coarser than its text: "120 (24 %)" and
+ * "120 (30 %)" both sort by 120.
+ *
+ * @param {object} settings the DataTables settings object, after a sort
+ *
+ * @return {void}
+ */
+function fogGroupRows(settings) {
+  var groups = new Map();
+  settings.aiDisplayMaster.forEach(function(row) {
+    var value = fogGroupValue(settings, settings.aoData[row]._aData);
+    groups.set(value, (groups.get(value) || []).concat(row));
+  });
+  settings.aiDisplayMaster = [].concat.apply([], Array.from(groups.values()));
+}
+
+/**
  * Sets the options that group a list, when the person grouped it by a column
  * that it still has.
  *
@@ -8291,12 +8333,12 @@ function fogGroupList(node, opts) {
         return '(empty)';
       }
       return $.escapeHtml(fogGroupDay(row, group.key))
-        || String(api.cell(first, fogGroupIndex(settings)).render('display'));
+        || fogGroupHeading(String(api.cell(first, fogGroupIndex(settings)).render('display')));
     }
   };
   // The first moment the settings exist, before the first draw.
   // Not in the namespace that fogGroupTable() clears.
-  node.off('preInit.dt.foggroupinit').on('preInit.dt.foggroupinit', function(e, dtSettings) {
+  node.off('.foggroupinit').on('preInit.dt.foggroupinit', function(e, dtSettings) {
     var loaded = dtSettings.oLoadedState;
     settings = dtSettings;
     settings._fogGroup = group;
@@ -8305,6 +8347,10 @@ function fogGroupList(node, opts) {
       group.dir = 'desc';
     }
     fogGroupSort(new $.fn.dataTable.Api(settings));
+  }).on('order.dt.foggroupinit', function(e, dtSettings) {
+    if (dtSettings === settings && !settings.oFeatures.bServerSide) {
+      fogGroupRows(settings);
+    }
   });
   return true;
 }
@@ -8523,8 +8569,8 @@ function fogGroupMenu(items, opener, at) {
     var step = {ArrowDown: 1, ArrowUp: -1}[e.key];
     if (step) {
       buttons.eq((buttons.index(document.activeElement) + step) % buttons.length).focus();
-      // From the header, Tab goes on to the next one.
     } else if (e.key === 'Escape' || e.key === 'Tab') {
+      // Tab goes on from here to what comes next.
       close();
       opener.focus();
     }

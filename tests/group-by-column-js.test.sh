@@ -327,6 +327,44 @@ const GROUP = LAYOUT + '.group';
     check(name + 'no error on the page', [], p.errors);
   }
 
+  // A layout from before the group sorted by the same column.
+  p = await open({prefs: {[GROUP]: 'owner', [LAYOUT]: JSON.stringify({
+    time: Date.now(), order: [[1, 'desc'], [0, 'desc']], fogOrder: [['owner', 'desc'], ['name', 'desc']]
+  })}}, {address: '?node=host&sub=list'});
+  p.start();
+  await wait(80);
+  check('an old sort by the grouped column leaves the order of the person', [[0, 'desc']], p.api().order());
+  check('and a new group starts ascending', '(empty)', p.headings()[0]);
+
+  // Cells with the HTML of the server: the same text is the same group.
+  p = await open({prefs: {[GROUP]: 'owner'}});
+  const cells = ['<a href="?id=1">Lab</a>', '<span class="text-muted">&mdash;</span>', '<a href="?id=2">lab</a>', null, ''];
+  p.start('dataTable', {
+    data: cells.map((owner, i) => ({...copy(rows[i]), owner})),
+    columns: columns(p.$).map((column) => (column.data === 'owner' ? {data: 'owner'} : column))
+  });
+  await wait();
+  check('two links with one text are one group, and a dash is (empty)', ['(empty)', 'Lab'], p.headings());
+  // A rate sorts by its number only, and a flag is a live checkbox.
+  const box = (id, on) => '<input type="checkbox" class="flag" name="flag" id="flag' + id + '" value="' + id + '"' + (on ? ' checked' : '') + '>';
+  const own = async (owners, column) => {
+    p = await open({prefs: {[GROUP]: 'owner'}});
+    p.start('dataTable', {
+      data: owners.map((owner, i) => ({...copy(rows[i]), owner})),
+      columns: columns(p.$).map((old) => (old.data === 'owner' ? {data: 'owner', ...column} : old))
+    });
+    await wait();
+  };
+  await own(['120 (24 %)', '120 (30 %)', '90 (1 %)', '120 (24 %)', '120 (30 %)'], {type: 'num', render: (d, t) => (t === 'sort' ? parseInt(d, 10) : d)});
+  check('a group is whole when its column sorts by a part of the text', ['90 (1 %)', '120 (24 %)', '120 (30 %)'], p.headings());
+  await own(['1', '0', '1'], {render: (d, t, row) => (t === 'display' ? box(row.id, d === '1') : d)});
+  check('a checkbox in a heading is a picture of the one in the row', [2, [false, true], 3, 2],
+    [p.$('.dtrg-group input:disabled').length, p.$('.dtrg-group input').toArray().map((el) => el.checked),
+      p.$('#dataTable .flag, #dataTable [name], #dataTable input[id]').length, p.$('#dataTable .flag:checked').length]);
+  p.fire(p.header('Name'), 'contextmenu');
+  p.win.document.dispatchEvent(new p.win.Event('scroll'));
+  check('a scroll of the page closes the menu', [], p.menu());
+
   // ---------------------------------------- a key that the list cannot group by
   for (const key of ['nothing', 'id']) {
     p = await open({prefs: {[GROUP]: key}});
@@ -387,7 +425,8 @@ const GROUP = LAYOUT + '.group';
   const tab = (id, active) => '<li><a class="nav-link' + (active ? ' active' : '') + '" data-bs-toggle="tab" href="#' + id + '">' + id + '</a></li>';
   const nav = (...tabs) => '<ul class="nav nav-tabs">' + tabs.join('') + '</ul>';
   const tabs = nav(tab('general', true), tab('outer')) + '<div class="tab-content">'
-    + pane('general', true, '<form id="edit" action="x"><input id="field"></form>' + grid('one'))
+    + pane('general', true, '<form id="edit" action="x"><input id="field"></form><form>' + grid('one') + '</form>'
+      + '<div class="modal" id="dialog"><form><input id="inner"></form></div>')
     + pane('outer', false, nav(tab('first', true), tab('second')) + '<div class="tab-content">'
       + pane('first', true, 'x') + pane('second', false, grid('two')) + '</div>') + '</div>';
   server = {prefs: {'dt.host.edit.one.group': 'owner'}};
@@ -422,18 +461,25 @@ const GROUP = LAYOUT + '.group';
   p.$('#field').val('x').trigger('change');
   await choose('Name');
   check('a change by a script is no unsaved change', [0, 1, 'name'], [p.asked.length, p.reloads, mine()]);
+  p.fire(p.box('one').find('.dt-search input')[0], 'input');
+  await choose('Owner');
+  check('nor is a search in a list', [0, 2, 'owner'], [p.asked.length, p.reloads, mine()]);
+  p.fire(p.$('#inner')[0], 'input');
+  p.$('#dialog').trigger('hidden.bs.modal');
+  await choose('Name');
+  check('nor is a form in a dialog that closed', [0, 3, 'name'], [p.asked.length, p.reloads, mine()]);
   p.$('#field').val('mine');
   p.fire(p.$('#field')[0], 'input');
   await choose('Owner');
-  check('unsaved changes ask first', ['This page has unsaved changes. Discard them?', 1, 'name'],
+  check('unsaved changes ask first', ['This page has unsaved changes. Discard them?', 3, 'name'],
     [p.asked[0] && p.asked[0].text, p.reloads, mine()]);
   p.asked[0].answer(false);
   await wait();
-  check('Cancel keeps them, and saves nothing', ['mine', 1, 'name'], [p.$('#field').val(), p.reloads, mine()]);
+  check('Cancel keeps them, and saves nothing', ['mine', 3, 'name'], [p.$('#field').val(), p.reloads, mine()]);
   await choose('Owner');
   p.asked[1].answer(true);
   await wait();
-  check('OK discards them', [2, 'owner'], [p.reloads, mine()]);
+  check('OK discards them', [4, 'owner'], [p.reloads, mine()]);
   p.$.apiCall = (method, action, data, done) => done({status: 400}, {});
   p.$('#edit').processForm();
   await choose('Name');
@@ -441,7 +487,7 @@ const GROUP = LAYOUT + '.group';
   p.$.apiCall = (method, action, data, done) => done(null, {});
   p.$('#edit').processForm();
   await choose('Name');
-  check('a saved form does not', [3, 3], [p.asked.length, p.reloads]);
+  check('a saved form does not', [3, 5], [p.asked.length, p.reloads]);
   p.$('#field').trigger('select2:select');
   await choose('Owner');
   check('a choice in a Select2 box is a change too', 4, p.asked.length);

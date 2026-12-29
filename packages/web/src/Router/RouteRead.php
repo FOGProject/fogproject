@@ -770,7 +770,13 @@ final class RouteRead extends FOGBase
                     $tableID = $real;
                     $columns[] = [
                         'db' => $real,
-                        'dt' => $common
+                        'dt' => $common,
+                        // The page draws the schedule in this column.
+                        'nogroup' => in_array(
+                            $classname,
+                            ['powermanagement', 'grouppowermanagement'],
+                            true
+                        )
                     ];
                     $columns[] = [
                         'db' => $real,
