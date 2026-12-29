@@ -137,6 +137,12 @@ $macGroup = 'secondary macaddress-table-update-image=Mark selected image ignore 
 $firmwareGroup = 'secondary firmware-approve=Approve selected [firmware-exclude=Exclude selected]';
 $approveMacs = 'secondary approve=Approve selected [approveAll=Approve all matching]';
 $apply = 'warning hardwaremodel-apply=Apply rules now';
+$toggles = static function ($prefix) {
+    return "secondary {$prefix}Enable=Enable selected [{$prefix}Disable=Disable selected]";
+};
+$scopeLeft = 'danger scopeDelete=Delete selected, secondary scopeEdit=Edit selected';
+$reservationLeft = 'danger reservationDelete=Delete selected, secondary reservationEdit=Edit selected, '
+    . $toggles('reservation');
 
 // [node, sub, class, method, [[permissions, the row], ...], arguments of the method].
 $rows = [
@@ -222,7 +228,36 @@ $rows = [
         [['*'], 'danger storagenode-pools-remove=Remove selected | primary storagenode-pools-add=Add storage pool'],
         [['storagenode.view', 'storagenode.edit'], 'no row'],
         [['storagenode.view'], 'no row']
-    ], [[], 'fogproject']]
+    ], [[], 'fogproject']],
+    // The page decides who may edit, and draws the table for that. The
+    // arguments are $canEdit and, for Scopes, $siteOnly or, for Reservations,
+    // $canGroup (#4204).
+    ['network', 'netscopes', 'NetworkManagement', '_scopesTable', [
+        [['*'], "$scopeLeft, " . $toggles('scope') . ' | primary scopeAdd=Add scope']
+    ], [true, false]],
+    ['network', 'netscopes', 'NetworkManagement', '_scopesTable', [
+        [['settings.edit'], "$scopeLeft | primary scopeAdd=Add scope"]
+    ], [true, true]],
+    ['network', 'netscopes', 'NetworkManagement', '_scopesTable', [
+        [['settings.view'], 'no row']
+    ], [false, false]],
+    ['network', 'netreservations', 'NetworkManagement', '_reservationsTable', [
+        [['settings.edit', 'group.view'], $reservationLeft
+            . ' | secondary reservationGroup=Reserve a group, primary reservationAdd=Add reservation']
+    ], [true, true]],
+    ['network', 'netreservations', 'NetworkManagement', '_reservationsTable', [
+        [['*'], $reservationLeft . ' | primary reservationAdd=Add reservation']
+    ], [true, false]],
+    ['network', 'netreservations', 'NetworkManagement', '_reservationsTable', [
+        [['settings.view'], 'no row']
+    ], [false, false]],
+    ['network', 'netdnsrecords', 'NetworkManagement', '_dnsRecordsTable', [
+        [['*'], 'danger dnsRecordDelete=Delete selected, secondary dnsRecordEdit=Edit selected, '
+            . $toggles('dnsRecord') . ' | primary dnsRecordAdd=Add DNS record']
+    ], [true]],
+    ['network', 'netdnsrecords', 'NetworkManagement', '_dnsRecordsTable', [
+        [['settings.view'], 'no row']
+    ], [false]]
 ];
 
 $t = new FogChecks();
@@ -273,6 +308,19 @@ foreach ($html as $name => $page) {
 $t->check(
     'Reveal PIN keeps its own hint and starts off',
     1 === preg_match('/id="bootpinReveal"[^>]*disabled="disabled" data-hint="Select one PIN that can be revealed"/', $html['index bootpins'])
+);
+$off = [];
+foreach ([
+    'Delete" class="btn btn-danger float-start" type="button" disabled="disabled"',
+    'Edit" class="btn btn-secondary float-start" type="button" disabled="disabled" data-hint="Select one row"',
+    'Enable" disabled="disabled" data-hint="Select one or more disabled rows"',
+    'Disable" disabled="disabled" data-hint="Select one or more enabled rows"'
+] as $props) {
+    $off[] = substr_count($html['_scopesTable network'], 'id="scope' . $props);
+}
+$t->check(
+    'the four buttons of the ticked scopes start off, with their hints, got ' . implode(', ', $off),
+    [1, 1, 1, 1] === $off
 );
 $t->check(
     'View deliveries keeps its own hint and starts off',

@@ -1358,6 +1358,50 @@ $.apiCall = function(method, action, data, cb, processData) {
     });
   });
 };
+// One post for each row, one after the other. A refusal does not stop the next.
+//
+// url  - where each post goes.
+// rows - the rows, in order. The list itself does not change.
+// body - body(row) returns the fields of the post for one row.
+// each - each(row, reason) runs after each answer: '' for success, else the
+//        reason the server gave, or null when it gave none.
+// done - done(refused) runs once at the end, also after stop(). refused is a
+//        list of {row, reason}.
+//
+// The object it returns has stop(): the open request ends, and no other one
+// goes out. The rows that stop() left out are not in refused. After a request
+// that got no answer (status 0) nothing more goes out either, and the rows that
+// were not sent are in refused with null.
+$.postInTurn = function(url, rows, body, each, done) {
+  var waiting = rows.slice(),
+    refused = [];
+  function next() {
+    if (!waiting.length) {
+      done(refused);
+      return;
+    }
+    var row = waiting.shift();
+    $.apiCall('post', url, body(row), function(err, answer) {
+      var reason = err ? answer && answer.error || null : '';
+      if (err) {
+        refused.push({row: row, reason: reason});
+      }
+      each(row, reason);
+      if (err && err.status === 0) {
+        $.each(waiting.splice(0), function(i, unsent) {
+          refused.push({row: unsent, reason: null});
+        });
+      }
+      next();
+    });
+  }
+  next();
+  return {
+    stop: function() {
+      waiting = [];
+    }
+  };
+};
 $.capitalizeFirstLetter = function(string) {
   return string.charAt(0).toUpperCase() + string.slice(1);
 }

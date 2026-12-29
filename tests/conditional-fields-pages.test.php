@@ -239,11 +239,30 @@ foreach ($all as $key) {
         $call($network, '_netSettingsWhen', $key, $all)
     );
 }
+// An IPv6 site with no network, as the scopes table gets it.
+$answer = $db->responder;
+$db->responder = function ($sql, $p) use ($answer) {
+    if (false === strpos($sql, 'FROM `networkScopes`')) {
+        return $answer($sql, $p);
+    }
+    return [[
+        'nsID' => 9, 'nsName' => 'Annex', 'nsDescription' => '', 'nsVLAN' => null, 'nsKind' => 'relay',
+        'nsInterface' => '', 'nsNetwork' => null, 'nsPrefix' => null, 'nsRangeStart' => '', 'nsRangeEnd' => '',
+        'nsRouter' => '', 'nsDNS' => '', 'nsLeaseTime' => null, 'nsEnabled' => 0, 'nsState' => 'pending',
+        'nsMessage' => '', 'nsUpdatedAt' => null, 'nsRegProfileID' => null, 'nsFamily' => 'v6'
+    ]];
+};
+$scopeRows = array_column($call($network, '_scopeRows'), null, 'id');
+$scopeRow = $scopeRows[9] ?? [];
+$db->responder = $answer;
 $fragments = [
     'netsettings' => '<form>' . $rows . '</form>',
     'dns' => implode('', (array)$call($network, '_dnsRecordModals', true)),
     'scopes' => $call($network, '_scopeModals', ['NET_interface' => 'no-such-if'], [], [], false),
-    'scopesSite' => $call($network, '_scopeModals', ['NET_interface' => 'no-such-if'], [], [], true)
+    'scopesSite' => $call($network, '_scopeModals', ['NET_interface' => 'no-such-if'], [], [], true),
+    'scopesTable' => $call($network, '_scopesTable', true, false),
+    'scopesSiteTable' => $call($network, '_scopesTable', true, true),
+    'scopeRow' => $scopeRow
 ];
 $fragments['autologout'] = $capture(function () use ($page) {
     $settings = $page(\FOG\Pages\ServiceConfigurationPage::class, 'service');

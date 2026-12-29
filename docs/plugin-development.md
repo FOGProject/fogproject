@@ -1150,7 +1150,7 @@ fire for page routes too: `docs/adr/0006-site-object-scope-boundary.md`.
 | Event | Purpose |
 |---|---|
 | `MAIN_MENU_DATA` | add the top‑level sidebar entry (`hook_main[node] = [label, icon]`) |
-| `SUB_MENULINK_DATA` | add sub‑links (Export/Import/…) under the node |
+| `SUB_MENULINK_DATA` | add sub‑links (Export/Import/…) under the node. When a plugin adds both `export` and `import`, the sidebar joins them into one entry, "Import & Export", which opens `sub=export`. The shared `export()` draws both parts there. A page with its own `export()` must call `$this->importCard($this->importTitle())` itself, for a user with `<node>.create`, because the sidebar then has no separate Import entry. A plugin that adds only one of the two keeps that entry, with its own label |
 | `REPORT_TITLE_DATA` | name your report in the Reports menu — see §9a |
 | `SEARCH_PAGES` | make the node searchable |
 | `PAGES_WITH_OBJECTS` | enable the object (edit/delete) flow for the node |

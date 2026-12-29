@@ -364,7 +364,7 @@ class LogViewerManagement extends FOGPage
                 if ($first) {
                     printf(
                         '<option disabled> ------- %s ------- </option>',
-                        $nodename
+                        \Initiator::e($nodename)
                     );
                     $first = false;
                 }
