@@ -28,6 +28,15 @@ or null. The table sorts by them. `lastAttempt__display` and
 `BackgroundOperationOverview::row()` drops a key that its defaults do not name.
 Native FOG services continue to schedule and run the operations.
 
+Storage Node Image Replication shows "Waiting to copy" with "The storage pool
+/images2 is turned off." when the pool that is selected for the image on the
+target node is off, and the node has no verified or expired copy of the current
+generation. This reason comes from the settings at the time of the read. It
+comes before a stored refusal, and it has no last attempt and no source
+generation. An external node and an image that is being moved do not get it.
+`StoragePaths::offPool()` is the rule. The Integrity tab of the image uses the
+same rule through `StoragePaths::offPools()`.
+
 Recorded phases show what a service last wrote. Confirmed activity and progress
 depend on fresh daemon telemetry and are future work. The monitor does not
 schedule operations or execute controls.
