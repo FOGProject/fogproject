@@ -63,8 +63,15 @@ const list = (...ids) => '<div id="maintenanceHosts"><table id="maintenanceHosts
     },
     abort: () => {},
   }));
+  // A table takes a selection only when its saved layout is here.
+  const ready = async () => {
+    await settle(win);
+    for (let i = 0; i < 500 && !$('#maintenanceHostsTable').DataTable().ready(); i++) {
+      await new Promise((done) => { setTimeout(done, 10); });
+    }
+  };
   win.fogStartLists();
-  await settle(win);
+  await ready();
   win.eval(fs.readFileSync(js + 'fog/host/fog.host.firmwareMaintenance.js', 'utf8'));
 
   const click = async (sel) => { $(sel)[0].click(); await settle(win); };
@@ -98,7 +105,7 @@ const list = (...ids) => '<div id="maintenanceHosts"><table id="maintenanceHosts
   check('and the list is read again, once, as a page without the shell', [3, 'GET', 'AjaxPageLink', true],
     [sent.length, last().type, last().asked, /contentOnly=true/.test(last().url)]);
   last().reply(200, '<p>other</p>' + list(41, 43));
-  await settle(win);
+  await ready();
   check('the new list is a table, and its button waits for a selection', [true, 1, ['41', '43'], true],
     [$.fn.dataTable.isDataTable('#maintenanceHostsTable'), $('.dt-container').length,
       $('#maintenanceHostsTable tbody td').toArray().map((cell) => cell.textContent), isOff('#maintenanceRelease')]);
