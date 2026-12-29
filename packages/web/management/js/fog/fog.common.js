@@ -3804,7 +3804,7 @@ $.registerCreateAndAssociate = function(slug, table, opts) {
 // column menu to fight it. The move handles and arrows are ordering handles,
 // not actions, so they are exempt from R2 too. The actions on the rows are
 // not: the Action select edits a field, and removing is Remove selected under
-// the rows, which asks once for every checked row.
+// the rows, which asks once for every selected row.
 //
 // Nothing is written until Save. A change is a field on the row's data object:
 //   st      the Action the row will have: '' (inherit), 'present', 'absent'
@@ -3954,15 +3954,14 @@ $.registerSoftwareGrid = function(opts) {
     updateDirty();
   }
 
-  // The Remove selected button is live while any row is checked.
+  // Only a link of this page can be removed, and once.
+  function removable(r) {
+    return r.linked && !r.unlink;
+  }
+
+  // The Remove selected button is live while any row is selected.
   function updateBulk() {
-    var any = false;
-    dt.rows().data().each(function(r) {
-      if (r.sel) {
-        any = true;
-      }
-    });
-    removeSelBtn.prop('disabled', !any);
+    removeSelBtn.prop('disabled', dt.rows({selected: true}).count() < 1);
   }
 
   // Redraws every row after a change that spans rows.
@@ -3994,18 +3993,6 @@ $.registerSoftwareGrid = function(opts) {
   }
 
   columns = [
-    {
-      data: null,
-      defaultContent: '',
-      width: '2em',
-      render: function(d, type, r) {
-        if (type !== 'display' || !canEdit || !r.linked || r.unlink) {
-          return '';
-        }
-        return '<input type="checkbox" class="form-check-input sw-sel"'
-          + (r.sel ? ' checked' : '') + '>';
-      }
-    },
     {
       data: 'pos',
       width: '8em',
@@ -4123,7 +4110,9 @@ $.registerSoftwareGrid = function(opts) {
     // Rows are ordered by their position and by nothing else: RowReorder
     // writes the new position into 'pos' and redraws, so the table has to sort
     // on it. No column is orderable, so no header click can fight that.
-    orderFixed: [[1, 'asc']],
+    orderFixed: [[0, 'asc']],
+    // A click on a row selects it, as in every list.
+    select: canEdit ? {style: 'multi+shift', info: false} : false,
     columnDefs: [{orderable: false, targets: '_all'}],
     // No default order on top of orderFixed: it would sort column 0 too.
     order: [],
@@ -4151,7 +4140,7 @@ $.registerSoftwareGrid = function(opts) {
     rowCallback: function(tr, r) {
       // The handle exists only on a linked row that is not marked for
       // removal. An inherited row has none, so it cannot be picked up.
-      $(tr).children('td:nth-child(2)').toggleClass(
+      $(tr).children('td:first-child').toggleClass(
         'sw-handle',
         canEdit && r.linked && !r.unlink
       );
@@ -4305,8 +4294,18 @@ $.registerSoftwareGrid = function(opts) {
       redrawRow(tr);
     });
 
-    grid.on('change', 'input.sw-sel', function() {
-      dt.row($(this).closest('tr')).data().sel = this.checked;
+    // The Action, the arrows and Undo do their own work. A row that says why
+    // it is not a link of this page has nothing to remove.
+    grid.on('user-select.dt', function(e, table, type, cell, click) {
+      if ($(click.target).closest('a, button, select').length || !removable(dt.row(cell.index().row).data())) {
+        e.preventDefault();
+      }
+    });
+    grid.on('select.dt deselect.dt', function() {
+      // Shift selects all the rows between two clicks.
+      dt.rows(function(i, r) {
+        return !removable(r);
+      }, {selected: true}).deselect();
       updateBulk();
     });
 
@@ -4319,7 +4318,7 @@ $.registerSoftwareGrid = function(opts) {
     });
 
     // Remove selected asks what should happen: uninstall, or stop managing.
-    // It asks about every checked row, and the answer applies to all of them.
+    // It asks about every selected row, and the answer applies to all of them.
     function askRemove(rows) {
       var names = $.map(rows, function(r) {
         return r.name;
@@ -4345,8 +4344,8 @@ $.registerSoftwareGrid = function(opts) {
     }
     removeSelBtn.on('click', function() {
       var rows = [];
-      dt.rows({order: 'applied'}).data().each(function(r) {
-        if (r.sel && r.linked && !r.unlink) {
+      dt.rows({order: 'applied', selected: true}).data().each(function(r) {
+        if (removable(r)) {
           rows.push(r);
         }
       });
@@ -4354,13 +4353,13 @@ $.registerSoftwareGrid = function(opts) {
         askRemove(rows);
       }
     });
-    // Applies the answer to the rows asked about, and clears their checks.
+    // Applies the answer to the rows asked about, and clears the selection.
     function answerRemove(apply) {
       $.each(removing, function(i, r) {
         apply(r);
-        r.sel = false;
       });
       removing = [];
+      dt.rows().deselect();
       $.hideModal(removeModal);
       redrawAll();
     }

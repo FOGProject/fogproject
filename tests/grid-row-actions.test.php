@@ -86,7 +86,7 @@ $t->check(
     && false === strpos($sw, 'i18n.removeLink')
 );
 $t->check(
-    'Remove selected is the one way to remove, and it asks once for every checked row',
+    'Remove selected is the one way to remove, and it asks once for every selected row',
     false !== strpos($sw, 'removeSelBtn.on(')
     && false !== strpos($sw, 'askRemove(rows)')
 );
