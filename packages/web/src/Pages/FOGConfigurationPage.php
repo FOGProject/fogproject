@@ -27,6 +27,7 @@ use FOG\Items\OAuthClient;
 use FOG\Items\Role;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
+use FOG\Items\StorageNode;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
 use FOG\Net\NodeCertIssuer;
@@ -149,15 +150,9 @@ class FOGConfigurationPage extends FOGPage
                 continue;
             }
             $id = 'nodekernvers-' . (int)$StorageNode->id;
-            $url = filter_var(
-                sprintf(
-                    '%s://%s/%s/status/kernelvers.php',
-                    self::$httpproto,
-                    // Bracket an IPv6 literal: URL host part.
-                    self::urlHost($StorageNode->ip),
-                    self::webrootPath($StorageNode->webroot ?? null)
-                ),
-                FILTER_SANITIZE_URL
+            $url = StorageNode::kernelVersionUrl(
+                $StorageNode->ip,
+                $StorageNode->webroot ?? null
             );
             echo '<div class="card card-primary card-outline">';
             echo '<div class="card-header">';

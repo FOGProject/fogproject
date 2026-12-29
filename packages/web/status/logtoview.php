@@ -11,7 +11,9 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGCore;
+use FOG\Items\StorageNode;
 use FOG\Util\FOGLogPaths;
 
 /**
@@ -29,6 +31,9 @@ set_time_limit(0);
 header('Content-Type: text/event-stream');
 header('Connection: close');
 FOGCore::checkAuthAndCSRF();
+// The Log Viewer is the page that asks, so its view permission. 'list',
+// because any other sub needs edit on a POST.
+Authorization::requirePagePermission('logviewer', 'list');
 if (!(isset($_POST['ip'])
     && is_string($_POST['ip']))
 ) {
@@ -206,6 +211,18 @@ $ip = FOGCore::resolveHostname($address);
 $ip = trim($ip);
 if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
     return print json_encode(_('IP Passed is incorrect'));
+}
+// This server sends the request on, so only to a storage node that the user
+// may see (GHSA-84gg-3hfm-x6c5). SERVER_ADDR is this server, so it needs no
+// node row: a row that holds a name does not match the resolved address that
+// the main server sends to a node.
+$visible = StorageNode::visibleAt($address) ?? StorageNode::visibleAt($ip);
+if (false === $visible
+    || (null === $visible && $ip !== filter_input(INPUT_SERVER, 'SERVER_ADDR'))
+) {
+    http_response_code(403);
+    echo json_encode(_('Host not allowed'));
+    exit;
 }
 // Which storage node am I? Compare against SERVER_ADDR (the socket this
 // request actually landed on), not the client's Host header -- Host is

@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
@@ -555,6 +556,80 @@ class StorageNode extends FOGController
         }
 
         return null;
+    }
+    /**
+     * Whether an address is a storage node that the signed-in user may see.
+     *
+     * A server route that sends a request to an address from the browser asks
+     * this first, so a user cannot aim it at another machine
+     * (GHSA-84gg-3hfm-x6c5).
+     *
+     * @param string $address the address or name, as a node row stores it
+     *
+     * @return bool|null null when no node has the address
+     */
+    public static function visibleAt(string $address): ?bool
+    {
+        $want = strtolower(self::canonicalIP($address));
+        // Every node, so a hidden one is told apart from an unknown address.
+        $nodes = (array)self::$DB
+            ->query('SELECT `ngmID`, `ngmHostname` FROM `nfsGroupMembers`')
+            ->fetch('', 'fetch_all')
+            ->get();
+        $visible = null;
+        foreach ($nodes as $node) {
+            if ('' === $want
+                || strtolower(self::canonicalIP($node['ngmHostname'])) !== $want
+            ) {
+                continue;
+            }
+            if (Authorization::objectInScope('storagenode', (int)$node['ngmID'])) {
+                return true;
+            }
+            $visible = false;
+        }
+
+        return $visible;
+    }
+    /**
+     * The URL where a node reports its version and boot files.
+     *
+     * @param mixed $ip      the node's address
+     * @param mixed $webroot the node's webroot
+     *
+     * @return string
+     */
+    public static function kernelVersionUrl($ip, $webroot): string
+    {
+        return (string)filter_var(
+            sprintf(
+                '%s://%s/%s/status/kernelvers.php',
+                self::$httpproto,
+                // Bracket an IPv6 literal: URL host part.
+                self::urlHost($ip),
+                FOGPage::webrootPath($webroot)
+            ),
+            FILTER_SANITIZE_URL
+        );
+    }
+    /**
+     * Whether a URL is the kernelVersionUrl() of a node that the signed-in
+     * user may see. The whole URL is compared, so no other port, path or
+     * query passes.
+     *
+     * @param string $url the URL from the browser
+     *
+     * @return bool
+     */
+    public static function isKernelVersionUrl(string $url): bool
+    {
+        foreach (Route::getIds('storagenode', false, ['ip', 'webroot']) as $node) {
+            if (self::kernelVersionUrl($node['ip'], $node['webroot']) === $url) {
+                return true;
+            }
+        }
+
+        return false;
     }
     /**
      * The SSH port to use for this node.
