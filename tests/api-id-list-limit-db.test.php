@@ -48,7 +48,7 @@ $pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'g')");
 $pdo->exec('INSERT INTO `groupMembers` (`gmGroupID`, `gmHostID`) VALUES (1, 1)');
 $pdo->exec("INSERT INTO `savedFilters` (`sfID`, `sfUserID`, `sfTable`, `sfName`, `sfValue`) VALUES (1, 1, 'host', 'f', '{}')");
 
-$req = static function ($method, $uri, array $body) use ($db) {
+$req = static function ($method, $uri, array $body, array $env = []) use ($db) {
     $v2 = 0 === strpos($uri, '/fog/api/v2/');
     $r = wsafeRequest(
         __FILE__,
@@ -56,7 +56,7 @@ $req = static function ($method, $uri, array $body) use ($db) {
         $method,
         $uri,
         (string)json_encode($body),
-        $v2 ? ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER] : [],
+        $env + ($v2 ? ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER] : []),
         !$v2
     );
     $r['json'] = json_decode($r['body'], true) ?: [];
@@ -195,7 +195,7 @@ foreach (['/fog/group/1/edit', '/fog/api/v1/group/1', '/fog/api/v2/groups/1'] as
 $r = $req('PUT', '/fog/api/v1/group/join', ['ids' => [1], 'hosts' => [2]]);
 $joined = 1 === (int)$pdo->query('SELECT COUNT(*) FROM `groupMembers` WHERE `gmHostID` = 2')->fetchColumn();
 $t->check("v1: a join adds to it: {$r['status']} " . substr($r['body'], 0, 200), $joined);
-// The way the release notes give to change the members of such a group.
+// An association adds and removes one member too.
 $r = $req('POST', '/fog/api/v1/groupassociation/create', ['groupID' => 1, 'hostID' => 1]);
 $t->check('v1: one more host can join it: ' . $r['status'] . ' ' . substr($r['body'], 0, 200), in_array($r['status'], [200, 201], true));
 $link = (int)$pdo->query('SELECT `gmID` FROM `groupMembers` WHERE `gmHostID` = 1')->fetchColumn();
@@ -204,5 +204,50 @@ $gone = 0 === (int)$pdo->query('SELECT COUNT(*) FROM `groupMembers` WHERE `gmHos
 $t->check("v1: one host can leave it: {$r['status']} " . substr($r['body'], 0, 200), $link > 0 && $gone);
 $r = $req('PATCH', '/fog/api/v1/group/1', ['description' => 'edited']);
 $t->check('v1: an edit without the list is accepted: ' . $r['status'], 200 === $r['status']);
+
+// The users of a role and of a user group.
+// FOG refuses to take a user away when no administrator would be left.
+$pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (50, 'large'), (51, 'admins')");
+$pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (51, '*')");
+$pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (51, 2)');
+$pdo->exec("INSERT INTO `userGroups` (`ugID`, `ugName`) VALUES (50, 'large')");
+$users = range(1001, 1001 + $limit);
+foreach (array_chunk(array_merge($users, [9000]), 500) as $chunk) {
+    $pdo->exec('INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES ' . implode(',', array_map(static function ($id) {
+        return "($id, 'u$id', 'x')";
+    }, $chunk)));
+}
+foreach (array_chunk($users, 500) as $chunk) {
+    foreach (['`roleUserAssoc` (`ruaRoleID`, `ruaUserID`)', '`userGroupMembers` (`ugmGroupID`, `ugmUserID`)'] as $into) {
+        $pdo->exec("INSERT INTO $into VALUES " . implode(',', array_map(static function ($id) {
+            return "(50, $id)";
+        }, $chunk)));
+    }
+}
+foreach (['roles', 'user-groups'] as $path) {
+    foreach (['gets' => array_merge($users, [9000]), 'loses' => $users] as $verb => $list) {
+        $r = $req('PATCH', "/fog/api/v2/$path/50", ['userIds' => $list]);
+        $t->check(
+            "v2: a large one of $path $verb one user: {$r['status']} " . substr($r['body'], 0, 200),
+            200 === $r['status'] && count($list) === count($r['json']['userIds'] ?? [])
+        );
+    }
+}
+
+// A caller of one site, and a group full of hosts of another one. Not '*':
+// that has no site limit.
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (1, 'A'), (2, 'B')");
+$pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (1, 1)');
+$pdo->exec('INSERT INTO `siteGroupMembers` (`sgmSiteID`, `sgmGroupID`) VALUES (1, 1)');
+$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (1, 1)');
+$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) SELECT 2, `hostID` FROM `hosts` WHERE `hostID` > 2');
+foreach (['/fog/api/v1/group/1', '/fog/api/v2/groups/1'] as $path) {
+    $pdo->exec('DELETE FROM `groupMembers` WHERE `gmHostID` = 1');
+    $hidden = $count();
+    $v2 = false !== strpos($path, 'v2');
+    $r = $req($v2 ? 'PATCH' : 'PUT', $path, [$v2 ? 'hostIds' : 'hosts' => [1]], ['SNAP_PERMS' => 'host.view,host.edit,group.view,group.edit']);
+    $t->check("$path: a caller of one site adds a host: {$r['status']} " . substr($r['body'], 0, 200), 200 === $r['status']);
+    $t->check("$path: the hidden members stay ($hidden, then " . $count() . ')', $hidden > $limit && $hidden + 1 === $count());
+}
 
 $t->finish();

@@ -335,14 +335,14 @@ release notes still name it. After that, the policy has no exception for 1.9.
 
 **A list of ids in a request body takes at most `Route::EXPAND_MAX_ITEMS` (2500) ids.** This is
 a break on the unversioned routes and on v1 too, which are frozen. The maintainer
-approved it for all three, because 1.9 is not released.
+approved it for all three in 1.9, because one request could ask for work with no bound.
 
 | Prefix | Before | Now |
 |---|---|---|
 | unversioned | accepted | 400 |
 | `/api/v1` and `/api/v2` | accepted | 422 |
 
-- **Reason:** one request could ask for work with no bound. The limit is the largest
+- The limit is the largest
   page that a list with `expand` answers, so a client can send back every id of a page.
 - `errors[]` names the field and the limit. Nothing is written.
 - The documents say it as `maxItems`. The link lists of a v1 object have no type in the

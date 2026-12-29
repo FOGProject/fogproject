@@ -3747,6 +3747,11 @@ final class RouteEntityWrite extends FOGBase
      */
     public static function _assertListSizes($classname, $vars, $class = null, &$problems = null)
     {
+        // V2Entity::body() has checked the list of the client. Since then,
+        // V2Members::keepHidden() added the members that the caller cannot see.
+        if (ApiVersion::isV2()) {
+            return;
+        }
         foreach (array_keys(RouteFieldPolicy::LIST_REFERENCES[$classname] ?? []) as $field) {
             // Reads the stored list only for a list over the limit.
             if (!RouteFieldPolicy::isListTooLong($vars->$field ?? null)) {
