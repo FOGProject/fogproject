@@ -68,6 +68,8 @@ try {
             if ($task && MaintenanceInventory::mode($task) === MaintenanceInventory::UPDATE) {
                 $json = json_encode(FirmwareApproval::hostinfoFields($task, true) + [
                     'recovery' => MaintenanceInventory::hasRecoverySchema() ? 1 : 0,
+                    'nvramTask' => (int)$task->get('id'),
+                    'nvramScope' => 1,
                 ]);
                 if (is_string($json) && ($policy = fopen('php://temp', 'w+b')) !== false) {
                     if (fwrite($policy, $json) === strlen($json) && rewind($policy)) {
@@ -80,7 +82,8 @@ try {
             }
         } elseif ($action === 'grant' && FirmwareCache::validCab($file, $sha)) {
             $task = MaintenanceInventory::requestTask($mac, $proof);
-            if ($task && MaintenanceInventory::mode($task) === MaintenanceInventory::UPDATE
+            $scopeHash = filter_input(INPUT_POST, 'nvramScopeHash');
+            if ($scopeHash !== false && $task && MaintenanceInventory::mode($task) === MaintenanceInventory::UPDATE
                 && $cache->cabState($file, $sha) === 'available'
             ) {
                 $granted = MaintenanceInventory::grantWrite(
@@ -89,7 +92,9 @@ try {
                     $version,
                     $file,
                     $sha,
-                    (string)filter_input(INPUT_POST, 'device')
+                    (string)filter_input(INPUT_POST, 'device'),
+                    (string)filter_input(INPUT_POST, 'delivery'),
+                    $scopeHash
                 );
             }
         }

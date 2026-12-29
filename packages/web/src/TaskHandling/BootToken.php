@@ -371,13 +371,14 @@ class BootToken extends FOGBase
     /**
      * Resolve a temporary host's firmware task for its exact boot MAC.
      * Cache and report callers accept only an already checked-in task.
+     * $ended finds a task in that ended state, to answer a repeated checkout.
      */
     public static function taskForMaintenance(
         Host $host,
         string $mac,
         string $raw,
         bool $checkedIn = false,
-        bool $completed = false
+        ?int $ended = null
     ): ?Task {
         if (!$host->isValid() || $host->get('pending') || !$host->isMaintenanceOnly()
             || !MaintenanceInventory::inServingSite($host)
@@ -389,8 +390,8 @@ class BootToken extends FOGBase
             array_map('intval', (array)TaskState::getQueuedStates()),
             [$progress]
         );
-        if ($completed) {
-            $states = [(int)TaskState::getCompleteState()];
+        if ($ended !== null) {
+            $states = [$ended];
         }
         $id = self::_findTaskID(
             [$mac],
@@ -418,7 +419,7 @@ class BootToken extends FOGBase
                 return null;
             }
         }
-        if ($completed) {
+        if ($ended !== null) {
             $checked = (string)$task->get('checkInTime');
             if (!self::validDate($checked) || self::niceDate($checked) < self::niceDate(self::NO_REPORT_AGE)) {
                 return null;
