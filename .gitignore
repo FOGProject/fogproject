@@ -87,6 +87,8 @@ packages/web/management/dist
 packages/web/service/ipxe/*Image*
 packages/web/service/ipxe/init*.xz
 packages/web/service/ipxe/*.sha256
+# The installer signs this helper with the server's own Secure Boot key.
+packages/web/service/ipxe/firmware/
 rpttmp
 tmp/*
 

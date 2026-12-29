@@ -87,4 +87,7 @@ printf 'fixed fixture\n' > "$fixture"
 sbverify() { return 1; }
 _publishFwupdEfi "$release" "$scratch"
 [[ ! -e $dest/fwupdx64.efi ]]
+# This server signs the helper, so a copy in the checkout must stay untracked.
+git -C "$root" check-ignore -q packages/web/service/ipxe/firmware/fwupdx64.efi ||
+    { echo "FAIL: .gitignore does not cover the signed helper"; exit 1; }
 echo "fwupd-efi installer signing, missing asset, release data, digest and verification cases passed"
