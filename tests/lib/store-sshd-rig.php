@@ -238,7 +238,7 @@ function storeSshdStart(string $what): array
     mkdir("$work/bin");
     file_put_contents(
         "$work/bin/stat",
-        "#!/bin/sh\nfor folder; do :; done\nwhile read -r dead; do\n"
+        "#!/bin/sh\nisAsked=\nfor folder; do [ x-f = \"x\$folder\" ] && isAsked=1; done\n[ \"\$isAsked\" ] && while read -r dead; do\n"
         . "case \"\$folder/\" in \"\$dead\"/*) echo \$\$ >>$work/hung; exec sleep 300;; esac\n"
         . "done <$work/dead\nPATH=/usr/bin:/bin exec stat \"\$@\"\n"
     );
@@ -305,8 +305,9 @@ function storeSshdStart(string $what): array
 
 /**
  * Makes folders dead, as a network mount whose server is off: sshd works, and a
- * stat of the folder, or below it, never ends. SFTP still reads there, so a test
- * looks at which files it asked for.
+ * stat -f of the folder, or below it, never ends. A stat with no -f answers, as
+ * on a real NFS or SMB mount, whose node has the folder in its cache (#4316).
+ * SFTP still reads there, so a test looks at which files it asked for.
  *
  * @param string ...$folders the only dead folders, none for all alive again
  *

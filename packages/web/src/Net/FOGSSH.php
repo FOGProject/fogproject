@@ -215,8 +215,10 @@ class FOGSSH
         }
         // timeout kills the stat on the node, so that a dead mount does not
         // collect processes. It is tried first: a node can have none, or an old
-        // BusyBox with other options. -L: the folder can be a link to the mount.
-        $script = sprintf('t="timeout -s KILL %d"; $t true 2>/dev/null || t=; exec $t stat -L -- "$1"', (int)$this->data['limit'] + 5);
+        // BusyBox with other options. -f asks the server of an NFS or SMB mount.
+        // Without it, the node answers from its cache for up to a minute after
+        // the server is gone (#4316). It follows a link to the mount.
+        $script = sprintf('t="timeout -s KILL %d"; $t true 2>/dev/null || t=; exec $t stat -f -- "$1"', (int)$this->data['limit'] + 5);
         // Not escapeshellarg(): it drops each byte that the locale does not know,
         // such as an umlaut in the C locale, and then names another folder.
         $quote = static function (string $text): string {
