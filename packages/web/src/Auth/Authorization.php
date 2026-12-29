@@ -1995,7 +1995,7 @@ class Authorization extends FOGBase
     public static function resolvePagePermission($node, $sub, $isPost = null)
     {
         if (null === $isPost) {
-            $isPost = 'POST' === ($_SERVER['REQUEST_METHOD'] ?? '');
+            $isPost = 'POST' === strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? ''));
         }
         // Kept before the lowercasing below: the report selector is base64
         // and base64 is case-sensitive.
