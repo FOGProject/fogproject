@@ -9541,19 +9541,20 @@ function setupUniversalSearch() {
   // menu at query time: it is already filtered to what this user may
   // open, and an AJAX page load may have redrawn it since setup. The
   // external RESOURCES links (target=_blank) are left out: selecting a
-  // result replaces this tab, and those belong in a new one.
+  // result replaces this tab, and those belong in a new one. So is the name of
+  // an area: it opens the same page as the first entry below it.
   function matchSidebarPages(term) {
     var needle = $.trim(term || '').toLowerCase();
     var pages = [];
     if (!needle.length)
       return pages;
-    $('.sidebar-menu a.nav-link').not('[target="_blank"]').each(function() {
+    $('.sidebar-menu a.nav-link').not('[target="_blank"], .fog-menu-name').each(function() {
       var href = $(this).attr('href');
       if (!href || href == '#')
         return;
       var parts = [$.trim($(this).children('p').text())];
       $(this).parents('ul.nav-treeview').each(function() {
-        parts.unshift($.trim($(this).parent('li').children('a.nav-link').children('p').text()));
+        parts.unshift($.trim($(this).parent('li').children('.nav-link').children('p').text()));
       });
       var label = parts.join(' › ');
       if (label.toLowerCase().indexOf(needle) === -1)
@@ -10387,6 +10388,52 @@ function clearAllIntervals(){
 }
 
 /**
+ * The sections of the side menu that this user closed (#4238). The page gets
+ * them from the server, and fogMenuToggle() keeps them up to date.
+ *
+ * @return {Array} their keys
+ */
+function fogMenuClosed() {
+  return ($('#fog-menu').attr('data-closed') || '').split(',').filter(Boolean);
+}
+
+/**
+ * Opens or closes a section of the side menu, and stores it for the user.
+ *
+ * @param {jQuery} heading the button of the section
+ *
+ * @return {void}
+ */
+function fogMenuToggle(heading) {
+  var key = heading.attr('data-section'),
+    open = heading.attr('aria-expanded') !== 'true',
+    closed = fogMenuClosed().filter(function(other) { return other !== key; });
+  if (!open) {
+    closed.push(key);
+  }
+  heading.attr('aria-expanded', String(open));
+  $('#fog-menu').attr('data-closed', closed.join(','));
+  fogPrefStore('menu.closed', closed.join(','));
+}
+
+/**
+ * Says on the button of each area whether the area is open.
+ *
+ * @return {void}
+ */
+function fogMenuAreas() {
+  $('.sidebar-menu .nav-item').each(function() {
+    $(this).children('button').attr('aria-expanded', String($(this).hasClass('menu-open')));
+  });
+}
+
+$(document)
+  .on('click', '.fog-menu-heading', function() { fogMenuToggle($(this)); })
+  // AdminLTE opens and closes the areas. It listens on the list, so it is done
+  // when the click gets here. It can close other areas too.
+  .on('click', '.sidebar-menu', fogMenuAreas);
+
+/**
  *  Handle 'ajax-ified' links.
  *  (.ajax-page-link)
  */
@@ -10459,6 +10506,30 @@ function clearAllIntervals(){
     return to.pathname + to.search;
   }
 
+  // The place of a page in the side menu: its entry, and any link of its area.
+  // The page of one item (sub=edit) has no entry, only an area, as in
+  // FOGPage::_renderMenuNode(). The name of an area is no .ajax-page-link, so
+  // it is never the entry.
+  function menuPlace(page, clicked){
+    var links = $('.sidebar-menu .ajax-page-link'),
+      url = new URL(page, window.location.href),
+      node = url.searchParams.get('node') || 'home',
+      entry = links.filter(clicked).first();
+    [
+      url.search,
+      '?node=' + node + '&sub=' + url.searchParams.get('sub'),
+      '?node=' + node
+    ].forEach(function(search){
+      if(!entry.length) entry = links.filter(function(){ return this.search === search; }).first();
+    });
+    return {
+      entry: entry,
+      link: entry.length ? entry : links.filter(function(){
+        return new URL(this.href).searchParams.get('node') === node;
+      }).first()
+    };
+  }
+
   function doPageLoad(targetPage, targetElement, shouldPushState){
     if (undefined === shouldPushState) {
       shouldPushState = true;
@@ -10529,13 +10600,16 @@ function clearAllIntervals(){
 
       ajaxPageLoading = false;
 
+      // After a redirect, the page on the screen is not the one of the link.
+      var place = menuPlace(landed || targetPage, landed ? $() : targetElement);
+
       // AL4 treeview visibility is gated purely by the .menu-open class on the
       // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
-      // branch that does not contain the target link. AL4's own expand animation
+      // branch that does not contain the page. AL4's own expand animation
       // leaves an inline "display:block" on the .nav-treeview; removing the class
       // alone would leave that inline style winning over the CSS, so strip it too.
       $(".sidebar-menu .nav-item.menu-open").each(function(){
-        if($(this).find(targetElement).length === 0){
+        if($(this).find(place.link).length === 0){
           $(this).removeClass('menu-open')
             .children('.nav-treeview').removeAttr('style');
         }
@@ -10544,13 +10618,21 @@ function clearAllIntervals(){
       // Update the sidebar. AL4: active highlights the .nav-link; parent
       // branches get .menu-open (which the CSS expands) and their own .nav-link
       // marked active so the open ancestor is visibly highlighted too.
-      $(".sidebar-menu .nav-link").removeClass('active');
-      targetElement.addClass('active');
-      var $branch = targetElement.parents('.nav-item').addClass('menu-open');
-      $branch.children('.nav-link').addClass('active');
+      $(".sidebar-menu .nav-link").removeClass('active').removeAttr('aria-current');
+      place.entry.addClass('active').attr('aria-current', 'page');
       // Clear any inline style AL4 left from a prior collapse (display:none)
       // so the CSS .menu-open rule can expand this branch.
-      $branch.children('.nav-treeview').removeAttr('style');
+      place.link.parents('.nav-treeview').removeAttr('style')
+        .parent().addClass('menu-open').children('.nav-link').addClass('active');
+      // The sections as FOGPage::menuSectionButton() draws them.
+      $('.fog-menu-section').each(function(){
+        var heading = $(this).children('.fog-menu-heading');
+        heading.attr('aria-expanded', String(
+          $(this).find(place.link).length > 0
+          || fogMenuClosed().indexOf(heading.attr('data-section')) === -1
+        ));
+      });
+      fogMenuAreas();
     }).fail(function(req, status){
       // The next page load aborted this one, and the loading state is its.
       if (status === 'abort') return;
@@ -10705,6 +10787,26 @@ function clearAllIntervals(){
       }
     });
   }
+
+  // The name of an area in the side menu opens the area and loads the page of
+  // its first entry. In the capture phase: AdminLTE listens on the list, and
+  // would close an area that is open.
+  document.addEventListener('click', function(event){
+    var name = event.target.closest && event.target.closest('.fog-menu-name');
+    if(!name) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // The click does not get to Bootstrap, which closes an open menu on it.
+    $('[data-bs-toggle="dropdown"].show').each(function(){
+      bootstrap.Dropdown.getOrCreateInstance(this).hide();
+    });
+    var list = $(name).closest('.nav-item').addClass('menu-open')
+      .children('.nav-treeview').removeAttr('style');
+    fogMenuAreas();
+    doPageLoad(name.getAttribute('href'), list.find('.ajax-page-link').filter(function(){
+      return this.href === name.href;
+    }));
+  }, true);
 })(jQuery);
 
 // A count that opens a read-only list of what it counts (#3161, and every

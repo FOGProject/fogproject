@@ -1,6 +1,6 @@
 <?php
 /**
- * The sidebar is laid out in sections under plain headings.
+ * The sidebar is laid out in sections under headings.
  *
  * It used to be one flat list with two collapsible groups. The things that go
  * wrong with sections are all silent:
@@ -129,9 +129,8 @@ function sectionedSidebarFor(array $perms)
     return (string)FOGPage::buildMainMenuItems($main, $hook);
 }
 /**
- * The section headings, in order: the nav-header items that sit at the top
- * level of the list. The Reports pages carry nav-headers of their own inside
- * their submenu, so a nav-header found inside a <ul> does not count.
+ * The section headings, in order: the buttons that open and close a section.
+ * The labels that the Reports pages carry inside their submenu are no buttons.
  *
  * @param string $html the sidebar markup
  *
@@ -139,24 +138,8 @@ function sectionedSidebarFor(array $perms)
  */
 function headingsOf($html)
 {
-    preg_match_all(
-        '#<ul\b|</ul>|<li class="nav-header">(.*?)</li>#',
-        $html,
-        $m,
-        PREG_SET_ORDER
-    );
-    $depth = 0;
-    $found = [];
-    foreach ($m as $tok) {
-        if ('<ul' === substr($tok[0], 0, 3)) {
-            $depth++;
-        } elseif ('</ul>' === $tok[0]) {
-            $depth--;
-        } elseif (0 === $depth) {
-            $found[] = $tok[1];
-        }
-    }
-    return $found;
+    preg_match_all('#<button [^>]*class="fog-menu-heading"[^>]*><span>(.*?)</span>#', $html, $m);
+    return $m[1];
 }
 
 FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
@@ -173,12 +156,12 @@ $t->check(
 $t->check(
     'the plugin node added through MAIN_MENU_DATA renders under Plugins',
     false !== strpos($all, 'node=zz-plugin-node')
-    && strpos($all, 'node=zz-plugin-node') > strpos($all, '>Plugins</li>')
+    && strpos($all, 'node=zz-plugin-node') > strpos($all, '>Plugins</span>')
 );
 $t->check(
     'the Logging group is still one collapsible entry, inside Reports',
-    strpos($all, '>Reports</li>') < strpos($all, 'Logging')
-    && strpos($all, 'Logging') < strpos($all, '>Administration</li>')
+    strpos($all, '>Reports</span>') < strpos($all, 'Logging')
+    && strpos($all, 'Logging') < strpos($all, '>Administration</span>')
 );
 $t->check(
     'the User Administration group is gone',
@@ -186,8 +169,8 @@ $t->check(
 );
 $t->check(
     'Users, User Groups and Roles are plain entries under Administration',
-    strpos($all, '>Administration</li>') < strpos($all, 'node=user')
-    && strpos($all, 'node=role') < strpos($all, '>Plugins</li>')
+    strpos($all, '>Administration</span>') < strpos($all, 'node=user')
+    && strpos($all, 'node=role') < strpos($all, '>Plugins</span>')
 );
 // The nodes of the core that have both. No entry of one of the two is left.
 preg_match_all('#\?node=(\w+)&sub=export"><i [^>]*></i><p>Import & Export</p>#', $all, $m);
@@ -229,7 +212,7 @@ $t->check(
 $t->check('a host viewer can reach Recently Deleted from Administration',
     in_array('Administration', $shown, true) && false !== strpos($hostOnly, 'node=recyclebin'));
 $empty = false;
-foreach (array_slice(preg_split('#<li class="nav-header">[^<]*</li>#', $hostOnly), 1) as $chunk) {
+foreach (array_slice(preg_split('#<button [^>]*class="fog-menu-heading"#', $hostOnly), 1) as $chunk) {
     $empty = $empty || false === strpos($chunk, 'node=');
 }
 $t->check('every heading that is rendered has an entry under it', !$empty);
@@ -307,7 +290,7 @@ list($main, $resources) = sidebarWithResources(['*']);
 $t->check(
     'License renders in the Resources entries',
     false !== strpos($resources, 'node=license')
-    && false === strpos($resources, 'nav-header')
+    && false === strpos($resources, 'fog-menu-heading')
 );
 $t->check(
     'License is no longer under a main heading',
@@ -325,29 +308,30 @@ $t->check(
 );
 
 /*
- * 4. The page shell: plain-case headings, Resources fed by the menu, and
- *    no collapse control on Plugin Options.
+ * 4. The page shell: plain-case headings, no heading over the first list, and
+ *    Resources fed by the menu.
  */
 $shell = (string)file_get_contents(
     dirname(__DIR__) . '/packages/web/management/other/index.php'
 );
 $t->check(
-    'the shell headings are not all caps',
+    'the shell headings are not all caps, and Main Navigation is none',
     false !== strpos($shell, "_('Plugin Options')")
     && false !== strpos($shell, "_('Resources')")
-    && false !== strpos($shell, "_('Main Navigation')")
+    && false === strpos($shell, "_('Main Navigation')")
     && false === strpos($shell, "_('PLUGIN OPTIONS')")
     && false === strpos($shell, "_('RESOURCES')")
 );
 $t->check(
     'the Resources section prints the core resource entries first',
-    1 === preg_match(
-        "#_\('Resources'\); \?></li>\s*<\?= \\\$this->menuResources; \?>#",
+    false !== strpos($shell, '$resourceMenu = (string)$this->menuResources;')
+    && 1 === preg_match(
+        "#_\('Resources'\)[^\n]*\?>\s*<ul [^\n]*>\s*<\?= \\\$resourceMenu; \?>#",
         $shell
     )
 );
 $t->check(
-    'Plugin Options has no collapse control, like every other heading',
+    'plugin-options-alternate, the old collapse control of Plugin Options, stays gone',
     false === strpos($shell, 'plugin-options-alternate')
     && false === strpos(
         (string)file_get_contents(

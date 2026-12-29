@@ -449,7 +449,7 @@ $sidebar = static function ($onNode, $onSub) use ($menu) {
 $html = $sidebar('hardwaremanufacturer', 'list');
 $t->check(
     'sidebar: the Manufacturers item links to node=hardwaremanufacturer&sub=list',
-    1 === preg_match('/<a class="nav-link ajax-page-link[^"]*" href="[^"]*node=hardwaremanufacturer&sub=list">/', $html)
+    1 === preg_match('/<a class="nav-link ajax-page-link[^"]*" href="[^"]*node=hardwaremanufacturer&sub=list"[^>]*>/', $html)
 );
 $t->check(
     'sidebar: no item still links to node=hardwaremodel&sub=manufacturers',
@@ -457,13 +457,13 @@ $t->check(
 );
 $t->check(
     'sidebar: the Manufacturers item is active on the new node, and the Models item is not',
-    1 === preg_match('/<a class="nav-link ajax-page-link active" href="[^"]*node=hardwaremanufacturer&sub=list">/', $html)
-        && 0 === preg_match('/<a class="nav-link ajax-page-link active" href="[^"]*node=hardwaremodel&sub=list">/', $html)
+    1 === preg_match('/<a class="nav-link ajax-page-link active" href="[^"]*node=hardwaremanufacturer&sub=list"[^>]*>/', $html)
+        && 0 === preg_match('/<a class="nav-link ajax-page-link active" href="[^"]*node=hardwaremodel&sub=list"[^>]*>/', $html)
 );
 $html = $sidebar('hardwaremodel', 'list');
 $t->check(
     'sidebar: on the models list the Manufacturers item is not active',
-    0 === preg_match('/<a class="nav-link ajax-page-link active" href="[^"]*node=hardwaremanufacturer&sub=list">/', $html)
+    0 === preg_match('/<a class="nav-link ajax-page-link active" href="[^"]*node=hardwaremanufacturer&sub=list"[^>]*>/', $html)
 );
 
 $t->finish();

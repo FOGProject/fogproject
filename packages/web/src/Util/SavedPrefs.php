@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\Base\FOGPage;
 use FOG\Db\PDODB;
 use FOG\Items\User;
 use FOG\Managers\UserPrefManager;
@@ -116,7 +117,7 @@ class SavedPrefs extends FOGBase
      */
     private static function _groups(array $prefs, array $pages, int $now): array
     {
-        $notices = $tables = $log = $other = [];
+        $notices = $tables = $log = $menu = $other = [];
         $names = null;
         foreach ($prefs as $key => $value) {
             $key = (string)$key;
@@ -125,6 +126,15 @@ class SavedPrefs extends FOGBase
             }
             if (in_array($key, self::LOG_VIEWER, true)) {
                 $log[] = $key;
+                continue;
+            }
+            if (FOGPage::MENU_CLOSED_PREF === $key) {
+                $menu[] = [
+                    'id' => 'closed',
+                    'name' => _('Closed sections'),
+                    'note' => '',
+                    'keys' => [$key]
+                ];
                 continue;
             }
             $hidden = 0 === strpos($key, Notices::PREF_PREFIX)
@@ -173,6 +183,7 @@ class SavedPrefs extends FOGBase
                     ? [['id' => 'log', 'name' => _('Lines and order'), 'note' => '', 'keys' => $log]]
                     : []
             ],
+            ['menu', _('Side menu'), $reset, $menu],
             ['other', _('Other'), $reset, $other]
         ];
         $shown = [];
