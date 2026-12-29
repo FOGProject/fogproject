@@ -1584,7 +1584,14 @@ $.hideModal = function(modal) {
     inst = window.bootstrap && bootstrap.Modal
       && bootstrap.Modal.getInstance($m[0]);
   if (inst && inst._isShown && inst._isTransitioning) {
-    $m.one('shown.bs.modal', function() { $m.modal('hide'); });
+    // The clicks in it do not count any more: see bootstrap-jquery-shim.js.
+    inst._fogClosing = true;
+    $m[0].addEventListener('shown.bs.modal', function() {
+      if (inst._fogClosing) {
+        inst._fogClosing = false;
+        $m.modal('hide');
+      }
+    }, {once: true});
     return;
   }
   $m.modal('hide');
@@ -5902,7 +5909,8 @@ $.confirmDelete = function(count, cb, opts) {
       ? (confirmBtn.data('reauthLang')
         || confirmBtn.data('reauthLang', confirmBtn.text()).data('reauthLang'))
       : deleteLang,
-    noun = opts.noun || Common.node;
+    noun = opts.noun || Common.node,
+    confirmed = false;
 
   confirmBtn.text(lang.replace('{0}', count).replace('{node}', noun + (count != 1 ? 's' : '')));
   // enable all buttons in case the modal is already being shown
@@ -5910,7 +5918,10 @@ $.confirmDelete = function(count, cb, opts) {
   modal.registerModal(
     // On show
     function(e) {
-      modal.setContainerDisable(false);
+      // After a confirm in the fade-in the buttons stay off: one delete only.
+      if (!confirmed) {
+        modal.setContainerDisable(false);
+      }
     },
     // On close
     function(e) {
@@ -5920,6 +5931,7 @@ $.confirmDelete = function(count, cb, opts) {
 
   confirmBtn.off('click');
   confirmBtn.on('click', function(e) {
+    confirmed = true;
     modal.setContainerDisable(true);
     cb(null);
   });

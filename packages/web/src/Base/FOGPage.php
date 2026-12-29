@@ -4985,17 +4985,19 @@ abstract class FOGPage extends FOGBase
      * Presents the assoc delete modal.
      *
      * @param string $item The item we're working with.
+     * @param string $noun Its name in the text. The item when it is ''.
      *
      * @return string
      */
-    protected function assocDelModal($item = '')
+    protected function assocDelModal($item = '', $noun = '')
     {
+        $name = '' !== $noun ? $noun : $item;
         return self::makeModal(
             "{$item}DelModal",
-            sprintf(_('Remove %s Associations'), $item),
+            sprintf(_('Remove %s Associations'), $name),
             sprintf(
                 _('Please confirm you would like to dissociate the selected %s'),
-                $item . 's'
+                $name . 's'
             ),
             self::makeButton(
                 "close{$item}DeleteModal",

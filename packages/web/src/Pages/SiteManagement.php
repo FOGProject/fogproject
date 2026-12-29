@@ -614,7 +614,8 @@ class SiteManagement extends FOGPage
             'site-grantusergroup',
             _('Site Granted To User Groups'),
             _('User Group Name'),
-            'usergroup',
+            // Its own dialog: the User Groups tab above has the usergroup one.
+            'grantusergroup',
             'btn btn-primary float-end',
             '',
             'usergroup',
