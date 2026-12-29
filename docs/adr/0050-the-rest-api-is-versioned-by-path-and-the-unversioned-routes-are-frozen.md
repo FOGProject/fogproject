@@ -367,7 +367,7 @@ approved it for 1.9 on the same day. Each limit is far above real use:
 | `events` of a webhook | 100 | refused |
 | `fields` of the query | 100 | refused |
 | The rows of `POST /{class}/import` | 100000 | refused |
-| What an agent reports: `features` and `identity.warnings` 256, `identity.macs` of an enrollment 1024 | | the first ones are kept, and the server logs a line |
+| What an agent reports: `features` and `identity.warnings` 256, `identity.macs` of an enrollment 3000 | | the first ones are kept, and the server logs a line |
 
 - **A report of a computer is never refused by these new limits.** A refusal would stop
   the computer from checking in.
