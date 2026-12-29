@@ -143,7 +143,7 @@ if ('cli' !== PHP_SAPI) {
             $writes[] = ['INSERT', $params];
         }
         if (false !== strpos($sql, 'FROM `firmwareOffer` WHERE `foHostID`') && 0 === strpos($sql, 'SELECT')) {
-            return $case['offers'] ?? [];
+            return 12 === ($params[':host'] ?? null) ? ($case['offers'] ?? []) : [];
         }
         // The offer rows (#2457, phase 3), recorded apart from the device rows.
         if (0 === strpos($sql, 'DELETE FROM `firmwareOffer`')) {
@@ -496,19 +496,27 @@ $t->check(
 $offerRow = static function ($id, $device, $version) {
     return ['foID' => $id, 'foDeviceID' => sprintf('%040x', $device), 'foVersion' => $version];
 };
-// fweJson() reports device 1 at 1.0 and device 2 at 1.1.
+// fweJson() reports device 1 at 1.0, device 2 at 1.1 and device 10 at 1.9.
 $stored = [
     'the installed release' => [
         [$offerRow(5, 2, '1.1'), $offerRow(6, 1, '1.1')],
         '5',
     ],
     'the installed release and an older one, not a newer one' => [
-        [$offerRow(5, 2, '1.0.9'), $offerRow(6, 2, '1.1'), $offerRow(7, 2, '1.10'), $offerRow(8, 1, '1.0.9')],
-        '5,6',
+        [$offerRow(5, 2, '1.0.9'), $offerRow(6, 2, '1.1'), $offerRow(9, 2, '1.0.10'), $offerRow(7, 2, '1.10'), $offerRow(8, 1, '1.0.9')],
+        '5,6,9',
     ],
     'the installed releases of two devices' => [
         [$offerRow(5, 1, '1.0'), $offerRow(6, 2, '1.1'), $offerRow(7, 9, '1.1')],
         '5,6',
+    ],
+    'a release that is offered with a leading zero' => [
+        [$offerRow(5, 2, '1.01'), $offerRow(6, 2, '1.05'), $offerRow(7, 1, '1.00')],
+        '5,7',
+    ],
+    'release 1.9, not the newer 1.10' => [
+        [$offerRow(5, 10, '1.9'), $offerRow(6, 10, '1.10')],
+        '5',
     ],
     'nothing for a version that was not offered' => [
         [$offerRow(5, 2, '1.0'), $offerRow(6, 2, '2.0')],
@@ -518,7 +526,7 @@ $stored = [
 foreach ($stored as $what => [$offers, $ids]) {
     $run = fweRun(
         ['type' => TaskType::FIRMWARE_UPDATE, 'offers' => $offers],
-        fweBody(fweJson(['Dock', 'BIOS']))
+        fweBody(fweJson(range('A', 'J')))
     );
     $sqls = array_column(array_filter((array)$run['writes'], static function ($write) {
         return 'OFFER_DELETE' === $write[0];

@@ -74,6 +74,9 @@ class FirmwareOfferManager extends FOGManagerController
      * approval. A version that was never offered says nothing about the order,
      * so it changes nothing.
      *
+     * Leading zeros do not count: LVFS names a release 0.2.01, and the computer
+     * reports 0.2.1.
+     *
      * @param int   $hostID the host id
      * @param array $rows   the device rows of the report, keyed by common name
      *
@@ -81,6 +84,9 @@ class FirmwareOfferManager extends FOGManagerController
      */
     public static function dropInstalled($hostID, array $rows)
     {
+        $plain = static function ($version) {
+            return (string)preg_replace('/(^|\.)0+(?=\d)/', '$1', (string)$version);
+        };
         $installed = array_column($rows, 'version', 'deviceID');
         $offers = self::$DB->query(
             'SELECT `foID`, `foDeviceID`, `foVersion` FROM `firmwareOffer` '
@@ -90,19 +96,19 @@ class FirmwareOfferManager extends FOGManagerController
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $offered = [];
         foreach ((array)$offers as $offer) {
-            // A failed read has no rows. Then no offer goes.
+            // get() gives false after a failed read outside a transaction.
             if (is_array($offer)) {
-                $offered[$offer['foDeviceID']][(int)$offer['foID']] = (string)$offer['foVersion'];
+                $offered[$offer['foDeviceID']][(int)$offer['foID']] = $plain($offer['foVersion']);
             }
         }
         $drop = [];
         foreach ($offered as $deviceID => $versions) {
-            $version = (string)($installed[$deviceID] ?? '');
+            $version = $plain($installed[$deviceID] ?? '');
             if ('' === $version || !in_array($version, $versions, true)) {
                 continue;
             }
             foreach ($versions as $id => $candidate) {
-                // Natural order, as FOS picks the newest release (sort -V).
+                // Natural order: 1.10 is newer than 1.9.
                 if ($candidate === $version || strnatcmp($candidate, $version) < 0) {
                     $drop[] = $id;
                 }
