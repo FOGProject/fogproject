@@ -5,7 +5,7 @@
  * A grid with per-row action buttons used to hold them in a column. Every one
  * of those grids now selects rows, and the action sits below the rows: the
  * destructive one on the left, the commit on the right. This pins, by source
- * shape, that:
+ * shape and, for the color of Link software, by the drawn footer, that:
  *
  *   - the software tab (host, group, bundle) has no Remove or Remove link
  *     button in a row, keeps Remove selected, and draws Link and Create in
@@ -39,6 +39,11 @@
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
+
+use FOG\Base\FOGPage;
+use FOG\Items\Group;
+use FOG\Items\User;
+use FOG\Pages\GroupManagement;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
@@ -106,9 +111,37 @@ $t->check(
     && strpos($footer, "\"\$tabSlug-save\"") < strpos($footer, 'echo $buttons;')
     && strpos($footer, 'echo $buttons;') < strpos($footer, "\"\$tabSlug-remove-selected\"")
 );
+// The buttons on the right of the drawn footer, a button alone or in a group.
+FogTestHarness::boot('grid-row-actions');
+FogTestHarness::fakeDb();
+$user = (new User())->set('id', 3)->set('name', 'viewer');
+foreach (['FOGBase', 'Authorization'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $user);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [3 => ['*']]);
+$GLOBALS['node'] = 'group';
+$GLOBALS['sub'] = 'edit';
+$page = (new \ReflectionClass(GroupManagement::class))->newInstanceWithoutConstructor();
+$obj = new \ReflectionProperty(FOGPage::class, 'obj');
+$obj->setAccessible(true);
+$obj->setValue($page, (new Group())->set('id', 7));
+$call = new \ReflectionMethod($page, 'renderSoftwareGrid');
+$call->setAccessible(true);
+ob_start();
+$call->invoke($page, 'group-software', 'group', '');
+$dom = new \DOMDocument();
+@$dom->loadHTML('<?xml encoding="utf-8"?><body>' . ob_get_clean() . '</body>');
+$right = "//div[@class='card-footer']/*[contains(concat(' ', @class, ' '), ' float-end ')]";
+$colors = [];
+foreach ((new \DOMXPath($dom))->query("$right/self::button | $right/button") as $button) {
+    if ($button instanceof \DOMElement && $button->hasAttribute('id')) {
+        preg_match('/\bbtn-\w+/', $button->getAttribute('class'), $m);
+        $colors[$button->getAttribute('id')] = $m[0] ?? '';
+    }
+}
 $t->check(
-    'Link software is a secondary button, so Save is the one primary of the right cluster',
-    1 === preg_match("/\"\\\$tabSlug-link\",\s*_\('Link software'\),\s*'btn btn-secondary float-end'/", $grid)
+    'Link software is a gray button, so Save is the one blue button on the right, got ' . json_encode($colors),
+    ['group-software-save' => 'btn-primary', 'group-software-link' => 'btn-secondary'] === $colors
 );
 $t->check(
     'the software grid has no trailing empty action header',
