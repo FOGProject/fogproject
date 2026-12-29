@@ -17,6 +17,7 @@
     splitLogItems = selectedLog.split('||'),
     reverseChecked = 0,
     logTimer,
+    logRequest = 0,
     ip = splitLogItems[0],
     file = splitLogItems[1];
 
@@ -25,7 +26,10 @@
   });
 
   function getLogData(ip, file, length, reversed) {
-    var logdata,
+    // Only the last request may draw: a slow node can answer after the user
+    // picked another log.
+    var request = ++logRequest,
+      logdata,
       opts = {
         ip: ip,
         file: file,
@@ -46,6 +50,7 @@
         // Without this the log of the server picked before stays on the page.
         logdata = '<pre>' + $.escapeHtml(xhr.responseJSON || xhr.responseText || xhr.statusText) + '</pre>';
       }).always(function() {
+        if (request !== logRequest) { return; }
         logsGoHere.html(
           '<div class="card card-primary card-outline">'
           + '<div class="card-header">'
@@ -58,17 +63,17 @@
           + '</div>'
           + '</div>'
         );
+        logTimer = setTimeout(function() {
+          // Stop polling once this page has been swapped out by an AJAX nav.
+          // setTimeout isn't tracked by clearAllIntervals(), so without this the
+          // 10s POST to logtoview.php would keep firing forever after you leave.
+          if (!document.body.contains(logsGoHere[0])) {
+            return;
+          }
+          getLogData(ip, file, length, reversed)
+        }, 10000);
       });
     });
-    logTimer = setTimeout(function() {
-      // Stop polling once this page has been swapped out by an AJAX nav.
-      // setTimeout isn't tracked by clearAllIntervals(), so without this the
-      // 10s POST to logtoview.php would keep firing forever after you leave.
-      if (!document.body.contains(logsGoHere[0])) {
-        return;
-      }
-      getLogData(ip, file, length, reversed)
-    }, 10000);
   }
 
   // Log file handling.

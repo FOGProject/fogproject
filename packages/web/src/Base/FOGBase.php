@@ -6507,7 +6507,7 @@ abstract class FOGBase
         // old main server) the old reads below run.
         if (\FOG\Service\FOGService::onStorageNodeInstall()) {
             $own = \FOG\Service\NodeCredsCache::ownKeys();
-            if (count($own) > 0) {
+            if (count($own) > 0 || $managerOnly) {
                 return $own;
             }
         }
@@ -6589,7 +6589,9 @@ abstract class FOGBase
             $own = \FOG\Service\NodeCredsCache::ownKeys();
             $key = (string)($own[0] ?? '');
         }
-        if ($key === '') {
+        // Never the shared key for a log: the signature names no receiver, so a
+        // node could send it back here and read the logs of this server (#4283).
+        if ($key === '' && !preg_match('#/status/logtoview\.php$#i', $parts['path'] ?? '')) {
             $key = self::nodeApiKey();
         }
         if ($key === '') {

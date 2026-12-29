@@ -258,6 +258,10 @@ foreach (StorageNode::visibleRows(['ip', 'webroot']) as $node) {
         break;
     }
 }
+if ('' === FOGCore::nodeSigningKeyFor((string)parse_url($url, PHP_URL_HOST))) {
+    echo json_encode(_('This storage node has no node key. Set one on the page of the storage node.'));
+    exit;
+}
 $process = [
     'ip' => base64_encode($ip),
     'file' => $file,
@@ -267,7 +271,12 @@ $process = [
 $response = $FOGURLRequests->process(
     $url,
     'POST',
-    $process
+    $process,
+    false,
+    false,
+    false,
+    false,
+    10
 );
 $answer = (string)array_shift($response);
 // The page reads JSON. A node that is off, or that refuses, sends something else.

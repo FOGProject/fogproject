@@ -87,6 +87,9 @@ namespace {
         /** @var string[] */
         public static $urls = [];
 
+        /** @var int|false the time limit of the last request */
+        public static $timeout = false;
+
         /** @var string what a node answers */
         public static $answer = '{"dev":"eth0","rx":1,"tx":2}';
 
@@ -106,6 +109,7 @@ namespace {
             $headers = []
         ) {
             self::$urls = array_merge(self::$urls, (array)$urls);
+            self::$timeout = $timeout;
             return array_fill(0, count((array)$urls), self::$answer);
         }
 
@@ -169,6 +173,8 @@ namespace {
             FogProxyWorld::$nodes[1] = ['ngmHostname' => 'localhost', 'ngmWebroot' => '/other/'] + FogProxyWorld::$nodes[1];
             FogProxyRequests::$answer = 'Unauthorized';
         }
+        // nodeSigningKeyFor() reads the first row that the database gives.
+        FogProxyWorld::$nodes[0]['ngmKey'] = isset($get['noKey']) ? '' : str_repeat('b2', 32);
         if (isset($get['first'])) {
             FogProxyWorld::$nodes[0]['ngmHostname'] = $get['first'];
         }
@@ -196,6 +202,7 @@ namespace {
             echo "\nANSWER " . json_encode([
                 'status' => http_response_code() ?: 200,
                 'urls' => FogProxyRequests::$urls,
+                'timeout' => FogProxyRequests::$timeout,
                 'body' => $body
             ]) . "\n";
             FogTestHarness::markVerdict();
@@ -327,6 +334,14 @@ namespace {
         $got = $ask('status/logtoview.php', $log(FogProxyWorld::SERVER), null, FogProxyWorld::SERVER, ['signed' => $key]);
         $t->check("log: $who is refused" . $show($got), 401 === $got['status'] && [] === $got['urls']);
     }
+    // The shared key would let the node read the logs of this server.
+    $got = $ask('status/logtoview.php', $log('10.0.0.2'), ['settings.view'], FogProxyWorld::SERVER, ['noKey' => '1']);
+    $t->check(
+        'log: a node with no key of its own is not asked' . $show($got),
+        [] === $got['urls'] && false !== strpos($got['body'], 'has no node key')
+    );
+    $got = $ask('status/logtoview.php', $log('10.0.0.2'));
+    $t->check('log: a node that hangs has a time limit' . $show($got), 10 === $got['timeout']);
     // A node stored by name, with its own webroot: signed only for that name.
     $got = $ask('status/logtoview.php', $log('LOCALHOST'), ['settings.view'], FogProxyWorld::SERVER, ['shownName' => '1']);
     $t->check(
