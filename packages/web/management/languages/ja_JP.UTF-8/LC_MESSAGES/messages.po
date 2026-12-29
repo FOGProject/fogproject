@@ -19357,6 +19357,10 @@ msgstr ""
 msgid "The staged plugin no longer matches its manifest."
 msgstr "準備されたプラグインの内容がマニフェストと一致しなくなりました。"
 
+#, fuzzy
+msgid "The storage node did not send this log"
+msgstr "ノードからネットワーク経由の応答がありませんでした"
+
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""

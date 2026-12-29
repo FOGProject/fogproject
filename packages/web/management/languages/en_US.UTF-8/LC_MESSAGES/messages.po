@@ -21205,6 +21205,10 @@ msgstr ""
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
 
+#, fuzzy
+msgid "The storage node did not send this log"
+msgstr "Storage Group Updated"
+
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""

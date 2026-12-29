@@ -19808,6 +19808,10 @@ msgstr ""
 msgid "The staged plugin no longer matches its manifest."
 msgstr "Le plugin préparé ne correspond plus à son manifeste."
 
+#, fuzzy
+msgid "The storage node did not send this log"
+msgstr "Le nœud n'a pas répondu sur le réseau"
+
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
