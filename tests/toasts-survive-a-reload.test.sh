@@ -360,7 +360,8 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
   const wantOpened = {
     // The search box, and the page to open when a page load by ajax fails.
     'fog.common.js': 2,
-    // Two filters, a download and a bare redirect. No message before them.
+    // Two filters, two downloads and a bare redirect. No message before them.
+    'about/fog.about.certificates.js': 1,
     'network/fog.network.netleases.js': 1,
     'network/fog.network.nettopology.js': 1,
     'redirect.js': 1,
