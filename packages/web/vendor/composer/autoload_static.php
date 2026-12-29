@@ -670,6 +670,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\TaskHandling\\TaskingElement' => __DIR__ . '/../..' . '/src/TaskHandling/TaskingElement.php',
         'FOG\\Util\\ArchiveOperationSnapshot' => __DIR__ . '/../..' . '/src/Util/ArchiveOperationSnapshot.php',
         'FOG\\Util\\ArchiveUnicast' => __DIR__ . '/../..' . '/src/Util/ArchiveUnicast.php',
+        'FOG\\Util\\Attention' => __DIR__ . '/../..' . '/src/Util/Attention.php',
         'FOG\\Util\\BackgroundOperationOverview' => __DIR__ . '/../..' . '/src/Util/BackgroundOperationOverview.php',
         'FOG\\Util\\BackgroundOperationProvider' => __DIR__ . '/../..' . '/src/Util/BackgroundOperationProvider.php',
         'FOG\\Util\\CaptureFacts' => __DIR__ . '/../..' . '/src/Util/CaptureFacts.php',
