@@ -18,6 +18,10 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('dashboard-plugin-update-notice');
 $db = FogTestHarness::fakeDb();
+// No image waits for a storage pool (#4190): SELECT 1 finds no row.
+$db->pdo->rowFactory = static function (array $columns, int $n): ?array {
+    return ['1'] === $columns ? null : FogFakePdo::defaultRow($columns, $n);
+};
 
 $user = (new User())->set('id', 3)->set('name', 'viewer');
 foreach (['FOGBase', 'Authorization'] as $class) {

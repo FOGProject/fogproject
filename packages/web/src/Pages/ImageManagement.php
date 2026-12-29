@@ -31,6 +31,7 @@ use FOG\Items\TaskType;
 use FOG\Managers\ArchitectureManager;
 use FOG\Managers\ImageAssociationManager;
 use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageCopyWaitManager;
 use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImagePartitionTypeManager;
@@ -2797,6 +2798,37 @@ class ImageManagement extends FOGPage
         ];
     }
     /**
+     * The rows of ImageIntegrity::rows() for the Integrity tab. A node that
+     * the newest copy of the image waits for has the text 'wait' (#4190).
+     *
+     * @param int $imageID the image
+     *
+     * @return array
+     */
+    private static function _integrityRows(int $imageID): array
+    {
+        $rows = ImageIntegrity::rows($imageID);
+        try {
+            $waits = (new ImageCopyWaitManager())->forImage($imageID);
+        } catch (\Throwable $e) {
+            // The states of the copies are of use without it.
+            self::logFault('Integrity tab: ' . $e->getMessage());
+            $waits = [];
+        }
+        foreach ($rows as &$row) {
+            $wait = $waits[(int)$row['nodeID']] ?? null;
+            if (null !== $wait) {
+                $row['wait'] = sprintf(
+                    _('Waits for the newest copy since %1$s: %2$s'),
+                    ImageIntegrity::timeDisplay($wait['since']),
+                    ImageCopyWaitManager::reasonText($wait['reason']) ?? $wait['reason']
+                );
+            }
+        }
+        unset($row);
+        return $rows;
+    }
+    /**
      * Creates the image integrity tab: one row for each storage node, and the
      * button that asks every node to verify the image again.
      *
@@ -2809,7 +2841,7 @@ class ImageManagement extends FOGPage
      */
     public function imageIntegrity()
     {
-        $rows = ImageIntegrity::rows((int)$this->obj->get('id'));
+        $rows = self::_integrityRows((int)$this->obj->get('id'));
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
@@ -3606,7 +3638,7 @@ class ImageManagement extends FOGPage
                 [
                     'msg' => _('Verification requested.'),
                     'title' => _('Verify Image'),
-                    'rows' => ImageIntegrity::rows($id)
+                    'rows' => self::_integrityRows($id)
                 ]
             );
         } catch (\Exception $e) {

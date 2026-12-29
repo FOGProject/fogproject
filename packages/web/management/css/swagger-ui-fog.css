@@ -25,11 +25,44 @@
 .swagger-ui .info {
     margin: 18px 0;
 }
+/* The introduction (fog.apidocs.list.js): the title, then a closed section
+   with everything else. The section repeats the title, so hide that one. */
+#apidocs-container .fog-apidocs-info > .info {
+    margin: 12px 0 4px;
+}
+#apidocs-container .fog-apidocs-info > .info .title {
+    font-size: 1.5rem;
+}
+#apidocs-container .fog-apidocs-about .info {
+    margin: 8px 0;
+}
+#apidocs-container .fog-apidocs-about .info .title {
+    display: none;
+}
+#apidocs-container .fog-apidocs-about > summary {
+    display: list-item;
+    cursor: pointer;
+    color: var(--bs-body-color);
+}
+#apidocs-container .fog-apidocs-about p,
+#apidocs-container .fog-apidocs-about li {
+    color: var(--bs-body-color);
+    font-size: .875rem;
+}
+#apidocs-container .fog-apidocs-about code {
+    overflow-wrap: anywhere;
+}
+/* The servers and Authorize, on one low row, so the calls start higher. */
+#apidocs-container .swagger-ui .scheme-container {
+    margin: 0 0 10px;
+    padding: 10px 0;
+}
 #apidocs-container .swagger-ui .topbar {
     background: var(--bs-tertiary-bg);
     border: 1px solid var(--bs-border-color);
     border-radius: var(--bs-border-radius);
     padding: .5rem .75rem;
+    margin-top: .5rem;
 }
 #apidocs-container .swagger-ui .topbar .select-label {
     flex: 1;

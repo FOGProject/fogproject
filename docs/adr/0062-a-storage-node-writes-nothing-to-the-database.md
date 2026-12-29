@@ -52,7 +52,7 @@ and fail on a node: see "Known gaps".
   and the new `FOG\Service\NodeWrites` use it. A storage node install
   (`FOGService::onStorageNodeInstall()`) sends each write through
   `NodeWrites::route()`. Each manager has one routing point. The new
-  operations are in `FOG\Net\NodeReportOps`: `verify` (eight kinds), `hashStore`
+  operations are in `FOG\Net\NodeReportOps`: `verify` (ten kinds), `hashStore`
   and `hashForget`, `syncState`, `cacheNode` (`record`, `restamp`),
   `syncCycle`, and the multicast operations `mcClaim`, `mcRelease`, `mcState`,
   `mcStats`, `mcCancel` and `mcComplete`. `mcCancel` and `mcComplete` run
@@ -66,7 +66,8 @@ and fail on a node: see "Known gaps".
   acting set N is the node records the key is bound to.
   - The target rule, for a row about node T and the item it is about
     (`verify due`, `verify repairing`, `verify refused`, `verify unrefused`,
-    `hashStore`, `hashForget`, `syncState`):
+    `verify waiting`, `verify unwaiting`, `hashStore`, `hashForget`,
+    `syncState`):
     T is in N, or a node of N is the enabled master of a group that holds T, or
     T is the enabled master of a group the item belongs to and a node of N is
     the enabled master of another group of the item. `hashStore`
@@ -89,6 +90,10 @@ and fail on a node: see "Known gaps".
     in the copy at this generation: without that result, the bad copy could be
     a source later. The write itself has both conditions. It writes nothing
     when the row already says the same.
+  - `verify waiting` says that the newest copy of an image waits for a node,
+    and why (#4190). The node sends a reason code here too, and the main server
+    refuses a code that it does not know. The main server gives the row its
+    times.
   - `verify record`, `demote`, `clearRequested` and `scheduled` accept nodes of
     N only: a node reads its own files (Image Verify, and the HTTPS pull).
   - `cacheNode` and `syncCycle` accept nodes of N only.

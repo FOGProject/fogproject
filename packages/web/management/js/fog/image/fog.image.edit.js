@@ -421,6 +421,8 @@
                 + integrityBadge(r.state)
                 + (r.message ? '<div class="small text-muted">'
                     + $.escapeHtml(r.message) + '</div>' : '')
+                + (r.wait ? '<div class="small text-muted">'
+                    + $.escapeHtml(r.wait) + '</div>' : '')
                 + '</td><td>' + integrityGeneration(r) + '</td><td>'
                 + $.escapeHtml(r.lastAttempt__display || r.lastAttempt || i18n.never || '') + '</td><td>'
                 + $.escapeHtml(r.lastSuccess__display || r.lastSuccess || i18n.never || '') + '</td><td>'
