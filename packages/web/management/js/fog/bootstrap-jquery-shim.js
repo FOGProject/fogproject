@@ -97,8 +97,15 @@
     // Not .modal.show: the class comes after the fade of the backdrop.
     document.querySelectorAll('.modal').forEach(function (modal) {
       var inst = bs.Modal.getInstance(modal);
-      if (inst && opens(inst) && inst._config.keyboard) {
+      if (!inst || !opens(inst)) {
+        return;
+      }
+      if (inst._config.keyboard) {
         inst.hide();
+      } else {
+        // bootbox turns the key off and handles it by this event. Any other
+        // dialog has no handler for it, and stays open.
+        $(modal).trigger('escape.close.bb');
       }
     });
   });

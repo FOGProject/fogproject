@@ -204,5 +204,14 @@ parts.push(async () => {
   ok.click();
   check('bootbox: Cancel in the fade-in closes, and OK does not count', [true, [false]], [await hidden, answers]);
 });
+parts.push(async () => {
+  const page = open();
+  const answers = [];
+  const box = page.win.bootbox.confirm('Disable it?', (answer) => { answers.push(answer); })[0];
+  const hidden = page.next(box, 'hidden');
+  page.key(page.win.document.body, 'Escape');
+  box.querySelectorAll('.modal-footer button')[1].click();
+  check('bootbox: Escape in the fade-in closes, and OK does not count', [true, [false]], [await hidden, answers]);
+});
 Promise.all(parts.map((part) => part())).then(finish, (e) => { console.log('FAIL: ' + e.stack); process.exit(1); });
 NODEEOF
