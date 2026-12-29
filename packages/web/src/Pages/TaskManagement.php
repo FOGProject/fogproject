@@ -86,6 +86,12 @@ class TaskManagement extends FOGPage
      */
     public $selectable = false;
     /**
+     * Whether the Recent tab opens with State = Failed and every task type.
+     *
+     * @var bool
+     */
+    private $_recentFailed = false;
+    /**
      * Initializes the task page items.
      *
      * @param string $name The name to initialize with.
@@ -156,10 +162,15 @@ class TaskManagement extends FOGPage
     /**
      * Deep link: pre-select the recent tasks tab.
      *
+     * state=failed opens it on the failed tasks of every type, for the
+     * "Needs attention" card of the Dashboard (#4370). Any other state is
+     * ignored.
+     *
      * @return void
      */
     public function recent()
     {
+        $this->_recentFailed = 'failed' === filter_input(INPUT_GET, 'state');
         $this->_tabbed('recent');
     }
     /**
@@ -1736,11 +1747,13 @@ class TaskManagement extends FOGPage
             . '</label>';
         echo '<select id="recent-type-filter" class="form-select" '
             . 'autocomplete="off">';
-        echo '<option value="imaging" selected>' . _('Imaging') . '</option>';
+        echo '<option value="imaging"' . ($this->_recentFailed ? '' : ' selected') . '>'
+            . _('Imaging') . '</option>';
         echo '<option value="snapins">' . _('Snapins') . '</option>';
         echo '<option value="wipes">' . _('Wipes') . '</option>';
         echo '<option value="other">' . _('Other') . '</option>';
-        echo '<option value="all">' . _('All Types') . '</option>';
+        echo '<option value="all"' . ($this->_recentFailed ? ' selected' : '') . '>'
+            . _('All Types') . '</option>';
         echo '</select>';
         echo '</div>';
         echo '<div class="col-sm-8">';
@@ -1753,7 +1766,8 @@ class TaskManagement extends FOGPage
         // lying. getRecentTasks() still treats any unrecognized value as
         // all-of-them, so a page cached before this keeps working.
         echo '<input type="radio" class="btn-check" name="recent-state-filter"'
-            . ' id="recent-state-all" value="all" autocomplete="off" checked/>';
+            . ' id="recent-state-all" value="all" autocomplete="off"'
+            . ($this->_recentFailed ? '' : ' checked') . '/>';
         echo '<label class="btn btn-outline-primary" for="recent-state-all">'
             . _('All')
             . '</label>';
@@ -1768,7 +1782,8 @@ class TaskManagement extends FOGPage
             . _('Canceled')
             . '</label>';
         echo '<input type="radio" class="btn-check" name="recent-state-filter"'
-            . ' id="recent-state-failed" value="failed" autocomplete="off"/>';
+            . ' id="recent-state-failed" value="failed" autocomplete="off"'
+            . ($this->_recentFailed ? ' checked' : '') . '/>';
         echo '<label class="btn btn-outline-primary" for="recent-state-failed">'
             . _('Failed')
             . '</label>';

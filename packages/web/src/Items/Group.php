@@ -2393,6 +2393,17 @@ class Group extends FOGController
                         }
                     }
                 }
+                // A node that can serve the image, as the task of one host has
+                // (#4373). The boot chooses again. With no better node the
+                // master stays: this pick refuses nothing.
+                $rowNodes = [];
+                foreach ($isUnicastDeploy ? array_filter(array_unique(array_column($rowImages, 'imageID'))) : [] as $rowImageID) {
+                    try {
+                        $rowNodes[$rowImageID] = (new Image($rowImageID))->getStorageGroup()->getOptimalStorageNode((int)$rowImageID);
+                    } catch (\Exception $e) {
+                        $rowNodes[$rowImageID] = $StorageNode;
+                    }
+                }
                 // Past the one-host check: cancel the leftover snapins of the
                 // hosts being tasked, just before their task rows are written
                 // (forum 18325). The tasks to replace go first, in the same
@@ -2444,6 +2455,7 @@ class Group extends FOGController
                             $rowImageID,
                             (bool)$debug
                         );
+                    $rowNode = $rowNodes[$rowImageID] ?? $StorageNode;
                     $batchTask[] = [
                         $taskName,
                         $username,
@@ -2451,14 +2463,14 @@ class Group extends FOGController
                         0,
                         self::getQueuedState(),
                         $TaskType->id,
-                        $StorageNode->getStorageGroup()->get('id'),
-                        $StorageNode->get('id'),
+                        $rowNode->getStorageGroup()->get('id'),
+                        $rowNode->get('id'),
                         $wol,
                         $rowImageID,
                         $shutdown,
                         $debug,
                         $passreset,
-                        $StorageNode->get('id'),
+                        $rowNode->get('id'),
                         $fwFirst[$rowImageID]['firmwareFirst'],
                         $fwFirst[$rowImageID]['firmwareBySetting'],
                         $row['wimIndex'],

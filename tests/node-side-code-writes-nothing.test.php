@@ -53,6 +53,7 @@ const MASTER_ONLY = [
     'web/src/Service/SnapinHash.php' => 'snapins: the main server hashes snapins',
     'web/src/Service/PingHosts.php' => 'hosts: the main server pings hosts',
     'web/src/Service/RemotePull.php' => 'remoteServers, remoteImages: the main server pulls',
+    'web/src/Service/RemoteImagePick.php' => 'images, remoteImages: the page and the pull pass of the main server pick',
     'web/src/Service/RemoteApply.php' => 'manual export apply: apply() refuses a storage node before opening its write transaction',
     'web/src/Service/RemoteApplySchedule.php' => 'scheduled export apply runs only on the main server',
     'web/src/Service/RemoteHostSnapinApply.php' => 'manual host Snapin apply refuses storage nodes before opening the assignment transaction',

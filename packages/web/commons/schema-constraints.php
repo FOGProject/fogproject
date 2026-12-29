@@ -228,6 +228,9 @@ return [
     ['child' => 'apiIdempotencyKeys', 'column' => 'ikUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'remoteSnapins', 'column' => 'rspUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'remoteSnapins', 'column' => 'rspGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'audit', 'action' => 'none'],
+    // Who turned on "Pull all images" (#3089). 0 is nobody. The pass refuses a
+    // user that is gone, and the server card says so, so the ID must stay.
+    ['child' => 'remoteServers', 'column' => 'rsPullAllUser', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
 
     // ---- polymorphic: target table chosen by a sibling column -----------
     ['child' => 'scheduledTasks', 'column' => 'stGroupHostID', 'parent' => '(hosts|groups)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
@@ -245,6 +248,7 @@ return [
     ['child' => 'remoteApplyObjects', 'column' => 'raoSourceID', 'parent' => '(raoServerID,raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'remoteApplyObjects', 'column' => 'raoLocalID', 'parent' => '(raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'remoteSnapins', 'column' => 'rspSourceID', 'parent' => '(rspServerID)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    ['child' => 'remoteImageOffers', 'column' => 'rioRemoteImageID', 'parent' => '(rioRemoteServerID)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 
     // ---- plugin tables (fog-plugins repo) -------------------------------
     //
@@ -625,6 +629,9 @@ return [
     // nothing to sweep.
     ['child' => 'remoteImages', 'column' => 'riRemoteServerID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 20],
     ['child' => 'remoteImages', 'column' => 'riLocalImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 20],
+    // The source images that "Pull all images" handled (#3089) go with their
+    // server. The table is new: nothing to sweep.
+    ['child' => 'remoteImageOffers', 'column' => 'rioRemoteServerID', 'parent' => 'remoteServers', 'pcolumn' => 'rsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 43],
     // The server ID and the pin a pairing recorded on its first apply (#3089).
     // The row stays without the pairing: it is what a later pairing with the
     // same server ID is compared with. The table is new: nothing to sweep.
@@ -766,6 +773,6 @@ return [
     // gone there is nothing to move, and the files stay. `work`, so Recently
     // Deleted does not keep a job: a restored image must not start an old
     // move. The table is new, so there is nothing to sweep.
-    ['child' => 'imageMoveJobs', 'column' => 'imjImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 43],
-    ['child' => 'imageMoveJobs', 'column' => 'imjNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 43],
+    ['child' => 'imageMoveJobs', 'column' => 'imjImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 44],
+    ['child' => 'imageMoveJobs', 'column' => 'imjNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 44],
 ];

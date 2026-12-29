@@ -494,6 +494,7 @@ $expected = [
     // server's storage group is config, SET NULL: the server stays, with none.
     'remoteImages.riRemoteServerID',
     'remoteImages.riLocalImageID',
+    'remoteImageOffers.rioRemoteServerID',
     'remoteApplyPeers.rapRemoteID',
     'remoteServers.rsStorageGroupID',
     'remoteServers.rsPeerApprovalTokenID',
