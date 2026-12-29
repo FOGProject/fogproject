@@ -396,6 +396,22 @@ const GROUP = LAYOUT + '.group';
   await wait();
   check('a group that the server does not sort has no headings', [], p.headings());
 
+  // A report sends the text that it shows, with no second value for the person.
+  const times = ['2026-01-02 08:00:00', '2026-01-02 23:10:00', '03.01.2026 09:00', '2026-01-02', 'at 10:00', '7 of 12:30', '', null];
+  const texts = () => copy(rows).map(({when__display: gone, ...row}, i) => ({...row, when: times[i]}));
+  p = await open({prefs: {[GROUP]: 'when'}}, {length: 50});
+  p.start('dataTable', {data: texts()});
+  await wait();
+  check('a time that is only text groups by its day, and other text by itself',
+    ['(empty)', '03.01.2026', '2026-01-02', '7 of 12:30', 'at 10:00'], p.headings());
+  p = await open({prefs: {[GROUP]: 'when'}}, {length: 50});
+  p.start('dataTable', {
+    data: texts().slice(0, 2),
+    columns: columns(p.$).map((column) => (column.data === 'when' ? {...column, render: (d, t) => (t === 'display' ? 'x' + d : d)} : column))
+  });
+  await wait();
+  check('but not when the cell shows something else than the value', ['x2026-01-02 08:00:00', 'x2026-01-02 23:10:00'], p.headings());
+
   // ------------------------------------------------ lists without a "Group by"
   const none = {
     'does not sort': {ordering: false},

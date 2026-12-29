@@ -8177,21 +8177,38 @@ function fogFold(text) {
 }
 
 /**
- * The day of a date cell, in the date format of the person.
+ * The day of a date cell, as the cell shows it.
  *
  * Not from the raw value: some lists send it in the time zone of the server.
  *
- * @param {object} row the row data
- * @param {string} key the key of the column
+ * @param {object} settings the DataTables settings object
+ * @param {object} row      the row data
  *
  * @return {string} the day, or '' when the cell is no date
  */
-function fogGroupDay(row, key) {
-  var shown = row[key + FOG_DISPLAY_SUFFIX],
+function fogGroupDay(settings, row) {
+  var column = settings.aoColumns[fogGroupIndex(settings)],
+    get = $.fn.dataTable.util.get,
+    shown = row[settings._fogGroup.key + FOG_DISPLAY_SUFFIX],
     format = document.documentElement.getAttribute('data-fog-date-format'),
+    value,
+    parts,
+    day;
+  if (shown) {
     // The time after the date is left over, and moment ignores it.
-    day = shown ? moment(shown, format) : null;
-  return day && day.isValid() ? day.format(format) : '';
+    day = moment(shown, format);
+    return day.isValid() ? day.format(format) : '';
+  }
+  // A report sends the text that it shows: a date and a time.
+  value = get(column.mData)(row);
+  parts = /^(\d\S*(?: \S+){0,2}?) \d{1,2}:\d\d(?::\d\d)?(?: ?[AP]M)?$/i.exec(value);
+  if (!parts || !moment(parts[1], [format, 'YYYY-MM-DD'], true).isValid()
+    // A renderer can show another time than the value holds.
+    || column.mRender && get(column.mRender)(value, 'display', row) !== value
+  ) {
+    return '';
+  }
+  return parts[1];
 }
 
 /**
@@ -8203,8 +8220,7 @@ function fogGroupDay(row, key) {
  * @return {string} the day or the folded text, '' for an empty cell
  */
 function fogGroupValue(settings, row) {
-  var key = settings._fogGroup.key,
-    column = settings.aoColumns[fogGroupIndex(settings)],
+  var column = settings.aoColumns[fogGroupIndex(settings)],
     value = $.fn.dataTable.util.get(column.mData)(row),
     text = value === null || value === undefined ? '' : String(value);
   // Route::EMPTY_CELL, as the server sends it or as the page holds it.
@@ -8216,7 +8232,7 @@ function fogGroupValue(settings, row) {
   if (!column.mRender && /[<&]/.test(text)) {
     text = new DOMParser().parseFromString(text, 'text/html').body.textContent;
   }
-  return fogGroupDay(row, key) || fogFold(text);
+  return fogGroupDay(settings, row) || fogFold(text);
 }
 
 // The sort of the grouped column of a list with its rows in the browser. The
@@ -8339,7 +8355,7 @@ function fogGroupList(node, opts) {
       if (fogGroupValue(settings, row) === '') {
         return '(empty)';
       }
-      return $.escapeHtml(fogGroupDay(row, group.key))
+      return $.escapeHtml(fogGroupDay(settings, row))
         || fogGroupHeading(String(api.cell(first, fogGroupIndex(settings)).render('display')));
     }
   };
