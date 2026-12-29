@@ -175,10 +175,11 @@ efdConflictChecks($t, $cfg, efdStaleConflict($pdo, $cfg));
 // rows.
 // ---------------------------------------------------------------------------
 $map = efdKeys('Role');
+$hostNames = ['host.create', 'host.delete', 'host.edit', 'host.task', 'host.view'];
 $tabs = [
     'role-permission' => [
         'names' => ['allperm', 'permission[]'],
-        'states' => [true => ['host.*', 'image.view'], false => []]
+        'states' => [true => array_merge($hostNames, ['image.view']), false => []]
     ],
     'role-tasktype' => [
         'names' => ['tasktypeall', 'tasktype[]'],
@@ -332,14 +333,156 @@ foreach (
         'system.* without it stores the rest by name' => [
             ['system.*'], ['system.export', 'system.pki'], 'system.export,system.pki'
         ],
-        'system.* stays as stored when another node changes' => [
-            ['system.*'], ['image.view', 'system.export', 'system.metrics.view', 'system.pki'], 'image.view,system.*'
+        'system.* is stored by name when another node changes' => [
+            ['system.*'], ['image.view', 'system.export', 'system.metrics.view', 'system.pki'],
+            'image.view,system.export,system.metrics.view,system.pki'
         ],
     ] as $what => list($held, $ticked, $want)
 ) {
     $got = $post($held, $ticked);
     $t->check("system.metrics.view: $what [$got]", '202  ' . $want === $got);
 }
+
+// ---------------------------------------------------------------------------
+// #4215: a ticked permission is stored by its name, never as '<area>.*'.
+// ---------------------------------------------------------------------------
+// The form as rendered, for a role that holds a whole area as '<area>.*'.
+$rendered = static function (array $held) use ($pdo) {
+    efoSeed($pdo, $held);
+    $fields = efdDefaults(efdElements(efdGeneralForm(efoTab('role-permission'))));
+    $fields['fog_base'] = json_encode(efdBaseline(EfoPage::class, 'role'));
+    list($status, $error) = efoPost('role-permission', $fields);
+
+    return $status . ' ' . $error . ' ' . implode(',', efoPerms($pdo));
+};
+$hostList = implode(',', $hostNames);
+foreach (
+    [
+        'host.* as rendered becomes its five names' => [['host.*'], $hostList],
+        'every <area>.* does' => [['activity.*', 'host.*'], 'activity.view,' . $hostList],
+        'tasktype.* stays' => [['host.*', 'tasktype.*'], $hostList . ',tasktype.*'],
+        '* stays alone' => [['*'], '*'],
+    ] as $what => list($held, $want)
+) {
+    $got = $rendered($held);
+    $t->check("#4215: $what [$got]", '202  ' . $want === $got);
+}
+
+// An action that a later release adds is given to nobody who ticked boxes.
+// User 2 holds role 1 and nothing else.
+$pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (2, 'role-holder', 'x')");
+$laterAction = static function ($area) use ($pdo) {
+    \FOG\Auth\Authorization::resetCache();
+    $registry = \FOG\Auth\Authorization::registry();
+    $registry[$area][] = 'later';
+    FogTestHarness::setStatic('Authorization', '_registry', $registry);
+    $pdo->exec('INSERT IGNORE INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (1, 2)');
+    $answer = [
+        \FOG\Auth\Authorization::can("$area.view", 2),
+        \FOG\Auth\Authorization::can("$area.later", 2)
+    ];
+    \FOG\Auth\Authorization::resetCache();
+
+    return $answer;
+};
+foreach (['host' => $hostNames, 'activity' => ['activity.view']] as $area => $boxes) {
+    $post([], $boxes);
+    $t->check("#4215: a role with every $area box ticked does not get a later action", [true, false] === $laterAction($area));
+    efoSeed($pdo, ["$area.*"]);
+    $t->check("#4215: a role with a stored $area.* gets it", [true, true] === $laterAction($area));
+    $rendered(["$area.*"]);
+    $t->check("#4215: until the next Update on this tab", [true, false] === $laterAction($area));
+}
+// The action arrives between the page load and the Update: nobody ticked it.
+efoSeed($pdo, ['host.*']);
+$fields = efdDefaults(efdElements(efdGeneralForm(efoTab('role-permission'))));
+$fields['fog_base'] = json_encode(efdBaseline(EfoPage::class, 'role'));
+$registry = \FOG\Auth\Authorization::registry();
+$registry['host'][] = 'later';
+FogTestHarness::setStatic('Authorization', '_registry', $registry);
+list($status, $error) = efoPost('role-permission', $fields);
+$t->check(
+    '#4215: an action added while the page was open is not given [' . implode(',', efoPerms($pdo)) . ']',
+    202 === $status && $hostNames === efoPerms($pdo)
+);
+
+// The names of a held '<area>.*' are no new grant: a user with role.edit and
+// no host permission saves the role. A new grant is still refused.
+$asEditor = static function (array $held, array $ticked) use ($pdo) {
+    efoSeed($pdo, $held);
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['role.view', 'role.edit']]);
+    $fields = ['permission[]' => $ticked, 'fog_base' => json_encode(efdBaseline(EfoPage::class, 'role'))];
+    list($status) = efoPost('role-permission', $fields);
+
+    return $status . ' ' . implode(',', efoPerms($pdo));
+};
+$got = $asEditor(['host.*'], $hostNames);
+$t->check("#4215: a user with role.edit and no host permission saves a role with host.* [$got]", '202 ' . $hostList === $got);
+$got = $asEditor(['host.*'], array_merge($hostNames, ['image.view']));
+$t->check("a permission that this user does not hold is refused, and nothing is written [$got]", '403 host.*' === $got || '400 host.*' === $got);
+
+// The Task Types and General tabs leave '<area>.*' as it is.
+efoSeed($pdo, ['host.*', 'tasktype.1']);
+list($status) = efoPost('role-tasktype', [
+    'tasktype[]' => ['tasktype.1', 'tasktype.2'],
+    'fog_base' => json_encode(efdBaseline(EfoPage::class, 'role'))
+]);
+$t->check(
+    '#4215: the Task Types tab leaves host.* as stored [' . implode(',', efoPerms($pdo)) . ']',
+    202 === $status && ['host.*', 'tasktype.1', 'tasktype.2'] === efoPerms($pdo)
+);
+efoSeed($pdo, ['host.*']);
+list($status) = efoPost('role-general', ['role' => 'efrole2', 'description' => 'd', 'allowednetworks' => '']);
+$t->check('#4215: so does the General tab', 202 === $status && ['host.*'] === efoPerms($pdo));
+
+// A client that asks for '<area>.*' gets it. PUT /role refuses the list, so a
+// REST client writes the rolepermission row; other code sets the role's list.
+$applyEdit = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_applyEditFields');
+$classVars = new \ReflectionMethod(\FOG\Router\RouteRead::class, '_classVars');
+if (PHP_VERSION_ID < 80100) {
+    $applyEdit->setAccessible(true);
+    $classVars->setAccessible(true);
+}
+efoSeed($pdo, ['host.view']);
+$rowID = (int)$pdo->query('SELECT `rpID` FROM `rolePermissions` WHERE `rpRoleID` = 1')->fetchColumn();
+$row = new \FOG\Items\RolePermission($rowID);
+$applyEdit->invoke(null, $row, 'rolepermission', $classVars->invoke(null, 'RolePermission'), (object)['name' => 'host.*']);
+$row->save();
+$t->check('REST: a PUT of a rolepermission with host.* stores host.* [' . implode(',', efoPerms($pdo)) . ']', ['host.*'] === efoPerms($pdo));
+efoSeed($pdo, ['host.view']);
+$role = new \FOG\Items\Role(1);
+$role->get('permissions');
+$role->set('permissions', ['host.*'])->save();
+$t->check('a role list that names host.* stores host.* [' . implode(',', efoPerms($pdo)) . ']', ['host.*'] === efoPerms($pdo));
+
+// ---------------------------------------------------------------------------
+// A permission with no box on the page stays: an area the registry does not
+// have (a plugin that is off), or an action its area does not have.
+// ---------------------------------------------------------------------------
+foreach (
+    [
+        'an Update with no click keeps it' => [
+            ['host.gone', 'host.view', 'location.*', 'location.view'], ['host.view'],
+            'host.gone,host.view,location.*,location.view'
+        ],
+        'an Update of another area keeps it' => [
+            ['host.view', 'location.view'], ['image.view'], 'image.view,location.view'
+        ],
+        'unticking every box keeps it' => [['host.*', 'location.view'], [], 'location.view'],
+        'a posted name that the role does not hold is dropped' => [
+            ['host.view'], ['host.view', 'location.view', 'host.gone', 'host.*', '*'], 'host.view'
+        ],
+    ] as $what => list($held, $ticked, $want)
+) {
+    $got = $post($held, $ticked);
+    $t->check("no box: $what [$got]", '202  ' . $want === $got);
+}
+// Administrator stores '*' alone, as before.
+efoSeed($pdo, ['host.view', 'location.view']);
+list($status) = efoPost('role-permission', [
+    'allperm' => '1', 'fog_base' => json_encode(efdBaseline(EfoPage::class, 'role'))
+]);
+$t->check('no box: Administrator stores * alone', 202 === $status && ['*'] === efoPerms($pdo));
 
 // The warning about System: Export shows only when the registry has it.
 $note = 'System: Export downloads the whole database, with password hashes and tokens.';

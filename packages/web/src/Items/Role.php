@@ -527,11 +527,28 @@ class Role extends FOGController
                     );
                 }
                 $result = self::_keepUntouchedNodes(
-                    self::_collapsePermissions($result, $registry, $cur),
+                    self::_collapsePermissions($result, $registry, $cur, $permissions),
                     $cur,
                     array_merge($removed, array_diff($ePosted, $eBase))
                 );
             }
+            // #4215: a stored '<node>.*' that the list to save does not name
+            // is stored as its actions, also on a node this save did not
+            // change. '<node>.*' covers what a later release adds, and the
+            // caller asked for named permissions. 'tasktype.*' keeps its own
+            // rules.
+            $spell = array_diff(
+                (array)preg_grep('/^(?!tasktype\.)[^.]+\.\*$/', $result),
+                $permissions
+            );
+            $result = array_values(
+                array_unique(
+                    array_merge(
+                        array_diff($result, $spell),
+                        self::_expandPermissions($spell, $registry)
+                    )
+                )
+            );
         }
 
         return [
@@ -585,10 +602,12 @@ class Role extends FOGController
     /**
      * Fold a node with every registered action back into '<node>.*'.
      *
-     * The shape the Permissions tab stores. The task types never fold: their
-     * explicit ids are not 'tasktype.*' (see _expandPermissions()). When
-     * 'tasktype.*' itself is in the list, it is stored alone, as the tab
-     * stores it.
+     * Only a node whose '<node>.*' the list to save names itself (#4215).
+     * The Permissions tab never does. A full set of named actions stays as
+     * it is, so nobody gets an action that a later release adds. The task
+     * types never fold: their explicit ids are not 'tasktype.*' (see
+     * _expandPermissions()). When 'tasktype.*' itself is in the list, it is
+     * stored alone, as the Task Types tab stores it.
      *
      * A node also stays as its actions when the caller may grant each action
      * but not '<node>.*', which covers actions a later release adds.
@@ -596,14 +615,22 @@ class Role extends FOGController
      * @param array $list     an expanded list
      * @param array $registry node => actions
      * @param array $cur      the rows stored now
+     * @param array $posted   the list to save, as the caller set it
      *
      * @return array
      */
-    private static function _collapsePermissions(array $list, array $registry, array $cur)
-    {
+    private static function _collapsePermissions(
+        array $list,
+        array $registry,
+        array $cur,
+        array $posted
+    ) {
         foreach ($registry as $node => $actions) {
             $actions = (array)$actions;
-            if ('tasktype' === $node || !count($actions)) {
+            if ('tasktype' === $node
+                || !count($actions)
+                || !in_array("{$node}.*", $posted, true)
+            ) {
                 continue;
             }
             $names = [];

@@ -487,35 +487,47 @@ class RoleManagement extends FOGPage
                 }
                 $valid["{$rnode}.{$action}"] = true;
             }
-            // Compress a full row to '<node>.*' so the stored form matches
-            // the seeded defaults and stays stable across round trips.
-            $perms = [];
-            foreach ($registry as $rnode => $actions) {
-                $granted = [];
-                foreach ((array)$actions as $action) {
-                    if (isset($valid["{$rnode}.{$action}"])) {
-                        $granted[] = "{$rnode}.{$action}";
-                    }
-                }
-                if (!count($granted)) {
-                    continue;
-                }
-                if (count($granted) === count((array)$actions)) {
-                    $perms[] = "{$rnode}.*";
-                } else {
-                    $perms = array_merge($perms, $granted);
-                }
-            }
+            // Each ticked box is stored by its name. A full row is not
+            // '<node>.*', which also gives what a later release adds (#4215).
             // The Task Types half is not on this form. Keep the half the page
             // SHOWED (the baseline), so it equals the baseline and makes no
             // change: the current table may hold rows another admin changed
-            // since, which this tab never displayed.
+            // since, which this tab never displayed. The same holds for a
+            // permission that has no box here.
+            $held = $this->_heldPermissions();
             $perms = array_merge(
-                $perms,
-                self::_taskTypeOf($this->_heldPermissions())
+                array_keys($valid),
+                self::_withoutBox($held, $registry),
+                self::_taskTypeOf($held)
             );
         }
         $this->_setPermissionsGuarded($perms);
+    }
+    /**
+     * The entries of a permission list that have no box on the Permissions
+     * tab: the area is not in the registry (a plugin that is off), or the
+     * action is not one of the area.
+     *
+     * '*' has the Administrator box, '<area>.*' of a known area is the boxes
+     * of its row, and the task types have their own tab.
+     *
+     * @param array $list     the list
+     * @param array $registry area => actions
+     *
+     * @return array
+     */
+    private static function _withoutBox(array $list, array $registry)
+    {
+        $out = [];
+        foreach (array_diff($list, ['*'], self::_taskTypeOf($list)) as $perm) {
+            list($area, $action) = Authorization::splitPermission($perm) ?? ['', ''];
+            if (!isset($registry[$area])
+                || !in_array($action, array_merge(['*'], (array)$registry[$area]), true)
+            ) {
+                $out[] = $perm;
+            }
+        }
+        return $out;
     }
     /**
      * Set the role's full permission list, unless it would leave no admin.
