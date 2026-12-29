@@ -1912,18 +1912,9 @@ class StorageNodeManagement extends FOGPage
                 ),
                 FILTER_SANITIZE_URL
             );
-            // The JSON form, not the HTML form (ko=1): the node sends data, and
-            // this server draws it.
-            $res = self::$FOGURLRequests->process(
-                $url,
-                'GET',
-                null,
-                false,
-                false,
-                false,
-                false,
-                false
-            );
+            // The JSON form: the node sends data, and this server draws it. The
+            // node keeps the HTML form (ko=1) for a server that is older.
+            $res = self::$FOGURLRequests->process($url);
             echo self::_nodeVersionHtml((string)array_shift($res));
         }
         echo '</div>';
