@@ -29,7 +29,9 @@ require_once __DIR__ . '/problem-cgi.php';
  * SNAP_RACE_MATCH is a PCRE and SNAP_RACE_SQL a statement: the statement runs
  * once, on this connection, just before the first matching one is prepared.
  * It puts a rival write between a route's own check and its write.
- * SNAP_RACE_SKIP=<n> skips the first n matches. SNAP_RACE_OWN_CONN=1 runs the
+ * SNAP_RACE_SKIP=<n> skips the first n matches. The cleanup of the rate limiter
+ * never matches: one request in 100 runs it, so it would move the count by one.
+ * SNAP_RACE_OWN_CONN=1 runs the
  * statement on a second, autocommitting connection, so a request that holds a
  * transaction open does not roll the rival write back with its own.
  */
@@ -73,7 +75,9 @@ class ApiRouteSlowPdo extends \PDO
         static $raced = false;
         static $skipped = 0;
         $race = (string)getenv('SNAP_RACE_MATCH');
-        if (!$raced && '' !== $race && 1 === preg_match($race, (string)$statement)) {
+        if (!$raced && '' !== $race && 1 === preg_match($race, (string)$statement)
+            && 0 !== strpos(ltrim((string)$statement), 'DELETE FROM `apiRateLimits` WHERE `rlWindow`')
+        ) {
             if ($skipped < (int)getenv('SNAP_RACE_SKIP')) {
                 ++$skipped;
             } else {
